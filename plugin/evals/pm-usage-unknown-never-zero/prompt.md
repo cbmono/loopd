@@ -262,7 +262,9 @@ state, and act only on deltas.
      `${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh record`, **after** the commit and the push.
    - **1 (DELTA)** or **2 (cannot answer)** — run the full tick; DELTA's named lines are a
      hint for your report, never the orientation.
-   - **Script missing**: run the full tick and say `TICK DELTA: absent — re-stamp this instance`.
+   - **Script missing**: run the full tick and say `TICK DELTA: absent — re-stamp this instance`;
+     the open line below then goes to the flat `.loopd/log.md` while it exists, else to
+     `.loopd/log/<YYYY-MM>.md` for the current UTC month, created when missing.
 
    **On every path but IDLE, open your tick ledger entry NOW.** Append one line to the file
    `${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh ledger-target` prints:
