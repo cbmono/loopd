@@ -147,18 +147,14 @@ ok "reply shorthand is inline code, as typed" "$(has "$STYLE" '`prom 10 11`, `mr
 ok "recap items open with a bold label, Needs-you items with their verb" "$(has "$STYLE" '**Each numbered `Done so far` item opens with a short bold label**')" yes
 ok "a hand-off block sits above Needs you" "$(has "$STYLE" '**A hand-off block sits above `Needs you:`**')" yes
 ok "tick reports are exempt"              "$(has "$STYLE" '**Tick reports are exempt from hand-off blocks, clean copy and recap labels**')" yes
-ok "hand-off text: a label line, then quoted lines, each one code span" "$(has "$STYLE" '**Under the label line, the text follows as paragraphs in a `>` blockquote, each line one inline-code span**: each line is `> ` then the line in single backticks, a bare `>` line between paragraphs')" yes
-ok "…a numbered step stays inside its span" "$(has "$STYLE" 'a numbered step stays inside its span (`` > `1. Do X` ``), so it never renders as a list.')" yes
-ok "…only quoted text is wrapped, unquoted stays plain" "$(has "$STYLE" '**Only quoted text is wrapped**: unquoted plain-paragraph hand-off text stays plain, so it never looks like a command line.')" yes
-ok "…a line holding a backtick takes a double-backtick span" "$(has "$STYLE" '**A line holding a backtick takes a double-backtick span**, one space inside each end.')" yes
-ok "…a line it cannot hold stays plain, never opening N." "$(has "$STYLE" 'A line that span cannot hold either — one that contains a double-backtick run or starts or ends with a backtick — stays plain quoted text, and must not open with a number and a dot.')" yes
+ok "hand-off text: a label line, then quoted plain paragraphs" "$(has "$STYLE" '**Under the label line, the text follows as plain paragraphs in a `>` blockquote**: each line prefixed `> `, a bare `>` line between paragraphs.')" yes
 ok "…the quote optional, the default, unquoted where it renders badly" "$(has "$STYLE" 'The quote is optional and the default wherever hand-off text appears, clean copy written or not; plain paragraphs with no quote stay correct where a quote would render badly.')" yes
 ok "…no indentation and no bullets inside the text" "$(has "$STYLE" '**Inside the text: no indentation and no bullets**, quoted or not')" yes
 ok "…the pbcopy clean copy is the guarantee, still mandatory" "$(has "$STYLE" 'the `pbcopy` clean copy is the guarantee of a clean clipboard, and stays mandatory in an interactive session.')" yes
 ok "clean copy is interactive only"       "$(has "$STYLE" 'in an interactive session only, never a background tick or subagent.')" yes
 ok "…checks tmp/copy is ignored first"    "$(has "$STYLE" '`git check-ignore -q tmp/copy`')" yes
 ok "…and a failed check stops the whole sequence" "$(has "$STYLE" 'If it exits non-zero, stop the clean copy: write no file, skip steps 2–5, and tell the human the clipboard was not updated.')" yes
-ok "…copy-N.txt drops the > markers and span backticks, a bare > line becomes blank" "$(has "$STYLE" 'Delete `tmp/copy/copy-*.txt`, then write `tmp/copy/copy-1.txt`, `copy-2.txt` … with the Write tool, one per block: the text only, never its label line, with its `>` markers, the wrapping backticks and a double-backtick span'"'"'s padding spaces dropped, a plain-fallback line keeping its own backticks, and a bare `>` separator line written as a blank line.')" yes
+ok "…copy-N.txt drops the > markers, a bare > line becomes blank" "$(has "$STYLE" 'Delete `tmp/copy/copy-*.txt`, then write `tmp/copy/copy-1.txt`, `copy-2.txt` … with the Write tool, one per block: the text only, never its label line, with its `>` markers dropped and a bare `>` separator line written as a blank line.')" yes
 ok "…pbcopy is named"                     "$([ "$(grep -c pbcopy "$STYLE")" -ge 1 ] && echo yes || echo no)" yes
 ok "…several blocks: one pbcopy line each, run with !" "$(has "$STYLE" 'one `pbcopy < <abs path>` line each, which the human runs with `!`')" yes
 ok "…no pbcopy: print the path"           "$(has "$STYLE" 'No `pbcopy` on this machine: print each file'"'"'s absolute path instead.')" yes
@@ -173,25 +169,19 @@ ok "a board glyph is named mid-sentence only" "$(has "$STYLE" 'a relayed `AWAITI
 example() { awk '/^## Hand-off example$/{f=1; next} f && /^## /{exit} f && NF' "$1"; }
 EX="$(example "$STYLE")"
 ok "the hand-off example has a label line, then text" "$(head -1 <<<"$EX")" '📋 **WhatsApp → <name>**'
-ok "…at least one paragraph under it" "$([ "$(wc -l <<<"$EX")" -ge 2 ] && echo yes || echo no)" yes
-# The text under the label: every line `> ` plus one code span or a bare `>`; inside the span,
-# no indentation or bullet, while a numbered step is allowed.
+ok "…at least one plain paragraph under it" "$([ "$(wc -l <<<"$EX")" -ge 2 ] && echo yes || echo no)" yes
+# The text under the label: every line quoted, and once the `> ` is stripped, no indentation or bullet.
 text() { tail -n +2 <<<"$1"; }
-inner() { sed -E 's/^> ?//; s/^`` (.*) ``$/\1/; s/^`([^`]*)`$/\1/' <<<"$(text "$1")"; }
-junk() { grep -c -E '^([[:space:]]|[-*+] )' <<<"$(inner "$1")" | tr -d ' '; }
-unwrapped() { grep -c -v -E '^>$|^> `[^`]+`$|^> `` ([^`]|`[^`])+ ``$' <<<"$(text "$1")" | tr -d ' '; }
-ok "…every line under the label is > plus one code span" "$(unwrapped "$EX")" 0
+junk() { grep -c -E '^([[:space:]]|[-*+] |[0-9]+\. )' <<<"$(sed -E 's/^> ?//' <<<"$(text "$1")")" | tr -d ' '; }
+unquoted() { grep -c -v '^>' <<<"$(text "$1")" | tr -d ' '; }
+ok "…every line under the label is quoted" "$(unquoted "$EX")" 0
 ok "…paragraphs split by a bare > line"   "$(grep -c '^>$' <<<"$EX" | tr -d ' ')" 1
-ok "…no indentation or bullet inside the span" "$(junk "$EX")" 0
+ok "…no indentation or bullet inside the quote" "$(junk "$EX")" 0
 ok "…and exactly one example heading"     "$(grep -c '^## Hand-off example$' "$STYLE" | tr -d ' ')" 1
 mutate() { awk -v l="$1" '/^## Hand-off example$/{f=1} f && /^> /{print; print l; f=0; next} 1' "$STYLE"; }
-ok "mutant: a wrapped - x bullet in the span -> check FAILS" "$(junk "$(example <(mutate '> `- x`'))")" 1
-ok "mutant: a wrapped indented line in the span -> check FAILS" "$(junk "$(example <(mutate '> `   x`'))")" 1
-ok "a wrapped numbered step passes both checks" "$(junk "$(example <(mutate '> `1. Do X`'))")|$(unwrapped "$(example <(mutate '> `1. Do X`'))")" "0|0"
-ok "mutant: one quoted but unwrapped line -> check FAILS" "$(unwrapped "$(example <(mutate '> unwrapped'))")" 1
-ok "a double-backtick span holding a backtick passes" "$(unwrapped "$(example <(mutate '> `` a `b` line ``'))")" 0
-ok "mutant: two double-backtick spans on one line -> check FAILS" "$(unwrapped "$(example <(mutate '> `` first `` and `` second ``'))")" 1
-ok "mutant: one unquoted line in the example -> check FAILS" "$(unwrapped "$(example <(mutate 'unquoted'))")" 1
+ok "mutant: a > - x bullet in the quote -> check FAILS" "$(junk "$(example <(mutate '> - x'))")" 1
+ok "mutant: a >   x indented line in the quote -> check FAILS" "$(junk "$(example <(mutate '>   x'))")" 1
+ok "mutant: one unquoted line in the example -> check FAILS" "$(unquoted "$(example <(mutate 'unquoted'))")" 1
 
 SHARED=('Always link to the real artifacts' 'Lead with the outcome' '`prom` or `mrg`')
 flat() { tr '\n' ' ' < "$1" | tr -s ' '; }
@@ -204,7 +194,7 @@ ok "…and its Output style section is one pointer line" "$(awk '/^### Output st
 
 echo
 total=$((pass + fail))
-ok "exactly 83 assertions ran"            "$total" 83
+ok "exactly 75 assertions ran"            "$total" 75
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"

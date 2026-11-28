@@ -29,14 +29,12 @@ Report like a briefing. The reader scans for two things: what changed, and what 
 ## Hand-off text
 
 - **Text the human sends or pastes gets a bold label line naming where it goes**: `📋 **WhatsApp → <name>**` for a message to a person (Slack, WhatsApp, email), `🌐 **Claude in Chrome prompt**` for a prompt.
-- **Under the label line, the text follows as paragraphs in a `>` blockquote, each line one inline-code span**: each line is `> ` then the line in single backticks, a bare `>` line between paragraphs, and a numbered step stays inside its span (`` > `1. Do X` ``), so it never renders as a list. The terminal colours inline code, so the text stands out inside the quote. The quote is optional and the default wherever hand-off text appears, clean copy written or not; plain paragraphs with no quote stay correct where a quote would render badly.
-- **Only quoted text is wrapped**: unquoted plain-paragraph hand-off text stays plain, so it never looks like a command line.
-- **A line holding a backtick takes a double-backtick span**, one space inside each end. A line that span cannot hold either — one that contains a double-backtick run or starts or ends with a backtick — stays plain quoted text, and must not open with a number and a dot.
+- **Under the label line, the text follows as plain paragraphs in a `>` blockquote**: each line prefixed `> `, a bare `>` line between paragraphs. The quote is optional and the default wherever hand-off text appears, clean copy written or not; plain paragraphs with no quote stay correct where a quote would render badly.
 - **Inside the text: no indentation and no bullets**, quoted or not — both copy as junk.
 - **The quote is a visual marker, never the guarantee.** Whether a terminal copies it cleanly depends on the terminal; the `pbcopy` clean copy is the guarantee of a clean clipboard, and stays mandatory in an interactive session.
 - **Clean copy, in an interactive session only, never a background tick or subagent.** The terminal wraps and indents every rendered line and `/copy` takes the whole reply, so each copy-ready block also goes to a scratch file:
   1. First `git check-ignore -q tmp/copy` from the bundle root. If it exits non-zero, stop the clean copy: write no file, skip steps 2–5, and tell the human the clipboard was not updated.
-  2. Delete `tmp/copy/copy-*.txt`, then write `tmp/copy/copy-1.txt`, `copy-2.txt` … with the Write tool, one per block: the text only, never its label line, with its `>` markers, the wrapping backticks and a double-backtick span's padding spaces dropped, a plain-fallback line keeping its own backticks, and a bare `>` separator line written as a blank line.
+  2. Delete `tmp/copy/copy-*.txt`, then write `tmp/copy/copy-1.txt`, `copy-2.txt` … with the Write tool, one per block: the text only, never its label line, with its `>` markers dropped and a bare `>` separator line written as a blank line.
   3. One block: run `pbcopy < tmp/copy/copy-1.txt` from the bundle root, so it is on the clipboard.
   4. Several blocks: one `pbcopy < <abs path>` line each, which the human runs with `!`.
   5. No `pbcopy` on this machine: print each file's absolute path instead.
@@ -45,9 +43,9 @@ Report like a briefing. The reader scans for two things: what changed, and what 
 
 📋 **WhatsApp → <name>**
 
-> `Hi <name>, the export you asked for is in the shared folder under today's date.`
+> Hi <name>, the export you asked for is in the shared folder under today's date.
 >
-> `Tell me if a column is missing and I will add it.`
+> Tell me if a column is missing and I will add it.
 
 ## Answer vs deliverable
 
