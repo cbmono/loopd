@@ -15,7 +15,7 @@ Three rules this spawn adds, each because the launcher reads nothing but your le
   `tick-delta.sh ledger-target` prints, is
   `* TICK <ISO-8601 timestamp> by <login> open: {{TICK_ID}} · <what you are about to do>`;
   the idle line is `tick-delta.sh record --idle --tick-id {{TICK_ID}}`, never hand-typed.
-  Commit the file `record` prints after `commit`, by that path. That id on a **committed** line is the only way the
+  Step 8 commits the file `record` names after `— commit`, by that path. That id on a **committed** line is the only way the
   launcher learns you finished: an entry still open when your session ends is closed as
   dead by `tick-reap.sh`, and a turn that ends with no line naming the id is stopped and
   closed the same way two minutes after spawn.
