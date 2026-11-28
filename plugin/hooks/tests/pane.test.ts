@@ -1607,7 +1607,7 @@ async function shading(ui: any): Promise<[string, string | undefined][]> {
   return (await ui.drawn()).children.filter((c: any) => !c.props || (c.props.key !== 'views' && c.props.key !== 'buttons'))
     .map((c: any) => [flat(c), c.type === 'Box' ? c.props.backgroundColor : c.props && c.props.backgroundColor] as [string, string | undefined])
 }
-const SHADE = '#2c2f37'
+const SHADE = 'bashMessageBackgroundColor'
 
 test('METRICS PANE: every other figure in a group is shaded, the first never; a header never; parity restarts at each group and counts figures, not lines', ONLY, async ($, on) => {
   const w = metricsWorld(SNAP, MET3)

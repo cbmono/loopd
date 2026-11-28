@@ -1052,7 +1052,8 @@ let held = new Map<string, Held>()
 // plugin/themes/loopd.json success); peach for the bundle name and PROJECTS, sky for work and
 // active, teal for a bar's done part, deep blue for the rule and a bar's open part; the text
 // white and grey for quiet, as before. The buttons take the muted three: teal Answer, deep blue
-// Refresh, plum Close. Slate, a few steps off the dark pane, behind every other Metrics figure.
+// Refresh, plum Close. Behind every other Metrics figure a theme key, not a hex, so the band
+// follows /theme: measured a few steps off the pane in dark, light and loopd (tests/plugin-theme.test.sh).
 const NEEDS_YOU = { color: '#DA627D' }
 const DONE = { color: '#76d6a4' }
 const HEAD = { color: '#FCA17D' }
@@ -1062,7 +1063,7 @@ const TEXT = { color: '#f5f5f5' }
 const MUTED = { color: '#6c7488' }
 const RULE = { color: '#33658A' }
 const PLUM = { color: '#9A348E' }
-const SHADE = { backgroundColor: '#2c2f37' }
+const SHADE = { backgroundColor: 'bashMessageBackgroundColor' }
 // The mark's own two, cli-theme.sh's T_PINK and T_BLUE in truecolour.
 const GATE = { color: '#ff7ac2' }
 const TUBE = { color: '#5ea2ff' }
