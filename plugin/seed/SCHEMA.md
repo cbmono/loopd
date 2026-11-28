@@ -1283,8 +1283,16 @@ any of that and are untouched, so an HTTPS bundle that has one still authenticat
 
 **The KB journals shard per month once shared** — `knowledge/log/<YYYY-MM>.md` and
 `knowledge/papercuts/<YYYY-MM>.md`; readers take the flat file and the shards both, so an
-unmounted bundle keeps `knowledge/papercuts.md`. The **`.loopd/log.md`** — the PM's
-tick ledger — is **not** a KB artifact and is never sharded.
+unmounted bundle keeps `knowledge/papercuts.md`.
+
+**The tick ledger shards per UTC month too** — `.loopd/log/<YYYY-MM>.md`, the PM's, and
+**not** a KB artifact. A writer appends to the file `tick-delta.sh ledger-target` prints: the
+flat **`.loopd/log.md`** while one exists, else the current month's shard, created bare (no
+heading) when missing. A `close:` line goes beside its open line, in whichever file holds
+it, even after the month turned, and `record` prints that file for the commit. Readers take
+the flat file plus this month's and last month's shards; a full-history reader takes every
+shard. No merge driver: two clones appending to one shard rebase exactly as they did on the
+flat file.
 
 **`.loopd/upstream-proposals.md` holds the papercut proposals for loopd PLUGIN surfaces**,
 which no project in an instance owns. A surface is a plugin surface only when its name
@@ -1318,7 +1326,7 @@ before its proposal, or written after that proposal's `done` or `dismissed` row,
 
 The file is tracked and committed with `commit-as.sh` — by the PM at the tick, by
 `/loopd:close-project` at closeout — and it sits outside `knowledge/` on purpose: never
-KB-synced, never sharded, never read as a concept doc. `papercuts.sh pass` refuses while a
+KB-synced, kept as one file, never read as a concept doc. `papercuts.sh pass` refuses while a
 well-formed entry since the last pass names a plugin surface with no `proposal` or bare
 `dismissed` row under `## Entries` dated from the entry to the pass — an `in-progress`,
 `done` or `dismiss --proposed` row never releases it; a malformed entry is counted on its own and never classified. A `👉 do` row may

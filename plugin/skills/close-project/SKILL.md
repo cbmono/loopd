@@ -182,7 +182,7 @@ closeout agent with a message** — dispatch a fresh one.
 idempotent, and it takes **no tick lock** — the tick's entry-time ledger/lock dance is
 skipped, because a closeout that adopted the tick's re-entry logic would either deadlock
 behind a live tick or re-run a removal that already happened. For the same reason, do not
-start a closeout while a tick is in flight: both write `.loopd/log.md`, the KB and task
+start a closeout while a tick is in flight: both write the tick ledger, the KB and task
 documents in one working tree. Wait for the loop's notification, or stop the loop first.
 
 **Two decisions never leave this thread.** They are the agent's escalation path and never
@@ -301,7 +301,8 @@ is, while the log entry still names the human who decided.
 
 3. **Record the closeout.** Get a timestamp (`date -u +%Y-%m-%dT%H:%M:%SZ`) and the
    login closing it (`${CLAUDE_PLUGIN_ROOT}/scripts/decision-stamp.sh --self`). Prepend
-   a dated **Project closed** entry to `.loopd/log.md` (newest-first), stamped
+   a dated **Project closed** entry at the head of `<ledger>`, the file
+   `${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh ledger-target` prints (newest-first), stamped
    `by <login>`, naming the
    project, its merged PR(s) as `[<repo>#<n>](url)`, the `Finding`(s) it produced
    (KB links), a one-line outcome, and `papercuts pass refused: <surfaces>` when step 2's
@@ -313,7 +314,7 @@ is, while the log entry still names the human who decided.
    commit — reference it as "removed in the closing commit".)
 
    **For a retained project, say so and name what was pruned** — step 7's command
-   prints a ready-made `.loopd/log.md fragment` line for exactly this: which directories went
+   prints a ready-made `log.md fragment` line for exactly this: which directories went
    and what was kept. Without it a reader six months out cannot tell a deliberately
    partial folder from a damaged one. Run step 7 first if you want the fragment in
    hand; the entry is committed in step 7's commit either way.
@@ -408,12 +409,12 @@ is, while the log entry still names the human who decided.
    when the stamped deliverables changed — which is how a closed project's deliverables
    stay findable. Under `--dry-run`, run it
    **without** `--apply`: it reports the
-   exact removal or prune and changes nothing. Keep its `.loopd/log.md fragment` line for
+   exact removal or prune and changes nothing. Keep its `log.md fragment` line for
    step 3's entry.
 
    Then stage and commit:
 
-   * **removed** — the `git rm` already staged the deletion; add the `.loopd/log.md` /
+   * **removed** — the `git rm` already staged the deletion; add `<ledger>` /
      objective / KB edits by explicit path.
    * **retained** — `git add -A -- projects/<slug>` (explicit path), and commit it with
      `projects/CLOSED.md` beside it when the script wrote or refreshed the stanza (it
@@ -426,7 +427,7 @@ is, while the log entry still names the human who decided.
      carry exists on exactly one machine.
 
    Commit via `${CLAUDE_PLUGIN_ROOT}/scripts/commit-as.sh project-manager "chore: close <slug> project" --stage -- <path>...`,
-   naming every path — including `projects/<slug>`, `projects/CLOSED.md` and, when step 2
+   naming every path — including `projects/<slug>`, `<ledger>`, `projects/CLOSED.md` and, when step 2
    wrote it, `.loopd/upstream-proposals.md`. **Author it
    as `project-manager`, never as `human`**: `human` is the one role every guard trusts
    (it skips the promotion-authority check and the explicit-path requirement), and an
@@ -434,7 +435,7 @@ is, while the log entry still names the human who decided.
    **Run `${CLAUDE_PLUGIN_ROOT}/scripts/validate-bundle.sh` after the folder step and before committing** —
    validating beforehand cannot see a reference that only dangles once the folder is
    gone, which is the whole failure class step 6 exists to prevent. Zero errors is the
-   gate. Print the closing commit SHA and the `.loopd/log.md` entry. For a removal, remind the
+   gate. Print the closing commit SHA and the `<ledger>` entry. For a removal, remind the
    user the full record stays recoverable via `git log -- projects/<slug>/`; for a
    retention, that the folder is deliberately partial and the log entry says how.
 
@@ -465,7 +466,7 @@ is, while the log entry still names the human who decided.
    where `SNAPSHOT.json` is absent (the board's off switch), and a non-zero exit never
    fails the closeout: name it in your report and carry on.
 
-**Report back** — one tight summary: what the cataloguer folded in, the `.loopd/log.md` entry,
+**Report back** — one tight summary: what the cataloguer folded in, the `<ledger>` entry,
 the closing commit SHA, this project's worktree lines, and anything you skipped. You never
 promoted a task and you never merged a pull request; say so if either was ever in
 question.
