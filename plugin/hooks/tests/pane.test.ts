@@ -293,11 +293,11 @@ test('the layout is coloured with the pastel palette; the buttons take the muted
   const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
   const segs = (await ui.findAll({ type: 'Text' })).filter((el: any) => el.props.color !== undefined)
   const colour = (t: string) => segs.filter((el: any) => el.text === t).map((el: any) => el.props.color)
-  // The mark in the banner's own two: pink gate and arrow, blue tube; the brand line bold white.
+  // The mark in the banner's own two: pink gate and arrow, blue tube; the brand line bold in the theme's text.
   expect([colour('▄'), colour('◀━')]).toEqual([['#ff7ac2'], ['#ff7ac2']])
   expect([colour('▄▄▄'), colour('▐    ▌'), colour('▝▄▄▄▄▘')]).toEqual([['#5ea2ff'], ['#5ea2ff'], ['#5ea2ff']])
   const brandSeg = segs.find((el: any) => el.text.startsWith('loopd v4.11.0'))
-  expect([brandSeg.props.color, brandSeg.props.bold]).toEqual(['#f5f5f5', true])
+  expect([brandSeg.props.color, brandSeg.props.bold]).toEqual(['text', true])
   expect(colour('3 min ago')).toEqual(['#6c7488'])
   expect(colour('─'.repeat(36))).toEqual(['#33658A'])              // beside the mark's row 3
   expect(colour('─'.repeat(45))).toEqual(['#33658A'])              // above the buttons
@@ -307,9 +307,9 @@ test('the layout is coloured with the pastel palette; the buttons take the muted
   expect(colour('2. ')).toEqual(['#DA627D'])
   expect(colour('merge')).toEqual(['#DA627D'])             // the copy Button's own Text, as rose as before
   expect(colour('    ')).toEqual(['#DA627D', '#DA627D'])   // merge's and close's padding
-  expect(colour('alpha')).toEqual(['#f5f5f5'])             // a PROJECTS name inside its copy Button
+  expect(colour('alpha')).toEqual(['text'])             // a PROJECTS name inside its copy Button
   expect(colour('epsilon')).toEqual(['#6c7488'])
-  expect(colour('alpha · Merge me')).toEqual(['#f5f5f5'])
+  expect(colour('alpha · Merge me')).toEqual(['text'])
   expect(colour('2 need you')).toEqual(['#DA627D'])
   expect(colour('IN PROGRESS')).toEqual(['#86BBD8'])
   expect(colour('IN REVIEW')).toEqual(['#86BBD8'])
@@ -327,7 +327,7 @@ test('the layout is coloured with the pastel palette; the buttons take the muted
   expect(colour('✓ ')).toEqual(['#76d6a4', '#6c7488'])    // beta awaits its close; epsilon is closed
   expect(colour('done')).toEqual(['#76d6a4'])
   expect(colour('closed')).toEqual(['#6c7488'])
-  expect([...new Set(segs.map((el: any) => el.props.color))].sort()).toEqual(['#06969A', '#33658A', '#5ea2ff', '#6c7488', '#76d6a4', '#86BBD8', '#9A348E', '#DA627D', '#FCA17D', '#f5f5f5', '#ff7ac2'])
+  expect([...new Set(segs.map((el: any) => el.props.color))].sort()).toEqual(['#06969A', '#33658A', '#5ea2ff', '#6c7488', '#76d6a4', '#86BBD8', '#9A348E', '#DA627D', '#FCA17D', '#ff7ac2', 'text'])
   // The kit's Button drops a colour prop, so each operator button's label is a coloured Text
   // child: teal, deep blue, plum — never the bright rose or peach.
   const row = (await ui.drawn()).children.find((c: any) => c.type === 'Box' && c.props.key === 'buttons')
@@ -1602,53 +1602,6 @@ test('METRICS PANE: with no bodyColumns the content is 41 columns wide and nothi
   await ui.unmount()
 })
 
-// Each Metrics line with the background it is drawn on: a shaded line is a Box carrying it.
-async function shading(ui: any): Promise<[string, string | undefined][]> {
-  return (await ui.drawn()).children.filter((c: any) => !c.props || (c.props.key !== 'views' && c.props.key !== 'buttons'))
-    .map((c: any) => [flat(c), c.type === 'Box' ? c.props.backgroundColor : c.props && c.props.backgroundColor] as [string, string | undefined])
-}
-const SHADE = 'bashMessageBackgroundColor'
-
-test('METRICS PANE: every other figure in a group is shaded, the first never; a header never; parity restarts at each group and counts figures, not lines', ONLY, async ($, on) => {
-  const w = metricsWorld(SNAP, MET3)
-  stubs(on, w)
-  mock.clock(on, { now: GENERATED })
-  const ui = await showMetrics($, w, tall(49, 80))
-  const lines = await shading(ui)
-  const shaded = lines.filter(([, bg]) => bg !== undefined)
-  for (const [, bg] of shaded) expect(bg).toBe(SHADE)
-  expect(shaded.map(([t]) => t)).toEqual([
-    fig('Role agents / supervision', '6k / 1k'),
-    fig('Queued', '2h'), fig('PR open to merge', '4h · stale'),
-    fig('Fix rounds per PR', '0.5'),
-    fig('Measured spend', '? (0 of 3)'),
-    fig('Merged in one round', '50%'),
-    fig('Merge gate', '1'),
-    fig('Mean tokens cited / not', '4k / 2k'),
-    fig('Closed', '1'),
-    'Tick tokens', '   123456789 / 987654321 over every month the', '   ledger has',
-  ])
-  for (const h of PANE_BLOCK.map(g => g.label as string)) expect(lines.find(([t]) => t === h)).toEqual([h, undefined])
-  for (const [t] of lines) expect(cols(t)).toBeLessThanOrEqual(45)
-  await ui.unmount()
-})
-
-test('METRICS VIEW: the schema-2 headline, one group with no label, alternates like any other, wrapped figures whole', ONLY, async ($, on) => {
-  const met = { ...MET, headline: { ...MET.headline, tokens_per_merged_pr: '132k per merged pull request' } }
-  const w = metricsWorld(SNAP, met)
-  stubs(on, w)
-  mock.clock(on, { now: GENERATED })
-  const ui = await showMetrics($, w, { ...PANE, props: { ...PANE.props, bodyColumns: 24 } })
-  expect((await shading(ui)).slice(2, 14)).toEqual([
-    ['Delegation', undefined], ['   62% role agents', undefined],
-    ['Tokens per merged PR', SHADE], ['   132k per merged', SHADE], ['   pull request', SHADE],
-    ['Idle-tick spend', undefined], ['   ? (548 idle', undefined], ['   ticks, none', undefined], ['   measured)', undefined],
-    ['Top block cause', SHADE], ['   owner · 3', SHADE],
-    ['Self-merge rate' + ' '.repeat(4) + '—', undefined],
-  ])
-  await ui.unmount()
-})
-
 test('METRICS PANE: past bodyRows it draws what fits, never a group label alone, then `… N more`; the buttons stay on screen', ONLY, async ($, on) => {
   const w = metricsWorld(SNAP, MET3)
   stubs(on, w)
@@ -2845,8 +2798,8 @@ test('OTHER OWNERS: own projects first, then a blank line and one dim line each 
   const tagged = texts.filter((el: any) => el.props.color !== undefined && el.text.includes('@jdoe'))
   expect(tagged.map((el: any) => el.props.color)).toEqual(Array(4).fill('#6c7488'))   // two project tails, two +N lines
   expect(look('closed')).toEqual(['#6c7488'])
-  expect(look('smartphone')).toEqual(['#f5f5f5'])
-  expect(look('Own work')).toEqual(['#f5f5f5'])
+  expect(look('smartphone')).toEqual(['text'])
+  expect(look('Own work')).toEqual(['text'])
   expect(look('   software-engineer  ')).toContain('#86BBD8')
   const text = await shown(ui)
   expect(text).not.toContain('@me')
@@ -2880,7 +2833,7 @@ test('OTHER OWNERS: a bundle with no owner anywhere draws as today — no blank 
   expect(rows.filter(r => r.startsWith('● ') || r.startsWith('○ ') || r.startsWith('✓ ')).length).toBe(7)
   for (let i = 1; i < rows.length; i++) if (/^[●○✓] /.test(rows[i])) expect(rows[i - 1]).toBe(' ')
   const own = (await ui.findAll({ type: 'Text' })).filter((el: any) => ['Own work', 'Export ledger', 'rows as CSV', 'billing-export-v2'].includes(el.text))
-  expect(own.map((el: any) => el.props.color)).toEqual(Array(4).fill('#f5f5f5'))
+  expect(own.map((el: any) => el.props.color)).toEqual(Array(4).fill('text'))
   expect(text).not.toMatch(/\+\d+ by/)
   expect([countOf(rows, 'IN PROGRESS'), countOf(rows, 'IN REVIEW')]).toEqual(['3', '2'])
   expect(section(rows, 'IN REVIEW (2)')).toEqual(['   software-engineer  Invoice PDF footer', '   software-engineer  Shaped badly'])

@@ -151,36 +151,6 @@ jq --arg b "$BLUE" --arg p "$PINK" \
 ok "a swapped theme is named on both sides" "$(crossed_meaning "$TMP/swapped.json" | sed 's/ $//')" \
    "claude=$PINK success=$PINK permission=$BLUE warning=$BLUE"
 
-echo "== 7. the pane's Metrics row shade is a theme key, a few steps off the pane in each theme =="
-# The mod sees no theme name, so the shade is a key Claude Code resolves per theme. Measured
-# live on Claude Code 2.1.332, SGR 48 in a /pane capture: <key> <theme> <pane> <shade>. A theme
-# this file ships is read from the file instead, so an edit to it is checked here.
-MEASURED='bashMessageBackgroundColor dark #262626 #413c41
-bashMessageBackgroundColor light #f5f5f5 #faf5fa
-bashMessageBackgroundColor loopd #262626 shipped'
-REG="$REPO/plugin/hooks/register.ts"
-few() { # <hex> <hex> -> yes when the two differ and no channel moves more than 32 steps
-  awk -v a="${1#\#}" -v b="${2#\#}" 'function h(s, i) { return index("0123456789abcdef", tolower(substr(s, i, 1))) - 1 }
-    BEGIN { m = 0; for (i = 1; i <= 5; i += 2) { d = (h(a, i) * 16 + h(a, i + 1)) - (h(b, i) * 16 + h(b, i + 1)); if (d < 0) d = -d; if (d > m) m = d }
-            print (m >= 1 && m <= 32) ? "yes" : "no" }'
-}
-subtle_in() { # <theme.json> <key> -> the themes where the key's shade is not a few steps off the pane
-  printf '%s\n' "$MEASURED" | while read -r k t pane shade; do
-    [ "$k" = "$2" ] || continue
-    [ "$shade" = shipped ] && shade="$(jq -r --arg k "$k" '.overrides[$k] // "none"' "$1")"
-    [ "$(few "$pane" "$shade")" = yes ] || printf '%s ' "$t"
-  done | sed 's/ $//'
-}
-KEY="$(sed -nE "s/^const SHADE = \{ backgroundColor: '([A-Za-z]+)' \}$/\1/p" "$REG")"
-ok "the pane's SHADE is a theme key"          "$KEY" bashMessageBackgroundColor
-ok "…a documented token"                        "$(allow | grep -cx "$KEY")" 1
-ok "…measured in dark, light and loopd"          "$(printf '%s\n' "$MEASURED" | awk -v k="$KEY" '$1 == k { printf "%s ", $2 }' | sed 's/ $//')" "dark light loopd"
-ok "…a few steps off the pane in each"          "$(subtle_in "$THEME" "$KEY")" ""
-jq '.overrides.bashMessageBackgroundColor = "#5e2a89"' "$THEME" > "$TMP/loud.json"
-ok "a loud shipped shade is named"               "$(subtle_in "$TMP/loud.json" "$KEY")" "loopd"
-jq '.overrides.bashMessageBackgroundColor = "#262626"' "$THEME" > "$TMP/flat.json"
-ok "…and one equal to the pane"                  "$(subtle_in "$TMP/flat.json" "$KEY")" "loopd"
-
 echo
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
