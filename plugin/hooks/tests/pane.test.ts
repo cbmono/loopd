@@ -1602,6 +1602,53 @@ test('METRICS PANE: with no bodyColumns the content is 41 columns wide and nothi
   await ui.unmount()
 })
 
+// Each Metrics line with the background it is drawn on: a shaded line is a Box carrying it.
+async function shading(ui: any): Promise<[string, string | undefined][]> {
+  return (await ui.drawn()).children.filter((c: any) => !c.props || (c.props.key !== 'views' && c.props.key !== 'buttons'))
+    .map((c: any) => [flat(c), c.type === 'Box' ? c.props.backgroundColor : c.props && c.props.backgroundColor] as [string, string | undefined])
+}
+const SHADE = '#2c2f37'
+
+test('METRICS PANE: every other figure in a group is shaded, the first never; a header never; parity restarts at each group and counts figures, not lines', ONLY, async ($, on) => {
+  const w = metricsWorld(SNAP, MET3)
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  const ui = await showMetrics($, w, tall(49, 80))
+  const lines = await shading(ui)
+  const shaded = lines.filter(([, bg]) => bg !== undefined)
+  for (const [, bg] of shaded) expect(bg).toBe(SHADE)
+  expect(shaded.map(([t]) => t)).toEqual([
+    fig('Role agents / supervision', '6k / 1k'),
+    fig('Queued', '2h'), fig('PR open to merge', '4h · stale'),
+    fig('Fix rounds per PR', '0.5'),
+    fig('Measured spend', '? (0 of 3)'),
+    fig('Merged in one round', '50%'),
+    fig('Merge gate', '1'),
+    fig('Mean tokens cited / not', '4k / 2k'),
+    fig('Closed', '1'),
+    'Tick tokens', '   123456789 / 987654321 over every month the', '   ledger has',
+  ])
+  for (const h of PANE_BLOCK.map(g => g.label as string)) expect(lines.find(([t]) => t === h)).toEqual([h, undefined])
+  for (const [t] of lines) expect(cols(t)).toBeLessThanOrEqual(45)
+  await ui.unmount()
+})
+
+test('METRICS VIEW: the schema-2 headline, one group with no label, alternates like any other, wrapped figures whole', ONLY, async ($, on) => {
+  const met = { ...MET, headline: { ...MET.headline, tokens_per_merged_pr: '132k per merged pull request' } }
+  const w = metricsWorld(SNAP, met)
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  const ui = await showMetrics($, w, { ...PANE, props: { ...PANE.props, bodyColumns: 24 } })
+  expect((await shading(ui)).slice(2, 14)).toEqual([
+    ['Delegation', undefined], ['   62% role agents', undefined],
+    ['Tokens per merged PR', SHADE], ['   132k per merged', SHADE], ['   pull request', SHADE],
+    ['Idle-tick spend', undefined], ['   ? (548 idle', undefined], ['   ticks, none', undefined], ['   measured)', undefined],
+    ['Top block cause', SHADE], ['   owner · 3', SHADE],
+    ['Self-merge rate' + ' '.repeat(4) + '—', undefined],
+  ])
+  await ui.unmount()
+})
+
 test('METRICS PANE: past bodyRows it draws what fits, never a group label alone, then `… N more`; the buttons stay on screen', ONLY, async ($, on) => {
   const w = metricsWorld(SNAP, MET3)
   stubs(on, w)
