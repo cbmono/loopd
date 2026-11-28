@@ -179,7 +179,7 @@ ok "…at least one paragraph under it" "$([ "$(wc -l <<<"$EX")" -ge 2 ] && echo
 text() { tail -n +2 <<<"$1"; }
 inner() { sed -E 's/^> ?//; s/^`` (.*) ``$/\1/; s/^`([^`]*)`$/\1/' <<<"$(text "$1")"; }
 junk() { grep -c -E '^([[:space:]]|[-*+] )' <<<"$(inner "$1")" | tr -d ' '; }
-unwrapped() { grep -c -v -E '^>$|^> `[^`]+`$|^> `` .+ ``$' <<<"$(text "$1")" | tr -d ' '; }
+unwrapped() { grep -c -v -E '^>$|^> `[^`]+`$|^> `` ([^`]|`[^`])+ ``$' <<<"$(text "$1")" | tr -d ' '; }
 ok "…every line under the label is > plus one code span" "$(unwrapped "$EX")" 0
 ok "…paragraphs split by a bare > line"   "$(grep -c '^>$' <<<"$EX" | tr -d ' ')" 1
 ok "…no indentation or bullet inside the span" "$(junk "$EX")" 0
@@ -189,6 +189,8 @@ ok "mutant: a wrapped - x bullet in the span -> check FAILS" "$(junk "$(example 
 ok "mutant: a wrapped indented line in the span -> check FAILS" "$(junk "$(example <(mutate '> `   x`'))")" 1
 ok "a wrapped numbered step passes both checks" "$(junk "$(example <(mutate '> `1. Do X`'))")|$(unwrapped "$(example <(mutate '> `1. Do X`'))")" "0|0"
 ok "mutant: one quoted but unwrapped line -> check FAILS" "$(unwrapped "$(example <(mutate '> unwrapped'))")" 1
+ok "a double-backtick span holding a backtick passes" "$(unwrapped "$(example <(mutate '> `` a `b` line ``'))")" 0
+ok "mutant: two double-backtick spans on one line -> check FAILS" "$(unwrapped "$(example <(mutate '> `` first `` and `` second ``'))")" 1
 ok "mutant: one unquoted line in the example -> check FAILS" "$(unwrapped "$(example <(mutate 'unquoted'))")" 1
 
 SHARED=('Always link to the real artifacts' 'Lead with the outcome' '`prom` or `mrg`')
@@ -202,7 +204,7 @@ ok "…and its Output style section is one pointer line" "$(awk '/^### Output st
 
 echo
 total=$((pass + fail))
-ok "exactly 81 assertions ran"            "$total" 81
+ok "exactly 83 assertions ran"            "$total" 83
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"
