@@ -41,6 +41,9 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    takes the instance's `org`, an explicit `<owner>/<repo>` stays as given — and suggest an
    `assignee` (see `agents/index.md`), and set `ui: true` when the task changes a screen a
    human looks at — the PR then carries a screenshot (`SCHEMA.md` → `ui:`).
+   **Before you write a test criterion for a build draft, read the target repo's own test
+   rules** — its `CLAUDE.md` and `.claude/rules/` — and follow them: never ask for a test
+   the repo says a change of that kind does not carry.
    For **`kind: research`** instead turn the project's `deliverables` into concrete,
    reviewable `acceptance_criteria` — no `target_repo`, no code `assignee`. **Before you
    write any `open_questions` entry**, run

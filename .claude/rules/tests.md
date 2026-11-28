@@ -20,7 +20,7 @@ bash tests/<one>.test.sh      # still fine while you iterate on one harness
 ```
 
 `--changed` is the same selection CI takes on a plugin-only PR — any path outside `plugin/`
-buys the full suite, and since every change carries its test that is every PR — because CI runs
+buys the full suite, which is most PRs because a behaviour change carries its test — because CI runs
 `tests/run.sh --ci` — one implementation, and `tests/ci-workflow.test.sh` fails if the
 workflow grows a second copy. It reads committed, uncommitted and untracked paths against
 `origin/HEAD` (`--base <ref>` for another base). **No changed path runs the core; a changed
@@ -125,6 +125,7 @@ guard and leave its harness behind, with the required check green.
 
 ## Rules
 
+- **A test pins behaviour a user or the loop depends on** — scripts, state files, parsing, gates, counts, links, the row budget that decides what is shown or cut. **A pure look-and-feel change** — colours, shading, spacing, glyphs, headers, layout, the wording of a rendered row — **adds no harness and no `plugin/hooks/tests/*.test.ts` case**; its PR says `look and feel: no test` instead of a criterion row demanding one. Existing tests stay.
 - **`ok()` compares actual to expected, in that argument order**, and every harness prints its own `pass=/fail=` (or `N passed, N failed`) line and exits non-zero on any failure. Keep both.
 - **Harnesses live here, never under `/plugin/`.** Everything under `plugin/` ships into every instance, and a fixture harness is not machinery an instance needs.
 - **A test that only asserts the refusal is vacuous.** Assert **both directions** — that the guard fires *and* that the normal path still works. "It refuses in a worktree" alone would pass a script that refuses everywhere (the retired `installer-worktree-guard` harness's header said so; `team-setup.test.sh` §7 keeps the positive half).
