@@ -719,12 +719,13 @@ function draw($: any, e: any, now: number): any {
       const blocks: { lines: any[]; figure: boolean }[] = []
       for (const g of metrics.groups) {
         if (g.label) blocks.push({ lines: [line(g.label, HEAD)], figure: false })
-        for (const { label, value, stale } of g.rows) {
+        g.rows.forEach(({ label, value, stale }, i) => {
           const v = stale ? value + ' · stale' : value
-          const look = value === '—' || value === '?' ? MUTED : TEXT
-          blocks.push({ figure: true, lines: cols(label) + 2 + cols(v) <= W ? [row(seg(label, MUTED), seg(gap(cols(label) + cols(v))), seg(v, look))]
-            : [line(label, MUTED), ...wrap(v, Math.max(1, W - 3), Infinity).map(l => row(seg('   '), seg(l, look)))] })
-        }
+          const look = value === '—' || value === '?' ? MUTED : i % 2 ? ON_SHADE : TEXT
+          const lines = cols(label) + 2 + cols(v) <= W ? [row(seg(label, MUTED), seg(gap(cols(label) + cols(v))), seg(v, look))]
+            : [line(label, MUTED), ...wrap(v, Math.max(1, W - 3), Infinity).map(l => row(seg('   '), seg(l, look)))]
+          blocks.push({ figure: true, lines: i % 2 ? lines.map(l => Box({ ...SHADE, children: [l] })) : lines })
+        })
       }
       const body = toint(e && e.props && e.props.scroll ? e.props.scroll.bodyRows : 0)
       const room = body > 0 ? body - VIEW_LINES - head.length - BUTTON_LINES : Infinity
@@ -1051,16 +1052,19 @@ let held = new Map<string, Held>()
 // plugin/themes/loopd.json success); peach for the bundle name and PROJECTS, sky for work and
 // active, teal for a bar's done part, deep blue for the rule and a bar's open part; the text
 // white and grey for quiet, as before. The buttons take the muted three: teal Answer, deep blue
-// Refresh, plum Close.
+// Refresh, plum Close. Text is the theme's own `text`, so it reads on a light pane too; behind every
+// other Metrics figure a fixed dark slate, whose values keep the white they need on it.
 const NEEDS_YOU = { color: '#DA627D' }
 const DONE = { color: '#76d6a4' }
 const HEAD = { color: '#FCA17D' }
 const WORK = { color: '#86BBD8' }
 const FILL = { color: '#06969A' }
-const TEXT = { color: '#f5f5f5' }
+const TEXT = { color: 'text' }
 const MUTED = { color: '#6c7488' }
 const RULE = { color: '#33658A' }
 const PLUM = { color: '#9A348E' }
+const SHADE = { backgroundColor: '#2c2f37' }
+const ON_SHADE = { color: '#f5f5f5' }
 // The mark's own two, cli-theme.sh's T_PINK and T_BLUE in truecolour.
 const GATE = { color: '#ff7ac2' }
 const TUBE = { color: '#5ea2ff' }
