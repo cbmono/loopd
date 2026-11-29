@@ -33,7 +33,8 @@ data-handling, units, and where to route authoritative data questions.
 ## When knowledge/ is mounted from another repo
 
 `knowledge: { repo, path, ref? }` in `instance.config.json` (`SCHEMA.md` → "A mounted
-knowledge base") means several people write this KB. Absent the key nothing below applies.
+knowledge base") means several people write this KB. Absent the key only the index rule
+below applies — read-only `knowledgeSources[]` alone leave `knowledge/` this bundle's own folder.
 
 - **Pull before you write a `Service` doc** — `${CLAUDE_PLUGIN_ROOT}/scripts/kb-sync.sh pull`. Two people
   re-cataloguing one service is the single genuine content conflict, so take the current

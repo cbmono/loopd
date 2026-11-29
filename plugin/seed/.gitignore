@@ -113,6 +113,9 @@ instance.config.local.json
 /.loopd/kb.git/
 /.loopd/kb-src/
 
+# Read-only knowledge sources (`knowledgeSources`, scripts/kb-sync.sh mount).
+/knowledge-sources/
+
 # Copies refresh-seeds.sh keeps when it merges a seed change in — the file it replaced,
 # and any merge it could not resolve, with its conflict markers. Derived and per-machine:
 # nothing in the bundle tree ever carries a conflict marker, and nothing here needs

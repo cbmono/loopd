@@ -11,7 +11,10 @@
 # name, is still read as a deprecated alias when the new one is unset, with a note.
 # A mount into a repo with no commits is refused, naming it; --allow-empty is kb-migrate.sh's,
 # which populates exactly that repo and whose first commit creates the branch.
-# Exit: 0 done · 1 refused or failed (reported) · 2 usage · 3 no `knowledge` key.
+# `knowledgeSources[]` mount and pull with or without `knowledge`; only `commit` needs it.
+# Exit: 0 done · 1 refused or failed (reported) · 2 usage · 3 nothing to do: for `mount`,
+# `pull` and `status`, neither a `knowledge` key nor a valid `knowledgeSources[]` entry;
+# for `commit`, no `knowledge` key.
 # Reasoning, and why the mount is a nested clone: ai-bridge-v3/task-021.
 set -uo pipefail
 
@@ -318,8 +321,18 @@ if not isinstance(v,list): sys.exit(0)
 for i,e in enumerate(v):
     if not isinstance(e,dict) or not e.get("repo"): continue
     repo=str(e["repo"]); name=repo.rstrip("/").split("/")[-1].replace(".git","")
+    if name in ("",".",".."): continue
     print("\t".join([str(i),repo,str(e.get("path") or "/"),str(e.get("ref") or "main"),name]))
 ' 2>/dev/null
+}
+
+sources_configured() { [ -n "$(each_source)" ]; }
+
+ignore_sources() {
+  local gi="$INST/.gitignore"
+  grep -qxF '/knowledge-sources/' "$gi" 2>/dev/null && return 0
+  [ -s "$gi" ] && [ -n "$(tail -c 1 "$gi")" ] && printf '\n' >> "$gi"
+  printf '/knowledge-sources/\n' >> "$gi"
 }
 
 # Two repos with one basename would share a destination, and the second would land as a
@@ -506,16 +519,21 @@ push_with_one_retry() {
 # --- commands ----------------------------------------------------------------
 case "$cmd" in
   mount)
-    kb_configured || { say "no 'knowledge' key in instance.config.json — knowledge/ is this bundle's own folder."; exit 3; }
-    mount_writable
-    mount_sources
+    has_sources=0; sources_configured && has_sources=1
+    if kb_configured; then mount_writable
+    elif [ "$has_sources" -eq 0 ]; then
+      say "no 'knowledge' key in instance.config.json — knowledge/ is this bundle's own folder."; exit 3
+    fi
+    [ "$has_sources" -eq 0 ] || { ignore_sources; mount_sources; }
     ;;
   pull)
-    kb_configured || exit 3
-    kb_vars
-    pull_one "$KBGIT" "$KB_REF" "$KB_REPO"
+    if kb_configured; then kb_vars; pull_one "$KBGIT" "$KB_REF" "$KB_REPO"
+    elif ! sources_configured; then exit 3
+    fi
+    seen=""
     while IFS=$'\t' read -r i repo path ref name; do
       [ -n "${repo:-}" ] || continue
+      printf '%s' "$seen" | grep -qxF -- "$name" && continue; seen="$seen$name"$'\n'
       pull_one "$SRCROOT/$name.git" "$ref" "$(safe_url "$repo")"
     done <<EOF
 $(each_source)
@@ -523,7 +541,21 @@ EOF
     exit 0
     ;;
   status)
-    kb_configured || exit 3
+    if ! kb_configured; then
+      sources_configured || exit 3
+      unmounted=0; seen=""
+      while IFS=$'\t' read -r i repo path ref name; do
+        [ -n "${repo:-}" ] || continue
+        printf '%s' "$seen" | grep -qxF -- "$name" && continue; seen="$seen$name"$'\n'
+        source_sparse "$path" >/dev/null || { warn "read-only $(safe_url "$repo") is never mounted: its path escapes the repository"; continue; }
+        if [ -d "$SRCROOT/$name.git" ]; then say "read-only $(safe_url "$repo") is mounted at knowledge-sources/$name"
+        else warn "read-only $(safe_url "$repo") is configured but not mounted"; unmounted=1; fi
+      done <<EOF
+$(each_source)
+EOF
+      [ "$unmounted" -eq 0 ] || { ab_say_run "kb-sync:  " kb-sync.sh mount >&2; exit 1; }
+      exit 0
+    fi
     kb_vars
     [ -d "$KBGIT" ] || { warn "knowledge is configured but not mounted. Mount it with:"
       ab_say_run "kb-sync:  " kb-sync.sh mount >&2

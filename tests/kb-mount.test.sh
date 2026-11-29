@@ -670,6 +670,96 @@ ok "…names the empty mount" "$(has "$out" 'knowledge/ is mounted but EMPTY')" 
 ok "…and the command that completes it later" "$(has "$out" 'kb-sync.sh pull')" yes
 ok "…without a stale-edits warning" "$(has "$out" 'uncommitted edits')" no
 
+echo "== knowledgeSources[] mount with or without a knowledge key =="
+
+srcs_cfg() { # <dir> <knowledgeSources JSON>
+  mkdir -p "$1/$AB_DIR"; cp "$SEED/SCHEMA.md" "$1/$AB_SCHEMA"
+  printf '{ "org": "acme", "group": "acme", "authorEmail": "e@example.com", "knowledgeSources": %s }\n' "$2" > "$1/instance.config.json"
+}
+for js in '[]' '[ { "path": "/" }, "x", { "repo": "" }, { "repo": "x/.." } ]'; do
+  NE="$TMP/neither"; rm -rf "$NE"; srcs_cfg "$NE" "$js"
+  for c in mount pull status commit; do
+    out="$(bash "$SYNC" --instance "$NE" "$c" 2>&1)"; rc=$?
+    ok "knowledgeSources $js: '$c' exits 3" "$rc" 3
+  done
+  out="$(bash "$SYNC" --instance "$NE" mount 2>&1)"
+  ok "…and mount keeps today's message" "$(has "$out" "no 'knowledge' key in instance.config.json")" yes
+  ok "…and writes nothing" "$([ -e "$NE/.gitignore" ] || [ -e "$NE/knowledge-sources" ] && echo wrote || echo nothing)" nothing
+done
+
+SO1="$TMP/sources-only"; make_bundle "$SO1"; srcs_cfg "$SO1" "[ { \"repo\": \"$BARE2\" } ]"
+( cd "$SO1" && git init --quiet -b main . && git add -A >/dev/null && git commit -qm seed )
+before="$(fingerprint "$SO1")"
+out="$(bash "$SYNC" --instance "$SO1" status 2>&1)"; rc=$?
+ok "sources only, unmounted: status exits 1" "$rc" 1
+ok "…naming the source as not mounted" "$(has "$out" "$BARE2 is configured but not mounted")" yes
+out="$(bash "$SYNC" --instance "$SO1" mount 2>&1)"; rc=$?
+ok "sources only: mount exits 0" "$rc" 0
+ok "…and prints the source it mounted" "$(has "$out" "mounted read-only $BARE2 at knowledge-sources/shared")" yes
+ok "…which is checked out" "$([ -f "$SO1/knowledge-sources/shared/README.md" ] && echo yes || echo no)" yes
+ok "…while knowledge/ stays the bundle's own folder, byte for byte" \
+  "$([ "$before" = "$(fingerprint "$SO1")" ] && echo same || echo differs)" same
+ok "…with no writable gitdir" "$([ -e "$SO1/$AB_DIR/kb.git" ] && echo yes || echo no)" no
+ok "…the corpus ignored by exactly one line" "$(grep -cxF '/knowledge-sources/' "$SO1/.gitignore")" 1
+ok "…and knowledge/ NOT ignored" "$(grep -cxF '/knowledge/' "$SO1/.gitignore")" 0
+bash "$SYNC" --instance "$SO1" mount >/dev/null 2>&1
+ok "a second mount adds no second ignore line" "$(grep -cxF '/knowledge-sources/' "$SO1/.gitignore")" 1
+out="$(bash "$SYNC" --instance "$SO1" status 2>&1)"; rc=$?
+ok "sources only, mounted: status exits 0" "$rc" 0
+ok "…listing the source" "$(has "$out" "read-only $BARE2 is mounted at knowledge-sources/shared")" yes
+
+printf 'new\n' > "$SC2/NEW.md"; ( cd "$SC2" && git add NEW.md && git commit -qm new && git push -q origin main )
+out="$(bash "$SYNC" --instance "$SO1" pull 2>&1)"; rc=$?
+ok "sources only: pull exits 0" "$rc" 0
+ok "…silently on success" "$out" ""
+ok "…and fast-forwards the source" "$([ -f "$SO1/knowledge-sources/shared/NEW.md" ] && echo yes || echo no)" yes
+
+rc=0; bash "$SYNC" --instance "$SO1" commit --message m -- knowledge/findings/alpha.md >/dev/null 2>&1 || rc=$?
+ok "sources only: kb-sync commit still exits 3" "$rc" 3
+finding "$SO1/knowledge/findings/gamma.md" gamma "a local finding beside a source"
+out="$(cd "$SO1" && PATH="$STUBG:$PATH" bash "$REPO/plugin/scripts/commit-as.sh" cataloguer "docs: gamma" --stage -- knowledge/findings/gamma.md 2>&1)"; rc=$?
+ok "sources only: a knowledge/ commit routes to commit-as.sh" "$rc" 0
+ok "…and lands in the bundle" "$(git -C "$SO1" log -1 --format=%s)" "docs: gamma"
+out="$(cd "$SO1" && PATH="$STUBG:$PATH" bash "$REPO/plugin/scripts/commit-as.sh" cataloguer "docs: x" --stage -- knowledge-sources/shared/README.md 2>&1)"; rc=$?
+ok "commit-as.sh refuses a write under knowledge-sources/" "$rc" 5
+ok "…by name" "$(has "$out" 'READ-ONLY mount')" yes
+rc=0; ( cd "$SO1" && PATH="$STUBG:$PATH" bash "$REPO/plugin/scripts/commit-as.sh" cataloguer "docs: x" -- ././/knowledge-sources/shared/README.md ) >/dev/null 2>&1 || rc=$?
+ok "…however the path is spelled" "$rc" 5
+git -C "$SO1" add -f knowledge-sources/shared/README.md
+rc=0; ( cd "$SO1" && PATH="$STUBG:$PATH" bash "$REPO/plugin/scripts/commit-as.sh" cataloguer "docs: x" --all-staged ) >/dev/null 2>&1 || rc=$?
+ok "…and when it is staged under --all-staged" "$rc$(git -C "$SO1" log -1 --format=%s)" "5docs: gamma"
+rc=0; ( cd "$SO1" && PATH="$STUBG:$PATH" bash "$REPO/plugin/scripts/commit-as.sh" cataloguer "docs: x" -- . ) >/dev/null 2>&1 || rc=$?
+ok "…or swept in by a broad pathspec" "$rc$(git -C "$SO1" log -1 --format=%s)" "5docs: gamma"
+git -C "$SO1" reset -q -- knowledge-sources
+
+git init --bare --quiet "$SO1/$AB_DIR/kb.git"
+git --git-dir="$SO1/$AB_DIR/kb.git" remote add origin "$TMP/no-such.git"
+out="$(bash "$SYNC" --instance "$SO1" pull 2>&1)"; rc=$?
+ok "sources only: pull never touches a stray writable gitdir" \
+  "$rc$([ -e "$SO1/$AB_DIR/kb.git/FETCH_HEAD" ] && echo fetched)$out" 0
+
+srcs_cfg "$SO1" "[ { \"repo\": \"$BARE2\" }, { \"repo\": \"$DUP\", \"ref\": \"release\" } ]"
+out="$(bash "$SYNC" --instance "$SO1" pull 2>&1)"
+ok "pull skips a source whose destination another one holds" "$out" ""
+
+SSK="$TMP/stamp-skipped"; srcs_cfg "$SSK" "[ { \"repo\": \"$BARE2\", \"path\": \"../x\" } ]"
+stamp "$SSK"
+ok "a stamp whose only source is skipped says so" "$(has "$out" 'escapes the repository')" yes
+ok "…and never calls it mounted" "$(has "$out" 'keep  knowledge-sources/')" no
+
+SS="$TMP/stamp-sources"; srcs_cfg "$SS" "[ { \"repo\": \"$BARE2\" } ]"
+stamp "$SS"
+ok "sources only: the stamp exits 0" "$rc" 0
+ok "…mounts the source" "$([ -f "$SS/knowledge-sources/shared/README.md" ] && echo yes || echo no)" yes
+ok "…and names it, not knowledge/" "$(printf '%s\n' "$out" | grep -c '^  mount read-only .* at knowledge-sources/shared$' | tr -d ' ')" 1
+ok "…never a knowledge/ mount line" "$(has "$out" 'mounted but EMPTY')$(printf '%s\n' "$out" | grep -c ' at knowledge/$' | tr -d ' ')" no0
+ok "…still seeds knowledge/" "$([ -f "$SS/knowledge/papercuts.md" ] && echo yes || echo no)" yes
+ok "…with one /knowledge-sources/ ignore line" "$(grep -cxF '/knowledge-sources/' "$SS/.gitignore")" 1
+ok "…and knowledge/ not ignored" "$(grep -cxF '/knowledge/' "$SS/.gitignore")" 0
+stamp "$SS"
+ok "a later stamp keeps the source" "$(has "$out" 'keep  knowledge-sources/ (mounted)')" yes
+ok "…and writes no duplicate ignore line" "$(grep -cxF '/knowledge-sources/' "$SS/.gitignore")" 1
+
 echo "== push-state.sh was NOT extended for any of this =="
 ok "push-state.sh names no KB sync" \
   "$(grep -c 'kb-sync' "$REPO/plugin/hooks/push-state.sh" | tr -d ' ')" 0

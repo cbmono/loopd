@@ -294,9 +294,32 @@ named_paths=(${paths[@]+"${paths[@]}"})
 # mounted, knowledge/ is the bundle's own folder and the derived index is regenerated
 # here rather than hand-edited by whoever staged a Finding.
 kb_paths=()
+refuse_sources() { # <path>
+  echo "error: '$1' is a READ-ONLY mount (knowledgeSources[]) — it is never committed." >&2
+  echo "       File the change in its own repository." >&2
+  exit 5
+}
 for p in ${paths[@]+"${paths[@]}"}; do
-  case "$p" in knowledge|knowledge/*|./knowledge|./knowledge/*) kb_paths+=("$p") ;; esac
+  n="$(printf '%s' "$p" | tr -s /)"
+  while case "$n" in ./*) true ;; *) false ;; esac; do n="${n#./}"; done
+  case "$n" in
+    knowledge|knowledge/*) kb_paths+=("$p") ;;
+    knowledge-sources|knowledge-sources/*) refuse_sources "$p" ;;
+  esac
 done
+refuse_staged_sources() {
+  local staged p
+  if ! staged="$(git diff --cached --name-only ${paths[@]+-- "${paths[@]}"})"; then
+    echo "error: could not list staged files (git diff failed) — refusing to commit" >&2
+    exit 3
+  fi
+  while IFS= read -r p; do
+    case "$p" in knowledge-sources|knowledge-sources/*) refuse_sources "$p" ;; esac
+  done <<EOF
+$staged
+EOF
+}
+[ "${#paths[@]}" -gt 0 ] || refuse_staged_sources
 if [ "${#kb_paths[@]}" -gt 0 ]; then
   if [ -d "$repo_root/$AB_DIR/kb.git" ]; then
     echo "error: knowledge/ is a MOUNTED knowledge base — these paths are tracked in" >&2
@@ -352,6 +375,7 @@ if [ "${#paths[@]}" -gt 0 ]; then
     echo "       '$role' (fail closed)." >&2
     exit 3
   fi
+  refuse_staged_sources
 
   selected_index="$(mktemp "${TMPDIR:-/tmp}/commit-as-index.XXXXXX")"
   trap 'rm -f "$selected_index"' EXIT
