@@ -342,7 +342,7 @@ if [ "${#paths[@]}" -gt 0 ]; then
   for p in "${paths[@]}"; do
     if [ "$stage" -eq 1 ] && [ "$has_head" -eq 1 ] && [ ! -e "$p" ] && [ ! -L "$p" ] \
        && [ -z "$(git ls-files -- "$p")" ] \
-       && [ -n "$(git diff --cached --name-only --diff-filter=D -- "$p")" ]; then
+       && [ -n "$(git diff --cached --no-renames --name-only --diff-filter=D -- "$p")" ]; then
       continue
     fi
     to_add+=("$p")
@@ -377,7 +377,7 @@ if [ "${#paths[@]}" -gt 0 ]; then
   # A path staged for DELETION is absent from the index, so the copy above left
   # HEAD's version in place; drop those explicitly or the commit would keep the file.
   if [ "$has_head" -eq 1 ] \
-     && ! git diff --cached --name-only -z --diff-filter=D -- "${paths[@]}" \
+     && ! git diff --cached --no-renames --name-only -z --diff-filter=D -- "${paths[@]}" \
           | GIT_INDEX_FILE="$selected_index" git update-index -z --force-remove --stdin; then
     echo "error: could not stage the deletions for the named paths — refusing to" >&2
     echo "       commit as role '$role' (fail closed)." >&2
