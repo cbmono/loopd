@@ -38,11 +38,13 @@ Most ticks never need it.
 
 # Mode: `yolo`
 
-One mode, deliberately. `yolo` runs a project **all-out** — it delegates *both* gates
-and browser writes.
+One mode, deliberately. `yolo` runs a project **all-out** — it delegates *both* gates,
+browser writes, and a critique concern that carries a recommendation.
 There is no partial variant, and adding ask-first carve-outs
 on top of it is a mistake we already made and reverted: a loop that self-promotes and
-self-merges but stops to ask about a form submit is inconsistent without being safer.
+self-merges but stops to ask about a form submit is inconsistent without being safer. The
+questions that still reach the human ("Questions under `yolo`") are not such a carve-out:
+each is a decision this mode never held.
 
 What it delegates, and to what anchor:
 
@@ -51,9 +53,12 @@ What it delegates, and to what anchor:
 | Promote `draft → ready` | Human only | The loop may promote | The draft is fully refined (`acceptance_criteria` filled) with an **empty** `open_questions` |
 | Merge the PR | Human only | The loop may merge | Independent clearance + required checks green at the exact verified SHA (below) |
 | Browser writes | Ask first | Permitted without asking | The task itself — a write nobody asked for is still out of scope |
+| A critique concern carrying a recommendation | Human answers | The loop takes the recommendation | The critic's class tag `none`, read by core's `yolo-default.sh`, and a `D<n>` the owner can overturn |
 
 The anchor is always a **machine** signal, never a self-report. `yolo` removes the
-human, not the evidence.
+human, not the evidence. **A question the loop cleared is not a human answer**: it empties
+`open_questions` only through `yolo-default.sh`, on the class the critic emitted, and
+`tick-delta.sh check` reports a cleared entry citing a `D<n>` its project does not record.
 
 **Dispatching the `qa-reviewer` fallback is not in this table, because no mode gates it.**
 It used to be a fourth row (gated asked first on exit 5). It is now decided by
@@ -64,9 +69,45 @@ every mode" below.
 
 The loop may set `ready` on a **`kind: build`** draft that is fully refined
 (`acceptance_criteria` filled) and whose `open_questions` is **empty**. Anything with an
-open question stays `draft` and waits for the human — that is not negotiable, because an
-unanswered question means the spec is incomplete, and no amount of autonomy substitutes
-for the missing answer.
+open question stays `draft`: the loop empties that list only by the rule in "Questions under
+`yolo`", and every question that rule escalates waits for the human — that is not
+negotiable, because no amount of autonomy substitutes for an answer only the human has.
+
+## Questions under `yolo`
+
+takes-recommendations: yolo
+
+That line is the declaration core reads, exactly as written: its own line, column 0. **A
+recommendation is taken only through core's `${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh
+--apply <task-doc> <entry>`, and only when it prints `auto`** — a core that does not ship
+that script takes none, and every question waits for the human as before. Never take one
+on a reading of this section.
+
+`auto` records the recommendation as a `D<n>` in the project's `decisions:` naming the
+task, the question and the recommendation, clears the entry citing that `D<n>` with no
+human login, and the tick's close line names it `yolo default: <task> D<n>`. The `D<n>`
+renders a review row; **the owner overturns it by answering that `D<n>`** with anything but
+`ok`, and the tick folds the overturn as it does any decision.
+
+Only a critique concern is taken — a `Q<n>: advisor:` entry whose `### Q<n>` block carries a
+`Recommendation:`, tagged `[class: none]` by the critic, with the same tag on its
+`advisor_notes` receipt. **Everything else waits for the human**:
+
+| Still the human's | How it is recognised |
+|---|---|
+| No recommendation | no `### Q<n>` block, or an empty `Recommendation:` |
+| The recommendation is to ask the human | class `ask-human` |
+| Promoting or merging past a gate the human keeps (a `GATE_FILES` PR, a criteria `✗`) | class `gate` |
+| Spend, credentials, deleting data | class `spend`, `credential`, `deletion` |
+| Overturning an answer the human gave | class `overturn`, or a taken `D<n>` the human answered with anything but `ok` |
+| A pre-mortem or paraphrase-BLOCKER concern | its `pre-mortem:` or `paraphrase:` label |
+| A role agent's question, a `do:` hand-off, a `dispatch refused:` entry | not an `advisor:` entry |
+| An untagged or unreadable entry, or a tag triage lowered | fails closed |
+
+Triage may raise a class toward the human, never lower it. **A `D<n>` the loop took is not
+an answer the human gave**: until the owner acknowledges it, it settles no later concern
+and re-asking it is not an overturn. A taken default is written only while the tick lock
+is held; a session outside a tick leaves the entry for the next tick.
 
 **Nor without verified facts.** Immediately before promoting, run
 `${CLAUDE_PLUGIN_ROOT}/scripts/verified-facts.sh <task-doc>` and promote only on **exit 0**: `missing`, `stale`
@@ -465,7 +506,9 @@ Full browser rules (availability, tab groups, PII): `SCHEMA.md` → "Browser acc
 These hold in every mode. They are the anchors an optimizer is most tempted to relax, so
 treat any pressure to move one as a signal that something else is wrong:
 
-1. **A `draft` with open `open_questions`** — waits for a human answer, always.
+1. **A `draft` with open `open_questions`** — waits for a human answer, always, once
+   `yolo-default.sh` has escalated it: a question with no recommendation, a role agent's
+   question, and every class in "Questions under `yolo`".
 2. **A `blocked` task** — waits for a human decision, always.
 3. **Closing a project** — the loop only ever *proposes* it (`SCHEMA.md` → "Project &
    objective completion"). Closeout deletes the folder; that stays a human call.

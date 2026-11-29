@@ -11,7 +11,8 @@
 #          fold-answers.sh --clear <entry> <note> <doc>  # move that one entry as `<ISO 8601> · <entry> --- <note>`: no human answered, so no `by`
 # `--answer` appends ` --- <text>` to that one open entry first (answer.sh's in-session answer).
 # Exit: 0 done (nothing to move is also 0) · 2 usage · 3 a list it could not round-trip,
-# nothing written · 4 the move would leave one entry in BOTH lists, nothing written.
+# nothing written · 4 the move would leave one entry in BOTH lists, or `--add` would give one
+# `D<n>` label to two entries, nothing written.
 #
 # THE MECHANICAL MOVE ONLY. Baking the answer into `# Context` or a criterion is the
 # model's, before this runs; this script neither writes nor checks it.
@@ -316,6 +317,12 @@ if add_json:
         re.sub(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z(?: by [^\n]*?)? · ", "", a, count=1).split(" --- ", 1)[0]
         for a in ans_q}
     new_q = have + [e for i, e in enumerate(adds) if e not in seen and e not in adds[:i]]
+    taken = {m.group(0) for m in (re.match(r"D\d+(?=: )", e) for e in seen) if m}
+    for e in new_q[len(have):]:
+        m = re.match(r"D\d+(?=: )", e)
+        if m and m.group(0) in taken:
+            die(4, "%s already labels another entry; nothing written" % m.group(0))
+        taken |= {m.group(0)} if m else set()
     if len(new_q) == len(have):
         print("added: 0 entries")
         sys.exit(0)
