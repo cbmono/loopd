@@ -633,6 +633,22 @@ echo "== scenario G: no false positive on a clean run (nothing left running) =="
 assert "no LIVE PROCESS line anywhere once the started process is gone" \
   "$(grep -q '^LIVE PROCESS' <<<"$OUT" && echo 1 || echo 0)"
 
+# ---- scenario H: trees under .claude/worktrees/ are reported, never removed ---
+echo "== scenario H: a repo's and the instance's .claude/worktrees/ trees =="
+g worktree add -q "$REPO/.claude/worktrees/agent-x" -b worktree-agent-x origin/main
+git init -q -b main "$INSTANCE"
+git -C "$INSTANCE" -c user.email=f@f -c user.name=f commit -q --allow-empty -m init
+git init -q --bare -b main "$TMP/instance-origin.git"
+git -C "$INSTANCE" remote add origin "$TMP/instance-origin.git"
+git -C "$INSTANCE" push -q origin main 2>/dev/null
+git -C "$INSTANCE" remote set-head origin main
+git -C "$INSTANCE" worktree add -q "$INSTANCE/.claude/worktrees/session-y" -b worktree-session-y origin/main
+OUT="$(run_pruner)"
+expect "$REPO/.claude/worktrees/agent-x"         '^KEEP'
+expect "$INSTANCE/.claude/worktrees/session-y"   '^KEEP'
+assert "both nested trees still exist after the run" \
+  "$([[ -d "$REPO/.claude/worktrees/agent-x" && -d "$INSTANCE/.claude/worktrees/session-y" ]] && echo 0 || echo 1)"
+
 # ---- verdict ----------------------------------------------------------------
 echo
 echo "pass=$pass fail=$fail"

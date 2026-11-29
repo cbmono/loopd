@@ -1,25 +1,62 @@
 #!/usr/bin/env bash
-#
-# worktree-create.sh — WorktreeCreate hook. Places <worktreeRoot>/<task-id> of the
-# task's `target_repo` on the task's `branch:` and prints it, so a session started as
-# `claude --worktree <task-id>` lands in the tree the task already names.
-#
-#   stdout   the absolute path (the only thing the harness reads)
-#   exit 0   printed it, OR `name` is not a task id — nothing printed, harness decides
-#   exit 1   `name` IS a task id and this could not place it: creation ABORTS
-#
-# Contract measured in docs/spikes/native-worktrees.md (Claude Code 2.1.270).
+# worktree-create.sh — WorktreeCreate hook. A `task-<n>` name places <worktreeRoot>/<task-id>
+# of the task's `target_repo` on its `branch:`. Any other name gets the tree the harness makes
+# with no hook: <repo>/.claude/worktrees/<name> on `worktree-<name>` from origin/<default>
+# (else the cwd's HEAD), <repo> the main clone of the payload's `cwd`; a '/' becomes '+'.
+#   stdout   the absolute path (the only thing the harness reads; empty fails creation)
+#   exit 0   printed it; an existing tree on that branch, or the branch alone, is reused
+#   exit 1   one stderr line, creation ABORTS: a task id it cannot place, or a missing name,
+#            one with '..', a cwd outside git, a tree in the way on another branch, or a
+#            `git worktree add` git refuses, its reason quoted: a deleted tree git still
+#            registers stays refused until the human prunes it (this hook removes nothing)
+# Contract measured in docs/spikes/native-worktrees.md (Claude Code 2.1.270 and 2.1.332).
 set -uo pipefail
 
 abort() { printf 'worktree-create: %s\n' "$1" >&2; exit 1; }
+
+common() { # <dir> — the absolute .git of the repo <dir> belongs to, or nothing
+  local d; d="$(git -C "$1" rev-parse --git-common-dir 2>/dev/null)" || return 1
+  case "$d" in /*) ;; *) d="$1/$d" ;; esac
+  (cd "$d" 2>/dev/null && pwd -P)
+}
 
 payload="$(cat)"
 name="$(printf '%s' "$payload" | sed -n 's/.*"name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
 id="$(printf '%s' "$name" | sed -n 's/^\(task-[0-9][0-9]*\).*/\1/p')"
 
-# Not a task id ⇒ an in-session subagent (`agent-<opaque-id>`) or a human's own name.
-# The payload cannot say which task those serve, so this hook never guesses at one.
-[ -n "$id" ] || exit 0
+# --- not a task id: the harness's own tree ------------------------------------
+if [ -z "$id" ]; then
+  [ -n "$name" ] || abort "the payload names no worktree"
+  case "$name" in .|*..*) abort "worktree name '$name' contains '..' or is '.'" ;; esac
+  name="${name//\//+}"
+  cwd="$(printf '%s' "$payload" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+  gc="$( [ -n "$cwd" ] && common "$cwd")" || gc=""
+  [ -n "$gc" ] || abort "cwd '$cwd' is not inside a git repository"
+  case "$gc" in
+    */.git) REPO="${gc%/.git}" ;;
+    *) REPO="$(git -C "$cwd" rev-parse --show-toplevel 2>/dev/null)" || abort "$cwd has no working tree" ;;
+  esac
+  WT="$REPO/.claude/worktrees/$name"; BR="worktree-$name"
+  if [ -e "$WT" ]; then
+    phys="$(cd "$WT" 2>/dev/null && pwd -P)" || phys=""
+    [ -n "$phys" ] && [ "$(git -C "$WT" rev-parse --show-toplevel 2>/dev/null)" = "$phys" ] &&
+      [ "$(common "$WT")" = "$gc" ] || abort "$WT is in the way and is not a worktree of $REPO"
+    head="$(git -C "$WT" symbolic-ref --short -q HEAD)"
+    [ "$head" = "$BR" ] || abort "$WT is on '${head:-a detached HEAD}', not $BR"
+  elif git -C "$REPO" show-ref --verify --quiet "refs/heads/$BR"; then
+    err="$(git -C "$REPO" worktree add -q "$WT" "$BR" 2>&1 >/dev/null)" ||
+      abort "worktree add on existing branch $BR failed: ${err%%$'\n'*}"
+  else
+    start="$(git -C "$cwd" symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null)"
+    start="$( { [ -n "$start" ] && git -C "$cwd" rev-parse -q --verify "$start^{commit}"; } ||
+      git -C "$cwd" rev-parse -q --verify 'HEAD^{commit}')" || abort "$cwd has no commit to start $BR from"
+    err="$(git -C "$REPO" worktree add -q -b "$BR" "$WT" "$start" 2>&1 >/dev/null)" ||
+      abort "worktree add -b $BR at $WT failed: ${err%%$'\n'*}"
+  fi
+  [ -d "$WT" ] || abort "$WT does not exist after worktree add"
+  printf '%s\n' "$WT"
+  exit 0
+fi
 
 BUNDLE="${CLAUDE_PROJECT_DIR:-}"
 [ -n "$BUNDLE" ] || BUNDLE="$(printf '%s' "$payload" | sed -n 's/.*"cwd"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
@@ -75,12 +112,6 @@ case "$WT" in
   "$WT_ROOT"/*|"$REPOS_ROOT"/_wt/*) ;;
   *) abort "$id records a worktree outside $WT_ROOT: '$WT'" ;;
 esac
-
-common() { # <dir> — the absolute .git of the repo <dir> belongs to, or nothing
-  local d; d="$(git -C "$1" rev-parse --git-common-dir 2>/dev/null)" || return 1
-  case "$d" in /*) ;; *) d="$1/$d" ;; esac
-  (cd "$d" 2>/dev/null && pwd -P)
-}
 
 if [ -d "$WT" ]; then
   # Reuse only a tree that is STILL this repo's worktree on this branch. The path check

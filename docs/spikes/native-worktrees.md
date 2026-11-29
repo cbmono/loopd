@@ -141,3 +141,27 @@ over `git worktree list --porcelain` lock reasons and still deletes nothing;
 `reclaim-worktree.sh` was retired. Both are **untouched by this PR**. The follow-up is
 gated on the tick dispatching each role agent as its own session — the one route where
 `name` is the task id — not on a payload change we do not control.
+
+---
+
+# Re-test, 2026-11-29, Claude Code 2.1.332
+
+**One run of `bash docs/spikes/native-worktrees-probe-2.sh --live`, macOS**, installed
+plugins switched off for its sessions (`enabledPlugins`), so only the hook under test fires.
+Rows 1-9 above re-measured unchanged (7's empty `session cwd` was the probe comparing a
+`/var` path to `/private/var`; 7b read the branch); the new rows:
+
+| Probe | Result |
+|---|---|
+| 4b: hook exits 0 with **empty stdout** | refused: *"WorktreeCreate hook failed: hook succeeded but returned no worktree path"* — creation fails, the session or subagent does not start |
+| 6d: hookless `--worktree`, cwd = a **linked** tree of the repo | `<main clone>/.claude/worktrees/<name>`, never inside the linked tree; starts at the cwd's HEAD when there is no `origin` |
+| hookless `--worktree` naming rules (by hand, same CLI) | a second create with the same name is accepted; `a/b` becomes `a+b` in path and branch; a `.` or `..` segment is refused; an existing `worktree-<name>` branch is reused |
+| 6e-6f: the shipped `plugin/hooks/worktree-create.sh`, a non-task name | accepted; from the linked tree it lands in `<main clone>/.claude/worktrees/`, as 6d |
+| 10b: shipped hook, live `-w probe-live` session | session cwd = `<clone>/.claude/worktrees/probe-live` |
+| 10c: shipped hook, live `isolation: "worktree"` subagent | landed in `<clone>/.claude/worktrees/agent-<id>` |
+| 10d: shipped hook, live subagent, session cwd = a linked tree | landed in `<main clone>/.claude/worktrees/agent-<id>` — the repo 6d measured the harness picking |
+| 10: hookless live subagent, cwd = a linked tree | **not established** — the one run printed nothing for it |
+
+**So since 2.1.332 a registered `WorktreeCreate` hook owns every tree**: the hook builds the
+harness's own tree for any name that is not a task id, and `prune-worktrees.sh` reports
+those trees, since `WorktreeRemove` still never fires.

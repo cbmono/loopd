@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # prune-worktrees.sh — safely reclaim finished git worktrees.
 #
-# WHERE IT LOOKS. Two roots, both scanned, because a worktree may sit in either:
+# WHERE IT LOOKS. Every place a worktree may sit:
 #   · `worktreeRoot` from instance.config.json (a leading ~ is expanded) — where
 #     agent worktrees live now, deliberately OUTSIDE any synced folder. Worktrees
 #     must not live under a Dropbox/iCloud path: sync rewrites and deletes files
@@ -14,6 +14,9 @@
 # An instance with no `worktreeRoot` key keeps the old behaviour (legacy root
 # only), so this is safe to ship ahead of the config change. Docs that name the
 # key must state that fallback: absent `worktreeRoot` means `<reposRoot>/_wt`.
+#   · `<repo>/.claude/worktrees/` of each repo under reposRoot and of the instance
+#     itself — where Claude Code, and the WorktreeCreate hook for a non-task name,
+#     put a session's or subagent's tree. Nothing ever removes those either.
 #
 # WHAT IT DECIDES. Three outcomes, not two:
 #   REMOVABLE    the `git worktree remove` command is PRINTED for a human to run.
@@ -519,7 +522,11 @@ report_live_processes() { # <worktree-path> <label>
 # below (wt/head/ref/detached/locked/lockreason/prunable) plus repo/def.
 classify() {
   [[ -n "$wt" ]] || return 0
-  in_scan_root "$wt" || return 0
+  case "$SEEN_WT" in *$'\n'"$wt"$'\n'*) return 0 ;; esac
+  case "$wt" in
+    "$repo_c"/.claude/worktrees/*) ;;
+    *) [[ $nested_only -eq 0 ]] && in_scan_root "$wt" || return 0 ;;
+  esac
   SEEN_WT+="$wt"$'\n'
 
   local label; if [[ $detached -eq 1 ]]; then label="detached@${head:0:8}"; else label="$ref"; fi
@@ -617,10 +624,13 @@ report_removable() { # <why> <label>
 "
 }
 
-for repo in "$REPOS_ROOT"/*/; do
+INSTANCE_ROOT=$(pwd -P)
+for repo in "$REPOS_ROOT"/*/ "$INSTANCE_ROOT"; do
+  nested_only=1; [[ "$repo" == */ ]] && nested_only=0
   repo=${repo%/}
   is_scan_root "$repo" && continue
   [[ -e "$repo/.git" ]] || continue
+  repo_c=$(canon "$repo")
 
   def=$(default_branch "$repo")
   [[ -n "$def" ]] || { echo "SKIP repo (no default branch): $repo" >&2; continue; }
