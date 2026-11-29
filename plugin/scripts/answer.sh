@@ -3,7 +3,10 @@
 # answer.sh — answer one open question of one task: option n, free text, or `more`.
 #
 #   Usage: answer.sh [--instance DIR] [--first | --grant] <task-doc> [Q<n>] <n | more | later | --text <answer> | --text-file <path> | <answer>...>
+#          answer.sh [--instance DIR] <project.md> D<n> <ok | --text <overturn> | --text-file <path>>
 #
+# `D<n>` acknowledges or overturns one unanswered decision, left in `decisions:` for the tick's
+# fold; refused while the tick lock is held, and an ok-like overturn or a dirty project.md is exit 3.
 # `--grant` records the owner's conditional grant as one stamped `# Notes` line through
 # unblock.sh: no status, no list, no promotion.
 # No Q<n> ⇒ the first unanswered entry. A bare integer is an option of its `### Q<n>` block.
@@ -20,21 +23,21 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
-usage() { sed -n '5p' "$0" >&2; exit 2; }
+usage() { sed -n '5,6p' "$0" >&2; exit 2; }
 refuse() { echo "$*"; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "answer: python3 is required" >&2; exit 2; }
 
-inst="."; doc=""; label=""; forced=0; first=0; grant=0; words=(); text_file=""
+inst="."; inst_set=0; doc=""; label=""; forced=0; first=0; grant=0; words=(); text_file=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --instance) [ $# -ge 2 ] || usage; inst="$2"; shift 2 ;;
+    --instance) [ $# -ge 2 ] || usage; inst="$2"; inst_set=1; shift 2 ;;
     --first)    first=1; shift ;;
     --grant)    grant=1; shift ;;
     --text)     forced=1; shift; words+=("$@"); break ;;
     --text-file) [ $# -eq 2 ] || usage; forced=1; text_file="$2"; words=(file); shift 2 ;;
     -h|--help)  usage ;;
     *) if [ -z "$doc" ]; then doc="$1"
-       elif [ -z "$label" ] && [ ${#words[@]} -eq 0 ] && [[ "$1" =~ ^Q[0-9]+$ ]]; then label="$1"
+       elif [ -z "$label" ] && [ ${#words[@]} -eq 0 ] && [[ "$1" =~ ^[QD][0-9]+$ ]]; then label="$1"
        else words+=("$1"); fi
        shift ;;
   esac
@@ -47,6 +50,54 @@ if [ -n "$text_file" ]; then
   reply="$(tr '\n\r\t' '   ' < "$text_file")"
 fi
 task="$(basename "$doc" .md)"
+
+# publish <subject> — commit the document as the human, push it, refresh the snapshot.
+publish() {
+  local dir root rc
+  dir="$(cd "$(dirname "$doc")" && pwd -P)"
+  root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "not a git work tree: nothing committed"; exit 0; }
+  ( cd "$root" && bash "$HERE/commit-as.sh" human "$1" --stage -- "$dir/$(basename "$doc")" >/dev/null ) ||
+    { echo "answer: recorded, but the commit failed — commit it by hand" >&2; exit 4; }
+  bash "$HERE/push-commit.sh" "$root"; rc=$?
+  [ ! -f "$inst/instance.config.json" ] || ( cd "$inst" && bash "$HERE/write-snapshot.sh" --quiet >/dev/null )
+  case $rc in
+    0) echo "committed and pushed" ;;
+    3) echo "committed; no upstream, so not pushed" ;;
+    *) exit 4 ;;
+  esac
+  exit 0
+}
+
+if [[ "$label" =~ ^D[0-9]+$ ]]; then
+  [ "$(basename "$doc")" = project.md ] || refuse "$label is a decision; answer it on its project.md, not on $task."
+  [ "$first" -eq 0 ] && [ "$grant" -eq 0 ] || usage
+  slug="$(basename "$(dirname "$doc")")"
+  [ "$inst_set" -eq 1 ] || inst="$(cd "$(dirname "$(dirname "$(dirname "$doc")")")" && pwd -P)" || refuse "No bundle above $doc."
+  [ ! -f "$inst/$AB_LOCK" ] || refuse "A tick is running, so $label on $slug was not recorded; retry after it."
+  if [ "$forced" -eq 0 ]; then
+    [ "$reply" = ok ] || refuse "$label takes ok, or an overturn with --text <answer>."
+  elif [[ "$(tr '[:upper:]' '[:lower:]' <<<"$reply" | sed 's/^[[:space:]]*//')" =~ ^(ok|okay|ack)([^[:alnum:]]|$) ]] || [ -z "${reply// /}" ]; then
+    echo "answer: an overturn needs its own text; to acknowledge $label, answer ok" >&2; exit 3
+  fi
+  dir="$(cd "$(dirname "$doc")" && pwd -P)"
+  if git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1 &&
+     [ -n "$(git -C "$dir" status --porcelain -- "$(basename "$doc")")" ]; then
+    echo "answer: $doc has uncommitted changes; commit or discard them first" >&2; exit 3
+  fi
+  dl="$(bash "$HERE/fold-answers.sh" --list "$doc" decisions)" || exit 3
+  al="$(bash "$HERE/fold-answers.sh" --list "$doc" acknowledged_decisions)" || exit 3
+  entry="$(grep -m1 -- "^$label: " <<<"$dl")"
+  [ -n "$entry" ] || {
+    sed -E 's/^[0-9TZ:-]+( by [^·]*)? · //' <<<"$al" | grep -q -- "^$label: " && refuse "$label on $slug is already answered."
+    refuse "$label is not a decision on $slug."
+  }
+  case "$entry" in *" --- "*) rest="${entry##* --- }"; [ -z "${rest// /}" ] || refuse "$label on $slug is already answered." ;; esac
+  bash "$HERE/fold-answers.sh" --instance "$inst" --keys decisions acknowledged_decisions --answer-only "$entry" "$reply" "$doc" >/dev/null || exit 3
+  verb=overturn; [ "$forced" -eq 1 ] || verb=acknowledge
+  echo "${verb%e}ed $label on $slug: $reply"
+  publish "docs: $verb $label on $slug"
+fi
+
 if [ "$grant" -eq 1 ]; then
   [ "$first" -eq 0 ] || usage
   reply="${label:+$label${reply:+ }}$reply"
@@ -177,15 +228,4 @@ bash "$HERE/fold-answers.sh" --instance "$inst" --answer "$entry" "$answer" "$do
 rm -f "$depth_file"
 unlater 2>/dev/null
 echo "answered ${qlabel:-the question} on $task: $answer"
-
-dir="$(cd "$(dirname "$doc")" && pwd -P)"
-root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "not a git work tree: nothing committed"; exit 0; }
-( cd "$root" && bash "$HERE/commit-as.sh" human "docs: answer ${qlabel:-a question} on $task" --stage -- "$dir/$(basename "$doc")" >/dev/null ) ||
-  { echo "answer: recorded, but the commit failed — commit it by hand" >&2; exit 4; }
-bash "$HERE/push-commit.sh" "$root"; rc=$?
-[ ! -f "$inst/instance.config.json" ] || ( cd "$inst" && bash "$HERE/write-snapshot.sh" --quiet >/dev/null )
-case $rc in
-  0) echo "committed and pushed" ;;
-  3) echo "committed; no upstream, so not pushed" ;;
-  *) exit 4 ;;
-esac
+publish "docs: answer ${qlabel:-a question} on $task"

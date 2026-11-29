@@ -1,9 +1,9 @@
 ---
 name: answer
 disable-model-invocation: true
-description: Answer the PM's pending open_questions interactively — gather the unanswered questions (all projects, one project, or one task), ask them one at a time, then record each through answer.sh (clearing them). Given a blocked task, take your one decision and return it to ready. In-session convenience instead of editing each task file by hand.
-argument-hint: "[<project-slug> | projects/<slug> | <task path> [Q<n>] <n | more | later | text> | <blocked task path> [<decision>]]  omit for every project"
-allowed-tools: Bash(pwd), Bash(ls:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/decision-stamp.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh:*), Read, Write, Glob, Grep, AskUserQuestion
+description: Answer the PM's pending open_questions interactively — gather the unanswered questions (all projects, one project, or one task), ask them one at a time, then record each through answer.sh (clearing them), then acknowledge or overturn each unanswered D<n> decision. Under a mode that delegates answering it stays the owner's override. Given a blocked task, take your one decision and return it to ready. In-session convenience instead of editing each task file by hand.
+argument-hint: "[<project-slug> | projects/<slug> | <task path> [Q<n>] <n | more | later | text> | <project.md> D<n> <ok | --text overturn> | <blocked task path> [<decision>]]  omit for every project"
+allowed-tools: Bash(pwd), Bash(ls:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/decision-stamp.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/task-owner.sh:*), Read, Write, Glob, Grep, AskUserQuestion
 ---
 
 Answer the Project Manager's pending `open_questions` **interactively**, instead of
@@ -47,6 +47,14 @@ the record. `more` prints the next stored depth (1, then 2, then 3) and changes 
   and stop; a rebase it did not start is left alone. **Exit 6** — `more` or `later` could not save
   its record: relay the line and stop. Never force-push, never resolve a rebase for the human.
 
+## One decision from the arguments — `<project.md> D<n> <ok | --text overturn>`
+Run exactly `${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh <project.md> D<n> ok`, or for an overturn
+`Write` it to `<bundle root>/tmp/answer.txt` and run `… answer.sh <project.md> D<n> --text-file <that path>`,
+and relay its output. It appends ` --- <answer>` and leaves the entry in `decisions:`, where the
+next tick folds it (`SCHEMA.md` → `decisions`). **Exit 1** — already answered, not a decision, or
+a tick is running: relay its sentence. **Exit 3** — an ok-like overturn or uncommitted changes
+in `project.md`, nothing written. Exit 4 reads as above.
+
 ## A blocked task — `<task path> [<decision>]`
 When the task's `status:` is `blocked` and no `Q<n>` was given, `answer.sh` hands it to
 `unblock.sh`. Run `${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh <task path>` first and relay
@@ -60,9 +68,14 @@ line `- <ISO 8601> by <login>: unblocked — <decision>`, the stall counter rese
 committed as you. Exit 3 and 4 read as above. It never dispatches: the next tick does.
 
 ## Steps
+0. **Not during a tick.** Run `${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh AB_LOCK`, then `ls`
+   that path: when it exists, say "A tick is running; retry /loopd:answer after it." and stop.
 1. **Gather.** Within the scope above, collect every task with a non-empty
    `open_questions` list. For each entry (numbered `Q1:`, `Q2:`, …) record the task path
-   + question text.
+   + question text. **Every** entry, `advisor:` concerns the installed mode would take
+   included: you were asked, so the seed's leave-it-to-the-tick exception does not apply.
+   For each `advisor:` entry run `${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh <task path> "<entry>"`
+   and note whether it printed `auto` or `escalate no-tick-lock` (delegated).
 2. **Ask.** Present them with `AskUserQuestion`, one question per call, in task order so
    the context is clear. **Show each question's recommendation
    beside it** — the `Recommendation:` line of its `### Q<n>` block, or `no recommendation`
@@ -70,7 +83,10 @@ committed as you. Exit 3 and 4 read as above. It never dispatches: the next tick
    labelled `(Recommended)`: picking it takes the recommendation, as `answer.sh … 1` does.
    With no block, propose plausible answers as options where you can; otherwise take free-form. When several options could
    jointly apply, mark that question `multiSelect` so more than one can be picked —
-   selections are then recorded as ONE answer (step 3).
+   selections are then recorded as ONE answer (step 3). A **delegated** entry gets one more
+   option, last: `leave it to the loop` — it records nothing, and the entry stays open for the
+   next tick's `yolo-default.sh`. Any other question skipped is recorded nothing and named in
+   the report.
 3. **Record.** One `answer.sh` call per answer, in the order asked — **never edit the task
    doc yourself** (no `Edit`, perl or sed):
    - a picked option `k` of the stored `### Q<n>` block: `${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh <task path> Q<n> <k>`;
@@ -81,14 +97,29 @@ committed as you. Exit 3 and 4 read as above. It never dispatches: the next tick
      open entry; otherwise record nothing and name it in the report, to be asked by name.
    `answer.sh` stamps the moved line `by <login>`, commits it as you and pushes; it bakes
    nothing into the body — the next tick re-bakes it into the criteria (`refine owed`).
-   **Any non-zero exit at answer k of N stops here**: report which answers were recorded
+   **A delegated entry the tick took while you asked** (exit 1, not open): find its line in
+   the task's `answered_questions` ending ` --- yolo default: D<n>` and send the answer to that
+   `D<n>` (step 4's commands): `ok` when it matches the recommendation, else an overturn.
+   **Any other non-zero exit at answer k of N stops here**: report which answers were recorded
    (exit 4: answer k is recorded; relay its line, which says whether the commit or only the push failed) and which were not, and leave the rest
    for a re-ask. Never retry, never edit the doc by hand.
-4. **Report** which tasks became clean (empty `open_questions`). Under `gated` they're
+4. **Decisions.** Then list every unanswered `D<n>` in scope: the entries of each in-scope
+   `project.md`'s `decisions:` with no text after a final ` --- ` — with a task scope only those
+   naming that task's id, with a project or no scope all of them — and only projects for which
+   `${CLAUDE_PLUGIN_ROOT}/scripts/task-owner.sh <project.md>` exits 0 (this clone's owner's).
+   `D<n>: yolo default (…)` entries first. Ask each with `AskUserQuestion`: `ok` (Recommended)
+   and `overturn`, taking the overturn's text as free text. A `yolo default (<task>)` entry
+   whose concern (the text before ` → `) that task's `answered_questions` already holds
+   `by <login>` is flagged as stale and offers `overturn` first. Record each with
+   `${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh <project.md> D<n> ok`, or the overturn written
+   to `<bundle root>/tmp/answer.txt` and `… answer.sh <project.md> D<n> --text-file <that path>`
+   — never by hand. The entry stays in `decisions:`; the next tick folds it. Exits read as step 3.
+5. **Report** which tasks became clean (empty `open_questions`). Under `gated` they're
    now promotable by the human; where the project delegates promotion (`AUTONOMY.md`), a later `/loopd:dispatch` tick re-bakes
    the answers, then may auto-promote the clean **build** tasks (research stays human-driven). This command
    **only answers questions** — it never promotes,
    dispatches, or merges.
+   Name every question left to the loop and every decision acknowledged or overturned.
 
 ## Notes
 - **Foreground/interactive only** — a background `/loopd:dispatch` tick can't prompt you; it
