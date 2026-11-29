@@ -53,8 +53,9 @@
 #   untracked <blob|unhashed> <path>
 #                           each untracked file under projects/ (`ls-files --others -z`, per
 #                           file), `unhashed` when it cannot be hashed (unreadable, a symlink).
-#                           `record` keeps the set the tick's first read saw. A new, changed or
-#                           removed path is a DELTA that prints a count, never a path.
+#                           `record` keeps the set the tick's first read saw (`untracked unread`
+#                           when there was none). A new, changed or removed path is a DELTA
+#                           that prints a count, never a path.
 #   remote/due work         not lines: with an `origin`, a remote HEAD (ls-remote) this HEAD does
 #                           not contain is a DELTA (a deferred pull), unreadable is exit 2; and
 #                           `papercuts.sh due` or `kb-sweep-due.sh --cached` saying due is a DELTA.
@@ -451,7 +452,6 @@ if [ "$cmd" = check ]; then
 fi
 
 # --- the untracked set under projects/: per file, by path and content -------------------
-# A path that cannot be hashed (unreadable, a symlink) is fingerprinted by its path alone.
 untracked_set() {
   local p h
   git -C "$inst" ls-files --others --exclude-standard -z -- projects > "$DIRTYZ" 2>/dev/null \
@@ -1039,8 +1039,6 @@ FP="$(fingerprint "$mode")" || {
   fail2 "could not complete the fingerprint: ${why:-an unnamed probe error}"
 }
 [ -n "$DIRTY" ] && FP="$FP"$'\n'"$DIRTY"
-# `record` keeps the set the tick read first, as it keeps the `pr` lines: a file that lands
-# mid-tick is then new to the next `check`. No first read and a non-empty set ⇒ `unread`.
 if [ "$cmd" = record ]; then
   if [ -f "$START" ]; then UNTRACKED="$(grep '^untracked ' "$START" || true)"
   elif [ -n "$UNTRACKED" ]; then UNTRACKED="untracked unread"; fi
