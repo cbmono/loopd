@@ -1,0 +1,270 @@
+#!/usr/bin/env bash
+# tick-phases.sh — ONE PM tick's own tokens split by phase: each assistant message takes the phase
+# of the scripts, commands and step files its tool calls name (PHASES); none, or two, is UNKNOWN. Children
+# (<session>/subagents/agent-*.jsonl) join their launching message's phase by toolUseId, and the
+# tick-cost row (session-usage.sh) is reconciled: store = phases + children, transcript = phases.
+#
+#   tick-phases.sh <transcript> [--store-dir <dir>]
+#   tick-phases.sh --window <from> <to> --bundle <root> [--projects-dir <dir>] [--store-dir <dir>]
+#
+# Exit: 0 printed · 1 UNKNOWN (no jq, unreadable, no Tick id) · 3 usage. Reasoning: tick-oversight-cost/task-001.
+set -uo pipefail
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+. "$HERE/bundle-paths.sh" || exit 3
+
+# <phase> <script, command, agent:<type> or read:<file>> [<argument it carries>] — keyed rows first, in order.
+PHASES='
+entry            tick-lock.sh     acquire
+entry            ledger-fold.sh   heal
+entry            tick-delta.sh    check
+entry            tick-delta.sh    digest
+entry            tick-delta.sh    ledger-target
+entry            tick-delta.sh    --idle
+entry            web-queue.sh
+entry            kb-sync.sh       pull
+entry            fold-terminal-answers.sh
+entry            decision-stamp.sh --self
+entry            git              remote
+refine           design-inputs.sh
+refine           project-inputs.sh
+refine           fold-answers.sh
+refine           service-doc.sh
+refine           yolo-default.sh
+refine           decision-stamp.sh --promotion
+refine           question-sweep.sh
+refine           kb-select.sh
+refine           resolve-model.sh  plan-architect
+refine           resolve-effort.sh plan-architect
+refine           verified-facts.sh
+refine           agent:plan-architect
+refine           read:step-2-refine-drafts.md
+dispatch-monitor agent-sessions.sh
+dispatch-monitor check-dispatch.sh
+dispatch-monitor dispatch-brief.sh
+dispatch-monitor dispatchable-ready.sh
+dispatch-monitor do-not-repeat.sh
+dispatch-monitor task-owner.sh
+dispatch-monitor project-paused.sh
+dispatch-monitor resolve-max-agents.sh
+dispatch-monitor resource-gate.sh
+dispatch-monitor spawn-preflight.sh
+dispatch-monitor resolve-model.sh
+dispatch-monitor resolve-effort.sh
+dispatch-monitor kb-select.sh     --record
+dispatch-monitor agent-usage.sh   dispatch
+dispatch-monitor control.sh
+dispatch-monitor pr-verdict-clearance.sh
+dispatch-monitor qa-disagreement.sh
+dispatch-monitor qa-dispatch.sh
+dispatch-monitor rebase-pr.sh
+dispatch-monitor review-clearance.sh
+dispatch-monitor review-next.sh   --record
+dispatch-monitor review-rounds.sh
+dispatch-monitor required-checks.sh
+dispatch-monitor merge-hold.sh
+dispatch-monitor merge-queue.sh
+dispatch-monitor dependent-prs.sh
+dispatch-monitor session-handoff.sh --owed
+dispatch-monitor session-usage.sh
+dispatch-monitor stall-counter.sh
+dispatch-monitor worktree-create.sh
+dispatch-monitor claude           --bg
+dispatch-monitor git              worktree
+dispatch-monitor gh               pr
+dispatch-monitor read:step-3-dispatch.md
+dispatch-monitor read:step-4-advance.md
+reflect          agent-usage.sh   total
+reflect          kb-select.sh     --recorded
+reflect          cite-check.sh
+reflect          kb-usage.sh
+reflect          prune-worktrees.sh
+reflect          reclaim-worktree.sh
+reflect          reflect-deploy.sh
+reflect          session-sweep.sh
+reflect          prune-state.sh
+reflect          close-delay.sh
+reflect          close-project-folder.sh
+reflect          kb-stale.sh
+reflect          kb-sweep-due.sh
+reflect          papercuts.sh
+reflect          agent:cataloguer
+reflect          read:step-5-reflect-merges.md
+reflect          read:step-6-close-projects.md
+reflect          read:step-7-knowledge-base.md
+render           tick-delta.sh    --close
+render           tick-delta.sh    record
+render           commit-as.sh
+render           kb-sync.sh       commit
+render           build-awaiting.sh
+render           build-board.sh
+render           write-snapshot.sh
+render           watch-board.sh
+render           metrics.sh
+render           report-clearance.sh
+render           resolve-config.sh --source
+render           review-next.sh   --merge-row
+render           tick-lock.sh     release
+render           git              push
+render           read:step-8-render.md
+'
+PHASE_NAMES="entry refine dispatch-monitor reflect render UNKNOWN"
+
+usage() { sed -n '7,8p' "$0" >&2; exit 3; }
+unknown() { printf 'tick-phases UNKNOWN%s\n' "${1:+ ($1)}"; exit 1; }
+
+cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+store="$cfg/plugins/store"; pdir="$cfg/projects"
+command -v jq >/dev/null 2>&1 || unknown "no jq"
+TABLE="$(printf '%s\n' "$PHASES" | jq -Rnc '[inputs | [splits(" +")] | map(select(. != ""))
+  | select(length >= 2) | {p: .[0], s: .[1], a: .[2]}]')" || exit 3
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/tickphases.XXXXXX")" || exit 1
+trap 'rm -rf "$TMP"' EXIT
+mkdir -p "$TMP/none"
+
+# One file in, one object out: {tick, idle, versions, msgs: {id: {t, c, p, k: [tool ids]}}}.
+SCAN='
+def calls: [gsub("<<-?[ \t]*[\"\u0027]?(?<t>[A-Za-z_]+)[\"\u0027]?(?<r>[^\n]*)\n[\\s\\S]*?\n[ \t]*\\k<t>(?=\n|$)"; "\(.r)")
+  | gsub("\\\\\n"; " ") | splits("[;&|\n()`]+") | [splits("[ \t]+")] | map(select(. != "" and (test("^[A-Za-z_]+=") | not))) as $w
+  | select($w | length > 0) | (($w | map(test("\\.sh[\"'"'"']?$")) | index(true)) // 0) as $i
+  | {s: ($w[$i] | gsub("[\"'"'"']"; "") | sub(".*/"; "")), a: $w[$i + 1:]}];
+def phase($c): [$table[] | . as $r | select($r.s == $c.s and ($r.a == null or ($c.a | index($r.a)) != null))]
+  | (map(select(.a != null)) + map(select(.a == null))) | .[0].p;
+def tool_phases: if .name == "Bash" then (.input.command // "" | tostring | calls
+    | map(phase(.), (.a[] | gsub("[\"\u0027]"; "") | sub(".*/"; "") | phase({s: ("read:" + .), a: []}))))
+  elif .name == "Read" then [phase({s: ("read:" + (.input.file_path // "" | tostring | sub(".*/"; ""))), a: []})]
+  elif .name == "Agent" or .name == "Task" then [phase({s: ("agent:" + (.input.subagent_type // "" | tostring | sub("^[^:]*:"; ""))), a: []})]
+  else [] end;
+def usage_of: (.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.output_tokens // 0);
+reduce (inputs | fromjson? | select(type == "object")) as $l
+  ({tick: null, seen_user: false, idle: false, versions: [], msgs: {}};
+   (if $l.type == "user" and (.seen_user | not) then
+      .seen_user = true
+      | .tick = ([$l.message.content | if type == "string" then . elif type == "array" then (.[] | .text? // empty) else empty end
+                 | capture("Tick id: `(?<id>tick-[^`]+)`").id] | .[0])
+    else . end)
+   | if $l.type == "assistant" and ($l.message.id | type) == "string" then
+       $l.message.id as $m
+       | (if ($l.message.usage | type) == "object" then
+            .msgs[$m].t = ($l.message.usage | usage_of) | .msgs[$m].c = ($l.message.usage.cache_read_input_tokens // 0)
+          else . end)
+       | reduce ($l.message.content[]? | select(.type == "tool_use")) as $b (.;
+           .msgs[$m].k += [$b.id] | .msgs[$m].p += ($b | tool_phases)
+           | if $b.name == "Bash" then
+               ($b.input.command // "" | tostring) as $cmd
+               | .versions += [$cmd | scan("/([0-9]+\\.[0-9]+\\.[0-9]+[^/ ]*)/scripts/")[0]]
+               | .tick as $tk | .idle = (.idle or ([$cmd | calls[] | .a |= map(gsub("[\"\u0027]"; ""))
+                   | select(.s == "tick-delta.sh" and (.a | index("record")) and (.a | index("--idle")) and (.a | index($tk)))] | length > 0))
+             else . end)
+     else . end)
+  | .versions |= unique
+  | .msgs |= with_entries(.value |= {t: (.t // 0), c: (.c // 0), k: (.k // []),
+      p: ((.p // []) | map(select(. != null)) | unique | if length == 1 then .[0] else "UNKNOWN" end)})
+'
+
+scan() { jq -Rn --argjson table "$TABLE" "$SCAN" "$1" 2>/dev/null; }
+
+# <transcript> -> one key=value line for that tick, or exit 1
+one() {
+  local t="$1" sid dir sub f a meta row line pd
+  [ -r "$t" ] || unknown "cannot read $t"
+  sid="$(basename "$t" .jsonl)"; dir="${t%.jsonl}"; pd="$(dirname "$(dirname "$t")")"
+  scan "$t" > "$TMP/parent.json" || unknown "unparseable transcript"
+  jq -e '.tick != null' "$TMP/parent.json" >/dev/null || unknown "no Tick id in the first user message"
+  : > "$TMP/kids.jsonl"
+  shopt -s nullglob
+  for f in "$dir"/subagents/agent-*.jsonl; do
+    a="$(basename "$f" .jsonl)"; meta="${f%.jsonl}.meta.json"
+    jq -c --arg a "$a" --slurpfile s <(scan "$f" || echo null) \
+      '{a: $a, id: (.toolUseId // null), fin: (.finished == true), s: $s[0]}' "$meta" 2>/dev/null \
+      || jq -nc --arg a "$a" '{a: $a, id: null, fin: false, s: null}'
+  done >> "$TMP/kids.jsonl"
+  row="$(bash "$HERE/session-usage.sh" "$sid" --store-dir "$store" --projects-dir "$pd" 2>/dev/null \
+    | sed -n 's/^usage tokens=\([0-9]*\) .*/\1/p')"
+  if [ -z "$row" ]; then src=none; row=UNKNOWN
+  elif bash "$HERE/session-usage.sh" "$sid" --store-dir "$store" --projects-dir "$TMP/none" >/dev/null 2>&1; then src=store
+  else src=transcript; fi
+  line="$(jq -rn --slurpfile p "$TMP/parent.json" --slurpfile k "$TMP/kids.jsonl" \
+    --arg sid "$sid" --arg src "$src" --arg row "$row" --arg names "$PHASE_NAMES" '
+    $p[0] as $p | ($names | split(" ")) as $names
+    | ([$p.msgs | to_entries[] | .value.p as $ph | .value.k[] | {key: ., value: $ph}] | from_entries) as $where
+    | ([$k[] | select(.s != null) | .a as $a | .s.msgs[].k[] | {key: ., value: $a}] | from_entries) as $inkid
+    | def top($a; $n): ([$k[] | select(.a == $a)][0]) as $c
+        | if $c == null or $n > 8 then null elif ($where[$c.id // ""]) != null then $c.a
+          else ($inkid[$c.id // ""]) as $up | if $up == null then null else top($up; $n + 1) end end;
+      def total($c): [$c.s.msgs[] | .t] | add // 0;
+    ([$k[] | {a, ok: (.fin and .s != null), top: top(.a; 0), n: total(.)}]) as $kids
+    | ($kids | map(select(.ok and .top != null))) as $found
+    | ([$found[] | .top as $t | {ph: $where[[$k[] | select(.a == $t)][0].id], n}]) as $byph
+    | ([$p.msgs[]]) as $ms
+    | ($names | map(. as $n | {key: $n, value: {
+        t: ([$ms[] | select(.p == $n) | .t] | add // 0),
+        c: ([$ms[] | select(.p == $n) | .c] | add // 0),
+        ch: ([$byph[] | select(.ph == $n) | .n] | add // 0)}}) | from_entries) as $ph
+    | ([$ph[] | .t] | add) as $own | ([$ph[] | .ch] | add) as $kidt
+    | (if $src == "store" then $own + $kidt else $own end) as $sum
+    | "tick=\($p.tick) session=\($sid) idle=\(if $p.idle then 1 else 0 end) version=\($p.versions | if length == 0 then "-" else join("+") end) "
+      + ([$names[] as $n | "\($n).tokens=\($ph[$n].t) \($n).cached=\($ph[$n].c) \($n).children=\($ph[$n].ch)"] | join(" "))
+      + " children=\($found | length) children_unfound=\(($kids | length) - ($found | length))"
+      + " source=\($src) row=\($row) sum=\($sum) reconcile=\(if $row == "UNKNOWN" then "UNKNOWN" elif ($row | tonumber) == $sum then "ok" else "mismatch" end)"
+  ')" || unknown "cannot combine $t"
+  printf '%s\n' "$line"
+}
+
+if [ "${1:-}" != "--window" ]; then
+  t="${1:-}"; [ -n "$t" ] || usage; shift
+  while [ $# -gt 0 ]; do
+    [ $# -ge 2 ] || usage
+    case "$1" in --store-dir) store="$2" ;; *) usage ;; esac; shift 2
+  done
+  one "$t"; exit 0
+fi
+
+[ $# -ge 3 ] || usage
+from="$2"; to="$3"; shift 3; bundle=""
+while [ $# -gt 0 ]; do
+  [ $# -ge 2 ] || usage
+  case "$1" in
+    --bundle) bundle="$2" ;;
+    --projects-dir) pdir="$2" ;;
+    --store-dir) store="$2" ;;
+    *) usage ;;
+  esac
+  shift 2
+done
+ts_re='^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z)?$'
+[[ $from =~ $ts_re && $to =~ $ts_re ]] || usage
+[ -n "$bundle" ] && [ -d "$bundle" ] || usage
+rows="$bundle/$AB_TICK_COST/ticks.tsv"
+if [ -e "$rows" ]; then [ -r "$rows" ] || unknown "cannot read $rows"; fi
+
+awk -F'\t' -v a="$from" -v b="$to" 'NF >= 5 && $1 ~ /^tick-/ && $5 >= a && $5 < b && !s[$1]++ { print $1 }' \
+  "$rows" 2>/dev/null > "$TMP/ticks"
+find -H "$pdir" -mindepth 2 -maxdepth 2 -name '*.jsonl' -type f -print0 2>/dev/null \
+  | xargs -0 awk 'FNR == 1 { done = 0 }
+      !done && /"type":"user"/ { done = 1
+        if (match($0, /Tick id: `tick-[^`]+`/)) print substr($0, RSTART + 10, RLENGTH - 11) "\t" FILENAME
+        nextfile }' > "$TMP/index" 2>/dev/null
+
+: > "$TMP/lines"; covered=0; missed=0
+while IFS= read -r id; do
+  hits="$(awk -F'\t' -v id="$id" '$1 == id { print $2 }' "$TMP/index")"
+  if [ "$(printf '%s' "$hits" | grep -c .)" -eq 1 ] && l="$(one "$hits")"; then
+    printf '%s\n' "$l" >> "$TMP/lines"; covered=$((covered + 1))
+  else missed=$((missed + 1)); fi
+done < "$TMP/ticks"
+
+awk -v from="$from" -v to="$to" -v cov="$covered" -v miss="$missed" -v names="$PHASE_NAMES" '
+  { delete kv; for (i = 1; i <= NF; i++) { j = index($i, "="); kv[substr($i, 1, j - 1)] = substr($i, j + 1) }
+    c = kv["idle"] == 1 ? "idle" : "full"; n[c]++; ver[kv["version"]]++
+    for (k in kv) if (k ~ /\.(tokens|cached|children)$/ || k == "children" || k == "children_unfound") s[c, k] += kv[k]
+    src[c, kv["source"]]++; if (kv["reconcile"] == "mismatch") mis[c]++ }
+  END {
+    v = ""; for (x in ver) v = v (v == "" ? "" : ",") x ":" ver[x]
+    printf "window from=%s to=%s ticks=%d covered=%d not_covered=%d versions=%s\n", from, to, cov + miss, cov, miss, (v == "" ? "-" : v)
+    np = split(names, P, " ")
+    for (ci = 1; ci <= 2; ci++) { c = ci == 1 ? "full" : "idle"; t = n[c] + 0; out = c " ticks=" t
+      for (p = 1; p <= np; p++) for (f = 1; f <= 3; f++) { m = f == 1 ? "tokens" : f == 2 ? "cached" : "children"; k = P[p] "." m
+        out = out " " k "=" s[c, k] + 0 " " k "_mean=" (t ? int(s[c, k] / t + 0.5) : "-") }
+      printf "%s children=%d children_unfound=%d store=%d transcript=%d none=%d mismatch=%d\n", out,
+        s[c, "children"], s[c, "children_unfound"], src[c, "store"], src[c, "transcript"], src[c, "none"], mis[c] }
+  }' "$TMP/lines"
