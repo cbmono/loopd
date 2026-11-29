@@ -47,9 +47,14 @@
 #                           each tracked dirty path (`git status --porcelain=v1 -z`) with its
 #                           index and working-copy `<mode>:<blob>`, `deleted` when absent, both paths of
 #                           a rename: dirt that has not moved since the record is idle, any
-#                           change is a DELTA naming the paths. A dirty path under projects/,
-#                           or an untracked one there, is an immediate DELTA whatever the
-#                           record holds — an appended answer is exactly this.
+#                           change is a DELTA naming the paths. A dirty path under projects/
+#                           is an immediate DELTA whatever the record holds — an appended
+#                           answer is exactly this.
+#   untracked <blob|unhashed> <path>
+#                           each untracked file under projects/ (`ls-files --others -z`, per
+#                           file), `unhashed` when it cannot be hashed (unreadable, a symlink).
+#                           `record` keeps the set the tick's first read saw. A new, changed or
+#                           removed path is a DELTA that prints a count, never a path.
 #   remote/due work         not lines: with an `origin`, a remote HEAD (ls-remote) this HEAD does
 #                           not contain is a DELTA (a deferred pull), unreadable is exit 2; and
 #                           `papercuts.sh due` or `kb-sweep-due.sh --cached` saying due is a DELTA.
@@ -443,13 +448,22 @@ if [ "$cmd" = check ]; then
     echo "DELTA: tracked files are dirty under projects/ ($(name_paths <<<"$pd")) — someone is mid-edit (an appended answer looks exactly like this)."
     exit 1
   fi
-  untracked="$(git -C "$inst" status --porcelain -- projects 2>/dev/null)"     || fail2 "git status failed — the tree cannot be judged"
-  untracked="$(printf '%s\n' "$untracked" | grep '^??' || true)"
-  if [ -n "$untracked" ]; then
-    echo "DELTA: untracked file(s) under projects/ — a draft in the making."
-    exit 1
-  fi
 fi
+
+# --- the untracked set under projects/: per file, by path and content -------------------
+# A path that cannot be hashed (unreadable, a symlink) is fingerprinted by its path alone.
+untracked_set() {
+  local p h
+  git -C "$inst" ls-files --others --exclude-standard -z -- projects > "$DIRTYZ" 2>/dev/null \
+    || { cause "git ls-files failed — the tree cannot be judged"; return 1; }
+  while IFS= read -r -d '' p; do
+    h=""
+    [ -L "$inst/$p" ] || h="$(git -C "$inst" hash-object -- "$p" 2>/dev/null)" || h=""
+    p="${p//$'\n'/?}"
+    printf 'untracked %s %s\n' "${h:-unhashed}" "${p//$'\t'/?}"
+  done < "$DIRTYZ" | LC_ALL=C sort
+}
+UNTRACKED="$(untracked_set)" || fail2 "could not read the untracked set: $(sed -n 's/^cause: //p' <<<"$UNTRACKED" | tail -n1)"
 
 # --- the walk ---------------------------------------------------------------------------
 # One line per fact, deterministic order. The PROBE lines are the fingerprint —
@@ -1025,13 +1039,20 @@ FP="$(fingerprint "$mode")" || {
   fail2 "could not complete the fingerprint: ${why:-an unnamed probe error}"
 }
 [ -n "$DIRTY" ] && FP="$FP"$'\n'"$DIRTY"
+# `record` keeps the set the tick read first, as it keeps the `pr` lines: a file that lands
+# mid-tick is then new to the next `check`. No first read and a non-empty set ⇒ `unread`.
+if [ "$cmd" = record ]; then
+  if [ -f "$START" ]; then UNTRACKED="$(grep '^untracked ' "$START" || true)"
+  elif [ -n "$UNTRACKED" ]; then UNTRACKED="untracked unread"; fi
+fi
+[ -n "$UNTRACKED" ] && [ "$cmd" != digest ] && FP="$FP"$'\n'"$UNTRACKED"
 
 # The FIRST read of a tick wins and `record` consumes it: a later read replacing it would
 # move the baseline past what the tick acted on. Unwritable ⇒ `unread` ⇒ a full next tick.
 if [ "$cmd" != record ] && [ ! -e "$START" ]; then
   sd="$(dirname "$START")"
   mkdir -p "$sd" 2>/dev/null && { [ -e "$sd/.gitignore" ] || printf '*\n' > "$sd/.gitignore"; } 2>/dev/null \
-    && { printf '%s\n' "$FP" | grep '^pr ' > "$START.$$"; mv "$START.$$" "$START"; } 2>/dev/null
+    && { { printf '%s\n' "$FP" | grep '^pr '; printf '%s\n' "$UNTRACKED" | grep '^untracked '; } > "$START.$$"; mv "$START.$$" "$START"; } 2>/dev/null
 fi
 
 case "$cmd" in
@@ -1146,6 +1167,12 @@ case "$cmd" in
           | sed -n 's/^[<>] dirty [^ ]* [^ ]* //p')"
     if [ -n "$dd" ]; then
       echo "DELTA: the tracked dirty set moved since the last full tick ($(name_paths <<<"$dd"))."
+      exit 1
+    fi
+    ud="$(diff <(printf '%s\n' "$OLD" | grep '^untracked ') <(printf '%s\n' "$FP" | grep '^untracked ') 2>/dev/null \
+          | sed -n 's/^[<>] untracked [^ ]* //p' | sort -u | grep -c . || true)"
+    if [ "${ud:-0}" -gt 0 ]; then
+      echo "DELTA: untracked files under projects/ moved since the last full tick ($ud path(s) new, changed or removed) — a draft in the making."
       exit 1
     fi
     un="$(printf '%s\n' "$OLD" | sed -n 's/^unparseable //p' | head -n1)"
