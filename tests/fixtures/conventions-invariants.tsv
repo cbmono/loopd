@@ -48,6 +48,7 @@ pm-sync-first	**Sync the bundle first — pull before you read anything.**	pm ev
 pm-never-clean	**Never `git clean`, never delete the untracked file**	pm every tick
 pm-no-autostash	**Never `--autostash`**	pm every tick
 pm-conflict-stops	**A conflict STOPS the tick. Do not resolve it.**	pm every tick
+pm-ledger-fold	The one exception is the script's, never yours	pm every tick
 pm-lock-first	**The lock comes first — before you re-derive anything, and whatever woke you:**	pm every tick
 pm-never-resumed	**a tick is never resumed**	pm every tick
 pm-disk-wins	**the task document wins**	pm every tick

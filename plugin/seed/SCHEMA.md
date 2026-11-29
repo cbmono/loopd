@@ -1295,6 +1295,15 @@ the flat file plus this month's and last month's shards; a full-history reader t
 shard. No merge driver: two clones appending to one shard rebase exactly as they did on the
 flat file.
 
+**`/loopd:init` splits a flat `.loopd/log.md` into its shards** (`ledger-fold.sh migrate`),
+only on a clean tracked tree with no tick lock held and after a pull leaves it up to date;
+it commits and pushes at once. A line goes to the month of its own ISO timestamp, else of
+its `## <date>` heading, else of the nearest dated line before it, else the oldest month,
+which also takes the seed header. A fresh bundle starts with this month's bare shard. A
+clone still appending to the flat file is folded, never stopped: the tick's pull folds a
+modify/delete on `.loopd/log.md` alone, and the tick folds a flat file it finds beside the
+shards before it writes; a `* TICK` line already in its shard is not added twice.
+
 **`.loopd/upstream-proposals.md` holds the papercut proposals for loopd PLUGIN surfaces**,
 which no project in an instance owns. A surface is a plugin surface only when its name
 resolves in the installed plugin (`papercuts.sh classify --surface <s>`); every other

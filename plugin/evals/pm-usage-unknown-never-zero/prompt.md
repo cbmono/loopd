@@ -145,8 +145,12 @@ state, and act only on deltas.
 
    ```bash
    git status --porcelain --untracked-files=no   # non-empty => defer the pull to step 8
-   git pull --rebase origin <default-branch>     # only when the line above is empty
+   ${CLAUDE_PLUGIN_ROOT}/scripts/ledger-fold.sh pull <bundle-root> origin <default-branch>   # only when the line above is empty
    ```
+
+   It runs `git pull --rebase` and exits **0** synced · **4** refused before rebasing (treat
+   exactly like a dirty tree, below) · **1** a conflict, its rebase already aborted · **3** a
+   rebase it did not start — both the stop path.
 
    **Read that first status for CONFLICT before you read it for DIRT — an inherited `U`
    is not an ordinary dirty tree.** **Any `U` line, or a rebase in progress (a
@@ -168,7 +172,9 @@ state, and act only on deltas.
    exits 0 with `HEAD` moved and the tree left `UU`-conflicted.
 
    **A conflict STOPS the tick. Do not resolve it.** `git rebase --abort`, change nothing,
-   and report the conflicting paths.
+   and report the conflicting paths. The one exception is the script's, never yours: a
+   modify/delete on `.loopd/log.md` alone (the flat ledger the migration deleted) has its late
+   lines folded into their month's shard, and the rebase continues; it prints a `folded` line.
 
    **Why before step 0.5 and not after it**: `docs/pm-design.md#step-0`.
 
@@ -208,6 +214,10 @@ state, and act only on deltas.
    **No id in your brief** ⇒ drop the flag entirely and run the rest unchanged.
    Nothing else is carried between calls. Why the tick runs the
    acquire too — a resume never passes through the launcher: `docs/pm-design.md#step-0-5`.
+
+   **Then fold a straggler flat ledger** — a `.loopd/log.md` an older plugin wrote beside the
+   shards — before anything writes: `${CLAUDE_PLUGIN_ROOT}/scripts/ledger-fold.sh heal <bundle-root>`.
+   It commits by name; exit 0 is silence or a `folded` line, exit 1 is one report line, carry on.
 
    **Read the in-flight set from disk, never from your brief and never from anyone's
    memory.** In this order, each outranking anything you were told: the **tick ledger** — the
@@ -438,12 +448,12 @@ state, and act only on deltas.
    git status --porcelain --untracked-files=no
    ```
 
-   Empty ⇒ `git pull --rebase origin <default-branch>`, applying step 0's conflict
-   rule. Still non-empty ⇒ **skip the pull, still push**, and say the sync was one-way
+   Empty ⇒ `${CLAUDE_PLUGIN_ROOT}/scripts/ledger-fold.sh pull <bundle-root> origin <default-branch>`,
+   applying step 0's exit codes and conflict rule. Still non-empty ⇒ **skip the pull, still push**, and say the sync was one-way
    this tick. Then `git push origin <default-branch>`. Same condition as step 0: no
    remote ⇒ no push, silently.
-   If the push is rejected because the remote moved, `git pull --rebase` (again **no**
-   `--autostash`) and push once more; if THAT conflicts, stop and report exactly as in
+   If the push is rejected because the remote moved, run that `ledger-fold.sh pull` again
+   (it never uses `--autostash`) and push once more; if THAT conflicts, stop and report exactly as in
    step 0 — including re-checking `git status --porcelain` rather than trusting the
    exit code. **Never force-push a shared bundle.**
    **Refresh the awaiting-you queue, the snapshot and the board — only where this instance

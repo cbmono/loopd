@@ -550,6 +550,7 @@ while IFS= read -r rel; do
   # The seed is flat and the bundle is not — `$rel` keys the seed, the template history
   # and the stamped-seed record; only the instance side is mapped.
   seed_f="$SEED_SRC/$rel"; inst_f="$TARGET/$(ab_seed_dest "$rel")"
+  [ "$inst_f" != "$TARGET/$AB_LEDGER" ] || [ ! -d "$TARGET/$AB_LEDGER_DIR" ] || continue
 
   # THE CONFIG FILES ARE NEVER MERGED, AND THAT IS A SHIP-BLOCKER, NOT AN OMISSION.
   # `instance.config.json` is the one seed file whose entire purpose is to diverge — it
