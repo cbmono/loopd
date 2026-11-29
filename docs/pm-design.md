@@ -447,8 +447,10 @@ of a world that did not move.
 The safety argument has one load-bearing direction: a false DELTA costs one full tick
 (the price that was always paid); a false IDLE would skip owed work. So every doubt —
 no record, no `gh`, a probe error, an `in-progress` task with no `session:` or one that
-is not `working`/`blocked`, any dirty tracked file, any
-untracked file under `projects/`, an unrefined draft (`refine owed`; 2026-11-17: a
+is not `working`/`blocked`, a tracked dirty set that moved since the record or any dirty
+or untracked file under `projects/`, an `origin` HEAD this HEAD does not contain (a pull
+step 0 deferred; an unreadable remote is no answer), `papercuts.sh due` or
+`kb-sweep-due.sh --cached` saying due, an unrefined draft (`refine owed`; 2026-11-17: a
 new project's five drafts sat unrefined behind IDLE ticks once the tree went clean), a draft
 with an answered question (`fold owed`; 2026-11-18: an in-place `advisor:` answer sat
 unfolded behind IDLE ticks), a build project with every draft refined and no design.md
@@ -468,7 +470,10 @@ every `statusCheckRollup` check run and status context (a status's description t
 rate-limited reviewer still reports SUCCESS), the state and status of each role session
 recorded on an `in-progress`, `in-review` or `blocked` task and the `stop-ids` due set as
 `<uuid> <class>` (both from one `claude agents` listing; `sessions unavailable` where
-`claude` is not on PATH), and
+`claude` is not on PATH; the recording tick's own session, `finished` and recorded by no
+task, is dropped), each tracked dirty path with its index and working-copy blob (2026-11-29:
+two unrelated uncommitted files made every overnight tick a full walk, because any dirty
+tracked file was a DELTA), and
 the presence of the two derived artifacts (a stamp that recreates `AWAITING.md` needs one full tick to populate the queue).
 Until 2026-11-02 any `in-progress` task was a DELTA, and 12 tick closes that day only
 reported agents still working; the due set is what keeps a time-based stop (a session

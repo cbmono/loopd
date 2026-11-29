@@ -389,7 +389,10 @@ dirty_line() { # <XY> <path>
   case "$2" in *$'\n'*|*$'\t'*|'') cause "unparseable dirty row: a path with a newline or tab"; return 1 ;; esac
   local ix wt
   ix="$(blob_at "$2" "${1:0:1}")" || return 1
-  if [ -e "$inst/$2" ] || [ -L "$inst/$2" ]; then
+  if [ -L "$inst/$2" ]; then
+    wt="$(readlink "$inst/$2" | tr -d '\n' | git -C "$inst" hash-object --stdin 2>/dev/null)" && [ -n "$wt" ] \
+      || { cause "git hash-object failed on $2"; return 1; }
+  elif [ -e "$inst/$2" ]; then
     wt="$(git -C "$inst" hash-object -- "$2" 2>/dev/null)" && [ -n "$wt" ] \
       || { cause "git hash-object failed on $2"; return 1; }
   else
