@@ -150,10 +150,19 @@ ok "headline holds five strings" "$(q '.headline | map_values(type) | [.delegati
 ok "per-task keys are <slug>/<id>" "$(q '.tasks | keys')" '["alpha/task-001-done","alpha/task-002-live","alpha/task-003-other"]'
 ok "monthly buckets" "$(q '.periods | keys')" '["2026-10"]'
 pv() { jq -r --arg l "$2" '[.pane[].rows[] | select(.label == $l)][0] | .value + (if .stale then " stale" else "" end)' "$1"; }
-ok "pane: 24 figures in 11 groups" "$(q '[(.pane | length), ([.pane[].rows[]] | length)]')" '[11,24]'
+ok "pane: 34 figures in 11 groups" "$(q '[(.pane | length), ([.pane[].rows[]] | length)]')" '[11,34]'
 ok "pane: every value a ready string" "$(q '[.pane[].rows[] | .value | type] | unique')" '["string"]'
 ok "pane: a month with no record is source none, drawn —, never 0" "$(pv "$F" "Merged PRs")" "— / 2"
-ok "pane: a figure from its family" "$(pv "$F" "Role agents / supervision")" "6k / 1k"
+ok "pane: a figure from its family" "$(pv "$F" "Work / oversight")" "6k / 1k"
+
+echo "== work vs oversight: each new pane figure computed here =="
+ok "oversight per merged PR: 1,050 ledger tokens over 2 PRs" "$(pv "$F" "Oversight per merged PR")" "525"
+ok "per tick over tick-cost rows: working 500 (1 of 1), idle 70 (1 of 2)" "$(pv "$F" "Per tick, working / idle")" "500 / 70"
+ok "ticks per merged PR: 6 ticks over 2 PRs" "$(pv "$F" "Ticks per merged PR")" "3"
+ok "work by role, an unmeasured role ?" "$(q '[.pane[0].rows[] | select(.label | startswith("Role ")) | .label + "=" + .value]')" '["Role software-engineer=6k","Role qa-reviewer=?"]'
+ok "work by model" "$(q '[.pane[0].rows[] | select(.label | startswith("Model ")) | .label + "=" + .value]')" '["Model opus=4k","Model sonnet=2k"]'
+ok "coverage: ticks and dispatches measured of total" "$(pv "$F" "Ticks measured") · $(pv "$F" "Dispatches measured")" "2 of 6 · 3 of 4"
+ok "the note is the group's last row, the first a figure" "$(q '.pane[0] | [.label, .rows[0].label, .rows[-1].label, .rows[-1].value]')" '["Work vs oversight","Work share (tokens)","Note","ticks count as oversight"]'
 
 echo "== one computed value per file-sourced family =="
 ok "delegation: share of role-agent tokens (6000/7050)" "$(q .delegation.share_role_agents)" 0.851
@@ -267,6 +276,22 @@ bash "$M" "$I"
 ok "tokens unknown" "$(jq -c .idle_tick_spend.tokens_measured "$I/.loopd/METRICS.json")" null
 ok "headline says unknown" "$(jq -r .headline.idle_tick_spend "$I/.loopd/METRICS.json")" "? (3 idle ticks, none measured)"
 ok "pane says unknown, ?" "$(pv "$I/.loopd/METRICS.json" "Measured spend")" "? (0 of 3)"
+ok "no merged PR: per merged PR rows ?, never 0" "$(pv "$I/.loopd/METRICS.json" "Oversight per merged PR") $(pv "$I/.loopd/METRICS.json" "Ticks per merged PR")" "? ?"
+ok "no tick-cost row: per tick ?, never 0" "$(pv "$I/.loopd/METRICS.json" "Per tick, working / idle")" "? / ?"
+
+echo "== work by role and model: top three, the rest one other row =="
+W="$TMP/roles"; mkdir -p "$W/.loopd" "$W/projects/p/tasks"; echo '{}' > "$W/instance.config.json"; echo '{}' > "$W/.loopd/SNAPSHOT.json"
+grep '^\* TICK' "$B/.loopd/log.md" > "$W/.loopd/log.md"
+{ printf -- '---\nstatus: in-progress\n---\n# Notes\n\n'; i=0
+  for rm in role-a:m1:5000 role-b:m2:4000 role-c:m3:3000 role-d:m4:2000 role-e:m4:1000; do i=$((i+1)); IFS=: read -r ro mo tk <<< "$rm"
+    printf '* DISPATCH 2026-10-0%sT00:00:00Z · %s · model %s · usage tokens=%s tools=1 ms=1\n' "$i" "$ro" "$mo" "$tk"; done
+} > "$W/projects/p/tasks/task-001.md"
+METRICS_GH_MAX_PRS=0 bash "$M" "$W"
+wq() { jq -c "$1" "$W/.loopd/METRICS.json"; }
+ok "5 roles: top 3, then other (2k + 1k)" "$(wq '[.pane[0].rows[] | select(.label | startswith("Role ")) | .label + "=" + .value]')" '["Role role-a=5k","Role role-b=4k","Role role-c=3k","Role other=3k"]'
+ok "4 models: top 3, then other (m4 is 3k, m3 is 3k: tie by name)" "$(wq '[.pane[0].rows[] | select(.label | startswith("Model ")) | .label + "=" + .value]')" '["Model m1=5k","Model m2=4k","Model m3=3k","Model other=3k"]'
+ok "the whole pane block within 40 rows and 16 groups" "$(wq '[([.pane[].rows[]] | length) <= 40, (.pane | length) <= 16]')" '[true,true]'
+ok "every pane label within 24 columns" "$(wq '[.pane[].rows[].label | select(length > 24)]')" '[]'
 
 echo "== full history: the flat ledger and every monthly shard =="
 X="$TMP/sharded"; mkdir -p "$X/.loopd/log"; echo '{}' > "$X/instance.config.json"; echo '{}' > "$X/.loopd/SNAPSHOT.json"

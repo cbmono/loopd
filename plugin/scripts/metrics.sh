@@ -447,9 +447,21 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
   | def month(f): per(.periods[$now[0:7]] // none | cell(f); .periods[$last] // none | cell(f));
   .delegation as $dl | .time as $t | .tokens as $tk | .idle_tick_spend as $it | .owner_response as $or
   | .self_merge as $sm | .quality as $q | .blocked_by_cause as $b | .kb_efficiency as $kb
-  | .pane = [
-    {label: "Delegation", rows: [r("Role-agent share"; $dl; $dl.share_role_agents | pct),
-      r("Role agents / supervision"; $dl; per($dl.role_agent_tokens | tok; $dl.supervision_tokens | tok))]},
+  | def perpr($a): if $a == null or ($tk.merged_prs.prs // 0) == 0 then null else $a / $tk.merged_prs.prs end;
+    def tmean: if (.measured // 0) == 0 then null else (.tokens / .measured | round) end;
+    def top3($m; $p): $m | to_entries | sort_by([-(.value.tokens // -1), .key])
+      | (.[0:3] | map(r("\($p) \(.key)"[0:24]; $dl; .value.tokens | tok)))
+        + (.[3:] | if length == 0 then [] else [r("\($p) other"; $dl; map(.value.tokens // empty) | total | tok)] end);
+    .pane = [
+    {label: "Work vs oversight", rows: ([r("Work share (tokens)"; $dl; $dl.share_role_agents | pct),
+      r("Work / oversight"; $dl; per($dl.role_agent_tokens | tok; $dl.supervision_tokens | tok)),
+      r("Oversight per merged PR"; $tk; perpr($tk.supervision) | if . == null then "?" else round | tok end),
+      r("Per tick, working / idle"; $tk; per(tickcost($opens) | tmean | tok; $it.tick_cost | tmean | tok)),
+      r("Ticks per merged PR"; $tk; perpr($tk.supervision_ticks) | if . == null then "?" else r1 | n end)]
+      + top3($dl.by_role; "Role") + top3($dl.by_model; "Model")
+      + [r("Ticks measured"; $tk; "\($tk.supervision_ticks_measured) of \($tk.supervision_ticks)"),
+        r("Dispatches measured"; $dl; "\($s | map(.dispatches_measured) | add // 0) of \($s | map(.dispatches) | add // 0)"),
+        r("Note"; {}; "ticks count as oversight")])},
     {label: "Time (mean / median)", rows: [r("Draft"; $t; per($t.mean_draft_hours | h; $t.median_draft_hours | h)),
       r("Queued"; $t; per($t.mean_queued_hours | h; $t.median_queued_hours | h)),
       r("In flight"; $t; per($t.mean_in_flight_hours | h; $t.median_in_flight_hours | h)),
