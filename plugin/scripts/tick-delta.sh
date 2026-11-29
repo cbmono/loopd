@@ -91,6 +91,9 @@
 #   critique owed <project.md> untriaged|not-run|unlaunched
 #                           a build project's design.md critique (step 2), an immediate DELTA
 #                           whatever its tasks' statuses.
+#   taken default           not a line: an `answered_questions` entry cleared as
+#                           ` --- yolo default: D<n>` whose project records no such `D<n>` is an
+#                           immediate DELTA (yolo-default.sh writes both; step 2 owes the record).
 #   merge hold              not a line: a `hold`/`unknown` mark merge-queue.sh keeps under
 #                           AB_MERGE_HOLDS for a PR still on an in-flight task is an immediate
 #                           DELTA, because a default-branch run finishing moves nothing above.
@@ -943,6 +946,18 @@ project_critique() { # <project.md> <mapped task ids> -> prints why; 0 owed, 1 n
   done
   return 1
 }
+taken_unrecorded() { # -> the first `<task> D<n>` a cleared entry cites and its project lacks
+  local t d p
+  grep -lE -- ' --- yolo default: D[0-9]+' "$inst"/projects/*/tasks/*.md 2>/dev/null | while IFS= read -r t; do
+    p="${t%/tasks/*}/project.md"
+    for d in $(bash "$FOLD" --list "$t" answered_questions 2>/dev/null \
+               | sed -nE 's/^[0-9T:Z-]+ · .* --- yolo default: (D[0-9]+)$/\1/p' | sort -u); do
+      { bash "$FOLD" --list "$p" decisions; bash "$FOLD" --list "$p" acknowledged_decisions; } 2>/dev/null \
+        | grep -E "^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z( by [^ ]+)? · )?$d: " >/dev/null \
+        || { echo "${t#"$inst"/} $d"; break; }
+    done
+  done | head -n1
+}
 owed_work() {
   local t p cap crc n
   while IFS= read -r t; do
@@ -1065,6 +1080,11 @@ case "$cmd" in
     fi
     if grep -q '^decision answered ' <<<"$FP"; then
       echo "DELTA: a project's \`decisions:\` carries an answered entry — step 2 owes its fold."
+      exit 1
+    fi
+    td="$(taken_unrecorded)"
+    if [ -n "$td" ]; then
+      echo "DELTA: ${td% *} cleared a question citing ${td##* } and its project records no such decision — step 2 owes the record."
       exit 1
     fi
     for m in "$inst/$AB_MERGE_HOLDS"/*; do

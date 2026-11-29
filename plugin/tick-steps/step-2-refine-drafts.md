@@ -227,6 +227,7 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    `success_criteria`, `decisions:` and `acknowledged_decisions:`; design.md's diagram and
    `pre_mortem:`; every task's title, `acceptance_criteria` and `answered_questions`; and
    the ask to label `pre-mortem:` any concern that restates design.md's `pre_mortem:`.
+   Each concern is recorded exactly as the critic ended it, its ` [class: <tag>]` included.
    **The receipt is `project.md` `advisor_notes`, each entry ending ` · saw: <task ids>`**
    — the ids the brief carried, space-separated: one entry per concern,
    `<ISO 8601> · <the concern, as a question> · saw: …`, or one
@@ -242,7 +243,8 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    read, else ESCALATE it as an `advisor:` `open_questions` entry on each task it names —
    the project's first `draft` when it names none, else its first task not `done` or
    `cancelled`; with none left, the triage line records it, because no task remains for it
-   to change. **An earlier answer settles a concern here too** (the approach critique's
+   to change. **Each entry you escalate goes through `yolo-default.sh`** (the approach
+   critique's rule below). **An earlier answer settles a concern here too** (the approach critique's
    rule below), an answer on any task of the project included. **A `pre-mortem:` concern
    is escalated** while a task is open, unless an earlier answer settles it. The one
    retry counts only `not run` receipts whose `saw:` list matches the newest receipt's.
@@ -268,7 +270,8 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    Record its findings in `advisor_notes` — **only there: never `open_questions`,
    never `# Notes`** — which `SCHEMA.md` defines as deliberately not a gate: it
    does not block promotion, puts no row in `AWAITING.md`, and no validator reads it.
-   One entry per concern, `<ISO 8601> · <the concern, as a question>`; you triage the
+   One entry per concern, `<ISO 8601> · <the concern, as a question>`, ending with the
+   ` [class: <tag>]` the critic gave it, unchanged; you triage the
    list on a later tick. **A line under its `## Refactor opportunities` heading is not a
    concern**: record it with `${CLAUDE_PLUGIN_ROOT}/scripts/refactor-backlog.sh add --repo
    <target_repo> --path <p> --what <t> --why <t> --by plan-architect`, never in the task. **The triage — your decision, not the critique's findings — writes
@@ -284,6 +287,24 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    answers, citing that entry's stamp or the `D<n>` in the triage line, and never escalate
    it again. Only materially new evidence re-asks it — a `file:line` changed, or a `D<n>`
    recorded, after that answer's stamp — and the re-ask quotes the earlier answer.
+   **A default the loop took is not such an answer** — an `answered_questions` entry
+   stamped without `by`, or an unacknowledged `D<n>` opening `yolo default`: it settles
+   no concern, and re-asking it is not an overturn.
+   **Write an escalated concern as `Q<n>: advisor: <the concern exactly as `advisor_notes`
+   records it, class tag included>`**, with its `### Q<n>` block. You may replace the tag
+   with a stricter class, never with `none`. **Then run
+   `${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh --apply <task-doc> "<entry>"` on each
+   entry you escalated, in the same tick.** `auto <recommendation>` means the installed
+   mode delegates it and the script has recorded it — a `D<n>` in the project's
+   `decisions:`, the entry cleared citing it: bake the recommendation in as you would an
+   answer, its `* <ISO 8601> refine:` line included, and name it in the close line as
+   `yolo default: <task> D<n>`, the second line the script printed. `escalate <reason>` leaves the entry for the human; exit 3 is a
+   failed record, reported and retried next tick. **Never take a recommendation any other
+   way**, and never one the script did not print `auto` for. The owner overturns a taken
+   default by answering its `D<n>` — the decision fold above.
+   **A `DELTA` naming a task that cleared a question citing a `D<n>` its project does not
+   record**: `--add` that `D<n>` to `decisions:` from the cleared entry and name it in the
+   close line, so the owner gets its review row.
    Never add context to a task doc only to satisfy a reviewer —
    only when a human or the implementing agent needs it. The critique sets no status,
    gates no `draft → ready`, and leaves the human's promotion gate exactly where it was —

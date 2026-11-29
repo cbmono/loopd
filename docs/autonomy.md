@@ -67,6 +67,13 @@ There is **no partial variant, on purpose.** `yolo` is all-out. Don't reintroduc
 ask-first carve-out on top of it — carving out the browser while the loop self-merges is
 inconsistent.
 
+**Under `yolo` the loop also takes a critique concern's recommendation** instead of asking:
+it records it as a `D<n>` review row you overturn by answering it, and names it in the
+tick's close line. Questions with no recommendation, a role agent's question, and anything
+the critic classed as a gate you keep, spend, credentials, deleting data, overturning your
+answer or "ask the human" still wait for you. The rule is `AUTONOMY.md` → "Questions under
+`yolo`"; the reasoning is [pm-design](pm-design.md#step-2).
+
 Pair it with the slow drift check below ([The audit counter-metric](#the-audit-counter-metric)).
 
 **Preflight.** With a single `gh` identity and no external reviewer, or with no required

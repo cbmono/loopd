@@ -101,7 +101,10 @@ SEED="$REPO/plugin/seed/CLAUDE.md"
 # 15872 -> 16470 (prefer-tasks-in-open-projects/task-002, 2026-11-28). +598 bytes, 8 lines: the
 # /loopd:add-task row and the rule to run open-project-match.sh before suggesting a new project.
 # The main thread suggests commands from this file only. Measured, not rounded.
-CEILING=16470
+# 16470 -> 16775 (upstream-papercut-fixes/task-011, 2026-11-29). +305 bytes, 4 lines on the
+# agent-question rule: a critique concern the installed mode delegates is left to the tick,
+# through yolo-default.sh; the owner chose the raise over a cut. Measured, not rounded.
+CEILING=16775
 
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-58s (%s)\n' "$1" "$2"; pass=$((pass+1))
