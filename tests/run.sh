@@ -191,8 +191,7 @@ shard_report() {
   echo "shard_$shard_i=$shard_i/$shard_n $1 $2 $3 $narrowed" >> "$GITHUB_OUTPUT"
 }
 
-# gate — the one verdict over N shards. SHARD_RESULT is what the host says the shard jobs
-# ended as; SHARD_REPORTS is their shard_report lines, `;`- or newline-separated.
+# gate — the one verdict over N shards, from the host's result and their shard_report lines.
 gate() {
   local id r t s nar n=0 total="" ran=0 secs=0 full=1 count=0 seen=" " i
   [ "${SHARD_RESULT:-}" = success ] \

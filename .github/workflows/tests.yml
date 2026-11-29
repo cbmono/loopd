@@ -164,10 +164,8 @@ jobs:
     # .github/required-checks.txt and by scripts/required-checks.sh. Renaming this job
     # is a merge-gate change: update the declared name in the same commit.
     name: harness suite
-    # `always()`, because a job skipped behind a failed shard reads as PASSING to branch
-    # protection. It runs whatever the shards did and fails unless all of them succeeded
-    # and together ran the whole selection — tests/run.sh --gate, which also judges the
-    # summed harness-seconds against SUITE_BUDGET_S.
+    # `always()`: a job skipped behind a failed shard reads as PASSING to branch protection.
+    # tests/run.sh --gate fails it unless every shard succeeded and ran its share.
     if: always()
     needs: shard
     runs-on: ubuntu-latest

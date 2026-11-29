@@ -121,9 +121,7 @@ assert "…and that check really discriminates (a workflow with an inline copy f
   "$([ -n "$(inline_copy "$(printf '%s\n' "$WF_TEXT" 'run: verify_checkout')")" ] && echo 0 || echo 1)"
 
 echo "== the suite is sharded by tests/run.sh, and \"$CHECK_NAME\" is the one verdict over the shards =="
-# gate_job <code> — 0 when the job NAMED the required check runs whatever its shards did
-# (`if: always()`: skipped behind a failed shard reads as passing to branch protection),
-# needs the job that runs the suite, and hands that job's result to tests/run.sh --gate.
+# gate_job <code> — 0 when one job carries the check name, always(), the need and the gate
 gate_job() {
   awk -v name="$CHECK_NAME" '
     /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (n && a && d && r && g) found=1; n=0; a=0; d=0; r=0; g=0 }
@@ -142,8 +140,7 @@ assert "…and so does one that never reads the shards' result" \
   "$(gate_job "$(wf_code | grep -v 'needs.shard.result')" && echo 1 || echo 0)"
 assert "the suite runs once per runner: exactly one tests/run.sh --ci call" \
   "$([ "$(grep -cF 'tests/run.sh --ci' <<<"$(wf_code)")" -eq 1 ] && echo 0 || echo 1)"
-# shard_counts <code> — "<matrix entries> <N of --shard I/N> <outputs>", which must all agree:
-# a matrix shorter than N leaves a share of the suite unrun on every PR.
+# shard_counts <code> — "<matrix entries> <N of --shard I/N> <outputs>"
 shard_counts() {
   local m n o
   m="$(sed -n 's/^[[:space:]]*shard: \[\(.*\)\][[:space:]]*$/\1/p' <<<"$1" | tr ',' '\n' | grep -c '[0-9]')"
