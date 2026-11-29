@@ -291,6 +291,53 @@ printf 'draft\n' > "$INST/projects/proj-a/tasks/new-draft.md"
 ok "an untracked file under projects/ is a DELTA" "$(run check)" "rc:1 DELTA: untra"
 rm -f "$INST/projects/proj-a/tasks/new-draft.md"
 
+echo "== untracked files under projects/: fingerprinted per file by path and content =="
+DV="$INST/projects/proj-a/deliverables"; mkdir -p "$DV"; printf 'kept\n' > "$DV/kept.md"
+printf -- '---\ntype: Task\nkind: build\nstatus: draft\nopen_questions:\n  - "Q1 which way?"\n---\n' > "$INST/projects/proj-a/tasks/t7.md"
+GIT -C "$INST" add -A && GIT -C "$INST" commit -qm live-shape
+printf 'png1\n' > "$DV/shot.png"; mkdir -p "$DV/run-2"; printf 'png2\n' > "$DV/run-2/a.png"
+mkdir -p "$INST/$(dirname "$AB_AWAITING")"; printf '## 🔴 Awaiting you\n\n* 🔀 merge example-repo#7\n' > "$INST/$AB_AWAITING"
+printf '[%s,%s]\n' "$(row "$SR" working busy)" "$(row "$SP" working busy)" > "$TMP/cllist"; OBS "$SP" record
+ok "record fingerprints each untracked file, never the folder" "$(grep -cE '^untracked [0-9a-f]{40} projects/proj-a/deliverables/(shot\.png|run-2/a\.png)$' "$INST/$AB_STATE_DIR")" 2
+printf '[%s,%s]\n' "$(row "$SR" working busy)" "$(row "$SP" done idle)" > "$TMP/cllist"
+ok "the live shape (standing untracked, merge row, held draft, predecessor swept) is IDLE" "$(OBS "$SN" check 2>&1 | cut -c1-5)" "IDLE:"
+ok "…and IDLE again on the next tick"           "$(run check)" "rc:0 IDLE: finger"
+printf 'draft\n' > "$INST/projects/proj-a/tasks/new-draft.md"
+ok "a new untracked task .md is a DELTA"        "$(run check)" "rc:1 DELTA: untra"
+ok "…counted, never named"                      "$(first | grep -c 'new-draft')" 0
+rm -f "$INST/projects/proj-a/tasks/new-draft.md"
+printf 'png3\n' > "$DV/run-2/b.png"
+ok "a second file in an untracked folder is a DELTA" "$(run check)" "rc:1 DELTA: untra"
+rm -f "$DV/run-2/b.png"; printf 'png9\n' > "$DV/shot.png"
+ok "an untracked file rewritten in place is a DELTA" "$(run check)" "rc:1 DELTA: untra"
+printf 'png1\n' > "$DV/shot.png"; rm -f "$DV/run-2/a.png"
+ok "a removed untracked file is a DELTA"        "$(run check)" "rc:1 DELTA: untra"
+printf 'png2\n' > "$DV/run-2/a.png"
+ok "control: the same set restores IDLE"        "$(run check)" "rc:0 IDLE: finger"
+printf '  - "Q2 why? --- because"\n' >> "$INST/projects/proj-a/tasks/t7.md"
+ok "a tracked file dirty under projects/ is a DELTA" "$(run check)" "rc:1 DELTA: track"
+GIT -C "$INST" checkout -q -- projects/proj-a/tasks/t7.md
+sed -i.bak 's/^status: draft/status: cancelled/' "$INST/projects/proj-a/tasks/t7.md"; rm -f "$INST/projects/proj-a/tasks/t7.md.bak"
+GIT -C "$INST" commit -qam t7-move
+ok "a task status change is a DELTA"            "$(rcof)" rc:1
+GIT -C "$INST" checkout -q HEAD~1 -- projects && GIT -C "$INST" commit -qm t7-unmove; WITH record
+ORIG2="$TMP/origin2.git"; GIT init -q --bare "$ORIG2"; GIT -C "$ORIG2" symbolic-ref HEAD refs/heads/main
+GIT -C "$INST" remote add origin "$ORIG2"; GIT -C "$INST" push -q origin HEAD:refs/heads/main 2>/dev/null
+GIT clone -q "$ORIG2" "$TMP/other2" 2>/dev/null; GIT -C "$TMP/other2" commit -q --allow-empty -m merge
+GIT -C "$TMP/other2" push -q origin HEAD:main 2>/dev/null
+ok "a remote HEAD the local HEAD lacks is a DELTA" "$(run check)" "rc:1 DELTA: origi"
+GIT -C "$INST" remote remove origin
+RAW check >/dev/null; printf 'late\n' > "$DV/late.png"; RAW record
+ok "a file landing mid-tick is the next check's DELTA" "$(run check)" "rc:1 DELTA: untra"
+WITH record; ok "…and the next full tick's record heals it" "$(run check)" "rc:0 IDLE: finger"
+rm -rf "${INST:?}/$AB_TICK_START"; RAW record
+ok "a record with no first read and a standing set is unread" "$(grep -cx 'untracked unread' "$INST/$AB_STATE_DIR"):$(run check)" "1:rc:1 DELTA: untra"
+ln -s kept.md "$DV/link.png"; printf 'secret\n' > "$DV/locked.png"; chmod 000 "$DV/locked.png"; WITH record
+ok "a symlink and an unreadable file are fingerprinted by path" "$(grep -cE '^untracked unhashed projects/proj-a/deliverables/(link|locked)\.png$' "$INST/$AB_STATE_DIR")" 2
+ok "…and read IDLE, never exit 2"               "$(run check)" "rc:0 IDLE: finger"
+chmod 600 "$DV/locked.png"; rm -rf "$DV" "${INST:?}/$AB_AWAITING"
+rm -f "$INST/projects/proj-a/tasks/t7.md"; GIT -C "$INST" add -A projects; GIT -C "$INST" commit -qm rm-live-shape; WITH record
+
 [ -f "$INST/instance.config.json" ] || printf '{}\n' > "$INST/instance.config.json"   # untracked, outside projects/
 mkdir -p "$INST/$(dirname "$AB_QUEUE")"; printf '*\n' > "$INST/$(dirname "$AB_QUEUE")/.gitignore"
 printf '{"type":"more","id":"webq0001","task":"proj-a/t1","q":"Q1","ts":"2026-01-01T00:00:00Z","from":"x"}\n' > "$INST/$AB_QUEUE"
