@@ -143,7 +143,7 @@ q() { jq -c "$1" "$F" 2>/dev/null; }
 
 echo "== it writes the file =="
 calls; bash "$M" "$B"; ok "exit 0" "$?" 0
-ok "schema_version" "$(q .schema_version)" 4
+ok "schema_version" "$(q .schema_version)" 5
 ok "generated_at is UTC and pinned" "$(q .generated_at)" '"2026-11-01T00:00:00Z"'
 ok "one object per family" "$(q '[.delegation,.time,.tokens,.idle_tick_spend,.blocked_by_cause,.owner_response,.self_merge,.quality,.kb_efficiency] | map(type) | unique')" '["object"]'
 ok "headline holds five strings" "$(q '.headline | map_values(type) | [.delegation_share,.tokens_per_merged_pr,.idle_tick_spend,.top_block_cause,.self_merge_rate] | unique')" '["string"]'
@@ -156,9 +156,9 @@ ok "pane: a month with no record is source none, drawn —, never 0" "$(pv "$F" 
 ok "pane: a figure from its family" "$(pv "$F" "Work / oversight")" "6k / 1k"
 
 echo "== work vs oversight: each new pane figure computed here =="
-ok "oversight per merged PR: 1,050 ledger tokens over 2 PRs" "$(pv "$F" "Oversight per merged PR")" "525"
+ok "oversight per reflected PR: 1,050 ledger tokens over 2 PRs" "$(pv "$F" "Oversight / reflected PR")" "525"
 ok "per tick over tick-cost rows: working 500 (1 of 1), idle 70 (1 of 2)" "$(pv "$F" "Per tick, working / idle")" "500 / 70"
-ok "ticks per merged PR: 6 ticks over 2 PRs" "$(pv "$F" "Ticks per merged PR")" "3"
+ok "ticks per reflected PR: 6 ticks over 2 PRs" "$(pv "$F" "Ticks per reflected PR")" "3"
 ok "work by role, an unmeasured role ?" "$(q '[.pane[0].rows[] | select(.label | startswith("Role ")) | .label + "=" + .value]')" '["Role software-engineer=6k","Role qa-reviewer=?"]'
 ok "work by model" "$(q '[.pane[0].rows[] | select(.label | startswith("Model ")) | .label + "=" + .value]')" '["Model opus=4k","Model sonnet=2k"]'
 ok "coverage: ticks and dispatches measured of total" "$(pv "$F" "Ticks measured") · $(pv "$F" "Dispatches measured")" "2 of 6 · 3 of 4"
@@ -269,6 +269,23 @@ printf -- '---\nstatus: done\n---\n# Notes\n\n* TOTAL 2026-10-01T10:00:00Z · ro
 bash "$M" "$R"
 ok "three rounds over two PRs is one fix round per PR" "$(jq -c '[.tokens.merged_prs.fix_rounds, .tokens.merged_prs.fix_rounds_per_pr]' "$R/.loopd/METRICS.json")" '[2,1]'
 
+echo "== per reflected PR: every merged PR on a TOTAL line, measured or not =="
+V="$TMP/reflected"; mkdir -p "$V/.loopd" "$V/projects/p/tasks"; echo '{}' > "$V/instance.config.json"; echo '{}' > "$V/.loopd/SNAPSHOT.json"
+grep '^\* TICK' "$B/.loopd/log.md" > "$V/.loopd/log.md"
+printf -- '---\nstatus: done\n---\n# Notes\n\n* TOTAL 2026-10-01T10:00:00Z · rounds=1 · usage tokens=10 tools=1 ms=1 · %s/1\n' "$U" > "$V/projects/p/tasks/task-001.md"
+printf -- '---\nstatus: done\n---\n# Notes\n\n* TOTAL 2026-10-02T10:00:00Z · rounds=1 · usage UNKNOWN · %s/2 %s/3\n' "$U" "$U" > "$V/projects/p/tasks/task-002.md"
+printf -- '---\nstatus: done\npr: [ %s/4 ]\n---\n# Notes\n' "$U" > "$V/projects/p/tasks/task-003.md"
+METRICS_GH_MAX_PRS=0 bash "$M" "$V"
+vq() { jq -c "$1" "$V/.loopd/METRICS.json"; }
+ok "reflected_prs counts the usage-UNKNOWN TOTAL's PRs, not the done task with no TOTAL" "$(vq .tokens.merged_prs.reflected_prs)" 3
+ok "…prs still the measured TOTAL lines alone" "$(vq .tokens.merged_prs.prs)" 1
+ok "…the same count per project and per month" "$(vq '[.projects.p.merged_prs, ([.periods[].merged_prs] | add)]')" '[3,3]'
+ok "oversight and ticks divide by it: 1,050 and 6 over 3" "$(pv "$V/.loopd/METRICS.json" "Oversight / reflected PR") $(pv "$V/.loopd/METRICS.json" "Ticks per reflected PR")" "350 2"
+cp "$V/.loopd/METRICS.json" "$TMP/schema4.json"
+jq '.schema_version = 4 | .self_merge.merged_prs = 41' "$TMP/schema4.json" > "$V/.loopd/METRICS.json"
+GH_OFFLINE=1 bash "$M" "$V"
+ok "a schema-4 previous file is kept by the guard" "$(vq .self_merge.merged_prs)" 41
+
 echo "== an idle ledger with no usage is unknown, never zero =="
 I="$TMP/idle"; mkdir -p "$I/.loopd"; echo '{}' > "$I/instance.config.json"; echo '{}' > "$I/.loopd/SNAPSHOT.json"
 grep 'example-user-007 idle — fingerprint unchanged (tick-delta)' "$B/.loopd/log.md" > "$I/.loopd/log.md"
@@ -276,7 +293,7 @@ bash "$M" "$I"
 ok "tokens unknown" "$(jq -c .idle_tick_spend.tokens_measured "$I/.loopd/METRICS.json")" null
 ok "headline says unknown" "$(jq -r .headline.idle_tick_spend "$I/.loopd/METRICS.json")" "? (3 idle ticks, none measured)"
 ok "pane says unknown, ?" "$(pv "$I/.loopd/METRICS.json" "Measured spend")" "? (0 of 3)"
-ok "no merged PR: per merged PR rows ?, never 0" "$(pv "$I/.loopd/METRICS.json" "Oversight per merged PR") $(pv "$I/.loopd/METRICS.json" "Ticks per merged PR")" "? ?"
+ok "no merged PR: per merged PR rows ?, never 0" "$(pv "$I/.loopd/METRICS.json" "Oversight / reflected PR") $(pv "$I/.loopd/METRICS.json" "Ticks per reflected PR")" "? ?"
 ok "no tick-cost row: per tick ?, never 0" "$(pv "$I/.loopd/METRICS.json" "Per tick, working / idle")" "? / ?"
 
 echo "== work by role and model: top three, the rest one other row =="
@@ -415,7 +432,7 @@ prs_named prs_read cr_reviewed_prs cr_findings cr_findings_per_pr first_round_me
 schema_version generated_at headline delegation_share tokens_per_merged_pr idle_tick_spend top_block_cause self_merge_rate
 delegation source stale unit role_agent_tokens supervision_tokens share_role_agents by_role by_model dispatches measured tokens main_session label sessions
 time tasks_reflected mean_draft_hours mean_queued_hours mean_in_flight_hours median_draft_hours median_queued_hours median_in_flight_hours median_hours mean_working_hours mean_waiting_hours projects_closed mean_project_open_days pr_open_to_merge_hours
-supervision role_agents supervision_ticks supervision_ticks_measured merged_prs totals prs per_pr fix_rounds fix_rounds_per_pr
+supervision role_agents supervision_ticks supervision_ticks_measured merged_prs totals prs reflected_prs per_pr fix_rounds fix_rounds_per_pr
 ticks idle_ticks idle_share tokens_measured unmeasured_share blocked_by_cause causes owner merge_gate holds stalled_agent rounds classifier_block usage_limit ci_flake top hours
 owner_response answers needs_you_to_action_hours ready_pr_to_merge_hours self_merge quality
 kb_efficiency citation_files sources_citing pr_records cited not_cited mean_tokens mean_rounds
@@ -553,8 +570,8 @@ named() { # <label> <want-substring> — exit 4 with a named error
   out="$(rep "$V")"; ok "$1: exit 4" "$?" 4; ok "…named" "$(has "$out" "metrics-report: .loopd/METRICS.json $2")" 1; }
 : > "$V/.loopd/METRICS.json"; named "a zero-byte file" "is empty"
 head -c 300 "$TMP/report-before.json" > "$V/.loopd/METRICS.json"; named "a truncated file" "is truncated or not JSON"
-variant '.schema_version = 5'; named "an unknown schema" 'has an unknown schema_version 5'
-variant 'del(.periods)'; named "a missing section" "is missing a section of schema 4"
+variant '.schema_version = 6'; named "an unknown schema" 'has an unknown schema_version 6'
+variant 'del(.periods)'; named "a missing section" "is missing a section of schema 5"
 variant '.'; out="$(cd "$V" && PATH="$TMP/nojq" "$BASH" "$MR" 2>&1)"; rc=$?
 ok "without jq: exit 2 and a named error" "$rc $(has "$out" 'jq not found')" "2 1"
 ok "metrics-report.sh never uses python3" "$(grep -c python3 "$MR" | tr -d ' ')" 0

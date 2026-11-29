@@ -8,7 +8,7 @@
 # Rules, thresholds and filter semantics: docs/metrics.md → "The report".
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-METRICS_VERSION=4
+METRICS_VERSION=5
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/lib/tick-ledger.sh" || exit 2
 

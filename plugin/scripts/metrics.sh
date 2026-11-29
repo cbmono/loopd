@@ -42,7 +42,7 @@ trap 'rm -rf "$work"; rmdir "$lock" 2>/dev/null' EXIT
 rec="$work/rec.ndjson"
 shopt -s nullglob
 export LC_ALL=C
-SCHEMA=4
+SCHEMA=5
 
 AWK_LIB='
 function san(s) { gsub(/[^A-Za-z0-9._\/:@+-]/, "_", s); return s }
@@ -240,7 +240,7 @@ printf '{"k":"named","n":%d}\n' "$(grep -c . "$work/named")" >> "$rec"
 self="$(jq -r '.ownerGithubUser // empty | strings' "$root/instance.config.local.json" 2>/dev/null)"
 [ -n "$self" ] || self="$(jq -r '.ownerGithubUser // empty | strings' "$root/instance.config.json" 2>/dev/null)"
 prev="$work/prev.json"
-jq -e --argjson v "$SCHEMA" 'objects | select(.schema_version | IN(2, 3, $v))' "$out" > "$prev" 2>/dev/null || : > "$prev"
+jq -e --argjson v "$SCHEMA" 'objects | select(.schema_version | IN(2, 3, 4, $v))' "$out" > "$prev" 2>/dev/null || : > "$prev"
 
 { printf '{"k":"holds","names":['
   sep=""; for h in "$root/$AB_MERGE_HOLDS"/*; do printf '%s"%s"' "$sep" "$(basename "$h" | tr -cd 'A-Za-z0-9._-')"; sep=,; done
@@ -252,6 +252,7 @@ def epoch: if . == null then null elif test("^[0-9-]+$") then (. + "T00:00:00Z" 
 def r1: . * 10 | round / 10;
 def hours(a; b): if a == null or b == null then null else ((b - a) / 3600 | r1) end;
 def total: if length == 0 then null else add end;
+def prs: map(.merged_prs // empty);
 def ratio(a; b): if a == null or b == null or b == 0 then null else (a / b * 1000 | round / 1000) end;
 def mean: if length == 0 then null else (add / length | r1) end;
 def median: if length == 0 then null else sort | (length / 2 | floor) as $i
@@ -316,7 +317,7 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
         tasks: ($pt | length), tasks_reflected: ($pt | map(select(.reflected != null)) | length),
         dispatches: ($pt | map(.dispatches) | add // 0),
         tokens: ($pt | map(.tokens // empty) | total),
-        merged_prs: ($pt | map(.merged_prs // empty) | total)}}) | from_entries) as $P
+        merged_prs: ($pt | prs | total)}}) | from_entries) as $P
 | ($ticks | map(select(.idle) | if .id != null and $CT[.id] != null then .tokens = $CT[.id] else . end)) as $idle
 | ($PR | to_entries | map(.value) | map(select(.pr.state == "MERGED"))
    | map(. + {loop: (.ref as $r | ($r | split("/")[1]) as $b
@@ -340,6 +341,7 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
 | ([{k: "owner", n: $causes.owner.tasks}, {k: "merge_gate", n: $causes.merge_gate.holds},
     {k: "stalled_agent", n: $causes.stalled_agent.tasks}] | max_by(.n)) as $top
 | ($totals | map(.merged_prs) | add // 0) as $tprs
+| ($done | prs | add // 0) as $rprs
 | ($totals | map(.tokens) | total) as $ttok
 | (if $tprs == 0 then null else ($ttok / $tprs | round) end) as $perpr
 | ($done | map(select(.fix_rounds != null))) as $fixed
@@ -389,7 +391,7 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
   tokens: {source: "ledger+total", stale: false, unit: "tokens",
     supervision: $sup, role_agents: $bg,
     supervision_ticks: ($s | map(.ticks) | add // 0), supervision_ticks_measured: ($s | map(.ticks_measured) | add // 0),
-    merged_prs: {totals: ($totals | length), prs: $tprs, tokens: $ttok, per_pr: $perpr,
+    merged_prs: {totals: ($totals | length), prs: $tprs, reflected_prs: $rprs, tokens: $ttok, per_pr: $perpr,
       fix_rounds: ($fix | total), fix_rounds_per_pr: (($fixed | map(.merged_prs) | add // 0) as $n | if $n == 0 then null else ($fix | add) / $n | r1 end)},
     pm_ticks: ({source: "tick-cost", ticks_without_row: (if ($mine | length) == 0 then null
       else $ltk | map(select((.login as $l | $mine | index([$l])) and (.id as $i | $CT | has($i) | not))) | length end)}
@@ -424,7 +426,7 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
       dispatches: ($sm.dispatches // 0), dispatches_measured: ($sm.dispatches_measured // 0), dispatch_tokens: $sm.dispatch_tokens,
       idle_ticks: ($idle | map(select(.month == $m)) | length),
       idle_measured: ($idlem | map(select(.month == $m)) | length),
-      merged_prs: ($done | map(select(.reflected[0:7] == $m) | .merged_prs) | add // 0),
+      merged_prs: ($done | map(select(.reflected[0:7] == $m)) | prs | add // 0),
       answers: ($ans | map(select(.month == $m)) | length),
       citations: ($cites | map(select(.month == $m)) | length)}}) | from_entries)
 } as $o
@@ -447,7 +449,7 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
   | def month(f): per(.periods[$now[0:7]] // none | cell(f); .periods[$last] // none | cell(f));
   .delegation as $dl | .time as $t | .tokens as $tk | .idle_tick_spend as $it | .owner_response as $or
   | .self_merge as $sm | .quality as $q | .blocked_by_cause as $b | .kb_efficiency as $kb
-  | def perpr($a): if $a == null or ($tk.merged_prs.prs // 0) == 0 then null else $a / $tk.merged_prs.prs end;
+  | def perpr($a): if $a == null or ($tk.merged_prs.reflected_prs // 0) == 0 then null else $a / $tk.merged_prs.reflected_prs end;
     def tmean: if (.measured // 0) == 0 then null else (.tokens / .measured | round) end;
     def top3($m; $p): $m | to_entries | sort_by([-(.value.tokens // -1), .key])
       | (.[0:3] | map(r("\($p) \(.key)"[0:24]; $dl; .value.tokens | tok)))
@@ -455,9 +457,9 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
     .pane = [
     {label: "Work vs oversight", rows: ([r("Work share (tokens)"; $dl; $dl.share_role_agents | pct),
       r("Work / oversight"; $dl; per($dl.role_agent_tokens | tok; $dl.supervision_tokens | tok)),
-      r("Oversight per merged PR"; $tk; perpr($tk.supervision) | if . == null then "?" else round | tok end),
+      r("Oversight / reflected PR"; $tk; perpr($tk.supervision) | if . == null then "?" else round | tok end),
       r("Per tick, working / idle"; $tk; per(tickcost($opens) | tmean | tok; $it.tick_cost | tmean | tok)),
-      r("Ticks per merged PR"; $tk; perpr($tk.supervision_ticks) | if . == null then "?" else r1 | n end)]
+      r("Ticks per reflected PR"; $tk; perpr($tk.supervision_ticks) | if . == null then "?" else r1 | n end)]
       + top3($dl.by_role; "Role") + top3($dl.by_model; "Model")
       + [r("Ticks measured"; $tk; "\($tk.supervision_ticks_measured) of \($tk.supervision_ticks)"),
         r("Dispatches measured"; $dl; "\($s | map(.dispatches_measured) | add // 0) of \($s | map(.dispatches) | add // 0)"),

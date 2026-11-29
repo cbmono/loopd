@@ -156,8 +156,8 @@ const SNAPSHOT = '.loopd/SNAPSHOT.json'
 const COUNTS = '.loopd/counts.json'
 // AB_METRICS; schema: docs/metrics.md
 const METRICS = '.loopd/METRICS.json'
-const METRICS_VERSION = 4
-const METRICS_READS = [2, 3, METRICS_VERSION]
+const METRICS_VERSION = 5
+const METRICS_READS = [2, 3, 4, METRICS_VERSION]
 // AB_METRICS_RUN: metrics.sh's run lock, taken over after LOCK_MS, and refresh-state.sh's failure marker
 const METRICS_LOCK = '.loopd/.metrics-run/lock'
 const METRICS_FAILED = '.loopd/.metrics-run/failed'
