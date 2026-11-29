@@ -223,6 +223,102 @@ ok "words work too, status and questions untouched" \
 ok "--grant with --first is a usage error"   "$(cd "$B" && bash "$SH" --grant --first "$TASK_REL" x >/dev/null 2>&1; echo $?)" 2
 
 echo
+echo "== YOLO: the owner answers a delegated concern, a skipped one stays the loop's, D<n> ok and overturn =="
+export CLAUDE_CONFIG_DIR="$TMP/config"; mkdir -p "$CLAUDE_CONFIG_DIR"
+. "$REPO/plugin/scripts/bundle-paths.sh"
+YD="$REPO/plugin/scripts/yolo-default.sh"
+PROJ_REL="projects/p/project.md"
+E1="Q1: advisor: does the cache survive a restart? [class: none]"
+E2="Q2: advisor: is the queue bounded? [class: none]"
+D1="D1: yolo default (task-001): is the queue bounded? → yes — alternatives: ask the owner; why: the mode; reversible: yes"
+D2="D2: use a file store — alternatives: a database; why: one host; reversible: yes"
+yolo_fixture() { # <name> — a delegating bundle: two class-none concerns, two unanswered D<n>, one acknowledged
+  local b; b="$(fixture "$1")"
+  cp "$REPO/plugin-yolo/companion/AUTONOMY.md" "$b/AUTONOMY.md"
+  printf '/%s\n' "$AB_STATE_DIR" > "$b/.gitignore"
+  cat > "$b/$PROJ_REL" <<MD
+---
+type: Project
+status: active
+autonomy: yolo
+decisions:
+  - "$D1"
+  - "$D2"
+acknowledged_decisions:
+  - "2026-11-20T10:00:00Z by example-user-007 · D0: an earlier choice --- ok"
+---
+MD
+  cat > "$b/$TASK_REL" <<MD
+---
+type: Task
+status: draft
+open_questions:
+  - "$E1"
+  - "$E2"
+answered_questions: [ ]
+advisor_notes:
+  - "2026-11-20T10:00:00Z · does the cache survive a restart? [class: none]"
+  - "2026-11-20T10:00:00Z · is the queue bounded? [class: none]"
+---
+
+## Question details
+
+### Q1
+Recommendation: persist it
+Options:
+1. persist it
+2. keep it in memory
+
+### Q2
+Recommendation: bound it at 1000
+Options:
+1. bound it at 1000
+MD
+  git -C "$b" add -A && git -C "$b" commit -qm yolo && git -C "$b" push -q origin main
+  echo "$b"
+}
+dec() { bash "$FOLD" --list "$1/$PROJ_REL" "${2:-decisions}"; }
+prun() { local b="$1"; shift; (cd "$b" && bash "$SH" "$PROJ_REL" "$@"); }
+B="$(yolo_fixture yolo)"
+OUT="$(run "$B" Q1 2 2>&1)"; RC=$?
+ok "the owner answers a delegated concern: exit 0" "$RC" 0
+ok "…recorded by the login, the owner's option" \
+   "$(lastans "$B" | sed -E 's/^[0-9TZ:-]+ //')" "by example-user-007 · $E1 --- keep it in memory"
+ok "the skipped concern stays open, unchanged" "$(openq "$B")" "$E2"
+mkdir -p "$B/$AB_DIR" && : > "$B/$AB_LOCK"
+ok "the tick then escalates the answered one"  "$(cd "$B" && bash "$YD" "$TASK_REL" "$E1")" "escalate not-open"
+ok "…and still takes the skipped one"          "$(cd "$B" && bash "$YD" "$TASK_REL" "$E2")" "auto bound it at 1000"
+cp "$B/$PROJ_REL" "$TMP/lock.before"
+OUT="$(prun "$B" D2 ok 2>&1)"; RC=$?
+ok "a held tick lock refuses a D<n>: exit 1, one sentence" "$RC,$(printf '%s\n' "$OUT" | grep -c .)" "1,1"
+ok "…writing nothing"                          "$(cmp -s "$B/$PROJ_REL" "$TMP/lock.before" && echo yes || echo no)" yes
+rm -f "$B/$AB_LOCK"
+(cd "$B" && bash "$REPO/plugin/scripts/tick-delta.sh" record --instance . >/dev/null 2>&1)
+OUT="$(prun "$B" D2 ok 2>&1)"; RC=$?
+ok "D<n> ok: exit 0"                           "$RC" 0
+ok "…the answer appended, left in decisions:"  "$(dec "$B" | tail -n1)" "$D2 --- ok"
+ok "…acknowledged_decisions untouched"         "$(dec "$B" acknowledged_decisions | wc -l | tr -d ' ')" 1
+ok "…committed as the human and pushed"        "$(git -C "$B.git" log -1 --format='%an,%s' main)" "Example Human,docs: acknowledge D2 on p"
+cp "$B/$PROJ_REL" "$TMP/dn.before"
+ok "an already-answered D<n> refuses: exit 1"  "$(prun "$B" D2 --text use a database >/dev/null 2>&1; echo $?)" 1
+ok "…so does one already acknowledged"         "$(prun "$B" D0 ok >/dev/null 2>&1; echo $?)" 1
+for t in "" ok ACK "ok, but later" "okay"; do
+  ok "an ok-like overturn '$t' refuses: exit 3" "$(prun "$B" D1 --text $t >/dev/null 2>&1; echo $?)" 3
+done
+printf '\n' >> "$B/$PROJ_REL"; cp "$B/$PROJ_REL" "$TMP/dirty.before"
+ok "a dirty project.md refuses: exit 3"        "$(prun "$B" D1 ok >/dev/null 2>&1; echo $?)" 3
+ok "…writing nothing"                          "$(cmp -s "$B/$PROJ_REL" "$TMP/dirty.before" && echo yes || echo no)" yes
+git -C "$B" checkout -q -- "$PROJ_REL"
+ok "the refusals wrote nothing"                "$(cmp -s "$B/$PROJ_REL" "$TMP/dn.before" && echo yes || echo no)" yes
+printf %s "bound it at 50, not 1000" > "$TMP/overturn.txt"
+OUT="$(prun "$B" D1 --text-file "$TMP/overturn.txt" 2>&1)"; RC=$?
+ok "an overturn: exit 0"                       "$RC" 0
+ok "…still in decisions:, its answer appended" "$(dec "$B" | head -n1)" "$D1 --- bound it at 50, not 1000"
+ok "…committed as an overturn"                 "$(git -C "$B" log -1 --format=%s)" "docs: overturn D1 on p"
+OUT="$(cd "$B" && bash "$REPO/plugin/scripts/tick-delta.sh" check --instance . 2>&1)"; RC=$?
+ok "tick-delta.sh check reports DELTA for the fold" "$RC,$(printf '%s\n' "$OUT" | grep -c '^DELTA: .*decisions:')" "1,1"
+
+echo
 echo "== THE SKILL routes arguments to the script =="
 ok "the skill may run answer.sh"             "$(grep -c 'scripts/answer.sh' "$SKILL" | awk '{print ($1>0)?"yes":"no"}')" yes
 ok "…and stays human-invoked only"           "$(grep -c '^disable-model-invocation: true' "$SKILL" | tr -d ' ')" 1

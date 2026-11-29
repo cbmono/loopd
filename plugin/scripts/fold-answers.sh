@@ -9,6 +9,7 @@
 #          fold-answers.sh [--keys SRC DST] --add <doc> <entry>...  # append, skipping any open or answered
 #          fold-answers.sh --sweep <entry> <note> <doc>  # append ` · sweep: <note>` to one open entry, fold nothing
 #          fold-answers.sh --clear <entry> <note> <doc>  # move that one entry as `<ISO 8601> · <entry> --- <note>`: no human answered, so no `by`
+#          fold-answers.sh [--keys SRC DST] --answer-only <entry> <text> <doc>  # append ` --- <text>` to one unanswered entry, move nothing
 # `--answer` appends ` --- <text>` to that one open entry first (answer.sh's in-session answer).
 # Exit: 0 done (nothing to move is also 0) · 2 usage · 3 a list it could not round-trip,
 # nothing written · 4 the move would leave one entry in BOTH lists, or `--add` would give one
@@ -19,10 +20,10 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '6,12p' "$0" >&2; exit 2; }
+usage() { sed -n '6,13p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "fold-answers: python3 is required" >&2; exit 2; }
 
-inst="."; doc=""; src_key="open_questions"; dst_key="answered_questions"; list_key=""; ans_entry=""; ans_text=""; block_label=""; add_json=""; sweep_entry=""; sweep_note=""; clear_entry=""; clear_note=""
+inst="."; doc=""; src_key="open_questions"; dst_key="answered_questions"; list_key=""; ans_entry=""; ans_text=""; block_label=""; add_json=""; sweep_entry=""; sweep_note=""; clear_entry=""; clear_note=""; only_entry=""; only_text=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || usage; inst="$2"; shift 2 ;;
@@ -32,6 +33,7 @@ while [ $# -gt 0 ]; do
     --answer)   [ $# -ge 3 ] || usage; ans_entry="$2"; ans_text="$3"; shift 3 ;;
     --sweep)    [ $# -ge 3 ] || usage; sweep_entry="$2"; sweep_note="$3"; shift 3 ;;
     --clear)    [ $# -ge 3 ] || usage; clear_entry="$2"; clear_note="$3"; shift 3 ;;
+    --answer-only) [ $# -ge 3 ] || usage; only_entry="$2"; only_text="$3"; shift 3 ;;
     --block)    [ $# -ge 3 ] && [[ "$2" =~ ^Q[0-9]+$ ]] || usage; block_label="$2"; doc="$3"; shift 3 ;;
     # The ONE writer of a new entry, so it goes through the parser that round-trips.
     --add)      [ $# -ge 3 ] || usage; doc="$2"; shift 2
@@ -59,7 +61,7 @@ done
 # unresolvable author stays `<unknown>` rather than being stamped with whoever's loop is
 # folding it.
 login_self="<unknown>"; login_author="<unknown>"; committed_state="absent"; committed_file=""
-if [ -z "$list_key$block_label$add_json$sweep_entry$clear_entry" ] && [ -x "$HERE/decision-stamp.sh" ]; then
+if [ -z "$list_key$block_label$add_json$sweep_entry$clear_entry$only_entry" ] && [ -x "$HERE/decision-stamp.sh" ]; then
   committed_file="$(mktemp -t fold-answers.XXXXXX)"; head_doc="$(mktemp -t fold-answers-head.XXXXXX)"
   trap 'rm -f "$committed_file" "$head_doc"' EXIT
   login_self="$(bash "$HERE/decision-stamp.sh" --instance "$inst" --self 2>/dev/null || true)"
@@ -78,13 +80,13 @@ if [ -z "$list_key$block_label$add_json$sweep_entry$clear_entry" ] && [ -x "$HER
 fi
 
 python3 - "$doc" "$list_key" "$login_self" "$login_author" "$committed_state" \
-         "$committed_file" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$ans_entry" "$ans_text" "$block_label" "$add_json" "$src_key" "$dst_key" "$sweep_entry" "$sweep_note" "$clear_entry" "$clear_note" <<'PY'
+         "$committed_file" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$ans_entry" "$ans_text" "$block_label" "$add_json" "$src_key" "$dst_key" "$sweep_entry" "$sweep_note" "$clear_entry" "$clear_note" "$only_entry" "$only_text" <<'PY'
 import json, os, re, sys, tempfile
 
 ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\", "/": "/"}
 
 path, list_key = sys.argv[1], sys.argv[2]
-login_self, login_author, committed_state, committed_file, stamp, ans_entry, ans_text, block_label, add_json, SRC, DST, sweep_entry, sweep_note, clear_entry, clear_note = sys.argv[3:18]
+login_self, login_author, committed_state, committed_file, stamp, ans_entry, ans_text, block_label, add_json, SRC, DST, sweep_entry, sweep_note, clear_entry, clear_note, only_entry, only_text = sys.argv[3:20]
 src = open(path, encoding="utf-8").read()
 
 
@@ -416,21 +418,27 @@ def answered_entry(entry):
 open_q, o_at, o_end, o_cmt = read(SRC)
 ans_q, a_at, a_end, a_cmt = read(DST)
 if open_q is None:
-    if sweep_entry or clear_entry:
-        die(3, "no %s to sweep or clear" % SRC)
+    if sweep_entry or clear_entry or only_entry:
+        die(3, "no %s to sweep, clear or answer" % SRC)
     sys.exit(0)
 if ans_q is None:
     ans_q, a_at, a_end = [], None, None
-if sweep_entry:
-    hits = [i for i, e in enumerate(open_q) if e == sweep_entry]
-    if len(hits) != 1:
-        die(3, "the entry to sweep is not in %s exactly once" % SRC)
-    if not sweep_note.strip() or "\n" in sweep_note or " --- " in sweep_note or answered_entry(sweep_entry):
-        die(3, "a sweep note is one non-empty line without ` --- `, on an unanswered entry")
-    # Before an empty pre-placed ` --- `, or the note would become the answer.
-    head, sep, tail = sweep_entry.rpartition(" --- ")
+if sweep_entry or only_entry:
+    one = sweep_entry or only_entry
+    hits = [i for i, e in enumerate(open_q) if e == one]
+    if len(hits) != 1 or answered_entry(one):
+        die(3, "the entry is not in %s exactly once, unanswered" % SRC)
     keep = list(open_q)
-    keep[hits[0]] = (head + " · sweep: " + sweep_note + sep + tail) if sep else (sweep_entry + " · sweep: " + sweep_note)
+    if only_entry:
+        if not only_text.strip() or "\n" in only_text:
+            die(3, "an answer must be one non-empty line")
+        keep[hits[0]] = only_entry + " --- " + only_text
+    else:
+        if not sweep_note.strip() or "\n" in sweep_note or " --- " in sweep_note:
+            die(3, "a sweep note is one non-empty line without ` --- `, on an unanswered entry")
+        # Before an empty pre-placed ` --- `, or the note would become the answer.
+        head, sep, tail = sweep_entry.rpartition(" --- ")
+        keep[hits[0]] = (head + " · sweep: " + sweep_note + sep + tail) if sep else (sweep_entry + " · sweep: " + sweep_note)
     if SPANS.get(SRC):
         # Only that one scalar is rewritten, so every other entry's `# comment` survives.
         a, b = SPANS[SRC][hits[0]]
@@ -442,7 +450,7 @@ if sweep_entry:
     if read(SRC)[0] != keep:
         die(3, "the re-parse does not match; nothing written")
     write_out(out)
-    print("swept: 1 entry")
+    print("answered: 1 entry, not moved" if only_entry else "swept: 1 entry")
     sys.exit(0)
 if ans_entry:
     hits = [i for i, e in enumerate(open_q) if e == ans_entry]
