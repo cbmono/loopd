@@ -762,10 +762,10 @@ function draw($: any, e: any, now: number): any {
         if (g.label) blocks.push({ lines: [line(g.label, HEAD)], figure: false })
         g.rows.forEach(({ label, value, stale }, i) => {
           const v = stale ? value + ' · stale' : value
-          const look = value === '—' || value === '?' ? MUTED : i % 2 ? ON_SHADE : TEXT
+          const look = value === '—' || value === '?' ? MUTED : i % 2 ? TEXT : ON_SHADE
           const lines = cols(label) + 2 + cols(v) <= W ? [row(seg(label, MUTED), seg(gap(cols(label) + cols(v))), seg(v, look))]
             : [line(label, MUTED), ...wrap(v, Math.max(1, W - 3), Infinity).map(l => row(seg('   '), seg(l, look)))]
-          blocks.push({ figure: true, lines: i % 2 ? lines.map(l => Box({ ...SHADE, children: [l] })) : lines })
+          blocks.push({ figure: true, lines: i % 2 ? lines : lines.map(l => Box({ ...SHADE, children: [l] })) })
         })
       }
       const room = body > 0 ? body - VIEW_LINES - head.length - BUTTON_LINES : Infinity
