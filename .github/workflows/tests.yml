@@ -23,7 +23,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The suite, split over six runners since 2026-11-29: tests/run.sh deals the selection out
+  # The suite, split over six runners since 2026-11-29: tests/run.sh cuts the selection up
   # (`--shard I/6`), so nothing about the split lives here but the count. The matrix, the
   # `/6` and the `outputs` each carry it, and tests/ci-workflow.test.sh fails when they
   # disagree; `harness suite` below fails when a shard goes unreported.
@@ -107,8 +107,8 @@ jobs:
     # 2026-11-29 (ubuntu-latest, 238 harnesses): it reached 12 to 20 minutes — 702s, 933s
     # and 961s of suite for 2,645, 3,481 and 3,580 harness-seconds (runs 46237907485,
     # 46218105815, 46242488226), and one run cancelled at this limit with 249 passing. So
-    # the suite was cut into six shards, not this raised: 141s to 235s of suite per shard
-    # and 4m 39s from run creation to `harness suite` (run 46250264610). Each shard keeps
+    # the suite was cut into six shards, not this raised: 117s to 254s of suite per shard
+    # and 4m 30s from run creation to `harness suite` (run 46253837903). Each shard keeps
     # the 20, which still covers one harness dying at the 600s bound.
     timeout-minutes: 20
     steps:
