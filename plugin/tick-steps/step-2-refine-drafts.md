@@ -297,8 +297,8 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    entry you escalated, in the same tick.** `auto <recommendation>` means the installed
    mode delegates it and the script has recorded it — a `D<n>` in the project's
    `decisions:`, the entry cleared citing it: bake the recommendation in as you would an
-   answer and name it in the close line as `yolo default: <task> D<n>`, the second line
-   the script printed. `escalate <reason>` leaves the entry for the human; exit 3 is a
+   answer, its `* <ISO 8601> refine:` line included, and name it in the close line as
+   `yolo default: <task> D<n>`, the second line the script printed. `escalate <reason>` leaves the entry for the human; exit 3 is a
    failed record, reported and retried next tick. **Never take a recommendation any other
    way**, and never one the script did not print `auto` for. The owner overturns a taken
    default by answering its `D<n>` — the decision fold above.
