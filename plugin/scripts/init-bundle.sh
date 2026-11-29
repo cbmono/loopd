@@ -1456,7 +1456,7 @@ fi
 
 # The prune stamp (prune-state.sh) — its OWN guard, the .tick-lock.claim lesson again.
 # Unignored, the tick's prune writes no stamp and so runs every tick.
-if ! grep -qE "^/?${AB_PRUNE_STAMP//./\\.}\*?$" "$gi"; then
+if ! grep -qE "^/?${AB_PRUNE_STAMP//./\\.}\*$" "$gi"; then
   gi_add <<'GI'
 
 # The last `prune-state.sh --apply` run and its `prune:` line (prune-state.sh), the
