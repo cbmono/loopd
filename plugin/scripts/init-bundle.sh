@@ -587,7 +587,7 @@ fi
 
 echo "Initialising the loopd bundle at $TARGET"
 
-# THE FLAT TICK LEDGER BECOMES MONTHLY SHARDS — first, while the tracked tree is still clean.
+# THE FLAT TICK LEDGER BECOMES MONTHLY SHARDS
 if [ -f "$TARGET/$AB_LEDGER" ] && [ -f "$BIN_DIR/ledger-fold.sh" ]; then
   lf_rc=0; lf_out="$(bash "$BIN_DIR/ledger-fold.sh" migrate "$TARGET" 2>&1)" || lf_rc=$?
   case "$lf_rc" in

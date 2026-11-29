@@ -26,7 +26,7 @@ trap 'rm -rf "$WORK"' EXIT
 in_rebase() { [ -d "$(git rev-parse --git-path rebase-merge)" ] || [ -d "$(git rev-parse --git-path rebase-apply)" ]; }
 has_upstream() { git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; }
 
-assign() { # <file> [<line-numbers file>] — "<YYYY-MM>\t<line>" per selected line, file order
+assign() { # <file> [<line-numbers file>]
   local fallback
   fallback="$(cd "$AB_LEDGER_DIR" 2>/dev/null && ls [0-9][0-9][0-9][0-9]-[0-9][0-9].md 2>/dev/null | head -1)"
   fallback="${fallback%.md}"
@@ -44,7 +44,7 @@ assign() { # <file> [<line-numbers file>] — "<YYYY-MM>\t<line>" per selected l
       for (i = 1; i <= NR; i++) if (sel == "" || (i in want)) print (mon[i] != "" ? mon[i] : oldest) "\t" l[i] }' "$1"
 }
 
-stage() { # <assigned stream file> — copies each touched shard into $WORK/new and appends to it
+stage() { # <assigned stream file>
   rm -rf "$WORK/new" && mkdir -p "$WORK/new" && : >"$WORK/skipped" && : >"$WORK/touched" || return 1
   awk -F'\t' -v dir="$AB_LEDGER_DIR" -v out="$WORK/new" -v sk="$WORK/skipped" -v tl="$WORK/touched" '
     function open(m,   f, s) { if (m in ready) return; ready[m] = 1; print m >> tl
@@ -56,7 +56,7 @@ stage() { # <assigned stream file> — copies each touched shard into $WORK/new 
       print s >> (out "/" m ".md") }' "$1"
 }
 
-land() { # copies the staged shards into place and verifies every one byte for byte
+land() {
   local m
   mkdir -p "$AB_LEDGER_DIR" || return 1
   while IFS= read -r m; do
@@ -64,7 +64,7 @@ land() { # copies the staged shards into place and verifies every one byte for b
   done <"$WORK/touched"
 }
 
-split_flat() { # folds the whole flat file into its shards and removes it; returns 1 with nothing changed
+split_flat() {
   local m
   [ -f "$AB_LEDGER" ] || return 1
   assign "$AB_LEDGER" >"$WORK/assigned" && stage "$WORK/assigned" || return 1
@@ -79,7 +79,7 @@ split_flat() { # folds the whole flat file into its shards and removes it; retur
   restore "the split did not verify"
 }
 
-restore() { # <why> — puts the flat file and every touched shard back as they were
+restore() { # <why>
   local m
   while IFS= read -r m; do
     if [ -f "$WORK/old/$m.md" ]; then cp "$WORK/old/$m.md" "$AB_LEDGER_DIR/"; else rm -f "$AB_LEDGER_DIR/$m.md"; fi
@@ -92,7 +92,7 @@ restore() { # <why> — puts the flat file and every touched shard back as they 
 
 touched_paths() { sed "s|^|$AB_LEDGER_DIR/|; s|\$|.md|" "$WORK/touched"; }
 
-fold_conflict() { # the modify/delete on the flat ledger at this rebase stop ⇒ late lines into shards
+fold_conflict() {
   local mod n
   for n in 2 3; do git cat-file -e ":$n:$AB_LEDGER" 2>/dev/null && mod="$n"; done
   git show ":1:$AB_LEDGER" >"$WORK/base" 2>/dev/null && git show ":$mod:$AB_LEDGER" >"$WORK/mod" 2>/dev/null || return 1
@@ -144,7 +144,7 @@ do_pull() {
   [ ! -s "$WORK/folded" ] || echo "folded $(awk '{ s += $1 } END { print s }' "$WORK/folded") late line(s) from $(wc -l <"$WORK/folded" | tr -d ' ') commit(s) into $AB_LEDGER_DIR/"
 }
 
-commit_split() { # <role> <message> — the deleted flat file and each touched shard, by name
+commit_split() { # <role> <message>
   local paths=()
   git ls-files --error-unmatch -- "$AB_LEDGER" >/dev/null 2>&1 && paths+=("$AB_LEDGER")
   while IFS= read -r p; do paths+=("$p"); done < <(touched_paths)
