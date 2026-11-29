@@ -924,7 +924,7 @@ echo "== the field allowlist =="
 # `owner` is in this set DELIBERATELY and is the only identity field that is — see the
 # header. Removing it here is how the reversal would get silently undone, so the writer's
 # own header, this line, and per-owner-board.test.sh all have to move together.
-ALLOWED=' _schema _sensitivity _carries group generated_at counts projects tasks awaiting backlog slug title description kind status autonomy owner mine deliverable_paths closable awaiting_close phase_progress done total phases file order id assignee phase in_flight open_questions open_question_ids advisor_notes depends_on prs pr_mergeable repo number url design '
+ALLOWED=' _schema _sensitivity _carries group generated_at counts projects tasks awaiting need_you backlog slug title description kind status autonomy owner mine deliverable_paths closable awaiting_close phase_progress done total phases file order id assignee phase in_flight open_questions open_question_ids advisor_notes depends_on prs pr_mergeable repo number url design '
 extra_keys() { # <json file> <allowed> -> the keys present but not allowed
   python3 - "$1" "$2" <<'PYK'
 import json, sys
@@ -2007,7 +2007,7 @@ assert "…as many entries as counts.sh counts need-you items" "$(yes_if bash -c
 [ "$CNT_NEED_YOU" = "$(python3 -c "import json,sys;print(len(json.load(open(sys.argv[1]))[\"awaiting_items\"]))" "$2/$AB_SNAPSHOT")" ]' _ "$TPL" "$AWI")"
 assert "…the fixture does carry the sentinels the scan reads past" "$(fhas 'SENTINEL-TITLE' "$AWI/$AB_AWAITING")"
 assert "…and not one SENTINEL reaches the snapshot" "$(fhasnt 'SENTINEL' "$AWJ")"
-# Agent text in the verb slot is not a verb: only build-awaiting.sh's nine survive.
+# Agent text in the verb slot is not a verb: only build-awaiting.sh's eleven survive.
 # A task part that fails its shape blanks the row, never falls back to the project.
 cat > "$AWI/$AB_AWAITING" <<'AW'
 ## 🔴 Awaiting you (3)
@@ -2040,6 +2040,52 @@ assert "…while a readable file writes a list again" "$(yes_if python3 -c 'impo
 sed 's/^{/{"awaiting": false,/' "$AWI/instance.config.json" > "$AWI/c" && mv "$AWI/c" "$AWI/instance.config.json"
 ( cd "$AWI" && bash "$TPL/plugin/scripts/write-snapshot.sh" --quiet )
 assert "the queue off (\`awaiting: false\`) ⇒ no \`awaiting_items\` key"    "$([ "$(items)" = absent ] && echo 0 || echo 1)"
+
+echo "== a run of one project's decisions is one need-you row: counts.sh, the snapshot, the heading, the banner, print-board =="
+echo '{ "org": "fixture-org" }' > "$AWI/instance.config.json"
+need() { bash -c '. "$1/plugin/scripts/bundle-paths.sh"; . "$1/plugin/scripts/counts.sh"; ab_need_you "$2"; ab_counts "$2" >/dev/null 2>&1; echo "$CNT_NEED_YOU"' _ "$TPL" "$AWI" | paste -sd/ -; }
+snapn() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["counts"].get("need_you", "absent"))' "$AWJ"; }
+{ echo '## 🔴 Awaiting you (11)'
+  for d in 1 2 3 4 5 6 7 8 9 10; do echo "* 👀 **review** — [Alpha](/projects/alpha/project.md) · D$d: SENTINEL-DECISION (recommended: ok)"; done
+  echo '* ⏸ **held** — [Ship it](/projects/alpha/tasks/task-001.md) · [r#1](https://github.com/o/r/pull/1) merge held: SENTINEL-HELD'
+} > "$AWI/$AB_AWAITING"
+( cd "$AWI" && bash "$TPL/plugin/scripts/write-snapshot.sh" --quiet )
+assert "ten decisions and one held row: ab_need_you and CNT_NEED_YOU are 2" "$([ "$(need)" = 2/2 ] && echo 0 || echo 1)"
+assert "…the snapshot carries counts.need_you 2 beside 11 items" "$([ "$(snapn)" = 2 ] && [ "$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))["awaiting_items"]))' "$AWJ")" = 11 ] && echo 0 || echo 1)"
+assert "…held and inputs are verbs; nothing is written empty" "$(yes_if python3 -c '
+import json,sys; v=[i["verb"] for i in json.load(open(sys.argv[1]))["awaiting_items"]]
+sys.exit(0 if v == ["review"]*10 + ["held"] else 1)' "$AWJ")"
+PB="$(cd "$AWI" && bash "$TPL/plugin/scripts/print-board.sh" --no-color "$AWI" 2>/dev/null | head -1)"
+assert "print-board's total is that count (2 awaiting you)" "$(has '· 2 awaiting you' "$PB")"
+BN="$(CLAUDE_PROJECT_DIR="$AWI" CLAUDE_PLUGIN_ROOT="$TPL/plugin" bash "$TPL/plugin/hooks/session-banner.sh" </dev/null 2>/dev/null)"
+assert "the banner says 2 items need you, not 11" "$(has '2 items need you' "$BN")"
+printf -- '---\ntype: Project\ntitle: Alpha\nstatus: active\ndecisions:\n' > "$AWI/projects/alpha/project.md"
+for d in 1 2 3 4 5 6 7 8 9 10; do echo "  - \"D$d: choice $d\"" >> "$AWI/projects/alpha/project.md"; done
+echo '---' >> "$AWI/projects/alpha/project.md"
+bash "$TPL/plugin/scripts/build-awaiting.sh" --instance "$AWI" >/dev/null 2>&1
+assert "the AWAITING.md heading counts its new body: ten decisions, heading (1)" \
+  "$([ "$(grep -c '^\* 👀 \*\*review\*\*' "$AWI/$AB_AWAITING")" = 10 ] && grep -q '^## 🔴 Awaiting you (1)$' "$AWI/$AB_AWAITING" && echo 0 || echo 1)"
+printf -- '---\ntype: Project\ntitle: Alpha\nstatus: active\n---\n' > "$AWI/projects/alpha/project.md"
+# PARITY is pane.test.ts's fixture: register.ts draws `rows` rows from `items`.
+PARITY="$(sed -n 's/^const PARITY = //p' "$TPL/plugin/hooks/tests/pane.test.ts")"
+cat > "$AWI/$AB_AWAITING" <<'AW'
+## 🔴 Awaiting you (9)
+* 👀 **review** — [Alpha](/projects/alpha/project.md) · D1: SENTINEL-DECISION (recommended: ok)
+* 👀 **review** — [Alpha](/projects/alpha/project.md) · D3: SENTINEL-DECISION (recommended: ok)
+* 👀 **review** — [Alpha](/projects/alpha/project.md) · D7: SENTINEL-DECISION (recommended: ok)
+* 👀 **review** — [Beta](/projects/beta/project.md) · D1: SENTINEL-DECISION (recommended: ok)
+* 👀 **review** — [Alpha](/projects/alpha/project.md) · D9: SENTINEL-DECISION (recommended: ok)
+* 👀 **review** — [Alpha](/projects/alpha/project.md) · D1a: SENTINEL-DECISION (recommended: ok)
+* 👀 **review** — [Alpha](/projects/alpha/project.md) · D2: SENTINEL-DECISION (recommended: ok)
+* ⏸ **held** — [Ship it](/projects/alpha/tasks/task-001.md) · [r#1](https://github.com/o/r/pull/1) merge held: SENTINEL-HELD
+* 📥 **inputs** — [Beta](/projects/beta/project.md) · add your files SENTINEL-INPUTS
+AW
+( cd "$AWI" && bash "$TPL/plugin/scripts/write-snapshot.sh" --quiet )
+assert "parity: a gap run, runs apart and a bad label give pane.test.ts's PARITY items" "$(yes_if python3 -c '
+import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["awaiting_items"] == json.loads(sys.argv[2])["items"] else 1)' "$AWJ" "$PARITY")"
+PR_ROWS="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["rows"])' "$PARITY")"
+assert "…and counts.sh counts register.ts's $PR_ROWS rows" "$([ "$(need)" = "$PR_ROWS/$PR_ROWS" ] && [ "$(snapn)" = "$PR_ROWS" ] && echo 0 || echo 1)"
+assert "…and not one SENTINEL reaches the snapshot" "$(fhasnt 'SENTINEL' "$AWJ")"
 
 echo
 echo "pass=$pass fail=$fail"

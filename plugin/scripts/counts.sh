@@ -10,6 +10,9 @@
 #                           CNT_IN_SESSION (in-session Agent-tool subagents whose transcript
 #                           moved lately, never `?`) and CNT_IN_SESSION_ROWS (`<agentType>
 #                           TAB <description>` lines) — DISPLAY ONLY, kept out of CNT_WORKING
+#   ab_need_you <root> [-] prints CNT_NEED_YOU: one per AWAITING.md row, a run of one project's
+#                           `review` rows on `D<n>:` decisions once, as register.ts collapses
+#                           them; `-` reads the rows on stdin (build-awaiting.sh's new body)
 #   ab_write_counts <root>  writes them to AB_COUNTS (temp + mv), `?` as null, no free text
 #                           but the in-session agents' one-line descriptions,
 #                           plus plugin_version (this plugin's VERSION; omitted unless x.y.z)
@@ -99,22 +102,40 @@ ab_counts() {
     done <<<"$agents"
   fi
 
-  # Need you: AWAITING.md's own items, counted the way the banner counts them. OFF is chosen
+  # Need you: AWAITING.md's rows as the pane draws them (ab_need_you). OFF is chosen
   # (`awaiting: false`, or the file deleted); UNREADABLE is arrived at, and the bar says so.
   if ab_awaiting_on "$root" && [ -e "$root/$AB_AWAITING" ]; then
     CNT_QUEUE=unreadable
     if [ -r "$root/$AB_AWAITING" ]; then
       CNT_QUEUE=on
-      CNT_NEED_YOU="$(awk '
-        /^##[[:space:]].*Awaiting you/ { inblk = 1; next }
-        inblk && /^##[[:space:]]/      { exit }
-        inblk && /^[[:space:]]*\* /    { n++ }
-        END { print n + 0 }
-      ' "$root/$AB_AWAITING" 2>/dev/null)" || CNT_NEED_YOU='?'
+      CNT_NEED_YOU="$(ab_need_you "$root" 2>/dev/null)" || CNT_NEED_YOU='?'
       [ -n "$CNT_NEED_YOU" ] || CNT_NEED_YOU='?'
     fi
   fi
   [ "$CNT_QUEUE" = on ] || CNT_NEED_YOU='?'
+}
+
+ab_need_you() {
+  local f="$1/$AB_AWAITING" b=0
+  [ "${2:-}" = - ] && { f=-; b=1; }
+  awk -v inblk="$b" -v body="$b" -v root="$1" '
+    !body && /^##[[:space:]].*Awaiting you/ { inblk = 1; next }
+    !body && inblk && /^##[[:space:]]/      { exit }
+    inblk && /^[[:space:]]*\* / {
+      k = ""; v = ""
+      if (match($0, /\*\*[a-z]+\*\*/)) v = substr($0, RSTART + 2, RLENGTH - 4)
+      if (v == "review" && match($0, /\]\(\/projects\/[A-Za-z0-9._-]+\/(tasks\/[A-Za-z0-9._-]+\.md|project\.md)\)/)) {
+        t = substr($0, RSTART + 12, RLENGTH - 13); r = substr($0, RSTART + RLENGTH)
+        if (t ~ /^[A-Za-z0-9][A-Za-z0-9._-]*\/project\.md$/ && t !~ /\.\./ && r ~ /^ · D[0-9]+:/) {
+          k = root "/projects/" t
+          if ((getline l < k) < 0) k = ""; else close(k)
+        }
+      }
+      if (k == "" || k != prev) n++
+      prev = k
+    }
+    END { print n + 0 }
+  ' "$f"
 }
 
 _ab_jnum() { case "$2" in ''|*[!0-9]*) printf -v "$1" null ;; *) printf -v "$1" '%s' "$2" ;; esac; }

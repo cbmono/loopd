@@ -60,6 +60,7 @@ set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
+. "$HERE/counts.sh" || exit 2
 usage() { echo "Usage: $(basename "$0") [--instance DIR] [--out FILE] [--trailer PATH=TEXT]... [--merge PATH=LINK]... [--held PATH=WHY LINK]... [--note PATH=TEXT]... [--facts PATH=VERDICT]..." >&2; exit 2; }
 fail3() { echo "build-awaiting: $1" >&2; exit 3; }
 
@@ -615,9 +616,9 @@ done <<EOF
 $ord
 EOF
 
-n="$(printf '%s' "$rows" | grep -c '^\* ' || true)"
+n="$(printf '%s' "$rows" | ab_need_you "$inst" -)" || fail3 "cannot count the rows"
 body="$rows"
-[ "$n" -gt 0 ] || body="_None._
+[ -n "$rows" ] || body="_None._
 "
 
 tmp="$out.tmp.$$"

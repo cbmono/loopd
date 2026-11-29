@@ -72,13 +72,17 @@
 #   HANDLE INTO the document ("the second question in this task"), the same class of
 #   thing as `depends_on`'s task IDs; the question it names is still only in the task
 #   doc and in AWAITING.md.
-#     awaiting_items: one {verb, slug, task} per AWAITING.md item, in its order — the
-#              row's `**verb**` (one of build-awaiting.sh's nine, else `""`) and the slug
+#     awaiting_items: one {verb, slug, task, decision} per AWAITING.md item, in its order —
+#              the row's `**verb**` (one of build-awaiting.sh's eleven, else `""`) and the slug
 #              and task id of its link target, each kept only when it has a label's shape
 #              and names a file in this bundle (task `""` on a project row; both `""` for a
-#              bad task target). Never a byte of the row's title or sentence: that text is
+#              bad task target); `decision` is the `D<n>` LABEL a project `review` row opens
+#              its sentence with — `D` plus digits, else `""` — never the decision's text.
+#              Never a byte of the row's title or sentence: that text is
 #              agent-written (task-005, D5). Left OUT when the queue is off or the file is
 #              deleted; `null` when it is there but unreadable (D7).
+#     counts.need_you: counts.sh's ab_need_you over the same file, only beside a list —
+#              the count print-board.sh prints
 #   NEVER CARRIED:
 #     · task `description:` and every document BODY (`# Context`, `# Notes`,
 #       `# Result`) — free prose, the likeliest place a logged-in page or a customer
@@ -151,6 +155,7 @@
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/critique-receipt.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/counts.sh" || exit 2
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 
 QUIET=0
@@ -851,35 +856,39 @@ fi
 # ---------------------------------------------------------------- awaiting items
 # Only `**verb**` and the link target are read off a row; everything else on it is skipped.
 # A file that is there but cannot be read is `null` (unknown), never `[]` (nothing waits).
-AWAITING_BLOCK=""
+AWAITING_BLOCK=""; NEED_KEY=""
 if ab_awaiting_on . && [[ -e "$AB_AWAITING" ]]; then
   a_ok=0; a_out=""
   [[ -f "$AB_AWAITING" && -r "$AB_AWAITING" ]] && a_out="$(awk '
   /^##[[:space:]].*Awaiting you/ { inblk = 1; next }
   inblk && /^##[[:space:]]/      { exit }
   inblk && /^[[:space:]]*\* / {
-    v = ""; sl = ""; tk = ""
+    v = ""; sl = ""; tk = ""; dc = ""
     if (match($0, /\*\*[a-z]+\*\*/)) v = substr($0, RSTART + 2, RLENGTH - 4)
     if (match($0, /\]\(\/projects\/[A-Za-z0-9._-]+\/(tasks\/[A-Za-z0-9._-]+\.md|project\.md)\)/)) {
+      rest = substr($0, RSTART + RLENGTH)
       n = split(substr($0, RSTART + 12, RLENGTH - 13), seg, "/")
       sl = seg[1]; if (n == 3) { tk = seg[3]; sub(/\.md$/, "", tk) }
+      if (v == "review" && n == 2 && match(rest, /^ · D[0-9]+:/)) { dc = substr(rest, 1, RLENGTH - 1); sub(/^ · /, "", dc) }
     }
-    print "R\037" v "\037" sl "\037" tk
+    print "R\037" v "\037" sl "\037" tk "\037" dc
   }
 ' "$AB_AWAITING" 2>/dev/null)" && a_ok=1
   items=""
-  while IFS=$'\037' read -r a_row a_verb a_slug a_task; do
+  while IFS=$'\037' read -r a_row a_verb a_slug a_task a_dec; do
     [[ "$a_row" == R ]] || continue
-    case "$a_verb" in answer|approve|close|continue|do|grant|merge|review|unblock) ;; *) a_verb="" ;; esac
+    case "$a_verb" in answer|approve|close|continue|do|grant|held|inputs|merge|review|unblock) ;; *) a_verb="" ;; esac
     [[ "$a_slug" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$a_slug" != *..* ]] || a_slug=""
     if [[ -n "$a_task" ]]; then
       [[ -n "$a_slug" && "$a_task" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$a_task" != *..* && -f "projects/$a_slug/tasks/$a_task.md" ]] || { a_slug=""; a_task=""; }
     elif [[ -n "$a_slug" && ! -f "projects/$a_slug/project.md" ]]; then a_slug=""; fi
+    [[ "$a_verb" == review && -n "$a_slug" && -z "$a_task" && "$a_dec" =~ ^D[0-9]+$ ]] || a_dec=""
     [[ -n "$items" ]] && items="$items, "
-    items="$items{\"verb\": $(jstr "$a_verb"), \"slug\": $(jstr "$a_slug"), \"task\": $(jstr "$a_task")}"
+    items="$items{\"verb\": $(jstr "$a_verb"), \"slug\": $(jstr "$a_slug"), \"task\": $(jstr "$a_task"), \"decision\": $(jstr "$a_dec")}"
   done <<<"$a_out"
   if [[ $a_ok -eq 1 ]]; then AWAITING_BLOCK="\"awaiting_items\": [$items],
   "
+    a_n="$(ab_need_you . 2>/dev/null)" && [[ "$a_n" =~ ^[0-9]+$ ]] && NEED_KEY=", \"need_you\": $a_n"
   else AWAITING_BLOCK="\"awaiting_items\": null,
   "
   fi
@@ -900,10 +909,10 @@ cat > "$tmp" <<JSON
 {
   "_schema": "loopd board snapshot v1",
   "_sensitivity": "Derived and gitignored. AS SENSITIVE AS THE TASK DOCUMENTS IT COMES FROM: titles are human-written free text. No customer PII belongs in a task title, and none belongs here. Delete this file to take this instance off the board for good.",
-  "_carries": "project title/description/kind/status/autonomy and project owner (a GitHub USERNAME, carried deliberately so a board can separate this clone's projects from the other owner's -- see write-snapshot.sh's header and /knowledge/findings/board-owner-identity-named-not-redacted.md) and mine (true when task-owner.sh clears the project for this clone); closable and awaiting_close (booleans: every task terminal; and closeAfterDays past); deliverable_paths verbatim from project.md (closeout-stamped, shape-checked at RENDER time by build-board.sh, not by this file); design (the PATH of projects/<slug>/design.md when it exists, never its body) and, only then, repo (this bundle's own GitHub org/repo); phase title/order/status; task id/title/kind/status/assignee-ROLE/in_flight/pr_mergeable (MERGEABLE|CONFLICTING|UNKNOWN, the tick's last host read)/awaiting-VERB/open-question COUNT/open_question_ids (one Qn LABEL per open question -- the letter Q plus digits, or empty for a question that names no number; never a byte of the question TEXT)/advisor_notes COUNT/depends_on IDs/PR links; awaiting_items (one verb + project slug + task id per AWAITING.md item, never its title or sentence); counts.backlog (the open refactor-backlog COUNT, never an entry). Never: task descriptions, document bodies, question or blocker TEXT, author EMAIL.",
+  "_carries": "project title/description/kind/status/autonomy and project owner (a GitHub USERNAME, carried deliberately so a board can separate this clone's projects from the other owner's -- see write-snapshot.sh's header and /knowledge/findings/board-owner-identity-named-not-redacted.md) and mine (true when task-owner.sh clears the project for this clone); closable and awaiting_close (booleans: every task terminal; and closeAfterDays past); deliverable_paths verbatim from project.md (closeout-stamped, shape-checked at RENDER time by build-board.sh, not by this file); design (the PATH of projects/<slug>/design.md when it exists, never its body) and, only then, repo (this bundle's own GitHub org/repo); phase title/order/status; task id/title/kind/status/assignee-ROLE/in_flight/pr_mergeable (MERGEABLE|CONFLICTING|UNKNOWN, the tick's last host read)/awaiting-VERB/open-question COUNT/open_question_ids (one Qn LABEL per open question -- the letter Q plus digits, or empty for a question that names no number; never a byte of the question TEXT)/advisor_notes COUNT/depends_on IDs/PR links; awaiting_items (one verb + project slug + task id + decision -- a Dn LABEL on a project review row, the letter D plus digits, else empty -- per AWAITING.md item, never its title or sentence); counts.need_you (AWAITING.md's rows as counts.sh counts them); counts.backlog (the open refactor-backlog COUNT, never an entry). Never: task descriptions, document bodies, question or blocker TEXT, author EMAIL.",
   "group": $(jstr "$GROUP"),
   "generated_at": $(jstr "$NOW"),
-  "counts": {"projects": $projects_n, "tasks": $tasks_total, "awaiting": $awaiting_total${BACKLOG_KEY}},
+  "counts": {"projects": $projects_n, "tasks": $tasks_total, "awaiting": $awaiting_total${NEED_KEY}${BACKLOG_KEY}},
   ${CLOSED_BLOCK}${REPO_LINE}${AWAITING_BLOCK}"projects": [$projects_json]
 }
 JSON
