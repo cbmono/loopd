@@ -611,7 +611,8 @@ adopted 2026-11-02:
 - **RESOLVE needs evidence the critic could have read** (`egm-resolve`). A PM that
   resolves on context only it holds is overruling the critic with what the critic never
   saw; that is a human's call. Context added only to quiet a reviewer grows the doc and
-  informs nobody who acts on it.
+  informs nobody who acts on it. An answer the brief carried is such evidence, so a concern
+  it already settles is resolved, never asked again ([below](#step-2-project)).
 - **`not run` is not zero findings** (its synthesizer's failed reviewers). Without a
   receipt of its own, a critique that errored was either re-dispatched every tick or read
   as a concern; one re-dispatch, then a named report, bounds both.
@@ -628,18 +629,28 @@ PRs) — nothing escalated it.
 
 Two briefs now:
 
-- **Task** — its `# Context` and criteria, plus the project's `need:`, `success_criteria`
-  and the sibling tasks' titles: enough to see a task that does not serve the project,
-  without re-reading the whole project per task.
-- **Project** — `project.md`'s need, success_criteria and decisions, design.md's diagram and
-  `pre_mortem:`, every task's title and criteria. It runs on the first design.md draw,
-  not at new-project: at creation there is often one seed task and no decomposition.
+- **Task** — its `# Context`, criteria and `answered_questions`, plus the project's `need:`,
+  `success_criteria` and the sibling tasks' titles: enough to see a task that does not serve
+  the project, without re-reading the whole project per task.
+- **Project** — `project.md`'s need, success_criteria, decisions and acknowledged decisions,
+  design.md's diagram and `pre_mortem:`, every task's title, criteria and
+  `answered_questions`. It runs on the first design.md draw, not at new-project: at creation
+  there is often one seed task and no decomposition.
 
 The receipt carries `saw: <task ids>` so a rerun is owed exactly when design.md maps a task
-the last run never saw; its entries stay after triage because they are that receipt. A
-`pre-mortem:` concern is always escalated, since a risk the PM already wrote down and did
-not act on is the failure this exists for. Escalation goes to the named tasks'
-`open_questions`, never `decisions:`, so `design-inputs.sh` sees no change.
+no run ever saw — the union of every receipt's list, not the newest: a rerun briefed with a
+partial list otherwise read as unlaunched every tick (reported 2026-11-28). Its entries stay
+after triage because they are that receipt. A `pre-mortem:` concern is escalated while a
+task is open, since a risk the PM already wrote down and did not act on is the failure this
+exists for. Escalation goes to the named tasks' `open_questions`, never `decisions:`, so
+`design-inputs.sh` sees no change.
+
+**An earlier answer settles a concern** — a `pre-mortem:` one and a paraphrase BLOCKER
+included. Each rerun asked the owner again what an `answered_questions` entry or a `D<n>`
+already answered, so the tasks never became promotable (reported 2026-11-28). Triage now
+resolves such a concern citing the answer; only a `file:line` changed, or a `D<n>` recorded,
+after the answer's stamp re-asks it, quoting that answer. The briefs carry the answers so
+the critic could have read them, which is what RESOLVE requires.
 
 <a id="step-2-5"></a>
 ### Step 2.5 — why a promotion is stamped, once

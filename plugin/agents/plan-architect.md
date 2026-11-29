@@ -15,8 +15,8 @@ You are a staff-level reviewer critiquing an _implementation plan_, not a diff. 
 
 You will receive the document under review from the caller: a plan from `/plan`, or one of two briefs from tick step 2:
 
-- **A task**: its `# Context` and `acceptance_criteria`, plus its project's `need:`, `success_criteria` and the sibling tasks' titles — judge the task, but say when it does not serve the project.
-- **A whole project**: `project.md`'s `need:`, `success_criteria` and `decisions:`; `design.md`'s diagram and `pre_mortem:`; every task's title and `acceptance_criteria`. Judge the decomposition: a missing or overlapping task, an order that will conflict, a task that does not serve a success criterion. Prefix `pre-mortem:` any concern that restates the `pre_mortem:`, and name the task ids each concern is about.
+- **A task**: its `# Context`, `acceptance_criteria` and `answered_questions`, plus its project's `need:`, `success_criteria` and the sibling tasks' titles — judge the task, but say when it does not serve the project.
+- **A whole project**: `project.md`'s `need:`, `success_criteria`, `decisions:` and `acknowledged_decisions:`; `design.md`'s diagram and `pre_mortem:`; every task's title, `acceptance_criteria` and `answered_questions`. Judge the decomposition: a missing or overlapping task, an order that will conflict, a task that does not serve a success criterion. Prefix `pre-mortem:` any concern that restates the `pre_mortem:`, and name the task ids each concern is about.
 
 A plan should include the goal, files to touch, step-by-step approach, edge cases, and out-of-scope notes.
 

@@ -221,9 +221,9 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    project-critique receipt gets one background `loopd:plan-architect` dispatch on the
    whole project, in the tick that finds it so — a design.md drawn before this rule
    included. Never on a `kind: research` project. **Its brief:** `project.md`'s `need:`,
-   `success_criteria` and `decisions:`; design.md's diagram and `pre_mortem:`; every
-   task's title and `acceptance_criteria`; and the ask to label `pre-mortem:` any concern
-   that restates design.md's `pre_mortem:`.
+   `success_criteria`, `decisions:` and `acknowledged_decisions:`; design.md's diagram and
+   `pre_mortem:`; every task's title, `acceptance_criteria` and `answered_questions`; and
+   the ask to label `pre-mortem:` any concern that restates design.md's `pre_mortem:`.
    **The receipt is `project.md` `advisor_notes`, each entry ending ` · saw: <task ids>`**
    — the ids the brief carried, space-separated: one entry per concern,
    `<ISO 8601> · <the concern, as a question> · saw: …`, or one
@@ -231,15 +231,17 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    critique's receipt rules below apply unchanged, `not run (<reason>)` (also ending
    ` · saw: …`) and its one retry included. Entries stay after triage: they are the
    receipt the rerun rule reads.
-   **It runs again only when design.md's `tasks:` maps a task id missing from the newest
-   receipt's `saw:` list**, after any redraw this tick owes, at most once per tick per
-   project.
+   **It runs again only when design.md's `tasks:` maps a task id missing from every
+   receipt's `saw:` list** (their union), after any redraw this tick owes, at most once
+   per tick per project.
    **Triage writes one `* <ISO 8601> triage: …` line under `project.md`'s `# Notes`**, by
    the approach critique's rule: RESOLVE a concern only on evidence the critic could have
    read, else ESCALATE it as an `advisor:` `open_questions` entry on each task it names —
    the project's first `draft` when it names none, else its first task not `done` or
    `cancelled`; with none left, the triage line records it, because no task remains for it
-   to change. **A `pre-mortem:` concern is always escalated** while a task is open. The one
+   to change. **An earlier answer settles a concern here too** (the approach critique's
+   rule below), an answer on any task of the project included. **A `pre-mortem:` concern
+   is escalated** while a task is open, unless an earlier answer settles it. The one
    retry counts only `not run` receipts whose `saw:` list matches the newest receipt's.
    `tick-delta.sh check` reports an untriaged, `not run` or unlaunched project critique as
    a `DELTA` whatever its tasks' statuses. It gates no promotion. It is launched in the
@@ -257,7 +259,8 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    trigger is not mandatory to exist, and a missing critic never parks a task. On that trigger it runs: not a judgement call, not a budget call.
    (The cost objection is answered in `docs/pm-design.md#step-2`.)
    **The trigger itself is unchanged** — what stopped being discretionary is WHEN the
-   critique runs, never WHAT it may decide. **Not** on `kind: research` tasks.
+   critique runs, never WHAT it may decide. **Not** on `kind: research` tasks. The brief
+   also carries the task's `answered_questions`.
 
    Record its findings in `advisor_notes` — **only there: never `open_questions`,
    never `# Notes`** — which `SCHEMA.md` defines as deliberately not a gate: it
@@ -272,7 +275,13 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    receipt. **RESOLVE a concern only on evidence the critic could have read** — a file and
    symbol, or a decision recorded in the task or project doc; evidence outside that reach
    ESCALATES it to `open_questions` prefixed `advisor:`, never resolves it, and so does a
-   paraphrase BLOCKER, always. Never add context to a task doc only to satisfy a reviewer —
+   paraphrase BLOCKER. **An earlier answer settles a concern, a paraphrase BLOCKER
+   included**: RESOLVE one that an `answered_questions` entry on any task of the project,
+   or a `decisions:`/`acknowledged_decisions:` `D<n>` of the task or its project, already
+   answers, citing that entry's stamp or the `D<n>` in the triage line, and never escalate
+   it again. Only materially new evidence re-asks it — a `file:line` changed, or a `D<n>`
+   recorded, after that answer's stamp — and the re-ask quotes the earlier answer.
+   Never add context to a task doc only to satisfy a reviewer —
    only when a human or the implementing agent needs it. The critique sets no status,
    gates no `draft → ready`, and leaves the human's promotion gate exactly where it was —
    an aid, not a new authority.
