@@ -149,9 +149,9 @@ tick counting as oversight. Its rows, each with its population:
 |---|---|
 | Work share (tokens) | `delegation.share_role_agents` |
 | Work / oversight | `role_agent_tokens / supervision_tokens` |
-| Oversight per merged PR | `tokens.supervision` ÷ `tokens.merged_prs.prs`, the PRs on `* TOTAL` lines; no merged PR is `?` |
+| Oversight per merged PR | `tokens.supervision` ÷ `tokens.merged_prs.prs`, the PRs on measured `* TOTAL` lines (a `usage UNKNOWN` TOTAL leaves its PRs out, its ticks in); no merged PR is `?` |
 | Per tick, working / idle | tick-cost tokens ÷ measured ticks: working over ticks with an `open:` id, idle over idle ticks with an id; none measured is `?` |
-| Ticks per merged PR | `tokens.supervision_ticks` ÷ `tokens.merged_prs.prs` |
+| Ticks per merged PR | `tokens.supervision_ticks` ÷ `tokens.merged_prs.prs`, the same measured PRs |
 | Role `<name>`, Model `<name>` | `delegation.by_role` and `by_model` tokens, the top 3 each by tokens (ties by name), the rest summed into one `other` row; a label is cut at 24 columns |
 | Ticks measured | `supervision_ticks_measured` of `supervision_ticks`, the ledger ticks |
 | Dispatches measured | `dispatches_measured` of `dispatches`, summed over `periods` |
