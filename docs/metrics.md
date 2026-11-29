@@ -130,11 +130,10 @@ its own. A stale `headline.self_merge_rate` ends in ` (stale)`.
 `top_block_cause` and `self_merge_rate`. Each value is a string a renderer prints as it
 stands: `?` is unknown and `—` is no source.
 
-`pane` is an ordered list of groups, `{label, rows: [{label, value, stale?}]}`: 24 rows in
-11 groups, built after the stale swap, every `value` a ready string. A row whose family (or
+`pane` is an ordered list of groups, `{label, rows: [{label, value, stale?}]}`: at most 38
+rows in 11 groups, built after the stale swap, every `value` a ready string. A row whose family (or
 figure) is `source: none` is `—`, a `null` figure `?`, never `0`; a row of a stale family
-carries `"stale": true`. The groups: Delegation (role-agent share; role agents / supervision
-tokens), Time (mean / median) (draft, queued, in flight, PR to merge, live — each
+carries `"stale": true`. The groups: Work vs oversight (below), Time (mean / median) (draft, queued, in flight, PR to merge, live — each
 `mean / median`, e.g. `1.7h / 0.9h`), Tokens (per merged PR, fix
 rounds per PR), Idle ticks (share of ticks, measured spend), Owner response (answers given),
 Self-merge (rate), Quality (review findings per PR, merged in one round), Blocked now (owner,
@@ -142,6 +141,21 @@ merge gate, stalled agent), KB efficiency, estimate (tasks cited / not, mean tok
 not), Projects (live, closed, mean days open) and This month / last (merged PRs, tick
 tokens, as `this / last`, a month with no `periods` bucket `—`). Working vs waiting and ready
 PR to owner merge stay in the report.
+
+**Work vs oversight** splits `delegation`'s tokens into role-agent work and PM ticks, every
+tick counting as oversight. Its rows, each with its population:
+
+| Row | Value |
+|---|---|
+| Work share (tokens) | `delegation.share_role_agents` |
+| Work / oversight | `role_agent_tokens / supervision_tokens` |
+| Oversight per merged PR | `tokens.supervision` ÷ `tokens.merged_prs.prs`, the PRs on measured `* TOTAL` lines (a `usage UNKNOWN` TOTAL leaves its PRs out, its ticks in); no merged PR is `?` |
+| Per tick, working / idle | tick-cost tokens ÷ measured ticks: working over ticks with an `open:` id, idle over idle ticks with an id; none measured is `?` |
+| Ticks per merged PR | `tokens.supervision_ticks` ÷ `tokens.merged_prs.prs`, the same measured PRs |
+| Role `<name>`, Model `<name>` | `delegation.by_role` and `by_model` tokens, the top 3 each by tokens (ties by name), the rest summed into one `other` row; a label is cut at 24 columns |
+| Ticks measured | `supervision_ticks_measured` of `supervision_ticks`, the ledger ticks |
+| Dispatches measured | `dispatches_measured` of `dispatches`, summed over `periods` |
+| Note | `ticks count as oversight`, always the group's last row |
 
 ## Families
 
