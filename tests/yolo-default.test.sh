@@ -53,7 +53,7 @@ fresh() { # a delegating bundle with a held lock and one taggable concern
   task "$T" "$E" "2026-11-20T10:00:00Z · $C [class: none]"
 }
 run() { bash "$YD" "$@" 2>&1; }
-first() { run "$@" | head -n1; }
+first() { local o; o="$(run "$@")"; head -n1 <<<"$o"; }
 decisions() { { bash "$FOLD" --list "$P/project.md" decisions; bash "$FOLD" --list "$P/project.md" acknowledged_decisions; } 2>/dev/null | grep -c 'yolo default (' | tr -d ' '; }
 with() { # <open entry> [advisor_notes entry] [recommendation] -> the verdict line
   fresh; task "$T" "$1" "${2-2026-11-20T10:00:00Z · $C [class: none]}" "${3-$REC}"; first "$T" "$1"
