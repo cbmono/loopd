@@ -185,6 +185,24 @@ ab_project_dir() { # <dir> — prints it; exit 1 when <dir> does not resolve
   printf '%s/projects/%s\n' "${CLAUDE_CONFIG_DIR:-$HOME/.claude}" "$(printf '%s' "$r" | LC_ALL=C sed 's/[^A-Za-z0-9]/-/g')"
 }
 
+# A task document's one key, whatever spelling reaches it (relative, absolute, symlinked).
+ab_task_key() { # <path> -> projects/<p>/tasks/<t>.md; exit 1 when the path has no such suffix
+  local r
+  ab_task_suffix "$1" && return 0
+  case "/$1" in */projects/*) ;; *) return 1 ;; esac
+  r="$(cd "$(dirname "$1")" 2>/dev/null && pwd)" || return 1
+  ab_task_suffix "$r/${1##*/}"
+}
+ab_task_suffix() { # <path> -> the key read off the spelling alone, no filesystem
+  local t="${1##*/}" d="/${1%/*}" p
+  p="${d%/tasks}"; [ "$p" != "$d" ] || return 1
+  d="${p%/*}"; p="${p##*/}"
+  case "$d" in */projects) ;; *) return 1 ;; esac
+  case "$p" in ''|.|..) return 1 ;; esac
+  case "$t" in ?*.md) ;; *) return 1 ;; esac
+  printf 'projects/%s/tasks/%s\n' "$p" "$t"
+}
+
 # Every AB_* path now has a PARENT DIRECTORY, which the pre-3.0 root spellings did not.
 # A writer that skipped this reported "the instance root is not writable" on a perfectly
 # writable bundle, so it is the resolver's job rather than each caller's.

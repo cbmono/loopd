@@ -348,10 +348,10 @@ rthreads() { # <login>... — one unresolved thread per login, read at the head
            comments:{nodes:[{author:{login:.}, url:"https://example.invalid/t", body:"look"}]}}]}}}}}' \
     --args "$@" > "$RF/threads"
 }
-render_from_rn() { # -> "<review-next exit> <merge rows>"; each printed line is one build-awaiting.sh argument
+render_from_rn() { # [<task path> <cwd>] -> "<review-next exit> <merge rows>"; each printed line is one build-awaiting.sh argument
   local v rc a=() l
-  v="$(PATH="$TMP/rnbin:$PATH" CLAUDE_PROJECT_DIR="$MR" bash "$REPO/plugin/scripts/review-next.sh" 7 \
-       --repo octo/demo --instance "$MR" --merge-row "$MRT" 2>/dev/null)"; rc=$?
+  v="$(cd "${2:-.}" && PATH="$TMP/rnbin:$PATH" CLAUDE_PROJECT_DIR="$MR" bash "$REPO/plugin/scripts/review-next.sh" 7 \
+       --repo octo/demo --instance "$MR" --merge-row "${1:-$MRT}" 2>/dev/null)"; rc=$?
   while IFS= read -r l; do [ -n "$l" ] && a+=("$l"); done <<<"$v"
   bash "$SH" --instance "$MR" ${a[@]+"${a[@]}"} >/dev/null 2>&1
   echo "$rc $(grep -c '^\* 🔀' "$MR/$AB_AWAITING" | tr -d ' ')"
@@ -492,6 +492,30 @@ listing done; printf '\n* woke %s\n' "$SID" >> "$MRT"
 ok "a resume after the listing was saved -> session unknown" "$(render_from_rn)/$(says_held 'session unknown')" "2 0/1/1"
 listing done
 ok "…until the next save reads it" "$(render_from_rn)" "0 1"
+MRR=projects/demo/tasks/task-004-d.md; ln -s "$MR" "$TMP/mrlink"
+hold_at() { # <cwd> <task path> -> merge-hold.sh check's answer and exit, no --instance
+  (cd "$1" && bash "$REPO/plugin/scripts/merge-hold.sh" check "$2" --head "$RH" 2>&1; echo "rc=$?") | tr '\n' ' '; }
+for st in working done; do
+  listing "$st"; want="role session live rc=1 "; [ "$st" = done ] && want="clear rc=0 "
+  ok "session $st, marks from the absolute bundle: a relative task path reads it" "$(hold_at "$MR" "$MRR")" "$want"
+  ok "…./projects/… and a symlinked bundle read it too" "$(hold_at "$MR" "./$MRR")/$(hold_at "$TMP" "mrlink/$MRR")" "$want/$want"
+  (cd "$MR" && bash "$REPO/plugin/scripts/merge-hold.sh" marks . > "$(dirname "$LST")/marks")
+  ok "session $st, marks from .: an absolute task path reads it" "$(hold_at "$MR" "$MRT")" "$want"
+done
+listing working
+ok "review-next.sh --merge-row: one verdict for both path forms" "$(render_from_rn)/$(render_from_rn "$MRR" "$MR")" "1 0/1 0"
+ok "…and build-awaiting.sh keeps the relative path's held row from another cwd" "$(says_held 'role session live')" 1/1
+listing done
+bash "$SH" --instance "$MR" --merge "$MRR=[demo#7](https://github.com/octo/demo/pull/7)" >/dev/null 2>&1
+ok "…and its merge row" "$(grep -c '^\* 🔀' "$MR/$AB_AWAITING" | tr -d ' ')" 1
+bash "$SH" --instance "$MR" --merge "$MR/projects/demo/./tasks/task-004-d.md=[demo#7](https://github.com/octo/demo/pull/7)" >/dev/null 2>&1
+ok "…and a path with an inner ./ keeps it too" "$(grep -c '^\* 🔀' "$MR/$AB_AWAITING" | tr -d ' ')" 1
+ok "…and merge-hold.sh reads that spelling's session" "$(hold_at "$TMP" "$MR/projects/demo/./tasks/task-004-d.md")" "clear rc=0 "
+rm -f "$LST"
+ok "a relative task path with no saved listing still reads session unknown" "$(hold_at "$MR" "$MRR")" "session unknown rc=2 "
+ok "a path with no projects/ segment -> usage, exit 2" \
+   "$(hold_at "$MR/projects/demo" tasks/task-004-d.md | grep -c 'not a task document path.*rc=2')" 1
+listing done
 listing done
 task "$MR" task-004-d "Green" in-review '"x"' ''
 ok "guard: no recorded session, no hand-off -> merge row" "$(render_from_rn)" "0 1"
