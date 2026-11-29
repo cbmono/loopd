@@ -105,7 +105,8 @@ while [ $# -gt 0 ]; do
     --deep)    mode=deep ;;
     --iced)    mode=iced ;;
     --jobs)    shift; jobs="${1:-}" ;;
-    --shard)   shift; shard="${1:-}" ;;
+    --shard)   shift; shard="${1:-}"
+               [ -n "$shard" ] || { echo "run.sh: --shard wants I/N with 1 <= I <= N, got no value" >&2; usage >&2; exit 2; } ;;
     --gate)    mode=gate ;;
     --run-one) shift; one="${1:-}"; mode=run-one ;;   # internal: one harness, for the pool
     --base)    shift; base="${1:-}" ;;

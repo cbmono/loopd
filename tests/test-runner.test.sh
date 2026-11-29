@@ -434,6 +434,11 @@ for bad_shard in 4/3 0/3 x 2; do
   ( cd "$A/work" && bash tests/run.sh --all --shard "$bad_shard" >/dev/null 2>&1 ); BS_RC=$?
   assert "--shard $bad_shard is refused at exit 2"             "$([ "$BS_RC" -eq 2 ] && echo 0 || echo 1)"
 done
+ES_OUT="$( cd "$A/work" && bash tests/run.sh --all --shard "" 2>&1 )"; ES_RC=$?
+assert "an empty --shard is refused at exit 2, not run as the whole suite" \
+  "$([ "$ES_RC" -eq 2 ] && [ -z "$(ran "$ES_OUT")" ] && echo 0 || echo 1)"
+( cd "$A/work" && bash tests/run.sh --all --shard >/dev/null 2>&1 ); ES_RC=$?
+assert "…and so is --shard with no value at all"               "$([ "$ES_RC" -eq 2 ] && echo 0 || echo 1)"
 
 echo "== --gate: one verdict over the shards — every one succeeded, nothing left unrun =="
 gate() { ( cd "$A/work" && SHARD_RESULT="$1" SHARD_REPORTS="$2" SUITE_BUDGET_S="${3:-2000}" bash tests/run.sh --gate 2>&1 ); }
