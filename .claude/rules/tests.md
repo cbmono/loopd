@@ -16,6 +16,7 @@ tests/run.sh --all            # all of them — CI's job; locally only when a hu
 tests/run.sh --all --jobs 4   # the pool is half the CPUs locally (LOOPD_TEST_JOBS overrides), every CPU under --ci
 tests/run.sh --deep           # ONLY the `# deep` harnesses: they spawn the claude CLI and cost money
 tests/run.sh --iced           # ONLY the `# iced` harnesses: a subject on hold (today: the board)
+tests/run.sh --all --shard 2/6  # every sixth harness of the selection, from the second: what one CI runner takes
 bash tests/<one>.test.sh      # still fine while you iterate on one harness
 ```
 
@@ -68,7 +69,22 @@ ceiling. The nightly macOS run of the same tree is about 2,500 and will show the
 read that as "macOS is twice as slow", which is known. **A PR that adds a harness says in
 its body what the harness costs in seconds** (the `took` line of a local run) and, when
 the suite is over budget, what it replaces. CI writes the fifteen slowest to the job's
-step summary.
+step summary. **Under shards the budget is judged on the sum**, by `tests/run.sh --gate` in
+the `harness suite` job — a shard never judges its own share, which would stop the warning
+firing. On 2026-11-29 the 238-harness tree measured **2,645, 3,481 and 3,580**
+harness-seconds in one job (runs 46237907485, 46218105815, 46242488226) and **3,745** over
+six shards (run 46250264610): over budget, and the same tree a third apart.
+**The gate is six shards and one verdict** (since 2026-11-29). One job had grown to 12 to 20
+minutes and was cancelled at its 20-minute limit with every harness passing, so
+`tests/run.sh --ci --shard I/6` deals the selection out by position — disjoint, and
+together the unsharded list — one `run.sh` per runner, so `# serial` still runs alone.
+`harness suite` is an `always()` job over the six: `--gate` fails it unless every shard
+succeeded, each one reported, and together they ran the whole selection; a shard no harness
+fell to says so and counts as zero. Measured **4m 39s** from run creation to the check (run
+46250264610), against 5m 50s over four shards (run 46249334838). The split is by position
+in name order, not by weight: the heaviest shard measured 14% over an even share (709 of
+3,745), and every added harness re-deals it. The count is in the workflow three times and
+`tests/ci-workflow.test.sh` fails when they disagree.
 **Each harness is also bounded in wall clock** (`HARNESS_TIMEOUT`, 600s; 1800s under
 `--deep`): the pool replays nothing until every worker is done, so a harness that never
 returns would otherwise take the whole job down with an empty log — ai-bridge-v3/task-040.
