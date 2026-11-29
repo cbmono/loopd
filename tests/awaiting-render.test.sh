@@ -508,6 +508,9 @@ ok "…and build-awaiting.sh keeps the relative path's held row from another cwd
 listing done
 bash "$SH" --instance "$MR" --merge "$MRR=[demo#7](https://github.com/octo/demo/pull/7)" >/dev/null 2>&1
 ok "…and its merge row" "$(grep -c '^\* 🔀' "$MR/$AB_AWAITING" | tr -d ' ')" 1
+bash "$SH" --instance "$MR" --merge "$MR/projects/demo/./tasks/task-004-d.md=[demo#7](https://github.com/octo/demo/pull/7)" >/dev/null 2>&1
+ok "…and a path with an inner ./ keeps it too" "$(grep -c '^\* 🔀' "$MR/$AB_AWAITING" | tr -d ' ')" 1
+ok "…and merge-hold.sh reads that spelling's session" "$(hold_at "$TMP" "$MR/projects/demo/./tasks/task-004-d.md")" "clear rc=0 "
 rm -f "$LST"
 ok "a relative task path with no saved listing still reads session unknown" "$(hold_at "$MR" "$MRR")" "session unknown rc=2 "
 ok "a path with no projects/ segment -> usage, exit 2" \

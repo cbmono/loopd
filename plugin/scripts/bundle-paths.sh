@@ -185,6 +185,13 @@ ab_project_dir() { # <dir> — prints it; exit 1 when <dir> does not resolve
 
 # A task document's one key, whatever spelling reaches it (relative, absolute, symlinked).
 ab_task_key() { # <path> -> projects/<p>/tasks/<t>.md; exit 1 when the path has no such suffix
+  local r
+  ab_task_suffix "$1" && return 0
+  case "/$1" in */projects/*) ;; *) return 1 ;; esac
+  r="$(cd "$(dirname "$1")" 2>/dev/null && pwd)" || return 1
+  ab_task_suffix "$r/${1##*/}"
+}
+ab_task_suffix() { # <path> -> the key read off the spelling alone, no filesystem
   local t="${1##*/}" d="/${1%/*}" p
   p="${d%/tasks}"; [ "$p" != "$d" ] || return 1
   d="${p%/*}"; p="${p##*/}"
