@@ -1307,10 +1307,10 @@ test('METRICS VIEW: Projects and Metrics are plain buttons with no hotkey; Proje
 const METRICS_LINES: [string, unknown, RegExp][] = [
   ['not JSON', '{ not json', /^\.loopd\/METRICS\.json is not valid JSON — the next metrics\.sh run overwrites it$/],
   ['an array', '[1, 2]', /^\.loopd\/METRICS\.json is not a JSON object/],
-  ['schema_version 1', { ...MET, schema_version: 1 }, /^\.loopd\/METRICS\.json has schema_version 1; this pane reads 2 and 3$/],
-  ['schema_version "2"', { ...MET, schema_version: '2' }, /^\.loopd\/METRICS\.json has schema_version "2"; this pane reads 2 and 3$/],
-  ['no schema_version', { headline: MET.headline }, /^\.loopd\/METRICS\.json has schema_version none; this pane reads 2 and 3$/],
-  ['schema_version 4', { ...MET, schema_version: 4 }, /^\.loopd\/METRICS\.json has schema_version 4; this pane reads 2 and 3$/],
+  ['schema_version 1', { ...MET, schema_version: 1 }, /^\.loopd\/METRICS\.json has schema_version 1; this pane reads 2 and 3 and 4$/],
+  ['schema_version "2"', { ...MET, schema_version: '2' }, /^\.loopd\/METRICS\.json has schema_version "2"; this pane reads 2 and 3 and 4$/],
+  ['no schema_version', { headline: MET.headline }, /^\.loopd\/METRICS\.json has schema_version none; this pane reads 2 and 3 and 4$/],
+  ['schema_version 5', { ...MET, schema_version: 5 }, /^\.loopd\/METRICS\.json has schema_version 5; this pane reads 2 and 3 and 4$/],
 ]
 // METRICS.json absent: [name, snapshot, config, lock age in ms or null, failure marker or null, the one line]
 const NOT_COMPUTED = /^metrics not computed yet — the next session turn computes them\.$/
@@ -1558,7 +1558,7 @@ test('METRICS VIEW: source none draws —, stale draws the figure marked stale, 
 const LONG_VALUE = '123456789 / 987654321 over every month the ledger has'
 const PANE_BLOCK = [
   ['Delegation', [['Role-agent share', '85%'], ['Role agents / supervision', '6k / 1k']]],
-  ['Time, mean', [['Draft\u0007', '2h'], ['Queued', '2h'], ['In flight', '4h'], ['PR open to merge', '4h', true]]],
+  ['Time (mean / median)', [['Draft\u0007', '2h'], ['Queued', '2h'], ['In flight', '4h'], ['PR open to merge', '4h', true]]],
   ['Tokens', [['Per merged PR', '3k'], ['Fix rounds per PR', '0.5']]],
   ['Idle ticks', [['Share of ticks', '83%'], ['Measured spend', '? (0 of 3)']]],
   ['Owner response', [['Answers given', '2']]],
@@ -1583,7 +1583,7 @@ test('METRICS PANE: schema 3 draws the pane block verbatim in its groups within 
   expect(body).toEqual([
     ageRow('12 min ago'), ' ', 'METRICS', ' ',
     'Delegation', fig('Role-agent share', '85%'), fig('Role agents / supervision', '6k / 1k'),
-    'Time, mean', fig('Draft', '2h'), fig('Queued', '2h'), fig('In flight', '4h'), fig('PR open to merge', '4h · stale'),
+    'Time (mean / median)', fig('Draft', '2h'), fig('Queued', '2h'), fig('In flight', '4h'), fig('PR open to merge', '4h · stale'),
     'Tokens', fig('Per merged PR', '3k'), fig('Fix rounds per PR', '0.5'),
     'Idle ticks', fig('Share of ticks', '83%'), fig('Measured spend', '? (0 of 3)'),
     'Owner response', fig('Answers given', '2'),
@@ -1627,7 +1627,7 @@ test('METRICS PANE: past bodyRows it draws what fits, never a group label alone,
     const lines = await screen(again)
     expect(lines.findIndex(l => l.includes('↻ Refresh'))).toBeLessThan(rows)
     expect(lines).toContain('… ' + more + ' more')
-    expect(['Delegation', 'Time, mean', 'Tokens', 'Idle ticks']).not.toContain(lines[lines.indexOf('… ' + more + ' more') - 1])
+    expect(['Delegation', 'Time (mean / median)', 'Tokens', 'Idle ticks']).not.toContain(lines[lines.indexOf('… ' + more + ' more') - 1])
     await again.unmount()
   }
   const none = await $.ui.mount({ ...tall(49, 8), surface: 'terminal' })

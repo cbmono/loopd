@@ -143,7 +143,7 @@ q() { jq -c "$1" "$F" 2>/dev/null; }
 
 echo "== it writes the file =="
 calls; bash "$M" "$B"; ok "exit 0" "$?" 0
-ok "schema_version" "$(q .schema_version)" 3
+ok "schema_version" "$(q .schema_version)" 4
 ok "generated_at is UTC and pinned" "$(q .generated_at)" '"2026-11-01T00:00:00Z"'
 ok "one object per family" "$(q '[.delegation,.time,.tokens,.idle_tick_spend,.blocked_by_cause,.owner_response,.self_merge,.quality,.kb_efficiency] | map(type) | unique')" '["object"]'
 ok "headline holds five strings" "$(q '.headline | map_values(type) | [.delegation_share,.tokens_per_merged_pr,.idle_tick_spend,.top_block_cause,.self_merge_rate] | unique')" '["string"]'
@@ -203,7 +203,7 @@ ok "…the gh figures are the previous file's, marked stale" "$(jq -c '[.self_me
 ok "…stale on each" "$(q '[.self_merge.stale, .quality.stale, .time.pr_open_to_merge_hours.stale, .owner_response.ready_pr_to_merge_hours.stale]')" '[true,true,true,true]'
 ok "…and in the headline" "$(q .headline.self_merge_rate)" '"50% (1 of 2) (stale)"'
 ok "…file figures are not stale" "$(q .time.stale)" false
-ok "…pane rows of a stale figure carry stale, after the swap" "$(q '[.pane[].rows[] | select(.stale) | .label]')" '["PR open to merge","Rate","Review findings per PR","Merged in one round"]'
+ok "…pane rows of a stale figure carry stale, after the swap" "$(q '[.pane[].rows[] | select(.stale) | .label]')" '["PR open to merge, live","Rate","Review findings per PR","Merged in one round"]'
 ok "…and keep the previous value" "$(pv "$F" "Rate")" "50% (1 of 2) stale"
 GH_OFFLINE=1 bash "$M" "$B"; ok "offline twice: one stale marker" "$(q .headline.self_merge_rate)" '"50% (1 of 2) (stale)"'
 ghpr 8 CLOSED 2026-10-04T00:00:00Z null 2026-10-04T01:00:00Z 2026-10-04T01:00:00Z 0
@@ -276,6 +276,60 @@ done
 TICK_LEDGER_NOW=2026-11-01 bash "$M" "$X"
 ok "an idle tick from each file, one shard outside the default window" "$(jq -c .idle_tick_spend.idle_ticks "$X/.loopd/METRICS.json")" 3
 
+echo "== mean and median, and a closed project's tasks from git history =="
+H="$TMP/history"; HT="$H/projects/old/tasks"; mkdir -p "$H/.loopd/.merge-holds" "$H/projects/live/tasks" "$HT"
+echo '{}' > "$H/instance.config.json"; echo '{}' > "$H/.loopd/SNAPSHOT.json"; printf '.loopd/\n' > "$H/.gitignore"
+grep '^\* TICK' "$B/.loopd/log.md" > "$H/.loopd/log.md"
+for p in live old; do printf -- '---\ntype: Project\n---\n' > "$H/projects/$p/project.md"; done
+task() { # <file> <status> <created> <promoted|-> <dispatch> <total|-> <flight tokens> <rounds> <pr n> [role]
+  { printf -- '---\ntype: Task\nstatus: %s\ntimestamp: %s\npr: [ %s/%s ]\n' "$2" "$3" "$U" "$9"
+    [ "$2" = blocked ] && printf 'open_questions:\n  - "Q1: which?"\n' || printf 'open_questions: [ ]\n'
+    printf -- '---\n# Notes\n\n'; [ "$4" = - ] || printf '* promoted %s by example-user-007\n' "$4"
+    printf '* DISPATCH %s · %s · model opus · usage tokens=%s tools=1 ms=1\n' "$5" "${10:-software-engineer}" "$7"
+    [ "$6" = - ] || printf '* TOTAL %s · rounds=%s · usage tokens=%s tools=1 ms=1 · %s/%s\n' "$6" "$8" "$7" "$U" "$9"; } > "$1"
+}
+task "$H/projects/live/tasks/task-001-a.md" done 2026-10-01T00:00:00Z 2026-10-01T01:00:00Z 2026-10-01T02:00:00Z 2026-10-01T03:00:00Z 1000 1 101
+task "$H/projects/live/tasks/task-002-b.md" blocked 2026-10-01T00:00:00Z - 2026-10-01T02:00:00Z - 100 1 106
+task "$HT/task-001-a.md" done 2026-10-02T00:00:00Z 2026-10-02T01:00:00Z 2026-10-02T02:00:00Z 2026-10-02T04:00:00Z 3000 2 102
+task "$HT/task-002-b.md" done 2026-10-03T00:00:00Z 2026-10-03T01:00:00Z 2026-10-03T08:00:00Z 2026-10-03T11:00:00Z 2000 1 103
+task "$HT/task-003-c.md" done 2026-10-04T00:00:00Z - 2026-10-04T00:00:00Z 2026-10-04T10:00:00Z 2000 1 104
+task "$HT/task-004-d.md" blocked 2026-10-05T00:00:00Z - 2026-10-05T00:00:00Z - 500 1 105 qa-reviewer
+: > "$H/.loopd/.merge-holds/example-user-007_widget_105"
+hg() { git -C "$H" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false "$@" >/dev/null 2>&1; }
+hm() { jq -c "$1" "$H/.loopd/METRICS.json"; }
+FIN='[.time | .tasks_reflected, .mean_queued_hours, .median_queued_hours, .mean_in_flight_hours, .median_in_flight_hours] + [.tokens.merged_prs | .per_pr, .fix_rounds]'
+hg init; hg add -A; hg commit -m open
+METRICS_GH_MAX_PRS=0 bash "$M" "$H"; before="$(hm "$FIN")"
+ok "queued over 3 tasks (1, 1, 7 h): mean 3, median 1" "$(hm '[.time.mean_queued_hours, .time.median_queued_hours]')" '[3,1]'
+ok "in flight over 4 tasks (1, 2, 3, 10 h): mean 4, median 2.5" "$(hm '[.time.mean_in_flight_hours, .time.median_in_flight_hours]')" '[4,2.5]'
+ok "pane: one row carries mean / median" "$(pv "$H/.loopd/METRICS.json" "In flight")" "4h / 2.5h"
+ok "a median of no values is null, drawn ?" "$(hm '[.time.pr_open_to_merge_hours.median_hours]')$(pv "$H/.loopd/METRICS.json" "PR open to merge, live")" '[null]? / ? stale'
+ok "live before the close: owner 2, merge gate 1" "$(hm '.blocked_by_cause.causes | [.owner.tasks, .merge_gate.holds]')" '[2,1]'
+hg rm -r -q projects/old; hg commit -m 'close old'
+METRICS_GH_MAX_PRS=0 bash "$M" "$H"
+ok "after the close: every finished-work figure unchanged" "$(hm "$FIN")" "$before"
+ok "…read from one closing commit, four task docs" "$(hm '.closed_projects | [.closing_commits, .tasks, .capped, .unknown]')" '[1,4,false,null]'
+ok "…the closed tasks are marked from history" "$(hm '[.tasks[] | .from] | group_by(.) | map([.[0], length])')" '[["history",4],["tree",2]]'
+ok "…absent from live counts: owner 1, merge gate 0" "$(hm '.blocked_by_cause.causes | [.owner.tasks, .merge_gate.holds]')" '[1,0]'
+ok "…the project closed, one live" "$(hm '[.projects.old.state, ([.projects[] | select(.state == "live")] | length)]')" '["closed",1]'
+ok "…its dispatches still in delegation" "$(hm '[.delegation.by_role["qa-reviewer"].dispatches, .delegation.role_agent_tokens]')" '[1,8600]'
+ok "…and no gh read for a closed task's PR" "$(ls "$H/.loopd/.pr-cache" | grep -c '__10[2-5]\.json')" 0
+mkdir -p "$HT"; task "$HT/task-001-retained.md" done 2026-10-02T00:00:00Z 2026-10-02T01:00:00Z 2026-10-02T02:00:00Z 2026-10-02T12:00:00Z 3000 2 102
+METRICS_GH_MAX_PRS=0 bash "$M" "$H"
+ok "a tree copy wins over history, counted once" "$(hm '[.time.tasks_reflected, .tasks["old/task-001-retained"].in_flight_hours, (.tasks | has("old/task-001-a"))]')" '[4,10,false]'
+rm -r "$H/projects/old"; mkdir -p "$HT"; printf -- '---\ntype: Project\n---\n' > "$H/projects/old/project.md"
+task "$HT/task-003-c.md" done 2026-10-04T00:00:00Z - 2026-10-04T00:00:00Z 2026-10-04T06:00:00Z 2000 1 104
+hg add -A; hg commit -m reopen; hg rm -r -q projects/old; hg commit -m 're-close old'
+METRICS_GH_MAX_PRS=0 bash "$M" "$H"
+ok "a re-closed slug: the newest removal wins, once" "$(hm '[.tasks["old/task-003-c"].in_flight_hours, .time.tasks_reflected, .closed_projects.closing_commits]')" '[6,4,2]'
+CLOSED_TASKS_MAX=1 METRICS_GH_MAX_PRS=0 bash "$M" "$H"
+ok "past the cap: the newest closing commits only, marked capped" "$(hm '[.closed_projects.closing_commits, .closed_projects.capped, .time.tasks_reflected]')" '[1,true,2]'
+git clone -q --depth 1 "file://$H" "$TMP/shallow" 2>/dev/null; mkdir -p "$TMP/shallow/.loopd"; cp "$H/.loopd/log.md" "$H/.loopd/SNAPSHOT.json" "$TMP/shallow/.loopd/"
+METRICS_GH_MAX_PRS=0 bash "$M" "$TMP/shallow"
+ok "a shallow clone: closed-project figures unknown" "$(jq -c '.closed_projects | [.closing_commits, .unknown]' "$TMP/shallow/.loopd/METRICS.json")" '[null,"shallow clone"]'
+ok "not a git work tree: unknown" "$(q '.closed_projects | [.tasks, .unknown]')" '[null,"not a git work tree"]'
+ok "agent-usage.sh series alone counts the closed dispatches" "$(bash "$REPO/plugin/scripts/agent-usage.sh" series --instance "$H" | grep -c 'dispatches 6 (6 measured)')" 1
+
 echo "== the board switch =="
 O="$TMP/off"; mkdir -p "$O/.loopd"; cp "$B/.loopd/log.md" "$O/.loopd/"; echo '{"board": false}' > "$O/instance.config.json"
 echo '{}' > "$O/.loopd/SNAPSHOT.json"; bash "$M" "$O"
@@ -334,14 +388,14 @@ ALLOWED='pm_ticks ticks_without_row unknown tick_cost mean_hours loop rate reaso
 prs_named prs_read cr_reviewed_prs cr_findings cr_findings_per_pr first_round_merge_share x_rows_per_pr
 schema_version generated_at headline delegation_share tokens_per_merged_pr idle_tick_spend top_block_cause self_merge_rate
 delegation source stale unit role_agent_tokens supervision_tokens share_role_agents by_role by_model dispatches measured tokens main_session label sessions
-time tasks_reflected mean_draft_hours mean_queued_hours mean_in_flight_hours mean_working_hours mean_waiting_hours projects_closed mean_project_open_days pr_open_to_merge_hours
+time tasks_reflected mean_draft_hours mean_queued_hours mean_in_flight_hours median_draft_hours median_queued_hours median_in_flight_hours median_hours mean_working_hours mean_waiting_hours projects_closed mean_project_open_days pr_open_to_merge_hours
 supervision role_agents supervision_ticks supervision_ticks_measured merged_prs totals prs per_pr fix_rounds fix_rounds_per_pr
 ticks idle_ticks idle_share tokens_measured unmeasured_share blocked_by_cause causes owner merge_gate holds stalled_agent rounds classifier_block usage_limit ci_flake top hours
 owner_response answers needs_you_to_action_hours ready_pr_to_merge_hours self_merge quality
 kb_efficiency citation_files sources_citing pr_records cited not_cited mean_tokens mean_rounds
 tasks project status created promoted first_dispatch reflected dispatches_measured tokens_from draft_hours queued_hours in_flight_hours working_hours waiting_hours pr_opened pr_merged stall_count open_questions
 projects state added closed open_days tasks_reflected periods ticks_measured tick_tokens dispatch_tokens idle_measured citations
-pane rows value'
+pane rows value closed_projects closing_commits capped from'
 extra() { # <json> — keys outside ALLOWED; the keys of a by-id map are data, not fields
   jq -r --arg a "$ALLOWED" '
     def ks(m): if type == "object" then to_entries[] | (if m then empty else .key end),
@@ -473,8 +527,8 @@ named() { # <label> <want-substring> — exit 4 with a named error
   out="$(rep "$V")"; ok "$1: exit 4" "$?" 4; ok "…named" "$(has "$out" "metrics-report: .loopd/METRICS.json $2")" 1; }
 : > "$V/.loopd/METRICS.json"; named "a zero-byte file" "is empty"
 head -c 300 "$TMP/report-before.json" > "$V/.loopd/METRICS.json"; named "a truncated file" "is truncated or not JSON"
-variant '.schema_version = 4'; named "an unknown schema" 'has an unknown schema_version 4'
-variant 'del(.periods)'; named "a missing section" "is missing a section of schema 3"
+variant '.schema_version = 5'; named "an unknown schema" 'has an unknown schema_version 5'
+variant 'del(.periods)'; named "a missing section" "is missing a section of schema 4"
 variant '.'; out="$(cd "$V" && PATH="$TMP/nojq" "$BASH" "$MR" 2>&1)"; rc=$?
 ok "without jq: exit 2 and a named error" "$rc $(has "$out" 'jq not found')" "2 1"
 ok "metrics-report.sh never uses python3" "$(grep -c python3 "$MR" | tr -d ' ')" 0

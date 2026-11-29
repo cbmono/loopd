@@ -65,7 +65,18 @@ page is the contract they code against.
   `agent-usage.sh series`) prints a `metrics:` error, exits
   2 and leaves the previous file untouched.
 * **Derived:** gitignored and recomputed from scratch on every run, so a deleted file is
-  rebuilt by the next one. Nothing walks git history.
+  rebuilt by the next one.
+* **Closed projects, from git history.** `/loopd:close-project` removes a project's folder,
+  so its task docs leave `projects/*/tasks/`. `lib/closed-tasks.sh` finds each closing
+  commit — one that deletes `projects/<slug>/project.md`, no SHA in the ledger needed — and
+  copies the task docs that commit deleted from its parent. Keyed `<slug>/<task id>`: the
+  newest removal wins, and a task doc in the tree, a `retain: true` project's included, wins
+  over every copy, so no task counts twice. Cost: one `git log` and one `git cat-file
+  --batch` a run, over the newest `CLOSED_TASKS_MAX` closing commits (**200** when unset).
+  The copies count in every figure over finished work and in `delegation`
+  (`agent-usage.sh series` reads the same copies); never in a live count (`blocked_by_cause`,
+  a project's `live` state) and never in a `gh` read. Outside a git work tree or in a
+  shallow clone, the closed-project figures are unknown and the tree alone is read.
 * **`gh`, cached:** only the PRs task documents name (`pr:` and `* TOTAL` lines) are read, one
   `gh pr view` each plus `pr-quality.sh --pr` and `review-rounds.sh --for coderabbit` once
   merged. Each lands in `.loopd/.pr-cache/<owner>__<repo>__<n>.json` (gitignored, ignores
@@ -102,11 +113,12 @@ its own. A stale `headline.self_merge_rate` ends in ` (stale)`.
 
 | Key | Value |
 |---|---|
-| `schema_version` | `3` (task-006 added `pane`). Bumped only when a key is added, in `metrics.sh`, the pane's `METRICS_VERSION` and `metrics-report.sh`'s together (`tests/metrics-version.test.sh`) |
+| `schema_version` | `4` (task-006 added `pane`, task-011 the medians and `closed_projects`). Bumped only when a key is added, in `metrics.sh`, the pane's `METRICS_VERSION` and `metrics-report.sh`'s together (`tests/metrics-version.test.sh`) |
 | `generated_at` | UTC, `YYYY-MM-DDTHH:MM:SSZ` (`METRICS_NOW` pins it for tests) |
 | `headline` | five ready-formatted strings, below |
 | `pane` | the `/pane` Metrics view's figures, ready to draw, below |
 | `delegation`, `time`, `tokens`, `idle_tick_spend`, `blocked_by_cause`, `owner_response`, `self_merge`, `quality`, `kb_efficiency` | one object per family |
+| `closed_projects` | what the git-history read found: `closing_commits` and `tasks` read, `capped` past `CLOSED_TASKS_MAX`, and `unknown` naming why none were read (`not a git work tree`, `shallow clone`), when those three are `null` |
 | `tasks` | per-task objects keyed `<project-slug>/<task-id>` (a bare task id repeats across projects) |
 | `projects` | per-project objects keyed by project slug, closed projects included |
 | `periods` | monthly buckets keyed `YYYY-MM` |
@@ -119,7 +131,8 @@ stands: `?` is unknown and `—` is no source.
 11 groups, built after the stale swap, every `value` a ready string. A row whose family (or
 figure) is `source: none` is `—`, a `null` figure `?`, never `0`; a row of a stale family
 carries `"stale": true`. The groups: Delegation (role-agent share; role agents / supervision
-tokens), Time, mean (draft, queued, in flight, PR open to merge), Tokens (per merged PR, fix
+tokens), Time (mean / median) (draft, queued, in flight, PR open to merge, live — each
+`mean / median`, e.g. `1.7h / 0.9h`), Tokens (per merged PR, fix
 rounds per PR), Idle ticks (share of ticks, measured spend), Owner response (answers given),
 Self-merge (rate), Quality (review findings per PR, merged in one round), Blocked now (owner,
 merge gate, stalled agent), KB efficiency, estimate (tasks cited / not, mean tokens cited /
@@ -141,8 +154,11 @@ PR to owner merge stay in the report.
   `in_flight_hours` from that dispatch to `* TOTAL`, the reflect after the merge.
   **Working vs waiting:** `working_hours` is the sum of the measured `ms=` on the task's
   dispatch lines, and it is unknown if any dispatch is `usage UNKNOWN`. `waiting_hours` is
-  `timestamp:` → `* TOTAL` minus working. `pr_open_to_merge_hours` (`source: gh`) is the
-  mean of `createdAt` → `mergedAt` over the merged PRs read. Per project, `open_days` runs
+  `timestamp:` → `* TOTAL` minus working. Draft, queued and in flight carry a mean
+  (`mean_*_hours`) and a median (`median_*_hours`); a median of an even count is the mean of
+  the middle two, and of none `null`. `pr_open_to_merge_hours` (`source: gh`) is the
+  `mean_hours` and `median_hours` of `createdAt` → `mergedAt` over the merged PRs read —
+  **live only**: a closed project's PRs are never read, so its tasks are not in it. Per project, `open_days` runs
   from the ledger's `Project added` heading to its `Project closed` heading.
 * **`tokens`.** `supervision` is the ledger ticks' usage and `role_agents` is the dispatches'
   usage, both from `series`. `merged_prs` comes from the `* TOTAL` lines alone: `per_pr` is
@@ -195,7 +211,7 @@ PR to owner merge stay in the report.
 ## Per task, per project, per period
 
 * `tasks.<slug>/<id>` holds:
-  * stamps: `project`, `status`, `created`, `promoted`, `first_dispatch`, `reflected`;
+  * stamps: `project`, `from` (`tree`, or `history` for a closed project's), `status`, `created`, `promoted`, `first_dispatch`, `reflected`;
   * dispatches and usage: `dispatches`, `dispatches_measured`, `tokens`, `tokens_from`
     (`total` or `dispatch`);
   * rounds and PRs: `rounds`, `fix_rounds`, `merged_prs`;
@@ -205,7 +221,8 @@ PR to owner merge stay in the report.
     task).
 * `projects.<slug>` holds `state` (`live` or `closed`), `added`, `closed`, `open_days`,
   `tasks`, `tasks_reflected`, `dispatches`, `tokens` and `merged_prs`. A closed project
-  whose folder was removed keeps its ledger dates. Its task figures go with its task docs.
+  whose folder was removed keeps its ledger dates, and its task figures come from git history
+  (above); one known only from history is `closed`.
 * `periods.<YYYY-MM>` holds:
   * `series`'s `ticks`, `ticks_measured`, `tick_tokens`, `dispatches`,
     `dispatches_measured` and `dispatch_tokens`;
