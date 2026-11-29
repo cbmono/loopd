@@ -51,7 +51,6 @@ hook() { # <name> [<cwd>] -> "<exit> <stdout>"
 echo "plugin/hooks/worktree-create.sh"
 
 # --- a name that is not a task id gets the tree the harness makes without a hook ---
-# <repo>/.claude/worktrees/<name> on worktree-<name>, from origin/<default> else HEAD.
 NT="$LAB/nt"
 git clone -q "$LAB/origin.git" "$NT" 2>/dev/null
 git -C "$NT" remote set-head origin trunk
