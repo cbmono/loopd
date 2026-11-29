@@ -27,18 +27,17 @@ usage() { sed -n '5,6p' "$0" >&2; exit 2; }
 refuse() { echo "$*"; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "answer: python3 is required" >&2; exit 2; }
 
-inst="."; doc=""; label=""; forced=0; first=0; grant=0; words=(); text_file=""
+inst="."; inst_set=0; doc=""; label=""; forced=0; first=0; grant=0; words=(); text_file=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --instance) [ $# -ge 2 ] || usage; inst="$2"; shift 2 ;;
+    --instance) [ $# -ge 2 ] || usage; inst="$2"; inst_set=1; shift 2 ;;
     --first)    first=1; shift ;;
     --grant)    grant=1; shift ;;
     --text)     forced=1; shift; words+=("$@"); break ;;
     --text-file) [ $# -eq 2 ] || usage; forced=1; text_file="$2"; words=(file); shift 2 ;;
     -h|--help)  usage ;;
     *) if [ -z "$doc" ]; then doc="$1"
-       elif [ -z "$label" ] && [ ${#words[@]} -eq 0 ] && { [[ "$1" =~ ^Q[0-9]+$ ]] ||
-            { [[ "$1" =~ ^D[0-9]+$ ]] && [ "$(basename "$doc")" = project.md ]; }; }; then label="$1"
+       elif [ -z "$label" ] && [ ${#words[@]} -eq 0 ] && [[ "$1" =~ ^[QD][0-9]+$ ]]; then label="$1"
        else words+=("$1"); fi
        shift ;;
   esac
@@ -70,8 +69,10 @@ publish() {
 }
 
 if [[ "$label" =~ ^D[0-9]+$ ]]; then
+  [ "$(basename "$doc")" = project.md ] || refuse "$label is a decision; answer it on its project.md, not on $task."
   [ "$first" -eq 0 ] && [ "$grant" -eq 0 ] || usage
   slug="$(basename "$(dirname "$doc")")"
+  [ "$inst_set" -eq 1 ] || inst="$(cd "$(dirname "$doc")/../.." && pwd -P)" || refuse "No bundle above $doc."
   [ ! -f "$inst/$AB_LOCK" ] || refuse "A tick is running, so $label on $slug was not recorded; retry after it."
   if [ "$forced" -eq 0 ]; then
     [ "$reply" = ok ] || refuse "$label takes ok, or an overturn with --text <answer>."

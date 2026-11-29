@@ -292,7 +292,10 @@ cp "$B/$PROJ_REL" "$TMP/lock.before"
 OUT="$(prun "$B" D2 ok 2>&1)"; RC=$?
 ok "a held tick lock refuses a D<n>: exit 1, one sentence" "$RC,$(printf '%s\n' "$OUT" | grep -c .)" "1,1"
 ok "…writing nothing"                          "$(cmp -s "$B/$PROJ_REL" "$TMP/lock.before" && echo yes || echo no)" yes
+OUT="$(cd "$TMP" && bash "$SH" "$B/$PROJ_REL" D2 ok 2>&1)"; RC=$?
+ok "…from any cwd too"                         "$RC,$(cmp -s "$B/$PROJ_REL" "$TMP/lock.before" && echo yes || echo no)" "1,yes"
 rm -f "$B/$AB_LOCK"
+ok "a D<n> on a task doc refuses: exit 1"      "$(run "$B" D2 ok >/dev/null 2>&1; echo $?),$(openq "$B")" "1,$E2"
 (cd "$B" && bash "$REPO/plugin/scripts/tick-delta.sh" record --instance . >/dev/null 2>&1)
 OUT="$(prun "$B" D2 ok 2>&1)"; RC=$?
 ok "D<n> ok: exit 0"                           "$RC" 0
@@ -305,6 +308,7 @@ ok "…so does one already acknowledged"         "$(prun "$B" D0 ok >/dev/null 2
 for t in "" ok ACK "ok, but later" "okay"; do
   ok "an ok-like overturn '$t' refuses: exit 3" "$(prun "$B" D1 --text $t >/dev/null 2>&1; echo $?)" 3
 done
+ok "an overturn holding ' --- ' refuses: exit 3" "$(prun "$B" D1 --text a --- b >/dev/null 2>&1; echo $?)" 3
 printf '\n' >> "$B/$PROJ_REL"; cp "$B/$PROJ_REL" "$TMP/dirty.before"
 ok "a dirty project.md refuses: exit 3"        "$(prun "$B" D1 ok >/dev/null 2>&1; echo $?)" 3
 ok "…writing nothing"                          "$(cmp -s "$B/$PROJ_REL" "$TMP/dirty.before" && echo yes || echo no)" yes
@@ -313,8 +317,11 @@ ok "the refusals wrote nothing"                "$(cmp -s "$B/$PROJ_REL" "$TMP/dn
 printf %s "bound it at 50, not 1000" > "$TMP/overturn.txt"
 OUT="$(prun "$B" D1 --text-file "$TMP/overturn.txt" 2>&1)"; RC=$?
 ok "an overturn: exit 0"                       "$RC" 0
-ok "…still in decisions:, its answer appended" "$(dec "$B" | head -n1)" "$D1 --- bound it at 50, not 1000"
+ok "…still in decisions:, its answer appended" "$(head -n1 <<<"$(dec "$B")")" "$D1 --- bound it at 50, not 1000"
 ok "…committed as an overturn"                 "$(git -C "$B" log -1 --format=%s)" "docs: overturn D1 on p"
+printf -- '---\ndecisions: [ "D9: x --- " ]\n---\n' > "$TMP/pre.md"
+bash "$FOLD" --keys decisions acknowledged_decisions --answer-only "D9: x --- " ok "$TMP/pre.md" >/dev/null 2>&1
+ok "a pre-placed empty ' --- ' takes the answer once" "$(bash "$FOLD" --list "$TMP/pre.md" decisions)" "D9: x --- ok"
 OUT="$(cd "$B" && bash "$REPO/plugin/scripts/tick-delta.sh" check --instance . 2>&1)"; RC=$?
 ok "tick-delta.sh check reports DELTA for the fold" "$RC,$(printf '%s\n' "$OUT" | grep -c '^DELTA: .*decisions:')" "1,1"
 

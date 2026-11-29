@@ -430,9 +430,10 @@ if sweep_entry or only_entry:
         die(3, "the entry is not in %s exactly once, unanswered" % SRC)
     keep = list(open_q)
     if only_entry:
-        if not only_text.strip() or "\n" in only_text:
-            die(3, "an answer must be one non-empty line")
-        keep[hits[0]] = only_entry + " --- " + only_text
+        if not only_text.strip() or "\n" in only_text or " --- " in only_text:
+            die(3, "an answer must be one non-empty line without ` --- `")
+        head, sep, _ = only_entry.rpartition(" --- ")
+        keep[hits[0]] = (head if sep else only_entry) + " --- " + only_text
     else:
         if not sweep_note.strip() or "\n" in sweep_note or " --- " in sweep_note:
             die(3, "a sweep note is one non-empty line without ` --- `, on an unanswered entry")
