@@ -321,6 +321,7 @@ if not isinstance(v,list): sys.exit(0)
 for i,e in enumerate(v):
     if not isinstance(e,dict) or not e.get("repo"): continue
     repo=str(e["repo"]); name=repo.rstrip("/").split("/")[-1].replace(".git","")
+    if name in ("",".",".."): continue
     print("\t".join([str(i),repo,str(e.get("path") or "/"),str(e.get("ref") or "main"),name]))
 ' 2>/dev/null
 }

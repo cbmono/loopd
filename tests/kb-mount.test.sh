@@ -676,7 +676,7 @@ srcs_cfg() { # <dir> <knowledgeSources JSON>
   mkdir -p "$1/$AB_DIR"; cp "$SEED/SCHEMA.md" "$1/$AB_SCHEMA"
   printf '{ "org": "acme", "group": "acme", "authorEmail": "e@example.com", "knowledgeSources": %s }\n' "$2" > "$1/instance.config.json"
 }
-for js in '[]' '[ { "path": "/" }, "x", { "repo": "" } ]'; do
+for js in '[]' '[ { "path": "/" }, "x", { "repo": "" }, { "repo": "x/.." } ]'; do
   NE="$TMP/neither"; rm -rf "$NE"; srcs_cfg "$NE" "$js"
   for c in mount pull status commit; do
     out="$(bash "$SYNC" --instance "$NE" "$c" 2>&1)"; rc=$?
