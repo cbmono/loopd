@@ -1307,10 +1307,10 @@ test('METRICS VIEW: Projects and Metrics are plain buttons with no hotkey; Proje
 const METRICS_LINES: [string, unknown, RegExp][] = [
   ['not JSON', '{ not json', /^\.loopd\/METRICS\.json is not valid JSON — the next metrics\.sh run overwrites it$/],
   ['an array', '[1, 2]', /^\.loopd\/METRICS\.json is not a JSON object/],
-  ['schema_version 1', { ...MET, schema_version: 1 }, /^\.loopd\/METRICS\.json has schema_version 1; this pane reads 2 and 3 and 4$/],
-  ['schema_version "2"', { ...MET, schema_version: '2' }, /^\.loopd\/METRICS\.json has schema_version "2"; this pane reads 2 and 3 and 4$/],
-  ['no schema_version', { headline: MET.headline }, /^\.loopd\/METRICS\.json has schema_version none; this pane reads 2 and 3 and 4$/],
-  ['schema_version 5', { ...MET, schema_version: 5 }, /^\.loopd\/METRICS\.json has schema_version 5; this pane reads 2 and 3 and 4$/],
+  ['schema_version 1', { ...MET, schema_version: 1 }, /^\.loopd\/METRICS\.json has schema_version 1; this pane reads 2 and 3 and 4 and 5$/],
+  ['schema_version "2"', { ...MET, schema_version: '2' }, /^\.loopd\/METRICS\.json has schema_version "2"; this pane reads 2 and 3 and 4 and 5$/],
+  ['no schema_version', { headline: MET.headline }, /^\.loopd\/METRICS\.json has schema_version none; this pane reads 2 and 3 and 4 and 5$/],
+  ['schema_version 6', { ...MET, schema_version: 6 }, /^\.loopd\/METRICS\.json has schema_version 6; this pane reads 2 and 3 and 4 and 5$/],
 ]
 // METRICS.json absent: [name, snapshot, config, lock age in ms or null, failure marker or null, the one line]
 const NOT_COMPUTED = /^metrics not computed yet — the next session turn computes them\.$/
@@ -1597,6 +1597,17 @@ test('METRICS PANE: schema 3 draws the pane block verbatim in its groups within 
   for (const r of await screen(ui)) expect(cols(r)).toBeLessThanOrEqual(45)
   await ui.unmount()
 })
+
+for (const v of [4, 5]) {
+  test('METRICS PANE: schema ' + v + ' draws the pane block', ONLY, async ($, on) => {
+    const w = metricsWorld(SNAP, { ...MET3, schema_version: v })
+    stubs(on, w)
+    mock.clock(on, { now: GENERATED })
+    const ui = await showMetrics($, w, tall(49, 80))
+    expect(await metricsRows(ui)).toContain(fig('Per merged PR', '3k'))
+    await ui.unmount()
+  })
+}
 
 test('METRICS PANE: with no bodyColumns the content is 41 columns wide and nothing is cut', ONLY, async ($, on) => {
   const w = metricsWorld(SNAP, MET3)

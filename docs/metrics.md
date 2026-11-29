@@ -116,7 +116,7 @@ its own. A stale `headline.self_merge_rate` ends in ` (stale)`.
 
 | Key | Value |
 |---|---|
-| `schema_version` | `4` (task-006 added `pane`, task-011 the medians and `closed_projects`). Bumped only when a key is added, in `metrics.sh`, the pane's `METRICS_VERSION` and `metrics-report.sh`'s together (`tests/metrics-version.test.sh`) |
+| `schema_version` | `5` (task-006 added `pane`, task-011 the medians and `closed_projects`, task-013 `tokens.merged_prs.reflected_prs` and the per reflected PR rows). Bumped only when a key is added, in `metrics.sh`, the pane's `METRICS_VERSION` and `metrics-report.sh`'s together (`tests/metrics-version.test.sh`) |
 | `generated_at` | UTC, `YYYY-MM-DDTHH:MM:SSZ` (`METRICS_NOW` pins it for tests) |
 | `headline` | five ready-formatted strings, below |
 | `pane` | the `/pane` Metrics view's figures, ready to draw, below |
@@ -149,9 +149,9 @@ tick counting as oversight. Its rows, each with its population:
 |---|---|
 | Work share (tokens) | `delegation.share_role_agents` |
 | Work / oversight | `role_agent_tokens / supervision_tokens` |
-| Oversight per merged PR | `tokens.supervision` ÷ `tokens.merged_prs.prs`, the PRs on measured `* TOTAL` lines (a `usage UNKNOWN` TOTAL leaves its PRs out, its ticks in); no merged PR is `?` |
+| Oversight / reflected PR | `tokens.supervision` ÷ `tokens.merged_prs.reflected_prs`, every PR on a `* TOTAL` line, its usage measured or `UNKNOWN`; a done task with no TOTAL line is outside it. The numerator sums measured ticks only, so it reads low by the share `Ticks measured` leaves out; no reflected PR is `?` |
 | Per tick, working / idle | tick-cost tokens ÷ measured ticks: working over ticks with an `open:` id, idle over idle ticks with an id; none measured is `?` |
-| Ticks per merged PR | `tokens.supervision_ticks` ÷ `tokens.merged_prs.prs`, the same measured PRs |
+| Ticks per reflected PR | `tokens.supervision_ticks` ÷ `tokens.merged_prs.reflected_prs`, the same PRs |
 | Role `<name>`, Model `<name>` | `delegation.by_role` and `by_model` tokens, the top 3 each by tokens (ties by name), the rest summed into one `other` row; a label is cut at 24 columns |
 | Ticks measured | `supervision_ticks_measured` of `supervision_ticks`, the ledger ticks |
 | Dispatches measured | `dispatches_measured` of `dispatches`, summed over `periods` |
@@ -179,7 +179,10 @@ tick counting as oversight. Its rows, each with its population:
   from the ledger's `Project added` heading to its `Project closed` heading.
 * **`tokens`.** `supervision` is the ledger ticks' usage and `role_agents` is the dispatches'
   usage, both from `series`. `merged_prs` comes from the `* TOTAL` lines alone: `per_pr` is
-  the measured TOTAL tokens divided by the PRs those lines name. `fix_rounds` counts
+  the measured TOTAL tokens divided by the PRs those lines name (`prs`); `reflected_prs` counts
+  the PRs on every TOTAL line, measured or not, the same sum `projects` and `periods` give. A
+  closed project's tasks come from the history walk, so a `capped` or unread
+  `closed_projects` leaves its PRs out of `reflected_prs` while the ledger keeps its ticks. `fix_rounds` counts
   `rounds` past the first. `pm_ticks` (`source: tick-cost`) is the PM ticks' **own** usage:
   the ledger's `open:` and idle tick ids joined to the tick-cost rows. `ticks` joined,
   `measured`, `unknown` (a row saying `unknown`), `tokens` over the measured ones, and
