@@ -145,7 +145,7 @@ ok "…healed by a clean tree"                    "$(run check)" "rc:0 IDLE: fin
 echo "== a dirty tree that has not moved since the record is idle; any move is a DELTA =="
 printf 'readme\n' > "$INST/README.md"; printf 'v1\n' > "$INST/VERSION.txt"; printf 'old\n' > "$INST/old.txt"
 GIT -C "$INST" add -A && GIT -C "$INST" commit -qm extras; WITH record
-first() { WITH check 2>&1 | head -1; }
+first() { local out; out="$(WITH check 2>&1)"; printf '%s\n' "${out%%$'\n'*}"; }
 rcof() { WITH check >/dev/null 2>&1; echo "rc:$?"; }
 printf 'edit\n' >> "$INST/README.md"
 ok "new dirt outside projects/ against a clean record is a DELTA" "$(run check)" "rc:1 DELTA: the t"

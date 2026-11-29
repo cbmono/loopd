@@ -448,8 +448,8 @@ The safety argument has one load-bearing direction: a false DELTA costs one full
 (the price that was always paid); a false IDLE would skip owed work. So every doubt —
 no record, no `gh`, a probe error, an `in-progress` task with no `session:` or one that
 is not `working`/`blocked`, a tracked dirty set that moved since the record or any dirty
-or untracked file under `projects/`, an `origin` HEAD this HEAD does not contain (a pull
-step 0 deferred; an unreadable remote is no answer), `papercuts.sh due` or
+or untracked file under `projects/`, an `origin` HEAD this HEAD does not contain (a pull the
+dirty tree deferred; an unreadable remote is no answer), `papercuts.sh due` or
 `kb-sweep-due.sh --cached` saying due, an unrefined draft (`refine owed`; 2026-11-17: a
 new project's five drafts sat unrefined behind IDLE ticks once the tree went clean), a draft
 with an answered question (`fold owed`; 2026-11-18: an in-place `advisor:` answer sat
