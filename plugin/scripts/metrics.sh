@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # metrics.sh — derive .loopd/METRICS.json from records the bundle already keeps: the tick
-# ledger, task docs, .loopd/citations/, the usage store, tick-reap.sh's AB_TICK_COST and the
+# ledger, task docs (a closed project's from git, lib/closed-tasks.sh), .loopd/citations/, the usage store, tick-reap.sh's AB_TICK_COST and the
 # PRs task docs name, read through gh into AB_PR_CACHE (frozen once merged or closed, at most
 # METRICS_GH_MAX_PRS reads a run, 20 when unset; 0 reads none and marks a due PR's figures
 # stale). Usage: metrics.sh <bundle-root>. Written only where SNAPSHOT.json exists and `board`
@@ -13,6 +13,7 @@ set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/lib/tick-ledger.sh" || exit 2
+. "$HERE/lib/closed-tasks.sh" || exit 2
 
 die() { echo "metrics: $2" >&2; exit "$1"; }
 [ "$#" -eq 1 ] || die 3 "usage: metrics.sh <bundle-root>"
@@ -41,7 +42,7 @@ trap 'rm -rf "$work"; rmdir "$lock" 2>/dev/null' EXIT
 rec="$work/rec.ndjson"
 shopt -s nullglob
 export LC_ALL=C
-SCHEMA=3
+SCHEMA=4
 
 AWK_LIB='
 function san(s) { gsub(/[^A-Za-z0-9._\/:@+-]/, "_", s); return s }
@@ -54,7 +55,10 @@ function val(s, k,   r) {
 function measured(s) { return val(s, "tokens") != "" && val(s, "tools") != "" && val(s, "ms") != "" }
 '
 
-bash "$HERE/agent-usage.sh" series --instance "$root" > "$work/series.txt" \
+hist="$work/closed"
+history="$(closed_tasks "$root" "$hist")" || die 2 "cannot copy closed projects' task docs from git history"
+printf '{"k":"hist","state":"%s"}\n' "$history" > "$rec"
+bash "$HERE/agent-usage.sh" series --instance "$root" --closed-dir "$hist" > "$work/series.txt" \
   || die 2 "agent-usage.sh series failed — METRICS.json not written, previous file kept"
 awk "$AWK_LIB"'
   / · ticks / {
@@ -63,7 +67,7 @@ awk "$AWK_LIB"'
     d = p[3]; sub(/^dispatches /, "", d); dn = d + 0; sub(/^[0-9]+ \(/, "", d); dm = d + 0
     printf "{\"k\":\"s\",\"month\":%s,\"ticks\":%d,\"ticks_measured\":%d,\"tick_tokens\":%s,\"dispatches\":%d,\"dispatches_measured\":%d,\"dispatch_tokens\":%s}\n",
       q(m), tn, tm, nz(val(" " p[2], "tokens")), dn, dm, nz(val(" " p[3], "tokens"))
-  }' "$work/series.txt" > "$rec" || die 2 "cannot read the series"
+  }' "$work/series.txt" >> "$rec" || die 2 "cannot read the series"
 
 ledger="$(tick_ledger_files "$root" --all)" && [ -n "$ledger" ] \
   || die 2 "cannot read the tick ledger ($AB_LEDGER, $AB_LEDGER_DIR/)"
@@ -94,9 +98,9 @@ tick_ledger_read "$root" --all | awk "$AWK_LIB"'
     printf "{\"k\":\"proj\",\"slug\":%s,\"event\":\"%s\",\"date\":%s}\n", q(s), ev, q($2)
   }' >> "$rec" || die 2 "cannot read the tick ledger ($AB_LEDGER, $AB_LEDGER_DIR/)"
 
-tasks=("$root"/projects/*/tasks/*.md)
+tasks=("$root"/projects/*/tasks/*.md "$hist"/*/tasks/*.md)
 if [ "${#tasks[@]}" -gt 0 ]; then
-  awk "$AWK_LIB"'
+  awk -v hist="$hist/" "$AWK_LIB"'
     function urls(s) {
       while (match(s, /https?:\/\/[^ ",\]]+\/pull\/[0-9]+/)) { prf[++npf] = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH) }
     }
@@ -104,13 +108,13 @@ if [ "${#tasks[@]}" -gt 0 ]; then
       if (key == "") return
       prs = ""; for (i = 1; i <= npr; i++) prs = prs (i > 1 ? "," : "") q(pr[i])
       pf = ""; for (i = 1; i <= npf; i++) pf = pf (i > 1 ? "," : "") q(prf[i])
-      printf "{\"k\":\"t\",\"key\":%s,\"project\":%s,\"status\":%s,\"created\":%s,\"promoted\":%s,\"first_dispatch\":%s,\"total_at\":%s,\"dispatches\":%d,\"dispatches_measured\":%d,\"dispatch_tokens\":%s,\"working_ms\":%s,\"rounds\":%s,\"total_tokens\":%s,\"prs\":[%s],\"pr_field\":[%s],\"stall_count\":%d,\"open_questions\":%d}\n",
-        q(key), q(proj), q(status), q(created), q(promoted), q(fd), q(tat), nd, ndm,
+      printf "{\"k\":\"t\",\"closed\":%s,\"key\":%s,\"project\":%s,\"status\":%s,\"created\":%s,\"promoted\":%s,\"first_dispatch\":%s,\"total_at\":%s,\"dispatches\":%d,\"dispatches_measured\":%d,\"dispatch_tokens\":%s,\"working_ms\":%s,\"rounds\":%s,\"total_tokens\":%s,\"prs\":[%s],\"pr_field\":[%s],\"stall_count\":%d,\"open_questions\":%d}\n",
+        (index(file, hist) == 1 ? "true" : "false"), q(key), q(proj), q(status), q(created), q(promoted), q(fd), q(tat), nd, ndm,
         (ndm > 0 ? dtok : "null"), ((nd > 0 && ndm == nd) ? dms : "null"),
         nz(rounds), nz(ttok), prs, pf, stall, oq
     }
     FNR == 1 {
-      flush()
+      flush(); file = FILENAME
       n = split(FILENAME, seg, "/"); key = seg[n - 2] "/" seg[n]; sub(/\.md$/, "", key); proj = seg[n - 2]
       fm = 0; list = ""; status = created = promoted = fd = tat = rounds = ttok = ""
       nd = ndm = dtok = dms = stall = oq = npr = npf = 0
@@ -189,7 +193,7 @@ fi
 cache="$root/$AB_PR_CACHE"; ghfail=false
 mkdir -p "$cache" && { [ -e "$cache/.gitignore" ] || printf '*\n' > "$cache/.gitignore"; } \
   || die 2 "cannot write $AB_PR_CACHE — METRICS.json not written, previous file kept"
-jq -r 'select(.k == "t") | (.prs + .pr_field)[]' "$rec" \
+jq -r 'select(.k == "t" and (.closed | not)) | (.prs + .pr_field)[]' "$rec" \
   | sed -nE 's#^https?://[^/]+/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([0-9]+)$#\1 \2 \3#p' | sort -u > "$work/named"
 FROZEN='.v == 1 and ((.pr.state | IN("CLOSED", "MISSING")) or (.pr.state == "MERGED" and (.quality | type) == "object" and (.rounds.coderabbit | type) == "number"))'
 put() { # <cache file> <jq filter> [jq args] — merged into the entry, atomically
@@ -236,7 +240,7 @@ printf '{"k":"named","n":%d}\n' "$(grep -c . "$work/named")" >> "$rec"
 self="$(jq -r '.ownerGithubUser // empty | strings' "$root/instance.config.local.json" 2>/dev/null)"
 [ -n "$self" ] || self="$(jq -r '.ownerGithubUser // empty | strings' "$root/instance.config.json" 2>/dev/null)"
 prev="$work/prev.json"
-jq -e --argjson v "$SCHEMA" 'objects | select(.schema_version | IN(2, $v))' "$out" > "$prev" 2>/dev/null || : > "$prev"
+jq -e --argjson v "$SCHEMA" 'objects | select(.schema_version | IN(2, 3, $v))' "$out" > "$prev" 2>/dev/null || : > "$prev"
 
 { printf '{"k":"holds","names":['
   sep=""; for h in "$root/$AB_MERGE_HOLDS"/*; do printf '%s"%s"' "$sep" "$(basename "$h" | tr -cd 'A-Za-z0-9._-')"; sep=,; done
@@ -250,6 +254,8 @@ def hours(a; b): if a == null or b == null then null else ((b - a) / 3600 | r1) 
 def total: if length == 0 then null else add end;
 def ratio(a; b): if a == null or b == null or b == 0 then null else (a / b * 1000 | round / 1000) end;
 def mean: if length == 0 then null else (add / length | r1) end;
+def median: if length == 0 then null else sort | (length / 2 | floor) as $i
+  | (if length % 2 == 1 then .[$i] else (.[$i - 1] + .[$i]) / 2 end) | r1 end;
 def tok: if . == null then "?" elif . >= 1000000 then "\(. / 100000 | round / 10)M" elif . >= 1000 then "\(. / 1000 | round)k" else tostring end;
 def pct: if . == null then "?" else "\(. * 100 | round)%" end;
 def none: {source: "none"};
@@ -262,6 +268,7 @@ def gh($s; f): {source: "gh", stale: $s} + f;
 recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $disp
 | recs("c") as $cites | recs("a") as $ans | recs("proj") as $proj | recs("store") as $store
 | (recs("holds")[0].names // []) as $marks
+| (recs("hist")[0].state // "unknown" | split(" ")) as $H
 | recs("open") as $opens | recs("ym") as $ym | (recs("named")[0].n // 0) as $named
 | (recs("cost") | map({key: .id, value: .tokens}) | from_entries) as $CT
 | (recs("pr") | map({key: .ref, value: .}) | from_entries) as $PR
@@ -282,7 +289,7 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
     (.created | epoch) as $c | (.promoted | epoch) as $p | (.first_dispatch | epoch) as $f | (.total_at | epoch) as $z
     | (if .working_ms == null then null else (.working_ms / 3600000 | r1) end) as $w
     | ([(.key | split("/")[1]) + ".result"] + (.prs | map(prsource)) | map($C[.] // empty)) as $kept
-    | {key: .key, value: {project, status, created, promoted, first_dispatch, reflected: .total_at,
+    | {key: .key, value: {project, from: (if .closed then "history" else "tree" end), status, created, promoted, first_dispatch, reflected: .total_at,
         dispatches, dispatches_measured,
         tokens: (.total_tokens // .dispatch_tokens),
         tokens_from: (if .total_tokens != null then "total" elif .dispatch_tokens != null then "dispatch" else null end),
@@ -303,7 +310,7 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
     closed: (map(select(.event == "closed") | .date) | max)}}) | from_entries) as $L
 | ((($L | keys) + ($tv | map(.project))) | unique | map(. as $k
     | ($tv | map(select(.project == $k))) as $pt | ($L[$k] // {}) as $l
-    | {key: $k, value: {state: (if $l.closed != null then "closed" else "live" end),
+    | {key: $k, value: {state: (if $l.closed != null or ($pt | length > 0 and all(.from == "history")) then "closed" else "live" end),
         added: $l.added, closed: $l.closed,
         open_days: (if $l.added == null or $l.closed == null then null else (hours($l.added | epoch; $l.closed | epoch) / 24 | r1) end),
         tasks: ($pt | length), tasks_reflected: ($pt | map(select(.reflected != null)) | length),
@@ -324,7 +331,7 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
 | ($M | map(select(.loop | not) | hours(.pr.ready_at | epoch; .pr.merged_at | epoch) // empty)) as $r2m
 | ($M | map(select(.loop)) | length) as $loops
 | ($idle | map(select(.tokens != null))) as $idlem
-| ($tasks | map(select(.status != "done" and .status != "cancelled"))) as $live
+| ($tasks | map(select((.closed | not) and .status != "done" and .status != "cancelled"))) as $live
 | {owner: {tasks: ($live | map(select(.open_questions > 0 or .status == "blocked")) | length)},
    merge_gate: {holds: ($live | map(.pr_field[] | split("/") | "\(.[-4])_\(.[-3])_\(.[-1])") | unique
      | map(select(. as $n | $marks | index([$n]))) | length)},
@@ -364,13 +371,21 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
   time: {source: "task docs+ledger", stale: false, unit: "hours",
     tasks_reflected: ($done | length),
     mean_draft_hours: ($done | map(.draft_hours // empty) | mean),
+    median_draft_hours: ($done | map(.draft_hours // empty) | median),
     mean_queued_hours: ($done | map(.queued_hours // empty) | mean),
+    median_queued_hours: ($done | map(.queued_hours // empty) | median),
     mean_in_flight_hours: ($done | map(.in_flight_hours // empty) | mean),
+    median_in_flight_hours: ($done | map(.in_flight_hours // empty) | median),
     mean_working_hours: ($done | map(.working_hours // empty) | mean),
     mean_waiting_hours: ($done | map(.waiting_hours // empty) | mean),
     projects_closed: ($P | map(select(.state == "closed")) | length),
     mean_project_open_days: ($P | map(.open_days // empty) | mean),
-    pr_open_to_merge_hours: gh($ghfail; {prs: ($o2m | length), mean_hours: ($o2m | mean)})},
+    pr_open_to_merge_hours: gh($ghfail; {prs: ($o2m | length), mean_hours: ($o2m | mean), median_hours: ($o2m | median)})},
+  closed_projects: {source: "git history", stale: false,
+    closing_commits: (if $H[0] == "read" then $H[1] | tonumber else null end),
+    tasks: (if $H[0] == "read" then $H[2] | tonumber else null end),
+    capped: (if $H[0] == "read" then $H[3] == "true" else null end),
+    unknown: (if $H[0] == "read" then null else $H[1:] | join(" ") end)},
   tokens: {source: "ledger+total", stale: false, unit: "tokens",
     supervision: $sup, role_agents: $bg,
     supervision_ticks: ($s | map(.ticks) | add // 0), supervision_ticks_measured: ($s | map(.ticks_measured) | add // 0),
@@ -435,9 +450,11 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
   | .pane = [
     {label: "Delegation", rows: [r("Role-agent share"; $dl; $dl.share_role_agents | pct),
       r("Role agents / supervision"; $dl; per($dl.role_agent_tokens | tok; $dl.supervision_tokens | tok))]},
-    {label: "Time, mean", rows: [r("Draft"; $t; $t.mean_draft_hours | h), r("Queued"; $t; $t.mean_queued_hours | h),
-      r("In flight"; $t; $t.mean_in_flight_hours | h),
-      r("PR open to merge"; $t.pr_open_to_merge_hours; $t.pr_open_to_merge_hours.mean_hours | h)]},
+    {label: "Time (mean / median)", rows: [r("Draft"; $t; per($t.mean_draft_hours | h; $t.median_draft_hours | h)),
+      r("Queued"; $t; per($t.mean_queued_hours | h; $t.median_queued_hours | h)),
+      r("In flight"; $t; per($t.mean_in_flight_hours | h; $t.median_in_flight_hours | h)),
+      r("PR to merge, live"; $t.pr_open_to_merge_hours;
+        per($t.pr_open_to_merge_hours.mean_hours | h; $t.pr_open_to_merge_hours.median_hours | h))]},
     {label: "Tokens", rows: [r("Per merged PR"; $tk; $tk.merged_prs.per_pr | tok),
       r("Fix rounds per PR"; $tk; $tk.merged_prs.fix_rounds_per_pr | n)]},
     {label: "Idle ticks", rows: [r("Share of ticks"; $it; $it.idle_share | pct),

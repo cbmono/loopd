@@ -6,18 +6,20 @@
 # `usage UNKNOWN` dispatch line once a detached session's numbers exist (session-usage.sh
 # supplies them, `--cached`/`--errors`/`--by` appended after the fixed three — this file
 # still reads no transcript); `series` prints the monthly
-# figures from every ledger shard's TICK pairs and the task docs' dispatch lines — file reads only,
-# no `gh`, no transcript. Denominated in TOKENS: no money anywhere, ever.
+# figures from every ledger shard's TICK pairs and the task docs' dispatch lines, closed projects'
+# from git history (lib/closed-tasks.sh, or `--closed-dir` a caller already filled) — no `gh`, no
+# transcript. Denominated in TOKENS: no money anywhere, ever.
 # Exit: 0 done, 1 refused (already written), 2 cannot answer, 3 usage.
 # Reasoning: ai-bridge-v3/task-001.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/tick-ledger.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/closed-tasks.sh" || exit 2
 
 NOTES='# Notes'
 UNKNOWN='usage UNKNOWN'
 
-usage() { sed -n '2,10p' "$0" >&2; exit 3; }
+usage() { sed -n '2,11p' "$0" >&2; exit 3; }
 die2() { echo "agent-usage: $1" >&2; exit 2; }
 die3() { echo "agent-usage: $1" >&2; exit 3; }
 
@@ -31,7 +33,7 @@ case "$cmd" in
     [ -f "$doc" ] && [ -w "$doc" ] || die2 "no writable task document: $doc" ;;
 esac
 
-inst="."; tokens=""; tools=""; ms=""; role=""; model=""; effort=""; prs=""; cached=""; errors=""; by=""
+inst="."; tokens=""; tools=""; ms=""; role=""; model=""; effort=""; prs=""; cached=""; errors=""; by=""; closed=""
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] || die3 "$1 needs a value"
   case "$1" in
@@ -46,6 +48,7 @@ while [ $# -gt 0 ]; do
     --model)       model="$2" ;;
     --effort)      effort="$2" ;;
     --pr)          prs="${prs:+$prs }$2" ;;
+    --closed-dir)  closed="$2" ;;
     *) usage ;;
   esac
   shift 2
@@ -146,8 +149,13 @@ case "$cmd" in
     [ -d "$inst" ] || die2 "no such instance directory: $inst"
     ledger="$(tick_ledger_files "$inst" --all)" && [ -n "$ledger" ] \
       || die2 "no readable tick ledger ($inst/$AB_LEDGER, $inst/$AB_LEDGER_DIR/)"
+    if [ -z "$closed" ]; then
+      closed="$(mktemp -d "${TMPDIR:-/tmp}/agent-usage.XXXXXX")" || die2 "mktemp failed"
+      trap 'rm -rf "$closed"' EXIT
+      closed_tasks "$inst" "$closed" >/dev/null || die2 "cannot copy closed projects' task docs from git history"
+    fi
     { tick_ledger_read "$inst" --all || exit 2
-      for f in "$inst"/projects/*/tasks/*.md; do [ -e "$f" ] || continue; cat "$f" || exit 2; done
+      for f in "$inst"/projects/*/tasks/*.md "$closed"/*/tasks/*.md; do [ -e "$f" ] || continue; cat "$f" || exit 2; done
     } | awk '
       function val(s, k,   r) {
         if (match(s, k "=[0-9]+")) { r = substr(s, RSTART, RLENGTH); sub(/^[a-z]+=/, "", r); return r + 0 }

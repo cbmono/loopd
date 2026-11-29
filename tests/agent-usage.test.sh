@@ -204,11 +204,11 @@ ok "a doc with no # Notes gains one"              "$(has "$NOTES" '# Notes')" ye
 ok "…and a notification with no usage is UNKNOWN" "$(grep -c '^\* DISPATCH .* · qa-reviewer · model unset · usage UNKNOWN$' "$NOTES" | tr -d ' ')" 1
 
 # ------------------------------------------------------------------ the monthly series
-echo "== the series reads the ledger and the task docs, and nothing else =="
+echo "== the series reads the ledger, the task docs and local git history, and nothing else =="
 rm -f "$SENTINEL"
 series="$(OFFLINE "$AU" series --instance "$INST" 2>&1)"; rc=$?
 ok "series exits 0 with gh and git trapped"       "$rc" 0
-ok "…and neither was called"                    "$([ -f "$SENTINEL" ] && echo called || echo no)" no
+ok "…and gh was never called"                   "$(cat "$SENTINEL" 2>/dev/null | grep -c '/gh$' | tr -d ' ')" 0
 ok "a month whose ticks carry no numbers is UNKNOWN" \
    "$(printf '%s\n' "$series" | grep -c '^2026-08 · ticks 2 (0 measured) usage UNKNOWN')" 1
 ok "…and the measured month carries the sum"    \
