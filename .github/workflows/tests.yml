@@ -23,11 +23,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  suite:
-    # STABLE, enumerable check name — referenced verbatim by
-    # .github/required-checks.txt and by scripts/required-checks.sh. Renaming this job
-    # is a merge-gate change: update the declared name in the same commit.
-    name: harness suite
+  # The suite, split over six runners since 2026-11-29: tests/run.sh cuts the selection up
+  # (`--shard I/6`), so nothing about the split lives here but the count. The matrix, the
+  # `/6` and the `outputs` each carry it, and tests/ci-workflow.test.sh fails when they
+  # disagree; `harness suite` below fails when a shard goes unreported.
+  shard:
+    name: shard ${{ matrix.shard }} of 6
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    outputs:
+      shard_1: ${{ steps.run.outputs.shard_1 }}
+      shard_2: ${{ steps.run.outputs.shard_2 }}
+      shard_3: ${{ steps.run.outputs.shard_3 }}
+      shard_4: ${{ steps.run.outputs.shard_4 }}
+      shard_5: ${{ steps.run.outputs.shard_5 }}
+      shard_6: ${{ steps.run.outputs.shard_6 }}
     # ubuntu-latest since 2026-10-09. THE HISTORY OF THIS LINE, kept because the next
     # reader will otherwise re-derive one half of it:
     #
@@ -91,6 +103,13 @@ jobs:
     # harness dying at the 600s per-harness bound must still be REPORTED, and 6.5 minutes
     # plus one 10-minute kill is 16.5 — so 20, which covers both numbers. If the suite
     # reaches 12 minutes here, cut the suite; do not raise this.
+    #
+    # 2026-11-29 (ubuntu-latest, 238 harnesses): it reached 12 to 20 minutes — 702s, 933s
+    # and 961s of suite for 2,645, 3,481 and 3,580 harness-seconds (runs 46237907485,
+    # 46218105815, 46242488226), and one run cancelled at this limit with 249 passing. So
+    # the suite was cut into six shards, not this raised: 117s to 254s of suite per shard
+    # and 4m 30s from run creation to `harness suite` (run 46253837903). Each shard keeps
+    # the 20, which still covers one harness dying at the 600s bound.
     timeout-minutes: 20
     steps:
       - name: Checkout
@@ -114,11 +133,12 @@ jobs:
           python3 --version
 
       - name: Run tests/*.test.sh
+        id: run
         shell: bash
         run: |
           export TMPDIR="${RUNNER_TEMP:-/tmp}"
           mkdir -p "$TMPDIR"
-          tests/run.sh --ci
+          tests/run.sh --ci --shard ${{ matrix.shard }}/6
 
       # ai-bridge-v4/task-022: `--check` re-asks github.com's own Markdown endpoint what it
       # does with each recorded body and diffs the answer against
@@ -136,6 +156,7 @@ jobs:
       # diff is the human follow-up.
       - name: Check the recorded host-rendering oracle against github.com's live renderer
         shell: bash
+        if: matrix.shard == 1
         continue-on-error: true
         env:
           GH_TOKEN: ${{ github.token }}
@@ -146,3 +167,33 @@ jobs:
           else
             echo "::warning::tests/fixtures/reviewer/host-rendering.txt is STALE — github.com's Markdown renderer now answers at least one recorded case differently. Re-run tests/fixtures/reviewer/record-host-rendering.sh, review the diff, and commit the refreshed fixture."
           fi
+
+  suite:
+    # STABLE, enumerable check name — referenced verbatim by
+    # .github/required-checks.txt and by scripts/required-checks.sh. Renaming this job
+    # is a merge-gate change: update the declared name in the same commit.
+    name: harness suite
+    # `always()`: a job skipped behind a failed shard reads as PASSING to branch protection.
+    # tests/run.sh --gate fails it unless every shard succeeded and ran its share.
+    if: always()
+    needs: shard
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Every shard succeeded, and together they ran the selection
+        shell: bash
+        env:
+          SHARD_RESULT: ${{ needs.shard.result }}
+          SHARD_REPORTS: |
+            ${{ needs.shard.outputs.shard_1 }}
+            ${{ needs.shard.outputs.shard_2 }}
+            ${{ needs.shard.outputs.shard_3 }}
+            ${{ needs.shard.outputs.shard_4 }}
+            ${{ needs.shard.outputs.shard_5 }}
+            ${{ needs.shard.outputs.shard_6 }}
+        run: tests/run.sh --gate

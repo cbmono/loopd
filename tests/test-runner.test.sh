@@ -412,6 +412,59 @@ JO="$(pool 12 0 --all)"; J_RC=$?
 assert "LOOPD_TEST_JOBS=0 is refused at exit 2"                "$([ "$J_RC" -eq 2 ] && echo 0 || echo 1)"
 assert "…naming the variable"                                  "$(has "$JO" "LOOPD_TEST_JOBS wants a positive integer, got '0'")"
 
+echo "== --shard: disjoint, together the unsharded --ci list, '# serial' alone in one =="
+ran() { grep -oE '^(== |::group::)tests/[A-Za-z0-9_.-]*\.test\.sh' <<<"$1" | sed -E 's/^(== |::group::)//'; }
+SH="$TMP/shard-output"; : > "$SH"
+shard_ci() { ( cd "$A/work" && GITHUB_EVENT_NAME=push GITHUB_OUTPUT="$SH" SUITE_BUDGET_S=-1 bash tests/run.sh --ci --shard "$1" 2>&1 ); }
+FULL="$( cd "$A/work" && GITHUB_EVENT_NAME=push SUITE_BUDGET_S=-1 bash tests/run.sh --ci 2>&1 )"
+S1="$(shard_ci 1/3)"; S2="$(shard_ci 2/3)"; S3="$(shard_ci 3/3)"
+S_ALL="$(printf '%s\n' "$S1" "$S2" "$S3")"
+UNION="$(ran "$S_ALL")"
+assert "each of three shards ran something" \
+  "$([ -n "$(ran "$S1")" ] && [ -n "$(ran "$S2")" ] && [ -n "$(ran "$S3")" ] && echo 0 || echo 1)"
+assert "…no harness ran in two shards"                         "$([ -z "$(sort <<<"$UNION" | uniq -d)" ] && echo 0 || echo 1)"
+assert "…and together they are the unsharded --ci list"        "$([ "$(sort <<<"$UNION")" = "$(ran "$FULL" | sort)" ] && echo 0 || echo 1)"
+assert "…each a consecutive part of it, so a harness keeps its neighbours" "$([ "$UNION" = "$(ran "$FULL")" ] && echo 0 || echo 1)"
+assert "…the '# serial' harness is serial in exactly one shard" \
+  "$([ "$(grep -c ' harness(es): 1 serial,' <<<"$S_ALL")" = 1 ] && [ "$(grep -c ' harness(es): 0 serial,' <<<"$S_ALL")" = 2 ] && echo 0 || echo 1)"
+assert "…and no shard runs the deep or the iced harness"       "$([ "$(lacks "$S_ALL" 'deep ran')" = 0 ] && [ "$(lacks "$S_ALL" 'iced ran')" = 0 ] && echo 0 || echo 1)"
+assert "an unsharded full run over the budget is warned"       "$(has "$FULL" 'over the budget of -1')"
+assert "…a shard is not: its own sum is a part, never judged"  "$(lacks "$S_ALL" 'over the budget')"
+for bad_shard in 4/3 0/3 x 2; do
+  ( cd "$A/work" && bash tests/run.sh --all --shard "$bad_shard" >/dev/null 2>&1 ); BS_RC=$?
+  assert "--shard $bad_shard is refused at exit 2"             "$([ "$BS_RC" -eq 2 ] && echo 0 || echo 1)"
+done
+ES_OUT="$( cd "$A/work" && bash tests/run.sh --all --shard "" 2>&1 )"; ES_RC=$?
+assert "an empty --shard is refused at exit 2, not run as the whole suite" \
+  "$([ "$ES_RC" -eq 2 ] && [ -z "$(ran "$ES_OUT")" ] && echo 0 || echo 1)"
+( cd "$A/work" && bash tests/run.sh --all --shard >/dev/null 2>&1 ); ES_RC=$?
+assert "…and so is --shard with no value at all"               "$([ "$ES_RC" -eq 2 ] && echo 0 || echo 1)"
+
+echo "== --gate: one verdict over the shards — every one succeeded, nothing left unrun =="
+gate() { ( cd "$A/work" && SHARD_RESULT="$1" SHARD_REPORTS="$2" SUITE_BUDGET_S="${3:-2000}" bash tests/run.sh --gate 2>&1 ); }
+REPORTS="$(sed 's/^shard_[0-9]*=//' "$SH" | tr '\n' ';')"
+G_OK="$(gate success "$REPORTS")"; G_RC=$?
+assert "three green shards that ran the whole selection pass"  "$([ "$G_RC" -eq 0 ] && [ "$(has "$G_OK" 'ok: every shard succeeded')" = 0 ] && echo 0 || echo 1)"
+for res in failure cancelled skipped ''; do
+  G_OUT="$(gate "$res" "$REPORTS")"; G_RC=$?
+  assert "a shard result of '${res:-<empty>}' does not pass"   "$([ "$G_RC" -eq 1 ] && [ "$(lacks "$G_OUT" 'ok:')" = 0 ] && echo 0 || echo 1)"
+done
+G_OUT="$(gate success "$(sed 's/^shard_[0-9]*=//' "$SH" | sed '$d' | tr '\n' ';')")"; G_RC=$?
+assert "a shard that never reported does not pass"             "$([ "$G_RC" -eq 1 ] && [ "$(has "$G_OUT" 'shard 3/3 reported nothing')" = 0 ] && echo 0 || echo 1)"
+G_OUT="$(gate success '1/2 1 4 0 0;2/2 1 4 0 0')"; G_RC=$?
+assert "shards that ran less than the selection do not pass"   "$([ "$G_RC" -eq 1 ] && [ "$(has "$G_OUT" 'ran 2 of the 4 selected')" = 0 ] && echo 0 || echo 1)"
+G_OUT="$(gate success '1/2 0 0 0 0;2/2 0 0 0 0')"; G_RC=$?
+assert "shards that selected nothing are a vacuous pass, refused" "$([ "$G_RC" -eq 1 ] && [ "$(has "$G_OUT" 'vacuous pass')" = 0 ] && echo 0 || echo 1)"
+E_SH="$( cd "$A/work" && GITHUB_EVENT_NAME=push GITHUB_OUTPUT="$SH.empty" bash tests/run.sh --ci --shard 99/99 2>&1 )"; E_RC=$?
+assert "a shard no harness fell to says so, and is not a pass banner" \
+  "$([ "$E_RC" -eq 0 ] && [ "$(has "$E_SH" 'fell to this shard')" = 0 ] && [ "$(lacks "$E_SH" 'ok: all')" = 0 ] && echo 0 || echo 1)"
+assert "…and reports zero ran, for the gate to add up"         "$(grep -qE '^shard_99=99/99 0 [1-9][0-9]* 0 0$' "$SH.empty" && echo 0 || echo 1)"
+assert "the budget is judged on the SUM: 3+3 is over 5"        "$(has "$(gate success '1/2 1 2 3 0;2/2 1 2 3 0' 5)" 'took 6 harness-seconds across 2 shards, over the budget of 5')"
+G_OUT="$(gate success '1/2 1 2 3 0;2/2 1 2 3 0' 5)"; G_RC=$?
+assert "…a warning, never a failure"                           "$([ "$G_RC" -eq 0 ] && echo 0 || echo 1)"
+assert "…and silent at the budget"                             "$(lacks "$(gate success '1/2 1 2 3 0;2/2 1 2 3 0' 6)" 'over the budget')"
+assert "…and a selection is never judged"                      "$(lacks "$(gate success '1/2 1 2 3 1;2/2 1 2 3 1' 5)" 'over the budget')"
+
 echo "== the checkout is re-verified after EVERY harness, not once at the start =="
 W="$TMP/w"; mkdir -p "$W"; build "$W"
 cat > "$W/work/tests/aaa-destroys-checkout.test.sh" <<'FIX'
