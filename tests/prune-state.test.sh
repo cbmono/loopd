@@ -102,6 +102,23 @@ ok "apply: no symlink target and nothing outside .loopd/ is removed" \
    "$(has "$L/.scratch/link")$([ -f "$TMP/outside/far.txt" ] && echo yes)$(has tmp/root-scratch.txt)" yesyesyes
 ok "newline: a file name carrying a newline never names a path outside .loopd/" "$(grep -c '^would remove notes.md' <<<"$DRY")$(has notes.md)" 0yes
 ok "apply: every removed path is under .loopd/" "$(grep '^removed' <<<"$APP" | grep -vc "^removed $L/")" 0
+ok "stamp: none written while the stamp path is not ignored" "$(has "$L/.prune-stamp")" no
+printf '/.loopd/.prune-stamp*\n' > "$B/.gitignore"
+put "$L/.scratch/day1.txt" 20
+FIRST="$(bash "$SCRIPT" "$B" --apply --offline 2>/dev/null)"
+ok "stamp: an ignored stamp is written, holding the run's time and prune: line" \
+   "$(sed -n 2p "$B/$L/.prune-stamp")" "$(grep '^prune: ' <<<"$FIRST")"
+ok "stamp: its first line is an ISO time and an epoch" "$(grep -cE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z [0-9]+$' "$B/$L/.prune-stamp")" 1
+put "$L/.scratch/day2.txt" 20
+SECOND="$(bash "$SCRIPT" "$B" --apply --offline 2>/dev/null)"
+ok "gate: a second --apply inside 24 hours removes nothing" "$(grep -c '^removed' <<<"$SECOND")$(has "$L/.scratch/day2.txt")" 0yes
+ok "gate: …and says not due" "$(grep -c '^prune: not due — last run ' <<<"$SECOND")" 1
+ok "gate: a dry run is never gated" "$(bash "$SCRIPT" "$B" --offline 2>/dev/null | grep -c "^would remove $L/.scratch/day2.txt ")" 1
+printf '2026-01-01T00:00:00Z %s\nprune: 0 files, 0 bytes\n' "$(( $(date -u +%s) - 90000 ))" > "$B/$L/.prune-stamp"
+ok "gate: a stamp over 24 hours old runs again" "$(bash "$SCRIPT" "$B" --apply --offline 2>/dev/null | grep -c "^removed $L/.scratch/day2.txt ")" 1
+NG="$TMP/nogit"; mkdir -p "$NG/$L"; printf 'old 1\nprune: 0 files, 0 bytes\n' > "$NG/$L/.prune-stamp"; cp "$NG/$L/.prune-stamp" "$TMP/stamp.before"
+ok "exit 2: a run that cannot read tracked files exits 2 and writes no stamp" \
+   "$(bash "$SCRIPT" "$NG" --apply --offline >/dev/null 2>&1; echo $?)$(cmp -s "$NG/$L/.prune-stamp" "$TMP/stamp.before" && echo same)" 2same
 ok "usage: a root with no .loopd exits 2" "$(bash "$SCRIPT" "$TMP/outside" >/dev/null 2>&1; echo $?)" 2
 
 echo

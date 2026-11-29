@@ -1454,6 +1454,17 @@ if ! grep -qE "^/?${AB_KB_STAMP//./\\.}\*?$" "$gi"; then
 GI
 fi
 
+# The prune stamp (prune-state.sh) — its OWN guard, the .tick-lock.claim lesson again.
+# Unignored, the tick's prune writes no stamp and so runs every tick.
+if ! grep -qE "^/?${AB_PRUNE_STAMP//./\\.}\*?$" "$gi"; then
+  gi_add <<'GI'
+
+# The last `prune-state.sh --apply` run and its `prune:` line (prune-state.sh), the
+# tick's 24-hour gate. Per clone; delete freely (absence = one prune).
+/__AB_PRUNE_STAMP__*
+GI
+fi
+
 # The board page (/board.html) is DERIVED again, so it is ignored again. This block used
 # to append the opposite line — `!/board.html` — for the era when the tick committed the
 # page; a derived path every clone re-renders and pushes is contended on every tick, and
@@ -2779,7 +2790,7 @@ if [ "$FIRST_STAMP" = no ] && [ -z "${LOOPD_INIT_PASS:-}${AI_BRIDGE_INIT_PASS:-}
   if [ -f "$gi" ]; then
     gi_managed="/$AB_LOCK /$AB_LOCK_CLAIM /$AB_STATE_DIR /$AB_ANSWER_LATER /$AB_BOARD_OTHERS"
     gi_managed="$gi_managed /$AB_BOARD_DIR/ /$AB_AWAITING /$AB_SNAPSHOT /$AB_COUNTS /$AB_METRICS /$AB_PR_CACHE/ /$AB_TICK_COST/ /$AB_DIR/kb.git/ /$AB_DIR/kb-src/"
-    gi_managed="$gi_managed /$AB_KB_STAMP* /$AB_RECEIPTS/ /$AB_DIR/refresh/ /repos/ .env instance.config.local.json"
+    gi_managed="$gi_managed /$AB_KB_STAMP* /$AB_PRUNE_STAMP* /$AB_RECEIPTS/ /$AB_DIR/refresh/ /repos/ .env instance.config.local.json"
     tmp="$gi.tmp.$$"
     if awk -v managed="$gi_managed" '
          function key(s) { sub(/^!/, "", s); sub(/^\//, "", s); sub(/\/$/, "", s); return s }
