@@ -18,7 +18,6 @@ in_rebase() { [ -d "$(git rev-parse --git-path rebase-merge)" ] || [ -d "$(git r
 in_rebase && local_only "a rebase is already in progress, so nothing pulled or pushed"
 git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1 || exit 3
 git fetch --quiet >/dev/null 2>&1 || local_only "the fetch failed, so nothing was pushed — push by hand, never force"
-# A dirty tree refuses pull --rebase, so pull only when there is something to rebase onto.
 if ! git merge-base --is-ancestor '@{u}' HEAD 2>/dev/null; then
   bash "$(dirname "$0")/ledger-fold.sh" pull "$root" >/dev/null 2>&1
   case $? in

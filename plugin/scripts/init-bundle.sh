@@ -588,8 +588,8 @@ fi
 echo "Initialising the loopd bundle at $TARGET"
 
 # THE FLAT TICK LEDGER BECOMES MONTHLY SHARDS — first, while the tracked tree is still clean.
-if [ -f "$TARGET/$AB_LEDGER" ]; then
-  lf_out="$(bash "$BIN_DIR/ledger-fold.sh" migrate "$TARGET" 2>&1)"; lf_rc=$?
+if [ -f "$TARGET/$AB_LEDGER" ] && [ -f "$BIN_DIR/ledger-fold.sh" ]; then
+  lf_rc=0; lf_out="$(bash "$BIN_DIR/ledger-fold.sh" migrate "$TARGET" 2>&1)" || lf_rc=$?
   case "$lf_rc" in
     0) [ -z "$lf_out" ] || printf '%s\n' "$lf_out" | sed 's/^/  ledger  /' ;;
     *) printf '%s\n' "$lf_out" | sed 's/^ledger-fold: //; s/^committed locally; //; s/^/  warn  ledger: /' >&2 ;;
@@ -684,7 +684,7 @@ record_seed_base() { # <rel> <the seed file just copied>
 }
 
 # 1. Seed content — copy only what's absent (never clobber instance data).
-if [ -d "$SEED_SRC" ] && [ ! -e "$TARGET/$AB_LEDGER" ] && [ ! -e "$TARGET/$AB_LEDGER_DIR" ]; then
+if [ -d "$SEED_SRC" ] && [ -f "$BIN_DIR/lib/tick-ledger.sh" ] && [ ! -e "$TARGET/$AB_LEDGER" ] && [ ! -e "$TARGET/$AB_LEDGER_DIR" ]; then
   mkdir -p "$TARGET/$AB_DIR" && lf_shard="$(. "$BIN_DIR/lib/tick-ledger.sh" && tick_ledger_target "$TARGET")" \
     && (. "$BIN_DIR/lib/tick-ledger.sh" && tick_ledger_ensure "$TARGET" "$lf_shard") && echo "  seed  $lf_shard"
 fi

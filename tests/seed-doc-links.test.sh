@@ -80,6 +80,7 @@ walk() {
   local root="$1" rel dest line target abs verdict dir
   while IFS= read -r rel; do
     dest="$(ab_seed_dest "$rel")"
+    [ "$dest" != "$AB_LEDGER" ] || [ ! -d "$root/$AB_LEDGER_DIR" ] || continue
     [ -f "$root/$dest" ] || { echo "$rel:0:<not stamped>:DEAD"; continue; }
     dir="$(dirname "$dest")"
     while IFS=$'\t' read -r _ line target; do
@@ -146,7 +147,7 @@ hits() { # <seeded doc> <expected bundle-relative target> — links in <doc> lan
 }
 ok "CLAUDE.md links to $AB_CONVENTIONS twice" "$(hits CLAUDE.md "$AB_CONVENTIONS")" 2
 ok "$AB_INDEX links to $AB_SCHEMA"            "$(hits "$AB_INDEX" "$AB_SCHEMA")" 1
-ok "$AB_INDEX links to $AB_LEDGER"            "$(hits "$AB_INDEX" "$AB_LEDGER")" 1
+ok "$AB_INDEX links to $AB_LEDGER_DIR/"       "$(hits "$AB_INDEX" "$AB_LEDGER_DIR")" 1
 ok "$AB_INDEX links to $AB_ROSTER"            "$(hits "$AB_INDEX" "$AB_ROSTER")" 1
 
 echo
