@@ -123,14 +123,16 @@ mkdir -p "$TMP/none"
 
 # One file in, one object out: {tick, idle, versions, msgs: {id: {t, c, p, k: [tool ids]}}}.
 SCAN='
+def words: [scan("(?:\"[^\"]*\"|\u0027[^\u0027]*\u0027|\\\\.|[^\\s\"\u0027\\\\])+") | gsub("[\"\u0027]"; "") | gsub("\\\\(?<c>.)"; "\(.c)")];
+def unwrap: until(length == 0 or (.[0] | test("^(bash|sh|zsh|env|exec|command|nohup|time)$") | not);
+  .[1:] | until(length == 0 or (.[0] | startswith("-") | not); .[1:]));
 def calls: [gsub("<<-?[ \t]*[\"\u0027]?(?<t>[A-Za-z_]+)[\"\u0027]?(?<r>[^\n]*)\n[\\s\\S]*?\n[ \t]*\\k<t>(?=\n|$)"; "\(.r)")
-  | gsub("\\\\\n"; " ") | splits("[;&|\n()`]+") | [splits("[ \t]+")] | map(select(. != "" and (test("^[A-Za-z_]+=") | not))) as $w
-  | select($w | length > 0) | (($w | map(test("\\.sh[\"'"'"']?$")) | index(true)) // 0) as $i
-  | {s: ($w[$i] | gsub("[\"'"'"']"; "") | sub(".*/"; "")), a: $w[$i + 1:]}];
+  | gsub("\\\\\n"; " ") | splits("[;&|\n()`]+") | words | map(select(test("^[A-Za-z_]+=") | not)) | unwrap
+  | select(length > 0) | {s: (.[0] | sub(".*/"; "")), a: .[1:]}];
 def phase($c): [$table[] | . as $r | select($r.s == $c.s and ($r.a == null or ($c.a | index($r.a)) != null))]
   | (map(select(.a != null)) + map(select(.a == null))) | .[0].p;
 def tool_phases: if .name == "Bash" then (.input.command // "" | tostring | calls
-    | map(phase(.), (.a[] | gsub("[\"\u0027]"; "") | sub(".*/"; "") | phase({s: ("read:" + .), a: []}))))
+    | map(phase(.), (.a[] | sub(".*/"; "") | phase({s: ("read:" + .), a: []}))))
   elif .name == "Read" then [phase({s: ("read:" + (.input.file_path // "" | tostring | sub(".*/"; ""))), a: []})]
   elif .name == "Agent" or .name == "Task" then [phase({s: ("agent:" + (.input.subagent_type // "" | tostring | sub("^[^:]*:"; ""))), a: []})]
   else [] end;
@@ -152,7 +154,7 @@ reduce (inputs | fromjson? | select(type == "object")) as $l
            | if $b.name == "Bash" then
                ($b.input.command // "" | tostring) as $cmd
                | .versions += [$cmd | scan("/([0-9]+\\.[0-9]+\\.[0-9]+[^/ ]*)/scripts/")[0]]
-               | .tick as $tk | .idle = (.idle or ([$cmd | calls[] | .a |= map(gsub("[\"\u0027]"; ""))
+               | .tick as $tk | .idle = (.idle or ([$cmd | calls[]
                    | select(.s == "tick-delta.sh" and (.a | index("record")) and (.a | index("--idle")) and (.a | index($tk)))] | length > 0))
              else . end)
      else . end)
@@ -191,7 +193,7 @@ one() {
     | def top($a; $n): ([$k[] | select(.a == $a)][0]) as $c
         | if $c == null or $n > 8 then null elif ($where[$c.id // ""]) != null then $c.a
           else ($inkid[$c.id // ""]) as $up | if $up == null then null else top($up; $n + 1) end end;
-      def total($c): [$c.s.msgs[] | .t] | add // 0;
+      def total($c): [($c.s.msgs // {})[] | .t] | add // 0;
     ([$k[] | {a, ok: (.fin and .s != null), top: top(.a; 0), n: total(.)}]) as $kids
     | ($kids | map(select(.ok and .top != null))) as $found
     | ([$found[] | .top as $t | {ph: $where[[$k[] | select(.a == $t)][0].id], n}]) as $byph
@@ -233,6 +235,8 @@ while [ $# -gt 0 ]; do
 done
 ts_re='^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z)?$'
 [[ $from =~ $ts_re && $to =~ $ts_re ]] || usage
+[[ $from =~ T[0-9]{2}:[0-9]{2}Z$ ]] && from="${from%Z}:00Z"
+[[ $to =~ T[0-9]{2}:[0-9]{2}Z$ ]] && to="${to%Z}:00Z"
 [ -n "$bundle" ] && [ -d "$bundle" ] || usage
 rows="$bundle/$AB_TICK_COST/ticks.tsv"
 if [ -e "$rows" ]; then [ -r "$rows" ] || unknown "cannot read $rows"; fi
@@ -241,7 +245,7 @@ awk -F'\t' -v a="$from" -v b="$to" 'NF >= 5 && $1 ~ /^tick-/ && $5 >= a && $5 < 
   "$rows" 2>/dev/null > "$TMP/ticks"
 find -H "$pdir" -mindepth 2 -maxdepth 2 -name '*.jsonl' -type f -print0 2>/dev/null \
   | xargs -0 awk 'FNR == 1 { done = 0 }
-      !done && /"type":"user"/ { done = 1
+      !done && /"type"[[:space:]]*:[[:space:]]*"user"/ { done = 1
         if (match($0, /Tick id: `tick-[^`]+`/)) print substr($0, RSTART + 10, RLENGTH - 11) "\t" FILENAME
         nextfile }' > "$TMP/index" 2>/dev/null
 
