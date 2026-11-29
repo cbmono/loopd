@@ -79,8 +79,6 @@ own live 'owner: alice\n'
 snap
 ok "own owner: beats defaultOwner: mine"         "$(mine live)" true
 
-# A project review row carries its D<n> LABEL as `decision`, never the decision's text;
-# anything but `D` plus digits right after a project.md link on a review row is "".
 cat > "$INST/$AB_AWAITING" <<'AW'
 ## 🔴 Awaiting you (6)
 * 👀 **review** — [live](/projects/live/project.md) · D12: SENTINEL-DECISION-TEXT (recommended: ok)

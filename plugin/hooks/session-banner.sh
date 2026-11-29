@@ -572,7 +572,7 @@ if [ -n "$bin" ] && [ -r "$bin/bundle-paths.sh" ]; then
   # shellcheck source=../scripts/bundle-paths.sh
   . "$bin/bundle-paths.sh"
   # shellcheck source=../scripts/counts.sh
-  . "$bin/counts.sh"
+  [ -r "$bin/counts.sh" ] && . "$bin/counts.sh"
 else
   echo "loopd: bundle-paths.sh is unreachable, so the banner cannot name this bundle's files." >&2
   exit 0

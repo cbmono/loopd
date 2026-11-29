@@ -705,7 +705,7 @@ printf '## 🔴 Awaiting you (1)\n* ✅ **approve** — a thing\n' > "$INST/$AB_
 # asserting about a hook that stopped at line one rather than one that lost a block.
 mkdir -p "$TMP/orphan/hooks" "$TMP/orphan/scripts"
 cp "$HOOK" "$TMP/orphan/hooks/session-banner.sh"
-cp "$SCRIPTS/bundle-paths.sh" "$TMP/orphan/scripts/"
+cp "$SCRIPTS/bundle-paths.sh" "$SCRIPTS/counts.sh" "$TMP/orphan/scripts/"
 OUT="$(CLAUDE_PROJECT_DIR="$INST" bash "$TMP/orphan/hooks/session-banner.sh" 2>&1)"; RC=$?
 assert "no resolver reachable: still exit 0"        "$(eq "$RC" 0)"
 assert "…and the settings block is simply absent"   "$(hasnt 'FROM' "$OUT")"
