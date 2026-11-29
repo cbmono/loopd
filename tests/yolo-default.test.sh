@@ -72,6 +72,8 @@ fresh; project 'autonomy: gated'
 ok "gated"                                                "$(first "$T" "$E")" "escalate gated"
 fresh; project ''
 ok "an unset autonomy"                                    "$(first "$T" "$E")" "escalate gated"
+fresh; project ''; printf '\nautonomy: yolo\n' >> "$P/project.md"
+ok "an autonomy line in the body, none in the frontmatter" "$(first "$T" "$E")" "escalate gated"
 fresh; project 'autonomy: turbo'
 ok "a mode the file does not define"                      "$(first "$T" "$E")" "escalate gated"
 fresh; rm "$B/AUTONOMY.md"
@@ -178,6 +180,11 @@ dx 'decisions:\n  - "D3: yolo default (task-001): q → r — alternatives: a; w
 ok "…recorded in decisions: none"                         "$(check | cut -c1-10)" "rc:0 IDLE:"
 dx 'acknowledged_decisions:\n  - "2026-11-23T00:00:00Z by example-user-007 · D3: yolo default (task-001): q → r --- ok"\n' "$CLEARED"
 ok "…acknowledged: none"                                  "$(check | cut -c1-10)" "rc:0 IDLE:"
+dx 'decisions:\n  - "D4: keep the audit text · D3: keep the cache in memory"\n' "$CLEARED"
+ok "…named only inside another decision's text: a DELTA"  "$(check | cut -c1-11)" "rc:1 DELTA:"
+BIG="$(head -c 300000 /dev/zero | tr '\0' 'x')"
+dx "decisions:\n  - \"D3: yolo default (task-001): q → r\"\nacknowledged_decisions:\n  - \"2026-11-23T00:00:00Z by example-user-007 · D9: $BIG --- ok\"\n" "$CLEARED"
+ok "…recorded ahead of a list longer than a pipe buffer: none" "$(check | cut -c1-10)" "rc:0 IDLE:"
 dx '' "2026-11-22T00:00:00Z by example-user-007 · $E --- yolo default: D3"
 ok "a human's answer of the same words cites nothing"     "$(check | cut -c1-10)" "rc:0 IDLE:"
 

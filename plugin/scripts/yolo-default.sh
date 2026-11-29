@@ -35,7 +35,8 @@ inst="$(cd "$inst" 2>/dev/null && pwd)" || usage
 
 escalate() { printf 'escalate %s\n' "$1"; exit 1; }
 
-mode="$(sed -n 's/^autonomy:[[:space:]]*["'"'"']*\([A-Za-z0-9_-]*\).*/\1/p' "$proj" 2>/dev/null | head -1 | tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz')"
+mode="$(awk 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit } { print }' "$proj" 2>/dev/null \
+  | sed -n 's/^autonomy:[[:space:]]*["'"'"']*\([A-Za-z0-9_-]*\).*/\1/p' | head -1 | tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz')"
 [ -n "$mode" ] && [ "$mode" != gated ] || escalate gated
 autonomy_file="$(bash "$HERE/resolve-autonomy.sh" --bundle "$inst" 2>/dev/null)" || autonomy_file=""
 [ -n "$autonomy_file" ] && [ -f "$autonomy_file" ] || escalate gated

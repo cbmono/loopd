@@ -953,7 +953,8 @@ taken_unrecorded() { # -> the first `<task> D<n>` a cleared entry cites and its 
     for d in $(bash "$FOLD" --list "$t" answered_questions 2>/dev/null \
                | sed -nE 's/^[0-9T:Z-]+ · .* --- yolo default: (D[0-9]+)$/\1/p' | sort -u); do
       { bash "$FOLD" --list "$p" decisions; bash "$FOLD" --list "$p" acknowledged_decisions; } 2>/dev/null \
-        | grep -qE "(^| · )$d: " || { echo "${t#"$inst"/} $d"; break; }
+        | grep -E "^([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z( by [^ ]+)? · )?$d: " >/dev/null \
+        || { echo "${t#"$inst"/} $d"; break; }
     done
   done | head -n1
 }
