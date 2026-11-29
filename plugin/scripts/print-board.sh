@@ -2,7 +2,8 @@
 #
 # print-board.sh — print the cross-instance board in the TERMINAL: one row per
 # project, with columns for instance, project, phase progress, tasks by status, and
-# the awaiting count.
+# the awaiting count. The title's `awaiting you` total is each snapshot's
+# `counts.need_you` (counts.sh's count, the pane's), else that instance's AWAIT sum.
 #
 #   Usage:
 #     print-board.sh [--width N] [--color auto|always|never] [INSTANCE_DIR ...]
@@ -333,6 +334,8 @@ rows, unknown = [], set()
 n_projects = n_tasks = n_awaiting = 0
 for inst in instances:
     projects = [todict(p) for p in tolist(inst.get("projects"))]
+    need_you = todict(inst.get("counts")).get("need_you")
+    rows_awaiting = 0
     n_projects += len(projects)
     if not projects:
         rows.append({"inst": inst["group"], "proj": "(no projects yet)",
@@ -355,13 +358,15 @@ for inst in instances:
         prog = todict(proj.get("phase_progress"))
         ptot, pdone = toint(prog.get("total")), toint(prog.get("done"))
         vals["await"] = awaiting
-        n_awaiting += awaiting
+        rows_awaiting += awaiting
         rows.append({
             "inst": inst["group"],
             "proj": clean(proj.get("title") or proj.get("slug") or "(untitled)"),
             "phases": f"{pdone}/{ptot}" if ptot else "—",
             "vals": vals,
         })
+    ok = isinstance(need_you, int) and not isinstance(need_you, bool) and need_you >= 0
+    n_awaiting += need_you if ok else rows_awaiting
 
 # ---------------------------------------------------------------- layout
 NUMCOLS = list(STATUSES)

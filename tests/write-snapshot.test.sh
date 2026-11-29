@@ -79,6 +79,22 @@ own live 'owner: alice\n'
 snap
 ok "own owner: beats defaultOwner: mine"         "$(mine live)" true
 
+cat > "$INST/$AB_AWAITING" <<'AW'
+## 🔴 Awaiting you (6)
+* 👀 **review** — [live](/projects/live/project.md) · D12: SENTINEL-DECISION-TEXT (recommended: ok)
+* 👀 **review** — [live](/projects/live/project.md) · D1a: SENTINEL-DECISION-TEXT
+* 👀 **review** — [live](/projects/live/project.md) · see D3: SENTINEL-DECISION-TEXT
+* ❓ **answer** — [live](/projects/live/project.md) · D4: SENTINEL-DECISION-TEXT
+* 👀 **review** — [b](/projects/live/tasks/t4.md) · D5: SENTINEL-DECISION-TEXT
+* ⏸ **held** — [d](/projects/live/tasks/t4.md) · D6: SENTINEL-DECISION-TEXT
+AW
+snap
+decisions() { python3 -c 'import json,sys; print(",".join(i["verb"] + ":" + i["decision"] for i in json.load(open(sys.argv[1]))["awaiting_items"]))' "$INST/$AB_SNAPSHOT"; }
+ok "decision: the D<n> label on a project review row, else empty" "$(decisions)" "review:D12,review:,review:,answer:,review:,held:"
+ok "…and no decision text reaches the snapshot" "$(grep -c SENTINEL-DECISION-TEXT "$INST/$AB_SNAPSHOT")" 0
+ok "…while _carries documents the field" "$(grep -c 'decision -- a Dn LABEL' "$INST/$AB_SNAPSHOT")" 1
+rm -f "$INST/$AB_AWAITING"
+
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

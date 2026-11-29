@@ -235,7 +235,7 @@ type Project = {
   owner: string
   tasks: Task[]
 }
-type Need = { verb: string; slug: string; task: string }
+type Need = { verb: string; slug: string; task: string; decision: string }
 type Board = {
   group: string
   generated_at: string
@@ -363,13 +363,31 @@ function shape(json: unknown): Board | null {
   }
   const items = Array.isArray(top.awaiting_items) ? top.awaiting_items.map(i => {
     const io = obj(i) || {}
-    return { verb: str(io.verb), slug: raw(io.slug), task: raw(io.task) }
+    const d = raw(io.decision)
+    return { verb: str(io.verb), slug: raw(io.slug), task: raw(io.task), decision: /^D[0-9]+$/.test(d) ? d : '' }
   }) : null
   return {
     group: str(top.group), generated_at: str(top.generated_at),
     projects: toint(counts.projects), tasks: toint(counts.tasks),
     rows, items, itemsUnknown: top.awaiting_items === null,
   }
+}
+
+// One drawn row per item, but a run of one project's decision reviews once — counts.sh's ab_need_you.
+function collapse(items: Need[]): { it: Need; ids: string[] }[] {
+  const out: { it: Need; ids: string[] }[] = []
+  for (const it of items) {
+    const prev = out[out.length - 1], dec = it.verb === 'review' && !it.task && !!it.slug && !!it.decision
+    if (dec && prev && prev.ids.length && prev.it.slug === it.slug) prev.ids.push(it.decision)
+    else out.push({ it, ids: dec ? [it.decision] : [] })
+  }
+  return out
+}
+
+function decisionIds(ids: string[]): string {
+  const xs = [...new Set(ids)].sort((a, b) => +a.slice(1) - +b.slice(1))
+  const lo = +xs[0]!.slice(1), hi = +xs[xs.length - 1]!.slice(1)
+  return xs.length > 2 && hi - lo === xs.length - 1 ? xs[0] + '–' + xs[xs.length - 1] : xs.join(', ')
 }
 
 function nint(v: unknown): N { return typeof v === 'number' && isFinite(v) && v >= 0 ? Math.floor(v) : null }
@@ -753,13 +771,14 @@ function draw($: any, e: any, now: number): any {
     // Items the writer could not read (null) are unknown: no rows, and no fallback.
     const need: { verb: string; text: string; ref: string; prs: Pr[] }[] = []
     if (b.items) {
-      for (const it of b.items) {
+      for (const { it, ids } of collapse(b.items)) {
         const p = b.rows.find(r => r.ref === it.slug)
         const t = p && it.task ? p.tasks.find(x => x.ref === it.task) : undefined
         const slug = clean(it.slug)
         need.push({
           verb: cut(it.verb, 10) || '?',
-          text: it.task ? slug + ' · ' + (t ? t.title || t.id : clean(it.task)) : slug,
+          text: it.task ? slug + ' · ' + (t ? t.title || t.id : clean(it.task))
+            : ids.length > 1 ? slug + ' (' + ids.length + ' decisions) · ' + decisionIds(ids) : ids.length ? slug + ' · ' + ids[0] : slug,
           ref: it.task ? pathOf(it.slug, it.task) : okRef(it.slug) ? it.slug : '',
           prs: t ? t.prs : [],
         })
@@ -838,7 +857,7 @@ function draw($: any, e: any, now: number): any {
     const ranked = b.rows.map((p, i) => {
       let n = 0
       if (queueOff()) { /* the bar draws no need-you count, so no project does */ }
-      else if (b.items) { for (const it of b.items) if (it.slug === p.ref && it.verb !== 'close') n += 1 }
+      else if (b.items) { for (const { it } of collapse(b.items)) if (it.slug === p.ref && it.verb !== 'close') n += 1 }
       else if (!b.itemsUnknown) for (const t of p.tasks) if (needs(t)) n += 1
       // Own work, then other owners' (one dim line each), then closed whoever owns it.
       const group = p.status === 'done' ? 2 : p.mine ? 0 : 1
@@ -933,10 +952,9 @@ function draw($: any, e: any, now: number): any {
       rows.push(heading('NEEDS YOU', b.itemsUnknown ? null : counts.need_you, NEEDS_YOU, true))
       rows.push(line(' '))
       if (need.length === 0 && !b.itemsUnknown) rows.push(line('   nothing', MUTED))
-      const digits = String(need.length).length
       const vw = Math.max(7, ...need.map(x => cols(x.verb)))
       need.forEach((x, k) => {
-        const num = String(k + 1).padStart(digits) + '. '
+        const num = '   '
         const head = num + x.verb.padEnd(vw) + '  '
         const room = Math.max(1, W - cols(head))
         const lines: [string, Pr[]][] = wrap(x.text, room, ROW_LINES).map(l => [l, []])

@@ -571,6 +571,8 @@ bin=""
 if [ -n "$bin" ] && [ -r "$bin/bundle-paths.sh" ]; then
   # shellcheck source=../scripts/bundle-paths.sh
   . "$bin/bundle-paths.sh"
+  # shellcheck source=../scripts/counts.sh
+  [ -r "$bin/counts.sh" ] && . "$bin/counts.sh"
 else
   echo "loopd: bundle-paths.sh is unreachable, so the banner cannot name this bundle's files." >&2
   exit 0
@@ -1520,11 +1522,11 @@ if ab_awaiting_on "$root" && [ -f "$awaiting" ]; then
   # Action items are GFM bullets ("* ..."); ignore the italic description line.
   items="$(printf '%s\n' "$block" | grep -E '^[[:space:]]*\* ' || true)"
   if [ -n "$items" ]; then
-    count="$(printf '%s\n' "$items" | grep -c .)"
+    count="$(ab_need_you "$root" 2>/dev/null)" || count='?'
     echo
     # SINGULAR AND PLURAL ARE BOTH WRITTEN OUT. `item(s)` reads the same at one and at
     # nine, and a count is only worth printing if the line changes when the count does.
-    if [ "$count" -eq 1 ]; then subject="1 item needs"; else subject="${count} items need"; fi
+    if [ "$count" = 1 ]; then subject="1 item needs"; else subject="${count} items need"; fi
     # WHERE TO ACT — and only somewhere that exists. §5's board line is conditional, so
     # naming the board when it did not print would send a human to a file that is not
     # there. `/<plugin>:dispatch` is always available, so it is the half that is always named.

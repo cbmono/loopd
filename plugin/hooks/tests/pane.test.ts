@@ -240,9 +240,9 @@ test('/pane draws the approved layout at 45 columns: header, PROJECTS, IN PROGRE
     ' ',
     'NEEDS YOU (3)',
     ' ',
-    '1. answer   alpha · Decide the colour',
-    '2. merge    alpha · Merge me r#8',
-    '3. close    beta',
+    '   answer   alpha · Decide the colour',
+    '   merge    alpha · Merge me r#8',
+    '   close    beta',
     ' ',
     '─'.repeat(45),
     ' ',
@@ -304,7 +304,6 @@ test('the layout is coloured with the pastel palette; the buttons take the muted
   expect(colour('3 need you')).toEqual([])                 // no header count
   expect(colour('NEEDS YOU')).toEqual(['#DA627D'])
   expect(colour(' (3)')).toEqual(['#DA627D'])
-  expect(colour('2. ')).toEqual(['#DA627D'])
   expect(colour('merge')).toEqual(['#DA627D'])             // the copy Button's own Text, as rose as before
   expect(colour('    ')).toEqual(['#DA627D', '#DA627D'])   // merge's and close's padding
   expect(colour('alpha')).toEqual(['text'])             // a PROJECTS name inside its copy Button
@@ -468,9 +467,9 @@ test('width comes from bodyColumns, 45 when absent or 0; a 120-character title i
     expect(cols(alpha)).toBe(width)
     expect(alpha).toMatch(/…  *2 need you$/)
     for (const r of rows) expect(r).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/)   // no half a pair
-    const at = rows.findIndex(r => r.startsWith('1. answer'))
+    const at = rows.findIndex(r => r.startsWith('   answer'))
     expect(rows[at + 2]).toMatch(/^ {12}\S.*…$/)          // the third line is the last, and it is cut
-    expect(rows[at + 3]).toMatch(/^2\. merge/)
+    expect(rows[at + 3]).toMatch(/^   merge/)
     await ui.unmount()
   }
 })
@@ -908,7 +907,7 @@ function needSnap(title: string) {
   }
 }
 
-test('NEEDS YOU is numbered, slug-prefixed, last, and wraps under its text to three lines', ONLY, async ($, on) => {
+test('NEEDS YOU draws no reply number, is slug-prefixed, last, and wraps under its text to three lines', ONLY, async ($, on) => {
   const title = "Judge the trims' quality over the first 20 PRs after the install, and decide any revert"
   const w = world(needSnap(title))
   stubs(on, w)
@@ -945,10 +944,10 @@ test('NEEDS YOU is numbered, slug-prefixed, last, and wraps under its text to th
     ' ',
     'NEEDS YOU (2)',
     ' ',
-    '1. unblock  leaner-prompts · Judge the trims\'',
+    '   unblock  leaner-prompts · Judge the trims\'',
     "            quality over the first 20 PRs",
     '            after the install, and decide an…',
-    '2. close    article-batch-8-hygiene',
+    '   close    article-batch-8-hygiene',
     ' ',
     '─'.repeat(45),
     ' ',
@@ -965,7 +964,7 @@ test('NEEDS YOU is numbered, slug-prefixed, last, and wraps under its text to th
   await ui2.press({ key: 'refresh' })
   const r2 = await rowsOf(ui2)
   expect(r2[3]).toBe(' '.repeat(36) + '1 min ago')
-  expect(r2.slice(-7)).toEqual(['NEEDS YOU (1)', ' ', '1. unblock  leaner-prompts · Judge the trims', ' ', '─'.repeat(45), ' ', ' '])
+  expect(r2.slice(-7)).toEqual(['NEEDS YOU (1)', ' ', '   unblock  leaner-prompts · Judge the trims', ' ', '─'.repeat(45), ' ', ' '])
   await ui2.unmount()
 })
 
@@ -979,7 +978,7 @@ test('a closable project inside closeAfterDays shows done in PROJECTS and no clo
   const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
   const rows = await rowsOf(ui)
   expect(rows).toContain('✓ article-batch-8-hygiene' + ' '.repeat(16) + 'done')
-  expect(rows.slice(-7)).toEqual(['NEEDS YOU (1)', ' ', '1. unblock  leaner-prompts · Judge the trims', ' ', '─'.repeat(45), ' ', ' '])
+  expect(rows.slice(-7)).toEqual(['NEEDS YOU (1)', ' ', '   unblock  leaner-prompts · Judge the trims', ' ', '─'.repeat(45), ' ', ' '])
   await ui.unmount()
 
   // Past the delay, `closable` and `awaiting_close` agree and the close row is back.
@@ -990,7 +989,7 @@ test('a closable project inside closeAfterDays shows done in PROJECTS and no clo
   await ui2.press({ key: 'refresh' })
   const r2 = await rowsOf(ui2)
   expect(r2).toContain('✓ article-batch-8-hygiene' + ' '.repeat(16) + 'done')
-  expect(r2).toContain('2. close    article-batch-8-hygiene')
+  expect(r2).toContain('   close    article-batch-8-hygiene')
   await ui2.unmount()
 })
 
@@ -1014,12 +1013,12 @@ test('NEEDS YOU rows end with each PR as <bare repo>#<n>, a Link to its url, wit
   const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
   const rows = await rowsOf(ui)
   expect(section(rows, 'NEEDS YOU')).toEqual([
-    '1. merge    ship · Merge me loopd#577',
-    '2. merge    ship · Merge the pane rows that',
+    '   merge    ship · Merge me loopd#577',
+    '   merge    ship · Merge the pane rows that',
     '            link their pull requests',
     '            loopd#578 other-repo#12',
-    '3. answer   ship · Decide the colour',
-    '4. merge    ship · Odd url r#9',
+    '   answer   ship · Decide the colour',
+    '   merge    ship · Odd url r#9',
   ])
   for (const r of rows) expect(cols(r)).toBeLessThanOrEqual(45)
   const links = (await ui.findAll({ type: 'Link' })).map((l: any) => [l.props.href, flat(l)])
@@ -2491,13 +2490,13 @@ test('SAME NUMBERS: every section count is the value counts.json gives, and NEED
     '   unassigned  G3' + ' '.repeat(24) + 'dead',
     ' ', ' ', 'IN REVIEW (1)', ' ', '   software-engineer  Merge me',
     ' ', ' ', 'NEEDS YOU (7)', ' ',
-    '1. grant     alpha · Decide the colour',
-    '2. do        alpha · Ship the widget r#7',
-    '3. answer    alpha · Decide the colour',
-    '4. review    beta',
-    '5. merge     alpha · Merge me r#8',
-    '6. close     beta',
-    '7. continue  gamma',
+    '   grant     alpha · Decide the colour',
+    '   do        alpha · Ship the widget r#7',
+    '   answer    alpha · Decide the colour',
+    '   review    beta',
+    '   merge     alpha · Merge me r#8',
+    '   close     beta',
+    '   continue  gamma',
     ' ', '─'.repeat(45), ' ', ' ',
   ])
   // A project's count is its AWAITING items; a close is its `done`, not a count.
@@ -2529,7 +2528,7 @@ test('COUNTS UNAVAILABLE: no counts.json keeps the layout with ? and one hint un
   expect(rows).toContain('   software-engineer  Ship the widget' + ' '.repeat(7) + '?')
   expect(rows).toContain('● alpha' + ' '.repeat(28) + '2 need you')      // labels stay with no counts.json, as the bar's
   expect(rows.slice(rows.indexOf('NEEDS YOU (?)'))).toEqual(['NEEDS YOU (?)', ' ',
-    '1. answer   alpha · Decide the colour', '2. merge    alpha · Merge me r#8', '3. close    beta', ' ', '─'.repeat(45), ' ', ' ', HINT])
+    '   answer   alpha · Decide the colour', '   merge    alpha · Merge me r#8', '   close    beta', ' ', '─'.repeat(45), ' ', ' ', HINT])
   expect(rows.filter(r => r === HINT)).toHaveLength(1)
   expect(rows.join('\n')).not.toContain('.loopd/counts.json')
   await ui.unmount()
@@ -2609,7 +2608,7 @@ test('COPY TARGET: a validated AWAITING task with no snapshot row still copies i
   mock.clock(on, { now: GENERATED })
   await open($)
   const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
-  expect(await rowsOf(ui)).toContain('1. answer   alpha · task-009')
+  expect(await rowsOf(ui)).toContain('   answer   alpha · task-009')
   await ui.press({ key: 'copy-need-0' })
   expect(got.map(g => g.text)).toEqual(['projects/alpha/tasks/task-009.md'])
   expect(await footer(ui)).toEqual(['copied: projects/alpha/tasks/task-009.md'])
@@ -2981,5 +2980,55 @@ test('SIMPLE HAS NO SWITCH: no Projects or Metrics button, and METRICS.json is n
   expect(keys.filter(k => k.startsWith('view-'))).toEqual([])
   expect(await everything(ui)).not.toMatch(/Metrics|METRICS/)
   expect([...w.statOf!, ...w.readOf!]).not.toContain(METRICS)
+  await ui.unmount()
+})
+
+// ---------------------------------------------------------------- decision runs and the held verb
+// tests/snapshot.test.sh reads PARITY (keep it one JSON line) and pins counts.sh's ab_need_you to `rows`.
+const PARITY = {"items": [{"verb": "review", "slug": "alpha", "task": "", "decision": "D1"}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D3"}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D7"}, {"verb": "review", "slug": "beta", "task": "", "decision": "D1"}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D9"}, {"verb": "review", "slug": "alpha", "task": "", "decision": ""}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D2"}, {"verb": "held", "slug": "alpha", "task": "task-001", "decision": ""}, {"verb": "inputs", "slug": "beta", "task": "", "decision": ""}], "rows": 7}
+const verbRows = (rows: string[]) => section(rows, 'NEEDS YOU').filter(r => /^ {3}\S/.test(r))
+const needOf = (rows: string[], slug: string) => (rows.find(r => r.startsWith('● ' + slug + ' ')) || '').match(/(\d+) needs? you/)?.[1] || '0'
+const ten = Array.from({ length: 10 }, (_, i) => ({ verb: 'review', slug: 'alpha', task: '', decision: 'D' + (i + 1) }))
+
+test('DECISIONS: ten decision reviews of one project are one row, count before ids, counted once; held is its own verb', ONLY, async ($, on) => {
+  const w = world({ ...SNAP, awaiting_items: [...ten, { verb: 'held', slug: 'alpha', task: 'task-003', decision: '' }] }, true, { ...FIXTURE_COUNTS, need_you: 2 })
+  stubs(on, w)
+  const got = copies(on)
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
+  const rows = await rowsOf(ui)
+  expect(verbRows(rows)).toEqual(['   review   alpha (10 decisions) · D1–D10', '   held     alpha · Merge me r#8'])
+  expect(needOf(rows, 'alpha')).toBe('2')
+  expect(countOf(rows, 'NEEDS YOU')).toBe('2')
+  await ui.press({ key: 'copy-need-0' })
+  expect(got.map(g => g.text)).toEqual(['alpha'])
+  await ui.unmount()
+})
+
+test('DECISIONS: gaps are a list, runs apart stay apart, a label-less item breaks a run — and counts.sh draws the same number', ONLY, async ($, on) => {
+  const w = world({ ...SNAP, awaiting_items: PARITY.items }, true, { ...FIXTURE_COUNTS, need_you: PARITY.rows })
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
+  const rows = await rowsOf(ui)
+  expect(verbRows(rows)).toEqual([
+    '   review   alpha (3 decisions) · D1, D3, D7', '   review   beta · D1', '   review   alpha · D9', '   review   alpha',
+    '   review   alpha · D2', '   held     alpha · Ship the widget r#7', '   inputs   beta'])
+  expect(verbRows(rows).length).toBe(PARITY.rows)
+  expect(verbRows(rows).some(r => r.startsWith('   ?'))).toBe(false)
+  await ui.unmount()
+})
+
+test('DECISIONS: an older snapshot with no decision key keeps one row per item', ONLY, async ($, on) => {
+  const w = world({ ...SNAP, awaiting_items: ten.map(({ decision, ...rest }) => rest) }, true, { ...FIXTURE_COUNTS, need_you: 10 })
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
+  const rows = await rowsOf(ui)
+  expect(verbRows(rows)).toEqual(Array(10).fill('   review   alpha'))
+  expect(needOf(rows, 'alpha')).toBe('10')
   await ui.unmount()
 })
