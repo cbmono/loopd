@@ -45,7 +45,7 @@ cp "$(dirname "$SRC")/bundle-paths.sh" "$INST/scripts/bundle-paths.sh"
 cp "$(dirname "$SRC")/fold-answers.sh" "$INST/scripts/fold-answers.sh"
 cp "$(dirname "$SRC")/web-queue.sh" "$INST/scripts/web-queue.sh"
 cp "$(dirname "$SRC")/agent-sessions.sh" "$(dirname "$SRC")"/*.py "$INST/scripts/"; cp -R "$(dirname "$SRC")/lib" "$INST/scripts/lib"
-for f in dispatchable-ready.sh resolve-max-agents.sh resolve-config.sh close-delay.sh; do cp "$(dirname "$SRC")/$f" "$INST/scripts/$f"; done
+for f in dispatchable-ready.sh resolve-max-agents.sh resolve-config.sh close-delay.sh papercuts.sh kb-sweep-due.sh; do cp "$(dirname "$SRC")/$f" "$INST/scripts/$f"; done
 # The two gates log each call to $GATELOG, so the cost order can be asserted.
 GATELOG="$TMP/gates"; export GATELOG; : > "$GATELOG"
 for g in task-owner project-paused; do
@@ -141,6 +141,146 @@ printf 'edited\n' >> "$INST/projects/proj-a/tasks/t1.md"
 ok "a dirty tracked file is a DELTA"             "$(run check)" "rc:1 DELTA: track"
 GIT -C "$INST" checkout -q -- .
 ok "…healed by a clean tree"                    "$(run check)" "rc:0 IDLE: finger"
+
+echo "== a dirty tree that has not moved since the record is idle; any move is a DELTA =="
+printf 'readme\n' > "$INST/README.md"; printf 'v1\n' > "$INST/VERSION.txt"; printf 'old\n' > "$INST/old.txt"
+GIT -C "$INST" add -A && GIT -C "$INST" commit -qm extras; WITH record
+first() { WITH check 2>&1 | head -1; }
+rcof() { WITH check >/dev/null 2>&1; echo "rc:$?"; }
+printf 'edit\n' >> "$INST/README.md"
+ok "new dirt outside projects/ against a clean record is a DELTA" "$(run check)" "rc:1 DELTA: the t"
+ok "…naming the path"                           "$(first | grep -c '(README.md)\.$')" 1
+WITH record
+ok "record keeps the dirty path with its index and working-copy blobs" \
+   "$(grep -cE '^dirty [0-9a-f]{40} [0-9a-f]{40} README.md$' "$INST/$AB_STATE_DIR")" 1
+ok "unchanged dirt outside projects/ is IDLE"   "$(run check)" "rc:0 IDLE: finger"
+printf 'more\n' >> "$INST/README.md"
+ok "a dirty path whose content changed is a DELTA" "$(run check)" "rc:1 DELTA: the t"
+ok "…naming it"                                 "$(first | grep -c '(README.md)\.$')" 1
+GIT -C "$INST" checkout -q -- README.md
+ok "a dirty path cleaned is a DELTA"            "$(run check)" "rc:1 DELTA: the t"
+ok "…naming it"                                 "$(first | grep -c '(README.md)\.$')" 1
+printf 'edit\n' >> "$INST/README.md"; WITH record
+printf 'v2\n' > "$INST/VERSION.txt"
+ok "a new dirty path is a DELTA naming it alone" "$(first | grep -c '(VERSION.txt)\.$')" 1
+GIT -C "$INST" checkout -q -- VERSION.txt
+ok "…and the recorded dirt restores IDLE"       "$(run check)" "rc:0 IDLE: finger"
+for i in 1 2 3 4 5 6 7; do printf 'x\n' > "$INST/f$i.txt"; done
+GIT -C "$INST" add -A && GIT -C "$INST" commit -qm seven; WITH record
+for i in 1 2 3 4 5 6 7; do printf 'y\n' >> "$INST/f$i.txt"; done
+ok "the DELTA names at most five paths, then a count" "$(first | grep -c '(f1.txt, f2.txt, f3.txt, f4.txt, f5.txt (+2 more))\.$')" 1
+GIT -C "$INST" checkout -q -- 'f*.txt'
+
+echo "== dirt under projects/ stays an immediate DELTA, whatever the record holds =="
+printf 'answer\n' >> "$INST/projects/proj-a/tasks/t1.md"; WITH record
+ok "a recorded dirty path under projects/ is still a DELTA" "$(run check)" "rc:1 DELTA: track"
+ok "…keeping the literal text and naming the path" \
+   "$(first | grep -c '^DELTA: tracked files are dirty under projects/ (projects/proj-a/tasks/t1.md)')" 1
+GIT -C "$INST" checkout -q -- projects; WITH record
+ok "control: README.md's recorded dirt alone is IDLE" "$(run check)" "rc:0 IDLE: finger"
+
+echo "== with the same dirt, every other input is still a DELTA =="
+prj 7 MERGED abc1234 NONE
+ok "a merged PR is a DELTA"                     "$(run check)" "rc:1 DELTA: the f"
+prj 7 OPEN fff0000 NONE
+ok "a new head is a DELTA"                      "$(run check)" "rc:1 DELTA: the f"
+prj 7 OPEN abc1234 NONE "" '[{"__typename":"CheckRun","name":"suite","status":"COMPLETED","conclusion":"FAILURE"}]'
+ok "a CI state change is a DELTA"               "$(run check)" "rc:1 DELTA: the f"
+prj 7 OPEN abc1234 NONE
+task "$INST/projects/proj-a/tasks/t5.md" done; GIT -C "$INST" add -A && GIT -C "$INST" commit -qm t5
+ok "a new task is a DELTA"                      "$(rcof)" rc:1
+GIT -C "$INST" rm -q projects/proj-a/tasks/t5.md && GIT -C "$INST" commit -qm rm-t5; WITH record
+sed -i.bak 's/^status: ready/status: blocked/' "$INST/projects/proj-a/tasks/t1.md"
+rm -f "${INST:?}/projects/proj-a/tasks/t1.md.bak"
+GIT -C "$INST" commit -qam move
+ok "a status move is a DELTA"                   "$(rcof)" rc:1
+GIT -C "$INST" checkout -q HEAD~1 -- projects && GIT -C "$INST" commit -qm unmove; WITH record
+printf 'open_questions:\n  - "Q1 which way? --- left"\n' >> "$INST/projects/proj-a/tasks/t1.md"
+ok "a new open_questions answer, uncommitted, is a DELTA" "$(run check)" "rc:1 DELTA: track"
+GIT -C "$INST" commit -qam answer
+ok "…and committed, too"                        "$(rcof)" rc:1
+GIT -C "$INST" checkout -q HEAD~1 -- projects && GIT -C "$INST" commit -qm unanswer; WITH record
+ok "control: the healed inputs restore IDLE"    "$(run check)" "rc:0 IDLE: finger"
+
+echo "== the observed state: unmoved dirt plus the last tick's own finished session =="
+CLB="$TMP/clb"; mkdir -p "$CLB"; printf '#!/usr/bin/env bash\ncat "$CLLIST"\n' > "$CLB/claude"; chmod +x "$CLB/claude"
+SR=33333333-aaaa-bbbb-cccc-000000000003; SP=44444444-aaaa-bbbb-cccc-000000000004
+SN=55555555-aaaa-bbbb-cccc-000000000005; SX=66666666-aaaa-bbbb-cccc-000000000006
+INSTR="$(cd "$INST" && pwd -P)"
+row() { printf '{"id":"x","sessionId":"%s","state":"%s","status":"%s","kind":"background","pid":%s,"cwd":"%s","startedAt":%s000}' \
+          "$1" "$2" "$3" "$$" "$INSTR" "$(( $(date +%s) - 7200 ))"; }
+OBS() { local me="$1"; shift; PATH="$CLB:$BIN:$PATH" GHDIR="$GHDIR" CLLIST="$TMP/cllist" CLAUDE_CODE_SESSION_ID="$me" TD "$@"; }
+printf 'session: %s\n' "$SR" >> "$INST/projects/proj-a/tasks/t2.md"; GIT -C "$INST" commit -qam session-r
+printf '[%s,%s]\n' "$(row "$SR" working busy)" "$(row "$SP" working busy)" > "$TMP/cllist"
+OBS "$SP" record
+ok "record keeps the tick's own session as self:" "$(grep -c "^self: $SP" "$INST/$AB_STATE_DIR")" 1
+printf '[%s,%s]\n' "$(row "$SR" working busy)" "$(row "$SP" done idle)" > "$TMP/cllist"
+ok "control: stop-ids lists the last tick's finished session" \
+   "$(PATH="$CLB:$PATH" CLLIST="$TMP/cllist" CLAUDE_CODE_SESSION_ID="$SN" bash "$INST/scripts/agent-sessions.sh" stop-ids "$INST" 2>/dev/null | awk '{ print $1, $4 }')" "$SP finished"
+ok "unmoved dirt plus the last tick's own finished session is IDLE" "$(OBS "$SN" check 2>&1 | cut -c1-5)" "IDLE:"
+printf '[%s,%s,%s]\n' "$(row "$SR" working busy)" "$(row "$SP" done idle)" "$(row "$SX" done idle)" > "$TMP/cllist"
+ok "another finished session is still a DELTA"  "$(OBS "$SN" check 2>&1 | grep -c "now:  due $SX finished")" 1
+printf -- '---\ntype: Task\nkind: build\nstatus: blocked\nsession: %s\npr: []\n---\n' "$SP" > "$INST/projects/proj-a/tasks/t6.md"
+GIT -C "$INST" add -A && GIT -C "$INST" commit -qm t6
+printf '[%s,%s]\n' "$(row "$SR" working busy)" "$(row "$SP" working busy)" > "$TMP/cllist"; OBS "$SP" record
+printf '[%s,%s]\n' "$(row "$SR" working busy)" "$(row "$SP" done idle)" > "$TMP/cllist"
+ok "the recorded self that a task still records stays a DELTA" "$(OBS "$SN" check 2>&1 | grep -c "now:  session $SP done")" 1
+GIT -C "$INST" rm -q projects/proj-a/tasks/t6.md && GIT -C "$INST" checkout -q HEAD~2 -- projects/proj-a/tasks/t2.md
+GIT -C "$INST" commit -qam unsession; WITH record
+
+echo "== the remote: a deferred pull is a DELTA, an unreadable remote no answer =="
+ORIG="$TMP/origin.git"; GIT init -q --bare "$ORIG"; GIT -C "$ORIG" symbolic-ref HEAD refs/heads/main
+GIT -C "$INST" remote add origin "$ORIG"; GIT -C "$INST" push -q origin HEAD:refs/heads/main 2>/dev/null
+ok "a remote at HEAD is IDLE"                   "$(run check)" "rc:0 IDLE: finger"
+GIT clone -q "$ORIG" "$TMP/other" 2>/dev/null; GIT -C "$TMP/other" commit -q --allow-empty -m other
+GIT -C "$TMP/other" push -q origin HEAD:main 2>/dev/null
+ok "a remote ahead (a deferred pull) is a DELTA" "$(run check)" "rc:1 DELTA: origi"
+GIT -C "$INST" fetch -q origin && GIT -C "$INST" merge -q --ff-only origin/main; WITH record
+GIT -C "$INST" commit -q --allow-empty -m local; WITH record
+ok "a HEAD ahead of the remote is IDLE"         "$(run check)" "rc:0 IDLE: finger"
+GIT -C "$INST" remote set-url origin "$TMP/no-such.git"
+ok "an unreadable remote is exit 2"             "$(run check)" "rc:2 CANNOT ANSWE"
+GIT -C "$INST" remote remove origin
+ok "no remote skips the read: IDLE"             "$(run check)" "rc:0 IDLE: finger"
+
+echo "== the dirty set's edges: deletes, renames, staged changes, failures =="
+rm -f "${INST:?}/old.txt"; WITH record
+ok "a deleted path records deleted"             "$(grep -cE '^dirty [0-9a-f]{40} deleted old.txt$' "$INST/$AB_STATE_DIR")" 1
+ok "…and stays IDLE while it stays deleted"     "$(run check)" "rc:0 IDLE: finger"
+GIT -C "$INST" checkout -q -- old.txt; GIT -C "$INST" mv old.txt new.txt; WITH record
+ok "a rename records both paths" \
+   "$(grep -cE '^dirty ([0-9a-f]{40} [0-9a-f]{40} new.txt|deleted deleted old.txt)$' "$INST/$AB_STATE_DIR")" 2
+ok "…and stays IDLE"                            "$(run check)" "rc:0 IDLE: finger"
+GIT -C "$INST" mv new.txt old.txt
+printf 'v9\n' > "$INST/VERSION.txt"; GIT -C "$INST" add VERSION.txt; WITH record
+ok "a staged-only change is IDLE while it holds" "$(run check)" "rc:0 IDLE: finger"
+GIT -C "$INST" reset -q -- VERSION.txt
+ok "…and unstaging it, the working copy unchanged, is a DELTA" "$(first | grep -c '(VERSION.txt)\.$')" 1
+GIT -C "$INST" checkout -q -- VERSION.txt
+rm -f "${INST:?}/old.txt"; mkdir "$INST/old.txt"; printf 'x\n' > "$INST/old.txt/inner"
+ok "a failed git hash-object is exit 2"         "$(run check)" "rc:2 CANNOT ANSWE"
+rm -f "${INST:?}/old.txt/inner"; rmdir "$INST/old.txt"; GIT -C "$INST" checkout -q -- old.txt
+GW="$TMP/gw"; mkdir -p "$GW"; REALGIT="$(command -v git)"
+printf '#!/usr/bin/env bash\ncase " $* " in *" --porcelain=v1 -z "*) printf "XX bogus\\0"; exit 0 ;; esac\nexec "%s" "$@"\n' "$REALGIT" > "$GW/git"; chmod +x "$GW/git"
+ok "an unparseable status row is exit 2" \
+   "$(PATH="$GW:$BIN:$PATH" GHDIR="$GHDIR" "$SH" check --instance "$INST" >/dev/null 2>&1; echo $?)" 2
+WITH record
+ok "control: README.md's dirt alone is IDLE again" "$(run check)" "rc:0 IDLE: finger"
+
+echo "== step 7's two cadences feed check: due is a DELTA =="
+mkdir -p "$INST/knowledge"
+printf '# Papercuts\n\n## Entries\n\n- 2026-11-01 · task-x · script:x.sh · a rough edge worth grouping later\n' > "$INST/knowledge/papercuts.md"
+ok "papercuts.sh due is a DELTA"                "$(run check)" "rc:1 DELTA: paper"
+rm -f "${INST:?}/knowledge/papercuts.md"; rmdir "$INST/knowledge"
+mkdir -p "$INST/$(dirname "$AB_KB_STAMP")"
+printf '2026-01-01T00:00:00Z 1767225600\nerrors=2 warnings=0\n' > "$INST/$AB_KB_STAMP"
+ok "a KB stamp with errors past its interval is a DELTA" "$(run check)" "rc:1 DELTA: kb-sw"
+printf '%s %s\nerrors=2 warnings=0\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date -u +%s)" > "$INST/$AB_KB_STAMP"
+ok "…inside the interval it is IDLE"            "$(run check)" "rc:0 IDLE: finger"
+printf '2026-01-01T00:00:00Z 1767225600\nerrors=0 warnings=0\n' > "$INST/$AB_KB_STAMP"
+ok "…and a clean stamp is IDLE"                 "$(run check)" "rc:0 IDLE: finger"
+rm -f "${INST:?}/${AB_KB_STAMP:?}"
+GIT -C "$INST" checkout -q -- README.md; WITH record
 
 printf 'draft\n' > "$INST/projects/proj-a/tasks/new-draft.md"
 ok "an untracked file under projects/ is a DELTA" "$(run check)" "rc:1 DELTA: untra"
@@ -588,7 +728,7 @@ ok "…and one whose bare-id depends_on is done" "$(crun1)" "$DREADY_MSG"
 sed -i.bak 's/^status: done/status: cancelled/' "$INST/projects/proj-d/tasks/d0.md"; rm -f "$INST/projects/proj-d/tasks/d0.md.bak"; cr cancelled-dep
 ok "…or cancelled (terminal, as step 3 reads it)" "$(crun1)" "$DREADY_MSG"
 ok "…while record wrote no owed-work line: every line is a fingerprint key" \
-   "$(grep -v '^#' "$INST/$AB_STATE_DIR" | grep -cvE '^(recorded:|head|queue|snapshot|task|unmonitored|pr|session|sessions|due|checkpoint|reclaim|close-due)( |$)')" 0
+   "$(grep -v '^#' "$INST/$AB_STATE_DIR" | grep -cvE '^(recorded:|self:|dirty|head|queue|snapshot|task|unmonitored|pr|session|sessions|due|checkpoint|reclaim|close-due)( |$)')" 0
 
 : > "$GATELOG"; : > "$CLDIR/calls"
 for c in "unmet depends_on|depends_on: [ /projects/proj-a/tasks/t2.md ]\n" \
