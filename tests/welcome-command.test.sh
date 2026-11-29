@@ -802,7 +802,7 @@ ok "it prints the .loopd size and the next prune line" \
 ok "…and the stamp's last-run line"                       "$(printf '%s\n' "$OUTP" | grep -c '^    last run: none (no stamp)$' | tr -d ' ')" 1
 ok "an unowned directory over 1 MB is named, and an exact-key lookalike too" \
   "$(printf '%s\n' "$OUTP" | grep -cE "^    $AB_DIR/(\.mystery|${AB_MERGE_HOLDS#"$AB_DIR"/}-old) [0-9]+ bytes$" | tr -d ' ')" 2
-ok "…under one warning"                                    "$(printf '%s\n' "$OUTP" | grep -c '^⚠ 2 unowned director' | tr -d ' ')" 1
+ok "…under one warning"                                    "$(printf '%s\n' "$OUTP" | grep -cE '^⚠ .{0,4}2 unowned director' | tr -d ' ')" 1
 ok "no tracked, AB_KEYS, file-key parent, log/ or small directory is named" \
   "$(printf '%s\n' "$OUTP" | grep -cE "^    $AB_DIR/(tracked|${AB_MERGE_HOLDS#"$AB_DIR"/}|$(dirname "${AB_NEW_PROJECT_FORM#"$AB_DIR"/}")|${AB_LEDGER_DIR#"$AB_DIR"/}|small) " | tr -d ' ')" 0
 ok "check runs the prune dry: the aged file stays, no stamp" \

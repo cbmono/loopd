@@ -1461,7 +1461,7 @@ PY
 # =========================================================================================
 # CHECK 11 — state-prune (HUMAN — never repaired; banner:no)
 # =========================================================================================
-# THE FACT: the .loopd size, what the next prune would remove, its last run, and each
+# THE FACT: the state directory size, what the next prune would remove, its last run, and each
 # directory over 1 MB no writer owns. `prune-state.sh` runs dry here; owning a directory is the human's.
 check_state_prune() {
   _warned=0
