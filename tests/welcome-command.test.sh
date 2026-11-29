@@ -409,7 +409,7 @@ echo "== 6. the non-action is STRUCTURAL — the script refuses to carry a rogue
 # function, because a refusal that is never seen to fire is indistinguishable from a
 # comment — and then the clean file is asserted NOT to refuse, so the check is not vacuous.
 ok "no fix_ function exists for a print-only tier" \
-  "$(for t in config_uncommitted tick_lock config_layers orphan_processes memory_stale; do
+  "$(for t in config_uncommitted tick_lock config_layers orphan_processes memory_stale state_prune; do
        grep -c "^fix_$t()" "$SH"; done | awk '{s+=$1} END {print s+0}')" 0
 ROGUE="$TMP/rogue.sh"
 # The mutants run from $TMP, and welcome.sh sources its sibling resolver — without this
@@ -783,6 +783,38 @@ ok "…with /${PN}:init in that bundle as the fix" \
   "$(printf '%s\n' "$B9" | grep -c "↳ /${PN}:init $INST9u " | tr -d ' ')" 1
 ok "…and without the per-rule lines"                        "$(printf '%s\n' "$B9" | grep -c '^    absent  ' | tr -d ' ')" 0
 fi
+
+# =======================================================================================
+echo "== 9d. state-prune — the .loopd size and the next prune, dry, and only unowned dirs =="
+# =======================================================================================
+INSTP="$TMP/instp"; mkinstance "$INSTP"
+mb() { mkdir -p "$INSTP/$AB_DIR/$1" && head -c 1100000 /dev/zero > "$INSTP/$AB_DIR/$1/blob"; }
+for d in tracked .mystery "${AB_MERGE_HOLDS#"$AB_DIR"/}" "$(dirname "${AB_NEW_PROJECT_FORM#"$AB_DIR"/}")" \
+         "${AB_LEDGER_DIR#"$AB_DIR"/}" "${AB_MERGE_HOLDS#"$AB_DIR"/}-old" small; do mb "$d"; done
+: > "$INSTP/$AB_DIR/small/blob"
+GIT -C "$INSTP" add "$AB_DIR/tracked" && GIT -C "$INSTP" commit -qm tracked
+mkdir -p "$INSTP/$AB_DIR/.scratch"; echo old > "$INSTP/$AB_DIR/.scratch/aged.txt"
+perl -e '$t = time - 86400 * 30; utime $t, $t, @ARGV' "$INSTP/$AB_DIR/.scratch/aged.txt"
+OUTP="$(bash "$SH" check --instance "$INSTP" --template "$TPL" 2>&1)"
+ok "the row is banner=no and human tier"                   "$(bash "$SH" check --list | grep -c '^state-prune	human	no$' | tr -d ' ')" 1
+ok "it prints the .loopd size and the next prune line" \
+  "$(printf '%s\n' "$OUTP" | grep -cE "^    $AB_DIR: [0-9]+ KB; next prune: [0-9]+ files, [0-9]+ bytes$" | tr -d ' ')" 1
+ok "…and the stamp's last-run line"                       "$(printf '%s\n' "$OUTP" | grep -c '^    last run: none (no stamp)$' | tr -d ' ')" 1
+ok "an unowned directory over 1 MB is named, and an exact-key lookalike too" \
+  "$(printf '%s\n' "$OUTP" | grep -cE "^    $AB_DIR/(\.mystery|${AB_MERGE_HOLDS#"$AB_DIR"/}-old) [0-9]+ bytes$" | tr -d ' ')" 2
+ok "…under one warning"                                    "$(printf '%s\n' "$OUTP" | grep -cE '^⚠ .{0,4}2 unowned director' | tr -d ' ')" 1
+ok "no tracked, AB_KEYS, file-key parent, log/ or small directory is named" \
+  "$(printf '%s\n' "$OUTP" | grep -cE "^    $AB_DIR/(tracked|${AB_MERGE_HOLDS#"$AB_DIR"/}|$(dirname "${AB_NEW_PROJECT_FORM#"$AB_DIR"/}")|${AB_LEDGER_DIR#"$AB_DIR"/}|small) " | tr -d ' ')" 0
+ok "check runs the prune dry: the aged file stays, no stamp" \
+  "$(yn test -f "$INSTP/$AB_DIR/.scratch/aged.txt")$(yn test -e "$INSTP/$AB_PRUNE_STAMP")" yesno
+printf '%s 1\nprune: 4 files, 99 bytes\n' 2026-01-02T03:04:05Z > "$INSTP/$AB_PRUNE_STAMP"
+ok "a stamp's last run is printed"                         "$(bash "$SH" check --instance "$INSTP" --template "$TPL" 2>&1 | grep -c '^    last run: 2026-01-02T03:04:05Z — prune: 4 files, 99 bytes$' | tr -d ' ')" 1
+NOPR="$TMP/noprune"; cp -R "$SRC/plugin" "$NOPR"; rm -f "$NOPR/scripts/prune-state.sh"
+ok "no prune-state.sh: an UNKNOWN verdict" \
+  "$(bash "$NOPR/scripts/welcome.sh" check --instance "$INSTP" --template "$SRC" 2>&1 | grep -c '^✓ state prune: prune-state.sh is not installed here, so this is UNKNOWN$' | tr -d ' ')" 1
+INSTN="$TMP/instnogit"; mkdir -p "$INSTN/$AB_DIR"; echo '{}' > "$INSTN/instance.config.json"
+ok "prune-state.sh exits 2: an UNKNOWN verdict" \
+  "$(bash "$SH" check --instance "$INSTN" --template "$TPL" 2>&1 | grep -c '^✓ state prune: UNKNOWN — prune-state.sh exited 2$' | tr -d ' ')" 1
 
 # =======================================================================================
 echo "== 10. it ships like every other script here =="

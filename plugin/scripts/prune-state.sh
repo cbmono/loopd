@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 #
 # prune-state.sh <bundle-root> [--apply] [--offline] — age out gitignored per-machine state under .loopd/.
-#
 # Dry run by default: `would remove <path> <bytes>`, `kept <path>`, `unowned <path> <bytes>`, then
 # `prune: <n> files, <bytes> bytes`; `--apply` removes and prints `removed`. Only AGES rows are
 # removed; never a tracked file, a `.gitignore`, an open hand-off, a live session's file, a
 # receipt for a PR not closed or merged (none under --offline), a seed's newest backup, or a
-# path with a tab or newline in it.
+# path with a tab or newline in it. `--apply` runs once per 24 hours: inside that it prints
+# `prune: not due` and exits 0; a run stamps AB_PRUNE_STAMP (time, `prune:` line) if git ignores it.
 # Exit: 0 done · 2 usage, no .loopd, or tracked files unreadable. Reasoning: bound-loopd-dir-growth/task-005.
 set -uo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -25,6 +25,13 @@ for a in "$@"; do
 done
 [ -n "$root" ] && [ -d "$root/$AB_DIR" ] && [ ! -L "$root/$AB_DIR" ] || usage
 root="$(cd "$root" && pwd -P)" || exit 2
+stamp="$root/$AB_PRUNE_STAMP"
+if [ "$apply" -eq 1 ] && [ -f "$stamp" ] && read -r st_at st_epoch < "$stamp"; then
+  case "$st_epoch" in ""|*[!0-9]*) ;; *)
+    age=$(( $(date -u +%s) - st_epoch ))
+    [ "$age" -ge 0 ] && [ "$age" -lt 86400 ] && { echo "prune: not due — last run $st_at"; exit 0; } ;;
+  esac
+fi
 work="$(mktemp -d "${TMPDIR:-/tmp}/prune-state.XXXXXX")" && [ -d "$work" ] || exit 2
 trap 'rm -rf "$work"' EXIT
 
@@ -111,4 +118,8 @@ while IFS="$TAB" read -r d f; do
   fi
   total=$((total + b)); count=$((count + 1))
 done < "$work/cand"
-echo "prune: $count files, $total bytes"
+line="prune: $count files, $total bytes"
+echo "$line"
+[ "$apply" -eq 1 ] && git -C "$root" check-ignore -q "$AB_PRUNE_STAMP" && git -C "$root" check-ignore -q "$AB_PRUNE_STAMP.$$" \
+  && { { date -u '+%Y-%m-%dT%H:%M:%SZ %s'; echo "$line"; } > "$stamp.$$" && mv -f "$stamp.$$" "$stamp" || rm -f "$stamp.$$"; }
+exit 0

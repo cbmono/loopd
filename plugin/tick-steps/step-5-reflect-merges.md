@@ -80,6 +80,8 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    `session-handoff.sh --busy`, which files a `👉 do` hand-off. `0` turns any of the three bounds off.
    At most 20 a run, oldest first; the rest print `deferred` and are next run's. What the
    tick does with each line it prints is the core prompt's step 5.
+   Beside it the core prompt runs `${CLAUDE_PLUGIN_ROOT}/scripts/prune-state.sh <bundle-root> --apply --offline`,
+   which ages out gitignored `.loopd/` state at most once per 24 hours.
 
    **The retry is the one time step 5 revisits a `done` task.** A `done` task whose
    recorded `worktree:` is still on disk and whose `# Notes` hold no `worktree retained:`

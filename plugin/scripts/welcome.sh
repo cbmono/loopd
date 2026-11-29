@@ -129,7 +129,8 @@ script-rules|idempotent|yes
 tick-lock|human|yes
 orphan-processes|human|yes
 memory-stale|human|no
-ts-lsp-binary|human|no'
+ts-lsp-binary|human|no
+state-prune|human|no'
 
 # =========================================================================================
 # ARGUMENTS
@@ -1454,6 +1455,42 @@ PY
   fi
   warn "typescript-lsp: enabled, but typescript-language-server is not on PATH (the plugin installs no binary)"
   hint "yours, not fix's: npm i -g typescript-language-server typescript"
+  return 1
+}
+
+# =========================================================================================
+# CHECK 11 — state-prune (HUMAN — never repaired; banner:no)
+# =========================================================================================
+# THE FACT: the state directory size, what the next prune would remove, its last run, and each
+# directory over 1 MB no writer owns. `prune-state.sh` runs dry here; owning a directory is the human's.
+check_state_prune() {
+  _warned=0
+  local kb out rc last big
+  kb="$(du -sk "$ROOT/$AB_DIR" 2>/dev/null | awk '{print $1}')"
+  if [ ! -f "$BIN/prune-state.sh" ]; then
+    good "state prune: prune-state.sh is not installed here, so this is UNKNOWN"
+    note "$AB_DIR: ${kb:-UNKNOWN} KB"
+    return 0
+  fi
+  out="$(bash "$BIN/prune-state.sh" "$ROOT" --offline 2>/dev/null)"; rc=$?
+  if [ "$rc" -ne 0 ]; then
+    good "state prune: UNKNOWN — prune-state.sh exited $rc"
+    note "$AB_DIR: ${kb:-UNKNOWN} KB"
+    return 0
+  fi
+  last="$(awk 'NR == 1 { t = $1 } NR == 2 { print t " — " $0 }' "$ROOT/$AB_PRUNE_STAMP" 2>/dev/null)"
+  big="$(printf '%s\n' "$out" | awk '$1 == "unowned" && $NF > 1048576 { b = $NF; sub(/^unowned /, ""); sub(/ [0-9]+$/, ""); print $0 "\t" b }' \
+    | while IFS="$(printf '\t')" read -r p b; do [ -d "$ROOT/$p" ] && printf '%s %s bytes\n' "$p" "$b"; done)"
+  if [ -z "$big" ]; then
+    good "$AB_DIR: ${kb:-UNKNOWN} KB; next $(printf '%s\n' "$out" | grep '^prune: ' | tail -1)"
+  else
+    warn "$(printf '%s\n' "$big" | grep -c .) unowned director(ies) over 1 MB under $AB_DIR — no writer named, so no prune removes them"
+    printf '%s\n' "$big" | sed 's/^/    /'
+    note "$AB_DIR: ${kb:-UNKNOWN} KB; next $(printf '%s\n' "$out" | grep '^prune: ' | tail -1)"
+  fi
+  note "last run: ${last:-none (no stamp)}"
+  [ -z "$big" ] && return 0
+  hint "yours, not fix's: name each directory's writer before anything removes it"
   return 1
 }
 

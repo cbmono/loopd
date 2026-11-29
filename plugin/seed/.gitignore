@@ -72,6 +72,10 @@ node_modules/
 # reference it is cut from while a walk runs. Per clone; delete freely (absence = one walk).
 /.loopd/.kb-check-stamp*
 
+# The last `prune-state.sh --apply` run and its `prune:` line (scripts/prune-state.sh), the
+# tick's 24-hour gate. Per clone; delete freely (absence = one prune).
+/.loopd/.prune-stamp*
+
 # API keys — for a substituted model backend or anything else. NEVER tracked: a key in
 # a tracked file is a published key, and /loopd:init appends this line to an older
 # bundle rather than trusting that it is already there.

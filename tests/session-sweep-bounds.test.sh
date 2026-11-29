@@ -233,6 +233,16 @@ echo "== the tick runs the sweep on every tick =="
 ok "step 5 names session-sweep.sh" "$(grep -c 'scripts/session-sweep.sh' "$STEP5" | tr -d ' ')" 1
 ok "the IDLE fast path (step 0.9) names it" \
    "$(awk '/^0\.9\. /,/^0\.95\. /' "$PM" | grep -c 'scripts/session-sweep.sh' | tr -d ' ')" 1
+PRUNE='scripts/prune-state.sh <bundle-root> --apply --offline'
+ok "step 0.9 runs the prune beside the sweep" \
+   "$(awk '/^0\.9\. /,/^0\.95\. /' "$PM" | grep -A3 'scripts/session-sweep.sh' | grep -cF "$PRUNE" | tr -d ' ')" 1
+ok "step 5 runs the prune beside the sweep" \
+   "$(awk '/^5\. \*\*Reflect merges\*\*/,/^6\. /' "$PM" | grep -A4 'scripts/session-sweep.sh' | grep -cF "$PRUNE" | tr -d ' ')" 1
+ok "step 0.9 puts the prune's line on no ledger line" \
+   "$(awk '/^0\.9\. /,/^0\.95\. /' "$PM" | grep -c 'goes on no ledger line here' | tr -d ' ')" 1
+ok "step 5 carries a prune: line that removed anything onto the close summary" \
+   "$(awk '/^5\. \*\*Reflect merges\*\*/,/^6\. /' "$PM" | grep -cF 'prune'"'"'s `prune: <n> files, <bytes> bytes` line when `<n>` is over 0' | tr -d ' ')" 1
+ok "the step 5 file names the prune beside the sweep" "$(grep -cF "$PRUNE" "$STEP5" | tr -d ' ')" 1
 ok "tick-reap.sh never runs it" "$(grep -c 'session-sweep' "$S/tick-reap.sh")" 0
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
