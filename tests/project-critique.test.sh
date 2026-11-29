@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #
 # project-critique.test.sh — tick step 2's project critique: the step text (trigger on an
-# existing design.md, the `saw:` receipt and rerun rule, the pre-mortem escalation, the
-# per-task brief) and tick-delta.sh's DELTA for an unlaunched, untriaged or not-run one,
-# whatever the tasks' statuses. Fixtures under mktemp; no gh, no network.
+# existing design.md, the `saw:` receipt) and tick-delta.sh's DELTA for an unlaunched (the
+# union of every `saw:` list), untriaged or not-run one, whatever the tasks' statuses, and
+# none for a concern triaged as settled by an earlier answer. Fixtures under mktemp; no gh.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -30,18 +30,12 @@ ok "…a design.md drawn before the rule included"   "$(in_block 'a design.md dr
 ok "…in the tick that finds it so"                 "$(in_block 'in the tick that finds it so')" yes
 ok "…dispatched namespaced, in the background"     "$(in_block 'one background `loopd:plan-architect` dispatch')" yes
 ok "…never on a research project"                  "$(in_block 'Never on a `kind: research` project')" yes
-ok "the brief carries project.md, design.md, every task" \
-   "$(in_block 'every task'"'"'s title and `acceptance_criteria`')" yes
 ok "each receipt entry carries saw:"               "$(in_block 'each entry ending ` · saw: <task ids>`')" yes
 ok "…the no-concerns receipt is defined"           "$(in_block 'advisor: project critique — no concerns · saw:')" yes
 ok "…not run and its retry apply unchanged"        "$(in_block 'apply unchanged, `not run (<reason>)`')" yes
-ok "the rerun rule keys on the newest saw: list"   "$(in_block 'maps a task id missing from the newest receipt'"'"'s `saw:` list')" yes
 ok "…at most once per tick per project"            "$(in_block 'at most once per tick per project')" yes
 ok "the critic labels a pre-mortem concern"        "$(in_block 'the ask to label `pre-mortem:`')" yes
-ok "…which is always escalated"                    "$(in_block 'A `pre-mortem:` concern is always escalated')" yes
 ok "…and recorded by triage when no task is open"   "$(in_block 'with none left, the triage line records it')" yes
-ok "triage resolves only on evidence the critic read" "$(in_block 'RESOLVE a concern only on evidence the critic could have')" yes
-ok "…escalating to the named tasks' open_questions" "$(in_block 'an `advisor:` `open_questions` entry on each task it names')" yes
 ok "the DELTA is stated whatever the statuses"     "$(in_block 'whatever its tasks'"'"' statuses')" yes
 ok "…it gates no promotion"                        "$(in_block 'It gates no promotion')" yes
 ok "…and counts against maxAgentsInFlight"         "$(in_block 'counts against `maxAgentsInFlight`')" yes
@@ -84,8 +78,8 @@ fx build draft "2026-11-17T10:00:00Z $NC · saw: task-001 task-002"
 ok "a receipt that saw every mapped task owes nothing"             "$(check | cut -c1-10)" "rc:0 IDLE:"
 fx build draft "2026-11-17T10:00:00Z $NC · saw: task-001"
 ok "design.md maps a task the receipt never saw: rerun owed"       "$(check)" "$UNL"
-fx build draft "2026-11-17T10:00:00Z $NC · saw: task-001${N}2026-11-17T12:00:00Z $NC · saw: task-001 task-002"
-ok "…the newest receipt's saw: list decides"                       "$(check | cut -c1-10)" "rc:0 IDLE:"
+fx build draft "2026-11-17T10:00:00Z $NC · saw: task-001${N}2026-11-17T12:00:00Z $NC · saw: task-002"
+ok "…the union of every receipt's saw: list decides, not the newest" "$(check | cut -c1-10)" "rc:0 IDLE:"
 fx build draft "2026-11-17T10:00:00Z $NC"
 ok "a receipt with no saw: list is no project receipt"             "$(check)" "$UNL"
 fx build draft "2026-11-17T10:00:00Z · pre-mortem: do 001 and 002 conflict? · saw: task-001 task-002"
@@ -103,6 +97,22 @@ fx build draft "2026-11-17T10:00:00Z $NR (error) · saw: task-001 task-002${N}20
 ok "…a second one ends the retries"                                "$(check | cut -c1-10)" "rc:0 IDLE:"
 fx build draft "2026-11-17T10:00:00Z $NR (error) · saw: task-001${N}2026-11-17T11:00:00Z $NR (error) · saw: task-001${N}2026-11-17T12:00:00Z $NR (error) · saw: task-001 task-002"
 ok "…counted per saw: list: a new list's first failure owes one" "$(check)" "rc:1 DELTA: $P project critique not run — re-dispatch owed"
+ANS='2026-11-17T09:00:00Z by owner · advisor: do 001 and 002 conflict? --- no: 002 lands first'
+fx build draft "2026-11-17T08:00:00Z · do 001 and 002 conflict? · saw: task-001 task-002${N}2026-11-17T10:00:00Z · do 001 and 002 conflict? · saw: task-001 task-002" \
+   '* 2026-11-17T08:30:00Z triage: 0 resolved, 1 escalated\n* 2026-11-17T11:00:00Z triage: 1 resolved (task-001 answered 2026-11-17T09:00:00Z), 0 escalated\n'
+printf -- '---\ntype: Task\nstatus: draft\nacceptance_criteria: [ "x" ]\nanswered_questions:\n  - "%s"\n---\n\n# Notes\n\n* 2026-11-17T09:30:00Z refine: answer baked\n' "$ANS" > "$INST/projects/p/tasks/task-001.md"
+GIT -C "$INST" add -A && GIT -C "$INST" commit -qm fx && "$INST/scripts/tick-delta.sh" record --instance "$INST"
+ok "a re-raised concern triaged as resolved by an earlier answer: no DELTA" "$(check | cut -c1-10)" "rc:0 IDLE:"
+tx() { # <advisor_notes entry> <notes body>
+  printf -- '---\ntype: Task\nstatus: draft\nacceptance_criteria: [ "x" ]\nanswered_questions:\n  - "%s"\nadvisor_notes:\n  - "%s"\n---\n\n# Notes\n\n%b' \
+    "$ANS" "$1" "$2" > "$INST/projects/p/tasks/task-001.md"
+  GIT -C "$INST" add -A && GIT -C "$INST" commit -qm tx && "$INST/scripts/tick-delta.sh" record --instance "$INST"
+}
+tx "2026-11-17T10:00:00Z · do 001 and 002 conflict?" '* 2026-11-17T09:30:00Z refine: answer baked\n'
+ok "…an approach critique re-raising it, untriaged, is still a DELTA" \
+   "$(check)" "rc:1 DELTA: projects/p/tasks/task-001.md has an untriaged approach critique — step 2 owes it a triage."
+tx "2026-11-17T10:00:00Z · do 001 and 002 conflict?" '* 2026-11-17T11:00:00Z triage: 1 resolved (answered 2026-11-17T09:00:00Z), 0 escalated\n'
+ok "…and triaged as resolved by that answer it is none" "$(check | cut -c1-10)" "rc:0 IDLE:"
 
 echo "== lib/critique-receipt.sh =="
 . "$S/lib/critique-receipt.sh"

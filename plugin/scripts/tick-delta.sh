@@ -871,7 +871,7 @@ project_critique() { # <project.md> <mapped task ids> -> prints why; 0 owed, 1 n
   nr="$(printf '%s\n' "$notes" | S="${saw##* · saw: }" awk -F ' · saw: ' 'NF > 1 && $NF == ENVIRON["S"]' \
         | grep -cE "$CRITIQUE_NOT_RUN")"
   [ "$nr" = 1 ] && grep -qE "$CRITIQUE_NOT_RUN" <<<"$saw" && { echo not-run; return 0; }
-  saw=" $(printf '%s\n' "${saw##* · saw: }" | grep -oE 'task-[0-9]+' | tr '\n' ' ')"
+  saw=" $(printf '%s\n' "$notes" | grep -F ' · saw: ' | sed 's/.* · saw: //' | grep -oE 'task-[0-9]+' | tr '\n' ' ')"
   for id in $2; do
     case "$saw" in *" $id "*) ;; *) echo unlaunched; return 0 ;; esac
   done
