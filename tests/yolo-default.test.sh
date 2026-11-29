@@ -74,6 +74,8 @@ fresh; project ''
 ok "an unset autonomy"                                    "$(first "$T" "$E")" "escalate gated"
 fresh; project ''; printf '\nautonomy: yolo\n' >> "$P/project.md"
 ok "an autonomy line in the body, none in the frontmatter" "$(first "$T" "$E")" "escalate gated"
+fresh; project ''; printf -- '---\ntype: Project\nkind: build\nstatus: active\n--- \n\nautonomy: yolo\n' > "$P/project.md"
+ok "…behind a closing fence with trailing space: still body" "$(first "$T" "$E")" "escalate gated"
 fresh; project 'autonomy: turbo'
 ok "a mode the file does not define"                      "$(first "$T" "$E")" "escalate gated"
 fresh; rm "$B/AUTONOMY.md"
