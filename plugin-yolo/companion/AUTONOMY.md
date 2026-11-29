@@ -107,7 +107,7 @@ Only a critique concern is taken — a `Q<n>: advisor:` entry whose `### Q<n>` b
 Triage may raise a class toward the human, never lower it. **A `D<n>` the loop took is not
 an answer the human gave**: until the owner acknowledges it, it settles no later concern
 and re-asking it is not an overturn. A taken default is written only while the tick lock
-is held; a session outside a tick leaves the entry for the next tick.
+is held: outside a tick the script prints `escalate no-tick-lock` and writes nothing.
 
 **Nor without verified facts.** Immediately before promoting, run
 `${CLAUDE_PLUGIN_ROOT}/scripts/verified-facts.sh <task-doc>` and promote only on **exit 0**: `missing`, `stale`
