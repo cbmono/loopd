@@ -57,12 +57,12 @@ EOF
 undated_tail() { printf '%s\n' 'undated line after a TICK, no heading above it'; }
 
 # A bare remote holding one bundle; clones of it are the machines sharing it.
-new_remote() { # <name>
-  local r="$TMP/$1.git" s="$TMP/$1-seed"
+new_remote() { # <name> [<ledger generator>]
+  local r="$TMP/$1.git" s="$TMP/$1-seed" gen="${2:-}"
   git init -q --bare "$r"; git init -q "$s"
   mkdir -p "$s/.loopd" "$s/projects"
   printf '{}\n' >"$s/instance.config.json"; printf 'status: draft\n' >"$s/projects/task.md"
-  { undated_tail; ledger; } >"$s/.loopd/log.md"
+  if [ -n "$gen" ]; then "$gen" >"$s/.loopd/log.md"; else { undated_tail; ledger; } >"$s/.loopd/log.md"; fi
   git -C "$s" add -A; git -C "$s" commit -qm seed; git -C "$s" push -q "$r" HEAD:main
   git --git-dir="$r" symbolic-ref HEAD refs/heads/main
 }
@@ -75,7 +75,7 @@ cp "$TMP/a/.loopd/log.md" "$TMP/flat"
 out="$(bash "$FOLD" migrate "$TMP/a" 2>&1)"; rc=$?
 ok "exit 0"                                       "$rc" 0
 ok "the flat file is gone"                        "$([ -e "$TMP/a/.loopd/log.md" ] && echo yes || echo no)" no
-ok "three monthly shards"                         "$(ls "$TMP/a/.loopd/log" | tr '\n' ' ')" "2026-09.md 2026-10.md 2026-11.md 2026-12.md "
+ok "four monthly shards"                          "$(ls "$TMP/a/.loopd/log" | tr '\n' ' ')" "2026-09.md 2026-10.md 2026-11.md 2026-12.md "
 ok "no line lost: sorted flat = sorted shards"    "$(cmp -s <(LC_ALL=C sort "$TMP/flat") <(shards "$TMP/a" | LC_ALL=C sort) && echo yes)" yes
 ok "one commit, exactly the flat file and shards" "$(git -C "$TMP/a" show --no-renames --name-status --format= HEAD | tr '\t\n' ': ')" \
   "D:.loopd/log.md A:.loopd/log/2026-09.md A:.loopd/log/2026-10.md A:.loopd/log/2026-11.md A:.loopd/log/2026-12.md "
@@ -126,7 +126,7 @@ clone r3 d2; printf 'theirs\n' >"$TMP/d2/projects/task.md"; commit_all "$TMP/d2"
 printf 'mine\n' >"$TMP/d/projects/task.md"; commit_all "$TMP/d" mine
 ok "a pull that conflicts"                        "$(refused d 'the pull failed')" "1|same|kept|named"
 git -C "$TMP/d" reset -q --hard origin/main
-mkdir -p "$TMP/shim"; printf '#!/bin/sh\n[ "$1" = pull ] && exit 0\nexec "%s" "$@"\n' "$(command -v git)" >"$TMP/shim/git"; chmod +x "$TMP/shim/git"
+mkdir -p "$TMP/shim"; printf '#!/bin/sh\nfor a; do [ "$a" = pull ] && exit 0; done\nexec "%s" "$@"\n' "$(command -v git)" >"$TMP/shim/git"; chmod +x "$TMP/shim/git"
 printf 'more\n' >>"$TMP/d2/projects/task.md"; commit_all "$TMP/d2" more; git -C "$TMP/d2" push -q; git -C "$TMP/d" fetch -q
 ok "behind its upstream after the pull"           "$(PATH="$TMP/shim:$PATH" refused d 'the branch is behind')" "1|same|kept|named"
 out="$(bash "$FOLD" migrate "$TMP/d" 2>&1)"; rc=$?
@@ -174,6 +174,32 @@ ok "the flat file stays deleted"                  "$(git -C "$TMP/mig" ls-files 
 ok "a line inserted beside its open joins its month" "$(has "$S/2026-09.md" '* TICK 2026-09-30T23:00:00Z by x note: inserted beside a')" yes
 ok "a prepended heading by its date"              "$(has "$S/2026-12.md" '## 2026-12-07 — project added: p4')" yes
 
+echo "== pull: one month dominates, so git would read the migration as a rename =="
+nov_only() { printf '# Activity Log\n\n'; for i in 01 02 03 04 05 06 07 08 09 10; do printf '* TICK 2026-11-%sT00:00:00Z by x open: n%s\n' "$i" "$i"; done; }
+nov_dec() { nov_only; for i in 11 12 13 14 15 16 17 18 19 20; do printf '* TICK 2026-11-%sT00:00:00Z by x open: n%s\n' "$i" "$i"; done
+  for i in 01 02 03; do printf '* TICK 2026-12-%sT00:00:00Z by x open: d%s\n' "$i" "$i"; done; }
+late='* TICK 2026-12-20T00:00:00Z by y open: late'
+for gen in nov_only nov_dec; do
+  new_remote "r$gen" "$gen"; clone "r$gen" "o$gen"; clone "r$gen" "n$gen"
+  bash "$FOLD" migrate "$TMP/n$gen" >/dev/null 2>&1
+  printf '%s\n' "$late" >>"$TMP/o$gen/.loopd/log.md"; commit_all "$TMP/o$gen" late
+  out="$(bash "$FOLD" pull "$TMP/o$gen" 2>&1)"; rc=$?
+  S="$TMP/o$gen/.loopd/log"
+  ok "DU $gen: exit 0, the late line folded"       "$rc:$out" "0:folded 1 late line(s) from 1 commit(s) into .loopd/log/"
+  ok "DU $gen: the late line is in its own month"  "$(has "$S/2026-12.md" "$late"):$(has "$S/2026-11.md" "$late")" "yes:no"
+  ok "DU $gen: the flat file stays deleted"        "$(git -C "$TMP/o$gen" ls-files .loopd/log.md)" ""
+done
+new_remote rud nov_dec; clone rud umig; clone rud uapp
+git -C "$TMP/umig" branch -q --unset-upstream
+bash "$FOLD" migrate "$TMP/umig" >/dev/null 2>&1
+git -C "$TMP/umig" branch -q --set-upstream-to=origin/main
+printf '%s\n' "$late" >>"$TMP/uapp/.loopd/log.md"; commit_all "$TMP/uapp" late; git -C "$TMP/uapp" push -q
+out="$(bash "$FOLD" pull "$TMP/umig" 2>&1)"; rc=$?
+S="$TMP/umig/.loopd/log"
+ok "UD nov_dec: exit 0, the late line folded"    "$rc:$out" "0:folded 1 late line(s) from 1 commit(s) into .loopd/log/"
+ok "UD nov_dec: the late line is in its own month" "$(has "$S/2026-12.md" "$late"):$(has "$S/2026-11.md" "$late")" "yes:no"
+ok "UD nov_dec: the flat file stays deleted"     "$(git -C "$TMP/umig" ls-files .loopd/log.md)$([ -e "$TMP/umig/.loopd/log.md" ] && echo present)" ""
+
 echo "== pull: any other conflict aborts its own rebase; a foreign one is left alone =="
 new_remote r6; clone r6 x; clone r6 y
 bash "$FOLD" migrate "$TMP/x" >/dev/null 2>&1
@@ -210,6 +236,25 @@ ok "headings and blank lines are never deduplicated" \
 out="$(bash "$FOLD" heal "$TMP/h" 2>&1)"; rc=$?
 ok "a second heal is silent and commits nothing"  "$rc:$out:$(git -C "$TMP/h" status --porcelain)" "0::"
 
+echo "== edges: a failed commit restores everything; a shard with no final newline; an empty flat file =="
+new_remote r9; clone r9 f
+printf '#!/bin/sh\nexit 1\n' >"$TMP/f/.git/hooks/pre-commit"; chmod +x "$TMP/f/.git/hooks/pre-commit"
+h="$(head_of "$TMP/f")"
+out="$(bash "$FOLD" migrate "$TMP/f" 2>&1)"; rc=$?
+ok "a refused commit: exit 1, the ledger restored" "$rc:$(cmp -s "$TMP/flat" "$TMP/f/.loopd/log.md" && echo same)" "1:same"
+ok "…no empty shard directory left behind"       "$([ -e "$TMP/f/.loopd/log" ] && echo yes || echo no)" no
+ok "…HEAD and the tree unchanged"                "$(head_of "$TMP/f"):$(git -C "$TMP/f" status --porcelain)" "$h:"
+rm -f "$TMP/f/.git/hooks/pre-commit"
+bash "$FOLD" migrate "$TMP/f" >/dev/null 2>&1
+printf '* TICK 2026-11-30T00:00:00Z by x open: no newline' >>"$TMP/f/.loopd/log/2026-11.md"
+printf '* TICK 2026-11-30T01:00:00Z by z open: straggler\n' >"$TMP/f/.loopd/log.md"
+commit_all "$TMP/f" "no final newline"
+out="$(bash "$FOLD" heal "$TMP/f" 2>&1)"; rc=$?
+ok "a shard with no final newline still heals"   "$rc:$(has "$TMP/f/.loopd/log/2026-11.md" '* TICK 2026-11-30T00:00:00Z by x open: no newline'):$(has "$TMP/f/.loopd/log/2026-11.md" '* TICK 2026-11-30T01:00:00Z by z open: straggler')" "0:yes:yes"
+: >"$TMP/f/.loopd/log.md"; commit_all "$TMP/f" "empty straggler"
+out="$(bash "$FOLD" heal "$TMP/f" 2>&1)"; rc=$?
+ok "an empty flat file is folded away"           "$rc:$(git -C "$TMP/f" ls-files .loopd/log.md)$(git -C "$TMP/f" status --porcelain)" "0:"
+
 echo "== init-bundle.sh and refresh-seeds.sh =="
 export TICK_LEDGER_NOW=2026-11-28T00:00:00Z
 I="$TMP/fresh"; mkdir -p "$I"
@@ -220,7 +265,8 @@ ok "record_seed_base records nothing for it"      "$([ -e "$I/.loopd/seed-base/l
 bash "$REPO/plugin/scripts/init-bundle.sh" --verbose "$I" </dev/null >"$TMP/init.out" 2>&1
 ok "a re-stamp never seeds the flat file"         "$([ -e "$I/.loopd/log.md" ] && echo yes || echo no)" no
 ok "refresh-seeds.sh reports no absent log.md"    "$(bash "$REPO/plugin/scripts/refresh-seeds.sh" "$I" 2>&1 | grep -c 'absent.*log\.md')" 0
-ok "the bundle is not read as un-migrated"        "$(bash -c '. "$1"; ab_unmigrated "$2" && echo yes || echo no' _ "$REPO/plugin/scripts/bundle-paths.sh" "$I")" no
+bash "$REPO/plugin/scripts/refresh-seeds.sh" "$I" --apply >/dev/null 2>&1; (cd "$I" && bash "$REPO/plugin/scripts/migrate-bundle.sh" --apply) >/dev/null 2>&1
+ok "refresh-seeds and migrate-bundle --apply bring no flat file back" "$([ -e "$I/.loopd/log.md" ] || [ -e "$I/log.md" ] && echo yes || echo no)" no
 new_remote r8; clone r8 s
 cp "$TMP/s/.loopd/log.md" "$TMP/flat8"
 bash "$REPO/plugin/scripts/init-bundle.sh" --verbose "$TMP/s" </dev/null >"$TMP/init.out" 2>&1

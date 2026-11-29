@@ -70,19 +70,22 @@ land() {
   done <"$WORK/touched"
 }
 
+lines() { local f; for f; do [ ! -f "$f" ] || awk 1 "$f"; done; }
+
 split_flat() {
   local m
   [ -f "$AB_LEDGER" ] || return 1
-  assign "$AB_LEDGER" >"$WORK/assigned" && stage "$WORK/assigned" || return 1
-  { cat "$AB_LEDGER_DIR"/[0-9][0-9][0-9][0-9]-[0-9][0-9].md 2>/dev/null; cat "$AB_LEDGER"; } | LC_ALL=C sort >"$WORK/want"
+  [ -d "$AB_LEDGER_DIR" ] || NEWDIR=1
+  cp "$AB_LEDGER" "$WORK/flat" || return 1
+  assign "$WORK/flat" >"$WORK/assigned" && stage "$WORK/assigned" || return 1
+  lines "$AB_LEDGER_DIR"/[0-9][0-9][0-9][0-9]-[0-9][0-9].md "$WORK/flat" | LC_ALL=C sort >"$WORK/want"
   mkdir -p "$WORK/old"
   while IFS= read -r m; do [ ! -f "$(shard "$m")" ] || cp "$(shard "$m")" "$WORK/old/"; done <"$WORK/touched"
-  cp "$AB_LEDGER" "$WORK/flat"
-  if land && rm -f "$AB_LEDGER" \
-    && { cat "$AB_LEDGER_DIR"/[0-9][0-9][0-9][0-9]-[0-9][0-9].md "$WORK/skipped"; } | LC_ALL=C sort | cmp -s - "$WORK/want"; then
+  if land && cmp -s "$WORK/flat" "$AB_LEDGER" && rm -f "$AB_LEDGER" \
+    && lines "$AB_LEDGER_DIR"/[0-9][0-9][0-9][0-9]-[0-9][0-9].md "$WORK/skipped" | LC_ALL=C sort | cmp -s - "$WORK/want"; then
     return 0
   fi
-  restore "the split did not verify"
+  restore "the split did not verify, or the flat file changed under it"
 }
 
 restore() { # <why>
@@ -90,7 +93,8 @@ restore() { # <why>
   while IFS= read -r m; do
     if [ -f "$WORK/old/$m.md" ]; then cp "$WORK/old/$m.md" "$(shard "$m")"; else rm -f "$(shard "$m")"; fi
   done <"$WORK/touched"
-  cp "$WORK/flat" "$AB_LEDGER"
+  [ -z "${NEWDIR:-}" ] || rmdir "$AB_LEDGER_DIR" 2>/dev/null
+  [ -f "$AB_LEDGER" ] || cp "$WORK/flat" "$AB_LEDGER"
   touched_paths | tr '\n' '\0' | xargs -0 git reset -q -- "$AB_LEDGER" >/dev/null 2>&1
   echo "ledger-fold: $1 — the ledger is restored unchanged" >&2
   return 1
@@ -125,7 +129,7 @@ do_pull() {
   in_rebase && die 3 "a rebase is already in progress — left alone, nothing pulled"
   nonce="ledger-fold.sh $$.$RANDOM.$(date +%s)"
   : >"$WORK/folded"
-  if ! GIT_REFLOG_ACTION="$nonce" git pull --rebase --quiet "$@" >/dev/null 2>"$WORK/err"; then
+  if ! GIT_REFLOG_ACTION="$nonce" git -c merge.renames=false pull --rebase --quiet "$@" >/dev/null 2>"$WORK/err"; then
     in_rebase || { cat "$WORK/err" >&2; die 4 "the pull refused before rebasing — nothing changed"; }
     case "$(git log -g --format=%gs HEAD 2>/dev/null | grep -m1 ' (start): ')" in
       "$nonce (start): "*) ;;
@@ -138,8 +142,8 @@ do_pull() {
         git rebase --abort >/dev/null 2>&1
         die 1 "a conflict this script does not fold — its rebase is aborted, nothing changed"
       fi
-      if git diff --cached --quiet; then GIT_EDITOR=true git rebase --skip >/dev/null 2>&1
-      else GIT_EDITOR=true git rebase --continue >/dev/null 2>&1; fi
+      if git diff --cached --quiet; then GIT_EDITOR=true git -c merge.renames=false rebase --skip >/dev/null 2>&1
+      else GIT_EDITOR=true git -c merge.renames=false rebase --continue >/dev/null 2>&1; fi
       if in_rebase && [ -z "$(git ls-files -u)" ]; then
         git rebase --abort >/dev/null 2>&1
         die 1 "the rebase stopped with no conflict — aborted, nothing changed"
