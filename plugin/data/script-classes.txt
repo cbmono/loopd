@@ -106,6 +106,7 @@ status-line.sh writing writes counts.json through counts.sh
 task-owner.sh read-only
 tick-delta.sh writing record appends to the ledger and the fingerprint
 tick-lock.sh writing acquire and release write the tick lock
+tick-phases.sh writing reaches session-usage.sh, whose --settle writes
 tick-reap.sh writing runs claude stop and releases the tick lock
 tick-spawn.sh writing starts a claude --bg session
 unblock.sh writing commits and pushes a task doc
