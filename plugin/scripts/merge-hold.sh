@@ -33,8 +33,6 @@ mark() { # <task-doc>...
   printf '%s' "${out:--}" | tr -c 'A-Za-z0-9.,-' '-'
 }
 
-key() { printf 'projects/%s' "${1##*/projects/}"; }
-
 owners() { # <bundle> <repo> <pr> — every task whose frontmatter `pr:` names the PR, as merge-permit.sh reads it
   local re f fm
   re="$(printf '%s' "$2" | sed 's/[.+*?^$|]/\\&/g')"
@@ -56,7 +54,7 @@ session_of() { # <task> -> clear | live | unknown
   fi
   saved="$inst/$AB_SESSIONS_SAVED"
   [ -f "$saved" ] && [ -z "$(find "$saved" -mmin +"$FRESH_MINUTES" 2>/dev/null)" ] || { echo unknown; return; }
-  want="$(awk -v k="$(key "$1")" '$1 == k { print $2; exit }' "$(dirname "$saved")/marks" 2>/dev/null)"
+  want="$(awk -v k="$(ab_task_key "$1")" '$1 == k { print $2; exit }' "$(dirname "$saved")/marks" 2>/dev/null)"
   [ -n "$want" ] && [ "$want" = "$(mark "$1")" ] || { echo unknown; return; }
   st="$(AB_SESSIONS_LISTING="$saved" bash "$HERE/agent-sessions.sh" states "$sid" 2>/dev/null)" || { echo unknown; return; }
   read -r _ st _ <<<"$st"
@@ -105,7 +103,7 @@ done
 
 if [ "$mode" = marks ]; then
   [ "${#tasks[@]}" = 1 ] && [ -d "${tasks[0]}" ] || usage
-  for f in "${tasks[0]}"/projects/*/tasks/*.md; do [ -f "$f" ] && printf '%s %s\n' "$(key "$f")" "$(mark "$f")"; done
+  for f in "${tasks[0]}"/projects/*/tasks/*.md; do [ -f "$f" ] && printf '%s %s\n' "$(ab_task_key "$f")" "$(mark "$f")"; done
   exit 0
 fi
 [ -n "$head" ] || usage
@@ -136,6 +134,7 @@ fi
 
 [ "$mode" = check ] && [ "${#tasks[@]}" = 1 ] || usage
 task="${tasks[0]}"
+ab_task_key "$task" >/dev/null || { echo "merge-hold: not a task document path (projects/<p>/tasks/<t>.md): $task" >&2; usage; }
 [ -z "$record" ] || { [ -n "$repo" ] && [ -n "$pr" ]; } || usage
 case "$task" in /*) ;; *) [ -f "$task" ] || [ -z "$inst" ] || task="$inst/$task" ;; esac
 [ -f "$task" ] && [ -r "$task" ] || { echo "merge-hold: no readable task document: $task" >&2; exit 2; }

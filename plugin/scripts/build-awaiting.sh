@@ -100,11 +100,12 @@ norm() { # <path>
   local d; d="$(cd "$(dirname "$1")" 2>/dev/null && pwd)" || { printf '%s' "$1"; return; }
   printf '%s/%s' "$d" "$(basename "$1")"
 }
-for ((_i = 0; _i < ${#trailer_paths[@]}; _i++)); do trailer_paths[$_i]="$(norm "${trailer_paths[$_i]}")"; done
-for ((_i = 0; _i < ${#merge_paths[@]};   _i++)); do merge_paths[$_i]="$(norm "${merge_paths[$_i]}")"; done
-for ((_i = 0; _i < ${#facts_paths[@]};   _i++)); do facts_paths[$_i]="$(norm "${facts_paths[$_i]}")"; done
-for ((_i = 0; _i < ${#hold_paths[@]};    _i++)); do hold_paths[$_i]="$(norm "${hold_paths[$_i]}")"; done
-for ((_i = 0; _i < ${#note_paths[@]};    _i++)); do note_paths[$_i]="$(norm "${note_paths[$_i]}")"; done
+pkey() { ab_task_key "$1" || norm "$1"; }
+for ((_i = 0; _i < ${#trailer_paths[@]}; _i++)); do trailer_paths[$_i]="$(pkey "${trailer_paths[$_i]}")"; done
+for ((_i = 0; _i < ${#merge_paths[@]};   _i++)); do merge_paths[$_i]="$(pkey "${merge_paths[$_i]}")"; done
+for ((_i = 0; _i < ${#facts_paths[@]};   _i++)); do facts_paths[$_i]="$(pkey "${facts_paths[$_i]}")"; done
+for ((_i = 0; _i < ${#hold_paths[@]};    _i++)); do hold_paths[$_i]="$(pkey "${hold_paths[$_i]}")"; done
+for ((_i = 0; _i < ${#note_paths[@]};    _i++)); do note_paths[$_i]="$(pkey "${note_paths[$_i]}")"; done
 
 # ABSENCE IS THE OFF SWITCH, and it is the script's rule rather than the caller's — the
 # same shape write-snapshot.sh uses for SNAPSHOT.json. Never create the file.
@@ -297,7 +298,8 @@ waiting_inputs() { # <project.md>
 }
 
 lookup() { # <path> <"trailer"|"merge"|"held"|"facts">  -> prints the value, or nothing
-  local p="$1" kind="$2" i n
+  local p kind="$2" i n
+  p="$(pkey "$1")"
   if [ "$kind" = held ]; then
     n=${#hold_paths[@]}
     for ((i = 0; i < n; i++)); do
@@ -323,10 +325,11 @@ lookup() { # <path> <"trailer"|"merge"|"held"|"facts">  -> prints the value, or 
 
 # Every --note for a task, in the order given, one `  > ` line each under its merge or held row;
 # a merge-queue.sh `merge-row:` token (`##mq1`/`##mq2`) reads as its warning.
-notes_of() { # <file> <rel>
-  local i n w
+notes_of() { # <file>
+  local i n w k
+  k="$(pkey "$1")"
   for ((i = 0; i < ${#note_paths[@]}; i++)); do
-    [ "${note_paths[$i]}" = "$1" ] || [ "${note_paths[$i]}" = "$2" ] || continue
+    [ "${note_paths[$i]}" = "$k" ] || continue
     n="${note_texts[$i]}"
     case "$n" in
       '##mq1 '*) w="${n#\#\#mq1 }"; n="warning: a ${w#* } run is in progress on ${w%% *}; merging now cancels it" ;;
@@ -338,23 +341,23 @@ notes_of() { # <file> <rel>
 
 merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the ⏸ held row in its place
   local m h why
-  m="$(lookup "$1" merge)"; [ -n "$m" ] || m="$(lookup "$2" merge)"
-  h="$(lookup "$1" held)"; [ -n "$h" ] || h="$(lookup "$2" held)"
+  m="$(lookup "$1" merge)"
+  h="$(lookup "$1" held)"
   if [ -n "$h" ]; then
     case "${h%% *}" in
       session-live) why="role session live — its round is still running; the row returns once it ends" ;;
       hand-off) why="hand-off open — finish its do row first" ;;
       *) why="session unknown — no fresh session listing (agent-sessions.sh save); the next tick reads it again" ;;
     esac
-    add "⏸" held "$3" "$2" "${h#* } merge held: $why${4:+ · $4}$(notes_of "$1" "$2")"
+    add "⏸" held "$3" "$2" "${h#* } merge held: $why${4:+ · $4}$(notes_of "$1")"
   elif [ -n "$m" ]; then
-    add "🔀" merge "$3" "$2" "$m${4:+ · $4}$(notes_of "$1" "$2")"
+    add "🔀" merge "$3" "$2" "$m${4:+ · $4}$(notes_of "$1")"
   fi
 }
 
 facts_mark() { # <file> <rel> -> "unverified · ", "stale · " or nothing
   local v; v="$(bash "$HERE/verified-facts.sh" --presence "$1" 2>/dev/null)"
-  case "$v" in research|missing) ;; *) v="$(lookup "$1" facts)"; [ -n "$v" ] || v="$(lookup "$2" facts)" ;; esac
+  case "$v" in research|missing) ;; *) v="$(lookup "$1" facts)" ;; esac
   case "$v" in
     missing) printf 'unverified · ' ;;
     unknown) printf 'unverified (facts UNKNOWN) · ' ;;
@@ -447,7 +450,7 @@ for pm in "$inst"/projects/*/project.md; do
     add_node "$f" "$rel" "$slug"
     mine "$f" || continue
     t="$(title_of "$f")"
-    trail="$(lookup "$f" trailer)"; [ -n "$trail" ] || trail="$(lookup "$rel" trailer)"
+    trail="$(lookup "$f" trailer)"
     if [ "$held" = 1 ]; then
       merge_rows "$f" "$rel" "$t" "$trail"
       continue
