@@ -1244,7 +1244,12 @@ async function screen(ui: any): Promise<string[]> {
       : c.props && c.props.key === 'buttons' ? [c.children.map(flat).join(' '.repeat(c.props.columnGap))]
         : [flat(c)])
 }
-const metricsRows = async (ui: any) => (await screen(ui)).slice(2, -5)
+const metricsRows = async (ui: any) => {
+  const s = (await screen(ui)).slice(2, -5)
+  const b = s[0] === LOGO[0] ? s.slice(3) : s
+  return b[0] === ' ' ? b.slice(1) : b
+}
+const ageRow = (a: string, w = 45) => ' '.repeat(w - cols(a)) + a
 async function showMetrics($: any, w: World, view: any = NARROW) {
   await open($)
   const ui = await $.ui.mount({ ...view, surface: 'terminal' })
@@ -1271,7 +1276,10 @@ test('METRICS VIEW: Projects and Metrics are plain buttons with no hotkey; Proje
   expect(drawn).toEqual([
     '  Projects  ▸ Metrics',
     ' ',
-    'METRICS' + ' '.repeat(28) + '12 min ago',
+    ...header(45),
+    ageRow('12 min ago'),
+    ' ',
+    'METRICS',
     ' ',
     'Delegation' + ' '.repeat(20) + '62% role agents',
     'Tokens per merged PR' + ' '.repeat(21) + '132k',
@@ -1351,7 +1359,7 @@ test('METRICS ABSENT: computing… redraws from the file on the first poll after
   w.files.set(METRICS, { text: JSON.stringify(MET), mtimeMs: 900 })
   await clock.advance(5000)
   const body = await metricsRows(ui)
-  expect(body[0]).toMatch(/^METRICS +\d+ min ago$/)
+  expect(body[0]).toMatch(/^ +\d+ min ago$/)
   expect(body.join('\n')).toContain('132k')
   expect(metricsReads(w)).toBe(1)
   expect(w.submitted).toEqual([])
@@ -1380,18 +1388,18 @@ test('METRICS VIEW: a stale file under a live lock keeps its figures and draws c
   const clock = mock.clock(on, { now: GENERATED })
   const ui = await showMetrics($, w)
   let body = await metricsRows(ui)
-  expect(body[0]).toBe('METRICS' + ' '.repeat(28) + 'computing…')
+  expect(body[0]).toBe(ageRow('computing…'))
   expect(body.join('\n')).toContain('132k')
   w.files.delete(METRICS_LOCK)
   w.files.set(METRICS, { text: JSON.stringify({ ...MET, generated_at: SNAP.generated_at, headline: { ...MET.headline, tokens_per_merged_pr: '140k' } }), mtimeMs: 900 })
   await clock.advance(5000)
   body = await metricsRows(ui)
-  expect(body[0]).toBe('METRICS' + ' '.repeat(30) + 'just now')
+  expect(body[0]).toBe(ageRow('just now'))
   expect(body.join('\n')).toContain('140k')
   expect(metricsReads(w)).toBe(2)
   w.files.set(METRICS_LOCK, { text: '', mtimeMs: GENERATED - 11 * 60000 })
   await clock.advance(5000)
-  expect((await metricsRows(ui))[0]).toBe('METRICS' + ' '.repeat(30) + 'just now')
+  expect((await metricsRows(ui))[0]).toBe(ageRow('just now'))
   await ui.unmount()
 })
 // ---------------------------------------------------------------- Refresh in the Metrics view
@@ -1445,7 +1453,7 @@ test('METRICS REFRESH: requested until the served marker holds the request, comp
   const ui = await showMetrics($, w)
   await ui.press({ key: 'refresh' })
   let body = await metricsRows(ui)
-  expect(body[0]).toBe('METRICS' + ' '.repeat(28) + '12 min ago')
+  expect(body[0]).toBe(ageRow('12 min ago'))
   expect(body.slice(1, 3).join(' ')).toBe(REQUESTED)
   w.files.set(METRICS_SERVED, { text: 'an earlier request\n', mtimeMs: 800 })
   await clock.advance(5000)
@@ -1453,13 +1461,13 @@ test('METRICS REFRESH: requested until the served marker holds the request, comp
   w.files.set(METRICS_SERVED, { text: SNAP.generated_at + '\n', mtimeMs: 801 })
   await clock.advance(5000)
   body = await metricsRows(ui)
-  expect(body[0]).toBe('METRICS' + ' '.repeat(28) + 'computing…')
+  expect(body[0]).toBe(ageRow('computing…'))
   expect(body.join(' ')).not.toContain(REQUESTED)
   expect(body.join('\n')).toContain('132k')
   w.files.set(METRICS, { text: JSON.stringify({ ...MET, generated_at: SNAP.generated_at, headline: { ...MET.headline, tokens_per_merged_pr: '140k' } }), mtimeMs: 900 })
   await clock.advance(5000)
   body = await metricsRows(ui)
-  expect(body[0]).toBe('METRICS' + ' '.repeat(30) + 'just now')
+  expect(body[0]).toBe(ageRow('just now'))
   expect(body.join('\n')).toContain('140k')
   expect(w.submitted).toEqual([])
   await ui.unmount()
@@ -1476,7 +1484,7 @@ test('METRICS REFRESH: a failed request run shows its exit code with the file pr
   w.files.set(METRICS_FAILED, { text: 'exit 2 request ' + SNAP.generated_at + '\n', mtimeMs: 801 })
   await clock.advance(5000)
   const body = await metricsRows(ui)
-  expect(body[0]).toBe('METRICS' + ' '.repeat(28) + '12 min ago')
+  expect(body[0]).toBe(ageRow('12 min ago'))
   expect(body.join(' ')).toContain('refresh not computed — last run failed (exit 2).')
   expect(body.join('\n')).toContain('132k')
   await ui.unmount()
@@ -1528,7 +1536,9 @@ test('METRICS VIEW: source none draws —, stale draws the figure marked stale, 
   const ui = await showMetrics($, w, { ...PANE, props: { ...PANE.props, bodyColumns: 24 } })
   const body = await metricsRows(ui)
   expect(body).toEqual([
-    'METRICS   12 min ago',
+    ageRow('12 min ago', 20),
+    ' ',
+    'METRICS',
     ' ',
     'Delegation' + ' '.repeat(9) + '?',
     'Tokens per merged PR',
@@ -1572,7 +1582,7 @@ test('METRICS PANE: schema 3 draws the pane block verbatim in its groups within 
   const ui = await showMetrics($, w, tall(49, 80))
   const body = await metricsRows(ui)
   expect(body).toEqual([
-    'METRICS' + ' '.repeat(28) + '12 min ago', ' ',
+    ageRow('12 min ago'), ' ', 'METRICS', ' ',
     'Delegation', fig('Role-agent share', '85%'), fig('Role agents / supervision', '6k / 1k'),
     'Time, mean', fig('Draft', '2h'), fig('Queued', '2h'), fig('In flight', '4h'), fig('PR open to merge', '4h · stale'),
     'Tokens', fig('Per merged PR', '3k'), fig('Fix rounds per PR', '0.5'),
@@ -1609,11 +1619,11 @@ test('METRICS PANE: past bodyRows it draws what fits, never a group label alone,
   const ui = await showMetrics($, w, tall(49, 30))
   const all = await screen(ui)
   const body = await metricsRows(ui)
-  expect(body.slice(-3)).toEqual([fig('Review findings per PR', '1.5'), fig('Merged in one round', '50%'), '… 10 more'])
+  expect(body.slice(-3)).toEqual(['Owner response', fig('Answers given', '2'), '… 13 more'])
   expect(all.findIndex(l => l.includes('↻ Refresh'))).toBeLessThan(30)
   expect(all.length - 1).toBeLessThanOrEqual(30)
   await ui.unmount()
-  for (const [rows, more] of [[31, 10], [29, 11], [12, 22]] as const) {
+  for (const [rows, more] of [[31, 13], [29, 14], [12, 22]] as const) {
     const again = await $.ui.mount({ ...tall(49, rows), surface: 'terminal' })
     const lines = await screen(again)
     expect(lines.findIndex(l => l.includes('↻ Refresh'))).toBeLessThan(rows)
@@ -1626,6 +1636,23 @@ test('METRICS PANE: past bodyRows it draws what fits, never a group label alone,
   expect(lines.findIndex(l => l.includes('↻ Refresh'))).toBe(7)
   expect(lines.join('\n')).not.toMatch(/more$/m)
   await none.unmount()
+})
+
+test('METRICS BANNER: the row budget counts the banner, which yields below 20 body rows; the cut lands on the last line that fits and Refresh stays on screen', ONLY, async ($, on) => {
+  const w = metricsWorld(SNAP, MET3)
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  for (const [rows, banner, cut, more] of [[30, true, 25, 13], [20, true, 15, 20], [19, false, 14, 17], [12, false, 7, 22], [8, false, -1, 0]] as const) {
+    const ui = await $.ui.mount({ ...tall(49, rows), surface: 'terminal' })
+    await ui.press({ key: 'view-metrics' })
+    const lines = await screen(ui)
+    expect([rows, lines.includes(LOGO[0])]).toEqual([rows, banner])
+    expect([rows, lines.findIndex(l => / more$/.test(l))]).toEqual([rows, cut])
+    if (more) expect(lines[cut]).toBe('… ' + more + ' more')
+    expect(lines.findIndex(l => l.includes('↻ Refresh'))).toBeLessThan(rows)
+    await ui.unmount()
+  }
 })
 
 const HEADLINE_ROWS = [
@@ -1649,7 +1676,7 @@ for (const [name, pane] of MALFORMED_PANE) {
     stubs(on, w)
     mock.clock(on, { now: GENERATED })
     const ui = await showMetrics($, w, tall(49, 80))
-    expect((await metricsRows(ui)).slice(1)).toEqual(['pane block malformed — next run rewrites', ' ', ...HEADLINE_ROWS])
+    expect((await metricsRows(ui)).slice(1)).toEqual(['pane block malformed — next run rewrites', ' ', 'METRICS', ' ', ...HEADLINE_ROWS])
     await ui.unmount()
   })
 }
@@ -1661,7 +1688,7 @@ for (const [name, met] of [['schema 3 with no pane key', NO_PANE], ['schema 2', 
     stubs(on, w)
     mock.clock(on, { now: GENERATED })
     const ui = await showMetrics($, w, tall(49, 80))
-    expect((await metricsRows(ui)).slice(1)).toEqual([' ', ...HEADLINE_ROWS])
+    expect((await metricsRows(ui)).slice(1)).toEqual([' ', 'METRICS', ' ', ...HEADLINE_ROWS])
     await ui.unmount()
   })
 }
@@ -1672,7 +1699,7 @@ test('METRICS VIEW: its own read state and age, so it draws under a malformed SN
   mock.clock(on, { now: Date.parse(MET.generated_at) + 3 * 3600000 })
   const ui = await showMetrics($, w)
   const body = await metricsRows(ui)
-  expect(body[0]).toBe('METRICS' + ' '.repeat(31) + '3 h ago')
+  expect(body[0]).toBe(ageRow('3 h ago'))
   expect(body).toContain('Tokens per merged PR' + ' '.repeat(21) + '132k')
   await ui.press({ key: 'view-projects' })
   expect(await metricsRows(ui)).toEqual(['.loopd/SNAPSHOT.json is not valid JSON — the next write-snapshot.sh run overwrites it'])
