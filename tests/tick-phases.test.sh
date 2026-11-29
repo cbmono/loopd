@@ -44,7 +44,7 @@ bash_() { jq -nc --arg id "$1" --arg c "$2" '[{type: "tool_use", id: $id, name: 
 - Tick id: \`$TICK\` — the one tick-lock.sh mint printed for you."
   msg m1 1 10 2 100 "$(bash_ t1 "$S/tick-lock.sh acquire --as tick --claimant $TICK")"
   msg m1 1 10 2 100 "$(bash_ t2 "\"$S/tick-delta.sh\" digest")"
-  msg m2 2 20 3 200 "$(jq -nc --arg c "$S/design-inputs.sh projects/a" '[{type: "tool_use", id: "t3", name: "Bash", input: {command: $c}},
+  msg m2 2 20 3 200 "$(jq -nc --arg c "$S/resolve-model.sh plan-architect" '[{type: "tool_use", id: "t3", name: "Bash", input: {command: $c}},
     {type: "tool_use", id: "tu_agent", name: "Agent", input: {subagent_type: "plug:plan-architect"}}]')"
   msg m3 3 30 4 300 "$(bash_ t4 "grep -n foo projects/a/tasks/task-001.md")"
   msg m4 4 40 5 400 "$(bash_ t5 "$S/question-sweep.sh --apply && $S/session-sweep.sh /b")"
@@ -56,6 +56,7 @@ bash_() { jq -nc --arg id "$1" --arg c "$2" '[{type: "tool_use", id: $id, name: 
 print('$S/tick-delta.sh record --idle --tick-id $TICK')
 EOF")"
   msg m9 9 90 1 900 '[{"type": "text", "text": "report"}]'
+  msg m10 0 0 0 0 "$(bash_ t10 "echo $S/tick-delta.sh record --idle --tick-id tick-20250101T000000Z-zz99")"
 } > "$D/$SID.jsonl"
 OWN=540
 
@@ -80,13 +81,13 @@ ok "the tick id comes from the first user message"     "$(kv "$L" tick)" "$TICK"
 ok "the plugin version comes from the script paths"    "$(kv "$L" version)" 9.9.9
 ok "entry: lock acquire + digest, one message counted once" "$(kv "$L" entry.tokens)" 13
 ok "entry cached is the cache reads, apart"            "$(kv "$L" entry.cached)" 100
-ok "refine: design-inputs plus a plan-architect launch" "$(kv "$L" refine.tokens)" 25
+ok "refine: a keyed row beats its bare one, plus a launch" "$(kv "$L" refine.tokens)" 25
 ok "dispatch-monitor: agent-sessions"                  "$(kv "$L" dispatch-monitor.tokens)" 61
 ok "reflect: session-sweep after a cd"                 "$(kv "$L" reflect.tokens)" 73
 ok "render: record --close on a continued line"        "$(kv "$L" render.tokens)" 85
 ok "UNKNOWN: unclassified, mixed, heredoc, text only"  "$(kv "$L" UNKNOWN.tokens)" $((37 + 49 + 97 + 100))
 ok "UNKNOWN cached"                                    "$(kv "$L" UNKNOWN.cached)" 2400
-ok "a heredoc's quoted record --idle is not idle"      "$(kv "$L" idle)" 0
+ok "record --idle in a heredoc or for another id: not idle" "$(kv "$L" idle)" 0
 ok "child + grandchild join the launching phase"       "$(kv "$L" refine.children)" "$KIDS"
 ok "no child lands anywhere else"                      "$(kv "$L" UNKNOWN.children)" 0
 ok "children found: the child and its grandchild"      "$(kv "$L" children)" 2

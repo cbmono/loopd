@@ -165,7 +165,7 @@ scan() { jq -Rn --argjson table "$TABLE" "$SCAN" "$1" 2>/dev/null; }
 
 # <transcript> -> one key=value line for that tick, or exit 1
 one() {
-  local t="$1" sid dir sub f a meta row line pd
+  local t="$1" sid dir f a meta row line pd src
   [ -r "$t" ] || unknown "cannot read $t"
   sid="$(basename "$t" .jsonl)"; dir="${t%.jsonl}"; pd="$(dirname "$(dirname "$t")")"
   scan "$t" > "$TMP/parent.json" || unknown "unparseable transcript"
