@@ -115,6 +115,7 @@ plugin/scripts/decision-stamp.sh
 plugin/scripts/fold-answers.sh
 plugin/scripts/session-handoff.sh
 plugin/scripts/dependent-prs.sh
+plugin/scripts/yolo-default.sh
 plugin/hooks/deny-destructive.sh
 plugin-yolo/companion/AUTONOMY.md
 "

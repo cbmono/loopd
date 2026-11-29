@@ -27,7 +27,8 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 ROOTS="plugin/hooks/deny-destructive.sh plugin/scripts/merge-permit.sh"
 ALLOW="plugin/scripts/merge-queue.sh|decides yolo merge order: holds a merge while a default-branch run is pending (AUTONOMY.md precondition 5, tick step 4)
-plugin/scripts/session-handoff.sh|writes the heads field on a hand-off note, which merge-hold.sh holds a merge on (AUTONOMY.md precondition 6)"
+plugin/scripts/session-handoff.sh|writes the heads field on a hand-off note, which merge-hold.sh holds a merge on (AUTONOMY.md precondition 6)
+plugin/scripts/yolo-default.sh|decides which open questions the loop clears without the human, emptying the list delegated promotion keys on (AUTONOMY.md, its Questions section)"
 
 mapped() { # <tree> <file> — targets reached by a lookup no directory expression shows
   local tree="$1" f="$2" w n=0

@@ -40,6 +40,8 @@ Then the findings, ranked:
 - **WARNING** — the plan will work but has a meaningful weakness (fragile assumption, painful future refactor).
 - **SUGGESTION** — would improve the plan but not urgent.
 
+**End every finding with its class**, ` [class: <tag>]` — what acting on your recommendation would touch: `gate` (promoting or merging past a gate a human keeps, an unverified criterion included), `spend`, `credential`, `deletion` (of data), `overturn` (it contradicts an answer a human gave: an entry stamped `by <login>`, never one stamped without it, nor an unacknowledged `D<n>` opening `yolo default`), `ask-human` (your recommendation is to ask the human), else `none`. In doubt, never `none`. Prefix `paraphrase:` a BLOCKER about the paraphrase.
+
 Be direct. Skip nitpicks. End with a one-sentence verdict: ship the plan, revise the plan, or rethink from scratch.
 
 ## Refactor opportunities

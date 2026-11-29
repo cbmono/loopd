@@ -659,6 +659,26 @@ resolves such a concern citing the answer; only a `file:line` changed, or a `D<n
 after the answer's stamp re-asks it, quoting that answer. The briefs carry the answers so
 the critic could have read them, which is what RESOLVE requires.
 
+**A mode may take an escalated concern's recommendation.** On a `yolo` project every
+escalated concern still parked its task behind a question whose recommended option the owner
+then picked (14 across five tasks, 2026-11-28/29). The rule lives in the companion's
+`AUTONOMY.md` ("Questions under `yolo`"), declared by one line, `takes-recommendations:
+<mode>`; core names no mode and asks `yolo-default.sh`, which answers `auto` or `escalate`
+for one entry. Three choices keep it from being a self-report:
+
+- **The critic emits the class**, ` [class: <tag>]` on each concern, and triage may raise it,
+  never lower it: the script compares the escalated entry with its `advisor_notes` receipt.
+  Anything untagged, unreadable or not `none` escalates — there is no keyword match to miss.
+- **A taken default is a `D<n>`**, not an answer: it gets the review row every decision
+  gets, the entry is cleared citing it with no human login, and the owner overturns it
+  through the decision fold. `tick-delta.sh check` reports a cleared entry whose `D<n>` is
+  not recorded.
+- **A `D<n>` the loop took is not an answer the human gave**, so it settles no later concern
+  and re-asking it is not an overturn; one the owner answered with anything but `ok` is.
+
+Role agents' questions, hand-offs, `pre-mortem:` and paraphrase concerns, and a question
+with no recommendation never go through it. It writes only while the tick lock is held.
+
 <a id="step-2-5"></a>
 ### Step 2.5 — why a promotion is stamped, once
 

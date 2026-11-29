@@ -118,3 +118,4 @@ welcome.sh writing check --fetch fetches the marketplace clone, and fix stamps t
 whats-up.sh writing reaches tick-lock.sh and agent-sessions.sh, which write the lock and session marks
 wording-notes.sh read-only
 write-snapshot.sh writing writes SNAPSHOT.json, which the board and the pane mod read
+yolo-default.sh writing --apply records a D<n> in project.md and clears the task's entry through fold-answers.sh

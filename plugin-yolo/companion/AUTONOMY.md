@@ -78,10 +78,10 @@ negotiable, because no amount of autonomy substitutes for an answer only the hum
 takes-recommendations: yolo
 
 That line is the declaration core reads, exactly as written: its own line, column 0. **A
-recommendation is taken only through core's `${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh
---apply <task-doc> <entry>`, and only when it prints `auto`** — a core that does not ship
-that script takes none, and every question waits for the human as before. Never take one
-on a reading of this section.
+recommendation is taken only through core's
+`${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh --apply <task-doc> <entry>`, and only when
+it prints `auto`** — a core that does not ship that script takes none, and every question
+waits for the human as before. Never take one on a reading of this section.
 
 `auto` records the recommendation as a `D<n>` in the project's `decisions:` naming the
 task, the question and the recommendation, clears the entry citing that `D<n>` with no
