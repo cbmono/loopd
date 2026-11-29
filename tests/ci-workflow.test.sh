@@ -120,6 +120,44 @@ assert "…and reimplements none of the selection or the runner${found:+ (found:
 assert "…and that check really discriminates (a workflow with an inline copy fails it)" \
   "$([ -n "$(inline_copy "$(printf '%s\n' "$WF_TEXT" 'run: verify_checkout')")" ] && echo 0 || echo 1)"
 
+echo "== the suite is sharded by tests/run.sh, and \"$CHECK_NAME\" is the one verdict over the shards =="
+# gate_job <code> — 0 when the job NAMED the required check runs whatever its shards did
+# (`if: always()`: skipped behind a failed shard reads as passing to branch protection),
+# needs the job that runs the suite, and hands that job's result to tests/run.sh --gate.
+gate_job() {
+  awk -v name="$CHECK_NAME" '
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (n && a && d && r && g) found=1; n=0; a=0; d=0; r=0; g=0 }
+    $0 ~ "^    name: " name "$"                              { n=1 }
+    /^    if: always\(\)[[:space:]]*$/                       { a=1 }
+    /^    needs: shard[[:space:]]*$/                         { d=1 }
+    /SHARD_RESULT: \$\{\{ needs\.shard\.result \}\}/         { r=1 }
+    /tests\/run\.sh --gate([[:space:]]|$)/                   { g=1 }
+    END { if (n && a && d && r && g) found=1; exit(found ? 0 : 1) }' <<<"$1"
+}
+assert "\"$CHECK_NAME\" runs always(), needs the shards and gives their result to run.sh --gate" \
+  "$(gate_job "$(wf_code)" && echo 0 || echo 1)"
+assert "…and a skipped-on-failure aggregator (no always()) FAILS that check" \
+  "$(gate_job "$(wf_code | grep -v 'if: always()')" && echo 1 || echo 0)"
+assert "…and so does one that never reads the shards' result" \
+  "$(gate_job "$(wf_code | grep -v 'needs.shard.result')" && echo 1 || echo 0)"
+assert "the suite runs once per runner: exactly one tests/run.sh --ci call" \
+  "$([ "$(grep -cF 'tests/run.sh --ci' <<<"$(wf_code)")" -eq 1 ] && echo 0 || echo 1)"
+# shard_counts <code> — "<matrix entries> <N of --shard I/N> <outputs>", which must all agree:
+# a matrix shorter than N leaves a share of the suite unrun on every PR.
+shard_counts() {
+  local m n o
+  m="$(sed -n 's/^[[:space:]]*shard: \[\(.*\)\][[:space:]]*$/\1/p' <<<"$1" | tr ',' '\n' | grep -c '[0-9]')"
+  n="$(sed -n 's#.*tests/run\.sh --ci --shard \${{ matrix\.shard }}/\([0-9]*\)$#\1#p' <<<"$1")"
+  o="$(grep -cE '^[[:space:]]+shard_[0-9]+: \$\{\{ steps\.run\.outputs\.shard_[0-9]+ \}\}$' <<<"$1")"
+  echo "$m ${n:-none} $o"
+}
+SC="$(shard_counts "$(wf_code)")"
+assert "the matrix, the --shard total and the reported outputs name one shard count ($SC)" \
+  "$(read -r m n o <<<"$SC"; [ "$m" -ge 2 ] && [ "$m" = "$n" ] && [ "$m" = "$o" ] && echo 0 || echo 1)"
+SC_MUT="$(shard_counts "$(wf_code | sed 's/shard: \[1, /shard: [/')")"
+assert "…and a matrix one entry short FAILS that check ($SC_MUT)" \
+  "$(read -r m n o <<<"$SC_MUT"; [ "$m" = "$n" ] && echo 1 || echo 0)"
+
 echo "== ai-bridge-v4/task-022: the host-rendering oracle's --check runs automatically =="
 # Before this task it could only be run by hand, which meant it would not be run. Pinned
 # on the literal invocation, same idiom as the tests/*.test.sh glob above, and on it being

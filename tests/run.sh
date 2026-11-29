@@ -12,11 +12,17 @@
 #                             other mode runs one only when a changed path names it
 #   --jobs N                  harnesses in parallel; `# serial` runs alone. Default: half the
 #                             CPUs locally (LOOPD_TEST_JOBS overrides), all of them under --ci
+#   --shard I/N               run every Nth harness of the selection, starting at the Ith:
+#                             the N shards are disjoint and together are the selection
+#   --gate                    the verdict over a sharded run, from SHARD_RESULT and
+#                             SHARD_REPORTS: exit 1 unless every shard succeeded and
+#                             together they ran the whole selection
 # Each harness is bounded by HARNESS_TIMEOUT seconds (600, 1800 under --deep): one that
 # never returns is killed and fails as ITSELF, and the rest of the suite still reports.
 # A kill at 100% CPU is usually one `<( )` per scoped file spinning past ~256 files on bash 3.2.
 # A full run also reports its harness-seconds against SUITE_BUDGET_S (2000) — a warning,
 # never a failure: the runner's own speed varies by a third between two runs of one tree.
+# Under --shard the sum of every shard is judged, by --gate.
 # The gate runs on ubuntu-latest (since 2026-10-09) and nightly on macos-latest; the
 # numbers here are the Linux ones, and the pool behaves the same on both.
 # Exit: 0 all green · 1 a harness failed · 2 refused (no harnesses, or a dead checkout).
@@ -84,12 +90,13 @@ HARNESS_TIMEOUT_DEEP="${HARNESS_TIMEOUT_DEEP:-1800}"
 SUITE_BUDGET_S="${SUITE_BUDGET_S:-2000}"
 HARNESS_WARN_S="${HARNESS_WARN_S:-300}"
 
-usage() { sed -n '3,22p' "$0" | sed 's/^#\{1,\} \{0,1\}//'; }
+usage() { sed -n '3,28p' "$0" | sed 's/^#\{1,\} \{0,1\}//'; }
 
 mode=changed
 base=""
 jobs=""
 one=""
+shard=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --all)     mode=all ;;
@@ -98,6 +105,8 @@ while [ $# -gt 0 ]; do
     --deep)    mode=deep ;;
     --iced)    mode=iced ;;
     --jobs)    shift; jobs="${1:-}" ;;
+    --shard)   shift; shard="${1:-}" ;;
+    --gate)    mode=gate ;;
     --run-one) shift; one="${1:-}"; mode=run-one ;;   # internal: one harness, for the pool
     --base)    shift; base="${1:-}" ;;
     -h|--help) usage; exit 0 ;;
@@ -167,6 +176,53 @@ run_one() {
   printf '%s %s %s\n' "$rc" "$s" "$state" > "$RUN_OUT_DIR/$b.meta"
   [ -n "${GITHUB_ACTIONS:-}" ] || echo "   ran $f (${s}s)" >&2
 }
+
+shard_i=1; shard_n=1
+if [ -n "$shard" ]; then
+  shard_i="${shard%%/*}"; shard_n="${shard#*/}"
+  case "$shard_i$shard_n" in ''|*[!0-9]*) shard_n=0 ;; esac
+  [ "$shard" = "$shard_i/$shard_n" ] && [ "$shard_i" -ge 1 ] && [ "$shard_i" -le "$shard_n" ] \
+    || { fatal "--shard wants I/N with 1 <= I <= N, got '$shard'"; exit 2; }
+fi
+
+# shard_report <ran> <selected> <harness-seconds> — one line per shard for --gate to add up.
+shard_report() {
+  [ -n "$shard" ] && [ -n "${GITHUB_OUTPUT:-}" ] || return 0
+  echo "shard_$shard_i=$shard_i/$shard_n $1 $2 $3 $narrowed" >> "$GITHUB_OUTPUT"
+}
+
+# gate — the one verdict over N shards. SHARD_RESULT is what the host says the shard jobs
+# ended as; SHARD_REPORTS is their shard_report lines, `;`- or newline-separated.
+gate() {
+  local id r t s nar n=0 total="" ran=0 secs=0 full=1 count=0 seen=" " i
+  [ "${SHARD_RESULT:-}" = success ] \
+    || { fatal "the shards ended '${SHARD_RESULT:-}', not 'success' — a failed, cancelled, timed-out or skipped shard never passes"; return 1; }
+  while read -r id r t s nar; do
+    [ -n "$id" ] || continue
+    case "${id%%/*}${id##*/}$r$t$s" in ''|*[!0-9]*) fatal "unreadable shard report: $id $r $t $s"; return 1 ;; esac
+    count=$((count + 1)); seen="$seen${id%%/*} "
+    [ -z "$total" ] || { [ "$n" = "${id##*/}" ] && [ "$total" = "$t" ]; } \
+      || { fatal "the shards disagree on the selection: $n shards of $total, and ${id##*/} of $t"; return 1; }
+    n="${id##*/}"; total="$t"; ran=$((ran + r)); secs=$((secs + s))
+    [ "$nar" = 0 ] || full=0
+  done <<<"$(printf '%s\n' "${SHARD_REPORTS:-}" | tr ';' '\n')"
+  i=1
+  while [ "$i" -le "$n" ]; do
+    case "$seen" in *" $i "*) ;; *) fatal "shard $i/$n reported nothing"; return 1 ;; esac
+    i=$((i + 1))
+  done
+  [ "$count" -eq "$n" ] && [ "$n" -ge 1 ] || { fatal "expected one report per shard, got $count for $n shard(s)"; return 1; }
+  [ "${total:-0}" -ge 1 ] || { fatal "the shards selected no harness — refusing to report a vacuous pass"; return 1; }
+  [ "$ran" -eq "$total" ] || { fatal "the shards ran $ran of the $total selected harnesses"; return 1; }
+  echo "== $n shard(s): $ran harness(es), $secs harness-seconds =="
+  if [ "$full" -eq 1 ] && [ "$secs" -gt "$SUITE_BUDGET_S" ]; then
+    warn "the full suite took $secs harness-seconds across $n shards, over the budget of $SUITE_BUDGET_S. Nothing fails on this — but the next harness is a decision: say in the PR body what it costs and what it replaces (.claude/rules/tests.md, 'The time budget')."
+  fi
+  [ -z "${GITHUB_STEP_SUMMARY:-}" ] \
+    || echo "### harness suite — $secs harness-seconds (budget $SUITE_BUDGET_S for a full run), $ran harnesses in $n shards" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+  echo "ok: every shard succeeded and together they ran all $total selected harnesses"
+}
+if [ "$mode" = gate ]; then gate; exit $?; fi
 
 if [ "$mode" = run-one ]; then
   [ -n "${RUN_OUT_DIR:-}" ] && [ -n "$one" ] || { fatal "--run-one is internal: it needs RUN_OUT_DIR and a harness"; exit 2; }
@@ -328,7 +384,7 @@ fi
 # an iced harness that reads a directory wholesale; the nightly run is what catches that,
 # a day late, and that delay is the price accepted here. A pull request whose diff cannot
 # be read runs them all. THAWING a subject is deleting the marker line, nothing else.
-serial=(); par=(); kept=(); iced_skipped=0
+serial=(); par=(); kept=(); iced_skipped=0; selected=0
 for f in "${files[@]}"; do
   if declares deep "$f"; then
     [ "$mode" = deep ] || continue
@@ -341,6 +397,8 @@ for f in "${files[@]}"; do
   elif [ "$mode" = iced ]; then
     continue
   fi
+  selected=$((selected + 1))
+  [ $(( (selected - 1) % shard_n + 1 )) -eq "$shard_i" ] || continue
   kept+=("$f")
   if declares serial "$f"; then serial+=("$f"); else par+=("$f"); fi
 done
@@ -348,7 +406,13 @@ files=(); [ "${#kept[@]}" -eq 0 ] || files=("${kept[@]}")
 
 [ "$iced_skipped" -eq 0 ] || echo "== $iced_skipped '# iced' harness(es) not run: their subject is on hold and no changed path names them — tests/run.sh --iced and the nightly workflow run them =="
 
+if [ "${#files[@]}" -eq 0 ] && [ "$selected" -gt 0 ]; then
+  echo "== shard $shard: none of the $selected selected harness(es) fell to this shard — the other shards run them =="
+  shard_report 0 "$selected" 0
+  exit 0
+fi
 if [ "${#files[@]}" -eq 0 ]; then
+  shard_report 0 0 0
   echo "nothing to run in this tier — the selection is entirely '# deep' or '# iced' harnesses, which only --deep and --iced run"
   exit 0
 fi
@@ -429,6 +493,7 @@ start_ts=$(date +%s)
 
 # Which bash — the harnesses are spawned as `bash "$f"`, and 3.2 leaks an fd per `< <( )`.
 echo "== $(bash --version | head -1) at $(command -v bash); this runner is $BASH_VERSION =="
+[ -z "$shard" ] || echo "== shard $shard: ${#files[@]} of the $selected selected harness(es) =="
 echo "== ${#files[@]} harness(es): ${#serial[@]} serial, ${#par[@]} in a pool of $jobs =="
 if [ "${#serial[@]}" -gt 0 ]; then
   for f in "${serial[@]}"; do run_one "$f"; done
@@ -513,7 +578,7 @@ while read -r t_secs t_f; do
   [ -n "$t_f" ] && [ "$t_secs" -gt "$HARNESS_WARN_S" ] || continue
   warn "$t_f took ${t_secs}s — over ${HARNESS_WARN_S}s, half the ${HARNESS_TIMEOUT}s kill bound. Split it or make its subject cheaper before it is killed."
 done <<<"$timings"
-if [ "$narrowed" -eq 0 ] && [ "$mode" != deep ] && [ "$mode" != iced ] && [ "$sum_secs" -gt "$SUITE_BUDGET_S" ]; then
+if [ "$narrowed" -eq 0 ] && [ -z "$shard" ] && [ "$mode" != deep ] && [ "$mode" != iced ] && [ "$sum_secs" -gt "$SUITE_BUDGET_S" ]; then
   warn "the full suite took $sum_secs harness-seconds, over the budget of $SUITE_BUDGET_S. Nothing fails on this — but the next harness is a decision: say in the PR body what it costs and what it replaces (.claude/rules/tests.md, 'The time budget')."
 fi
 if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
@@ -522,6 +587,8 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     printf '%s' "$timings" | sort -rn | head -15 | awk '{ printf "| `%s` | %s |\n", $2, $1 }'
   } >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
 fi
+
+shard_report "${#files[@]}" "$selected" "$sum_secs"
 
 if [ "${#bad[@]}" -gt 0 ]; then
   echo "FAILED harnesses:"
