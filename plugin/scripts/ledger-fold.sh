@@ -12,6 +12,7 @@
 set -uo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+. "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/lib/tick-ledger.sh" || exit 2
 
 die() { echo "ledger-fold: $2" >&2; exit "$1"; }
@@ -56,11 +57,16 @@ stage() { # <assigned stream file>
       print s >> (out "/" m ".md") }' "$1"
 }
 
+shard() { # <YYYY-MM>
+  local p
+  p="$(tick_ledger_shard . "$1")" && printf '%s\n' "${p#./}"
+}
+
 land() {
-  local m
+  local m f
   mkdir -p "$AB_LEDGER_DIR" || return 1
   while IFS= read -r m; do
-    cp "$WORK/new/$m.md" "$AB_LEDGER_DIR/$m.md" && cmp -s "$WORK/new/$m.md" "$AB_LEDGER_DIR/$m.md" || return 1
+    f="$(shard "$m")" && cp "$WORK/new/$m.md" "$f" && cmp -s "$WORK/new/$m.md" "$f" || return 1
   done <"$WORK/touched"
 }
 
@@ -70,7 +76,7 @@ split_flat() {
   assign "$AB_LEDGER" >"$WORK/assigned" && stage "$WORK/assigned" || return 1
   { cat "$AB_LEDGER_DIR"/[0-9][0-9][0-9][0-9]-[0-9][0-9].md 2>/dev/null; cat "$AB_LEDGER"; } | LC_ALL=C sort >"$WORK/want"
   mkdir -p "$WORK/old"
-  while IFS= read -r m; do [ ! -f "$AB_LEDGER_DIR/$m.md" ] || cp "$AB_LEDGER_DIR/$m.md" "$WORK/old/"; done <"$WORK/touched"
+  while IFS= read -r m; do [ ! -f "$(shard "$m")" ] || cp "$(shard "$m")" "$WORK/old/"; done <"$WORK/touched"
   cp "$AB_LEDGER" "$WORK/flat"
   if land && rm -f "$AB_LEDGER" \
     && { cat "$AB_LEDGER_DIR"/[0-9][0-9][0-9][0-9]-[0-9][0-9].md "$WORK/skipped"; } | LC_ALL=C sort | cmp -s - "$WORK/want"; then
@@ -82,7 +88,7 @@ split_flat() {
 restore() { # <why>
   local m
   while IFS= read -r m; do
-    if [ -f "$WORK/old/$m.md" ]; then cp "$WORK/old/$m.md" "$AB_LEDGER_DIR/"; else rm -f "$AB_LEDGER_DIR/$m.md"; fi
+    if [ -f "$WORK/old/$m.md" ]; then cp "$WORK/old/$m.md" "$(shard "$m")"; else rm -f "$(shard "$m")"; fi
   done <"$WORK/touched"
   cp "$WORK/flat" "$AB_LEDGER"
   touched_paths | tr '\n' '\0' | xargs -0 git reset -q -- "$AB_LEDGER" >/dev/null 2>&1
@@ -90,7 +96,7 @@ restore() { # <why>
   return 1
 }
 
-touched_paths() { sed "s|^|$AB_LEDGER_DIR/|; s|\$|.md|" "$WORK/touched"; }
+touched_paths() { local m; while IFS= read -r m; do shard "$m"; done <"$WORK/touched"; }
 
 fold_conflict() {
   local mod n
