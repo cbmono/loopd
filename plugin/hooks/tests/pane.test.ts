@@ -1647,7 +1647,7 @@ test('METRICS BANNER: the row budget counts the banner, which yields below 20 bo
     const ui = await $.ui.mount({ ...tall(49, rows), surface: 'terminal' })
     await ui.press({ key: 'view-metrics' })
     const lines = await screen(ui)
-    expect([rows, lines.includes(LOGO[0])]).toEqual([rows, banner])
+    expect([rows, lines.includes(LOGO[0]!)]).toEqual([rows, banner])
     expect([rows, lines.findIndex(l => / more$/.test(l))]).toEqual([rows, cut])
     if (more) expect(lines[cut]).toBe('… ' + more + ' more')
     expect(lines.findIndex(l => l.includes('↻ Refresh'))).toBeLessThan(rows)
