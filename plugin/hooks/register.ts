@@ -194,6 +194,7 @@ const BAR = 10          // progress-bar cells, whatever the task count
 const ROW_LINES = 3     // a wrapped row's most lines, every section alike; the last is cut
 const VIEW_LINES = 2
 const BUTTON_LINES = 4
+const BANNER_MIN_ROWS = 20
 // write-snapshot.sh's verb set, minus nothing: the pane names the verb, never the reason.
 const VERBS = ['approve', 'answer', 'merge', 'unblock', 'close'] as const
 const ANSWER = 'loopd:answer'
@@ -294,6 +295,7 @@ let noteAt = NaN         // the clock when `note` was set; it is drawn for NOTE_
 let shownAge = ''        // the age text last drawn; the poll redraws when it would change
 let open = false         // a /pane placed the pane and no ui.close has fired since
 let brand = { version: '', org: '' }   // read on open and Refresh: neither changes between stamps
+let brandAt = ''
 
 // ---------------------------------------------------------------- untrusted input
 // The TERMINAL sink's one sanitising point, the same rule print-board.sh applies: drop
@@ -552,6 +554,7 @@ async function readBrand($: any, root: string): Promise<void> {
   try { const o = obj(JSON.parse(await $.fs.read(root + '/' + CONFIG))); org = o ? str(o.org) : '' } catch { org = '' }
   try { const v = String(await $.fs.read(root + '/' + STAMPED)).trim(); version = SEMVER.test(v) ? v : '' } catch { version = '' }
   brand = { version, org }
+  brandAt = root
 }
 
 // ---------------------------------------------------------------- the read
@@ -580,6 +583,7 @@ async function refresh($: any, force: boolean): Promise<void> {
   if (!at.root) { kind = 'not-bundle'; board = null; detail = 'not a loopd bundle — no ' + CONFIG + ' in ' + clean(at.cwd); mtimeMs = -1; metrics = NO_METRICS; return }
   const root = at.root
   await refreshCounts($, root, force)
+  if (view === 'metrics' && brandAt !== root) await readBrand($, root)
   if (view === 'metrics') await refreshMetrics($, root, force)
   const path = root + '/' + SNAPSHOT
   let st: any = null
@@ -712,6 +716,21 @@ function draw($: any, e: any, now: number): any {
   const fit = (s: string, room: number) => cut(s, Math.max(1, room))
   shownAge = ageKey(now)
   const gap = (used: number) => ' '.repeat(Math.max(1, W - used))
+  // The banner's mark, the brand line beside row 2 and a rule beside row 3 to the edge;
+  // the age right-aligned on its own line under it.
+  const banner = (group: string, at: string) => {
+    const marks = LOGO_ROWS.map(r => r.split('|'))
+    const lw = Math.max(...marks.map(m => cols(m.join(''))))
+    const v = counts.plugin_version || brand.version, room = W - lw - 1
+    const named = 'loopd' + (v ? ' v' + v : '')
+    // Group and org are what the width takes; they go whole when under two of their characters would show.
+    const brandLine = room - cols(named) < 5 ? named : [named, group, brand.org ? 'org: ' + brand.org : ''].filter(Boolean).join(' · ')
+    return [...marks.map(([indent, pink, blue], i) => {
+      const pad = seg(' '.repeat(lw - cols(indent + pink + blue) + 1))
+      return row(seg(indent), seg(pink, GATE), seg(blue, TUBE),
+        ...(i === 1 ? [pad, seg(fit(brandLine, room), { ...TEXT, bold: true })] : i === 2 ? [pad, seg('─'.repeat(Math.max(1, room)), RULE)] : []))
+    }), ...(at ? [row(seg(gap(cols(at))), seg(at, MUTED))] : [])]
+  }
 
   const pick = (v: typeof view) => async () => {
     if (view === v) return
@@ -727,12 +746,16 @@ function draw($: any, e: any, now: number): any {
   ] }))
 
   if (view === 'metrics') {
-    if (metrics.state === 'unread') rows.push(line(kind === 'not-bundle' || kind === 'malformed' ? detail : 'loopd metrics: reading…', { dimColor: kind === 'unread' }))
-    else if (metrics.state !== 'ok') rows.push(line(metrics.detail))
-    else {
-      const a = metrics.computing ? 'computing…' : age(now, metrics.generated_at)
-      const head = [row(seg('METRICS', { ...HEAD, bold: true }), seg(gap(7 + cols(a))), seg(a, MUTED)),
-        ...[metrics.request, metrics.paneNote].flatMap(s => s ? wrap(s, W, ROW_LINES) : []).map(l => line(l, MUTED)), line(' ')]
+    const body = toint(e && e.props && e.props.scroll ? e.props.scroll.bodyRows : 0)
+    const showBanner = body <= 0 || body >= BANNER_MIN_ROWS
+    const group = board ? board.group : ''
+    if (metrics.state !== 'ok') {
+      if (showBanner) rows.push(...banner(group, ''), line(' '))
+      rows.push(metrics.state === 'unread' ? line(kind === 'not-bundle' || kind === 'malformed' ? detail : 'loopd metrics: reading…', { dimColor: kind === 'unread' }) : line(metrics.detail))
+    } else {
+      const top = [...(showBanner ? banner(group, metrics.computing ? 'computing…' : age(now, metrics.generated_at)) : []),
+        ...[metrics.request, metrics.paneNote].flatMap(s => s ? wrap(s, W, ROW_LINES) : []).map(l => line(l, MUTED))]
+      const head = [...top, ...(top.length ? [line(' ')] : []), row(seg('METRICS', { ...HEAD, bold: true })), line(' ')]
       rows.push(...head)
       const blocks: { lines: any[]; figure: boolean }[] = []
       for (const g of metrics.groups) {
@@ -745,7 +768,6 @@ function draw($: any, e: any, now: number): any {
           blocks.push({ figure: true, lines: i % 2 ? lines.map(l => Box({ ...SHADE, children: [l] })) : lines })
         })
       }
-      const body = toint(e && e.props && e.props.scroll ? e.props.scroll.bodyRows : 0)
       const room = body > 0 ? body - VIEW_LINES - head.length - BUTTON_LINES : Infinity
       let shown = blocks
       if (blocks.reduce((n, b) => n + b.lines.length, 0) > room) {
@@ -836,21 +858,7 @@ function draw($: any, e: any, now: number): any {
       row(seg(s, { ...look, bold: true }), seg(v === 0 && !zero ? '' : ' (' + nstr(v) + ')', look))
     const showNeed = !queueOff()
 
-    // The banner's mark, the brand line beside row 2 and a rule beside row 3 to the edge;
-    // the age right-aligned on its own line under it.
-    const marks = LOGO_ROWS.map(r => r.split('|'))
-    const lw = Math.max(...marks.map(m => cols(m.join(''))))
-    const v = counts.plugin_version || brand.version, room = W - lw - 1
-    const named = 'loopd' + (v ? ' v' + v : '')
-    // Group and org are what the width takes; they go whole when under two of their characters would show.
-    const brandLine = room - cols(named) < 5 ? named : [named, b.group, brand.org ? 'org: ' + brand.org : ''].filter(Boolean).join(' · ')
-    marks.forEach(([indent, pink, blue], i) => {
-      const pad = seg(' '.repeat(lw - cols(indent + pink + blue) + 1))
-      rows.push(row(seg(indent), seg(pink, GATE), seg(blue, TUBE),
-        ...(i === 1 ? [pad, seg(fit(brandLine, room), { ...TEXT, bold: true })] : i === 2 ? [pad, seg('─'.repeat(Math.max(1, room)), RULE)] : [])))
-    })
-    const snapAge = headAge(now, b)
-    rows.push(row(seg(gap(cols(snapAge))), seg(snapAge, MUTED)))
+    rows.push(...banner(b.group, headAge(now, b)))
     rows.push(line(' '))
 
     rows.push(heading('PROJECTS', b.rows.length, HEAD))
