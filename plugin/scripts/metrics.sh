@@ -453,7 +453,7 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
     {label: "Time (mean / median)", rows: [r("Draft"; $t; per($t.mean_draft_hours | h; $t.median_draft_hours | h)),
       r("Queued"; $t; per($t.mean_queued_hours | h; $t.median_queued_hours | h)),
       r("In flight"; $t; per($t.mean_in_flight_hours | h; $t.median_in_flight_hours | h)),
-      r("PR open to merge, live"; $t.pr_open_to_merge_hours;
+      r("PR to merge, live"; $t.pr_open_to_merge_hours;
         per($t.pr_open_to_merge_hours.mean_hours | h; $t.pr_open_to_merge_hours.median_hours | h))]},
     {label: "Tokens", rows: [r("Per merged PR"; $tk; $tk.merged_prs.per_pr | tok),
       r("Fix rounds per PR"; $tk; $tk.merged_prs.fix_rounds_per_pr | n)]},

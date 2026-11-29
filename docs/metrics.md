@@ -73,9 +73,12 @@ page is the contract they code against.
   newest removal wins, and a task doc in the tree, a `retain: true` project's included, wins
   over every copy, so no task counts twice. Cost: one `git log` and one `git cat-file
   --batch` a run, over the newest `CLOSED_TASKS_MAX` closing commits (**200** when unset).
-  The copies count in every figure over finished work and in `delegation`
-  (`agent-usage.sh series` reads the same copies); never in a live count (`blocked_by_cause`,
-  a project's `live` state) and never in a `gh` read. Outside a git work tree or in a
+  The copies count in the file-sourced figures over finished work — `time` but
+  `pr_open_to_merge_hours`, `tokens`, `kb_efficiency`, `periods`, `owner_response.answers` —
+  and in `delegation` (`agent-usage.sh series` reads the same copies). They never count in a
+  live count (`blocked_by_cause`, a project's `live` state) or in a `gh` read: the `gh`
+  figures — `self_merge`, `quality`, `time.pr_open_to_merge_hours` and
+  `owner_response.ready_pr_to_merge_hours` — cover live projects' PRs only. Outside a git work tree or in a
   shallow clone, the closed-project figures are unknown and the tree alone is read.
 * **`gh`, cached:** only the PRs task documents name (`pr:` and `* TOTAL` lines) are read, one
   `gh pr view` each plus `pr-quality.sh --pr` and `review-rounds.sh --for coderabbit` once
@@ -131,7 +134,7 @@ stands: `?` is unknown and `—` is no source.
 11 groups, built after the stale swap, every `value` a ready string. A row whose family (or
 figure) is `source: none` is `—`, a `null` figure `?`, never `0`; a row of a stale family
 carries `"stale": true`. The groups: Delegation (role-agent share; role agents / supervision
-tokens), Time (mean / median) (draft, queued, in flight, PR open to merge, live — each
+tokens), Time (mean / median) (draft, queued, in flight, PR to merge, live — each
 `mean / median`, e.g. `1.7h / 0.9h`), Tokens (per merged PR, fix
 rounds per PR), Idle ticks (share of ticks, measured spend), Owner response (answers given),
 Self-merge (rate), Quality (review findings per PR, merged in one round), Blocked now (owner,

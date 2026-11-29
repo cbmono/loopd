@@ -203,7 +203,7 @@ ok "…the gh figures are the previous file's, marked stale" "$(jq -c '[.self_me
 ok "…stale on each" "$(q '[.self_merge.stale, .quality.stale, .time.pr_open_to_merge_hours.stale, .owner_response.ready_pr_to_merge_hours.stale]')" '[true,true,true,true]'
 ok "…and in the headline" "$(q .headline.self_merge_rate)" '"50% (1 of 2) (stale)"'
 ok "…file figures are not stale" "$(q .time.stale)" false
-ok "…pane rows of a stale figure carry stale, after the swap" "$(q '[.pane[].rows[] | select(.stale) | .label]')" '["PR open to merge, live","Rate","Review findings per PR","Merged in one round"]'
+ok "…pane rows of a stale figure carry stale, after the swap" "$(q '[.pane[].rows[] | select(.stale) | .label]')" '["PR to merge, live","Rate","Review findings per PR","Merged in one round"]'
 ok "…and keep the previous value" "$(pv "$F" "Rate")" "50% (1 of 2) stale"
 GH_OFFLINE=1 bash "$M" "$B"; ok "offline twice: one stale marker" "$(q .headline.self_merge_rate)" '"50% (1 of 2) (stale)"'
 ghpr 8 CLOSED 2026-10-04T00:00:00Z null 2026-10-04T01:00:00Z 2026-10-04T01:00:00Z 0
@@ -303,17 +303,18 @@ METRICS_GH_MAX_PRS=0 bash "$M" "$H"; before="$(hm "$FIN")"
 ok "queued over 3 tasks (1, 1, 7 h): mean 3, median 1" "$(hm '[.time.mean_queued_hours, .time.median_queued_hours]')" '[3,1]'
 ok "in flight over 4 tasks (1, 2, 3, 10 h): mean 4, median 2.5" "$(hm '[.time.mean_in_flight_hours, .time.median_in_flight_hours]')" '[4,2.5]'
 ok "pane: one row carries mean / median" "$(pv "$H/.loopd/METRICS.json" "In flight")" "4h / 2.5h"
-ok "a median of no values is null, drawn ?" "$(hm '[.time.pr_open_to_merge_hours.median_hours]')$(pv "$H/.loopd/METRICS.json" "PR open to merge, live")" '[null]? / ? stale'
+ok "a median of no values is null, drawn ?" "$(hm '[.time.pr_open_to_merge_hours.median_hours]')$(pv "$H/.loopd/METRICS.json" "PR to merge, live")" '[null]? / ? stale'
+ok "named PRs before the close: all six"       "$(hm .quality.prs_named)" 6
 ok "live before the close: owner 2, merge gate 1" "$(hm '.blocked_by_cause.causes | [.owner.tasks, .merge_gate.holds]')" '[2,1]'
 hg rm -r -q projects/old; hg commit -m 'close old'
-METRICS_GH_MAX_PRS=0 bash "$M" "$H"
+bash "$M" "$H"
 ok "after the close: every finished-work figure unchanged" "$(hm "$FIN")" "$before"
 ok "…read from one closing commit, four task docs" "$(hm '.closed_projects | [.closing_commits, .tasks, .capped, .unknown]')" '[1,4,false,null]'
 ok "…the closed tasks are marked from history" "$(hm '[.tasks[] | .from] | group_by(.) | map([.[0], length])')" '[["history",4],["tree",2]]'
 ok "…absent from live counts: owner 1, merge gate 0" "$(hm '.blocked_by_cause.causes | [.owner.tasks, .merge_gate.holds]')" '[1,0]'
 ok "…the project closed, one live" "$(hm '[.projects.old.state, ([.projects[] | select(.state == "live")] | length)]')" '["closed",1]'
 ok "…its dispatches still in delegation" "$(hm '[.delegation.by_role["qa-reviewer"].dispatches, .delegation.role_agent_tokens]')" '[1,8600]'
-ok "…and no gh read for a closed task's PR" "$(ls "$H/.loopd/.pr-cache" | grep -c '__10[2-5]\.json')" 0
+ok "…and a closed task's PR is never named for a gh read" "$(hm .quality.prs_named)" 2
 mkdir -p "$HT"; task "$HT/task-001-retained.md" done 2026-10-02T00:00:00Z 2026-10-02T01:00:00Z 2026-10-02T02:00:00Z 2026-10-02T12:00:00Z 3000 2 102
 METRICS_GH_MAX_PRS=0 bash "$M" "$H"
 ok "a tree copy wins over history, counted once" "$(hm '[.time.tasks_reflected, .tasks["old/task-001-retained"].in_flight_hours, (.tasks | has("old/task-001-a"))]')" '[4,10,false]'
