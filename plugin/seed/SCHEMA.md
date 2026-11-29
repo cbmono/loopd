@@ -1328,7 +1328,9 @@ point at the file but is never the only record — hand-offs render from the ign
 **`knowledgeSources[]`** mounts read-only corpora through the same script and the same
 scheme, at `knowledge-sources/<repo-name>/`; a `path` is checked out sparsely under that
 folder, and two entries whose repo names collide are reported rather than mounted over each
-other. They are never written, never pushed and never index-regenerated.
+other. They are never written, never pushed and never index-regenerated. Sources mount
+with or without `knowledge`: absent it, `knowledge/` stays the bundle's own folder,
+committed with `commit-as.sh`, and `kb-sync.sh commit` exits 3.
 
 **Migrating an existing bundle** is `scripts/kb-migrate.sh`: one recorded commit pair —
 `git mv` into the KB repo, `git rm --cached` plus the `/knowledge/` ignore line here. It

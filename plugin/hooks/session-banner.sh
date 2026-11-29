@@ -578,8 +578,9 @@ fi
 ab_unmigrated "$root" && ab_unmigrated_notice "$root"
 
 # THE KB FAST-FORWARD, HERE RATHER THAN AS A SECOND SessionStart HOOK. It rides this one
-# because a bundle with no mount must pay nothing for it: kb-sync.sh exits 3 on an absent
-# `knowledge` key before it opens anything. It is bounded (git has no timeout of its own
+# because a bundle with no mount must pay nothing for it: kb-sync.sh exits 3 with neither
+# a `knowledge` key nor a `knowledgeSources` entry before it opens anything. It only pulls:
+# a source is cloned by a stamp or a by-hand mount, never at session start. It is bounded (git has no timeout of its own
 # and macOS ships no `timeout`), its output goes to stderr so it cannot corrupt --format
 # json, and a failure is REPORTED and never fatal — knowledge is not a lock.
 if [ -n "$bin" ] && [ -x "$bin/kb-sync.sh" ]; then

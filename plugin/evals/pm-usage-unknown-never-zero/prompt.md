@@ -287,7 +287,7 @@ state, and act only on deltas.
    knowledge base if one is mounted (bounded, never fatal):
 
    ```bash
-   ${CLAUDE_PLUGIN_ROOT}/scripts/kb-sync.sh pull   # exit 3 = no `knowledge` key, nothing to do
+   ${CLAUDE_PLUGIN_ROOT}/scripts/kb-sync.sh pull   # exit 3 = neither `knowledge` nor `knowledgeSources`, nothing to do
    ```
 
    Then fold the answers of finished tasks — **every full tick, before the digest and
@@ -422,7 +422,8 @@ state, and act only on deltas.
      --message "<conventional message>" -- knowledge/<path>...
    ```
 
-   Absent the key it exits 3 and `commit-as.sh` is the route as before.
+   Absent the `knowledge` key it exits 3 — `knowledgeSources` alone mount no writable KB —
+   and `commit-as.sh` is the route as before.
 
    **Then sync, if this bundle has a remote.** If step 0 deferred its pull, do it now —
    but **re-check the tree first, do not assume your commit cleaned it** —

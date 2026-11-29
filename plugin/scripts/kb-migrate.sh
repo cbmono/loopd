@@ -175,9 +175,9 @@ if ! grep -qxF '/knowledge/' "$GI" 2>/dev/null; then
 # on one machine. A clone that has not synced yet has no knowledge/ at all; make one
 # with: scripts/kb-sync.sh mount
 /knowledge/
-/knowledge-sources/
 GIEOF
 fi
+grep -qxF '/knowledge-sources/' "$GI" 2>/dev/null || printf '/knowledge-sources/\n' >> "$GI"
 
 git -C "$INST" rm -r --cached --quiet -- knowledge || undo "could not un-track knowledge/ in the bundle"
 git -C "$INST" add -- .gitignore || undo "could not stage .gitignore"

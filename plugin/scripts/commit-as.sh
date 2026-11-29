@@ -295,7 +295,13 @@ named_paths=(${paths[@]+"${paths[@]}"})
 # here rather than hand-edited by whoever staged a Finding.
 kb_paths=()
 for p in ${paths[@]+"${paths[@]}"}; do
-  case "$p" in knowledge|knowledge/*|./knowledge|./knowledge/*) kb_paths+=("$p") ;; esac
+  case "$p" in
+    knowledge|knowledge/*|./knowledge|./knowledge/*) kb_paths+=("$p") ;;
+    knowledge-sources|knowledge-sources/*|./knowledge-sources|./knowledge-sources/*)
+      echo "error: '$p' is a READ-ONLY mount (knowledgeSources[]) — it is never committed." >&2
+      echo "       File the change in its own repository." >&2
+      exit 5 ;;
+  esac
 done
 if [ "${#kb_paths[@]}" -gt 0 ]; then
   if [ -d "$repo_root/$AB_DIR/kb.git" ]; then

@@ -2888,6 +2888,28 @@ fi
 # exactly the surprise this pass exists to avoid. A stamp never fails on the network: a
 # mount whose fetch failed is named, with the command that completes it later (the
 # SessionStart hook runs that same `pull`, so a reconnected machine heals on its own).
+# Read-only sources alone mount too, and leave knowledge/ this bundle's own folder.
+KB_SOURCES=no
+case "$( [ -f "$BIN_DIR/resolve-config.sh" ] && [ -f "$TARGET/instance.config.json" ] \
+    && bash "$BIN_DIR/resolve-config.sh" --instance "$TARGET" --json knowledgeSources 2>/dev/null)" in
+  ""|"[]"|null) ;;
+  *) KB_SOURCES=yes ;;
+esac
+if [ -f "$BIN_DIR/kb-sync.sh" ] && [ "$KB_CONFIGURED" = no ] && [ "$KB_SOURCES" = yes ]; then
+  kb_out="$(mktemp "${TMPDIR:-/tmp}/loopd-kb.XXXXXX")"
+  mrc=0
+  bash "$BIN_DIR/kb-sync.sh" --instance "$TARGET" mount >"$kb_out" 2>&1 || mrc=$?
+  if [ "$mrc" -eq 0 ]; then
+    sed -n -e 's/^kb-sync: mounted /  mount /p' \
+      -e 's/^kb-sync: fetching \(.*\) failed: \(.*\)$/  warn  a knowledge source is mounted but EMPTY — fetching \1 failed: \2/p' \
+      -e 's/^kb-sync: \(.*skipped.*\)$/  warn  \1/p' "$kb_out"
+    grep -qE '^kb-sync: (mounted|fetching)' "$kb_out" || echo "  keep  knowledge-sources/ (mounted)"
+  elif [ "$mrc" -ne 3 ]; then
+    echo "  warn  knowledge-sources/ was not mounted. kb-sync says:"
+    sed 's/^kb-sync: /        /' "$kb_out"
+  fi
+  rm -f "$kb_out"
+fi
 if [ -f "$BIN_DIR/kb-sync.sh" ] && [ "$KB_CONFIGURED" = yes ]; then
   kb_out="$(mktemp "${TMPDIR:-/tmp}/loopd-kb.XXXXXX")"
   mrc=0
@@ -2904,8 +2926,10 @@ if [ -f "$BIN_DIR/kb-sync.sh" ] && [ "$KB_CONFIGURED" = yes ]; then
     # Ignoring knowledge/ with no mount behind it would hide ~200 untracked documents from
     # `git add`, so the line lands only once the mount is there.
     if ! grep -qxF '/knowledge/' "$TARGET/.gitignore" 2>/dev/null; then
-      printf '\n# The knowledge base is MOUNTED from another repository (`knowledge` in\n# instance.config.json). A clone that has not synced yet has no knowledge/ at all;\n# make one with: scripts/kb-sync.sh mount\n/knowledge/\n/knowledge-sources/\n' >> "$TARGET/.gitignore"
+      printf '\n# The knowledge base is MOUNTED from another repository (`knowledge` in\n# instance.config.json). A clone that has not synced yet has no knowledge/ at all;\n# make one with: scripts/kb-sync.sh mount\n/knowledge/\n' >> "$TARGET/.gitignore"
     fi
+    grep -qxF '/knowledge-sources/' "$TARGET/.gitignore" 2>/dev/null \
+      || printf '/knowledge-sources/\n' >> "$TARGET/.gitignore"
   else
     echo "  warn  knowledge/ was not mounted — nothing was moved or deleted. kb-sync says:"
     sed 's/^kb-sync: /        /' "$kb_out"
