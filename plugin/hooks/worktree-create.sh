@@ -6,7 +6,9 @@
 #   stdout   the absolute path (the only thing the harness reads; empty fails creation)
 #   exit 0   printed it; an existing tree on that branch, or the branch alone, is reused
 #   exit 1   one stderr line, creation ABORTS: a task id it cannot place, or a missing name,
-#            one with '..', a cwd outside git, a tree in the way on another branch
+#            one with '..', a cwd outside git, a tree in the way on another branch, or a
+#            `git worktree add` git refuses, its reason quoted: a deleted tree git still
+#            registers stays refused until the human prunes it (this hook removes nothing)
 # Contract measured in docs/spikes/native-worktrees.md (Claude Code 2.1.270 and 2.1.332).
 set -uo pipefail
 
@@ -42,12 +44,14 @@ if [ -z "$id" ]; then
     head="$(git -C "$WT" symbolic-ref --short -q HEAD)"
     [ "$head" = "$BR" ] || abort "$WT is on '${head:-a detached HEAD}', not $BR"
   elif git -C "$REPO" show-ref --verify --quiet "refs/heads/$BR"; then
-    git -C "$REPO" worktree add -q "$WT" "$BR" 2>/dev/null || abort "worktree add on existing branch $BR failed"
+    err="$(git -C "$REPO" worktree add -q "$WT" "$BR" 2>&1 >/dev/null)" ||
+      abort "worktree add on existing branch $BR failed: ${err%%$'\n'*}"
   else
     start="$(git -C "$cwd" symbolic-ref -q refs/remotes/origin/HEAD 2>/dev/null)"
     start="$( { [ -n "$start" ] && git -C "$cwd" rev-parse -q --verify "$start^{commit}"; } ||
       git -C "$cwd" rev-parse -q --verify 'HEAD^{commit}')" || abort "$cwd has no commit to start $BR from"
-    git -C "$REPO" worktree add -q -b "$BR" "$WT" "$start" 2>/dev/null || abort "worktree add -b $BR at $WT failed"
+    err="$(git -C "$REPO" worktree add -q -b "$BR" "$WT" "$start" 2>&1 >/dev/null)" ||
+      abort "worktree add -b $BR at $WT failed: ${err%%$'\n'*}"
   fi
   [ -d "$WT" ] || abort "$WT does not exist after worktree add"
   printf '%s\n' "$WT"

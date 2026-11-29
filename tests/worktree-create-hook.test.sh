@@ -56,9 +56,14 @@ git clone -q "$LAB/origin.git" "$NT" 2>/dev/null
 git -C "$NT" remote set-head origin trunk
 git -C "$NT" -c user.email=f@f -c user.name=f commit -q --allow-empty -m local-only
 NTP="$(cd "$NT" && pwd -P)"; NTW="$NTP/.claude/worktrees"
-fails() { # <payload> -> "<exit> <stderr lines>"
-  local err rc; err="$(printf '%s' "$1" | bash "$HOOK" 2>&1 >/dev/null)"; rc=$?
-  printf '%s %s' "$rc" "$(printf '%s' "$err" | grep -c '^worktree-create: ')"
+fails() { # <payload> <text> [<env>...] -> "<exit> <stderr lines> <lines naming text>"
+  local err rc p="$1" t="$2"; shift 2
+  err="$(printf '%s' "$p" | env "$@" bash "$HOOK" 2>&1 >/dev/null)"; rc=$?
+  printf '%s %s %s' "$rc" "$(printf '%s' "$err" | grep -c .)" "$(printf '%s' "$err" | grep -cF -- "worktree-create: $t")"
+}
+pl() { printf '{"cwd":"%s","name":"%s"}' "$1" "$2"; }
+tip() { # <tree> -> its HEAD, only if <tree> is itself a work tree's top level
+  [ "$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" = "$1" ] && git -C "$1" rev-parse HEAD
 }
 ok "a subagent name gets the harness's tree" "$(hook 'agent-a6d376a8ba2cd81fa' "$NT")" "0 $NTW/agent-a6d376a8ba2cd81fa"
 ok "…which exists"                    "$([ -d "$NTW/agent-a6d376a8ba2cd81fa" ] && echo yes)" yes
@@ -72,25 +77,37 @@ ok "a '/' in the name becomes '+'"    "$(hook 'feat/x' "$NT")" "0 $NTW/feat+x"
 ok "…on worktree-feat+x"              "$(git -C "$NTW/feat+x" symbolic-ref --short HEAD)" "worktree-feat+x"
 git -C "$NT" branch -q worktree-kept HEAD
 ok "an existing worktree-<name> branch is reused" "$(hook 'kept' "$NT")" "0 $NTW/kept"
-ok "…at its own commit"               "$(git -C "$NTW/kept" rev-parse HEAD)" "$(git -C "$NT" rev-parse HEAD)"
+ok "…at its own commit"               "$(tip "$NTW/kept")" "$(git -C "$NT" rev-parse HEAD)"
+hook 'gone' "$NT" >/dev/null; rm -rf "$NTW/gone"
+ok "a deleted tree git still registers aborts" \
+  "$(fails "$(pl "$NT" gone)" "worktree add on existing branch worktree-gone failed: fatal: ")" "1 1 1"
+git -C "$NT" worktree prune
+ok "…and is recreated once pruned"    "$(hook 'gone' "$NT")" "0 $NTW/gone"
+ok "…as a work tree on worktree-gone" "$(tip "$NTW/gone" >/dev/null && git -C "$NTW/gone" symbolic-ref --short HEAD)" "worktree-gone"
 git -C "$NT" worktree add -q "$NTW/other" -b someone-elses origin/trunk
-ok "a tree in the way on another branch" "$(fails "{\"cwd\":\"$NT\",\"name\":\"other\"}")" "1 1"
+ok "a tree in the way on another branch" "$(fails "$(pl "$NT" other)" "$NTW/other is on 'someone-elses'")" "1 1 1"
 mkdir -p "$NTW/plain"
-ok "a plain directory in the way"     "$(fails "{\"cwd\":\"$NT\",\"name\":\"plain\"}")" "1 1"
+ok "a plain directory in the way"     "$(fails "$(pl "$NT" plain)" "$NTW/plain is in the way")" "1 1 1"
 git -C "$NT" worktree add -q "$LAB/linked" -b linked-task HEAD
 ok "a linked-worktree cwd uses the main clone" "$(hook 'from-linked' "$LAB/linked")" "0 $NTW/from-linked"
-ok "no name key at all"               "$(fails "{\"cwd\":\"$NT\"}")" "1 1"
-ok "an empty name"                    "$(fails "{\"cwd\":\"$NT\",\"name\":\"\"}")" "1 1"
-ok "a name containing '..'"           "$(fails "{\"cwd\":\"$NT\",\"name\":\"../up\"}")" "1 1"
+FR="$LAB/fresh"
+git init -q -b solo "$FR"
+git -C "$FR" -c user.email=f@f -c user.name=f commit -q --allow-empty -m fresh
+ok "no name key at all"               "$(fails "$(printf '{"cwd":"%s"}' "$FR")" 'the payload names no worktree')" "1 1 1"
+ok "an empty name"                    "$(fails "$(pl "$FR" '')" 'the payload names no worktree')" "1 1 1"
+ok "a name containing '..'"           "$(fails "$(pl "$FR" ../up)" "worktree name '../up' contains '..'")" "1 1 1"
+ok "a name that is '..'"              "$(fails "$(pl "$FR" ..)" "worktree name '..' contains '..'")" "1 1 1"
+ok "…none of them made a tree or branch" \
+  "$([ -e "$FR/.claude" ] || git -C "$FR" branch --list 'worktree-*' | grep -c .)" 0
 mkdir -p "$LAB/nogit"
-ok "a cwd outside any git repo"       "$(fails "{\"cwd\":\"$LAB/nogit\",\"name\":\"scratch\"}")" "1 1"
-ok "…and says so"                     "$(printf '{"cwd":"%s","name":"s"}' "$LAB/nogit" | bash "$HOOK" 2>&1 | grep -c 'not inside a git repository')" 1
+ok "a cwd outside any git repo"       "$(fails "$(pl "$LAB/nogit" scratch)" "cwd '$LAB/nogit' is not inside a git repository" \
+  GIT_CEILING_DIRECTORIES="$LAB:$(cd "$LAB" && pwd -P)")" "1 1 1"
 git init -q -b solo "$LAB/no-origin"
 git -C "$LAB/no-origin" -c user.email=f@f -c user.name=f commit -q --allow-empty -m solo
 NOP="$(cd "$LAB/no-origin" && pwd -P)"
-ok "no origin: from HEAD"             "$(hook 'n' "$LAB/no-origin" >/dev/null; git -C "$NOP/.claude/worktrees/n" rev-parse HEAD)" "$(git -C "$NOP" rev-parse HEAD)"
+ok "no origin: from HEAD"             "$(hook 'n' "$LAB/no-origin" >/dev/null; tip "$NOP/.claude/worktrees/n")" "$(git -C "$NOP" rev-parse HEAD)"
 git -C "$NT" remote set-head origin -d
-ok "origin/HEAD unset: from HEAD"     "$(hook 'u' "$NT" >/dev/null; git -C "$NTW/u" rev-parse HEAD)" "$(git -C "$NT" rev-parse HEAD)"
+ok "origin/HEAD unset: from HEAD"     "$(hook 'u' "$NT" >/dev/null; tip "$NTW/u")" "$(git -C "$NT" rev-parse HEAD)"
 
 # --- a task id it cannot resolve ABORTS, it never guesses a path -------------
 ok "cwd is not an instance root"     "$(hook 'task-001' "$LAB")" "1 "
