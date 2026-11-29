@@ -2055,7 +2055,7 @@ assert "…the snapshot carries counts.need_you 2 beside 11 items" "$([ "$(snapn
 assert "…held and inputs are verbs; nothing is written empty" "$(yes_if python3 -c '
 import json,sys; v=[i["verb"] for i in json.load(open(sys.argv[1]))["awaiting_items"]]
 sys.exit(0 if v == ["review"]*10 + ["held"] else 1)' "$AWJ")"
-PB="$(cd "$AWI" && bash "$TPL/plugin/scripts/print-board.sh" --no-color "$AWI" 2>/dev/null | head -1)"
+PB="$(cd "$AWI" && bash "$TPL/plugin/scripts/print-board.sh" --no-color "$AWI" 2>/dev/null)"
 assert "print-board's total is that count (2 awaiting you)" "$(has '· 2 awaiting you' "$PB")"
 BN="$(CLAUDE_PROJECT_DIR="$AWI" CLAUDE_PLUGIN_ROOT="$TPL/plugin" bash "$TPL/plugin/hooks/session-banner.sh" </dev/null 2>/dev/null)"
 assert "the banner says 2 items need you, not 11" "$(has '2 items need you' "$BN")"
