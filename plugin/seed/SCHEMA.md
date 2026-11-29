@@ -1230,8 +1230,9 @@ generator would not produce.
 
 ## A mounted knowledge base
 
-**Absent a `knowledge` key in `instance.config.json`, nothing here applies**: `knowledge/`
-is a plain folder of this bundle's own repo and every path below stays exactly as it is.
+**Absent a `knowledge` key in `instance.config.json`, nothing here applies but
+`knowledgeSources[]`**: `knowledge/` is a plain folder of this bundle's own repo and every
+path below stays exactly as it is.
 
 Set, `knowledge: { repo, path, ref? }` mounts an organisation's canonical KB at
 `knowledge/`, so several bundles — and people on other harnesses, who read plain markdown

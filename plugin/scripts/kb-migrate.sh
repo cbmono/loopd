@@ -177,7 +177,10 @@ if ! grep -qxF '/knowledge/' "$GI" 2>/dev/null; then
 /knowledge/
 GIEOF
 fi
-grep -qxF '/knowledge-sources/' "$GI" 2>/dev/null || printf '/knowledge-sources/\n' >> "$GI"
+if ! grep -qxF '/knowledge-sources/' "$GI" 2>/dev/null; then
+  [ -s "$GI" ] && [ -n "$(tail -c 1 "$GI")" ] && printf '\n' >> "$GI"
+  printf '/knowledge-sources/\n' >> "$GI"
+fi
 
 git -C "$INST" rm -r --cached --quiet -- knowledge || undo "could not un-track knowledge/ in the bundle"
 git -C "$INST" add -- .gitignore || undo "could not stage .gitignore"

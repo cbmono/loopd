@@ -2902,7 +2902,9 @@ if [ -f "$BIN_DIR/kb-sync.sh" ] && [ "$KB_CONFIGURED" = no ] && [ "$KB_SOURCES" 
     sed -n -e 's/^kb-sync: mounted /  mount /p' \
       -e 's/^kb-sync: fetching \(.*\) failed: \(.*\)$/  warn  a knowledge source is mounted but EMPTY — fetching \1 failed: \2/p' \
       -e 's/^kb-sync: \(.*skipped.*\)$/  warn  \1/p' "$kb_out"
-    grep -qE '^kb-sync: (mounted|fetching)' "$kb_out" || echo "  keep  knowledge-sources/ (mounted)"
+    if ! grep -qE '^kb-sync: (mounted|fetching)' "$kb_out" && compgen -G "$TARGET/$AB_DIR/kb-src/*.git" >/dev/null; then
+      echo "  keep  knowledge-sources/ (mounted)"
+    fi
   elif [ "$mrc" -ne 3 ]; then
     echo "  warn  knowledge-sources/ was not mounted. kb-sync says:"
     sed 's/^kb-sync: /        /' "$kb_out"
@@ -2927,8 +2929,10 @@ if [ -f "$BIN_DIR/kb-sync.sh" ] && [ "$KB_CONFIGURED" = yes ]; then
     if ! grep -qxF '/knowledge/' "$TARGET/.gitignore" 2>/dev/null; then
       printf '\n# The knowledge base is MOUNTED from another repository (`knowledge` in\n# instance.config.json). A clone that has not synced yet has no knowledge/ at all;\n# make one with: scripts/kb-sync.sh mount\n/knowledge/\n' >> "$TARGET/.gitignore"
     fi
-    grep -qxF '/knowledge-sources/' "$TARGET/.gitignore" 2>/dev/null \
-      || printf '/knowledge-sources/\n' >> "$TARGET/.gitignore"
+    if ! grep -qxF '/knowledge-sources/' "$TARGET/.gitignore" 2>/dev/null; then
+      [ -s "$TARGET/.gitignore" ] && [ -n "$(tail -c 1 "$TARGET/.gitignore")" ] && printf '\n' >> "$TARGET/.gitignore"
+      printf '/knowledge-sources/\n' >> "$TARGET/.gitignore"
+    fi
   else
     echo "  warn  knowledge/ was not mounted — nothing was moved or deleted. kb-sync says:"
     sed 's/^kb-sync: /        /' "$kb_out"

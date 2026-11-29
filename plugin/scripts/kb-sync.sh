@@ -530,8 +530,10 @@ case "$cmd" in
     if kb_configured; then kb_vars; pull_one "$KBGIT" "$KB_REF" "$KB_REPO"
     elif ! sources_configured; then exit 3
     fi
+    seen=""
     while IFS=$'\t' read -r i repo path ref name; do
       [ -n "${repo:-}" ] || continue
+      case " $seen " in *" $name "*) continue ;; esac; seen="$seen $name"
       pull_one "$SRCROOT/$name.git" "$ref" "$(safe_url "$repo")"
     done <<EOF
 $(each_source)

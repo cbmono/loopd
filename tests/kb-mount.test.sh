@@ -723,12 +723,27 @@ ok "…and lands in the bundle" "$(git -C "$SO1" log -1 --format=%s)" "docs: gam
 out="$(cd "$SO1" && PATH="$STUBG:$PATH" bash "$REPO/plugin/scripts/commit-as.sh" cataloguer "docs: x" --stage -- knowledge-sources/shared/README.md 2>&1)"; rc=$?
 ok "commit-as.sh refuses a write under knowledge-sources/" "$rc" 5
 ok "…by name" "$(has "$out" 'READ-ONLY mount')" yes
+rc=0; ( cd "$SO1" && PATH="$STUBG:$PATH" bash "$REPO/plugin/scripts/commit-as.sh" cataloguer "docs: x" -- ././/knowledge-sources/shared/README.md ) >/dev/null 2>&1 || rc=$?
+ok "…however the path is spelled" "$rc" 5
+git -C "$SO1" add -f knowledge-sources/shared/README.md
+rc=0; ( cd "$SO1" && PATH="$STUBG:$PATH" bash "$REPO/plugin/scripts/commit-as.sh" cataloguer "docs: x" --all-staged ) >/dev/null 2>&1 || rc=$?
+ok "…and when it is staged under --all-staged" "$rc$(git -C "$SO1" log -1 --format=%s)" "5docs: gamma"
+git -C "$SO1" reset -q -- knowledge-sources
 
 git init --bare --quiet "$SO1/$AB_DIR/kb.git"
 git --git-dir="$SO1/$AB_DIR/kb.git" remote add origin "$TMP/no-such.git"
 out="$(bash "$SYNC" --instance "$SO1" pull 2>&1)"; rc=$?
 ok "sources only: pull never touches a stray writable gitdir" \
   "$rc$([ -e "$SO1/$AB_DIR/kb.git/FETCH_HEAD" ] && echo fetched)$out" 0
+
+srcs_cfg "$SO1" "[ { \"repo\": \"$BARE2\" }, { \"repo\": \"$DUP\", \"ref\": \"release\" } ]"
+out="$(bash "$SYNC" --instance "$SO1" pull 2>&1)"
+ok "pull skips a source whose destination another one holds" "$out" ""
+
+SSK="$TMP/stamp-skipped"; srcs_cfg "$SSK" "[ { \"repo\": \"$BARE2\", \"path\": \"../x\" } ]"
+stamp "$SSK"
+ok "a stamp whose only source is skipped says so" "$(has "$out" 'escapes the repository')" yes
+ok "…and never calls it mounted" "$(has "$out" 'keep  knowledge-sources/')" no
 
 SS="$TMP/stamp-sources"; srcs_cfg "$SS" "[ { \"repo\": \"$BARE2\" } ]"
 stamp "$SS"
