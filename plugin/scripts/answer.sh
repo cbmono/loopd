@@ -72,7 +72,7 @@ if [[ "$label" =~ ^D[0-9]+$ ]]; then
   [ "$(basename "$doc")" = project.md ] || refuse "$label is a decision; answer it on its project.md, not on $task."
   [ "$first" -eq 0 ] && [ "$grant" -eq 0 ] || usage
   slug="$(basename "$(dirname "$doc")")"
-  [ "$inst_set" -eq 1 ] || inst="$(cd "$(dirname "$doc")/../.." && pwd -P)" || refuse "No bundle above $doc."
+  [ "$inst_set" -eq 1 ] || inst="$(cd "$(dirname "$(dirname "$(dirname "$doc")")")" && pwd -P)" || refuse "No bundle above $doc."
   [ ! -f "$inst/$AB_LOCK" ] || refuse "A tick is running, so $label on $slug was not recorded; retry after it."
   if [ "$forced" -eq 0 ]; then
     [ "$reply" = ok ] || refuse "$label takes ok, or an overturn with --text <answer>."
