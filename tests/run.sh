@@ -12,8 +12,8 @@
 #                             other mode runs one only when a changed path names it
 #   --jobs N                  harnesses in parallel; `# serial` runs alone. Default: half the
 #                             CPUs locally (LOOPD_TEST_JOBS overrides), all of them under --ci
-#   --shard I/N               run every Nth harness of the selection, starting at the Ith:
-#                             the N shards are disjoint and together are the selection
+#   --shard I/N               run the Ith of N consecutive parts of the selection: the
+#                             parts are disjoint, in file order, and together are all of it
 #   --gate                    the verdict over a sharded run, from SHARD_RESULT and
 #                             SHARD_REPORTS: exit 1 unless every shard succeeded and
 #                             together they ran the whole selection
@@ -383,7 +383,7 @@ fi
 # an iced harness that reads a directory wholesale; the nightly run is what catches that,
 # a day late, and that delay is the price accepted here. A pull request whose diff cannot
 # be read runs them all. THAWING a subject is deleting the marker line, nothing else.
-serial=(); par=(); kept=(); iced_skipped=0; selected=0
+kept=(); iced_skipped=0
 for f in "${files[@]}"; do
   if declares deep "$f"; then
     [ "$mode" = deep ] || continue
@@ -396,12 +396,18 @@ for f in "${files[@]}"; do
   elif [ "$mode" = iced ]; then
     continue
   fi
-  selected=$((selected + 1))
-  [ $(( (selected - 1) % shard_n + 1 )) -eq "$shard_i" ] || continue
   kept+=("$f")
-  if declares serial "$f"; then serial+=("$f"); else par+=("$f"); fi
 done
-files=(); [ "${#kept[@]}" -eq 0 ] || files=("${kept[@]}")
+selected="${#kept[@]}"
+serial=(); par=(); files=(); at=0
+if [ "$selected" -gt 0 ]; then
+  for f in "${kept[@]}"; do
+    at=$((at + 1))
+    [ $(( (at - 1) * shard_n / selected + 1 )) -eq "$shard_i" ] || continue
+    files+=("$f")
+    if declares serial "$f"; then serial+=("$f"); else par+=("$f"); fi
+  done
+fi
 
 [ "$iced_skipped" -eq 0 ] || echo "== $iced_skipped '# iced' harness(es) not run: their subject is on hold and no changed path names them — tests/run.sh --iced and the nightly workflow run them =="
 

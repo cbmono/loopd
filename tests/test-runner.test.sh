@@ -424,6 +424,7 @@ assert "each of three shards ran something" \
   "$([ -n "$(ran "$S1")" ] && [ -n "$(ran "$S2")" ] && [ -n "$(ran "$S3")" ] && echo 0 || echo 1)"
 assert "…no harness ran in two shards"                         "$([ -z "$(sort <<<"$UNION" | uniq -d)" ] && echo 0 || echo 1)"
 assert "…and together they are the unsharded --ci list"        "$([ "$(sort <<<"$UNION")" = "$(ran "$FULL" | sort)" ] && echo 0 || echo 1)"
+assert "…each a consecutive part of it, so a harness keeps its neighbours" "$([ "$UNION" = "$(ran "$FULL")" ] && echo 0 || echo 1)"
 assert "…the '# serial' harness is serial in exactly one shard" \
   "$([ "$(grep -c ' harness(es): 1 serial,' <<<"$S_ALL")" = 1 ] && [ "$(grep -c ' harness(es): 0 serial,' <<<"$S_ALL")" = 2 ] && echo 0 || echo 1)"
 assert "…and no shard runs the deep or the iced harness"       "$([ "$(lacks "$S_ALL" 'deep ran')" = 0 ] && [ "$(lacks "$S_ALL" 'iced ran')" = 0 ] && echo 0 || echo 1)"
