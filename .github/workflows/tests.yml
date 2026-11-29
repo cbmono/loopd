@@ -23,21 +23,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # The suite, split over four runners since 2026-11-29: tests/run.sh deals the selection out
-  # (`--shard I/4`), so nothing about the split lives here but the count. The matrix, the
-  # `/4` and the `outputs` each carry it, and tests/ci-workflow.test.sh fails when they
+  # The suite, split over six runners since 2026-11-29: tests/run.sh deals the selection out
+  # (`--shard I/6`), so nothing about the split lives here but the count. The matrix, the
+  # `/6` and the `outputs` each carry it, and tests/ci-workflow.test.sh fails when they
   # disagree; `harness suite` below fails when a shard goes unreported.
   shard:
-    name: shard ${{ matrix.shard }} of 4
+    name: shard ${{ matrix.shard }} of 6
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6]
     outputs:
       shard_1: ${{ steps.run.outputs.shard_1 }}
       shard_2: ${{ steps.run.outputs.shard_2 }}
       shard_3: ${{ steps.run.outputs.shard_3 }}
       shard_4: ${{ steps.run.outputs.shard_4 }}
+      shard_5: ${{ steps.run.outputs.shard_5 }}
+      shard_6: ${{ steps.run.outputs.shard_6 }}
     # ubuntu-latest since 2026-10-09. THE HISTORY OF THIS LINE, kept because the next
     # reader will otherwise re-derive one half of it:
     #
@@ -129,7 +131,7 @@ jobs:
         run: |
           export TMPDIR="${RUNNER_TEMP:-/tmp}"
           mkdir -p "$TMPDIR"
-          tests/run.sh --ci --shard ${{ matrix.shard }}/4
+          tests/run.sh --ci --shard ${{ matrix.shard }}/6
 
       # ai-bridge-v4/task-022: `--check` re-asks github.com's own Markdown endpoint what it
       # does with each recorded body and diffs the answer against
@@ -185,4 +187,6 @@ jobs:
             ${{ needs.shard.outputs.shard_2 }}
             ${{ needs.shard.outputs.shard_3 }}
             ${{ needs.shard.outputs.shard_4 }}
+            ${{ needs.shard.outputs.shard_5 }}
+            ${{ needs.shard.outputs.shard_6 }}
         run: tests/run.sh --gate
