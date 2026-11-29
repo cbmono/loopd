@@ -728,6 +728,8 @@ ok "…however the path is spelled" "$rc" 5
 git -C "$SO1" add -f knowledge-sources/shared/README.md
 rc=0; ( cd "$SO1" && PATH="$STUBG:$PATH" bash "$REPO/plugin/scripts/commit-as.sh" cataloguer "docs: x" --all-staged ) >/dev/null 2>&1 || rc=$?
 ok "…and when it is staged under --all-staged" "$rc$(git -C "$SO1" log -1 --format=%s)" "5docs: gamma"
+rc=0; ( cd "$SO1" && PATH="$STUBG:$PATH" bash "$REPO/plugin/scripts/commit-as.sh" cataloguer "docs: x" -- . ) >/dev/null 2>&1 || rc=$?
+ok "…or swept in by a broad pathspec" "$rc$(git -C "$SO1" log -1 --format=%s)" "5docs: gamma"
 git -C "$SO1" reset -q -- knowledge-sources
 
 git init --bare --quiet "$SO1/$AB_DIR/kb.git"

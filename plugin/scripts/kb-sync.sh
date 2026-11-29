@@ -533,7 +533,7 @@ case "$cmd" in
     seen=""
     while IFS=$'\t' read -r i repo path ref name; do
       [ -n "${repo:-}" ] || continue
-      case " $seen " in *" $name "*) continue ;; esac; seen="$seen $name"
+      printf '%s' "$seen" | grep -qxF -- "$name" && continue; seen="$seen$name"$'\n'
       pull_one "$SRCROOT/$name.git" "$ref" "$(safe_url "$repo")"
     done <<EOF
 $(each_source)
@@ -546,7 +546,7 @@ EOF
       unmounted=0; seen=""
       while IFS=$'\t' read -r i repo path ref name; do
         [ -n "${repo:-}" ] || continue
-        case " $seen " in *" $name "*) continue ;; esac; seen="$seen $name"
+        printf '%s' "$seen" | grep -qxF -- "$name" && continue; seen="$seen$name"$'\n'
         source_sparse "$path" >/dev/null || { warn "read-only $(safe_url "$repo") is never mounted: its path escapes the repository"; continue; }
         if [ -d "$SRCROOT/$name.git" ]; then say "read-only $(safe_url "$repo") is mounted at knowledge-sources/$name"
         else warn "read-only $(safe_url "$repo") is configured but not mounted"; unmounted=1; fi

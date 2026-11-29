@@ -307,11 +307,19 @@ for p in ${paths[@]+"${paths[@]}"}; do
     knowledge-sources|knowledge-sources/*) refuse_sources "$p" ;;
   esac
 done
-if [ "${#paths[@]}" -eq 0 ]; then
+refuse_staged_sources() {
+  local staged p
+  if ! staged="$(git diff --cached --name-only ${paths[@]+-- "${paths[@]}"})"; then
+    echo "error: could not list staged files (git diff failed) — refusing to commit" >&2
+    exit 3
+  fi
   while IFS= read -r p; do
-    case "$p" in knowledge-sources/*) refuse_sources "$p" ;; esac
-  done < <(git diff --cached --name-only 2>/dev/null)
-fi
+    case "$p" in knowledge-sources|knowledge-sources/*) refuse_sources "$p" ;; esac
+  done <<EOF
+$staged
+EOF
+}
+[ "${#paths[@]}" -gt 0 ] || refuse_staged_sources
 if [ "${#kb_paths[@]}" -gt 0 ]; then
   if [ -d "$repo_root/$AB_DIR/kb.git" ]; then
     echo "error: knowledge/ is a MOUNTED knowledge base — these paths are tracked in" >&2
@@ -367,6 +375,7 @@ if [ "${#paths[@]}" -gt 0 ]; then
     echo "       '$role' (fail closed)." >&2
     exit 3
   fi
+  refuse_staged_sources
 
   selected_index="$(mktemp "${TMPDIR:-/tmp}/commit-as-index.XXXXXX")"
   trap 'rm -f "$selected_index"' EXIT
