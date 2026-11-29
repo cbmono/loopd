@@ -353,7 +353,14 @@ last hour's world and then discover it.
 **Why a conflict stops the tick outright.** Conflicted task documents are contested
 state between two humans, and a tick that guesses at a resolution writes a status
 nobody chose. Reporting a blocked tick costs one tick; a silently mis-resolved
-`status:` costs the trust in every status after it. The `never git clean / never delete
+`status:` costs the trust in every status after it. **The one exception** is a
+modify/delete on `.loopd/log.md` and nothing else — one clone's `/loopd:init` split the
+flat ledger into monthly shards while another clone appended to it. That is not contested
+state: the appended lines are history with a timestamp, and their shard is not in doubt.
+`ledger-fold.sh pull` takes the lines in the modified side that the base lacks, appends each
+to its month's shard, keeps the flat file deleted and continues the rebase; any other
+conflicted path aborts its rebase and the tick stops as before
+(bound-loopd-dir-growth/task-004). The `never git clean / never delete
 the untracked file` rule exists because on a control panel that file is usually a
 sibling agent's half-written project folder, and deleting it destroys work no commit
 holds.

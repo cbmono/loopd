@@ -587,6 +587,15 @@ fi
 
 echo "Initialising the loopd bundle at $TARGET"
 
+# THE FLAT TICK LEDGER BECOMES MONTHLY SHARDS — first, while the tracked tree is still clean.
+if [ -f "$TARGET/$AB_LEDGER" ]; then
+  lf_out="$(bash "$BIN_DIR/ledger-fold.sh" migrate "$TARGET" 2>&1)"; lf_rc=$?
+  case "$lf_rc" in
+    0) [ -z "$lf_out" ] || printf '%s\n' "$lf_out" | sed 's/^/  ledger  /' ;;
+    *) printf '%s\n' "$lf_out" | sed 's/^ledger-fold: //; s/^committed locally; //; s/^/  warn  ledger: /' >&2 ;;
+  esac
+fi
+
 # STEP 0 — convert first, so the seed step can fill a path a link used to occupy.
 convert_bundle
 
@@ -675,6 +684,10 @@ record_seed_base() { # <rel> <the seed file just copied>
 }
 
 # 1. Seed content — copy only what's absent (never clobber instance data).
+if [ -d "$SEED_SRC" ] && [ ! -e "$TARGET/$AB_LEDGER" ] && [ ! -e "$TARGET/$AB_LEDGER_DIR" ]; then
+  mkdir -p "$TARGET/$AB_DIR" && lf_shard="$(. "$BIN_DIR/lib/tick-ledger.sh" && tick_ledger_target "$TARGET")" \
+    && (. "$BIN_DIR/lib/tick-ledger.sh" && tick_ledger_ensure "$TARGET" "$lf_shard") && echo "  seed  $lf_shard"
+fi
 if [ -d "$SEED_SRC" ]; then
   while IFS= read -r rel; do
     [ -n "$rel" ] || continue
@@ -717,6 +730,9 @@ if [ -d "$SEED_SRC" ]; then
     # `record_seed_base` is keyed by the SEED path, so `$AB_DIR/seed-base/` stays flat
     # and refresh-seeds.sh's merge base is unchanged by the move.
     dest="$(ab_seed_dest "$rel")"
+    if [ "$dest" = "$AB_LEDGER" ] && [ -d "$TARGET/$AB_LEDGER_DIR" ]; then
+      echo "  skip  $dest (the tick ledger is $AB_LEDGER_DIR/ shards)"; continue
+    fi
     src="$SEED_SRC/$rel"; dst="$TARGET/$dest"
     dstdir="${dst%/*}"
     # A mounted KB's content is its repository's: a placeholder seeded into knowledge/

@@ -105,7 +105,7 @@ fold_conflict() { # the modify/delete on the flat ledger at this rebase stop ⇒
       close(f); if (!hit) exit 1 }' "$WORK/assigned" || return 1
   git rm --cached --quiet --ignore-unmatch -- "$AB_LEDGER" >/dev/null 2>&1 && rm -f "$AB_LEDGER" || return 1
   [ ! -s "$WORK/touched" ] || touched_paths | tr '\n' '\0' | xargs -0 git add -- || return 1
-  wc -l <"$WORK/added" | tr -d ' ' >>"$WORK/folded"
+  echo $(($(wc -l <"$WORK/assigned") - $(wc -l <"$WORK/skipped"))) >>"$WORK/folded"
 }
 
 only_ledger_conflict() {
