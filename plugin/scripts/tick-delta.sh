@@ -43,10 +43,16 @@
 #
 #   head <sha>              the bundle HEAD — a commit from the other human, a folded
 #                           answer, a promotion: all move it (step 0 pulled first).
-#   dirty/untracked         ANY tracked change, or an untracked file under projects/,
-#                           is an immediate DELTA before fingerprinting — a human
-#                           mid-edit (an appended answer is exactly this) or a sibling
-#                           mid-write is never an idle tick.
+#   dirty <index> <worktree> <path>
+#                           each tracked dirty path (`git status --porcelain=v1 -z`) with its
+#                           index and working-copy `<mode>:<blob>`, `deleted` when absent, both paths of
+#                           a rename: dirt that has not moved since the record is idle, any
+#                           change is a DELTA naming the paths. A dirty path under projects/,
+#                           or an untracked one there, is an immediate DELTA whatever the
+#                           record holds — an appended answer is exactly this.
+#   remote/due work         not lines: with an `origin`, a remote HEAD (ls-remote) this HEAD does
+#                           not contain is a DELTA (a deferred pull), unreadable is exit 2; and
+#                           `papercuts.sh due` or `kb-sweep-due.sh --cached` saying due is a DELTA.
 #   task <path> <status>    every task's status — a move to/from any status is a delta.
 #   unmonitored <path> <why>  an `in-progress` task with no `session:`, or one not
 #                           `working`/`blocked`: an immediate DELTA, step 4 owes its recovery.
@@ -65,6 +71,8 @@
 #                           `claude` is not on PATH, so a clone without the CLI keeps its fast path.
 #   due <uuid> <class>      `agent-sessions.sh stop-ids` over that same listing, minus its moving
 #                           age: a stop coming due with time alone is a DELTA once per crossing.
+#                           `record` keeps its own session ids as `self:`, and `check` drops a
+#                           `finished` line for one no task records: the last tick's own exit.
 #                           Its `stalled` class reads the `pr` read's heads, which `check` and
 #                           `digest` save as `<url> <state> <head> <committed> <required pending>`
 #                           under AB_TICK_START/heads: removed before any read and by `record`, so a
@@ -234,6 +242,8 @@ if [ "$close_set" -eq 0 ] && { [ -n "$tick" ] || [ -n "$tokens" ] || [ -n "$tool
   echo "tick-delta: the usage flags go on --close, so they need one" >&2; exit 3
 fi
 oneline() { printf '%s' "$1" | tr '\n\t' '  ' | sed -e 's/  */ /g' -e 's/^ //' -e 's/ $//'; }
+# A cause line the caller turns into its CANNOT ANSWER message (the walk is a subshell).
+cause() { printf 'cause: %s\n' "$(oneline "$1")"; }
 if [ "$idle" -eq 0 ] && { [ -n "$tick_id" ] || [ -n "$swept" ]; }; then
   echo "tick-delta: --tick-id and --swept go on --idle, so they need it" >&2; exit 3
 fi
@@ -361,15 +371,73 @@ fi
 command -v git >/dev/null 2>&1 || fail2 "git not found"
 git -C "$inst" rev-parse --verify -q HEAD >/dev/null 2>&1 || fail2 "not a git repo (or no commits)"
 
-# --- immediate deltas: a tree anyone is mid-editing is never idle -----------------------
-# These are checked before any fingerprint, because they are deltas the RECORD can never
-# legitimately contain: a full tick ends with its own work committed.
+LISTING="$(mktemp "${TMPDIR:-/tmp}/tick-delta-sessions.XXXXXX")" || fail2 "mktemp failed"
+PERR="$(mktemp "${TMPDIR:-/tmp}/tick-delta-stderr.XXXXXX")" || { rm -f "$LISTING"; fail2 "mktemp failed"; }
+DIRTYZ="$(mktemp "${TMPDIR:-/tmp}/tick-delta-dirty.XXXXXX")" || { rm -f "$LISTING" "$PERR"; fail2 "mktemp failed"; }
+trap 'rm -f "$LISTING" "$PERR" "$DIRTYZ"' EXIT
+
+# --- the dirty set ----------------------------------------------------------------------
+blob_at() { # <path> <X> -> the index mode:blob, `deleted` or `unmerged`
+  local e
+  e="$(git -C "$inst" -c core.quotePath=false ls-files -s -- ":(literal)$1" 2>/dev/null | awk -F'\t' -v p="$1" '$2 == p { split($1, f, " "); if (f[3] == 0) { print f[1] ":" f[2]; exit } }')"
+  [ -n "$e" ] && { printf '%s\n' "$e"; return 0; }
+  case "$2" in
+    D) echo deleted ;;
+    U) echo unmerged ;;
+    *) git -C "$inst" ls-files -u -- "$1" 2>/dev/null | grep -q . && echo unmerged || echo deleted ;;
+  esac
+}
+dirty_line() { # <XY> <path>
+  case "$2" in *$'\n'*|*$'\t'*|'') cause "unparseable dirty row: a path with a newline or tab"; return 1 ;; esac
+  local ix wt
+  ix="$(blob_at "$2" "${1:0:1}")" || return 1
+  if [ -L "$inst/$2" ]; then
+    wt="$(readlink "$inst/$2" | tr -d '\n' | git -C "$inst" hash-object --stdin 2>/dev/null)" && [ -n "$wt" ] \
+      || { cause "git hash-object failed on $2"; return 1; }
+    wt="120000:$wt"
+  elif [ -e "$inst/$2" ]; then
+    wt="$(git -C "$inst" hash-object -- "$2" 2>/dev/null)" && [ -n "$wt" ] \
+      || { cause "git hash-object failed on $2"; return 1; }
+    [ -x "$inst/$2" ] && wt="100755:$wt" || wt="100644:$wt"
+  else
+    wt=deleted
+  fi
+  printf 'dirty %s %s %s\n' "$ix" "$wt" "$2"
+}
+dirty_set() {
+  local rec xy old
+  git -C "$inst" status --porcelain=v1 -z --untracked-files=no > "$DIRTYZ" 2>/dev/null \
+    || { cause "git status failed — the tree cannot be judged"; return 1; }
+  while IFS= read -r -d '' rec; do
+    xy="${rec:0:2}"
+    case "$xy" in [\ MADRCTU][\ MADRCTU]) ;; *) cause "unparseable git status row: $(oneline "$rec")"; return 1 ;; esac
+    [ "${rec:2:1}" = " " ] && [ ${#rec} -gt 3 ] || { cause "unparseable git status row: $(oneline "$rec")"; return 1; }
+    dirty_line "$xy" "${rec:3}" || return 1
+    case "$xy" in
+      R*|C*) IFS= read -r -d '' old || { cause "a rename row with no source path"; return 1; }
+             dirty_line "$xy" "$old" || return 1 ;;
+    esac
+  done < "$DIRTYZ"
+}
+name_paths() { # stdin: paths -> at most five, then a count
+  awk 'NF && !seen[$0]++ { if (++n <= 5) out = out (n > 1 ? ", " : "") $0 }
+       END { printf "%s", out; if (n > 5) printf " (+%d more)", n - 5 }'
+}
+DIRTY=""
+if [ "$cmd" != digest ]; then
+  DIRTY="$(dirty_set)" || {
+    why="$(printf '%s\n' "$DIRTY" | sed -n 's/^cause: //p' | tail -n1)"
+    fail2 "could not read the dirty set: ${why:-an unnamed git error}"
+  }
+fi
+
+# --- immediate deltas: a draft or an answer mid-edit is never idle ----------------------
+# Checked before any fingerprint: work under projects/ is the record's to commit, so its
+# dirt can never legitimately match.
 if [ "$cmd" = check ]; then
-  # The status reads FAIL CLOSED: a `git status` that errors must not read as "clean" —
-  # an empty answer and no answer point in opposite directions here.
-  dirty="$(git -C "$inst" status --porcelain --untracked-files=no 2>/dev/null)"     || fail2 "git status failed — the tree cannot be judged"
-  if [ -n "$dirty" ]; then
-    echo "DELTA: tracked files are dirty — someone is mid-edit (an appended answer looks exactly like this)."
+  pd="$(printf '%s\n' "$DIRTY" | awk '$1 == "dirty" { sub(/^dirty [^ ]+ [^ ]+ /, ""); print }' | grep '^projects/' || true)"
+  if [ -n "$pd" ]; then
+    echo "DELTA: tracked files are dirty under projects/ ($(name_paths <<<"$pd")) — someone is mid-edit (an appended answer looks exactly like this)."
     exit 1
   fi
   untracked="$(git -C "$inst" status --porcelain -- projects 2>/dev/null)"     || fail2 "git status failed — the tree cannot be judged"
@@ -488,8 +556,6 @@ answered_open() { # <file> -> 0 answered · 1 not · 2 cannot run · 3 unparseab
   grep -qF -- ' --- ' <<<"$parsed"
 }
 perr() { sed -n '1s/^fold-answers: //p' "$PERR" 2>/dev/null; }
-# A cause line the caller turns into its CANNOT ANSWER message (the walk is a subshell).
-cause() { printf 'cause: %s\n' "$(oneline "$1")"; }
 
 # NO DIRECTORY IS NOT AN EMPTY LINE. `steps:` with nothing after it means "this tick has
 # work for no step"; a tick-steps directory the walk cannot find means the opposite, and
@@ -904,17 +970,46 @@ EOF
   [ "$n" -lt "$cap" ] || return 0
   echo "DELTA: ${p#/} is ready to dispatch ($n of $cap agents in flight) — step 3 owes it."; exit 1
 }
+# Step 7's two cadences: a due answer is owed work no fingerprint line moves for.
+due_work() {
+  local d rc
+  d="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || fail2 "cannot resolve tick-delta.sh's own directory"
+  [ -f "$d/papercuts.sh" ] && [ -f "$d/kb-sweep-due.sh" ] || fail2 "papercuts.sh or kb-sweep-due.sh is missing beside tick-delta.sh"
+  ( cd "$inst" && bash "$d/papercuts.sh" due ) >/dev/null 2>&1; rc=$?
+  case $rc in 0) echo "DELTA: papercuts.sh says a papercuts pass is due — step 7 owes it."; exit 1 ;; 1) ;; *) fail2 "papercuts.sh due exited $rc" ;; esac
+  bash "$d/kb-sweep-due.sh" --cached --instance "$inst" >/dev/null 2>&1; rc=$?
+  case $rc in 0) echo "DELTA: kb-sweep-due.sh's stamp says a knowledge sweep is due — step 7 owes it."; exit 1 ;; 1) ;; *) fail2 "kb-sweep-due.sh --cached exited $rc" ;; esac
+}
+bounded_git() { # <seconds> <git args…> — no coreutils `timeout` on a stock macOS
+  local secs="$1"; shift
+  if command -v timeout >/dev/null 2>&1; then GIT_TERMINAL_PROMPT=0 timeout "$secs" git -C "$inst" "$@"; return; fi
+  GIT_TERMINAL_PROMPT=0 git -C "$inst" "$@" & local child=$! rc=0
+  ( sleep "$secs"; kill "$child" ) >/dev/null 2>&1 & local dog=$!
+  wait "$child" || rc=$?
+  kill "$dog" >/dev/null 2>&1
+  return $rc
+}
+# A dirty tree defers step 0's pull, so HEAD alone cannot see the other clone's commits.
+remote_ahead() {
+  git -C "$inst" remote get-url origin >/dev/null 2>&1 || return 0
+  local ls rsha rc
+  ls="$(bounded_git 20 ls-remote --symref origin HEAD 2>/dev/null)" || fail2 "git ls-remote origin failed — the remote cannot be read"
+  rsha="$(printf '%s\n' "$ls" | awk -F'\t' '$2 == "HEAD" && $1 ~ /^[0-9a-f]+$/ { print $1; exit }')"
+  [ -n "$rsha" ] || fail2 "git ls-remote origin named no HEAD"
+  [ "$rsha" = "$(git -C "$inst" rev-parse HEAD)" ] && return 0
+  git -C "$inst" merge-base --is-ancestor "$rsha" HEAD >/dev/null 2>&1; rc=$?
+  [ "$rc" = 0 ] && return 0
+  echo "DELTA: origin's HEAD ${rsha:0:12} is not in this HEAD — a deferred pull; the full tick owes the sync."; exit 1
+}
 DREADY="$(dirname "${BASH_SOURCE[0]}")/dispatchable-ready.sh"
 MAXA="$(dirname "${BASH_SOURCE[0]}")/resolve-max-agents.sh"
 
 mode=probe; [ "$cmd" = digest ] && mode=digest
-LISTING="$(mktemp "${TMPDIR:-/tmp}/tick-delta-sessions.XXXXXX")" || fail2 "mktemp failed"
-PERR="$(mktemp "${TMPDIR:-/tmp}/tick-delta-stderr.XXXXXX")" || { rm -f "$LISTING"; fail2 "mktemp failed"; }
-trap 'rm -f "$LISTING" "$PERR"' EXIT
 FP="$(fingerprint "$mode")" || {
   why="$(printf '%s\n' "$FP" | sed -n 's/^cause: //p' | tail -n1)"
   fail2 "could not complete the fingerprint: ${why:-an unnamed probe error}"
 }
+[ -n "$DIRTY" ] && FP="$FP"$'\n'"$DIRTY"
 
 # The FIRST read of a tick wins and `record` consumes it: a later read replacing it would
 # move the baseline past what the tick acted on. Unwritable ⇒ `unread` ⇒ a full next tick.
@@ -940,6 +1035,8 @@ case "$cmd" in
       printf '# of a tick, with the PR facts that tick read FIRST. Read by the next `check`; a byte-for-byte match is\n'
       printf '# the idle fast-path. Gitignored, per clone. Delete freely: absence = full tick.\n'
       printf 'recorded: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      printf 'self: %s\n' "$(printf '%s %s' "${CLAUDE_CODE_SESSION_ID:-}" "$(sed -n 's/^session:[[:space:]]*//p' "$inst/$AB_LOCK" 2>/dev/null)" \
+        | tr -cs 'A-Za-z0-9-' ' ' | sed -e 's/^ //' -e 's/ $//')"
       printf '%s\n' "$FP"
     } > "$tmp" || { rm -f "$tmp" 2>/dev/null; fail2 "cannot write $STATE"; }
     mv "$tmp" "$STATE" || { rm -f "$tmp" 2>/dev/null; fail2 "cannot write $STATE"; }
@@ -1018,8 +1115,19 @@ case "$cmd" in
       unlaunched) echo "DELTA: ${pc% *} has a design.md task no project critique saw — step 2 owes one."; exit 1 ;;
     esac
     [ -f "$STATE" ] || fail2 "no $STATE_NAME record yet (first tick, or an upgrade)"
-    OLD="$(grep -v '^#' "$STATE" | grep -v '^recorded:' || true)"
+    OLD="$(grep -v '^#' "$STATE" | grep -Ev '^(recorded|self):' || true)"
     [ -n "$OLD" ] || fail2 "$STATE_NAME is empty or unreadable"
+    for id in $(sed -n 's/^self: //p' "$STATE" | head -n1); do
+      [ ${#id} -ge 8 ] || continue
+      grep -qs -- "^session:.*${id:0:8}" "$inst"/projects/*/tasks/*.md && continue
+      FP="$(printf '%s\n' "$FP" | ID="$id" awk '!($1 == "due" && $3 == "finished" && index($2, ENVIRON["ID"]) == 1)')"
+    done
+    dd="$(diff <(printf '%s\n' "$OLD" | grep '^dirty ') <(printf '%s\n' "$FP" | grep '^dirty ') 2>/dev/null \
+          | sed -n 's/^[<>] dirty [^ ]* [^ ]* //p')"
+    if [ -n "$dd" ]; then
+      echo "DELTA: the tracked dirty set moved since the last full tick ($(name_paths <<<"$dd"))."
+      exit 1
+    fi
     un="$(printf '%s\n' "$OLD" | sed -n 's/^unparseable //p' | head -n1)"
     if [ -n "$un" ]; then
       echo "DELTA: ${un%% *} could not be parsed at the last full tick (${un#* }) — step 2 owes its repair."
@@ -1041,6 +1149,8 @@ $(printf '%s\n' "$FP" | grep '^task ')
 EOF
     if [ "$FP" = "$OLD" ]; then
       owed_work
+      due_work
+      remote_ahead
       # Reported verbatim as the whole tick, so it names the next check — else a human
       # cannot tell a quiet loop from a stopped one.
       echo "IDLE: fingerprint unchanged since $(sed -n 's/^recorded: //p' "$STATE" | head -n1) — nothing moved; next check $next_check."

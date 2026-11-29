@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 # kb-sweep-due.sh — does THIS tick owe the cataloguer a knowledge/ sweep?
 #
-#   kb-sweep-due.sh --dispatched <n> [--in-flight <n>] [--cataloguer-in-flight] [--instance DIR]
+#   kb-sweep-due.sh --dispatched <n> [--in-flight <n>] [--cataloguer-in-flight] [--instance DIR] | --cached
 #
 # Due only when the tick dispatched nothing, no cataloguer is in flight, a slot is free
 # under maxAgentsInFlight, and `build-kb-index.sh --check` reports >=1 ERROR; on 0 it prints
 # the trigger line and the error list (the cataloguer's brief). Each walk is stamped in
 # $AB_KB_STAMP until knowledge/ or the checker changes; with errors, kbSweepIntervalHours (24) at most.
 # Exit: 0 due · 1 not due (reason on stderr; `KB SWEEP CACHED:` on stdout) · 2 unknown.
-# Why: project-manager.md step 7, docs/pm-design.md#step-7.
+# `--cached` reads that stamp alone, no gate, no walk. Why: project-manager.md step 7, docs/pm-design.md#step-7.
 set -uo pipefail
 
 LIST_LIMIT=20
-inst="."; dispatched=""; inflight=0; cat_inflight=0
+inst="."; dispatched=""; inflight=0; cat_inflight=0; cached=0
 usage() { echo "kb-sweep-due: $1" >&2; sed -n '4s/^#   /usage: /p' "$0" >&2; exit 2; }
 need2() { [ "$1" -ge 2 ] || usage "$2 needs a value"; }
 while [ $# -gt 0 ]; do
@@ -21,11 +21,13 @@ while [ $# -gt 0 ]; do
     --dispatched) need2 $# "$1"; dispatched="$2"; shift 2 ;;
     --in-flight)  need2 $# "$1"; inflight="$2";   shift 2 ;;
     --cataloguer-in-flight) cat_inflight=1; shift ;;
+    --cached)     cached=1; shift ;;
     -h|--help) sed -n '2,11p' "$0" >&2; exit 2 ;;
     *) usage "unknown argument '$1'" ;;
   esac
 done
 int() { case "$2" in ""|*[!0-9]*) usage "--$1 <n> wants a non-negative integer ($3)" ;; esac; }
+[ "$cached" = 1 ] && dispatched=0
 int dispatched "$dispatched" "agents spawned this tick"
 int in-flight "$inflight" "role agents still running"
 [ -d "$inst" ] || { echo "kb-sweep-due: no such instance directory: $inst" >&2; exit 2; }
@@ -37,22 +39,33 @@ not_due() { echo "kb-sweep-due: not due — $1" >&2; exit 1; }
 self="${BASH_SOURCE[0]:-$0}"
 [ -L "$self" ] && self="$(readlink "$self" 2>/dev/null || printf '%s' "$self")"
 here="$(cd "$(dirname "$self")" 2>/dev/null && pwd)" || here=""
-[ -n "$here" ] && [ -f "$here/build-kb-index.sh" ] \
+[ -n "$here" ] && { [ "$cached" = 1 ] || [ -f "$here/build-kb-index.sh" ]; } \
   || { echo "kb-sweep-due: build-kb-index.sh not found beside this script" >&2; exit 2; }
 . "$here/bundle-paths.sh" || exit 2
+
+iv="$(bash "$here/resolve-config.sh" --instance "$inst" kbSweepIntervalHours 2>/dev/null)" || iv=""
+case "$iv" in
+  "") iv=24 ;;
+  *[!0-9]*|0*) echo "kb-sweep-due: kbSweepIntervalHours '$iv' is not a positive integer; using 24" >&2; iv=24 ;;
+esac
+stamp="$inst/$AB_KB_STAMP"; ref=""
+if [ "$cached" = 1 ]; then
+  [ -f "$stamp" ] || not_due "no stamp yet"
+  read -r st_at st_epoch < "$stamp" || { echo "kb-sweep-due: unreadable stamp $AB_KB_STAMP" >&2; exit 2; }
+  st_err="$(sed -n '2s/^errors=\([0-9]*\).*/\1/p' "$stamp")"
+  case "$st_epoch:$st_err" in *[!0-9:]*|:*|*:) echo "kb-sweep-due: unparseable stamp $AB_KB_STAMP" >&2; exit 2 ;; esac
+  [ "$st_err" -gt 0 ] || not_due "cached, stamp $st_at — clean"
+  [ $(( $(date -u +%s) - st_epoch )) -ge $((iv * 3600)) ] || not_due "cached, stamp $st_at — inside kbSweepIntervalHours $iv"
+  printf 'KB SWEEP DUE: stamp %s, %s error(s), older than kbSweepIntervalHours %s.\n' "$st_at" "$st_err" "$iv"
+  exit 0
+fi
 
 # Cheapest gates first, so a busy tick never pays for the KB walk.
 [ "$dispatched" -eq 0 ] || not_due "this tick dispatched $dispatched agent(s); the reflect path owns the KB"
 [ "$cat_inflight" -eq 0 ] || not_due "a cataloguer is already in flight"
 cap="$(bash "$here/resolve-max-agents.sh" --instance "$inst" 2>/dev/null)" || cap=4
 [ "$inflight" -lt "$cap" ] || not_due "$inflight agent(s) in flight at the cap of $cap"
-iv="$(bash "$here/resolve-config.sh" --instance "$inst" kbSweepIntervalHours 2>/dev/null)" || iv=""
-case "$iv" in
-  "") iv=24 ;;
-  *[!0-9]*|0*) echo "kb-sweep-due: kbSweepIntervalHours '$iv' is not a positive integer; using 24" >&2; iv=24 ;;
-esac
 
-stamp="$inst/$AB_KB_STAMP"; ref=""
 # A bundle whose .gitignore predates the stamp gets no cache: an untracked stamp is a dirty tree.
 ignored() { ! git -C "$inst" rev-parse --git-dir >/dev/null 2>&1 \
   || { git -C "$inst" check-ignore -q "$AB_KB_STAMP" && git -C "$inst" check-ignore -q "$AB_KB_STAMP.$$"; }; }
