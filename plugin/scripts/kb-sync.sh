@@ -327,7 +327,6 @@ for i,e in enumerate(v):
 
 sources_configured() { [ -n "$(each_source)" ]; }
 
-# The corpus is never the bundle's to track, whoever mounted it first.
 ignore_sources() {
   local gi="$INST/.gitignore"
   grep -qxF '/knowledge-sources/' "$gi" 2>/dev/null && return 0
@@ -519,11 +518,12 @@ push_with_one_retry() {
 # --- commands ----------------------------------------------------------------
 case "$cmd" in
   mount)
+    has_sources=0; sources_configured && has_sources=1
     if kb_configured; then mount_writable
-    elif ! sources_configured; then
+    elif [ "$has_sources" -eq 0 ]; then
       say "no 'knowledge' key in instance.config.json — knowledge/ is this bundle's own folder."; exit 3
     fi
-    if sources_configured; then ignore_sources; mount_sources; fi
+    [ "$has_sources" -eq 0 ] || { ignore_sources; mount_sources; }
     ;;
   pull)
     if kb_configured; then kb_vars; pull_one "$KBGIT" "$KB_REF" "$KB_REPO"

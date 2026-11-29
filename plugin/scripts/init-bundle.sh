@@ -2888,7 +2888,6 @@ fi
 # exactly the surprise this pass exists to avoid. A stamp never fails on the network: a
 # mount whose fetch failed is named, with the command that completes it later (the
 # SessionStart hook runs that same `pull`, so a reconnected machine heals on its own).
-# Read-only sources alone mount too, and leave knowledge/ this bundle's own folder.
 KB_SOURCES=no
 case "$( [ -f "$BIN_DIR/resolve-config.sh" ] && [ -f "$TARGET/instance.config.json" ] \
     && bash "$BIN_DIR/resolve-config.sh" --instance "$TARGET" --json knowledgeSources 2>/dev/null)" in
