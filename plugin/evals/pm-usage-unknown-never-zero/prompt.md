@@ -226,7 +226,7 @@ state, and act only on deltas.
    by evidence**. A non-empty list holds `done`/`cancelled` (`validate-bundle.sh` errors on that write).
 
    **Do NOT open the tick ledger entry here — step 0.9 does, on the paths that own one**:
-   the append dirties `.loopd/log.md`, which `tick-delta.sh check` would read as a `DELTA`.
+   the append dirties the ledger file, which `tick-delta.sh check` would read as a `DELTA`.
 
    **On finding an open entry: orient first, then report, then hold** — task statuses,
    `worktree:`/`branch:` keys, PR state, so the report says *which* tasks claim in-flight;
@@ -255,15 +255,19 @@ state, and act only on deltas.
      plus `--swept "<its lines, `; `-joined>"` when it printed any (no id ⇒ drop `--tick-id`).
      Exit 1 on a refused `--swept` (ledger grammar or a home path): run it again with the
      sweep's `stopped <short> (<age>) <class>` tokens only; on any other exit 1, say so.
-     Then step 8 commits `.loopd/log.md` by that path and syncs it, reporting `noop: true`.
+     Then step 8 commits the file its `idle: <ts> — commit <file>` line names,
+     by that path, and syncs it, reporting `noop: true`.
      **Then stop — your entire report is that one line, the probe's own, verbatim.**
      Rewrite no queue, no snapshot, no board — **then re-record the fingerprint**,
      `${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh record`, **after** the commit and the push.
    - **1 (DELTA)** or **2 (cannot answer)** — run the full tick; DELTA's named lines are a
      hint for your report, never the orientation.
-   - **Script missing**: run the full tick and say `TICK DELTA: absent — re-stamp this instance`.
+   - **Script missing**: run the full tick and say `TICK DELTA: absent — re-stamp this instance`;
+     the open line below then goes to the flat `.loopd/log.md` while it exists, else to
+     `.loopd/log/<YYYY-MM>.md` for the current UTC month, created when missing.
 
-   **On every path but IDLE, open your tick ledger entry NOW.** Append one line to `.loopd/log.md`:
+   **On every path but IDLE, open your tick ledger entry NOW.** Append one line to the file
+   `${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh ledger-target` prints:
    `* TICK <ISO-8601 timestamp> by <login> open: <the tick id from your brief> · <what you are about to do>`
    (no id in your brief ⇒ drop the id and the `·`), first thing in the full walk — here
    because the probe reads a tree that append would have dirtied.
@@ -357,7 +361,7 @@ state, and act only on deltas.
    runs `${CLAUDE_PLUGIN_ROOT}/scripts/session-sweep.sh <bundle-root>` once, here, whether
    or not it reads that file — unless step 0.9 already ran it this tick and handed off.**
    Carry every `stopped`, `handed-off`, `escalated`, `count-failed`, `stop-failed` and `deferred` line, from whichever
-   run, onto your `.loopd/log.md` close summary; a `stop-failed` is not retried this tick and never
+   run, onto your ledger close summary; a `stop-failed` is not retried this tick and never
    stopped by hand. Exit 2 stopped nothing: one line in the tick report. What it selects is
    in that file.
 
@@ -393,7 +397,8 @@ state, and act only on deltas.
 
    **`--tick` names WHICH entry you are closing** — your own timestamp, matched exactly;
    pass it always. The script copies its timestamp and its `by <login>`, and appends the
-   `close:` line **beside** it. **The three numbers are the ones the completion
+   `close:` line **beside** it. It prints `closed: <ts> — commit <file>`: commit that
+   file, by that path, with this step's changes. **The three numbers are the ones the completion
    notifications handed you** (`subagent_tokens`, `tool_uses`, `duration_ms`, summed over
    this tick's dispatches); **never reformat them and never compose the `usage …` fragment
    yourself**. **No numbers to give ⇒ drop all three flags.** Exit **1** means the entry is
