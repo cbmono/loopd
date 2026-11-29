@@ -45,7 +45,7 @@
 #                           answer, a promotion: all move it (step 0 pulled first).
 #   dirty <index> <worktree> <path>
 #                           each tracked dirty path (`git status --porcelain=v1 -z`) with its
-#                           index and working-copy blob, `deleted` when absent, both paths of
+#                           index and working-copy `<mode>:<blob>`, `deleted` when absent, both paths of
 #                           a rename: dirt that has not moved since the record is idle, any
 #                           change is a DELTA naming the paths. A dirty path under projects/,
 #                           or an untracked one there, is an immediate DELTA whatever the
@@ -377,8 +377,10 @@ DIRTYZ="$(mktemp "${TMPDIR:-/tmp}/tick-delta-dirty.XXXXXX")" || { rm -f "$LISTIN
 trap 'rm -f "$LISTING" "$PERR" "$DIRTYZ"' EXIT
 
 # --- the dirty set ----------------------------------------------------------------------
-blob_at() { # <path> <X> -> the index blob, `deleted` or `unmerged`
-  git -C "$inst" rev-parse -q --verify ":0:$1" 2>/dev/null && return 0
+blob_at() { # <path> <X> -> the index mode:blob, `deleted` or `unmerged`
+  local e
+  e="$(git -C "$inst" -c core.quotePath=false ls-files -s -- ":(literal)$1" 2>/dev/null | awk -F'\t' -v p="$1" '$2 == p { split($1, f, " "); if (f[3] == 0) { print f[1] ":" f[2]; exit } }')"
+  [ -n "$e" ] && { printf '%s\n' "$e"; return 0; }
   case "$2" in
     D) echo deleted ;;
     U) echo unmerged ;;
@@ -392,9 +394,11 @@ dirty_line() { # <XY> <path>
   if [ -L "$inst/$2" ]; then
     wt="$(readlink "$inst/$2" | tr -d '\n' | git -C "$inst" hash-object --stdin 2>/dev/null)" && [ -n "$wt" ] \
       || { cause "git hash-object failed on $2"; return 1; }
+    wt="120000:$wt"
   elif [ -e "$inst/$2" ]; then
     wt="$(git -C "$inst" hash-object -- "$2" 2>/dev/null)" && [ -n "$wt" ] \
       || { cause "git hash-object failed on $2"; return 1; }
+    [ -x "$inst/$2" ] && wt="100755:$wt" || wt="100644:$wt"
   else
     wt=deleted
   fi
@@ -968,7 +972,8 @@ EOF
 }
 # Step 7's two cadences: a due answer is owed work no fingerprint line moves for.
 due_work() {
-  local d="$(dirname "${BASH_SOURCE[0]}")" rc
+  local d rc
+  d="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || fail2 "cannot resolve tick-delta.sh's own directory"
   [ -f "$d/papercuts.sh" ] && [ -f "$d/kb-sweep-due.sh" ] || fail2 "papercuts.sh or kb-sweep-due.sh is missing beside tick-delta.sh"
   ( cd "$inst" && bash "$d/papercuts.sh" due ) >/dev/null 2>&1; rc=$?
   case $rc in 0) echo "DELTA: papercuts.sh says a papercuts pass is due — step 7 owes it."; exit 1 ;; 1) ;; *) fail2 "papercuts.sh due exited $rc" ;; esac

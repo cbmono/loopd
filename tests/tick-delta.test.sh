@@ -152,11 +152,14 @@ ok "new dirt outside projects/ against a clean record is a DELTA" "$(run check)"
 ok "…naming the path"                           "$(first | grep -c '(README.md)\.$')" 1
 WITH record
 ok "record keeps the dirty path with its index and working-copy blobs" \
-   "$(grep -cE '^dirty [0-9a-f]{40} [0-9a-f]{40} README.md$' "$INST/$AB_STATE_DIR")" 1
+   "$(grep -cE '^dirty 100644:[0-9a-f]{40} 100644:[0-9a-f]{40} README.md$' "$INST/$AB_STATE_DIR")" 1
 ok "unchanged dirt outside projects/ is IDLE"   "$(run check)" "rc:0 IDLE: finger"
 printf 'more\n' >> "$INST/README.md"
 ok "a dirty path whose content changed is a DELTA" "$(run check)" "rc:1 DELTA: the t"
 ok "…naming it"                                 "$(first | grep -c '(README.md)\.$')" 1
+GIT -C "$INST" checkout -q -- README.md; printf 'edit\n' >> "$INST/README.md"; chmod +x "$INST/README.md"
+ok "a dirty path whose mode changed, content not, is a DELTA" "$(run check)" "rc:1 DELTA: the t"
+chmod -x "$INST/README.md"
 GIT -C "$INST" checkout -q -- README.md
 ok "a dirty path cleaned is a DELTA"            "$(run check)" "rc:1 DELTA: the t"
 ok "…naming it"                                 "$(first | grep -c '(README.md)\.$')" 1
@@ -245,11 +248,11 @@ ok "no remote skips the read: IDLE"             "$(run check)" "rc:0 IDLE: finge
 
 echo "== the dirty set's edges: deletes, renames, staged changes, failures =="
 rm -f "${INST:?}/old.txt"; WITH record
-ok "a deleted path records deleted"             "$(grep -cE '^dirty [0-9a-f]{40} deleted old.txt$' "$INST/$AB_STATE_DIR")" 1
+ok "a deleted path records deleted"             "$(grep -cE '^dirty 100644:[0-9a-f]{40} deleted old.txt$' "$INST/$AB_STATE_DIR")" 1
 ok "…and stays IDLE while it stays deleted"     "$(run check)" "rc:0 IDLE: finger"
 GIT -C "$INST" checkout -q -- old.txt; GIT -C "$INST" mv old.txt new.txt; WITH record
 ok "a rename records both paths" \
-   "$(grep -cE '^dirty ([0-9a-f]{40} [0-9a-f]{40} new.txt|deleted deleted old.txt)$' "$INST/$AB_STATE_DIR")" 2
+   "$(grep -cE '^dirty (100644:[0-9a-f]{40} 100644:[0-9a-f]{40} new.txt|deleted deleted old.txt)$' "$INST/$AB_STATE_DIR")" 2
 ok "…and stays IDLE"                            "$(run check)" "rc:0 IDLE: finger"
 GIT -C "$INST" mv new.txt old.txt
 printf 'v9\n' > "$INST/VERSION.txt"; GIT -C "$INST" add VERSION.txt; WITH record
@@ -279,6 +282,8 @@ printf '%s %s\nerrors=2 warnings=0\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$(date -
 ok "…inside the interval it is IDLE"            "$(run check)" "rc:0 IDLE: finger"
 printf '2026-01-01T00:00:00Z 1767225600\nerrors=0 warnings=0\n' > "$INST/$AB_KB_STAMP"
 ok "…and a clean stamp is IDLE"                 "$(run check)" "rc:0 IDLE: finger"
+ok "…and so is a script run by a relative path" \
+   "$(cd "$TMP" && PATH="$BIN:$PATH" GHDIR="$GHDIR" bash inst/scripts/tick-delta.sh check --instance "$INST" 2>&1 | cut -c1-5)" "IDLE:"
 rm -f "${INST:?}/${AB_KB_STAMP:?}"
 GIT -C "$INST" checkout -q -- README.md; WITH record
 
