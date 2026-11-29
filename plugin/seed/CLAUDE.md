@@ -139,10 +139,10 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
   in one line before acting.**
 - **Agent-raised questions go to the owner one at a time**, the `### Q<n>`
   recommendation as option 1 — **never answered on the owner's behalf.** One exception,
-  for a critique concern (`advisor:`) only: `scripts/yolo-default.sh <task-doc> <entry>`
-  printing `auto` or `escalate no-tick-lock` means the installed mode delegates it — leave
-  it to the tick, which records it; any other `escalate` and every role agent's question
-  go to the owner.
+  for an `advisor:` concern only: `scripts/yolo-default.sh <task-doc> <entry>` printing
+  `auto` or `escalate no-tick-lock` means the mode delegates it: leave it to the tick
+  unless the owner asked (`/loopd:answer`); any other `escalate` and every role agent's
+  question go to the owner.
 - **Record each `open_questions` answer with its own `answer.sh` call**, never by
   hand-editing a task doc (perl, sed or Edit); the tick bakes it in.
 - **A conditional grant** ("wait, then promote") **is `answer.sh --grant <task> <text>`**,
