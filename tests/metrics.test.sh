@@ -264,19 +264,21 @@ ok "a quoted frontmatter scalar is unquoted" "$(q '.tasks["alpha/task-001-done"]
 
 echo "== every Project added/closed heading shape parses to its slug =="
 S="$TMP/shapes"; mkdir -p "$S/.loopd"; echo '{}' > "$S/instance.config.json"; echo '{}' > "$S/.loopd/SNAPSHOT.json"
-for p in widget-refresh widget-export billing-sync; do mkdir -p "$S/projects/$p"; printf -- '---\ntype: Project\n---\n' > "$S/projects/$p/project.md"; done
+for p in widget-refresh widget-export billing-sync flagged yolo; do mkdir -p "$S/projects/$p"; printf -- '---\ntype: Project\n---\n' > "$S/projects/$p/project.md"; done
 cat > "$S/.loopd/log.md" <<'LOG'
 ## 2026-10-10 — Project closed: [Untitled] (see notes)
 ## 2026-10-09 — Project closed: flagged (shipped behind `--dry-run`, then `yolo`)
 ## 2026-10-08 — Project closed: Widget export (widget-export)
 ## 2026-10-07 — Project closed: kept (retained deliverables, 3/3)
 ## 2026-10-06 — Project closed: `ticked-one` (4/4, four PRs, folder removed)
+## 2026-10-06 — Project closed: [Ledger only] (ledger-only)
 ## 2026-10-05 — Project closed: [Billing sync] (billing-sync)
 ## 2026-10-04 — Project closed: plain-two (removed)
 ## 2026-10-03 — Project closed: plain
 ## 2026-10-03 — Project added: Widget export (widget-export)
 ## 2026-10-02 — Project added: kept
 ## 2026-10-02 — Project added: `ticked-one`
+## 2026-10-02 — Project added: [Ledger only] (ledger-only)
 ## 2026-10-02 — Project added: [Billing sync] (billing-sync)
 ## 2026-10-01 — Project added: Widget refresh (widget-refresh)
 ## 2026-10-01 — Project added: flagged
@@ -287,7 +289,7 @@ bash "$M" "$S"; ok "exits 0 with a heading that parses to no slug" "$?" 0
 sq() { jq -c "$1" "$S/.loopd/METRICS.json"; }
 ok "…schema_version" "$(sq .schema_version)" 6
 ok "…each slug, state and open_days" "$(sq '.projects | map_values([.state, .open_days])')" \
-  '{"billing-sync":["closed",3],"flagged":["closed",8],"kept":["closed",5],"plain":["closed",2],"plain-two":["closed",3],"ticked-one":["closed",4],"widget-export":["closed",5],"widget-refresh":["live",null]}'
+  '{"billing-sync":["closed",3],"flagged":["closed",8],"kept":["closed",5],"ledger-only":["closed",4],"plain":["closed",2],"plain-two":["closed",3],"ticked-one":["closed",4],"widget-export":["closed",5],"widget-refresh":["live",null]}'
 ok "…the slugless heading dropped and counted" "$(sq .dropped_records)" 1
 ok "a bundle with every heading parsed drops none" "$(q .dropped_records)" 0
 

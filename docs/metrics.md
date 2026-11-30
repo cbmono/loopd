@@ -178,10 +178,10 @@ tick counting as oversight. Its rows, each with its population:
   `mean_hours` and `median_hours` of `createdAt` → `mergedAt` over the merged PRs read —
   **live only**: a closed project's PRs are never read, so its tasks are not in it. Per project, `open_days` runs
   from the ledger's `Project added` heading to its `Project closed` heading. A heading's slug
-  is the first of a backticked token, a `/projects/<slug>/` path, a trailing `(slug)` and the
-  first word that names a project folder, live or in git history; failing that, a leading
-  backticked token, else the first word, else the path. A heading with none is counted in
-  `dropped_records`.
+  is the first of a leading backticked token, a `/projects/<slug>/` path, a trailing `(slug)`,
+  the first word and a backticked token in a note that names a project folder, live or in git
+  history; failing that, a leading backticked token, else the first word, else the path, else
+  the `(slug)`. A heading with none is counted in `dropped_records`.
 * **`tokens`.** `supervision` is the ledger ticks' usage and `role_agents` is the dispatches'
   usage, both from `series`. `merged_prs` comes from the `* TOTAL` lines alone: `per_pr` is
   the measured TOTAL tokens divided by the PRs those lines name (`prs`); `reflected_prs` counts

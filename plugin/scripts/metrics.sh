@@ -78,9 +78,10 @@ tick_ledger_read "$root" --all | awk -v known="$work/known" "$AWK_LIB"'
     if (match(s, /\/projects\/[^\/ ]+\//)) { t = substr(s, RSTART + 10, RLENGTH - 11); if (t ~ SLUG) w = t }
     if (match(s, /\([^()]*\)[[:space:]]*$/)) { t = substr(s, RSTART + 1); sub(/\)[[:space:]]*$/, "", t); if (t ~ SLUG) p = t }
     f = s; sub(/[[:space:]].*/, "", f); sub(/[,;:]+$/, "", f); if (f !~ SLUG) f = ""
-    if (b != "" && (b in kn)) return b; if (w != "" && (w in kn)) return w
+    if (lead && (b in kn)) return b; if (w != "" && (w in kn)) return w
     if (p != "" && (p in kn)) return p; if (f != "" && (f in kn)) return f
-    return lead ? b : (f != "" ? f : w)
+    if (b != "" && (b in kn)) return b
+    return lead ? b : (f != "" ? f : (w != "" ? w : p))
   }
   BEGIN { SLUG = "^[A-Za-z0-9][A-Za-z0-9._-]*$"; while ((getline l < known) > 0) kn[l] = 1 }
   /^\* TICK [0-9][0-9][0-9][0-9]-[0-9][0-9]-/ {
