@@ -101,8 +101,8 @@ ok "…and the same scanner finds it when it is there" "$(files_naming "$TMP" '"
 echo "== 6. the palette is the handoff's, the pinned keys hold their hex, the meanings hold =="
 BLUE='#5ea2ff'   # the machine's
 PINK='#ff7ac2'   # the human's
-LBLUE='#2f6fd6'  # the machine's on a light ground
-LPINK='#c2337f'  # the human's on a light ground
+LBLUE='#2457c0'  # the machine's on a light ground
+LPINK='#b02a70'  # the human's on a light ground
 palette()    { grep -oE '^#[0-9a-f]{6}' "$PALETTE"; }
 off_palette() { # <theme.json> -> the override keys whose colour is not a palette value
   jq -r '.overrides | to_entries[] | "\(.key)\t\(.value|ascii_downcase)"' "$1" \
@@ -128,11 +128,11 @@ dark:error                   #ff7ac2
 dark:permission              #ff7ac2
 dark:inactive                #6c7488
 dark:subtle                  #262c37
-light:claude                 #2f6fd6
-light:promptBorder           #2f6fd6
-light:briefLabelClaude       #2f6fd6
-light:error                  #c2337f
-light:permission             #c2337f
+light:claude                 #2457c0
+light:promptBorder           #2457c0
+light:briefLabelClaude       #2457c0
+light:error                  #b02a70
+light:permission             #b02a70
 light:inactive               #687184
 light:subtle                 #e2e6ed
 REQ
