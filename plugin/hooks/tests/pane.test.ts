@@ -3109,8 +3109,8 @@ test('GROUND: a light /theme draws the light set; dark, auto, another custom, ab
   const head = async () => (await ui.findAll({ type: 'Text' })).find((el: any) => el.text === 'PROJECTS')?.props.color
   const hint = async () => ((await ui.drawn()) as any).children.at(-1).children[0].props.color
   const cases: [unknown, string][] = [
-    [{ theme: 'light' }, '#b4532a'], [{ theme: 'light-ansi' }, '#b4532a'], [{ theme: 'light-daltonized' }, '#b4532a'],
-    [{ theme: 'custom:loopd:loopd-light' }, '#b4532a'],
+    [{ theme: 'light' }, '#9a3f22'], [{ theme: 'light-ansi' }, '#9a3f22'], [{ theme: 'light-daltonized' }, '#9a3f22'],
+    [{ theme: 'custom:loopd:loopd-light' }, '#9a3f22'],
     [{ theme: 'dark' }, '#FCA17D'], [{ theme: 'auto' }, '#FCA17D'], [{ theme: 'custom:loopd:loopd' }, '#FCA17D'],
     [{ theme: 'custom:other:light' }, '#FCA17D'], [{ theme: 'lightish' }, '#FCA17D'], [{ theme: 42 }, '#FCA17D'],
     [{}, '#FCA17D'],
@@ -3123,9 +3123,16 @@ test('GROUND: a light /theme draws the light set; dark, auto, another custom, ab
   answer = () => ({ deny: 'no settings' })
   await ui.press({ key: 'refresh' })
   expect(await head()).toBe('#FCA17D')
+  const texts = async () => await ui.findAll({ type: 'Text' })
+  const tinted = async () => [...new Set((await texts()).map((el: any) => el.props.backgroundColor).filter(Boolean))].sort()
+  expect(await tinted()).toEqual([])
   answer = () => ({ value: { theme: 'light' } })
   await ui.press({ key: 'refresh' })
   const mark = (await ui.findAll({ type: 'Text' })).find((el: any) => el.text === '▄')?.props.color
-  expect([await hint(), mark]).toEqual(['#c2337f', '#ff7ac2'])
+  expect([await hint(), mark]).toEqual(['#b02a70', '#ff7ac2'])
+  const tints = ['#dff3f1', '#e2f3e8', '#e5edfc', '#eef0f4', '#fce6f0']
+  expect(await tinted()).toEqual(tints)
+  expect((await texts()).filter((el: any) => tints.includes(el.props.color))).toEqual([])
+  expect((await texts()).find((el: any) => el.text === 'NEEDS YOU')?.props.backgroundColor).toBe('#fce6f0')
   await ui.unmount()
 })

@@ -168,8 +168,11 @@ the operator Metrics view's slate `#2c2f37` behind every other figure (the METRI
 text that was white `#f5f5f5` — values, names, the bold brand line — takes the theme's `text` key, so it reads on a light pane.
 **A light theme gets a light set.** Where `/theme` names `light`, `light-ansi`, `light-daltonized` or
 `custom:<plugin>:loopd-light`, rose, green, peach, sky, teal, grey and the update line's pink draw
-`#c2337f`, `#18794c`, `#b4532a`, `#2f6fd6`, `#047a7d`, `#566072` and `#c2337f`, each at least 4.5:1 on white;
-any other theme, `auto` included, or no answer keeps the colours above. The slate band and the mark keep theirs.
+`#b02a70`, `#18794c`, `#9a3f22`, `#2457c0`, `#04706b`, `#566072` and `#b02a70`, each at least 4.5:1 on white,
+on `#F3F3F1` and on its own pastel tint (owner, 2026-11-30). A tint is only a background: behind each
+project-row and in-progress status, the PR mark, the NEEDS YOU heading, the update line's two commands and
+a bar's open part. Any other theme, `auto` included, or no answer keeps the colours above and no tint.
+The slate band and the mark keep theirs.
 
 **Every button is one slash command** (`$.command.run`, as operator mode's Answer Questions is), and every hotkey is
 unique on the screen:

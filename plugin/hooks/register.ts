@@ -897,7 +897,7 @@ function draw($: any, e: any, now: number): any {
       const tailCols = cols(tail.map(([s]) => s).join(' · '))
       const title = fit(p.slug, W - 2 - (tailCols ? tailCols + 1 : 0))
       const parts = [seg(glyph + ' ', look), copyButton('copy-project-' + k, title, active || n ? TEXT : MUTED, okRef(p.ref) ? p.ref : '')]
-      if (tailCols) parts.push(seg(gap(2 + cols(title) + tailCols)), ...tail.map(([s, c], j) => seg((j ? ' · ' : '') + s, c)))
+      if (tailCols) parts.push(seg(gap(2 + cols(title) + tailCols)), ...tail.flatMap(([s, c], j) => tints.size ? [seg(j ? ' · ' : '', c), seg(s, chip(c))] : [seg((j ? ' · ' : '') + s, c)]))
       rows.push(pressRow(...parts))
       if (!active) return
       const live = p.tasks.filter(t => t.status !== 'cancelled')
@@ -905,7 +905,7 @@ function draw($: any, e: any, now: number): any {
       const sub: any[] = []
       if (live.length) {
         const fill = Math.floor(BAR * done / live.length)
-        sub.push(seg('█'.repeat(fill), FILL), seg('░'.repeat(BAR - fill), RULE), seg('  ' + done + '/' + live.length, MUTED))
+        sub.push(seg('█'.repeat(fill), FILL), seg('░'.repeat(BAR - fill), chip(RULE, FILL)), seg('  ' + done + '/' + live.length, MUTED))
       }
       if (p.phase_total) sub.push(seg((sub.length ? '  ' : '') + 'phases ' + p.phase_done + '/' + p.phase_total, MUTED))
       if (sub.length) rows.push(row(seg('  '), ...sub))
@@ -930,14 +930,14 @@ function draw($: any, e: any, now: number): any {
     for (const { path, head, title: text } of mine(progress)) {
       const word = c.tasks === null ? '?' : c.tasks[path] || '—'
       const [title, ...more] = wrap(text, Math.max(1, W - cols(head)), ROW_LINES, Math.max(1, W - cols(head) - cols(word) - 2))
-      rows.push(row(seg(head, WORK), seg(title, TEXT), seg(gap(cols(head) + cols(title) + cols(word))), seg(word, LOOK[word] || MUTED)))
+      rows.push(row(seg(head, WORK), seg(title, TEXT), seg(gap(cols(head) + cols(title) + cols(word))), seg(word, chip(LOOK[word] || MUTED))))
       for (const l of more) rows.push(row(seg(' '.repeat(cols(head))), seg(l, TEXT)))
     }
     // One row per in-session subagent, marked `in-session` where a task row names its session's word.
     for (const a of inSession) {
       const head = '   ' + a.type + '  ', word = 'in-session'
       const [title, ...more] = wrap(a.description || '—', Math.max(1, W - cols(head)), ROW_LINES, Math.max(1, W - cols(head) - cols(word) - 2))
-      rows.push(row(seg(head, WORK), seg(title, TEXT), seg(gap(cols(head) + cols(title) + cols(word))), seg(word, MUTED)))
+      rows.push(row(seg(head, WORK), seg(title, TEXT), seg(gap(cols(head) + cols(title) + cols(word))), seg(word, chip(MUTED))))
       for (const l of more) rows.push(row(seg(' '.repeat(cols(head))), seg(l, TEXT)))
     }
     othersLine(progress)
@@ -949,7 +949,7 @@ function draw($: any, e: any, now: number): any {
     if (mine(review).length === 0) rows.push(line('   none', MUTED))
     for (const { head, title: text, mark } of mine(review)) {
       const [title, ...more] = wrap(text, Math.max(1, W - cols(head)), ROW_LINES, Math.max(1, W - cols(head) - cols(mark)))
-      rows.push(row(seg(head, WORK), seg(title, TEXT), seg(mark, MUTED)))
+      rows.push(row(seg(head, WORK), seg(title, TEXT), ...(tints.size ? [seg(mark.slice(0, 2), MUTED), seg(mark.slice(2), chip(MUTED))] : [seg(mark, MUTED)])))
       for (const l of more) rows.push(row(seg(' '.repeat(cols(head))), seg(l, TEXT)))
     }
     othersLine(review)
@@ -957,7 +957,7 @@ function draw($: any, e: any, now: number): any {
     if (showNeed) {
       rows.push(line(' '))
       rows.push(line(' '))
-      rows.push(heading('NEEDS YOU', b.itemsUnknown ? null : counts.need_you, NEEDS_YOU, true))
+      rows.push(heading('NEEDS YOU', b.itemsUnknown ? null : counts.need_you, chip(NEEDS_YOU), true))
       rows.push(line(' '))
       if (need.length === 0 && !b.itemsUnknown) rows.push(line('   nothing', MUTED))
       const vw = Math.max(7, ...need.map(x => cols(x.verb)))
@@ -1033,7 +1033,7 @@ function draw($: any, e: any, now: number): any {
   const info = noteLive(now) ? note : answerQueued ? 'answer queued' : kind === 'ok' && countsGone() ? 'counts unavailable — run /loopd:init' : ''
   if (info) rows.push(line(fit(info, W), MUTED))
   if (updateDue()) {
-    const cmd = (s: string) => seg(s, { ...HINT, bold: true })
+    const cmd = (s: string) => seg(s, chip({ ...HINT, bold: true }))
     const head = 'Update available! Run: ', one = '/' + UPDATE, two = '/reload-plugins'
     if (cols(head + one + ', then ' + two) <= W) rows.push(row(seg(head, HINT), cmd(one), seg(', then ', HINT), cmd(two)))
     else {
@@ -1095,11 +1095,22 @@ const ON_SHADE = { color: '#f5f5f5' }
 const GATE = { color: '#ff7ac2' }
 const TUBE = { color: '#5ea2ff' }
 const HINT = { color: '#ff7ac2' }
-// On a light ground: each at least 4.5:1 on #ffffff. RULE, PLUM, the band and the mark stay.
-const LIGHT: Array<[{ color: string }, string]> = [[NEEDS_YOU, '#c2337f'], [DONE, '#18794c'], [HEAD, '#b4532a'],
-  [WORK, '#2f6fd6'], [FILL, '#047a7d'], [MUTED, '#566072'], [HINT, '#c2337f']]
-const SETS = LIGHT.map(([look, light]) => [look, look.color, light] as const)
-function paint(light: boolean): void { for (const [look, dark, lite] of SETS) look.color = light ? lite : dark }
+// On a light ground, Option A-pastel (owner, 2026-11-30): each text at least 4.5:1 on #ffffff, on #F3F3F1
+// and on its own tint, and the tint only ever a background. RULE, PLUM, the band and the mark stay.
+const LIGHT: Array<[{ color: string }, string, string]> = [[NEEDS_YOU, '#b02a70', '#fce6f0'], [DONE, '#18794c', '#e2f3e8'],
+  [HEAD, '#9a3f22', '#fbeae3'], [WORK, '#2457c0', '#e5edfc'], [FILL, '#04706b', '#dff3f1'], [MUTED, '#566072', '#eef0f4'],
+  [HINT, '#b02a70', '#fce6f0']]
+const SETS = LIGHT.map(([look, light, tint]) => [look, look.color, light, tint] as const)
+let tints = new Map<string, string>()
+function paint(light: boolean): void {
+  for (const [look, dark, lite] of SETS) look.color = light ? lite : dark
+  tints = new Map(light ? SETS.map(([, , lite, tint]) => [lite, tint] as [string, string]) : [])
+}
+// A chip, the NEEDS YOU heading, the hint's commands, a bar's track: the role's tint behind the look on a light ground.
+function chip(look: Record<string, unknown>, role: Record<string, unknown> = look): Record<string, unknown> {
+  const t = tints.get(role.color as string)
+  return t ? { ...look, backgroundColor: t } : look
+}
 // The theme /theme selected: a built-in light one or this plugin's loopd-light. Anything else, `auto` included, is dark.
 async function lightGround($: any): Promise<boolean> {
   let s: any = null
