@@ -70,6 +70,7 @@
 # that cannot reach production cannot harm it whatever it decides. This is not a
 # substitute for that audit.
 set -uo pipefail
+unset CDPATH
 
 # --------------------------------------------------------------- the instance-root guard
 # THIS BLOCK IS IDENTICAL IN agent-control.sh — keep them the same. It ships as a PLUGIN

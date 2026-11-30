@@ -3,7 +3,6 @@
 # cdpath-guard.test.sh — every *.sh under plugin/ and scripts/ that runs `cd` carries one
 # bare `unset CDPATH` line, directly after its first `set -` line, before its first `cd` and
 # its first `.`/`source`. With CDPATH exported, `$(cd x && pwd)` captures the path twice.
-# PENDING names the gate files not guarded yet; each must still hold a `cd` and lack the line.
 # Usage: cdpath-guard.test.sh — exit 1 on any gap.
 set -uo pipefail
 unset CDPATH
@@ -14,25 +13,6 @@ trap 'rm -rf "$TMP"' EXIT
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-62s (%s)\n' "$1" "$2"; pass=$((pass+1))
        else printf '  FAIL  %-62s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi }
-
-PENDING="
-plugin/hooks/deny-destructive.sh
-plugin/scripts/bundle-paths.sh
-plugin/scripts/check-dispatch.sh
-plugin/scripts/decision-stamp.sh
-plugin/scripts/dependent-prs.sh
-plugin/scripts/fold-answers.sh
-plugin/scripts/merge-hold.sh
-plugin/scripts/merge-permit.sh
-plugin/scripts/plugin-name.sh
-plugin/scripts/required-checks.sh
-plugin/scripts/resolve-autonomy.sh
-plugin/scripts/resolve-review-config.sh
-plugin/scripts/review-next.sh
-plugin/scripts/review-rounds.sh
-plugin/scripts/session-handoff.sh
-plugin/scripts/yolo-default.sh
-"
 
 first() { grep -nE "$1" "$2" | awk -F: 'NR == 1 { print $1 }'; }
 first_cd() { grep -nE '(^|[^A-Za-z0-9_./-])cd([[:space:]]|$)' "$1" | grep -vE '^[0-9]+:[[:space:]]*#' | awk -F: 'NR == 1 { print $1 }'; }
@@ -67,35 +47,24 @@ ok "under CDPATH=. the bare capture is two lines" "$(cd "$TMP" && CDPATH=. bash 
 ok "…and the guarded one is one"             "$(cd "$TMP" && CDPATH=. bash guarded.sh sub | wc -l | tr -d ' ')" 1
 
 echo
-echo "== SCAN: every plugin/ and scripts/ file that runs cd is guarded, PENDING aside =="
+echo "== SCAN: every plugin/ and scripts/ file that runs cd is guarded =="
 held=0; unguarded=""
 while IFS= read -r f; do
   holds_cd "$REPO/$f" || continue
   held=$((held + 1))
-  case "$PENDING" in *"
-$f
-"*) continue ;; esac
   why="$(gap "$REPO/$f")"
   [ -z "$why" ] || unguarded="$unguarded $f($why)"
 done <<EOF
 $(cd "$REPO" && find plugin scripts -name '*.sh' -type f | LC_ALL=C sort)
 EOF
 ok "the scan found files to check (not vacuous)" "$([ "$held" -ge 50 ] && echo yes || echo no)" yes
-ok "unguarded outside PENDING"               "${unguarded:-0}" 0
+ok "unguarded files"                         "${unguarded:-0}" 0
 
 echo
-echo "== PENDING: each entry is a gate file that still holds a cd and still lacks the line =="
-gates="$(sed -n '/^GATE_FILES="/,/^"/p' "$REPO/plugin/scripts/required-checks.sh")"
-stale=""
-for f in $PENDING; do
-  case "$gates" in *"
-$f
-"*) ;; *) stale="$stale $f(not in GATE_FILES)"; continue ;; esac
-  [ -f "$REPO/$f" ] || { stale="$stale $f(missing)"; continue; }
-  holds_cd "$REPO/$f" || { stale="$stale $f(holds no cd)"; continue; }
-  ! grep -qxF 'unset CDPATH' "$REPO/$f" || stale="$stale $f(already guarded)"
-done
-ok "PENDING entries to remove"               "${stale:-0}" 0
+echo "== BEHAVIOUR: a gate script run on a relative path under CDPATH=. =="
+want="$(cd "$REPO" && bash plugin/scripts/plugin-name.sh 2>/dev/null | sed -n 1p)"
+ok "plugin-name.sh prints PLUGIN_NAME= (not vacuous)" "${want%%=*}=" PLUGIN_NAME=
+ok "…and the same name with CDPATH=." "$(cd "$REPO" && CDPATH=. bash plugin/scripts/plugin-name.sh 2>/dev/null | sed -n 1p)" "$want"
 
 echo
 echo "pass=$pass fail=$fail"

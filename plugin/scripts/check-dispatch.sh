@@ -69,6 +69,7 @@
 #
 # Verified by tests/check-dispatch.test.sh.
 set -uo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 usage() {

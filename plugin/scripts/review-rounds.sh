@@ -149,6 +149,7 @@
 # No `set -e`: a `grep` that finds nothing and a sibling that exits 4 are both ANSWERS
 # here, not faults. Every failure path is explicit.
 set -uo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 usage() {

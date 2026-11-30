@@ -18,6 +18,7 @@
 # THE MECHANICAL MOVE ONLY. Baking the answer into `# Context` or a criterion is the
 # model's, before this runs; this script neither writes nor checks it.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '6,13p' "$0" >&2; exit 2; }

@@ -9,6 +9,7 @@
 # Exit: 0 auto · 1 escalate · 2 usage · 3 auto, but the record failed and the entry stays open.
 # Reasoning: the companion's AUTONOMY.md, its "Questions under" section.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2

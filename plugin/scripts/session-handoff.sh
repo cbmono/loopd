@@ -39,6 +39,7 @@
 # human sits `blocked` with that list in `needs`, and `claude attach` showed nothing the
 # string did not. Reasoning: docs/pm-design.md#step-4. Verified by tests/session-handoff.test.sh.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
