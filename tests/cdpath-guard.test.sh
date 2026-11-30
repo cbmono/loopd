@@ -34,8 +34,8 @@ plugin/scripts/session-handoff.sh
 plugin/scripts/yolo-default.sh
 "
 
-first() { grep -nE "$1" "$2" | head -1 | cut -d: -f1; }
-first_cd() { grep -nE '(^|[^A-Za-z0-9_./-])cd([[:space:]]|$)' "$1" | grep -vE '^[0-9]+:[[:space:]]*#' | head -1 | cut -d: -f1; }
+first() { grep -nE "$1" "$2" | awk -F: 'NR == 1 { print $1 }'; }
+first_cd() { grep -nE '(^|[^A-Za-z0-9_./-])cd([[:space:]]|$)' "$1" | grep -vE '^[0-9]+:[[:space:]]*#' | awk -F: 'NR == 1 { print $1 }'; }
 holds_cd() { [ -n "$(first_cd "$1")" ]; }
 
 gap() { # <file> — prints why the file is not guarded, nothing when it is
