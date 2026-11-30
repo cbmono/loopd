@@ -42,7 +42,7 @@ trap 'rm -rf "$work"; rmdir "$lock" 2>/dev/null' EXIT
 rec="$work/rec.ndjson"
 shopt -s nullglob
 export LC_ALL=C
-SCHEMA=5
+SCHEMA=6
 
 AWK_LIB='
 function san(s) { gsub(/[^A-Za-z0-9._\/:@+-]/, "_", s); return s }
@@ -71,7 +71,18 @@ awk "$AWK_LIB"'
 
 ledger="$(tick_ledger_files "$root" --all)" && [ -n "$ledger" ] \
   || die 2 "cannot read the tick ledger ($AB_LEDGER, $AB_LEDGER_DIR/)"
-tick_ledger_read "$root" --all | awk "$AWK_LIB"'
+for d in "$root"/projects/*/ "$hist"/*/; do d="${d%/}"; printf '%s\n' "${d##*/}"; done > "$work/known"
+tick_ledger_read "$root" --all | awk -v known="$work/known" "$AWK_LIB"'
+  function slugof(s,   t, b, w, p, f, lead) {
+    if (match(s, /`[^`]+`/)) { t = substr(s, RSTART + 1, RLENGTH - 2); if (t ~ SLUG) { b = t; lead = RSTART == 1 } }
+    if (match(s, /\/projects\/[^\/ ]+\//)) { t = substr(s, RSTART + 10, RLENGTH - 11); if (t ~ SLUG) w = t }
+    if (match(s, /\([^()]*\)[[:space:]]*$/)) { t = substr(s, RSTART + 1); sub(/\)[[:space:]]*$/, "", t); if (t ~ SLUG) p = t }
+    f = s; sub(/[[:space:]].*/, "", f); sub(/[,;:]+$/, "", f); if (f !~ SLUG) f = ""
+    if (b != "" && (b in kn)) return b; if (w != "" && (w in kn)) return w
+    if (p != "" && (p in kn)) return p; if (f != "" && (f in kn)) return f
+    return lead ? b : (f != "" ? f : w)
+  }
+  BEGIN { SLUG = "^[A-Za-z0-9][A-Za-z0-9._-]*$"; while ((getline l < known) > 0) kn[l] = 1 }
   /^\* TICK [0-9][0-9][0-9][0-9]-[0-9][0-9]-/ {
     o = index($0, " open: "); c = index($0, " close: ")
     if (o > 0 && (c == 0 || c > o)) {
@@ -94,8 +105,8 @@ tick_ledger_read "$root" --all | awk "$AWK_LIB"'
   }
   /^## [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9] .* Project (added|closed|re-closed): / {
     ev = ($0 ~ /Project added: /) ? "added" : "closed"
-    s = $0; sub(/.* Project (added|closed|re-closed): /, "", s); sub(/[ `].*/, "", s)
-    printf "{\"k\":\"proj\",\"slug\":%s,\"event\":\"%s\",\"date\":%s}\n", q(s), ev, q($2)
+    s = $0; sub(/.* Project (added|closed|re-closed): /, "", s)
+    printf "{\"k\":\"proj\",\"slug\":%s,\"event\":\"%s\",\"date\":%s}\n", q(slugof(s)), ev, q($2)
   }' >> "$rec" || die 2 "cannot read the tick ledger ($AB_LEDGER, $AB_LEDGER_DIR/)"
 
 tasks=("$root"/projects/*/tasks/*.md "$hist"/*/tasks/*.md)
@@ -240,7 +251,7 @@ printf '{"k":"named","n":%d}\n' "$(grep -c . "$work/named")" >> "$rec"
 self="$(jq -r '.ownerGithubUser // empty | strings' "$root/instance.config.local.json" 2>/dev/null)"
 [ -n "$self" ] || self="$(jq -r '.ownerGithubUser // empty | strings' "$root/instance.config.json" 2>/dev/null)"
 prev="$work/prev.json"
-jq -e --argjson v "$SCHEMA" 'objects | select(.schema_version | IN(2, 3, 4, $v))' "$out" > "$prev" 2>/dev/null || : > "$prev"
+jq -e --argjson v "$SCHEMA" 'objects | select(.schema_version | IN(2, 3, 4, 5, $v))' "$out" > "$prev" 2>/dev/null || : > "$prev"
 
 { printf '{"k":"holds","names":['
   sep=""; for h in "$root/$AB_MERGE_HOLDS"/*; do printf '%s"%s"' "$sep" "$(basename "$h" | tr -cd 'A-Za-z0-9._-')"; sep=,; done
@@ -260,8 +271,11 @@ def median: if length == 0 then null else sort | (length / 2 | floor) as $i
 def tok: if . == null then "?" elif . >= 1000000 then "\(. / 100000 | round / 10)M" elif . >= 1000 then "\(. / 1000 | round)k" else tostring end;
 def pct: if . == null then "?" else "\(. * 100 | round)%" end;
 def none: {source: "none"};
+def keyed: map(select(.key != null)) | from_entries;
+def keyless: {proj: "slug", cost: "id", pr: "ref", auto: "slug", c: "source", t: "key"} as $f
+  | [$r[] | select($f[.k] != null and .[$f[.k]] == null)] | length;
 def tally(f): group_by(f) | map({key: (.[0] | f // "unset"), value: {dispatches: length,
-  measured: (map(select(.tokens != null)) | length), tokens: (map(.tokens // empty) | total)}}) | from_entries;
+  measured: (map(select(.tokens != null)) | length), tokens: (map(.tokens // empty) | total)}}) | keyed;
 def prsource: split("/") | "\(.[-3])-pr-\(.[-1])";
 def prref: split("/") | "\(.[-4])/\(.[-3])#\(.[-1])";
 def gh($s; f): {source: "gh", stale: $s} + f;
@@ -271,19 +285,19 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
 | (recs("holds")[0].names // []) as $marks
 | (recs("hist")[0].state // "unknown" | split(" ")) as $H
 | recs("open") as $opens | recs("ym") as $ym | (recs("named")[0].n // 0) as $named
-| (recs("cost") | map({key: .id, value: .tokens}) | from_entries) as $CT
-| (recs("pr") | map({key: .ref, value: .}) | from_entries) as $PR
-| (recs("auto") | map({key: .slug, value: .mode}) | from_entries) as $AUTO
+| (recs("cost") | map({key: .id, value: .tokens}) | keyed) as $CT
+| (recs("pr") | map({key: .ref, value: .}) | keyed) as $PR
+| (recs("auto") | map({key: .slug, value: .mode}) | keyed) as $AUTO
 | ($ym | map(select(.owner != null) | "\(.owner)/\(.repo)#\(.n)") | unique) as $YMQ
 | ($ym | map(select(.owner == null) | "\(.repo)#\(.n)") | unique) as $YMB
-| ($PR | keys | map(split("/")[1]) | group_by(.) | map({key: .[0], value: length}) | from_entries) as $BN
-| ($tasks | map(.project as $p | (.prs + .pr_field)[] | {key: prref, value: $p}) | from_entries) as $PP
+| ($PR | keys | map(split("/")[1]) | group_by(.) | map({key: .[0], value: length}) | keyed) as $BN
+| ($tasks | map(.project as $p | (.prs + .pr_field)[] | {key: prref, value: $p}) | keyed) as $PP
 | def tickcost($l): ($l | map(select(.id != null and (.id as $i | $CT | has($i))))) as $j
     | {ticks: ($j | length), measured: ($j | map(select($CT[.id] != null)) | length),
        unknown: ($j | map(select($CT[.id] == null)) | length), tokens: ($j | map($CT[.id] // empty) | total)};
   ($opens + ($ticks | map(select(.idle and .id != null)))) as $ltk
 | (if $self != "" then [$self] else $ltk | map(select(.id as $i | $CT | has($i))) | map(.login) | unique end) as $mine
-| ($cites | map({key: .source, value: .kept}) | from_entries) as $C
+| ($cites | map({key: .source, value: .kept}) | keyed) as $C
 | (if ($s | map(.ticks_measured) | add // 0) == 0 then null else ($s | map(.tick_tokens // 0) | add) end) as $sup
 | (if ($s | map(.dispatches_measured) | add // 0) == 0 then null else ($s | map(.dispatch_tokens // 0) | add) end) as $bg
 | ($tasks | map(
@@ -302,13 +316,13 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
         pr_opened: ((.prs + .pr_field) | map(prref | $PR[.].pr.created_at // empty) | min),
         pr_merged: ((.prs + .pr_field) | map(prref | $PR[.].pr.merged_at // empty) | max),
         stall_count, open_questions,
-        cited: (if ($kept | length) == 0 then null else ($kept | add > 0) end)}}) | from_entries) as $T
+        cited: (if ($kept | length) == 0 then null else ($kept | add > 0) end)}}) | keyed) as $T
 | ($T | to_entries | map(.value)) as $tv
 | ($tv | map(select(.reflected != null))) as $done
 | ($done | map(select(.tokens_from == "total"))) as $totals
 | ($proj | group_by(.slug) | map({key: .[0].slug, value: {
     added: (map(select(.event == "added") | .date) | min),
-    closed: (map(select(.event == "closed") | .date) | max)}}) | from_entries) as $L
+    closed: (map(select(.event == "closed") | .date) | max)}}) | keyed) as $L
 | ((($L | keys) + ($tv | map(.project))) | unique | map(. as $k
     | ($tv | map(select(.project == $k))) as $pt | ($L[$k] // {}) as $l
     | {key: $k, value: {state: (if $l.closed != null or ($pt | length > 0 and all(.from == "history")) then "closed" else "live" end),
@@ -317,14 +331,14 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
         tasks: ($pt | length), tasks_reflected: ($pt | map(select(.reflected != null)) | length),
         dispatches: ($pt | map(.dispatches) | add // 0),
         tokens: ($pt | map(.tokens // empty) | total),
-        merged_prs: ($pt | prs | total)}}) | from_entries) as $P
+        merged_prs: ($pt | prs | total)}}) | keyed) as $P
 | ($ticks | map(select(.idle) | if .id != null and $CT[.id] != null then .tokens = $CT[.id] else . end)) as $idle
 | ($PR | to_entries | map(.value) | map(select(.pr.state == "MERGED"))
    | map(. + {loop: (.ref as $r | ($r | split("/")[1]) as $b
        | ($YMQ | index([$r]) != null) or (($YMB | index([$b]) != null) and $BN[$b] == 1))})) as $M
 | ($M | map(select(.loop | not)) | map({key: .ref, value: (($AUTO[$PP[.ref] // ""] // null) as $a
     | if $a != null and $a != "yolo" then "gated"
-      elif ((.quality.x_rows // "0") | tonumber? // 0) > 0 then "criteria" else "unknown" end)}) | from_entries) as $NOT
+      elif ((.quality.x_rows // "0") | tonumber? // 0) > 0 then "criteria" else "unknown" end)}) | keyed) as $NOT
 | ($M | map(select((.quality | type) == "object" and (.rounds.coderabbit | type) == "number"))) as $Q
 | ($Q | map(.quality.cr_findings | select(. != "-") | tonumber)) as $crf
 | ($Q | map([.rounds.coderabbit - 1, 0] | max)) as $qfix
@@ -357,6 +371,7 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
 | {
   schema_version: $schema,
   generated_at: $now,
+  dropped_records: keyless,
   headline: {
     delegation_share: (if $share == null then "?" else "\($share | pct) role agents" end),
     tokens_per_merged_pr: ($perpr | tok),
@@ -408,7 +423,7 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
     ready_pr_to_merge_hours: gh($ghfail; {prs: ($r2m | length), mean_hours: ($r2m | mean)})},
   self_merge: {source: "gh+ledger", stale: $ghfail, merged_prs: ($M | length), loop: $loops,
     owner: (($M | length) - $loops), rate: ratio($loops; $M | length),
-    reasons: ($NOT | [.[]] | group_by(.) | map({key: .[0], value: length}) | from_entries), not_self_merged: $NOT},
+    reasons: ($NOT | [.[]] | group_by(.) | map({key: .[0], value: length}) | keyed), not_self_merged: $NOT},
   quality: gh($ghfail; {prs_named: $named, prs_read: ($PR | map(select(.pr != null)) | length), merged_prs: ($Q | length),
     cr_reviewed_prs: ($crf | length), cr_findings: ($crf | total), cr_findings_per_pr: ($crf | mean),
     fix_rounds: ($qfix | total), fix_rounds_per_pr: ($qfix | mean),
@@ -428,7 +443,7 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
       idle_measured: ($idlem | map(select(.month == $m)) | length),
       merged_prs: ($done | map(select(.reflected[0:7] == $m)) | prs | add // 0),
       answers: ($ans | map(select(.month == $m)) | length),
-      citations: ($cites | map(select(.month == $m)) | length)}}) | from_entries)
+      citations: ($cites | map(select(.month == $m)) | length)}}) | keyed)
 } as $o
 | if $ghfail and ($prev | length) > 0 then $prev[0] as $p | def st: if type == "object" then . + {stale: true} else . end;
     $o | .self_merge = ($p.self_merge | st) | .quality = ($p.quality | st)

@@ -143,7 +143,7 @@ q() { jq -c "$1" "$F" 2>/dev/null; }
 
 echo "== it writes the file =="
 calls; bash "$M" "$B"; ok "exit 0" "$?" 0
-ok "schema_version" "$(q .schema_version)" 5
+ok "schema_version" "$(q .schema_version)" 6
 ok "generated_at is UTC and pinned" "$(q .generated_at)" '"2026-11-01T00:00:00Z"'
 ok "one object per family" "$(q '[.delegation,.time,.tokens,.idle_tick_spend,.blocked_by_cause,.owner_response,.self_merge,.quality,.kb_efficiency] | map(type) | unique')" '["object"]'
 ok "headline holds five strings" "$(q '.headline | map_values(type) | [.delegation_share,.tokens_per_merged_pr,.idle_tick_spend,.top_block_cause,.self_merge_rate] | unique')" '["string"]'
@@ -262,6 +262,35 @@ ok "a deleted METRICS.json rebuilds byte-identical" "$(cmp -s "$F" "$TMP/first.j
 
 ok "a quoted frontmatter scalar is unquoted" "$(q '.tasks["alpha/task-001-done"] | [.status, .created]')" '["done","2026-10-01T00:00:00Z"]'
 
+echo "== every Project added/closed heading shape parses to its slug =="
+S="$TMP/shapes"; mkdir -p "$S/.loopd"; echo '{}' > "$S/instance.config.json"; echo '{}' > "$S/.loopd/SNAPSHOT.json"
+for p in widget-refresh widget-export billing-sync; do mkdir -p "$S/projects/$p"; printf -- '---\ntype: Project\n---\n' > "$S/projects/$p/project.md"; done
+cat > "$S/.loopd/log.md" <<'LOG'
+## 2026-10-10 — Project closed: [Untitled] (see notes)
+## 2026-10-09 — Project closed: flagged (shipped behind `--dry-run`, then `yolo`)
+## 2026-10-08 — Project closed: Widget export (widget-export)
+## 2026-10-07 — Project closed: kept (retained deliverables, 3/3)
+## 2026-10-06 — Project closed: `ticked-one` (4/4, four PRs, folder removed)
+## 2026-10-05 — Project closed: [Billing sync] (billing-sync)
+## 2026-10-04 — Project closed: plain-two (removed)
+## 2026-10-03 — Project closed: plain
+## 2026-10-03 — Project added: Widget export (widget-export)
+## 2026-10-02 — Project added: kept
+## 2026-10-02 — Project added: `ticked-one`
+## 2026-10-02 — Project added: [Billing sync] (billing-sync)
+## 2026-10-01 — Project added: Widget refresh (widget-refresh)
+## 2026-10-01 — Project added: flagged
+## 2026-10-01 — Project added: plain-two
+## 2026-10-01 — Project added: plain
+LOG
+bash "$M" "$S"; ok "exits 0 with a heading that parses to no slug" "$?" 0
+sq() { jq -c "$1" "$S/.loopd/METRICS.json"; }
+ok "…schema_version" "$(sq .schema_version)" 6
+ok "…each slug, state and open_days" "$(sq '.projects | map_values([.state, .open_days])')" \
+  '{"billing-sync":["closed",3],"flagged":["closed",8],"kept":["closed",5],"plain":["closed",2],"plain-two":["closed",3],"ticked-one":["closed",4],"widget-export":["closed",5],"widget-refresh":["live",null]}'
+ok "…the slugless heading dropped and counted" "$(sq .dropped_records)" 1
+ok "a bundle with every heading parsed drops none" "$(q .dropped_records)" 0
+
 echo "== fix rounds are per merged PR, not per task =="
 R="$TMP/rounds"; mkdir -p "$R/.loopd" "$R/projects/p/tasks"; echo '{}' > "$R/instance.config.json"; echo '{}' > "$R/.loopd/SNAPSHOT.json"
 grep '^\* TICK' "$B/.loopd/log.md" > "$R/.loopd/log.md"
@@ -285,6 +314,9 @@ cp "$V/.loopd/METRICS.json" "$TMP/schema4.json"
 jq '.schema_version = 4 | .self_merge.merged_prs = 41' "$TMP/schema4.json" > "$V/.loopd/METRICS.json"
 GH_OFFLINE=1 bash "$M" "$V"
 ok "a schema-4 previous file is kept by the guard" "$(vq .self_merge.merged_prs)" 41
+jq '.schema_version = 5 | .self_merge.merged_prs = 42' "$TMP/schema4.json" > "$V/.loopd/METRICS.json"
+GH_OFFLINE=1 bash "$M" "$V"
+ok "a schema-5 previous file is kept by the guard" "$(vq .self_merge.merged_prs)" 42
 
 echo "== an idle ledger with no usage is unknown, never zero =="
 I="$TMP/idle"; mkdir -p "$I/.loopd"; echo '{}' > "$I/instance.config.json"; echo '{}' > "$I/.loopd/SNAPSHOT.json"
@@ -429,7 +461,7 @@ rm "$RUN"; mv "$TMP/run-real" "$RUN"
 echo "== the key allowlist =="
 ALLOWED='pm_ticks ticks_without_row unknown tick_cost mean_hours loop rate reasons not_self_merged criteria gated
 prs_named prs_read cr_reviewed_prs cr_findings cr_findings_per_pr first_round_merge_share x_rows_per_pr
-schema_version generated_at headline delegation_share tokens_per_merged_pr idle_tick_spend top_block_cause self_merge_rate
+schema_version generated_at dropped_records headline delegation_share tokens_per_merged_pr idle_tick_spend top_block_cause self_merge_rate
 delegation source stale unit role_agent_tokens supervision_tokens share_role_agents by_role by_model dispatches measured tokens main_session label sessions
 time tasks_reflected mean_draft_hours mean_queued_hours mean_in_flight_hours median_draft_hours median_queued_hours median_in_flight_hours median_hours mean_working_hours mean_waiting_hours projects_closed mean_project_open_days pr_open_to_merge_hours
 supervision role_agents supervision_ticks supervision_ticks_measured merged_prs totals prs reflected_prs per_pr fix_rounds fix_rounds_per_pr
@@ -570,8 +602,8 @@ named() { # <label> <want-substring> — exit 4 with a named error
   out="$(rep "$V")"; ok "$1: exit 4" "$?" 4; ok "…named" "$(has "$out" "metrics-report: .loopd/METRICS.json $2")" 1; }
 : > "$V/.loopd/METRICS.json"; named "a zero-byte file" "is empty"
 head -c 300 "$TMP/report-before.json" > "$V/.loopd/METRICS.json"; named "a truncated file" "is truncated or not JSON"
-variant '.schema_version = 6'; named "an unknown schema" 'has an unknown schema_version 6'
-variant 'del(.periods)'; named "a missing section" "is missing a section of schema 5"
+variant '.schema_version = 7'; named "an unknown schema" 'has an unknown schema_version 7'
+variant 'del(.periods)'; named "a missing section" "is missing a section of schema 6"
 variant '.'; out="$(cd "$V" && PATH="$TMP/nojq" "$BASH" "$MR" 2>&1)"; rc=$?
 ok "without jq: exit 2 and a named error" "$rc $(has "$out" 'jq not found')" "2 1"
 ok "metrics-report.sh never uses python3" "$(grep -c python3 "$MR" | tr -d ' ')" 0
