@@ -133,7 +133,7 @@ light:promptBorder           #2457c0
 light:briefLabelClaude       #2457c0
 light:error                  #b02a70
 light:permission             #b02a70
-light:inactive               #687184
+light:inactive               #566072
 light:subtle                 #e2e6ed
 REQ
 }

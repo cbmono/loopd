@@ -53,15 +53,14 @@
 #2457c0  --loopd-light-blue       claude, the machine's on a light ground; the pane's work
 #b02a70  --loopd-light-pink       permission, error, warning: the human's on a light ground; the pane's needs and hint
 #18794c  --loopd-light-done       success, briefLabelYou; the pane's done
-#566072  --loopd-light-muted      remember; the pane's muted
+#566072  --loopd-light-muted      remember, inactive (owner, Q18); the pane's muted, its Refresh and Close
 #9a3f22  --loopd-light-heading    the pane's heading
 #04706b  --loopd-light-fill       the pane's bar fill
-#687184  --loopd-light-dim        inactive
 #c9d0db  --loopd-light-line-strong bashBorder
-#e2e6ed  --loopd-light-line       subtle, rate_limit_empty
+#e2e6ed  --loopd-light-line       subtle, rate_limit_empty; the pane's rules
 #fbeae3  --loopd-light-heading-tint background only
 #e5edfc  --loopd-light-work-tint  background only
 #dff3f1  --loopd-light-fill-tint  background only: the pane's bar track
 #e2f3e8  --loopd-light-done-tint  background only
 #fce6f0  --loopd-light-needs-tint background only
-#eef0f4  --loopd-light-muted-tint background only
+#eef0f4  --loopd-light-muted-tint background only: the pane's Metrics band
