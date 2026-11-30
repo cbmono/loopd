@@ -116,8 +116,9 @@ its own. A stale `headline.self_merge_rate` ends in ` (stale)`.
 
 | Key | Value |
 |---|---|
-| `schema_version` | `5` (task-006 added `pane`, task-011 the medians and `closed_projects`, task-013 `tokens.merged_prs.reflected_prs` and the per reflected PR rows). Bumped only when a key is added, in `metrics.sh`, the pane's `METRICS_VERSION` and `metrics-report.sh`'s together (`tests/metrics-version.test.sh`) |
+| `schema_version` | `6` (task-006 added `pane`, task-011 the medians and `closed_projects`, task-013 `tokens.merged_prs.reflected_prs` and the per reflected PR rows, 6 `dropped_records`). Bumped only when a key is added, in `metrics.sh`, the pane's `METRICS_VERSION` and `metrics-report.sh`'s together (`tests/metrics-version.test.sh`) |
 | `generated_at` | UTC, `YYYY-MM-DDTHH:MM:SSZ` (`METRICS_NOW` pins it for tests) |
+| `dropped_records` | an integer: input records with no key (a ledger `Project added`/`closed` heading that names no slug) left out of every keyed map rather than aborting the run. JSON only; the pane and `/loopd:metrics` do not show it |
 | `headline` | five ready-formatted strings, below |
 | `pane` | the `/pane` Metrics view's figures, ready to draw, below |
 | `delegation`, `time`, `tokens`, `idle_tick_spend`, `blocked_by_cause`, `owner_response`, `self_merge`, `quality`, `kb_efficiency` | one object per family |
@@ -176,7 +177,11 @@ tick counting as oversight. Its rows, each with its population:
   the middle two, and of none `null`. `pr_open_to_merge_hours` (`source: gh`) is the
   `mean_hours` and `median_hours` of `createdAt` → `mergedAt` over the merged PRs read —
   **live only**: a closed project's PRs are never read, so its tasks are not in it. Per project, `open_days` runs
-  from the ledger's `Project added` heading to its `Project closed` heading.
+  from the ledger's `Project added` heading to its `Project closed` heading. A heading's slug
+  is the first of a leading backticked token, a `/projects/<slug>/` path, a trailing `(slug)`,
+  the first word and a backticked token in a note that names a project folder, live or in git
+  history; failing that, a leading backticked token, else the first word, else the path, else
+  the `(slug)`. A heading with none is counted in `dropped_records`.
 * **`tokens`.** `supervision` is the ledger ticks' usage and `role_agents` is the dispatches'
   usage, both from `series`. `merged_prs` comes from the `* TOTAL` lines alone: `per_pr` is
   the measured TOTAL tokens divided by the PRs those lines name (`prs`); `reflected_prs` counts
