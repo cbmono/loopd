@@ -178,18 +178,23 @@ tier 16  '94' '95' COLORTERM= TERM=xterm PATH="$(stub_tput 8):$PATH"
 # palette is the correct output — which is also what makes the tier above non-vacuous.
 tier 'no terminfo' '94' '95' COLORTERM= TERM=xterm-256color \
   PATH="$(stub_tput fail):$PATH"
-for code in '[94m' '[95m' '[1;93m'; do
+for code in '[94m' '[95m'; do
   assert "the 3/4-bit tier still carries $code" "$(eq "$(grep -cF -- "$code" "$THEME")" 1)"
 done
-# EVERY ESCAPE THE THEME HELPER SPELLS IS ONE cli-theme.json DEFINES — nothing composed.
+# INK AND MUTED ARE THE TERMINAL'S OWN FOREGROUND, bold and faint, in every tier (owner,
+# 2026-11-30, theme-light-and-desktop/task-001): one spelling each, and no tier overrides it.
+assert "ink is bold on the default foreground, spelled once" "$(eq "$(grep -cF -- 'T_INK="${esc}[1;39m"' "$THEME")" 1)"
+assert "muted is faint on the default foreground, spelled once" "$(eq "$(grep -cF -- 'T_MUTED="${esc}[2m"' "$THEME")" 1)"
+assert "…and nothing else sets ink or muted" "$(eq "$(grep -oE 'T_(INK|MUTED)="\$' "$THEME" | grep -c .)" 2)"
+# EVERY HUE ESCAPE THE THEME HELPER SPELLS IS ONE cli-theme.json DEFINES — nothing composed.
 # The one addition is T_GREEN, the brand's #76d6a4 (theme-palette.txt) and its nearest 256
 # code, by the owner's decision of 2026-10-18 (interactive-board/task-007).
 assert "every truecolor escape in cli-theme.sh is a cli-theme.json value" \
   "$(eq "$(grep -oE '38;2;[0-9;]+' "$THEME" | sort -u \
-      | grep -vcE '^(38;2;94;162;255|38;2;255;122;194|38;2;233;237;244|38;2;154;164;181|38;2;108;116;136|38;2;118;214;164)$')" 0)"
+      | grep -vcE '^(38;2;94;162;255|38;2;255;122;194|38;2;108;116;136|38;2;118;214;164)$')" 0)"
 assert "every 256-colour escape in cli-theme.sh is a cli-theme.json value" \
   "$(eq "$(grep -oE '38;5;[0-9]+' "$THEME" | sort -u \
-      | grep -vcE '^38;5;(75|212|255|248|243|115)$')" 0)"
+      | grep -vcE '^38;5;(75|212|243|115)$')" 0)"
 
 # =======================================================================================
 echo "== 3. the opt-outs leave the three rows with NO SGR at all =="

@@ -24,13 +24,17 @@ Joining somebody's bundle and running two commands, no more: [`docs/getting-star
 **It also ships a colour theme.** `themes/loopd.json`, declared by `experimental.themes`
 and listed in `/theme` as `custom:loopd:loopd` — select it there, because nothing
 here writes your `theme` setting. Blue is the machine's and pink is yours; green #76d6a4
-marks done, and a dark tint of it sits behind your past prompts. For a light terminal,
-`themes/loopd-light.json` is listed as `custom:loopd:loopd-light`: the same meanings on the
-`light` base, with the palette's deep blue #2a5090 and deep pink #c9548f so both read on white,
-and the soft pink #ffc7e5 behind your past prompts. Every colour comes from
+marks done, and a dark tint of it sits behind your past prompts. Every colour comes from
 [`tests/fixtures/theme-palette.txt`](../tests/fixtures/theme-palette.txt); the token names a
 theme file may use are listed once, in
 [`tests/fixtures/theme-tokens.txt`](../tests/fixtures/theme-tokens.txt).
+For a light terminal, pick `custom:loopd:loopd-light` (`themes/loopd-light.json`) in `/theme`, as
+nothing selects it for you: the same meanings on the `light` base, blue #2457c0 and pink #b02a70 so
+both read on white, the soft pink #ffc7e5 behind your past prompts. The
+pane follows the `/theme` name, not the terminal's colours, and draws its light colours on any light
+theme, built-in ones included, in the terminal — under `auto` or any other theme it keeps its dark
+ones. The desktop app takes no plugin theme, so there the pane draws theme keys its own light or dark
+appearance paints.
 
 **What ships here, and the one thing that does not.** An installed plugin is the CONTENTS
 of this directory — `agents/ evals/ hooks/ scripts/ skills/ themes/` and, since task-022, the three

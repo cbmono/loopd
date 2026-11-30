@@ -728,7 +728,7 @@ function draw($: any, e: any, now: number): any {
     return [...marks.map(([indent, pink, blue], i) => {
       const pad = seg(' '.repeat(lw - cols(indent + pink + blue) + 1))
       return row(seg(indent), seg(pink, GATE), seg(blue, TUBE),
-        ...(i === 1 ? [pad, seg(fit(brandLine, room), { ...TEXT, bold: true })] : i === 2 ? [pad, seg('─'.repeat(Math.max(1, room)), RULE)] : []))
+        ...(i === 1 ? [pad, seg(fit(brandLine, room), { ...TEXT, bold: true })] : i === 2 ? [pad, seg('─'.repeat(Math.max(1, room)), LINE)] : []))
     }), ...(at ? [row(seg(gap(cols(at))), seg(at, MUTED))] : [])]
   }
 
@@ -885,7 +885,7 @@ function draw($: any, e: any, now: number): any {
       }
       rows.push(line(' '))
       // closable is finished work, its close a NEEDS YOU row once closeAfterDays pass; status done is a closed, retained folder.
-      const [glyph, look] = p.closable ? ['✓', DONE] : active ? ['●', WORK] : p.status === 'paused' ? ['○', MUTED] : p.status === 'done' ? ['✓', MUTED] : ['·', MUTED]
+      const [glyph, look] = p.closable ? ['✓', DONE] : active ? ['●', WORK] : p.status === 'paused' ? ['○', MUTED] : p.status === 'done' ? ['✓', CLOSED] : ['·', MUTED]
       const tail: [string, Record<string, unknown>][] = []
       if (n) tail.push([needYou(n), NEEDS_YOU])
       // Off task_sessions, never the snapshot: the PM tick has no key there, so it never marks a project.
@@ -893,11 +893,11 @@ function draw($: any, e: any, now: number): any {
       if (group === 0 && ts && Object.entries(ts).some(([k, s]) => s === 'working' && (k.match(TASK_KEY) || [])[1] === p.ref)) tail.push(['running', DONE])
       if (p.closable) tail.push(['done', DONE])
       else if (p.status === 'paused') tail.push(['paused', MUTED])
-      else if (p.status === 'done') tail.push(['closed', MUTED])
+      else if (p.status === 'done') tail.push(['closed', CLOSED])
       const tailCols = cols(tail.map(([s]) => s).join(' · '))
       const title = fit(p.slug, W - 2 - (tailCols ? tailCols + 1 : 0))
       const parts = [seg(glyph + ' ', look), copyButton('copy-project-' + k, title, active || n ? TEXT : MUTED, okRef(p.ref) ? p.ref : '')]
-      if (tailCols) parts.push(seg(gap(2 + cols(title) + tailCols)), ...tail.map(([s, c], j) => seg((j ? ' · ' : '') + s, c)))
+      if (tailCols) parts.push(seg(gap(2 + cols(title) + tailCols)), ...tail.flatMap(([s, c], j) => tints.size ? [seg(j ? ' · ' : '', c), seg(s, chip(c))] : [seg((j ? ' · ' : '') + s, c)]))
       rows.push(pressRow(...parts))
       if (!active) return
       const live = p.tasks.filter(t => t.status !== 'cancelled')
@@ -905,7 +905,7 @@ function draw($: any, e: any, now: number): any {
       const sub: any[] = []
       if (live.length) {
         const fill = Math.floor(BAR * done / live.length)
-        sub.push(seg('█'.repeat(fill), FILL), seg('░'.repeat(BAR - fill), RULE), seg('  ' + done + '/' + live.length, MUTED))
+        sub.push(seg('█'.repeat(fill), FILL), tints.size ? seg(' '.repeat(BAR - fill), { backgroundColor: tints.get(FILL.color) }) : seg('░'.repeat(BAR - fill), RULE), seg('  ' + done + '/' + live.length, MUTED))
       }
       if (p.phase_total) sub.push(seg((sub.length ? '  ' : '') + 'phases ' + p.phase_done + '/' + p.phase_total, MUTED))
       if (sub.length) rows.push(row(seg('  '), ...sub))
@@ -915,7 +915,7 @@ function draw($: any, e: any, now: number): any {
     rows.push(line(' '))
     const LOOK: Record<string, Record<string, unknown>> = { working: WORK, idle: MUTED, dead: NEEDS_YOU }
     const c = counts
-    rows.push(heading('IN PROGRESS', own(c.in_progress, progress), WORK, true))
+    rows.push(heading('IN PROGRESS', own(c.in_progress, progress), SECTION, true))
     rows.push(line(' '))
     // The tick is a working session but no task, so it is named apart: `1 working (tick)`, `2 working (1 tick)`.
     // In-session subagents work too (counts.sh, display only), so they join the working count:
@@ -930,26 +930,26 @@ function draw($: any, e: any, now: number): any {
     for (const { path, head, title: text } of mine(progress)) {
       const word = c.tasks === null ? '?' : c.tasks[path] || '—'
       const [title, ...more] = wrap(text, Math.max(1, W - cols(head)), ROW_LINES, Math.max(1, W - cols(head) - cols(word) - 2))
-      rows.push(row(seg(head, WORK), seg(title, TEXT), seg(gap(cols(head) + cols(title) + cols(word))), seg(word, LOOK[word] || MUTED)))
+      rows.push(row(seg(head, WORK), seg(title, TEXT), seg(gap(cols(head) + cols(title) + cols(word))), seg(word, chip(LOOK[word] || MUTED))))
       for (const l of more) rows.push(row(seg(' '.repeat(cols(head))), seg(l, TEXT)))
     }
     // One row per in-session subagent, marked `in-session` where a task row names its session's word.
     for (const a of inSession) {
       const head = '   ' + a.type + '  ', word = 'in-session'
       const [title, ...more] = wrap(a.description || '—', Math.max(1, W - cols(head)), ROW_LINES, Math.max(1, W - cols(head) - cols(word) - 2))
-      rows.push(row(seg(head, WORK), seg(title, TEXT), seg(gap(cols(head) + cols(title) + cols(word))), seg(word, MUTED)))
+      rows.push(row(seg(head, WORK), seg(title, TEXT), seg(gap(cols(head) + cols(title) + cols(word))), seg(word, chip(MUTED))))
       for (const l of more) rows.push(row(seg(' '.repeat(cols(head))), seg(l, TEXT)))
     }
     othersLine(progress)
 
     rows.push(line(' '))
     rows.push(line(' '))
-    rows.push(heading('IN REVIEW', own(c.in_review, review), WORK, true))
+    rows.push(heading('IN REVIEW', own(c.in_review, review), SECTION, true))
     rows.push(line(' '))
     if (mine(review).length === 0) rows.push(line('   none', MUTED))
     for (const { head, title: text, mark } of mine(review)) {
       const [title, ...more] = wrap(text, Math.max(1, W - cols(head)), ROW_LINES, Math.max(1, W - cols(head) - cols(mark)))
-      rows.push(row(seg(head, WORK), seg(title, TEXT), seg(mark, MUTED)))
+      rows.push(row(seg(head, WORK), seg(title, TEXT), ...(tints.size ? [seg(mark.slice(0, 2), MUTED), seg(mark.slice(2), chip(MUTED))] : [seg(mark, MUTED)])))
       for (const l of more) rows.push(row(seg(' '.repeat(cols(head))), seg(l, TEXT)))
     }
     othersLine(review)
@@ -961,6 +961,7 @@ function draw($: any, e: any, now: number): any {
       rows.push(line(' '))
       if (need.length === 0 && !b.itemsUnknown) rows.push(line('   nothing', MUTED))
       const vw = Math.max(7, ...need.map(x => cols(x.verb)))
+      const band = (r: any) => tints.has(NEEDS_YOU.color) ? Box({ backgroundColor: tints.get(NEEDS_YOU.color), children: [r] }) : r
       need.forEach((x, k) => {
         const num = '   '
         const head = num + x.verb.padEnd(vw) + '  '
@@ -976,15 +977,15 @@ function draw($: any, e: any, now: number): any {
           const l = cut(p.label, room - (s || j ? 1 : 0))
           return [seg(s || j ? ' ' : ''), p.url ? Text({ ...TEXT, children: [Link({ href: p.url, children: [l] })] }) : seg(l, TEXT)]
         })]
-        rows.push(pressRow(seg(num, NEEDS_YOU), copyButton('copy-need-' + k, x.verb, NEEDS_YOU, x.ref),
-          seg(' '.repeat(cols(head) - cols(num) - cols(x.verb)), NEEDS_YOU), ...tail(lines[0]!)))
-        for (const l of lines.slice(1)) rows.push(row(seg(' '.repeat(cols(head))), ...tail(l)))
+        rows.push(band(pressRow(seg(num, NEEDS_YOU), copyButton('copy-need-' + k, x.verb, NEEDS_YOU, x.ref),
+          seg(' '.repeat(cols(head) - cols(num) - cols(x.verb)), NEEDS_YOU), ...tail(lines[0]!))))
+        for (const l of lines.slice(1)) rows.push(band(row(seg(' '.repeat(cols(head))), ...tail(l))))
       })
     }
   }
 
   rows.push(line(' '))
-  rows.push(line('─'.repeat(W), RULE))
+  rows.push(line('─'.repeat(W), LINE))
   rows.push(line(' '))
   // A Button drops `color`; a coloured Text child is the kit's route to a coloured label.
   const label = (s: string, look: Record<string, unknown>) => ({ label: s, plain: true, children: [Text({ ...look, children: [s] })] })
@@ -992,7 +993,7 @@ function draw($: any, e: any, now: number): any {
     // A gap of 1 under 43 columns, where 2 would push the three labels past the padding.
     key: 'buttons', flexDirection: 'row', columnGap: W >= 43 ? 2 : 1, children: [
       Button({
-        key: 'answer', ...label('✎ Answer Questions', FILL),
+        key: 'answer', ...label('✎ Answer Questions', chip(ASK)),
         // The human pressed a button in their own session: one /loopd:answer run, queued
         // until the session is idle (the engine's own contract for a plugin's command.run).
         // Not awaited — a handler that waits for the run would block the press. Never on
@@ -1033,13 +1034,13 @@ function draw($: any, e: any, now: number): any {
   const info = noteLive(now) ? note : answerQueued ? 'answer queued' : kind === 'ok' && countsGone() ? 'counts unavailable — run /loopd:init' : ''
   if (info) rows.push(line(fit(info, W), MUTED))
   if (updateDue()) {
-    const cmd = (s: string) => seg(s, { ...GATE, bold: true })
+    const cmd = (s: string) => seg(s, chip({ ...HINT, bold: true }))
     const head = 'Update available! Run: ', one = '/' + UPDATE, two = '/reload-plugins'
-    if (cols(head + one + ', then ' + two) <= W) rows.push(row(seg(head, GATE), cmd(one), seg(', then ', GATE), cmd(two)))
+    if (cols(head + one + ', then ' + two) <= W) rows.push(row(seg(head, HINT), cmd(one), seg(', then ', HINT), cmd(two)))
     else {
-      if (cols(head + one + ',') <= W) rows.push(row(seg(head, GATE), cmd(one), seg(',', GATE)))
-      else rows.push(line(head.trimEnd(), GATE), row(cmd(one), seg(',', GATE)))
-      rows.push(row(seg('then ', GATE), cmd(two)))
+      if (cols(head + one + ',') <= W) rows.push(row(seg(head, HINT), cmd(one), seg(',', HINT)))
+      else rows.push(line(head.trimEnd(), HINT), row(cmd(one), seg(',', HINT)))
+      rows.push(row(seg('then ', HINT), cmd(two)))
     }
   }
 
@@ -1076,7 +1077,7 @@ let held = new Map<string, Held>()
 // The pane's colours: a pastel palette (owner, 2026-11-11), trialled here before the rest of
 // loopd. Rose for a row only a person can clear, green for sent and finished (unchanged,
 // plugin/themes/loopd.json success); peach for the bundle name and PROJECTS, sky for work and
-// active, teal for a bar's done part, deep blue for the rule and a bar's open part; the text
+// active, teal for a bar's done part, deep blue for the rules and a bar's open part; the text
 // white and grey for quiet, as before. The buttons take the muted three: teal Answer, deep blue
 // Refresh, plum Close. Text is the theme's own `text`, so it reads on a light pane too; behind every
 // other Metrics figure a fixed dark slate, whose values keep the white they need on it.
@@ -1094,6 +1095,45 @@ const ON_SHADE = { color: '#f5f5f5' }
 // The mark's own two, cli-theme.sh's T_PINK and T_BLUE in truecolour.
 const GATE = { color: '#ff7ac2' }
 const TUBE = { color: '#5ea2ff' }
+const HINT = { color: '#ff7ac2' }
+// Looks that share a dark colour above and part on a light ground.
+const SECTION = { color: '#86BBD8' }
+const CLOSED = { color: '#6c7488' }
+const LINE = { color: '#33658A' }
+const ASK = { color: '#06969A' }
+// On a light ground, Option A-pastel and the friendlier-light grant (owner, 2026-11-30): each text at least
+// 4.5:1 on #ffffff, on #F3F3F1 and on its own tint, a tint only ever a background, the rules a #e2e6ed hairline,
+// and the Metrics band the muted tint under the theme's text. On the desktop app, theme keys: it reads no plugin
+// theme and tells a plugin nothing of its appearance, but paints a key in its own light or dark palette. The mark stays.
+type Ground = 'dark' | 'light' | 'host'
+const LIGHT: Array<[Record<string, string>, string, string, string, string?]> = [
+  [NEEDS_YOU, 'color', '#b02a70', 'error', '#fce6f0'], [HINT, 'color', '#b02a70', 'error', '#fce6f0'],
+  [ASK, 'color', '#b02a70', 'error', '#fce6f0'], [DONE, 'color', '#18794c', 'success', '#e2f3e8'],
+  [CLOSED, 'color', '#18794c', 'inactive', '#e2f3e8'], [HEAD, 'color', '#9a3f22', 'claude', '#fbeae3'],
+  [SECTION, 'color', '#9a3f22', 'claude'], [WORK, 'color', '#2457c0', 'suggestion', '#e5edfc'],
+  [FILL, 'color', '#04706b', 'success', '#dff3f1'], [MUTED, 'color', '#566072', 'inactive', '#eef0f4'],
+  [RULE, 'color', '#566072', 'inactive'], [PLUM, 'color', '#566072', 'inactive'], [LINE, 'color', '#e2e6ed', 'subtle'],
+  [SHADE, 'backgroundColor', '#eef0f4', 'transparent'], [ON_SHADE, 'color', 'text', 'text']]
+const SETS = LIGHT.map(([look, key, light, host, tint]) => [look, key, look[key]!, light, host, tint] as const)
+let tints = new Map<string, string>()
+function paint(ground: Ground): void {
+  for (const [look, key, dark, lite, host] of SETS) look[key] = ground === 'light' ? lite : ground === 'host' ? host : dark
+  tints = new Map(ground === 'light' ? SETS.flatMap(([, , , lite, , tint]) => tint ? [[lite, tint] as [string, string]] : []) : [])
+}
+// A status chip, the hint's commands, the Answer button: the role's tint behind the text on a light ground.
+function chip(look: Record<string, unknown>): Record<string, unknown> {
+  const t = tints.get(look.color as string)
+  return t ? { ...look, backgroundColor: t } : look
+}
+// The desktop app paints the host set. Elsewhere the theme /theme selected: a built-in light one or this plugin's
+// loopd-light is light; anything else, `auto` included, is dark.
+async function ground($: any, e: any): Promise<Ground> {
+  if (e && e.surface === 'desktop') return 'host'
+  let s: any = null
+  try { s = await $.settings.read() } catch { s = null }
+  const t = s && typeof s === 'object' ? s.theme : null
+  return typeof t === 'string' && /^(light(-ansi|-daltonized)?|custom:[^:]+:loopd-light)$/.test(t) ? 'light' : 'dark'
+}
 const STUCK_KEYS = ['c', 'd', 'e']
 
 // AB_NEW_PROJECT_FORM in bundle-paths.sh: new-project-form.sh writes it and its ✗ marks; the pane only draws it.
@@ -1622,6 +1662,7 @@ function registerPane(on: any) {
       open = true
       startPoll($)
     }
+    paint(await ground($, e))
     return MODE === 'simple' ? drawSimple($, e) : draw($, e, await nowMs($))
   })
 }
