@@ -167,12 +167,13 @@ every other line keeps the theme default or `dimColor`, on no background — the
 the operator Metrics view's slate `#2c2f37` behind every other figure (the METRICS row above). Operator
 text that was white `#f5f5f5` — values, names, the bold brand line — takes the theme's `text` key, so it reads on a light pane.
 **A light theme gets a light set.** Where `/theme` names `light`, `light-ansi`, `light-daltonized` or
-`custom:<plugin>:loopd-light`, rose, green, peach, sky, teal, grey and the update line's pink draw
-`#b02a70`, `#18794c`, `#9a3f22`, `#2457c0`, `#04706b`, `#566072` and `#b02a70`, each at least 4.5:1 on white,
-on `#F3F3F1` and on its own pastel tint (owner, 2026-11-30). A tint is only a background: behind each
-project-row and in-progress status, the PR mark, the NEEDS YOU heading, the update line's two commands and
-a bar's open part. Any other theme, `auto` included, or no answer keeps the colours above and no tint.
-The slate band and the mark keep theirs.
+`custom:<plugin>:loopd-light` (owner, 2026-11-30): rose, green, peach, sky, teal, grey and the update line's pink draw
+`#b02a70`, `#18794c`, `#9a3f22`, `#2457c0`, `#04706b`, `#566072` and `#b02a70`, each at least 4.5:1 on white, on
+`#F3F3F1` and on its own pastel tint. IN PROGRESS and IN REVIEW take the peach heading, a closed project the green,
+Answer the rose, Refresh and Close the grey, and the rules the hairline `#e2e6ed`. A tint is only a background:
+behind each status word, the PR mark, the update line's commands and Answer, the whole of each NEEDS YOU item, a
+bar's open part (drawn blank), and the Metrics band, which turns `#eef0f4` under the theme's `text`. Any other theme,
+`auto` included, or no answer keeps the colours above and no tint. The mark keeps its two.
 
 **Every button is one slash command** (`$.command.run`, as operator mode's Answer Questions is), and every hotkey is
 unique on the screen:
