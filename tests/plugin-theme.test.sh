@@ -152,7 +152,7 @@ crossed_meaning() { # <theme.json> -> "<key>=<hex>" per token wearing the other 
 }
 ok "the palette file is long enough to be the palette" \
    "$([ "$(palette | grep -c .)" -ge 15 ] && echo yes || echo no)" yes
-for t in "$THEME" "$LIGHT"; do
+for t in "$REPO"/plugin/themes/*.json; do
   n="$(basename "$t")"
   ok "$n: every override colour is a palette value" "$(off_palette "$t")" ""
   ok "$n: every duotone key carries its base's hex" "$(off_duotone "$t" | sed 's/ $//')" ""

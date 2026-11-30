@@ -31,6 +31,23 @@
     "briefLabelYou": "#18794c",
     "briefLabelClaude": "#2457c0",
     "rate_limit_fill": "#2457c0",
-    "rate_limit_empty": "#e2e6ed"
+    "rate_limit_empty": "#e2e6ed",
+
+    "inverseText": "#f5f5f5",
+    "inactiveShimmer": "#9aa4b5",
+    "diffAdded": "#e9edf4",
+    "diffRemoved": "#ffc7e5",
+    "diffAddedWord": "#9cc4ff",
+    "diffRemovedWord": "#ff9ed3",
+    "diffAddedDimmed": "#f5f5f5",
+    "diffRemovedDimmed": "#f5f5f5",
+    "userMessageBackground": "#ffc7e5",
+    "userMessageBackgroundHover": "#ff9ed3",
+    "bashMessageBackgroundColor": "#e9edf4",
+    "memoryBackgroundColor": "#e9edf4",
+    "selectionBg": "#9cc4ff",
+    "blue_FOR_SUBAGENTS_ONLY": "#2a5090",
+    "red_FOR_SUBAGENTS_ONLY": "#c9548f",
+    "pink_FOR_SUBAGENTS_ONLY": "#c9548f"
   }
 }
