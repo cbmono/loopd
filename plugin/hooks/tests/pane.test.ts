@@ -3070,3 +3070,62 @@ test('DECISIONS: an older snapshot with no decision key keeps one row per item',
   expect(needOf(rows, 'alpha')).toBe('10')
   await ui.unmount()
 })
+
+// ---------------------------------------------------------------- the ground
+const DARK_SET = ['#06969A', '#33658A', '#5ea2ff', '#6c7488', '#76d6a4', '#86BBD8', '#9A348E', '#DA627D', '#FCA17D', '#ff7ac2', 'text']
+const coloursOf = async (ui: any) =>
+  [...new Set((await ui.findAll({ type: 'Text' })).map((el: any) => el.props.color).filter((c: unknown) => c !== undefined))].sort()
+
+test('DESKTOP DARK: the Projects view on the desktop surface draws today\'s ten hex and text', ONLY, async ($, on) => {
+  stubs(on, world(SNAP))
+  mock.clock(on, { now: GENERATED + 3 * 60000 })
+  await open($)
+  const ui = await $.ui.mount({ ...NARROW, surface: 'desktop' })
+  expect(await coloursOf(ui)).toEqual(DARK_SET)
+  await ui.unmount()
+})
+
+test('DESKTOP DARK: the Metrics view on the desktop surface keeps the slate band and its white', ONLY, async ($, on) => {
+  stubs(on, metricsWorld())
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...NARROW, surface: 'desktop' })
+  await ui.press({ key: 'view-metrics' })
+  const bands = [...new Set((await ui.findAll({ type: 'Box' })).map((el: any) => el.props.backgroundColor).filter(Boolean))]
+  expect(bands).toEqual(['#2c2f37'])
+  expect(await coloursOf(ui)).toContain('#f5f5f5')
+  await ui.unmount()
+})
+
+test('GROUND: a light /theme draws the light set; dark, auto, another custom, absent or refused draws the dark set', ONLY, async ($, on) => {
+  const w = world(SNAP)
+  w.files.set(COUNTS, versions('4.12.1', '4.12.3'))
+  stubs(on, w)
+  let answer: () => unknown = () => ({ value: {} })
+  on('settings.read', () => answer())
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const head = async () => (await ui.findAll({ type: 'Text' })).find((el: any) => el.text === 'PROJECTS').props.color
+  const hint = async () => (await ui.drawn()).children.at(-1).children[0].props.color
+  const cases: [unknown, string][] = [
+    [{ theme: 'light' }, '#b4532a'], [{ theme: 'light-ansi' }, '#b4532a'], [{ theme: 'light-daltonized' }, '#b4532a'],
+    [{ theme: 'custom:loopd:loopd-light' }, '#b4532a'],
+    [{ theme: 'dark' }, '#FCA17D'], [{ theme: 'auto' }, '#FCA17D'], [{ theme: 'custom:loopd:loopd' }, '#FCA17D'],
+    [{ theme: 'custom:other:light' }, '#FCA17D'], [{ theme: 'lightish' }, '#FCA17D'], [{ theme: 42 }, '#FCA17D'],
+    [{}, '#FCA17D'],
+  ]
+  for (const [settings, want] of cases) {
+    answer = () => ({ value: settings })
+    await ui.press({ key: 'refresh' })
+    expect([settings, await head()]).toEqual([settings, want])
+  }
+  answer = () => ({ deny: 'no settings' })
+  await ui.press({ key: 'refresh' })
+  expect(await head()).toBe('#FCA17D')
+  answer = () => ({ value: { theme: 'light' } })
+  await ui.press({ key: 'refresh' })
+  const mark = (await ui.findAll({ type: 'Text' })).find((el: any) => el.text === '▄').props.color
+  expect([await hint(), mark]).toEqual(['#c2337f', '#ff7ac2'])
+  await ui.unmount()
+})

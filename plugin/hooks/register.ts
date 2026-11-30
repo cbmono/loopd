@@ -1033,13 +1033,13 @@ function draw($: any, e: any, now: number): any {
   const info = noteLive(now) ? note : answerQueued ? 'answer queued' : kind === 'ok' && countsGone() ? 'counts unavailable — run /loopd:init' : ''
   if (info) rows.push(line(fit(info, W), MUTED))
   if (updateDue()) {
-    const cmd = (s: string) => seg(s, { ...GATE, bold: true })
+    const cmd = (s: string) => seg(s, { ...HINT, bold: true })
     const head = 'Update available! Run: ', one = '/' + UPDATE, two = '/reload-plugins'
-    if (cols(head + one + ', then ' + two) <= W) rows.push(row(seg(head, GATE), cmd(one), seg(', then ', GATE), cmd(two)))
+    if (cols(head + one + ', then ' + two) <= W) rows.push(row(seg(head, HINT), cmd(one), seg(', then ', HINT), cmd(two)))
     else {
-      if (cols(head + one + ',') <= W) rows.push(row(seg(head, GATE), cmd(one), seg(',', GATE)))
-      else rows.push(line(head.trimEnd(), GATE), row(cmd(one), seg(',', GATE)))
-      rows.push(row(seg('then ', GATE), cmd(two)))
+      if (cols(head + one + ',') <= W) rows.push(row(seg(head, HINT), cmd(one), seg(',', HINT)))
+      else rows.push(line(head.trimEnd(), HINT), row(cmd(one), seg(',', HINT)))
+      rows.push(row(seg('then ', HINT), cmd(two)))
     }
   }
 
@@ -1094,6 +1094,19 @@ const ON_SHADE = { color: '#f5f5f5' }
 // The mark's own two, cli-theme.sh's T_PINK and T_BLUE in truecolour.
 const GATE = { color: '#ff7ac2' }
 const TUBE = { color: '#5ea2ff' }
+const HINT = { color: '#ff7ac2' }
+// On a light ground: each at least 4.5:1 on #ffffff. RULE, PLUM, the band and the mark stay.
+const LIGHT: Array<[{ color: string }, string]> = [[NEEDS_YOU, '#c2337f'], [DONE, '#18794c'], [HEAD, '#b4532a'],
+  [WORK, '#2f6fd6'], [FILL, '#047a7d'], [MUTED, '#566072'], [HINT, '#c2337f']]
+const SETS = LIGHT.map(([look, light]) => [look, look.color, light] as const)
+function paint(light: boolean): void { for (const [look, dark, lite] of SETS) look.color = light ? lite : dark }
+// The theme /theme selected: a built-in light one or this plugin's loopd-light. Anything else, `auto` included, is dark.
+async function lightGround($: any): Promise<boolean> {
+  let s: any = null
+  try { s = await $.settings.read() } catch { s = null }
+  const t = s && typeof s === 'object' ? s.theme : null
+  return typeof t === 'string' && /^(light(-ansi|-daltonized)?|custom:[^:]+:loopd-light)$/.test(t)
+}
 const STUCK_KEYS = ['c', 'd', 'e']
 
 // AB_NEW_PROJECT_FORM in bundle-paths.sh: new-project-form.sh writes it and its ✗ marks; the pane only draws it.
@@ -1622,6 +1635,7 @@ function registerPane(on: any) {
       open = true
       startPoll($)
     }
+    paint(await lightGround($))
     return MODE === 'simple' ? drawSimple($, e) : draw($, e, await nowMs($))
   })
 }
