@@ -8,6 +8,7 @@
 # Never fetches, never writes. Exit: 0 something listed · 1 nothing listed · 2 usage.
 # Why: plugin/tick-steps/step-7-knowledge-base.md (kb-retrieval-and-papercut-fixes/task-006).
 set -uo pipefail
+unset CDPATH
 export LC_ALL=C GIT_OPTIONAL_LOCKS=0
 
 inst="."

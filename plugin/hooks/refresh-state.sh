@@ -9,6 +9,7 @@
 # config + .loopd/ + SNAPSHOT.json. Unlike deny-destructive.sh this one WRITES, so a marker
 # naming any other folder starts nothing. No network.
 set -uo pipefail
+unset CDPATH
 
 self="${BASH_SOURCE[0]:-$0}"; case "$self" in /*) ;; *) self="$PWD/$self" ;; esac
 plug="${CLAUDE_PLUGIN_ROOT:-${self%/hooks/*}}"

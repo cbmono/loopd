@@ -20,6 +20,7 @@
 # useful call graph) via `codegraphSkip` in instance.config.json (space-separated) or
 # $CODEGRAPH_SKIP.
 set -uo pipefail
+unset CDPATH
 
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 

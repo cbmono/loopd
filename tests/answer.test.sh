@@ -76,6 +76,15 @@ ok "…and it reached the remote"              "$(git -C "$B.git" log -1 --forma
 ok "the work tree is clean"                  "$(git -C "$B" status --porcelain | wc -l | tr -d ' ')" 0
 
 echo
+echo "== CDPATH: an exported CDPATH=. still commits and pushes the answer =="
+B="$(fixture cdpath)"
+OUT="$(cd "$B" && CDPATH=. bash "$SH" "$TASK_REL" 2 2>&1)"; RC=$?
+ok "it exits 0"                              "$RC" 0
+ok "the answer is committed"                 "$(git -C "$B" log -1 --format=%s)" "docs: answer Q1 on task-001-x"
+ok "…and it reached the remote"              "$(git -C "$B.git" log -1 --format=%s main)" "docs: answer Q1 on task-001-x"
+ok "the work tree is clean"                  "$(git -C "$B" status --porcelain | wc -l | tr -d ' ')" 0
+
+echo
 echo "== TEXT: free text records itself; Q<n> picks the question =="
 B="$(fixture txt)"
 run "$B" Q2 three, one per zone >/dev/null 2>&1

@@ -466,6 +466,7 @@
 #
 # Verified by tests/tick-lock.test.sh.
 set -uo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 LOCK_NAME="$AB_LOCK"

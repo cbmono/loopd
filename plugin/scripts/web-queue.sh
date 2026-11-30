@@ -11,6 +11,7 @@
 # the queue · 4 no tick lock held.
 # Reasoning: interactive-board/task-006 (docs/operations.md → "The answer queue: Sent, then Saved").
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2

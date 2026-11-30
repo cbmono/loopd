@@ -10,6 +10,7 @@
 # unknown, nothing stopped · 3 usage. Reasoning: docs/pm-design.md#step-5.
 # Verified by tests/dead-session-sweep.test.sh and tests/session-sweep-bounds.test.sh.
 set -uo pipefail
+unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 SESS="$HERE/agent-sessions.sh"; MAX=20
 [ $# -eq 1 ] && [ -d "$1" ] || { echo "Usage: $(basename "$0") <bundle-root>" >&2; exit 3; }

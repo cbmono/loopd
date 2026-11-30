@@ -9,6 +9,7 @@
 # Silent (no output, no state) outside an instance — a plugin hook fires in every session.
 # Reasoning: dispatch-reporting-defects/task-006.
 set -uo pipefail
+unset CDPATH
 
 root="${CLAUDE_PROJECT_DIR:-$PWD}"
 root="$(cd "$root" 2>/dev/null && pwd -P || printf '%s' "$root")"

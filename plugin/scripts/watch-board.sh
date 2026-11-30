@@ -86,6 +86,7 @@
 # build-board.sh's output, unchanged. No network. Verified by
 # tests/board-renderers.test.sh.
 set -euo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 OUT_DIR="$AB_BOARD_DIR"

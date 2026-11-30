@@ -9,6 +9,7 @@
 # Exit: 0 dir read (listed or not) · 2 UNKNOWN, dir unresolvable or missing · 3 usage.
 # Reasoning: article-batch-8-hygiene/task-004, project.md D2/D3/D7.
 set -uo pipefail
+unset CDPATH
 shopt -s nullglob
 
 root="${CLAUDE_PROJECT_DIR:-$PWD}"

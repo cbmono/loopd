@@ -98,6 +98,7 @@
 #
 # Verified by tests/validate-bundle.test.sh.
 set -euo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/kb-words.sh" || exit 2
 

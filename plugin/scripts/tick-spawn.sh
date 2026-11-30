@@ -9,6 +9,7 @@
 # Exit: 0 spawned (or printed) · 1 the spawn failed, lock released · 3 usage or refused.
 # Reasoning: tick-as-bg-session/task-002; reaped by tick-reap.sh.
 set -uo pipefail
+unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 3
 ROOT="$(cd "$HERE/.." && pwd)"; root_note=""

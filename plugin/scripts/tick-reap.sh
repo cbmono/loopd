@@ -10,6 +10,7 @@
 # Exit: 0 nothing held, or reaped and released · 1 live, drop this fire (--wait: past budget)
 #       2 cannot tell, lock kept · 3 usage · 4 BLOCKED, lock kept · 5 --wait slice over, rerun
 set -uo pipefail
+unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 3
 . "$HERE/lib/tick-close.sh" || exit 3

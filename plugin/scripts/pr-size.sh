@@ -6,6 +6,7 @@
 # origin/<default>. Thresholds from --instance, else the repo's .git/loopd-bundle marker.
 # Report-only, never a gate: exit 0 (reported or silent) · 2 unknown.
 set -u
+unset CDPATH
 HERE="$(cd "$(dirname "$0")" && pwd)"
 dir=.; base=; body=; inst=
 unknown() { echo "pr-size: UNKNOWN — $1"; exit 2; }

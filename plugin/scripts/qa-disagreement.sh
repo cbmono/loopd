@@ -11,6 +11,7 @@
 # 2 usage or unreadable · 3 write failed.
 # clear: 0 (`cleared: <n>`) · 2 · 3. Reasoning: step-4-advance.md, "Compare the two tables".
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 usage() { sed -n '6,7p' "$0" | sed 's/^# *//' >&2; exit 2; }

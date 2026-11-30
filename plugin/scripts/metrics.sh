@@ -10,6 +10,7 @@
 # Exit: 0 written or switched off · 2 cannot compute (jq missing, unreadable input, lock held) · 3 usage.
 # Reasoning: loopd-usage-metrics/task-001, task-004.
 set -uo pipefail
+unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/lib/tick-ledger.sh" || exit 2

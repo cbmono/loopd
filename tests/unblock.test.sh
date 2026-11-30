@@ -94,6 +94,11 @@ B2="$(fixture empty blocked)"; OUT="$(run "$B2" --decision 2>&1)"; RC=$?
 ok "an empty decision is a usage error"      "$RC" 2
 ok "…named as usage, not an unbound variable" "$(printf '%s' "$OUT" | grep -c 'unbound' | tr -d ' ')" 0
 ok "the script never forces a push"          "$(grep -cE -- '--force|push -f' "$SH" | tr -d ' ')" 0
+B="$(fixture cdpath blocked)"
+OUT="$(cd "$B" && CDPATH=. bash "$SH" "$TASK_REL" --decision use the staging key 2>&1)"; RC=$?
+ok "with CDPATH=. exported it exits 0"       "$RC" 0
+ok "…and the unblock is committed"           "$(git -C "$B" log -1 --format=%s)" "docs: unblock task-001-x"
+ok "…and it reached the remote"              "$(git -C "$B.git" log -1 --format=%s main)" "docs: unblock task-001-x"
 
 echo
 echo "== RETRY: a failed write leaves no note behind, so a retry records the decision once =="

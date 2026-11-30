@@ -7,6 +7,7 @@
 # value other than manual|auto, or a matched doc it cannot read, is UNKNOWN.
 # Exit: 0 manual/auto/n/a · 2 usage · 3 UNKNOWN. Reasoning: kb-retrieval-and-papercut-fixes/task-008.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 usage() { sed -n '2,8p' "$0" >&2; exit 2; }

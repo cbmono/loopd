@@ -11,6 +11,7 @@
 # Exit: 0 migrated or already migrated · 1 refused (reported) · 2 usage · 3 no `knowledge` key.
 # Reasoning: ai-bridge-v3/task-021, criteria 19-20.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
 # shellcheck source=bundle-paths.sh

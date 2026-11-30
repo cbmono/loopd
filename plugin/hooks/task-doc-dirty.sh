@@ -7,6 +7,7 @@
 # stages or edits. Outside a marked worktree: no output. Always exit 0.
 # Rule: seed/CONVENTIONS.md → "Commit your task-doc edit immediately after each write".
 set -uo pipefail
+unset CDPATH
 
 dir="$(cd -P -- "${CLAUDE_PROJECT_DIR:-$PWD}" 2>/dev/null && pwd -P)" || exit 0
 [ -f "$dir/.git" ] || exit 0

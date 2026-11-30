@@ -190,6 +190,7 @@
 # Verified by tests/agent-control.test.sh.
 
 set -u
+unset CDPATH
 
 # --------------------------------------------------- the instance-root guard
 # THIS BLOCK IS IDENTICAL IN deny-destructive.sh — keep them the same. It ships as

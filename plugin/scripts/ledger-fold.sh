@@ -10,6 +10,7 @@
 #       3 pull: a rebase it did not start, left alone · 4 pull refused before rebasing; migrate: not pushed
 # Month rule and reasoning: bound-loopd-dir-growth/task-004 (D4, D10).
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2

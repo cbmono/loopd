@@ -9,6 +9,7 @@
 # A LABEL FOR HUMANS, NEVER EVIDENCE: every agent posts under one login, and the implementer
 # can type this line too. Exit 0 printed (`(unknown)` when no ownerGithubUser), 2 usage.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 inst="."; role=""

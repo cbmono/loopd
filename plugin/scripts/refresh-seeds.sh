@@ -122,6 +122,7 @@
 # Bash + awk + git only — no jq, no python.
 # Verified by tests/upgrade.test.sh and tests/seed-conflict-resolution.test.sh.
 set -euo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 # The plugin root — ONE directory up from this script and then verified. Same rule as

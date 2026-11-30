@@ -14,6 +14,7 @@
 #   2 (bad flag), 3 (the port is held by something that is not this board).
 #   Why it is shaped this way: docs/operations.md § 5.
 set -euo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 PORT=""

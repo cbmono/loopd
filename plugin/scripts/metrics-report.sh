@@ -7,6 +7,7 @@
 # · 4 METRICS.json unreadable, truncated or of an unknown schema.
 # Rules, thresholds and filter semantics: docs/metrics.md → "The report".
 set -uo pipefail
+unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 METRICS_VERSION=6
 . "$HERE/bundle-paths.sh" || exit 2

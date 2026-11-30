@@ -60,6 +60,7 @@
 # correctly when it is trailing — and an empty `tier` implies an empty `model`, which is
 # why the two fields that can be empty come last and `from`, never empty, comes second.
 set -uo pipefail
+unset CDPATH
 _pn="$(dirname "${BASH_SOURCE[0]:-$0}")/plugin-name.sh"; if [ -r "$_pn" ]; then . "$_pn"; fi
 
 agent=""; inst="."; all=0

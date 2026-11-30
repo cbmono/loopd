@@ -9,6 +9,7 @@
 # `prune: not due` and exits 0; a run stamps AB_PRUNE_STAMP (time, `prune:` line) if git ignores it.
 # Exit: 0 done · 2 usage, no .loopd, or tracked files unreadable. Reasoning: bound-loopd-dir-growth/task-005.
 set -uo pipefail
+unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
 

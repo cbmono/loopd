@@ -8,6 +8,7 @@
 # silent, and the preflight then answers could-not-read — the honest answer.
 # Reasoning: dispatch-reporting-defects/task-005. Verified by tests/spawn-preflight.test.sh.
 set -u
+unset CDPATH
 
 root="${CLAUDE_PROJECT_DIR:-$PWD}"
 root="$(cd "$root" 2>/dev/null && pwd -P || printf '%s' "$root")"

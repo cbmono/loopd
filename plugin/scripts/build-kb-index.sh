@@ -10,6 +10,7 @@
 # are one count line each, never the exit, and --list names them.
 # Reasoning: ai-bridge-next/task-007, task-019; slim-knowledge-base/task-001.
 set -uo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 MODE=build; STRICT=0; LIST=0

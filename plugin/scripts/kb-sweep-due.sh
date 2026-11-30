@@ -10,6 +10,7 @@
 # Exit: 0 due · 1 not due (reason on stderr; `KB SWEEP CACHED:` on stdout) · 2 unknown.
 # `--cached` reads that stamp alone, no gate, no walk. Why: project-manager.md step 7, docs/pm-design.md#step-7.
 set -uo pipefail
+unset CDPATH
 
 LIST_LIMIT=20
 inst="."; dispatched=""; inflight=0; cat_inflight=0; cached=0

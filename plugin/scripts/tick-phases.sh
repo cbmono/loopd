@@ -9,6 +9,7 @@
 #
 # Exit: 0 printed · 1 UNKNOWN (no jq, unreadable, no Tick id) · 3 usage. Reasoning: tick-oversight-cost/task-001.
 set -uo pipefail
+unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 3
 

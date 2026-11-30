@@ -9,6 +9,7 @@
 # · 2 usage, not `done`, no `pr:`, or a write failed (file untouched) · 3 `deploy-unknown Q<n>`.
 # Reasoning: kb-retrieval-and-papercut-fixes/task-008.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 usage() { sed -n '2,10p' "$0" >&2; exit 2; }

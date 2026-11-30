@@ -9,6 +9,7 @@
 # removal failed or processes cannot be listed · 2 cannot answer. Each path is re-checked
 # here with reclaim-worktree.sh's guards; no forced removal, ever. Reasoning: docs/conventions.md invariant 7.
 set -uo pipefail
+unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
 PRUNER="${PRUNE_WT_PRUNER:-$HERE/prune-worktrees.sh}"

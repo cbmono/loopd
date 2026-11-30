@@ -20,6 +20,7 @@
 #       6 `more` or `later` could not save its record, nothing printed
 # Reasoning: simple-board/task-002; the blocked route, article-batch-8-hygiene/task-013.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2

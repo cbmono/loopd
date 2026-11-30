@@ -8,6 +8,7 @@
 # ls-remote and fetch of that branch in <reposRoot>/<repo>; never writes the bundle.
 # Grammar: SCHEMA.md → "Verified facts". Why: plugin/tick-steps/step-2-refine-drafts.md.
 set -uo pipefail
+unset CDPATH
 export LC_ALL=C GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0 GIT_LITERAL_PATHSPECS=1
 
 inst="$PWD"; presence=0; task=""

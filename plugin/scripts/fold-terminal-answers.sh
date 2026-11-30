@@ -8,6 +8,7 @@
 # Live tasks keep the model fold: their answer is the step 2 / step 4 trigger.
 # Verified by tests/fold-terminal-answers.test.sh.
 set -uo pipefail
+unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || exit 2
 . "$HERE/bundle-paths.sh" || exit 2
 
