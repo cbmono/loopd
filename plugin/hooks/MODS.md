@@ -166,6 +166,10 @@ are drawn `#DA627D`; a sent answer and the finished line `#76d6a4` (Text's `colo
 every other line keeps the theme default or `dimColor`, on no background — the pane's one band is
 the operator Metrics view's slate `#2c2f37` behind every other figure (the METRICS row above). Operator
 text that was white `#f5f5f5` — values, names, the bold brand line — takes the theme's `text` key, so it reads on a light pane.
+**A light theme gets a light set.** Where `/theme` names `light`, `light-ansi`, `light-daltonized` or
+`custom:<plugin>:loopd-light`, rose, green, peach, sky, teal, grey and the update line's pink draw
+`#c2337f`, `#18794c`, `#b4532a`, `#2f6fd6`, `#047a7d`, `#566072` and `#c2337f`, each at least 4.5:1 on white;
+any other theme, `auto` included, or no answer keeps the colours above. The slate band and the mark keep theirs.
 
 **Every button is one slash command** (`$.command.run`, as operator mode's Answer Questions is), and every hotkey is
 unique on the screen:
@@ -258,7 +262,8 @@ of the two it chose. Every path literal the module spells is in this table; `tes
 quoted glob. The `.loopd/SNAPSHOT.json`, `.loopd/counts.json`, `.loopd/METRICS.json`, `.loopd/.metrics-run`, `.loopd/.answer-later` and
 `.loopd/.new-project/form.json` spellings are `AB_SNAPSHOT`, `AB_COUNTS`, `AB_METRICS`, `AB_METRICS_RUN`, `AB_ANSWER_LATER` and
 `AB_NEW_PROJECT_FORM` in `plugin/scripts/bundle-paths.sh`; `.git`, `commondir` and `loopd-bundle`
-are git's and `link-repos.sh`'s.
+are git's and `link-repos.sh`'s. Outside the filesystem the pane reads one value: the selected
+theme's name, off `$.settings.read()` at each draw, to pick its colour set.
 
 | Path | Mod | Call | Why |
 |---|---|---|---|

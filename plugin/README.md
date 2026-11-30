@@ -31,6 +31,9 @@ and the soft pink #ffc7e5 behind your past prompts. Every colour comes from
 [`tests/fixtures/theme-palette.txt`](../tests/fixtures/theme-palette.txt); the token names a
 theme file may use are listed once, in
 [`tests/fixtures/theme-tokens.txt`](../tests/fixtures/theme-tokens.txt).
+For a light terminal, `themes/loopd-light.json` is listed as `custom:loopd:loopd-light`; the
+pane draws its light colours on any light theme `/theme` names, built-in ones included, in the
+terminal — under `auto` or any other theme it keeps its dark ones, and the desktop app is unverified.
 
 **What ships here, and the one thing that does not.** An installed plugin is the CONTENTS
 of this directory — `agents/ evals/ hooks/ scripts/ skills/ themes/` and, since task-022, the three

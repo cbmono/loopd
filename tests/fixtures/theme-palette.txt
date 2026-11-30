@@ -46,3 +46,13 @@
 #5e2a89  --loopd-you-purple       userMessageBackground
 #6f3a9c  --loopd-you-purple-hover userMessageBackgroundHover
 #1c1e26  --loopd-owner-terminal   bashMessageBackgroundColor
+# The light theme, themes/loopd-light.json (theme-light-and-desktop/task-001): proposed for
+# the owner's approval, seeded from build-board.sh's prefers-color-scheme: light block.
+# Its primaries: blue #2f6fd6 is the machine's, pink #c2337f is the human's.
+#2f6fd6  --loopd-light-blue       claude, the machine's on a light ground
+#c2337f  --loopd-light-pink       permission, error, warning: the human's on a light ground
+#18794c  --loopd-light-done       success, briefLabelYou
+#566072  --loopd-light-muted      remember
+#687184  --loopd-light-dim        inactive
+#c9d0db  --loopd-light-line-strong bashBorder
+#e2e6ed  --loopd-light-line       subtle, rate_limit_empty
