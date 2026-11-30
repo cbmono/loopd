@@ -45,6 +45,7 @@
 #
 # Verified by tests/template-version.test.sh.
 set -uo pipefail
+unset CDPATH
 _pn="$(dirname "${BASH_SOURCE[0]:-$0}")/plugin-name.sh"; if [ -r "$_pn" ]; then . "$_pn"; fi
 
 TEMPLATE=""; PLUGIN=""; PLUGIN_SET=0; INSTANCE=""; REF=""; FETCH=0; STATE=0

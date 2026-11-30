@@ -26,6 +26,7 @@
 # It and `agent-sessions.sh stalled` know where a transcript lives — a Claude Code internal,
 # so everything here fails to UNKNOWN rather than guessing at a changed format.
 set -uo pipefail
+unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 UNKNOWN='usage UNKNOWN'
 

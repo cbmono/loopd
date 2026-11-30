@@ -6,6 +6,7 @@
 # call is read on the next push. Never a permissionDecision; exit 0 always; silent elsewhere.
 # Verified by tests/commit-shape.test.sh.
 set -u
+unset CDPATH
 command -v jq >/dev/null 2>&1 || exit 0
 payload="$(cat 2>/dev/null || true)"
 case "$payload" in *push*) ;; *) exit 0 ;; esac

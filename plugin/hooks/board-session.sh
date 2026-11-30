@@ -12,6 +12,7 @@
 # end drops its record, prunes dead ones and nudges the server, which alone decides to stop.
 # Why: docs/operations.md § 5, "The server starts with the session".
 set -uo pipefail
+unset CDPATH
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$here/../scripts/bundle-paths.sh" 2>/dev/null || exit 0
 cmd="${1:-}"

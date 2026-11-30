@@ -10,6 +10,7 @@
 #       6 project is done · 7 kind= differs from the project · 8 failed validate-bundle.sh, removed
 # Reasoning: prefer-tasks-in-open-projects/task-001, task-003.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '5p' "$0" >&2; exit 2; }

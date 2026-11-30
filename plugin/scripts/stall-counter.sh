@@ -9,6 +9,7 @@
 # dispatch; run escalate), 2 cannot answer, 3 write failed (temp-file writes, nothing
 # partial). Reasoning: ai-bridge-next/task-011 and its Finding.
 set -uo pipefail
+unset CDPATH
 
 # THE SELF PATH IS RESOLVED THROUGH THE SYMLINK, the same idiom and the same reason as
 # resolve-model.sh: an instance stamped before `resolve-config.sh` shipped has no such file

@@ -14,6 +14,7 @@
 # `prune-worktrees.sh` stays report-only and this never calls it. Guards G1-G13, why
 # each exists, and why forced removal is never passed: docs/conventions.md invariant 7.
 set -uo pipefail
+unset CDPATH
 HERE="$(dirname "${BASH_SOURCE[0]:-$0}")"
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/kb-words.sh" || exit 2

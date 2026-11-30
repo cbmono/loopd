@@ -10,6 +10,7 @@
 # (usage, an unreadable record). Record: knowledge/papercuts.md, appended, never edited;
 # plugin rows: .loopd/upstream-proposals.md. Why: CONVENTIONS.md; ai-bridge-next/task-016.
 set -uo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 NOTE_MIN=15

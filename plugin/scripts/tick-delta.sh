@@ -162,6 +162,7 @@
 # GENERIC PLUGIN FILE — ships inside the `loopd` plugin; no org, repo or path literals.
 # Verified by tests/tick-delta.test.sh.
 set -uo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/critique-receipt.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/tick-ledger.sh" || exit 2

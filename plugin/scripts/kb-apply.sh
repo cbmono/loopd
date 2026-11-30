@@ -9,6 +9,7 @@
 # stale or missing item, or a human-written one --human-docs does not name, refuses it all.
 # Exit: 0 applied · 1 refused (reported) · 2 usage. Grammar: SCHEMA.md "The reflection report".
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2

@@ -249,6 +249,7 @@
 # the header — tests/template-version.test.sh, and — for the channel the banner is
 # delivered on, which none of the others can see — tests/banner-user-channel.test.sh.
 set -uo pipefail
+unset CDPATH
 
 COLOR=auto
 FORMAT=text

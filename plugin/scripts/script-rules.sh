@@ -8,6 +8,7 @@
 # script that is not there. Read by init-bundle.sh and welcome.sh check; docs/operations.md ->
 # "Per-instance settings".
 set -uo pipefail
+unset CDPATH
 
 root="${1:-}"
 [ -n "$root" ] && [ -d "$root" ] || { echo "usage: script-rules.sh <plugin-root>  (rules on stdin)" >&2; exit 2; }

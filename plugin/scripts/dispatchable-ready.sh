@@ -9,6 +9,7 @@
 # Exit 0 answered (maybe empty) · 2 cannot read · 3 usage. The cap is the caller's.
 # Read by tick-delta.sh check and session-banner.sh; verified by tests/tick-delta.test.sh.
 set -uo pipefail
+unset CDPATH
 
 inst="."; first=0
 while [ $# -gt 0 ]; do

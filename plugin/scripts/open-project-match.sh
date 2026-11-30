@@ -10,6 +10,7 @@
 # none · 2 usage.
 # Reasoning: prefer-tasks-in-open-projects/task-003.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/kb-words.sh" || exit 2

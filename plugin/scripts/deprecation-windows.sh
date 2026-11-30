@@ -11,6 +11,7 @@
 # Exit: 0 none · 1 at least one · 2 usage or unreadable.
 # Callers: tests/deprecation-windows.test.sh (VERSION) and release-bump.sh (the version it would mint).
 set -uo pipefail
+unset CDPATH
 
 usage() { sed -n '2,11p' "$0" >&2; exit 2; }
 is_ver() { printf '%s' "$1" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$'; }

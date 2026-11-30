@@ -12,6 +12,7 @@
 # a dead run's taken over after 2 min); a burst coalesces in REFRESH_STATE_DEBOUNCE (2 s). Prints
 # nothing, exits 0; no network, no model, no tracked file.
 set -uo pipefail
+unset CDPATH
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || exit 0
 . "$here/bundle-paths.sh" 2>/dev/null || exit 0
 . "$here/counts.sh" 2>/dev/null || exit 0

@@ -10,6 +10,7 @@
 # match · 2 unreadable task, usage, or (--ties) an unreadable services doc that may match.
 # Reasoning: kb-retrieval-and-papercut-fixes/task-003.
 set -uo pipefail
+unset CDPATH
 export LC_ALL=C
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"

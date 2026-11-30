@@ -32,6 +32,7 @@
 # Usage:  link-repos.sh [--dry-run|-n] [--remove]
 #           --remove   delete the links and the (then empty) repos/ dir
 set -euo pipefail
+unset CDPATH
 # dotglob as well as nullglob: a repo name may legitimately start with a dot (an
 # org's `.github` repo is the common one), and without it such a clone is invisible
 # to all three loops — never linked, and an existing link never pruned or removed.

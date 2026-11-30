@@ -11,6 +11,7 @@
 #            registers stays refused until the human prunes it (this hook removes nothing)
 # Contract measured in docs/spikes/native-worktrees.md (Claude Code 2.1.270 and 2.1.332).
 set -uo pipefail
+unset CDPATH
 
 abort() { printf 'worktree-create: %s\n' "$1" >&2; exit 1; }
 

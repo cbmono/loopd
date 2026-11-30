@@ -9,6 +9,7 @@
 # `link-repos.sh` marked: silent. The report is JSON on stdout; exit 0 always.
 # Reasoning: all-code-is-slop-lessons/task-011. Verified by tests/review-request-hook.test.sh.
 set -uo pipefail
+unset CDPATH
 
 INSTANCE_ROOT="${CLAUDE_PROJECT_DIR:-$PWD}"
 INSTANCE_ROOT="$(cd "$INSTANCE_ROOT" 2>/dev/null && pwd -P || printf '%s' "$INSTANCE_ROOT")"

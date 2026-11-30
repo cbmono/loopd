@@ -9,6 +9,7 @@
 # REPORT-ONLY: it writes nothing. Read by build-awaiting.sh and tick-delta.sh; the keys and the
 # record are in SCHEMA.md → "The continue checkpoint". CHECKPOINT_TODAY=YYYY-MM-DD pins the date.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2

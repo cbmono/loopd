@@ -153,6 +153,7 @@
 #
 # Verified by tests/snapshot.test.sh.
 set -euo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/critique-receipt.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/counts.sh" || exit 2

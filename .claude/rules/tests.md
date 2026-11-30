@@ -123,7 +123,7 @@ your change touches shared machinery every harness loads, and say why in the PR 
 
 ## The core
 
-`tests/run.sh` always runs these twelve, because no changed path can be expected to name
+`tests/run.sh` always runs these thirteen, because no changed path can be expected to name
 them — they read `plugin/` wholesale or reach their subject indirectly:
 
 | Harness | Why it cannot be derived |
@@ -136,6 +136,7 @@ them — they read `plugin/` wholesale or reach their subject indirectly:
 | `gate-files-complete` | it walks every file the merge gate executes, sources or reads; the diff it guards adds a script or manifest the gate reaches, which it cannot name in advance (narrow-merge-gate-files/task-001) |
 | `script-classes` | it compares `plugin/data/script-classes.txt` with every `plugin/scripts/*.sh`; the diff it guards adds a script, which it cannot name in advance (quote-readonly-script-permission-rules/task-001) |
 | `deprecation-windows` | it scans all of `plugin/`, `README.md`, `.claude/rules/`, `docs/operations.md` and `docs/conventions.md` for a window with no `until <x.y.z>`; the line that adds one names no harness |
+| `cdpath-guard` | it reads every `*.sh` under `plugin/` and `scripts/` for a `cd` with no `unset CDPATH` before it; the diff it guards adds a script, which it cannot name in advance |
 
 Everything else is **derived**: a harness is selected because it *names* a changed path
 (or a ≥2-component suffix of one — never a bare basename), so the next path move under

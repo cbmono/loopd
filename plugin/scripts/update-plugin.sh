@@ -11,6 +11,7 @@
 # Never installs, never touches a project/local/managed install, passes init only --verbose.
 # Reasoning: loopd-update-command/task-001, decisions D1-D5.
 set -uo pipefail
+unset CDPATH
 verbose=0
 case "${1:-}" in
   "") ;;

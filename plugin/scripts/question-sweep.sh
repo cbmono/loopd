@@ -7,6 +7,7 @@
 # fold-answers.sh --sweep; it never answers. Evidence is only what GitHub or git records.
 # Exit: 0 ran · 2 usage · 3 a write failed. Grammar: SCHEMA.md → "Evidence sweep".
 set -uo pipefail
+unset CDPATH
 export LC_ALL=C GIT_OPTIONAL_LOCKS=0 GIT_TERMINAL_PROMPT=0
 
 inst="$PWD"; apply=0; docs=()

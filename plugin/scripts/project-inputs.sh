@@ -20,6 +20,7 @@
 # raw exports, and nothing here may carry them to the queue, the board or the log.
 # Verified by tests/project-inputs.test.sh.
 set -euo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 refuse() { echo "error: $1" >&2; exit 2; }

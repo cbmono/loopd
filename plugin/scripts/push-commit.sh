@@ -9,6 +9,7 @@
 #       4 committed locally, not pushed — one line on stderr says why
 # Reasoning: simple-board/task-007.
 set -uo pipefail
+unset CDPATH
 
 [ $# -eq 1 ] || { sed -n '6p' "$0" >&2; exit 2; }
 root="$(git -C "$1" rev-parse --show-toplevel 2>/dev/null)" && cd "$root" || { echo "push-commit: not a git work tree: $1" >&2; exit 2; }

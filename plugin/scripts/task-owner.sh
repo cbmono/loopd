@@ -70,6 +70,7 @@
 #
 # Verified by tests/task-owner.test.sh.
 set -euo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 CONFIG="instance.config.json"

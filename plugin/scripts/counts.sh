@@ -21,6 +21,8 @@
 # status-line.sh prints them and the pane reads AB_COUNTS. No `gh`, no network, no `jq`.
 # Reasoning: loopd-retirement-followups/task-004 (D4, D6).
 
+unset CDPATH
+
 ab_counts() {
   local root="$1" out a_cache a_ep a_rest agents l t
   local here; here="$(dirname "${BASH_SOURCE[0]:-$0}")"

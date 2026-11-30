@@ -12,6 +12,7 @@
 # task-031 (attribution), ai-bridge-v3/task-053 (scratch),
 # dispatch-reporting-defects/task-030 (ticket prefix).
 set -uo pipefail
+unset CDPATH
 
 GROUNDING_MAX_LINES=15
 # THE ONE COPY OF EACH HEADING. project-manager.md quotes them and

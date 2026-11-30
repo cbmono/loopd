@@ -10,6 +10,7 @@
 # prints nothing, exit 1, one stderr line naming role and value. `--all`: one row per
 # `roleEffort` entry, `<role> TAB <from> TAB <level>`, level empty when unknown. Exit 2: usage.
 set -uo pipefail
+unset CDPATH
 
 LEVELS="low medium high xhigh max"
 agent=""; inst="."; all=0

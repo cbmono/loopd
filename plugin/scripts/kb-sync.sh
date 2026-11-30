@@ -17,6 +17,7 @@
 # for `commit`, no `knowledge` key.
 # Reasoning, and why the mount is a nested clone: ai-bridge-v3/task-021.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
 # shellcheck source=bundle-paths.sh

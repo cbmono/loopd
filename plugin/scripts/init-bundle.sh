@@ -81,6 +81,7 @@
 # Idempotent: re-running seeds nothing new and reports what is already in place.
 # Backs up any conflicting real file as <name>.bak.<epoch> before writing.
 set -euo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 # WHERE THE PLUGIN IS — ONE RULE FOR BOTH LAYOUTS, and that is the whole of task-022.

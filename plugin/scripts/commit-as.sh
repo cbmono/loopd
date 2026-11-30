@@ -94,6 +94,7 @@
 # SCOPE: this control-panel instance repo ONLY. Target product repos may forbid
 # AI attribution — never use this there; commit with the repo's normal identity.
 set -euo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 VALID_ROLES=(project-manager software-engineer devops-engineer qa-reviewer cataloguer human)

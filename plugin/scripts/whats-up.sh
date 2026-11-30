@@ -10,6 +10,7 @@
 # instance root · 3 AWAITING.md unreadable or not a file. Backs /<plugin>:whats-up; verified by
 # tests/whats-up.test.sh.
 set -uo pipefail
+unset CDPATH
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$here/bundle-paths.sh" || exit 2
 

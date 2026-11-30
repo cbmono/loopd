@@ -57,6 +57,7 @@
 #
 # GENERIC PLUGIN FILE — no org, repo or path literals.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2

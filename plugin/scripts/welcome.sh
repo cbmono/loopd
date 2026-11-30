@@ -95,6 +95,7 @@
 # `assert_list_is_wired`: a row with no function makes the command refuse to start.
 # shellcheck disable=SC2329
 set -uo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 # =========================================================================================

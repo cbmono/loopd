@@ -11,6 +11,7 @@
 # a deprecation window the new version reaches — deprecation-windows.sh) · 2 usage.
 # Reasoning: ai-bridge-next/task-026, task-028; interactive-board/task-014; conventions §20. Tests: tests/release-bump.test.sh.
 set -uo pipefail
+unset CDPATH
 
 usage() { sed -n '2,12p' "$0" >&2; exit 2; }
 die() { printf 'release-bump: %s\n' "$1" >&2; exit 1; }

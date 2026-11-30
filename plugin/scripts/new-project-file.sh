@@ -9,6 +9,7 @@
 # Exit: 0 created · 1 refused, one line, nothing written · 2 usage or I/O
 #       4 created and committed, but the push failed. Reasoning: interactive-board/task-006.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2

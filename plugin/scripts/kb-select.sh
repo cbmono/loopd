@@ -9,6 +9,7 @@
 # Exit: 0 · 1 --recorded found no line · 2 usage or unreadable task.
 # Reasoning: kb-retrieval-and-papercut-fixes/task-003.
 set -uo pipefail
+unset CDPATH
 export LC_ALL=C
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"

@@ -28,6 +28,7 @@
 # Exit: 0 all green · 1 a harness failed · 2 refused (no harnesses, or a dead checkout).
 # Why, the core list and the measured numbers: .claude/rules/tests.md.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "$0")" && pwd)" || { echo "run.sh: cannot locate self" >&2; exit 2; }
 SELF="$HERE/${0##*/}"
@@ -56,6 +57,7 @@ CORE=(
   tests/gate-files-complete.test.sh
   tests/script-classes.test.sh
   tests/deprecation-windows.test.sh
+  tests/cdpath-guard.test.sh
 )
 
 # The per-harness wall-clock bound, in seconds, named once for the whole suite. The slowest

@@ -9,6 +9,7 @@
 # The key is the content words of title + description + lesson:; only an EQUAL key is the same.
 # Exit: 0 compared · 1 no proposal: unreadable · 2 usage. Reasoning: knowledge-base-reflector/task-004.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2

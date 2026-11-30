@@ -10,6 +10,7 @@
 # Exit: 0 done · 1 submit refused, ✗ written on each missing field · 2 usage or I/O
 #       3 not a form command, nothing written. Reasoning: interactive-board/task-004.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2

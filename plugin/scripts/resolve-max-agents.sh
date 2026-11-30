@@ -26,6 +26,7 @@
 # the ones already written down, and a resolver that guesses is worse than one that says it
 # does not know. Same for a value that is not a positive integer: refused, not rounded.
 set -uo pipefail
+unset CDPATH
 
 inst="."
 while [ $# -gt 0 ]; do

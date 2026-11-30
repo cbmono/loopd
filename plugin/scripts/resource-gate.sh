@@ -9,6 +9,7 @@
 #   0 dispatch allowed   1 refused (below a floor)   2 usage
 # Reasoning: ai-control-panel-guards/task-004. Verified by tests/resource-gate.test.sh.
 set -uo pipefail
+unset CDPATH
 
 inst="."
 while [ $# -gt 0 ]; do

@@ -156,6 +156,7 @@
 # plugin/ ships to every machine that installs it, and a test harness is not machinery
 # an instance needs.)
 set -euo pipefail
+unset CDPATH
 
 # `--dry-run` is retained only so existing callers and muscle memory keep working:
 # this script is always dry, so the flag sets nothing and changes nothing.

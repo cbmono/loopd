@@ -8,6 +8,7 @@
 # one included, is silent: no output, no state.
 # Rule: seed/CONVENTIONS.md "Parallel-safety", "Where files go". Test: tests/write-path.test.sh.
 set -u
+unset CDPATH
 
 raw="${CLAUDE_PROJECT_DIR:-$PWD}"
 [ -f "$raw/.git" ] || exit 0

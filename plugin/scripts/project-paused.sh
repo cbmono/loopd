@@ -9,6 +9,7 @@
 # DISPATCH only: callers stop offering `ready` work and non-`merge` AWAITING rows, and no
 # task file is ever rewritten. Verified by tests/project-paused.test.sh.
 set -euo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 refuse() { echo "error: $1" >&2; exit 2; }

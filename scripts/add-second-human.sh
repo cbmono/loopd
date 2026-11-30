@@ -20,6 +20,7 @@
 # identical on both clones) and then prints the commands the second human runs on their
 # own machine, where their own paths and identity live.
 set -uo pipefail
+unset CDPATH
 
 # ---------------------------------------------------------------- fill these in
 # The second human. A GitHub LOGIN, never an email, for the owner value: it is public,

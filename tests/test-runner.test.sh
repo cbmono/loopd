@@ -24,6 +24,8 @@ assert "$RUNNER exists"        "$([ -f "$RUNNER" ] && echo 0 || echo 1)"
 assert "…and is executable"    "$([ -x "$RUNNER" ] && echo 0 || echo 1)"
 [ -f "$RUNNER" ] || { echo "test-runner.test: no runner to exercise" >&2; summary; }
 assert "…and is syntactically valid bash" "$(bash -n "$RUNNER" >/dev/null 2>&1 && echo 0 || echo 1)"
+assert "…and CDPATH=. bash tests/run.sh --help exits 0" \
+  "$(cd "$REPO" && CDPATH=. bash tests/run.sh --help >/dev/null 2>&1; echo $?)"
 
 echo "== every path verify_checkout probes for exists in this repo =="
 # Not a tautology — verify_checkout fails CLOSED, so a probe naming a path the repo no

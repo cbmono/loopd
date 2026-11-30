@@ -7,6 +7,7 @@
 # Merge, `Revert` and `fixup!` commits are skipped. Report-only (D2): always exits 0; prints
 # UNKNOWN when it cannot read the range. Hook: plugin/hooks/commit-shape.sh.
 set -u
+unset CDPATH
 dir=.; range=
 usage="usage: commit-shape.sh [-C <repo>] [--range <base>..<head>]"
 unknown() { echo "commit-shape: UNKNOWN — $1"; exit 0; }

@@ -11,6 +11,7 @@
 # Exit: 0 answered · 1-3 record: cite-check.sh's code · 2 usage, or nothing could be read.
 # Reasoning: knowledge-base-reflector/task-005, slim-knowledge-base/task-004.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2

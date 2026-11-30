@@ -9,6 +9,7 @@
 # nothing else: whether a project is closable is each caller's own test. CHECKPOINT_TODAY pins
 # the date. SCHEMA.md → "Closing a finished project after a delay" has the rules.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
