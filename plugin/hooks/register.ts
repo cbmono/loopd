@@ -1103,31 +1103,36 @@ const LINE = { color: '#33658A' }
 const ASK = { color: '#06969A' }
 // On a light ground, Option A-pastel and the friendlier-light grant (owner, 2026-11-30): each text at least
 // 4.5:1 on #ffffff, on #F3F3F1 and on its own tint, a tint only ever a background, the rules a #e2e6ed hairline,
-// and the Metrics band the muted tint under the theme's text. The mark stays.
-const LIGHT: Array<[Record<string, string>, string, string, string?]> = [
-  [NEEDS_YOU, 'color', '#b02a70', '#fce6f0'], [HINT, 'color', '#b02a70', '#fce6f0'], [ASK, 'color', '#b02a70', '#fce6f0'],
-  [DONE, 'color', '#18794c', '#e2f3e8'], [CLOSED, 'color', '#18794c', '#e2f3e8'],
-  [HEAD, 'color', '#9a3f22', '#fbeae3'], [SECTION, 'color', '#9a3f22'],
-  [WORK, 'color', '#2457c0', '#e5edfc'], [FILL, 'color', '#04706b', '#dff3f1'],
-  [MUTED, 'color', '#566072', '#eef0f4'], [RULE, 'color', '#566072'], [PLUM, 'color', '#566072'],
-  [LINE, 'color', '#e2e6ed'], [SHADE, 'backgroundColor', '#eef0f4'], [ON_SHADE, 'color', 'text']]
-const SETS = LIGHT.map(([look, key, light, tint]) => [look, key, look[key]!, light, tint] as const)
+// and the Metrics band the muted tint under the theme's text. On the desktop app, theme keys: it reads no plugin
+// theme and tells a plugin nothing of its appearance, but paints a key in its own light or dark palette. The mark stays.
+type Ground = 'dark' | 'light' | 'host'
+const LIGHT: Array<[Record<string, string>, string, string, string, string?]> = [
+  [NEEDS_YOU, 'color', '#b02a70', 'error', '#fce6f0'], [HINT, 'color', '#b02a70', 'error', '#fce6f0'],
+  [ASK, 'color', '#b02a70', 'error', '#fce6f0'], [DONE, 'color', '#18794c', 'success', '#e2f3e8'],
+  [CLOSED, 'color', '#18794c', 'inactive', '#e2f3e8'], [HEAD, 'color', '#9a3f22', 'claude', '#fbeae3'],
+  [SECTION, 'color', '#9a3f22', 'claude'], [WORK, 'color', '#2457c0', 'suggestion', '#e5edfc'],
+  [FILL, 'color', '#04706b', 'success', '#dff3f1'], [MUTED, 'color', '#566072', 'inactive', '#eef0f4'],
+  [RULE, 'color', '#566072', 'inactive'], [PLUM, 'color', '#566072', 'inactive'], [LINE, 'color', '#e2e6ed', 'subtle'],
+  [SHADE, 'backgroundColor', '#eef0f4', 'transparent'], [ON_SHADE, 'color', 'text', 'text']]
+const SETS = LIGHT.map(([look, key, light, host, tint]) => [look, key, look[key]!, light, host, tint] as const)
 let tints = new Map<string, string>()
-function paint(light: boolean): void {
-  for (const [look, key, dark, lite] of SETS) look[key] = light ? lite : dark
-  tints = new Map(light ? SETS.flatMap(([, , , lite, tint]) => tint ? [[lite, tint] as [string, string]] : []) : [])
+function paint(ground: Ground): void {
+  for (const [look, key, dark, lite, host] of SETS) look[key] = ground === 'light' ? lite : ground === 'host' ? host : dark
+  tints = new Map(ground === 'light' ? SETS.flatMap(([, , , lite, , tint]) => tint ? [[lite, tint] as [string, string]] : []) : [])
 }
 // A status chip, the hint's commands, the Answer button: the role's tint behind the text on a light ground.
 function chip(look: Record<string, unknown>): Record<string, unknown> {
   const t = tints.get(look.color as string)
   return t ? { ...look, backgroundColor: t } : look
 }
-// The theme /theme selected: a built-in light one or this plugin's loopd-light. Anything else, `auto` included, is dark.
-async function lightGround($: any): Promise<boolean> {
+// The desktop app paints the host set. Elsewhere the theme /theme selected: a built-in light one or this plugin's
+// loopd-light is light; anything else, `auto` included, is dark.
+async function ground($: any, e: any): Promise<Ground> {
+  if (e && e.surface === 'desktop') return 'host'
   let s: any = null
   try { s = await $.settings.read() } catch { s = null }
   const t = s && typeof s === 'object' ? s.theme : null
-  return typeof t === 'string' && /^(light(-ansi|-daltonized)?|custom:[^:]+:loopd-light)$/.test(t)
+  return typeof t === 'string' && /^(light(-ansi|-daltonized)?|custom:[^:]+:loopd-light)$/.test(t) ? 'light' : 'dark'
 }
 const STUCK_KEYS = ['c', 'd', 'e']
 
@@ -1657,7 +1662,7 @@ function registerPane(on: any) {
       open = true
       startPoll($)
     }
-    paint(await lightGround($))
+    paint(await ground($, e))
     return MODE === 'simple' ? drawSimple($, e) : draw($, e, await nowMs($))
   })
 }

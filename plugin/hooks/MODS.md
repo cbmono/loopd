@@ -173,7 +173,10 @@ text that was white `#f5f5f5` — values, names, the bold brand line — takes t
 Answer the rose, Refresh and Close the grey, and the rules the hairline `#e2e6ed`. A tint is only a background:
 behind each status word, the PR mark, the update line's commands and Answer, the whole of each NEEDS YOU item, a
 bar's open part (drawn blank), and the Metrics band, which turns `#eef0f4` under the theme's `text`. Any other theme,
-`auto` included, or no answer keeps the colours above and no tint. The mark keeps its two.
+`auto` included, or no answer keeps the colours above and no tint. **The desktop app draws theme keys instead,
+whatever `/theme` names**: it reads no plugin theme and tells a plugin nothing of its appearance, but paints
+`text`, `claude`, `suggestion`, `success`, `error`, `inactive` and `subtle` in its own light or dark palette, so
+headings, status words and figures read on either; the Metrics band turns `transparent`, with no tint. The mark keeps its two.
 
 **Every button is one slash command** (`$.command.run`, as operator mode's Answer Questions is), and every hotkey is
 unique on the screen:

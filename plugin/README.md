@@ -34,7 +34,8 @@ theme file may use are listed once, in
 For a light terminal, pick `custom:loopd:loopd-light` (`themes/loopd-light.json`) in `/theme`: the
 pane follows the `/theme` name, not the terminal's colours, and draws its light colours on any light
 theme, built-in ones included, in the terminal — under `auto` or any other theme it keeps its dark
-ones, and the desktop app is unverified.
+ones. The desktop app takes no plugin theme, so there the pane draws theme keys its own light or dark
+appearance paints.
 
 **What ships here, and the one thing that does not.** An installed plugin is the CONTENTS
 of this directory — `agents/ evals/ hooks/ scripts/ skills/ themes/` and, since task-022, the three

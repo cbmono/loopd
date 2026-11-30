@@ -3076,24 +3076,31 @@ const DARK_SET = ['#06969A', '#33658A', '#5ea2ff', '#6c7488', '#76d6a4', '#86BBD
 const coloursOf = async (ui: any) =>
   [...new Set((await ui.findAll({ type: 'Text' })).map((el: any) => el.props.color).filter((c: unknown) => c !== undefined))].sort()
 
-test('DESKTOP DARK: the Projects view on the desktop surface draws today\'s ten hex and text', ONLY, async ($, on) => {
+test('DESKTOP: the Projects view draws theme keys the desktop paints per appearance, whatever /theme names; the terminal keeps the dark hex', ONLY, async ($, on) => {
   stubs(on, world(SNAP))
+  let theme = 'custom:loopd:loopd-light'
+  on('settings.read', () => ({ value: { theme } }))
   mock.clock(on, { now: GENERATED + 3 * 60000 })
   await open($)
-  const ui = await $.ui.mount({ ...NARROW, surface: 'desktop' })
-  expect(await coloursOf(ui)).toEqual(DARK_SET)
-  await ui.unmount()
+  const desk = await $.ui.mount({ ...NARROW, surface: 'desktop' })
+  expect(await coloursOf(desk)).toEqual(['#5ea2ff', '#ff7ac2', 'claude', 'error', 'inactive', 'subtle', 'success', 'suggestion', 'text'])
+  expect((await desk.findAll({ type: 'Text' })).some((el: any) => el.props.backgroundColor)).toBe(false)
+  await desk.unmount()
+  theme = 'custom:loopd:loopd'
+  const term = await $.ui.mount({ ...NARROW, surface: 'terminal' })
+  expect(await coloursOf(term)).toEqual(DARK_SET)
+  await term.unmount()
 })
 
-test('DESKTOP DARK: the Metrics view on the desktop surface keeps the slate band and its white', ONLY, async ($, on) => {
+test('DESKTOP: the Metrics view drops the slate band and its white; its figures take the theme text', ONLY, async ($, on) => {
   stubs(on, metricsWorld())
   mock.clock(on, { now: GENERATED })
   await open($)
   const ui = await $.ui.mount({ ...NARROW, surface: 'desktop' })
   await ui.press({ key: 'view-metrics' })
   const bands = [...new Set((await ui.findAll({ type: 'Box' })).map((el: any) => el.props.backgroundColor).filter(Boolean))]
-  expect(bands).toEqual(['#2c2f37'])
-  expect(await coloursOf(ui)).toContain('#f5f5f5')
+  expect(bands).toEqual(['transparent'])
+  expect((await coloursOf(ui)).filter((c: string) => c.startsWith('#') && !['#5ea2ff', '#ff7ac2'].includes(c))).toEqual([])
   await ui.unmount()
 })
 
