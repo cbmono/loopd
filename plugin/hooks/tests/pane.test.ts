@@ -3101,13 +3101,13 @@ test('GROUND: a light /theme draws the light set; dark, auto, another custom, ab
   const w = world(SNAP)
   w.files.set(COUNTS, versions('4.12.1', '4.12.3'))
   stubs(on, w)
-  let answer: () => unknown = () => ({ value: {} })
+  let answer: () => any = () => ({ value: {} })
   on('settings.read', () => answer())
   mock.clock(on, { now: GENERATED })
   await open($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  const head = async () => (await ui.findAll({ type: 'Text' })).find((el: any) => el.text === 'PROJECTS').props.color
-  const hint = async () => (await ui.drawn()).children.at(-1).children[0].props.color
+  const head = async () => (await ui.findAll({ type: 'Text' })).find((el: any) => el.text === 'PROJECTS')?.props.color
+  const hint = async () => ((await ui.drawn()) as any).children.at(-1).children[0].props.color
   const cases: [unknown, string][] = [
     [{ theme: 'light' }, '#b4532a'], [{ theme: 'light-ansi' }, '#b4532a'], [{ theme: 'light-daltonized' }, '#b4532a'],
     [{ theme: 'custom:loopd:loopd-light' }, '#b4532a'],
@@ -3125,7 +3125,7 @@ test('GROUND: a light /theme draws the light set; dark, auto, another custom, ab
   expect(await head()).toBe('#FCA17D')
   answer = () => ({ value: { theme: 'light' } })
   await ui.press({ key: 'refresh' })
-  const mark = (await ui.findAll({ type: 'Text' })).find((el: any) => el.text === '▄').props.color
+  const mark = (await ui.findAll({ type: 'Text' })).find((el: any) => el.text === '▄')?.props.color
   expect([await hint(), mark]).toEqual(['#c2337f', '#ff7ac2'])
   await ui.unmount()
 })
