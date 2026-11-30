@@ -292,11 +292,11 @@ SM_TC="$(field "$(COLORTERM=truecolor CLAUDE_PLUGIN_ROOT="$TPL/plugin" CLAUDE_PR
   bash "$HOOK" --format json --full 2>/dev/null)" systemMessage)"
 for h in 'SETTING ' 'AGENT (role) '; do
   assert "truecolor: the \`$h\` heading is ink bold" \
-    "$(has "${ESC}[1;38;2;233;237;244m$h" "$SM_TC")"
+    "$(has "${ESC}[1;39m$h" "$SM_TC")"
 done
 ROWS_TC="$(rows_of "$SM_TC")"
 assert "truecolor: every row's body is muted" \
-  "$(eq "$(LC_ALL=C grep -c "^${ESC}\[38;2;154;164;181m" <<<"$ROWS_TC")" 5)"
+  "$(eq "$(LC_ALL=C grep -c "^${ESC}\[2m" <<<"$ROWS_TC")" 5)"
 assert "truecolor: …and every FROM cell is dim italic" \
   "$(eq "$(LC_ALL=C grep -cF "${ESC}[0m  ${ESC}[3;38;2;108;116;136m" <<<"$ROWS_TC")" 5)"
 assert "…and the SessionStart banner carries no table at all" \
