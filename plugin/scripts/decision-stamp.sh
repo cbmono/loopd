@@ -12,6 +12,7 @@
 # in a GitHub login, so the token can never be read back as one. Config comes from
 # `resolve-config.sh`, the one precedence reader. Verified by tests/decision-stamp.test.sh.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 RC="$HERE/resolve-config.sh"

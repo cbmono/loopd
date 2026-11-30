@@ -80,6 +80,7 @@
 # required check that did not pass, and a review the loop cannot see is a review that did
 # not happen.
 set -euo pipefail
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 DECLARED_PATH=".github/required-checks.txt"

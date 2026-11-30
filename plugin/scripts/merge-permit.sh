@@ -10,6 +10,7 @@
 # also refuses. Every unknown is a refusal — that is the whole design.
 # Reasoning: ai-bridge-v3/task-044. Verified by tests/subagent-merge-yolo.test.sh.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || exit 2
 RESOLVE_AUTONOMY="$HERE/resolve-autonomy.sh"

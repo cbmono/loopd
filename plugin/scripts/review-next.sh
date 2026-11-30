@@ -17,6 +17,7 @@
 # records last-round|qa-head|qa-zero|zero-zero — · 1 hold, the reason on stderr · 2 unknown.
 # Reasoning and the table: step-4-advance.md → "What next on a PR" and its merge-path row.
 set -uo pipefail
+unset CDPATH
 
 decide() {
   local rc="" class="-" crr="" qar="" crd="" qad="" qlast="none" qhead="no" qrec="no" thr="unknown" kv

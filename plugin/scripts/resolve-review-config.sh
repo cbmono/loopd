@@ -10,6 +10,7 @@
 # unreadable.
 # Defaults and meaning: SCHEMA.md → "Per-machine config overrides".
 set -uo pipefail
+unset CDPATH
 
 KEYS="coderabbitRounds qaRounds reviewFixMaxLines"
 default_of() { case "$1" in reviewFixMaxLines) echo 300 ;; *) echo 1 ;; esac; }

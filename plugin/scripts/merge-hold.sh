@@ -11,6 +11,7 @@
 # listing step 4 saves, stale past FRESH_MINUTES or past a resume since. Reasoning:
 # docs/pm-design.md#step-4. Verified by tests/awaiting-render.test.sh, tests/subagent-merge-yolo.test.sh.
 set -uo pipefail
+unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || exit 2
 . "$HERE/bundle-paths.sh" || exit 2

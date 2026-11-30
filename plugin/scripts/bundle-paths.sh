@@ -9,6 +9,8 @@
 #
 # Exit: 0 ok, 1 no such key. Reasoning: ai-bridge-v3/task-031.
 
+unset CDPATH
+
 AB_DIR=".loopd"
 AB_SCHEMA="$AB_DIR/SCHEMA.md"
 AB_CONVENTIONS="$AB_DIR/CONVENTIONS.md"
