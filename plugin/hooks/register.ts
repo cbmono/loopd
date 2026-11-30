@@ -1463,9 +1463,9 @@ async function formRun($: any, kind: 'open' | 'fill' | 'cancel' | 'submit', args
   })
 }
 function fillFrom($: any, v: string): void {
-  const [, n = '', text = ''] = clean(v).match(/^([1-5])\s+(.*\S)$/) || []
-  if (!n) { createNote = 'Start with the field\'s number, 1 to 5, then the text.'; $.ui.invalidate('ui.render'); return }
-  void formRun($, 'fill', n + ' ' + q(text), parseInt(n, 10), text)
+  const m = clean(v).match(/^([1-5])\s+(.*\S)$/)
+  if (!m || m[1] === undefined || m[2] === undefined) { createNote = 'Start with the field\'s number, 1 to 5, then the text.'; $.ui.invalidate('ui.render'); return }
+  void formRun($, 'fill', m[1] + ' ' + q(m[2]), parseInt(m[1], 10), m[2])
 }
 
 function drawForm($: any, e: any, rows: any[]): void {
