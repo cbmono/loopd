@@ -74,6 +74,8 @@ ok "…a relayed row keeps its recommendation, its link made absolute" "$(has "$
 ok "…which an AWAITING row already carries" "$(has "$STYLE" 'carries it as `(recommended: …)` or `(no recommendation)`, which satisfies this')" yes
 ok "…or says why it has none"             "$(has "$STYLE" 'An item with no sensible default says why')" yes
 ok "…display-only on promote and merge"   "$(has "$STYLE" 'On a promote or merge item it is display-only — only a typed `prom` or `mrg` acts')" yes
+ok "…only the item's exact reply may follow the recommendation" "$(has "$STYLE" 'Only the item'"'"'s exact reply as inline code may follow it (`prom 3`, `mrg 20`, `ans 1`), which `/loopd:whats-up` appends to a relayed row')" yes
+ok "…and a reply several rows share is one more line" "$(has "$STYLE" 'a reply several rows share is one more inline-code line after the list (`prom 3-19 21 22`).')" yes
 ok "…and the Done-so-far heading"        "$(has "$STYLE" '🚀 **Done so far:**')" yes
 ok "…and never invents state"            "$(has "$STYLE" 'Report only what you verified')" yes
 
@@ -144,6 +146,8 @@ ok "…bare URLs only inside copy-ready text" "$(has "$STYLE" 'Never a bare URL,
 ok "a linked keyword keeps an inline-code label" "$(has "$STYLE" '[`task-001`](/Users/…/task-001.md). A branch or commit links to its GitHub URL.')" yes
 ok "a command is always its own inline-code line, never quoted or indented" "$(has "$STYLE" '**A command is always its own inline-code line**, the shape the `Needs you` rule above gives it: no `>` and no indentation, which only hand-off text may carry.')" yes
 ok "reply shorthand is inline code, as typed" "$(has "$STYLE" '`prom 10 11`, `mrg`, `go`, `ok`, `1 n 2`')" yes
+ok "…and a range, acting only on rows of the typed verb" "$(has "$STYLE" '`prom 3-19` is a range: it acts only on rows of the typed verb.')" yes
+ok "the promote glyph's verb is prom"        "$(has "$STYLE" '✅ prom · ❓ answer · 🔀 merge · ⛔ unblock · 🏁 close.')" yes
 ok "recap items open with a bold label, Needs-you items with their verb" "$(has "$STYLE" '**Each numbered `Done so far` item opens with a short bold label**')" yes
 ok "a hand-off block sits above Needs you" "$(has "$STYLE" '**A hand-off block sits above `Needs you:`**')" yes
 ok "tick reports are exempt"              "$(has "$STYLE" '**Tick reports are exempt from hand-off blocks, clean copy and recap labels**')" yes
@@ -172,12 +176,16 @@ agree() { local p n=0; for p in "${SHARED[@]}"; do [ "$(saw "$(flat "$1")" "$p")
 ok "each shared phrase is in both seed CLAUDE.md and the style" "$(agree "$SEED_CLAUDE" "$STYLE")" "${#SHARED[@]}"
 grep -vF 'Always link to the real artifacts' "$STYLE" > "$TMP/mutant-noshare.md"
 ok "mutant: a shared phrase gone from the style -> check FAILS" "$(agree "$SEED_CLAUDE" "$TMP/mutant-noshare.md")" "$(( ${#SHARED[@]} - 1 ))"
+ok "seed CLAUDE.md: only the reply token follows Recommend" "$(saw "$(flat "$SEED_CLAUDE")" 'ending `Recommend: <answer> — <reason>`, nothing after but the item'"'"'s exact reply as inline code (`prom 3`).')" yes
+ok "…its shorthand list names the range form" "$(saw "$(flat "$SEED_CLAUDE")" '`3-19` is a range, every number from 3 to 19;')" yes
+ok "…a range acts only on rows of the typed verb, the rest confirmed" "$(saw "$(flat "$SEED_CLAUDE")" '**A range acts only on rows of the typed verb**: `prom 3-19` promotes the promote rows from 3 to 19. Any other row in the span, or a list replaced since printing, gets a one-line confirmation and no action.')" yes
+ok "…and the typed-only carve-out stands" "$(saw "$(flat "$SEED_CLAUDE")" 'act on either only when the reply types `prom` or `mrg`; a bare number whose glyph is promote or merge gets a one-line confirmation and no action**')" yes
 ok "seed CLAUDE.md names the style as the source" "$(grep -c -F '.claude/output-styles/brief.md' "$SEED_CLAUDE" | tr -d ' ')" 2
 ok "…and its Output style section is one pointer line" "$(awk '/^### Output style$/{f=1; next} f && /^#/{exit} f && NF' "$SEED_CLAUDE" | wc -l | tr -d ' ')" 1
 
 echo
 total=$((pass + fail))
-ok "exactly 66 assertions ran"            "$total" 66
+ok "exactly 74 assertions ran"            "$total" 74
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"

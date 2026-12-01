@@ -130,7 +130,7 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    ```
 
    **Naming a file or a function is not one.** Each renders one `👀 review` row; none
-   withholds the `approve` row.
+   withholds the `prom` row.
 
    **How it fails is a decision too.** Every queue, buffer, cache, connection pool, retry
    budget or in-memory map the project adds or changes the load on gets one `D<n>` stating

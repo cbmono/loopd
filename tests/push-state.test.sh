@@ -90,7 +90,7 @@ phase() { # <project-slug> <phase-file-stem> <status>
 
 queue() { # <n bullets>
   { printf '# Awaiting you\n\n## 🔴 Awaiting you (%s)\n' "$1"
-    i=0; while [ "$i" -lt "$1" ]; do printf '* ✅ **approve** — item %s\n' "$i"; i=$((i+1)); done
+    i=0; while [ "$i" -lt "$1" ]; do printf '* ✅ **prom** — item %s\n' "$i"; i=$((i+1)); done
   } > "$INST/$AB_AWAITING"
 }
 
@@ -171,7 +171,7 @@ assert "  ...archived project absent"                   "$(hasnt 'archived' "$OU
 assert "the active phase is named"                      "$(has 'ci-hardening (phase 2-rollout)' "$OUT")"
 assert "  ...the done phase is not"                     "$(hasnt '1-spike' "$OUT")"
 assert "AWAITING.md bullets counted"                    "$(has 'awaiting 2' "$OUT")"
-assert "  ...it never restates the awaiting items themselves" "$(hasnt 'approve' "$OUT")"
+assert "  ...it never restates the awaiting items themselves" "$(hasnt '**prom**' "$OUT")"
 
 # Task ids and slugs only — never the task's `title:` prose, which would multiply
 # the per-turn cost for no correlation value.

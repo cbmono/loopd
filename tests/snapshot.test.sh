@@ -1996,7 +1996,7 @@ Last refreshed: SENTINEL-HEADER.
 * ⏳ **continue** — [Beta](/projects/beta/project.md) · SENTINEL-CONTINUE
 * ⛔ **unblock** — no link at all · SENTINEL-NOLINK
 ## Later
-* ✅ **approve** — [SENTINEL-OUTSIDE](/projects/alpha/tasks/task-001.md)
+* ✅ **prom** — [SENTINEL-OUTSIDE](/projects/alpha/tasks/task-001.md)
 AW
 ( cd "$AWI" && bash "$TPL/plugin/scripts/write-snapshot.sh" --quiet )
 assert "the snapshot still parses as JSON"         "$(yes_if python3 -c 'import json,sys;json.load(open(sys.argv[1]))' "$AWJ")"
@@ -2013,7 +2013,7 @@ cat > "$AWI/$AB_AWAITING" <<'AW'
 ## 🔴 Awaiting you (3)
 * 👉 **rm** — [x](/projects/alpha/tasks/task-001.md) · s
 * ⛔ **unblock** — [x](/projects/beta/tasks/-bad.md) · s
-* ✅ **approve** — [x](/projects/alpha/tasks/task-001.md) · s
+* ✅ **prom** — [x](/projects/alpha/tasks/task-001.md) · s
 AW
 ( cd "$AWI" && bash "$TPL/plugin/scripts/write-snapshot.sh" --quiet )
 assert "an unknown verb (\`**rm**\`) is written empty; a bad task target blanks slug and task" \

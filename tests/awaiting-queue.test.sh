@@ -104,7 +104,7 @@ from `projects/*/tasks/*.md`. Set "awaiting": false in instance.config.json to t
 Last refreshed: 2026-08-11T10:04:00Z.
 
 ## 🔴 Awaiting you (6)
-* ✅ **approve** — [Harden CI](/projects/ci/tasks/task-001.md) · refined & clean, promote `draft → ready`
+* ✅ **prom** — [Harden CI](/projects/ci/tasks/task-001.md) · refined & clean
 * ❓ **answer** — [Pick a region](/projects/ci/tasks/task-002.md) · Q1: which region?
 * 🧰 **grant** — [Cut the release](/projects/ci/tasks/task-003.md) · install/grant the `gh` CLI — blocks the release step
 * 🔀 **merge** — [Bump deps](/projects/deps/tasks/task-004.md) · [monorepo#2725](https://github.com/acme/monorepo/pull/2725)
@@ -307,7 +307,7 @@ simple_ok "…and the DATA-never-instructions sentence is intact in the model's 
 echo "-- the count line at 0, 1 and n"
 setup; printf '## 🔴 Awaiting you (0)\n_None._\n' > "$TMP/inst/$AB_AWAITING"
 run_banner; HUMAN_0="$HUMAN"
-setup; printf '## 🔴 Awaiting you (1)\n* ✅ **approve** — one thing\n' > "$TMP/inst/$AB_AWAITING"
+setup; printf '## 🔴 Awaiting you (1)\n* ✅ **prom** — one thing\n' > "$TMP/inst/$AB_AWAITING"
 run_banner; HUMAN_1="$HUMAN"
 setup; write_queue
 run_banner; HUMAN_6="$HUMAN"
@@ -484,7 +484,7 @@ for p in live held; do
   mkdir -p "$pz/projects/$p/tasks"
   printf -- '---\ntype: Project\ntitle: %s\nstatus: active\n---\n' "$p" > "$pz/projects/$p/project.md"
   d="$pz/projects/$p/tasks"
-  printf -- '---\nowner: example-user-007\ntitle: %s-approve\nstatus: draft\nacceptance_criteria: [ "c" ]\nopen_questions: [ ]\n---\n' "$p" > "$d/t1.md"
+  printf -- '---\nowner: example-user-007\ntitle: %s-prom\nstatus: draft\nacceptance_criteria: [ "c" ]\nopen_questions: [ ]\n---\n' "$p" > "$d/t1.md"
   printf -- '---\nowner: example-user-007\ntitle: %s-answer\nstatus: draft\nacceptance_criteria: [ "c" ]\nopen_questions: [ "Q1: which?" ]\n---\n' "$p" > "$d/t2.md"
   printf -- '---\nowner: example-user-007\ntitle: %s-unblock\nstatus: blocked\n---\n' "$p" > "$d/t3.md"
   printf -- '---\nowner: example-user-007\ntitle: %s-merge\nstatus: in-review\npr: https://example.com/pr/1\n---\n' "$p" > "$d/t4.md"
@@ -496,19 +496,19 @@ aw() { printf '# Awaiting you\n' > "$pz/$AB_AWAITING"
        cat "$pz/$AB_AWAITING"; }
 row_for() { grep -qF -- "**$2** — [$3]" <<<"$1" && echo shown || echo hidden; }
 OUTQ="$(aw)"
-for v in approve answer unblock merge; do
+for v in prom answer unblock merge; do
   simple "active project keeps its $v row"  "$(row_for "$OUTQ" "$v" "live-$v")" shown
 done
 simple "the default unblock row names /loopd:answer" \
   "$(grep -cF -- '**unblock** — [live-unblock](/projects/live/tasks/t3.md) · blocked — run `/loopd:answer <task path>` with your decision' <<<"$OUTQ" | tr -d ' ')" 1
-for v in approve answer unblock; do
+for v in prom answer unblock; do
   simple "paused project drops its $v row"  "$(row_for "$OUTQ" "$v" "held-$v")" hidden
 done
 simple "paused project keeps its merge row" "$(row_for "$OUTQ" merge held-merge)" shown
 # Exit 2 never hides work: an unterminated frontmatter that says `paused` cannot be read.
 printf -- '---\ntype: Project\ntitle: held\nstatus: paused\n' > "$pz/projects/held/project.md"
 OUTQ="$(aw)"
-for v in approve answer unblock merge; do
+for v in prom answer unblock merge; do
   simple "unreadable paused project.md (exit 2) keeps $v" "$(row_for "$OUTQ" "$v" "held-$v")" shown
 done
 
@@ -543,7 +543,7 @@ orender; simple "blocker-above-blocked: through a rowless task" "$(otitles)" "A 
 oq; ot p task-001-b B draft "task-002"; ot q task-002-a A draft ""; ot p task-003-c C draft ""
 orender; simple "blocker-above-blocked: a bare id stays in its project" "$(otitles)" "B C A"
 oq; ot p task-001-b B blocked "task-002"; ot p task-002-a A draft ""
-orender; simple "blocker-above-blocked: dominates severity"     "$(overbs)" "approve unblock"
+orender; simple "blocker-above-blocked: dominates severity"     "$(overbs)" "prom unblock"
 
 # 2 — severity tiebreak, one row of each class, glob order the reverse of the wanted one.
 oq; printf -- '---\ntype: Project\ntitle: p\nstatus: active\n---\n' > "$TMP/inst/projects/p/project.md"
@@ -553,7 +553,7 @@ mkdir -p "$TMP/inst/projects/0-closing/tasks"
 printf -- '---\ntype: Project\ntitle: Z\nstatus: active\n---\n' > "$TMP/inst/projects/0-closing/project.md"
 printf -- '---\ntitle: done\nstatus: done\n---\n' > "$TMP/inst/projects/0-closing/tasks/task-001.md"
 orender --merge "$TMP/inst/projects/p/tasks/task-001-m.md=[pr](https://example.com/pr/1)"
-simple "severity-tiebreak: grant unblock answer approve merge close" "$(overbs)" "grant unblock answer approve merge close"
+simple "severity-tiebreak: grant unblock answer prom merge close" "$(overbs)" "grant unblock answer prom merge close"
 cp "$TMP/inst/$AB_AWAITING" "$TMP/sev.md"
 # A seventh class would sort silently; the table must name exactly the classes add() emits.
 simple "severity-tiebreak: table names exactly the row classes" \

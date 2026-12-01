@@ -161,16 +161,16 @@ cp "$TMP/a.keep" "$P/tasks/task-001-a.md"; cp "$TMP/design.keep" "$P/design.md";
 echo; echo "== build-awaiting.sh: one link per project, on its first promote row =="
 rm -f "$I/projects/p2/design.md"
 aw() { : > "$I/$AB_AWAITING"; bash "$S/build-awaiting.sh" --instance "$I" "$@" >/dev/null 2>&1; grep '^\* ' "$I/$AB_AWAITING"; }
-DEF=' · refined & clean, promote `draft → ready`'
+DEF=' · refined & clean'
 LINK=' · [design](/projects/p1/design.md)'
 rows="$(aw)"
-ok "DEF_APPROVE row: the first promote row carries the link" "$(printf '%s\n' "$rows" | sed -n 1p)" \
-  "* ✅ **approve** — [A](/projects/p1/tasks/task-001-a.md) · unverified$DEF$LINK"
+ok "DEF_PROM row: the first promote row carries the link" "$(printf '%s\n' "$rows" | sed -n 1p)" \
+  "* ✅ **prom** — [A](/projects/p1/tasks/task-001-a.md) · unverified$DEF$LINK"
 ok "…exactly once per project" "$(printf '%s\n' "$rows" | grep -c 'design.md')" 1
 ok "…and a project with no design.md links nothing" "$(printf '%s\n' "$rows" | grep -F 'task-001-z' | grep -c '\[design\]')" 0
 rows="$(aw --trailer "$P/tasks/task-001-a.md=an agent sentence")"
 ok "agent-trailer row: the link follows the trailer" "$(printf '%s\n' "$rows" | sed -n 1p)" \
-  "* ✅ **approve** — [A](/projects/p1/tasks/task-001-a.md) · unverified · an agent sentence$LINK"
+  "* ✅ **prom** — [A](/projects/p1/tasks/task-001-a.md) · unverified · an agent sentence$LINK"
 with="$(aw)"; rm "$P/design.md"; without="$(aw)"
 # Byte-identical but for the `no design yet` mark an undrawn build project's rows carry.
 ok "no design.md ⇒ every row byte-identical to the link-free render" "${without// · no design yet/}" \
@@ -183,21 +183,21 @@ pm() { cp "$TMP/design.keep" "$P/design.md"; printf '%s\n' "/^tasks:/a\\" "pre_m
 SENT='the most likely reason this project fails as designed is the edge from ui to api'
 pm "\"$SENT\""
 ok "present: the sentence follows the link, unquoted" "$(aw | sed -n 1p)" \
-  "* ✅ **approve** — [A](/projects/p1/tasks/task-001-a.md) · unverified$DEF$LINK · $SENT"
+  "* ✅ **prom** — [A](/projects/p1/tasks/task-001-a.md) · unverified$DEF$LINK · $SENT"
 pm "\"$SENT\"   # a YAML comment"
 ok "a trailing YAML comment is not part of it" "$(aw | sed -n 1p)" \
-  "* ✅ **approve** — [A](/projects/p1/tasks/task-001-a.md) · unverified$DEF$LINK · $SENT"
+  "* ✅ **prom** — [A](/projects/p1/tasks/task-001-a.md) · unverified$DEF$LINK · $SENT"
 ok "…on the linked row only" "$(aw | grep -c 'fails as designed')" 1
 ok "trailer: trailer, then link, then sentence" "$(aw --trailer "$P/tasks/task-001-a.md=an agent sentence" | sed -n 1p)" \
-  "* ✅ **approve** — [A](/projects/p1/tasks/task-001-a.md) · unverified · an agent sentence$LINK · $SENT"
+  "* ✅ **prom** — [A](/projects/p1/tasks/task-001-a.md) · unverified · an agent sentence$LINK · $SENT"
 pm "'it''s the \`cache\` *edge* [x](https://example.com) <b>|#_~!'"
 ok "markup and an apostrophe: single-quoted YAML unescaped, markup escaped" "$(aw | sed -n 1p)" \
-  "* ✅ **approve** — [A](/projects/p1/tasks/task-001-a.md) · unverified$DEF$LINK · it's the \\\`cache\\\` \\*edge\\* \\[x\\]\\(https://example.com\\) \\<b\\>\\|\\#\\_\\~\\!"
+  "* ✅ **prom** — [A](/projects/p1/tasks/task-001-a.md) · unverified$DEF$LINK · it's the \\\`cache\\\` \\*edge\\* \\[x\\]\\(https://example.com\\) \\<b\\>\\|\\#\\_\\~\\!"
 pm "\"$(printf 'word%.0s ' $(seq 1 60))\""
 tail_="$(aw | sed -n 1p)"; tail_="${tail_#*"$LINK · "}"
 ok "cap: at most 200 characters, cut at a word" "$(python3 -c 'import sys; t=sys.argv[1]; print(len(t) <= 202 and t.endswith("word …"))' "$tail_")" True
 cp "$TMP/design.keep" "$P/design.md"
-ok "absent key: the linked row is unchanged" "$(aw | sed -n 1p)" "* ✅ **approve** — [A](/projects/p1/tasks/task-001-a.md) · unverified$DEF$LINK"
+ok "absent key: the linked row is unchanged" "$(aw | sed -n 1p)" "* ✅ **prom** — [A](/projects/p1/tasks/task-001-a.md) · unverified$DEF$LINK"
 pm "\"$SENT\""; mv "$P/design.md" "$TMP/design.pm"
 ok "absent file: no row carries the sentence" "$(aw | grep -c 'fails as designed')" 0
 mv "$TMP/design.pm" "$P/design.md"
@@ -238,6 +238,30 @@ if command -v python3 >/dev/null 2>&1; then
   ( cd "$I" && bash "$S/build-board.sh" --standalone --out "$TMP/hostile.html" . ) >/dev/null 2>&1
   ok "a design path off its own shape renders no link" "$(grep -c 'class="design"' "$TMP/hostile.html")" 0
 fi
+
+echo; echo "== a prom row and a legacy approve row: verb approve in the snapshot, severity 5, one link =="
+cp "$TMP/design.keep" "$P/design.md"; cp "$I/projects/p2/project.md" "$TMP/p2.keep"
+printf '%s\n' '/^status: active$/a\' 'decisions: [ "D1: keep the cache — alternatives: none; why: speed; reversible: yes" ]' > "$TMP/dec.sed"
+sed -i.bak -f "$TMP/dec.sed" "$I/projects/p2/project.md"; rm -f "$I/projects/p2/project.md.bak"
+rows="$(aw --merge "$P/tasks/task-001-a.md=[pr](https://example.com/pr/1)")"
+ok "prom sorts after review and before merge: severity 5" \
+  "$(printf '%s\n' "$rows" | sed -n 's/^\* [^ ]* \*\*\([a-z]*\)\*\* .*/\1/p' | tr '\n' ' ')" "review prom prom prom prom merge "
+ok "…and p1's one design link is on a prom row" \
+  "$(printf '%s\n' "$rows" | grep -F '**prom**' | grep -c '\[design\](/projects/p1/design.md)')/$(printf '%s\n' "$rows" | grep -c '\[design\]')" 1/1
+items() { : > "$I/$AB_SNAPSHOT"; ( cd "$I" && bash "$S/write-snapshot.sh" --quiet ) >/dev/null 2>&1
+  grep -o '"verb": "[a-z]*", "slug": "[^"]*", "task": "[^"]*"' "$I/$AB_SNAPSHOT" | sed 's/"verb": "\(.*\)", "slug": "\(.*\)", "task": "\(.*\)"/\1,\2,\3/' | tr '\n' ';'; }
+new="$(items)"
+ok "write-snapshot.sh carries each prom row as verb approve" "$new" \
+  "review,p2,;approve,p1,task-001-a;approve,p1,task-002-b;approve,p1,task-003-c;approve,p2,task-001-z;merge,p1,task-001-a;"
+printf '%s\n' 's/\*\*prom\*\*/**approve**/' 's/refined & clean/&, promote `draft → ready`/' > "$TMP/legacy.sed"
+sed -i.bak -f "$TMP/legacy.sed" "$I/$AB_AWAITING"; rm -f "$I/$AB_AWAITING.bak"
+ok "the page now holds the rows an older stamp wrote" \
+  "$(grep -c '^\* ✅ \*\*approve\*\* .* refined & clean, promote `draft → ready`' "$I/$AB_AWAITING")/$(grep -c '\*\*prom\*\*' "$I/$AB_AWAITING")" 4/0
+ok "…and they reach the snapshot as the same items" "$(items)" "$new"
+ok "…in the same order, the one design link intact" \
+  "$(grep '^\* ' "$I/$AB_AWAITING" | sed -n 's/^\* [^ ]* \*\*\([a-z]*\)\*\* .*/\1/p' | tr '\n' ' ')/$(grep -c '\[design\](/projects/p1/design.md)' "$I/$AB_AWAITING")" \
+  "review approve approve approve approve merge /1"
+cp "$TMP/p2.keep" "$I/projects/p2/project.md"
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"

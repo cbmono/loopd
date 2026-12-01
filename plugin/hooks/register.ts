@@ -197,6 +197,7 @@ const BUTTON_LINES = 4
 const BANNER_MIN_ROWS = 20
 // write-snapshot.sh's verb set, minus nothing: the pane names the verb, never the reason.
 const VERBS = ['approve', 'answer', 'merge', 'unblock', 'close'] as const
+const shownVerb = (v: string) => v === 'approve' ? 'prom' : v
 const ANSWER = 'loopd:answer'
 const NEW_PROJECT = 'loopd:new-project'
 const UPDATE = 'loopd:update'
@@ -798,7 +799,7 @@ function draw($: any, e: any, now: number): any {
         const t = p && it.task ? p.tasks.find(x => x.ref === it.task) : undefined
         const slug = clean(it.slug)
         need.push({
-          verb: cut(it.verb, 10) || '?',
+          verb: cut(shownVerb(it.verb), 10) || '?',
           text: it.task ? slug + ' · ' + (t ? t.title || t.id : clean(it.task))
             : ids.length > 1 ? slug + ' (' + ids.length + ' decisions) · ' + decisionIds(ids) : ids.length ? slug + ' · ' + ids[0] : slug,
           ref: it.task ? pathOf(it.slug, it.task) : okRef(it.slug) ? it.slug : '',
@@ -808,7 +809,7 @@ function draw($: any, e: any, now: number): any {
     } else if (!b.itemsUnknown) {
       for (const p of b.rows) {
         if (p.awaiting_close) need.push({ verb: 'close', text: p.slug, ref: okRef(p.ref) ? p.ref : '', prs: [] })
-        for (const t of p.tasks) if (needs(t)) need.push({ verb: t.awaiting, text: p.slug + ' · ' + (t.title || t.id), ref: taskPath(p, t), prs: t.prs })
+        for (const t of p.tasks) if (needs(t)) need.push({ verb: shownVerb(t.awaiting), text: p.slug + ' · ' + (t.title || t.id), ref: taskPath(p, t), prs: t.prs })
       }
     }
     // A row is placed by task_status in counts.json, the source of the heading count; the
