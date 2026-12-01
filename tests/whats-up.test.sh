@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
 # whats-up.test.sh — plugin/scripts/whats-up.sh reprints AWAITING.md's rows numbered and
-# verbatim, each ending with its reply token (one combined line per shared token), reads nothing else (gh and git stubbed to fail, task docs that disagree), takes
-# the tick line from tick-lock.sh status, keeps the off switch off, and ends EVERY printing
-# exit with the `working:` line from agent-sessions.sh (claude stubbed). ok() compares
-# actual to expected.
+# verbatim, each ending with its reply token (one combined line per shared token), reads
+# nothing else (gh and git stubbed to fail, task docs that disagree), takes the tick line
+# from tick-lock.sh status, keeps the off switch off, and ends EVERY printing exit with the
+# `working:` line from agent-sessions.sh (claude stubbed). ok() compares actual to expected.
 set -uo pipefail
 unset TICK_LOCK_STALE_MINUTES TICK_CLAIMANT
 
