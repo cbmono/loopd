@@ -170,6 +170,7 @@ async function open($: any) {
   const out = await $.command.run({ command: 'pane', args: '' })
   return out
 }
+const pane = ($: any, args = '') => $.command.run({ command: 'pane', args })
 
 // Every string the drawing shows, joined — the assertions below read the WHOLE pane so a
 // line that must be absent (question text, a description) is asserted absent everywhere.
@@ -185,7 +186,7 @@ async function rowsOf(ui: any): Promise<string[]> {
 }
 const cols = (s: string) => Array.from(s).length
 // The banner's mark, the brand line cut to the width beside row 2, the rule to the edge beside row 3.
-const LOGO = ['   ▄▄▄▄', '◀━▐    ▌', '  ▝▄▄▄▄▘']
+const LOGO = ['   ▄▄▄▄', '◀━▐    ▌', '  ▝▄▄▄▄▘'] as const
 function header(w: number, brand = 'loopd v4.11.0 · example · org: fixture-org'): string[] {
   const room = w - 9
   return [LOGO[0], LOGO[1] + ' ' + (cols(brand) <= room ? brand : Array.from(brand).slice(0, room - 1).join('') + '…'), LOGO[2] + ' ' + '─'.repeat(room)]
@@ -273,11 +274,11 @@ test('/pane draws the approved layout at 45 columns: header, PROJECTS, IN PROGRE
   // No hotkey on any button, so the kit draws no `a:`/`r:`/`c:` hint.
   expect(text).not.toMatch(/\b[arc]:/)
   // A blank line, a rule of the pane's width and a blank line above the buttons; one blank line under them.
-  const drawn = (await ui.drawn()).children
+  const drawn = ((await ui.drawn()) as any).children
   const at = drawn.findIndex((c: any) => c.type === 'Box' && c.props.key === 'buttons')
   expect(drawn.slice(at - 3, at).map(flat).concat(drawn.slice(at + 1).map(flat))).toEqual([' ', '─'.repeat(45), ' ', ' '])
   // The pane is padded 2 columns either side; the operator row adds no padding of its own.
-  const root = (await ui.drawn()).props
+  const root = ((await ui.drawn()) as any).props
   expect([root.paddingLeft, root.paddingRight]).toEqual([2, 2])
   const row = drawn[at]
   expect([row.props.paddingLeft, row.props.flexDirection, row.props.columnGap]).toEqual([undefined, 'row', 2])
@@ -297,7 +298,7 @@ test('the layout is coloured with the pastel palette; the buttons take the muted
   expect([colour('▄'), colour('◀━')]).toEqual([['#ff7ac2'], ['#ff7ac2']])
   expect([colour('▄▄▄'), colour('▐    ▌'), colour('▝▄▄▄▄▘')]).toEqual([['#5ea2ff'], ['#5ea2ff'], ['#5ea2ff']])
   const brandSeg = segs.find((el: any) => el.text.startsWith('loopd v4.11.0'))
-  expect([brandSeg.props.color, brandSeg.props.bold]).toEqual(['text', true])
+  expect([brandSeg?.props.color, brandSeg?.props.bold]).toEqual(['text', true])
   expect(colour('3 min ago')).toEqual(['#6c7488'])
   expect(colour('─'.repeat(36))).toEqual(['#33658A'])              // beside the mark's row 3
   expect(colour('─'.repeat(45))).toEqual(['#33658A'])              // above the buttons
@@ -329,7 +330,7 @@ test('the layout is coloured with the pastel palette; the buttons take the muted
   expect([...new Set(segs.map((el: any) => el.props.color))].sort()).toEqual(['#06969A', '#33658A', '#5ea2ff', '#6c7488', '#76d6a4', '#86BBD8', '#9A348E', '#DA627D', '#FCA17D', '#ff7ac2', 'text'])
   // The kit's Button drops a colour prop, so each operator button's label is a coloured Text
   // child: teal, deep blue, plum — never the bright rose or peach.
-  const row = (await ui.drawn()).children.find((c: any) => c.type === 'Box' && c.props.key === 'buttons')
+  const row = ((await ui.drawn()) as any).children.find((c: any) => c.type === 'Box' && c.props.key === 'buttons')
   const tone = row.children.map((b: any) => [b.props.key, b.props.color, b.children.map((t: any) => [flat(t), t.props.color])])
   expect(tone).toEqual([
     ['answer', undefined, [['✎ Answer Questions', '#06969A']]],
@@ -345,7 +346,7 @@ test('HEADER AGE: counts.json with no written_at, so the age reads off the snaps
   const clock = mock.clock(on, { now: GENERATED + 59 * 1000 })
   await open($)
   const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
-  const head = async () => (await rowsOf(ui))[3]
+  const head = async () => (await rowsOf(ui))[3] ?? ''
   expect(await head()).toMatch(/just now$/)
   expect(cols(await head())).toBe(45)
   // No snapshot write, so no mtime change: only the age moved, and the poll redraws it.
@@ -458,7 +459,7 @@ test('width comes from bodyColumns, 45 when absent or 0; a 120-character title i
   mock.clock(on, { now: GENERATED })
   await open($)
   // The content width: bodyColumns less the 2-column padding either side.
-  for (const [props, width] of [[{ bodyColumns: 0 }, 41], [{ bodyColumns: undefined }, 41], [{ bodyColumns: 60 }, 56]] as const) {
+  for (const [props, width] of [[{ bodyColumns: 0 }, 41], [{ bodyColumns: undefined }, 41], [{ bodyColumns: 60 }, 56]] as [{ bodyColumns?: number }, number][]) {
     const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, ...props }, surface: 'terminal' })
     const rows = await rowsOf(ui)
     expect(rows.slice(0, 3)).toEqual(header(width))
@@ -481,7 +482,7 @@ test('PADDING: every row, the buttons and the info line start at column 2 and en
   await open($)
   for (const body of [45, 49, 60, 100]) {
     const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: body }, surface: 'terminal' })
-    const root = await ui.drawn()
+    const root: any = await ui.drawn()
     const left = root.props.paddingLeft
     expect(left).toBeGreaterThanOrEqual(2)
     expect(root.children.at(-1).children.map(flat)).toEqual([HINT])
@@ -501,17 +502,17 @@ test('/pane toggles: open, /pane closes through $.ui.close and stops the poll, /
   const clock = mock.clock(on)
   await open($)
   expect([w.opened, w.closed]).toEqual([1, 0])
-  await $.command.run({ command: 'pane', args: '' })
+  await pane($)
   expect([w.opened, w.closed]).toEqual([1, 1])
   // The ui.close hook ran, so the poll is gone: a moved snapshot is not read.
   w.files.set(SNAPSHOT, { text: JSON.stringify(SNAP), mtimeMs: 2000 })
   await clock.advance(5000)
   expect(w.reads).toBe(4)   // the open's four reads: the snapshot, counts.json, the config, the stamped VERSION
-  await $.command.run({ command: 'pane', args: 'close' })
+  await pane($, 'close')
   expect([w.opened, w.closed]).toEqual([1, 1])
-  await $.command.run({ command: 'pane', args: '' })
+  await pane($)
   expect([w.opened, w.closed]).toEqual([2, 1])
-  await $.command.run({ command: 'pane', args: ' close ' })
+  await pane($, ' close ')
   expect([w.opened, w.closed]).toEqual([2, 2])
   expect(w.logged).toEqual([])
 })
@@ -521,7 +522,7 @@ test('/pane after an unplaced open opens again rather than closing', ONLY, async
   stubs(on, w, false)
   mock.clock(on)
   await open($)
-  await $.command.run({ command: 'pane', args: '' })
+  await pane($)
   expect([w.opened, w.closed]).toEqual([2, 0])
 })
 
@@ -692,7 +693,7 @@ test('Close pane closes through $.ui.close, the way /pane close does, and the po
   await clock.advance(5000)
   expect(w.reads).toBe(4)   // the open's four reads: the snapshot, counts.json, the config, the stamped VERSION
   // Closed, so the next /pane opens again rather than closing.
-  await $.command.run({ command: 'pane', args: '' })
+  await pane($)
   expect([w.opened, w.closed]).toEqual([2, 1])
 })
 
@@ -751,7 +752,7 @@ test('UPDATE LINE: a newer latest_version draws one pink line last, the commands
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   let rows = await rowsOf(ui)
   expect(rows.slice(-2)).toEqual([' ', UPDATE_LINE])                 // directly under the buttons' blank line
-  const last = (await ui.drawn()).children.at(-1)
+  const last = ((await ui.drawn()) as any).children.at(-1)
   expect(last.children.map((t: any) => [flat(t), t.props.color, t.props.bold])).toEqual([
     ['Update available! Run: ', '#ff7ac2', undefined], ['/loopd:update', '#ff7ac2', true],
     [', then ', '#ff7ac2', undefined], ['/reload-plugins', '#ff7ac2', true]])
@@ -858,7 +859,7 @@ for (const [channel, answer, want] of [
     const lines = await footer(ui)
     expect(lines.length).toBe(1)
     expect(lines[0]).toMatch(want)
-    expect(cols(lines[0])).toBeLessThanOrEqual(45)
+    expect(cols(lines[0] ?? '')).toBeLessThanOrEqual(45)
     await ui.unmount()
   })
 }
@@ -1075,7 +1076,7 @@ test('IN PROGRESS and IN REVIEW wrap like NEEDS YOU: under the title, the right 
   for (const body of [45, 100]) {
     const u = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns: body }, surface: 'terminal' })
     const r = await rowsOf(u)
-    const left = (await u.drawn()).props.paddingLeft
+    const left = ((await u.drawn()) as any).props.paddingLeft
     for (const x of r) expect(left + cols(x)).toBeLessThanOrEqual(body - 2)
     const p = r.slice(r.indexOf('   1 working · 1 idle · 0 dead') + 2)
     for (const sec of [p.slice(0, p.indexOf(' ')), section(r, 'IN REVIEW')]) {
@@ -1185,7 +1186,7 @@ test('RELOADED WITH THE PANE UP: the first draw starts the poll; a task moving t
   expect(await shown(ui)).toContain('IN REVIEW (2)')
   expect(await review()).toHaveLength(1)
   // The poll is the pane's own now: /pane closes it, as it would one /pane opened.
-  await $.command.run({ command: 'pane', args: '' })
+  await pane($)
   expect(w.closed).toBe(1)
   expect(w.submitted).toEqual([])
   await ui.unmount()
@@ -1723,7 +1724,7 @@ test('METRICS VIEW: a closed and reopened pane opens on Projects again', ONLY, a
   const ui = await showMetrics($, w)
   expect((await screen(ui))[0]).toBe('  Projects  ▸ Metrics')
   await ui.unmount()
-  await $.command.run({ command: 'pane', args: 'close' })
+  await pane($, 'close')
   await open($)
   const again = await $.ui.mount({ ...NARROW, surface: 'terminal' })
   expect((await screen(again))[0]).toBe('▸ Projects    Metrics')
@@ -1951,7 +1952,7 @@ test('EVERY ACTION IS A COMMAND: option, text and more each run /loopd:answer, o
 test('an answered question leaves the pane on the next read; a refused run is said', SIMPLE, async ($, on) => {
   const w = bundle()
   const path = P + '/alpha/tasks/task-002-colour.md'
-  w.onRun = () => w.files.set(path, { text: DOCS[path].replace('open_questions: [ "Q1:', 'open_questions: [ ]\nanswered: [ "Q1:'), mtimeMs: 2000 })
+  w.onRun = () => w.files.set(path, { text: (DOCS[path] ?? '').replace('open_questions: [ "Q1:', 'open_questions: [ ]\nanswered: [ "Q1:'), mtimeMs: 2000 })
   stubs(on, w)
   mock.clock(on)
   await open($)
@@ -1974,7 +1975,7 @@ test('the bar follows the task documents: the poll re-reads only a file whose mt
   await clock.advance(5000)
   expect(w.reads).toBe(first)
   const path = P + '/alpha/tasks/task-006-name.md'
-  w.files.set(path, { text: DOCS[path].replace('status: draft', 'status: done'), mtimeMs: 3000 })
+  w.files.set(path, { text: (DOCS[path] ?? '').replace('status: draft', 'status: done'), mtimeMs: 3000 })
   await clock.advance(5000)
   expect(w.reads).toBe(first + 1)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
@@ -2007,11 +2008,11 @@ test('a held answer is released when its own turn ends without moving the docume
   expect(await shown(ui)).not.toContain('Which colour')
   // A turn that was already running before the press is not the answer's turn.
   await clock.advance(1000)
-  await $.turn.complete({ turnId: 'before', answer: '', durationMs: 5000, isAborted: false, usage: null, reason: 'answer' })
+  await $.turn.complete({ turnId: 'before', answer: '', durationMs: 5000, isAborted: false, usage: undefined, reason: 'answer' })
   expect(await shown(ui)).not.toContain('Which colour')
   // The answer's turn ends and answer.sh wrote nothing (it refused): the controls come back.
   await clock.advance(1000)
-  await $.turn.complete({ turnId: 'answer', answer: '', durationMs: 500, isAborted: false, usage: null, reason: 'answer' })
+  await $.turn.complete({ turnId: 'answer', answer: '', durationMs: 500, isAborted: false, usage: undefined, reason: 'answer' })
   expect(await shown(ui)).toContain('Which colour')
   expect(await shown(ui)).toContain('did not change the task')
   expect(await ui.find({ key: 'open-opt1' })).toBeDefined()
@@ -2073,7 +2074,7 @@ test('INBOX ORDER: questions by the one order rule, then stuck you can help, stu
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const text = await shown(ui)
   const at = (h: string) => text.split('\n').indexOf(h)
-  expect([at('Questions for you'), at('Stuck — you can help'), at('Stuck — we\'re on it'), at('Progress')].every((v, i, a) => v >= 0 && (i === 0 || v > a[i - 1]))).toBe(true)
+  expect([at('Questions for you'), at('Stuck — you can help'), at('Stuck — we\'re on it'), at('Progress')].every((v, i, a) => v >= 0 && (i === 0 || v > (a[i - 1] ?? Infinity)))).toBe(true)
   // Oldest task first (a later Q3 on an old task ahead of Q1 on a newer one), Q<n> within a
   // task, undated last; a blocked task's own question stays here.
   expect(text).toContain('Q3 · One · Old task')
@@ -2192,7 +2193,7 @@ test('UNBLOCK: each stuck-you-can-help row runs /loopd:answer on its task, once'
 // The pane only draws the form new-project-form.sh keeps; `skill` stands in for the
 // /loopd:new-project turn that writes it, the way tests/new-project-form.test.sh pins it.
 const FORM_PATH = CWD + '/.loopd/.new-project/form.json'
-const FKEYS = ['title', 'what', 'whom', 'done', 'repo']
+const FKEYS = ['title', 'what', 'whom', 'done', 'repo'] as const
 const FIX: Record<string, string> = { title: 'Give it a short name.', what: 'Say what it should do, in a line.', whom: 'Say who needs it.',
   done: "Tell us how you'll know it's done. One sentence is enough.", repo: 'Name the repository it changes, as owner/name.' }
 // What /loopd:new-project leaves on disk: a project and its one seed task, no questions yet.
@@ -2210,19 +2211,21 @@ function skill(w: World, defaultRepo = '', made: (w: World) => void = w => scaff
     if (a === 'cancel') { w.files.delete(FORM_PATH); return }
     if (a === 'submit') {
       const errors: Record<string, string> = {}
-      for (const k of FKEYS) if (!f.fields[k].trim()) errors[k] = FIX[k]
+      for (const k of FKEYS) if (!f.fields[k].trim()) errors[k] = FIX[k] ?? ''
       put({ fields: f.fields, errors })
       if (Object.keys(errors).length === 0) { made(w); w.files.delete(FORM_PATH) }
       return
     }
     const m = a.match(/^([1-5]) "(.*)"$/)!
-    f.fields[FKEYS[parseInt(m[1], 10) - 1]] = m[2].replace(/\\(["\\])/g, '$1')
-    delete f.errors[FKEYS[parseInt(m[1], 10) - 1]]
+    const [, n = '', v = ''] = m
+    const k = FKEYS[parseInt(n, 10) - 1] ?? ''
+    f.fields[k] = v.replace(/\\(["\\])/g, '$1')
+    delete f.errors[k]
     put(f)
   }
 }
-const ENTRIES = ['1 Garden "log"', '2 A log of what grows', '3 The allotment group', '4 Every bed has an entry; a weekly summary']
-async function fillIn(ui: any, entries: string[]) { for (const v of entries) await ui.input({ key: 'form-text', text: v }) }
+const ENTRIES = ['1 Garden "log"', '2 A log of what grows', '3 The allotment group', '4 Every bed has an entry; a weekly summary'] as const
+async function fillIn(ui: any, entries: readonly string[]) { for (const v of entries) await ui.input({ key: 'form-text', text: v }) }
 function args(w: World): string[] { return w.submitted.map((e: any) => e.command + ' ' + e.args) }
 async function lines(ui: any): Promise<string[]> { return (await shown(ui)).split('\n').map(l => l.trim()) }
 
@@ -2449,12 +2452,12 @@ test('NOTHING IS WRITTEN BY THE MOD: a refused run is one line, a turn that ends
   await clock.advance(10000)
   await hot(ui, 'y')
   await clock.advance(1000)
-  await $.turn.complete({ turnId: 'create', answer: '', durationMs: 500, isAborted: false, usage: null, reason: 'answer' })
+  await $.turn.complete({ turnId: 'create', answer: '', durationMs: 500, isAborted: false, usage: undefined, reason: 'answer' })
   expect(await shown(ui)).toContain('The project was not created — the conversation says why.')
   expect(await lines(ui)).toContain('1 Title: Garden "log"')
   await ui.input({ key: 'form-text', text: '3 Someone' })
   await clock.advance(1000)
-  await $.turn.complete({ turnId: 'fill', answer: '', durationMs: 500, isAborted: false, usage: null, reason: 'answer' })
+  await $.turn.complete({ turnId: 'fill', answer: '', durationMs: 500, isAborted: false, usage: undefined, reason: 'answer' })
   expect(await shown(ui)).toContain('The form did not change — see the conversation.')
   expect(await ui.find({ key: 'form-text' })).toBeDefined()
   await clock.advance(60000)
@@ -2614,7 +2617,7 @@ test('QUEUE OFF: no project carries a need-you label, on the task-verb fallback 
   mock.clock(on, { now: GENERATED + 3 * 60000 })
   await open($)
   const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
-  expect(SNAP.projects[0].tasks.some(t => t.awaiting === 'answer')).toBe(true)
+  expect(SNAP.projects[0]?.tasks.some(t => t.awaiting === 'answer')).toBe(true)
   let rows = await rowsOf(ui)
   expect(rows).toContain('● alpha' + ' '.repeat(31) + 'running')
   expect(rows.join('\n')).not.toMatch(/need(s)? you/)
@@ -2661,7 +2664,7 @@ test('INFO LINE: a note is drawn under the buttons, which never move; it is gone
   await open($)
   const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
   const place = async () => {
-    const d = (await ui.drawn()).children
+    const d = ((await ui.drawn()) as any).children
     const at = d.findIndex((c: any) => c.type === 'Box' && c.props.key === 'buttons')
     return [at, d.slice(at + 1).map(flat)]
   }
@@ -2670,7 +2673,7 @@ test('INFO LINE: a note is drawn under the buttons, which never move; it is gone
   await ui.press({ key: 'copy-project-1' })
   expect(await place()).toEqual([at, [' ', 'copied: beta']])
   // It starts where the buttons do: neither is indented inside the pane's padding.
-  expect([(await ui.drawn()).children[at].props.paddingLeft, ((await place())[1] as string[])[1].search(/\S/)]).toEqual([undefined, 0])
+  expect([((await ui.drawn()) as any).children[at].props.paddingLeft, ((await place())[1] as string[])[1]?.search(/\S/)]).toEqual([undefined, 0])
   await clock.advance(9000)
   expect(await place()).toEqual([at, [' ', 'copied: beta']])
   await clock.advance(1000)
@@ -2868,7 +2871,7 @@ test('OTHER OWNERS: a bundle with no owner anywhere draws as today — no blank 
   expect(text).not.toContain('@')
   const rows = await rowsOf(ui)
   expect(rows.filter(r => r.startsWith('● ') || r.startsWith('○ ') || r.startsWith('✓ ')).length).toBe(7)
-  for (let i = 1; i < rows.length; i++) if (/^[●○✓] /.test(rows[i])) expect(rows[i - 1]).toBe(' ')
+  for (let i = 1; i < rows.length; i++) if (/^[●○✓] /.test(rows[i] ?? '')) expect(rows[i - 1]).toBe(' ')
   const own = (await ui.findAll({ type: 'Text' })).filter((el: any) => ['Own work', 'Export ledger', 'rows as CSV', 'billing-export-v2'].includes(el.text))
   expect(own.map((el: any) => el.props.color)).toEqual(Array(4).fill('text'))
   expect(text).not.toMatch(/\+\d+ by/)
@@ -2878,7 +2881,7 @@ test('OTHER OWNERS: a bundle with no owner anywhere draws as today — no blank 
 })
 
 test('OTHER OWNERS: two named owners share one +N line per section, in the order counts.json lists them; own rows listed and counted', ONLY, async ($, on) => {
-  const snap = ownersSnap()
+  const snap: any = ownersSnap()
   const t = (id: string, title: string, status: string) =>
     ({ id, title, status, assignee: 'software-engineer', in_flight: false, pr_mergeable: 'MERGEABLE', awaiting: '', prs: [] })
   snap.projects = [
@@ -2899,7 +2902,7 @@ test('OTHER OWNERS: two named owners share one +N line per section, in the order
 })
 
 test('OTHER OWNERS: eight owners wrap at entry boundaries past three lines, every owner and count drawn, nothing cut', ONLY, async ($, on) => {
-  const snap = ownersSnap()
+  const snap: any = ownersSnap()
   const t = (id: string, status: string) =>
     ({ id, title: id, status, assignee: 'software-engineer', in_flight: false, pr_mergeable: 'MERGEABLE', awaiting: '', prs: [] })
   const owners = [1, 2, 3, 4, 5, 6, 7, 8].map(i => 'loopd-test-owner-0' + i)
@@ -3074,7 +3077,7 @@ test('DECISIONS: an older snapshot with no decision key keeps one row per item',
 // ---------------------------------------------------------------- the ground
 const DARK_SET = ['#06969A', '#33658A', '#5ea2ff', '#6c7488', '#76d6a4', '#86BBD8', '#9A348E', '#DA627D', '#FCA17D', '#ff7ac2', 'text']
 const coloursOf = async (ui: any) =>
-  [...new Set((await ui.findAll({ type: 'Text' })).map((el: any) => el.props.color).filter((c: unknown) => c !== undefined))].sort()
+  [...new Set<string>((await ui.findAll({ type: 'Text' })).map((el: any) => el.props.color).filter((c: unknown) => c !== undefined))].sort()
 
 test('DESKTOP: the Projects view draws theme keys the desktop paints per appearance, whatever /theme names; the terminal keeps the dark hex', ONLY, async ($, on) => {
   stubs(on, world(SNAP))

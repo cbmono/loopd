@@ -48,7 +48,7 @@ test('a turn\'s requests, tools, errors and wall time land in the store under th
   await $.tool.call({ tool: 'Read', file_path: 'VERSION' })
   await step($, 't1', 0)
   await step($, 't1', 1)
-  await $.turn.complete({ turnId: 't1', answer: 'ok', durationMs: 1234, isAborted: false, usage: null })
+  await $.turn.complete({ turnId: 't1', answer: 'ok', durationMs: 1234, isAborted: false, usage: undefined, reason: 'answer' })
 
   expect(saved.get(KEY)).toEqual({
     input: 20, output: 10, cacheRead: 2000, cacheWrite: 200,
@@ -69,7 +69,7 @@ test('a non-interactive session logs nothing and falls back to the turn\'s own t
   // No turn.step reached the mod, so turn.complete's usage is the only source.
   await $.turn.complete({
     turnId: 't1', answer: 'ok', durationMs: 500, isAborted: false,
-    usage: { input_tokens: 7, output_tokens: 3, cache_read_input_tokens: 40, cache_creation_input_tokens: 0 },
+    usage: { input_tokens: 7, output_tokens: 3, cache_read_input_tokens: 40, cache_creation_input_tokens: 0, model: 'claude-test' }, reason: 'answer',
   })
 
   expect(logged).toEqual([])
@@ -83,7 +83,7 @@ test('turn totals are never added on top of the requests already counted', ONLY,
   await step($, 't1', 0)
   await $.turn.complete({
     turnId: 't1', answer: 'ok', durationMs: 1, isAborted: false,
-    usage: { input_tokens: 999, output_tokens: 999, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    usage: { input_tokens: 999, output_tokens: 999, cache_read_input_tokens: 0, cache_creation_input_tokens: 0, model: 'claude-test' }, reason: 'answer',
   })
 
   expect(saved.get(KEY)).toMatchObject({ input: 10, output: 5, requests: 1 })
@@ -94,9 +94,9 @@ test('the second turn accumulates onto the first', ONLY, async ($, on) => {
   stubs(on, saved, [])
 
   await step($, 't1', 0)
-  await $.turn.complete({ turnId: 't1', answer: 'ok', durationMs: 100, isAborted: false, usage: null })
+  await $.turn.complete({ turnId: 't1', answer: 'ok', durationMs: 100, isAborted: false, usage: undefined, reason: 'answer' })
   await step($, 't2', 0)
-  await $.turn.complete({ turnId: 't2', answer: 'ok', durationMs: 50, isAborted: true, usage: null })
+  await $.turn.complete({ turnId: 't2', answer: 'ok', durationMs: 50, isAborted: true, usage: undefined, reason: 'aborted' })
 
   expect(saved.get(KEY)).toMatchObject({ input: 20, requests: 2, turns: 2, ms: 150 })
 })
@@ -106,8 +106,8 @@ test('session.end marks the record ended and leaves the numbers', ONLY, async ($
   stubs(on, saved, [])
 
   await step($, 't1', 0)
-  await $.turn.complete({ turnId: 't1', answer: 'ok', durationMs: 10, isAborted: false, usage: null })
-  await $.session.end({ reason: 'other', sessionId: SID, resume: null })
+  await $.turn.complete({ turnId: 't1', answer: 'ok', durationMs: 10, isAborted: false, usage: undefined, reason: 'answer' })
+  await $.session.end({ reason: 'other', sessionId: SID, resume: { id: SID } })
 
   expect(saved.get(KEY + '.ended')).toBe(true)
   expect(saved.get(KEY)).toMatchObject({ input: 10, requests: 1 })
@@ -119,7 +119,7 @@ test('without a session id nothing is written', ONLY, async ($, on) => {
   stubs(on, saved, [], '')
 
   await step($, 't1', 0)
-  await $.turn.complete({ turnId: 't1', answer: 'ok', durationMs: 10, isAborted: false, usage: null })
+  await $.turn.complete({ turnId: 't1', answer: 'ok', durationMs: 10, isAborted: false, usage: undefined, reason: 'answer' })
 
   expect(saved.size).toBe(0)
 })

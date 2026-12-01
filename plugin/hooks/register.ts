@@ -204,7 +204,7 @@ const UPDATE = 'loopd:update'
 // globs, so MODS.md's declaration of them is the declaration of the walk.
 const TASK_DOCS = 'projects/*/tasks/*.md'
 const PROJECT_DOC = 'projects/*/project.md'
-const [PROJECTS_DIR, , TASKS_DIR, TASK_GLOB] = TASK_DOCS.split('/')
+const [PROJECTS_DIR, , TASKS_DIR, TASK_GLOB = ''] = TASK_DOCS.split('/')
 const PROJECT_FILE = PROJECT_DOC.split('/')[2]
 const TASK_SUFFIX = TASK_GLOB.slice(1)
 let MODE: 'operator' | 'simple' = 'operator'
@@ -407,7 +407,7 @@ function readCounts(text: unknown, m: number): Counts {
     status = {}
     for (const [k, v] of Object.entries(tst)) {
       const m = k.match(TASK_KEY)
-      if (m && okRef(m[1]) && okRef(m[2]) && (v === 'in-progress' || v === 'in-review')) status[k] = v
+      if (m && okRef(m[1] ?? '') && okRef(m[2] ?? '') && (v === 'in-progress' || v === 'in-review')) status[k] = v
     }
   }
   return {
@@ -495,7 +495,7 @@ async function metricsLocked($: any, root: string): Promise<boolean> {
   try { st = await $.fs.stat(root + '/' + METRICS_LOCK) } catch { st = null }
   return !!st && typeof st.mtimeMs === 'number' && (await nowMs($)) - st.mtimeMs < LOCK_MS
 }
-const runFailed = (n: string) => 'last run failed (exit ' + n + '). `metrics.sh .` in the bundle root prints why.'
+const runFailed = (n: string | undefined) => 'last run failed (exit ' + n + '). `metrics.sh .` in the bundle root prints why.'
 // Refresh in the Metrics view leaves one record per bundle, the newest press winning; no session id, no record.
 async function requestMetrics($: any): Promise<void> {
   const { root } = await paneRoot($)
@@ -511,7 +511,7 @@ async function requestState($: any, root: string, generated: string): Promise<st
   if (!asked || (generated !== '' && generated >= asked)) { asked = ''; return '' }
   if ((await readMoved($, root + '/' + METRICS_SERVED)).trim() !== asked) return REQUESTED
   const failed = /^exit (\d{1,3}) request (\S+)/.exec(await readMoved($, root + '/' + METRICS_FAILED))
-  return failed && failed[2] === asked ? failed[1] : 'computing'
+  return failed && failed[2] === asked ? failed[1] ?? 'computing' : 'computing'
 }
 async function absentMetrics($: any, root: string): Promise<string> {
   if (!(await exists($, root + '/' + SNAPSHOT))) return 'metrics OFF — no ' + SNAPSHOT + '. The board switch turns them on: that file present and `board` not false in ' + CONFIG + '.'
@@ -622,7 +622,7 @@ function wrap(s: string, n: number, max: number, first = n): string[] {
   let cur = ''
   const words = s.split(' ')
   for (let i = 0; i < words.length; i++) {
-    let w = words[i]
+    let w = words[i] ?? ''
     while (cols(w) > lim()) {
       const room = cur ? lim() - cols(cur) - 1 : lim()
       if (room < 1) { out.push(cur); cur = ''; continue }
@@ -667,7 +667,7 @@ const noteLive = (now: number) => note !== '' && !(now - noteAt >= NOTE_MS)
 const countsGone = () => counts.state !== 'ok'
 function newer(a: string, b: string): boolean {
   const x = a.split('.').map(Number), y = b.split('.').map(Number)
-  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]
+  for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return (x[i] ?? NaN) > (y[i] ?? NaN)
   return false
 }
 const updateDue = () => counts.state === 'ok' && !!counts.plugin_version && !!counts.latest_version && newer(counts.latest_version, counts.plugin_version)
@@ -725,7 +725,7 @@ function draw($: any, e: any, now: number): any {
     const named = 'loopd' + (v ? ' v' + v : '')
     // Group and org are what the width takes; they go whole when under two of their characters would show.
     const brandLine = room - cols(named) < 5 ? named : [named, group, brand.org ? 'org: ' + brand.org : ''].filter(Boolean).join(' · ')
-    return [...marks.map(([indent, pink, blue], i) => {
+    return [...marks.map(([indent = '', pink = '', blue = ''], i) => {
       const pad = seg(' '.repeat(lw - cols(indent + pink + blue) + 1))
       return row(seg(indent), seg(pink, GATE), seg(blue, TUBE),
         ...(i === 1 ? [pad, seg(fit(brandLine, room), { ...TEXT, bold: true })] : i === 2 ? [pad, seg('─'.repeat(Math.max(1, room)), LINE)] : []))
@@ -816,7 +816,7 @@ function draw($: any, e: any, now: number): any {
     // Another owner's task (its project's owner; task `owner:` is not in the snapshot) is not
     // listed: it counts into one dim `+N by @login` line under its section.
     type Live = { path: string; head: string; title: string; mark: string; other: boolean; owner: string }
-    const live = (p: Project | undefined, t: Task | undefined, slug: string, id: string, path: string): Live => {
+    const live = (p: Project | undefined, t: Task | undefined, slug: string | undefined, id: string | undefined, path: string): Live => {
       const other = !!p && !p.mine
       const owner = other ? p.owner : ''
       return t
@@ -847,7 +847,7 @@ function draw($: any, e: any, now: number): any {
       let open = false
       for (const [o, n] of by) {
         const x = '+' + n + ' by ' + (o ? '@' + o : 'another owner')
-        if (open && cols(out[out.length - 1]) + 3 + cols(x) <= room) out[out.length - 1] += ' · ' + x
+        if (open && cols(out[out.length - 1] ?? '') + 3 + cols(x) <= room) out[out.length - 1] += ' · ' + x
         else { const w = wrap(x, room, Infinity); out.push(...w); open = w.length === 1 }
       }
       for (const l of out) rows.push(line('   ' + l, MUTED))
@@ -874,7 +874,7 @@ function draw($: any, e: any, now: number): any {
     ranked.forEach(({ p, n, group }, k) => {
       const active = p.status === 'active'
       if (group === 1) {
-        if (k === 0 || ranked[k - 1].group !== 1) rows.push(line(' '))
+        if (k === 0 || ranked[k - 1]?.group !== 1) rows.push(line(' '))
         const live = p.tasks.filter(t => t.status !== 'cancelled')
         const state = p.closable ? 'done' : p.status === 'paused' ? 'paused' : active && live.length ? live.filter(t => t.status === 'done').length + '/' + live.length : ''
         const right = [p.owner ? '@' + p.owner : '', state].filter(Boolean).join('  ')
@@ -929,14 +929,14 @@ function draw($: any, e: any, now: number): any {
     if (mine(progress).length === 0 && inSession.length === 0) rows.push(line(tick ? '   no task in progress — tick running' : '   nothing right now', MUTED))
     for (const { path, head, title: text } of mine(progress)) {
       const word = c.tasks === null ? '?' : c.tasks[path] || '—'
-      const [title, ...more] = wrap(text, Math.max(1, W - cols(head)), ROW_LINES, Math.max(1, W - cols(head) - cols(word) - 2))
+      const [title = '', ...more] = wrap(text, Math.max(1, W - cols(head)), ROW_LINES, Math.max(1, W - cols(head) - cols(word) - 2))
       rows.push(row(seg(head, WORK), seg(title, TEXT), seg(gap(cols(head) + cols(title) + cols(word))), seg(word, chip(LOOK[word] || MUTED))))
       for (const l of more) rows.push(row(seg(' '.repeat(cols(head))), seg(l, TEXT)))
     }
     // One row per in-session subagent, marked `in-session` where a task row names its session's word.
     for (const a of inSession) {
       const head = '   ' + a.type + '  ', word = 'in-session'
-      const [title, ...more] = wrap(a.description || '—', Math.max(1, W - cols(head)), ROW_LINES, Math.max(1, W - cols(head) - cols(word) - 2))
+      const [title = '', ...more] = wrap(a.description || '—', Math.max(1, W - cols(head)), ROW_LINES, Math.max(1, W - cols(head) - cols(word) - 2))
       rows.push(row(seg(head, WORK), seg(title, TEXT), seg(gap(cols(head) + cols(title) + cols(word))), seg(word, chip(MUTED))))
       for (const l of more) rows.push(row(seg(' '.repeat(cols(head))), seg(l, TEXT)))
     }
@@ -948,7 +948,7 @@ function draw($: any, e: any, now: number): any {
     rows.push(line(' '))
     if (mine(review).length === 0) rows.push(line('   none', MUTED))
     for (const { head, title: text, mark } of mine(review)) {
-      const [title, ...more] = wrap(text, Math.max(1, W - cols(head)), ROW_LINES, Math.max(1, W - cols(head) - cols(mark)))
+      const [title = '', ...more] = wrap(text, Math.max(1, W - cols(head)), ROW_LINES, Math.max(1, W - cols(head) - cols(mark)))
       rows.push(row(seg(head, WORK), seg(title, TEXT), ...(tints.size ? [seg(mark.slice(0, 2), MUTED), seg(mark.slice(2), chip(MUTED))] : [seg(mark, MUTED)])))
       for (const l of more) rows.push(row(seg(' '.repeat(cols(head))), seg(l, TEXT)))
     }
@@ -1170,7 +1170,7 @@ function quoted(s: string, i: number): [string, number] | null {
   const q = s[i]; let out = ''; i += 1
   while (i < s.length) {
     const c = s[i]
-    if (q === '"' && c === '\\') { const e = ESC[s[i + 1]]; if (e === undefined) return null; out += e; i += 2; continue }
+    if (q === '"' && c === '\\') { const e = ESC[s[i + 1] ?? '']; if (e === undefined) return null; out += e; i += 2; continue }
     if (c === q) { if (q === "'" && s[i + 1] === "'") { out += "'"; i += 2; continue } return [out, i + 1] }
     out += c; i += 1
   }
@@ -1180,7 +1180,7 @@ function scalar(field: string | undefined): string {
   if (field === undefined) return ''
   const v = field.trim()
   if (v[0] === '"' || v[0] === "'") { const r = quoted(v, 0); return r ? r[0] : '' }
-  return v.split(/[ \t]#/)[0].trim()
+  return (v.split(/[ \t]#/)[0] ?? '').trim()
 }
 function list(fm: string, at: number): string[] | null {
   const rest = fm.slice(at)
@@ -1189,22 +1189,22 @@ function list(fm: string, at: number): string[] | null {
   if (rest[lead] === '[') {
     let i = lead + 1
     for (;;) {
-      while (i < rest.length && /[ \t\n,]/.test(rest[i])) i += 1
+      while (i < rest.length && /[ \t\n,]/.test(rest.charAt(i))) i += 1
       if (i >= rest.length) return null
       if (rest[i] === ']') return out
       if (rest[i] === '"' || rest[i] === "'") { const r = quoted(rest, i); if (!r) return null; out.push(r[0]); i = r[1]; continue }
-      let j = i; while (j < rest.length && !/[,\]\n]/.test(rest[j])) j += 1
+      let j = i; while (j < rest.length && !/[,\]\n]/.test(rest.charAt(j))) j += 1
       const v = rest.slice(i, j).trim(); if (v) out.push(v); i = j
     }
   }
   const lines = rest.split('\n')
-  const head = lines[0].trim()
+  const head = (lines[0] ?? '').trim()
   if (head && head[0] !== '#') return null
   for (const l of lines.slice(1)) {
     const m = l.match(/^[ \t]+-(?:[ \t]+|$)/)
     if (!m) { if (!l.trim()) continue; if (/^[ \t]/.test(l)) return null; break }
     const v = l.slice(m[0].length)
-    if (v[0] === '"' || v[0] === "'") { const r = quoted(v, 0); if (!r) return null; out.push(r[0]) } else out.push(v.split(/[ \t]#/)[0].trim())
+    if (v[0] === '"' || v[0] === "'") { const r = quoted(v, 0); if (!r) return null; out.push(r[0]) } else out.push((v.split(/[ \t]#/)[0] ?? '').trim())
   }
   return out
 }
@@ -1236,9 +1236,9 @@ function qblock(body: string, label: string): string[] {
     for (const l of lines.slice(at + 1)) {
       if (/^#{1,3}\s/.test(l)) break
       const f = l.match(/^(\w+):\s*$/)
-      if (f) { field = f[1]; continue }
+      if (f) { field = f[1] ?? ''; continue }
       const o = field === 'Options' ? l.match(/^\s*(\d+)\.\s+(.*\S)/) : null
-      if (o) opts[parseInt(o[1], 10)] = o[2]
+      if (o) opts[parseInt(o[1] ?? '', 10)] = o[2] ?? ''
     }
   }
   const options: string[] = []
@@ -1251,7 +1251,7 @@ function questions(d: Doc): Question[] {
     const cut = e.lastIndexOf(' --- ')
     if (cut >= 0 && e.slice(cut + 5).trim()) continue
     const m = e.match(/^(Q[0-9]+):\s*/)
-    const label = m ? m[1] : ''
+    const label = m ? m[1] ?? '' : ''
     const text = clean((m ? e.slice(m[0].length) : e).replace(/ ---\s*$/, ''))
     out.push({ label, text, options: label ? qblock(d!.body, label) : [], first: out.length === 0 })
   }
@@ -1454,7 +1454,7 @@ async function formRun($: any, kind: 'open' | 'fill' | 'cancel' | 'submit', args
   sendNote = ''; createNote = ''
   let at = 0
   try { at = await $.clock.now() } catch { at = 0 }
-  if (kind === 'submit') creating = { at, slugs: new Set(simple.map(p => p.slug)), title: pform ? pform.fields.title : '', mtimeMs: formMtime }
+  if (kind === 'submit') creating = { at, slugs: new Set(simple.map(p => p.slug)), title: pform ? pform.fields.title ?? '' : '', mtimeMs: formMtime }
   else formHeld = { kind, at, mtimeMs: formMtime, n, text }
   run($, NEW_PROJECT, args, (err?: unknown) => {
     if (err === undefined) return
@@ -1464,7 +1464,7 @@ async function formRun($: any, kind: 'open' | 'fill' | 'cancel' | 'submit', args
 }
 function fillFrom($: any, v: string): void {
   const m = clean(v).match(/^([1-5])\s+(.*\S)$/)
-  if (!m) { createNote = 'Start with the field\'s number, 1 to 5, then the text.'; $.ui.invalidate('ui.render'); return }
+  if (!m || m[1] === undefined || m[2] === undefined) { createNote = 'Start with the field\'s number, 1 to 5, then the text.'; $.ui.invalidate('ui.render'); return }
   void formRun($, 'fill', m[1] + ' ' + q(m[2]), parseInt(m[1], 10), m[2])
 }
 
@@ -1716,7 +1716,7 @@ let failedSends = 0
 // become one space; nothing else is touched.
 function oneLine(s: string): string { return s.replace(/[\u0000-\u001f\u007f]+/g, ' ').trim() }
 // The first line of a small file, trimmed — what `IFS= read -r` gives the deny hook.
-function firstLine(v: unknown): string { return raw(v).split('\n')[0].replace(/\r$/, '').trim() }
+function firstLine(v: unknown): string { return (raw(v).split('\n')[0] ?? '').replace(/\r$/, '').trim() }
 
 // Lexical join + normalise: `base/rel` with `.` and `..` folded, no symlink resolved, so a
 // relative `gitdir:` or `commondir` (git writes `../..`) lands on the path git means.

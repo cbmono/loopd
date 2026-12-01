@@ -67,7 +67,7 @@ function stubs(on: any, w: World, cwd: string, sid: string, delivered = true) {
 }
 
 async function turn($: any, id = 't1', durationMs = 4321) {
-  return $.turn.complete({ turnId: id, answer: 'done', durationMs, isAborted: false, usage: null, reason: 'answer' })
+  return $.turn.complete({ turnId: id, answer: 'done', durationMs, isAborted: false, usage: undefined, reason: 'answer' })
 }
 
 const EXPECTED_TEXT = 'loopd-signal: role session ' + ROLE_SID + ' finished a turn in ' + WT
@@ -101,8 +101,8 @@ test('role side: a turn in a marked worktree writes loopd.signal.<sid> and sends
   expect(rec).toMatchObject({ bundle: BUNDLE, cwd: WT, turns: 1, durationMs: 4321, reason: 'answer', isAborted: false, delivered: true })
   expect(typeof rec.at).toBe('string')
   expect(w.sends.length).toBe(1)
-  expect(w.sends[0].to).toBe(PM_SID)
-  expect(w.sends[0].text).toBe(EXPECTED_TEXT)
+  expect(w.sends[0]?.to).toBe(PM_SID)
+  expect(w.sends[0]?.text).toBe(EXPECTED_TEXT)
   // The relative commondir (`../..`) was folded onto the common dir, not read literally.
   expect(w.reads).toContain(REPO + '/.git/loopd-bundle')
   // Nothing was written anywhere but the store: no store key other than the two expected.
@@ -170,7 +170,7 @@ test('a subagent\'s turn (agentId set) is not the role agent finishing: nothing 
   const w = world()
   worktree(w); pmRecorded(w)
   stubs(on, w, WT, ROLE_SID)
-  await $.turn.complete({ turnId: 'sub', agentId: 'agent-explore-1', answer: 'found it', durationMs: 5, isAborted: false, usage: null, reason: 'answer' })
+  await $.turn.complete({ turnId: 'sub', agentId: 'agent-explore-1', answer: 'found it', durationMs: 5, isAborted: false, usage: undefined, reason: 'answer' })
   expect(w.store.has('loopd.signal.' + ROLE_SID)).toBe(false)
   expect(w.sends).toEqual([])
 })
