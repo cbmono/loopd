@@ -27,7 +27,7 @@
 #
 # ROW ORDER IS AN EXECUTION ORDER, read top to bottom, so it is sorted after the walk rather
 # than left in glob order: (1) a task's blocker above it, via `depends_on`, transitively
-# through tasks that have no row; (2) then grant, unblock, do, answer, review, approve, merge and held, close, continue, inputs;
+# through tasks that have no row; (2) then grant, unblock, do, answer, review, prom, merge and held, close, continue, inputs;
 # (3) then glob order, so an unchanged bundle renders the same page. A cycle or a reference
 # to no live task drops only that edge. The sort reorders `row()`'s output and never
 # composes or drops a row: a failed sort renders glob order.
@@ -44,10 +44,10 @@
 # malformed one (2), shows no close row. Nor does a project whose terminal task still shows a
 # `👉 do` row: closing it would set `status: done` and drop that row from the page.
 # A `👀 review` row — one per unanswered `D<n>` in project.md's `decisions:` — passes the
-# same two gates, and sorts before `approve` without withholding it. It ends
+# same two gates, and sorts before `prom` without withholding it. It ends
 # `(recommended: ok)`: the D<n> is the recommendation, and ` --- ok` takes it.
 #
-# A build draft's `approve` row is marked `unverified` (no `## Verified facts`, or a facts
+# A build draft's `prom` row is marked `unverified` (no `## Verified facts`, or a facts
 # verdict of unknown) or `stale`. The verdict is verified-facts.sh's, passed in with --facts:
 # this script never runs git. With no --facts it reads presence only. Never on research.
 # It is marked `no design yet` while its project has no design.md (never on research).
@@ -118,7 +118,7 @@ fmfirst() { sed -n "s/^$2:[[:space:]]*\([^[:space:]].*\)/\1/p" "$1" | head -n1; 
 # these lists carry backticks, commas, ` --- ` and square brackets, and a second parser is a
 # second place for them to be cut in half. fold-answers.sh owns the one that round-trips.
 # A parser failure is NOT an empty list: swallowing it renders a draft as a clean
-# `approve` row while its unresolved questions are still on the page. Exit 3 instead.
+# `prom` row while its unresolved questions are still on the page. Exit 3 instead.
 entries() { # <file> <key>
   bash "$HERE/fold-answers.sh" --list "$1" "$2" 2>/dev/null
 }
@@ -383,10 +383,10 @@ row() { printf '* %s **%s** — [%s](%s) · %s\n' "$1" "$2" "$3" "$4" "$5"; }
 row_txt=(); row_node=(); row_sev=(); row_design=(); cur_design=""; cur_grant=""
 node_lines=""; node=0
 sev_of() { case "$1" in grant) echo 0 ;; unblock) echo 1 ;; do) echo 2 ;; answer) echo 3 ;; review) echo 4 ;;
-                        approve) echo 5 ;; merge) echo 6 ;; held) echo 6 ;; close) echo 7 ;; continue) echo 8 ;; inputs) echo 9 ;;
+                        prom) echo 5 ;; merge) echo 6 ;; held) echo 6 ;; close) echo 7 ;; continue) echo 8 ;; inputs) echo 9 ;;
                         *) echo 10 ;; esac; }
 add() { row_txt+=("$(row "$1" "$2" "$3" "$4" "$5$cur_grant")"); row_node+=("$node"); row_sev+=("$(sev_of "$2")")
-        [ "$2" = approve ] && row_design+=("$cur_design") || row_design+=(""); }
+        [ "$2" = prom ] && row_design+=("$cur_design") || row_design+=(""); }
 # A live task becomes a sort node whether or not it renders a row, so an edge through an
 # in-progress or other-owner task still orders what it separates.
 add_node() { # <file> <rel> <slug>
@@ -407,7 +407,7 @@ EOF
 
 # The default trailers, assigned rather than inlined: a backtick or an apostrophe inside a
 # `${x:-…}` default is re-parsed by the shell and the script will not even load.
-DEF_APPROVE='refined & clean, promote `draft → ready`'
+DEF_PROM='refined & clean'
 DEF_UNBLOCK='blocked — run `/loopd:answer <task path>` with your decision'
 DEF_CLOSE='all tasks terminal → `/close-project '
 
@@ -491,7 +491,7 @@ EOF
         # refined draft is the human's promote.
         crit="$(entries "$f" acceptance_criteria)" || fail3 "cannot read acceptance_criteria in $rel"
         if [ "$qn" = 0 ] && [ -n "$crit" ]; then
-          add "✅" approve "$t" "$rel" "$(facts_mark "$f" "$rel")$(design_mark "$f" "$pm")${trail:-$DEF_APPROVE}"
+          add "✅" prom "$t" "$rel" "$(facts_mark "$f" "$rel")$(design_mark "$f" "$pm")${trail:-$DEF_PROM}"
         fi ;;
       blocked)
         add "⛔" unblock "$t" "$rel" "${trail:-$DEF_UNBLOCK}" ;;

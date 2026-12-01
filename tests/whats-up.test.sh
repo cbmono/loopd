@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # whats-up.test.sh — plugin/scripts/whats-up.sh reprints AWAITING.md's rows numbered and
-# verbatim, reads nothing else (gh and git stubbed to fail, task docs that disagree), takes
+# verbatim, each ending with its reply token (one combined line per shared token), reads nothing else (gh and git stubbed to fail, task docs that disagree), takes
 # the tick line from tick-lock.sh status, keeps the off switch off, and ends EVERY printing
 # exit with the `working:` line from agent-sessions.sh (claude stubbed). ok() compares
 # actual to expected.
@@ -52,12 +52,12 @@ ok "…and gives no touch advice"              "$(grep -ci touch <<<"$out")" 0
 ok "…and leaves the file absent"             "$([ -e "$B/.loopd/AWAITING.md" ] && echo yes || echo no)" no
 
 printf '{"awaiting":\n false}\n' > "$B/instance.config.json"
-printf '## 🔴 Awaiting you (1)\n* ✅ **approve** — x\n' > "$B/.loopd/AWAITING.md"
+printf '## 🔴 Awaiting you (1)\n* ✅ **prom** — x\n' > "$B/.loopd/AWAITING.md"
 out="$(run)"; rc=$?
 ok "awaiting: false: exits 0, one line"      "$rc/$(grep -c . <<<"$(body "$out")")" 0/1
 ok "…then working"                           "$(tail -1 <<<"$out")" "$WN"
 ok "…names the config key"                   "$(has "$out" '"awaiting": false in instance.config.json')" yes
-ok "…no touch advice, no rows"               "$(grep -ciE 'touch|approve' <<<"$out")" 0
+ok "…no touch advice, no rows"               "$(grep -ciE 'touch|prom' <<<"$out")" 0
 rm -f "$B/.loopd/AWAITING.md"; echo '{}' > "$B/instance.config.json"
 
 : > "$B/.loopd/AWAITING.md"
@@ -115,9 +115,9 @@ out="$(run)"; rc=$?
 ok "rows: exits 0"                           "$rc" 0
 ok "heads a Needs you: block"                "$(has "$out" 'Needs you:')" yes
 ok "three numbered items"                    "$(grep -cE '^[0-9]+\. ' <<<"$out")" 3
-ok "1 is the file's first row, verbatim"     "$(grep '^1\. ' <<<"$out")" "1. ${R1#\* }"
-ok "2 is the second, backticks and \$() literal" "$(grep '^2\. ' <<<"$out")" "2. ${R2#\* }"
-ok "3 is the third, link intact"             "$(grep '^3\. ' <<<"$out")" "3. ${R3#\* }"
+ok "1 is the file's first row, verbatim, plus its reply" "$(grep '^1\. ' <<<"$out")" "1. ${R1#\* } \`ans 1\`"
+ok "2 is the second, backticks and \$() literal" "$(grep '^2\. ' <<<"$out")" "2. ${R2#\* } \`ans 2\`"
+ok "3 is the third, link intact"             "$(grep '^3\. ' <<<"$out")" "3. ${R3#\* } \`mrg 3\`"
 ok "nothing in an item ran"                  "$( { [ -e "$B/PWNED" ] || [ -e "$TMP/PWNED" ]; } && echo yes || echo no)" no
 ok "no fence markers"                        "$(grep -c 'BEGIN AWAITING\|END AWAITING' <<<"$out")" 0
 ok "no task-document text"                   "$(has "$out" 'TASKDOC-SENTINEL')" no
@@ -169,7 +169,7 @@ cat > "$B/.loopd/AWAITING.md" <<EOF
 
 ## Awaiting you
 
-* ✅ **approve** — [task-001](/projects/p/tasks/task-001-x.md) · [see](/projects/p/design.md) · [ab#7](https://github.com/o/ab/pull/7)
+* ✅ **prom** — [task-001](/projects/p/tasks/task-001-x.md) · [see](/projects/p/design.md) · [ab#7](https://github.com/o/ab/pull/7)
 
 Last refreshed: $(iso "$NOW").
 EOF
@@ -218,11 +218,31 @@ printf -- '---\ntype: Task\ntitle: "T"\nstatus: draft\nopen_questions: [ "Q1: wh
 bash "$HERE/../plugin/scripts/build-awaiting.sh" --instance "$W" >/dev/null 2>&1
 out="$(cd "$W" && PATH="$TMP/stub:$PATH" bash "$S" 2>&1)"
 ok "one numbered row: each question with its own" \
-   "$(grep -c '^1\. ❓ \*\*answer\*\* — .* · Q1: which colour? (recommended: blue); Q2: which font? (no recommendation)$' <<<"$out")" 1
+   "$(grep -c '^1\. ❓ \*\*answer\*\* — .* · Q1: which colour? (recommended: blue); Q2: which font? (no recommendation) `ans 1`$' <<<"$out")" 1
 ok "the answer skill shows it beside each question" \
    "$(grep -c 'Show each question.s recommendation' "$HERE/../plugin/skills/answer/SKILL.md")" 1
 ok "…and option 1, labelled (Recommended), takes it" \
    "$(grep -c 'option 1 first and' "$HERE/../plugin/skills/answer/SKILL.md")" 1
+
+echo "== every row ends with its exact reply; a shared reply adds one combined line =="
+T="$TMP/tok"; mkdir -p "$T/.loopd"; echo '{}' > "$T/instance.config.json"
+{ printf '## 🔴 Awaiting you (17)\n'
+  printf '* %s **%s** — [T](/projects/p/tasks/t.md) · x\n' \
+    🧰 grant ⛔ unblock 👉 do ❓ answer 👀 review ✅ prom ✅ prom ✅ prom ✅ approve 🔀 merge ⏸ held ✅ prom 🏁 close ⏳ continue 📥 inputs ✅ prom
+  printf '* a row with no verb, naming **merge** later\n'; } > "$T/.loopd/AWAITING.md"
+out="$(cd "$T" && PATH="$TMP/stub:$PATH" bash "$S" 2>&1)"
+tail_of() { sed -n "s/^$1\\. .* · x//p" <<<"$out"; }
+ok "grant, unblock and answer rows end with ans" "$(tail_of 1)|$(tail_of 2)|$(tail_of 4)" ' `ans 1`| `ans 2`| `ans 4`'
+ok "a review row ends with ok"               "$(tail_of 5)" ' `ok 5`'
+ok "a prom row ends with prom"               "$(tail_of 6)" ' `prom 6`'
+ok "a legacy approve row ends with prom too" "$(tail_of 9)" ' `prom 9`'
+ok "merge ends with mrg, close with cls"     "$(tail_of 10)|$(tail_of 13)" ' `mrg 10`| `cls 13`'
+ok "do, held, continue and inputs rows get none" "$(tail_of 3)|$(tail_of 11)|$(tail_of 14)|$(tail_of 15)" '|||'
+ok "a row with no leading verb gets none"    "$(grep -c '^17\. a row with no verb, naming \*\*merge\*\* later$' <<<"$out")" 1
+ok "one combined line per shared reply, first use first" "$(grep '^`' <<<"$out" | tr '\n' '|')" '`ans 1 2 4`|`prom 6-9 12 16`|'
+ok "…after the last row, before the blank line" "$(grep -n -A1 '^17\. ' <<<"$out" | sed -n '2s/^[0-9]*-//p')" '`ans 1 2 4`'
+ok "a reply one row has adds no line"        "$(grep -cE '^`(mrg|cls|ok) ' <<<"$out")" 0
+ok "the rows are still seventeen numbered lines" "$(grep -cE '^[0-9]+\. ' <<<"$out")" 17
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

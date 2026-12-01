@@ -73,7 +73,7 @@
 #   thing as `depends_on`'s task IDs; the question it names is still only in the task
 #   doc and in AWAITING.md.
 #     awaiting_items: one {verb, slug, task, decision} per AWAITING.md item, in its order —
-#              the row's `**verb**` (one of build-awaiting.sh's eleven, else `""`) and the slug
+#              the row's `**verb**` (one of build-awaiting.sh's eleven, its `prom` carried as `approve`, else `""`) and the slug
 #              and task id of its link target, each kept only when it has a label's shape
 #              and names a file in this bundle (task `""` on a project row; both `""` for a
 #              bad task target); `decision` is the `D<n>` LABEL a project `review` row opens
@@ -878,7 +878,7 @@ if ab_awaiting_on . && [[ -e "$AB_AWAITING" ]]; then
   items=""
   while IFS=$'\037' read -r a_row a_verb a_slug a_task a_dec; do
     [[ "$a_row" == R ]] || continue
-    case "$a_verb" in answer|approve|close|continue|do|grant|held|inputs|merge|review|unblock) ;; *) a_verb="" ;; esac
+    case "$a_verb" in prom) a_verb="approve" ;; answer|approve|close|continue|do|grant|held|inputs|merge|review|unblock) ;; *) a_verb="" ;; esac
     [[ "$a_slug" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$a_slug" != *..* ]] || a_slug=""
     if [[ -n "$a_task" ]]; then
       [[ -n "$a_slug" && "$a_task" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$a_task" != *..* && -f "projects/$a_slug/tasks/$a_task.md" ]] || { a_slug=""; a_task=""; }
