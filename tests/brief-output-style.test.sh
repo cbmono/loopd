@@ -176,9 +176,9 @@ agree() { local p n=0; for p in "${SHARED[@]}"; do [ "$(saw "$(flat "$1")" "$p")
 ok "each shared phrase is in both seed CLAUDE.md and the style" "$(agree "$SEED_CLAUDE" "$STYLE")" "${#SHARED[@]}"
 grep -vF 'Always link to the real artifacts' "$STYLE" > "$TMP/mutant-noshare.md"
 ok "mutant: a shared phrase gone from the style -> check FAILS" "$(agree "$SEED_CLAUDE" "$TMP/mutant-noshare.md")" "$(( ${#SHARED[@]} - 1 ))"
-ok "seed CLAUDE.md: only the reply token follows Recommend" "$(saw "$(flat "$SEED_CLAUDE")" 'ending `Recommend: <answer> — <reason>`, nothing after but the item'"'"'s exact reply as inline code (`prom 3`).')" yes
-ok "…its shorthand list names the range form" "$(saw "$(flat "$SEED_CLAUDE")" '`3-19` is a range, every number from 3 to 19;')" yes
-ok "…a range acts only on rows of the typed verb, the rest confirmed" "$(saw "$(flat "$SEED_CLAUDE")" '**A range acts only on rows of the typed verb**: `prom 3-19` promotes the promote rows from 3 to 19. Any other row in the span, or a list replaced since printing, gets a one-line confirmation and no action.')" yes
+ok "seed CLAUDE.md: only the reply token follows Recommend" "$(saw "$(flat "$SEED_CLAUDE")" 'ending `Recommend: <answer> — <reason>`, nothing after but its reply as inline code (`prom 3`).')" yes
+ok "…its shorthand list names the range form" "$(saw "$(flat "$SEED_CLAUDE")" '`3-19` is a range;')" yes
+ok "…a range acts only on rows of the typed verb, the rest confirmed" "$(saw "$(flat "$SEED_CLAUDE")" '**A range acts only on rows of the typed verb**: any other row in it, or a list replaced since printing, gets a one-line confirmation and no action.')" yes
 ok "…and the typed-only carve-out stands" "$(saw "$(flat "$SEED_CLAUDE")" 'act on either only when the reply types `prom` or `mrg`; a bare number whose glyph is promote or merge gets a one-line confirmation and no action**')" yes
 ok "seed CLAUDE.md names the style as the source" "$(grep -c -F '.claude/output-styles/brief.md' "$SEED_CLAUDE" | tr -d ' ')" 2
 ok "…and its Output style section is one pointer line" "$(awk '/^### Output style$/{f=1; next} f && /^#/{exit} f && NF' "$SEED_CLAUDE" | wc -l | tr -d ' ')" 1
