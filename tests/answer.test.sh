@@ -303,6 +303,22 @@ ok "a held tick lock refuses a D<n>: exit 1, one sentence" "$RC,$(printf '%s\n' 
 ok "…writing nothing"                          "$(cmp -s "$B/$PROJ_REL" "$TMP/lock.before" && echo yes || echo no)" yes
 OUT="$(cd "$TMP" && bash "$SH" "$B/$PROJ_REL" D2 ok 2>&1)"; RC=$?
 ok "…from any cwd too"                         "$RC,$(cmp -s "$B/$PROJ_REL" "$TMP/lock.before" && echo yes || echo no)" "1,yes"
+F="$(yolo_fixture fin)"; FID=tick-20261113T214257Z-69e4; mkdir -p "$F/$AB_DIR"
+printf '* TICK 2026-11-13T21:43:39Z by someone idle — fingerprint unchanged (tick-delta) · %s\n' "$FID" > "$F/$AB_LEDGER"
+git -C "$F" add -- "$AB_LEDGER" && git -C "$F" commit -qm ledger && git -C "$F" push -q origin main
+bash "$REPO/plugin/scripts/tick-lock.sh" acquire --instance "$F" --claimant "$FID" >/dev/null 2>&1
+printf 'session: 00000000-0000-4000-8000-000000000000\n' >> "$F/$AB_LOCK"
+cp "$F/$PROJ_REL" "$TMP/fin.before"
+OUT="$(prun "$F" D2 ok 2>&1 >/dev/null)"; RC=$?
+ok "a closed tick awaiting the reaper refuses a D<n>: exit 1" "$RC" 1
+ok "…naming the reap command on stderr"        "$(grep -c "^Reap it with: tick-reap.sh --instance $(cd "$F" && pwd -P)\$" <<<"$OUT" | tr -d ' ')" 1
+ok "…writing nothing"                          "$(cmp -s "$F/$PROJ_REL" "$TMP/fin.before" && echo yes || echo no)" yes
+sed -i.bak '/^session:/d' "$F/$AB_LOCK"
+OUT="$(prun "$F" D2 ok 2>&1)"; RC=$?
+ok "a committed close with no session: refused, no reap command" "$RC,$(grep -c 'tick-reap.sh' <<<"$OUT" | tr -d ' ')" "1,0"
+ok "…writing nothing"                          "$(cmp -s "$F/$PROJ_REL" "$TMP/fin.before" && echo yes || echo no)" yes
+rm -f "$F/$AB_LOCK" "$F/$AB_LOCK.bak"
+ok "no lock records the D<n>: exit 0"          "$(prun "$F" D2 ok >/dev/null 2>&1; echo $?),$(dec "$F" | tail -n1)" "0,$D2 --- ok"
 rm -f "$B/$AB_LOCK"
 ok "a D<n> on a task doc refuses: exit 1"      "$(run "$B" D2 ok >/dev/null 2>&1; echo $?),$(openq "$B")" "1,$E2"
 (cd "$B" && bash "$REPO/plugin/scripts/tick-delta.sh" record --instance . >/dev/null 2>&1)
