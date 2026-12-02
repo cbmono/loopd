@@ -514,7 +514,15 @@ Three parts, in this order, and nothing else:
    - **in dependency order, executable top to bottom** — a prerequisite never sits below the
      item that needs it;
    - **a command the human runs on its own line under the item, as inline code** — never a
-     bullet, number or fence (refused as `command`), so it pastes into a shell as is.
+     bullet, number or fence (refused as `command`), so it pastes into a shell as is;
+   - **a command line only when the human can run it now, exactly as printed** — a step that
+     waits (a criteria table not all ✓, a merge, a SHA that will still move, a tick not
+     finished) names its trigger in words and carries no command (refused as `command`); a
+     step waiting on an earlier item of the same list keeps it, a reply token is not one, and
+     `--match-head-commit` takes the full 40-character SHA (a short one is refused too).
+
+**The trigger list is a detector, not the rule.** It reads once, after, when, until, held and
+waiting in the action clause before ` — `; a wait worded otherwise ("not yet", "if") clears.
 
 After those, only trailer lines: step 8's `BOARD:` lines and a `COST: <n> tokens` line.
 **At most ONE cost line, and only when there is one to give** — a tick that

@@ -92,6 +92,29 @@ ok "bare inline-code command lines under an item clear" "$(verdict clean-command
 ok "…a code fence is still refused"              "$(printf 'Tick 1 merged nothing.\n\nNeeds you:\n1. Merge [d#1](https://example.com/1) — green.\n```sh\ngit mrg x\n```\n' | "$SCRIPT" --body-file - | grep -c '^REFUSED outside: a code fence')" 2
 ok "…the shipped text points at it"              "$(grep -c 'number or fence (refused as `command`)' "$PM")" 1
 
+echo "-- a command line appears only when the human can run it now"
+said() { "$SCRIPT" --body-file "$FIX/$1" 2>/dev/null | grep -cF -- "$2"; }
+gated='REFUSED command: item 1 waits ("once") and still carries a command — name the trigger in words'
+ok "a waiting item with an own-line command is refused"  "$(verdict c9-gated-command.md)" "1 command"
+ok "…by the gated-command message"                       "$(said c9-gated-command.md "$gated")" 1
+ok "a trigger word only in the why-clause clears"        "$(verdict clean-gate-word-in-why.md)" "0 "
+ok "a step waiting on an earlier item keeps its command" "$(verdict clean-earlier-item-trigger.md)" "0 "
+ok "a reply-token line under a waiting item clears"      "$(verdict clean-reply-token-after-waiting.md)" "0 "
+ok "…and a command line in its place is refused" \
+   "$(sed 's/^`prom 1-2`$/`git mrg https:\/\/example.com\/pr\/20`/' "$FIX/clean-reply-token-after-waiting.md" | "$SCRIPT" --body-file - 2>/dev/null | grep -c '^REFUSED command: item 3 waits ("once")')" 1
+ok "a gated command inside the sentence clears (own-line spans only)" "$(verdict clean-gated-command-in-sentence.md)" "0 "
+ok "a gating word outside the list CLEARS (known miss)"  "$(verdict c9-known-miss-no-word.md)" "0 "
+ok "…the shipped text says the trigger list is a detector" "$(has "$PM" '**The trigger list is a detector, not the rule.**')" yes
+ok "…and states the rule"                                "$(has "$PM" 'only when the human can run it now, exactly as printed')" yes
+short='REFUSED command: --match-head-commit takes the full 40-character SHA, not 10 characters'
+ok "a short --match-head-commit SHA is refused"          "$(verdict c9-short-sha.md)" "1 command"
+ok "…by the full-SHA message"                            "$(said c9-short-sha.md "$short")" 1
+for form in '=ca9106f344' ' "ca9106f344"' "='CA9106F344'"; do
+  ok "…and in the form --match-head-commit$form" \
+     "$(printf 'Tick 1 merged nothing.\n\nNeeds you:\n1. Merge [d#1](https://example.com/1) — green.\n`git mrg 1 --match-head-commit%s`\n' "$form" | "$SCRIPT" --body-file - 2>/dev/null | grep -c "^$short")" 1
+done
+ok "a full SHA, a substitution and a variable clear"     "$(verdict clean-full-sha-command.md)" "0 "
+
 echo "-- criterion 1: the binding point is SubagentStop, and it acts"
 ok "hooks.json registers report-shape.sh on SubagentStop" \
    "$(jq -r '[.hooks.SubagentStop[].hooks[].command] | index("\"${CLAUDE_PLUGIN_ROOT}/hooks/report-shape.sh\"") != null' "$REPO/plugin/hooks/hooks.json")" true

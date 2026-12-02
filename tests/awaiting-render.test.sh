@@ -477,6 +477,12 @@ for st in done gone stopped; do
   ok "guard: session $st -> merge row" "$(render_from_rn)" "0 1"
   ok "…and no held row" "$(held_row | grep -c . | tr -d ' ')" 0
 done
+HN='re-enable it with `gh workflow enable deploy.yml` after the merge'
+bash "$SH" --instance "$MR" --held "$MRT=session-live [demo#7](https://github.com/octo/demo/pull/7)" --note "$MRT=$HN" >/dev/null 2>&1
+ok "a held row's --note with inline code renders as text under it" "$(says_held 'role session live')/$(notes)" "1/1/  > $HN"
+ok "…and the page carries no own-line command" "$(grep -c '^`[^`]*`$' "$MR/$AB_AWAITING" | tr -d ' ')" 0
+WU="$(cd "$MR" && bash "$REPO/plugin/scripts/whats-up.sh" 2>/dev/null | grep -F '⏸ **held**')"
+ok "whats-up.sh relays the held row with no reply token" "$(grep -c . <<<"$WU" | tr -d ' ')/$(grep -cE '`[a-z]+ [0-9]+`$' <<<"$WU" | tr -d ' ')" 1/0
 listing working "$DEADPID"
 ok "session working with no live pid (dead) -> no merge row (exit 2)" "$(render_from_rn)" "2 0"
 ok "…held as session unknown" "$(says_held 'session unknown')" 1/1
