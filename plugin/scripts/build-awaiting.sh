@@ -9,6 +9,7 @@
 #                            [--held    <task-path>=<session-live|hand-off|session-unknown> <pr markdown link>]...
 #                            [--note    <task-path>=<one line under that task's merge or held row>]...
 #                            [--facts   <task-path>=<verified-facts.sh verdict>]...
+#                            [--carry [--touched <task-path or project.md>]...]
 #
 # Exit: 0 rendered (or no AWAITING.md, which is the off switch) · 2 usage · 3 a path it
 # could not read. Why the structure is not prose: docs/pm-design.md#step-8.
@@ -55,6 +56,12 @@
 # A task's newest `# Notes` grant (`answer.sh --grant`) trails each of its rows as display-only
 # text: it never adds, drops or reorders a row, and only a typed `prom` or `mrg` acts.
 #
+# `--carry` is the out-of-tick render (lib/rerender-awaiting.sh, after an answer or a promote):
+# the rows only a tick supplies are carried from the current page. An untouched task's merge,
+# held, answer, grant, prom, unblock and close rows keep their old text, trailer and facts mark;
+# a --touched one's are derived afresh and its merge or held row keeps only its link and notes.
+# A draft whose answers are not baked yet (lib/rebake-owed.sh) shows no prom row.
+#
 # GENERIC PLUGIN FILE — no org, repo or path literals.
 set -uo pipefail
 unset CDPATH
@@ -62,12 +69,13 @@ unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/counts.sh" || exit 2
-usage() { echo "Usage: $(basename "$0") [--instance DIR] [--out FILE] [--trailer PATH=TEXT]... [--merge PATH=LINK]... [--held PATH=WHY LINK]... [--note PATH=TEXT]... [--facts PATH=VERDICT]..." >&2; exit 2; }
+. "$HERE/lib/rebake-owed.sh" || exit 2
+usage() { echo "Usage: $(basename "$0") [--instance DIR] [--out FILE] [--trailer PATH=TEXT]... [--merge PATH=LINK]... [--held PATH=WHY LINK]... [--note PATH=TEXT]... [--facts PATH=VERDICT]... [--carry [--touched PATH]...]" >&2; exit 2; }
 fail3() { echo "build-awaiting: $1" >&2; exit 3; }
 
 inst="$PWD"; out=""
-trailer_paths=(); trailer_texts=(); merge_paths=(); merge_links=(); facts_paths=(); facts_verdicts=()
-hold_paths=(); hold_vals=(); note_paths=(); note_texts=()
+trailer_paths=(); trailer_texts=(); touched_in=(); merge_paths=(); merge_links=(); facts_paths=(); facts_verdicts=()
+hold_paths=(); hold_vals=(); note_paths=(); note_texts=(); carry=0; touched=" "
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || usage; inst="$2"; shift 2 ;;
@@ -87,6 +95,8 @@ while [ $# -gt 0 ]; do
     --facts)    [ $# -ge 2 ] || usage
                 case "${2#*=}" in verified|missing|stale|unknown|research) ;; *) usage ;; esac
                 facts_paths+=("${2%%=*}");   facts_verdicts+=("${2#*=}"); shift 2 ;;
+    --carry)    carry=1; shift ;;
+    --touched)  [ $# -ge 2 ] || usage; touched_in+=("$2"); shift 2 ;;
     -h|--help)  usage ;;
     *) usage ;;
   esac
@@ -107,10 +117,35 @@ for ((_i = 0; _i < ${#merge_paths[@]};   _i++)); do merge_paths[$_i]="$(pkey "${
 for ((_i = 0; _i < ${#facts_paths[@]};   _i++)); do facts_paths[$_i]="$(pkey "${facts_paths[$_i]}")"; done
 for ((_i = 0; _i < ${#hold_paths[@]};    _i++)); do hold_paths[$_i]="$(pkey "${hold_paths[$_i]}")"; done
 for ((_i = 0; _i < ${#note_paths[@]};    _i++)); do note_paths[$_i]="$(pkey "${note_paths[$_i]}")"; done
+for _t in ${touched_in[@]+"${touched_in[@]}"}; do
+  case "$_t" in */project.md|project.md) _t="projects/$(basename "$(dirname "$(norm "$_t")")")/project.md" ;; *) _t="$(pkey "$_t")" ;; esac
+  touched="$touched$_t "
+done
 
 # ABSENCE IS THE OFF SWITCH, and it is the script's rule rather than the caller's — the
 # same shape write-snapshot.sh uses for SNAPSHOT.json. Never create the file.
 [ -f "$out" ] || exit 0
+
+o_verb=(); o_rel=(); o_text=(); o_used=()
+if [ "$carry" = 1 ]; then
+  python3 - "$out" > "$out.carry.$$" <<'PY' || { rm -f "$out.carry.$$"; fail3 "cannot read $out"; }
+import re, sys
+rows, cur = [], None
+for l in open(sys.argv[1], encoding="utf-8").read().split("\n"):
+    m = re.match(r"\* \S+ \*\*(\w+)\*\* — \[(?:\\.|[^\]\\])*\]\((/[^)\s]*)\) · (.*)$", l)
+    if m:
+        cur = [m.group(1), m.group(2), m.group(3)]; rows.append(cur)
+    elif cur and l.startswith("  > "):
+        cur[2] += "\n" + l
+    else:
+        cur = None
+sys.stdout.write("".join("\x1f".join(r) + "\0" for r in rows))
+PY
+  while IFS=$'\x1f' read -r -d '' _v _r _t; do
+    o_verb+=("$_v"); o_rel+=("$_r"); o_text+=("$_t"); o_used+=(0)
+  done < "$out.carry.$$"
+  rm -f "$out.carry.$$"
+fi
 
 fmfirst() { sed -n "s/^$2:[[:space:]]*\([^[:space:]].*\)/\1/p" "$1" | head -n1; }
 
@@ -353,7 +388,24 @@ merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the �
     add "⏸" held "$3" "$2" "${h#* } merge held: $why${4:+ · $4}$(notes_of "$1")"
   elif [ -n "$m" ]; then
     add "🔀" merge "$3" "$2" "$m${4:+ · $4}$(notes_of "$1")"
+  elif [ "$carry" = 1 ]; then
+    carried_merge "$2" "$3"
   fi
+}
+
+carried_merge() { # <link> <title>
+  local v g t first
+  for v in merge held; do
+    old_row "$v" "$1"; [ "$OLD" -ge 0 ] || continue
+    g="🔀"; [ "$v" = merge ] || g="⏸"
+    if [ "${touched#* "${1#/}" }" = "$touched" ]; then add "$g" "$v" "$2" "$1" ""; return; fi
+    o_used[$OLD]=1; t="${o_text[$OLD]% · grant: *}"; first="${t%%$'\n'*}"; t="${t#"$first"}"
+    case "$v|$first" in
+      merge\|*') · '*) first="${first%%) · *})" ;;
+      held\|*' merge held: '*' · '*) g="${first#* merge held: }"; first="${first%% merge held: *} merge held: ${g%% · *}"; g="⏸" ;;
+    esac
+    add "$g" "$v" "$2" "$1" "$first$t"; return
+  done
 }
 
 facts_mark() { # <file> <rel> -> "unverified · ", "stale · " or nothing
@@ -385,7 +437,21 @@ node_lines=""; node=0
 sev_of() { case "$1" in grant) echo 0 ;; unblock) echo 1 ;; do) echo 2 ;; answer) echo 3 ;; review) echo 4 ;;
                         prom) echo 5 ;; merge) echo 6 ;; held) echo 6 ;; close) echo 7 ;; continue) echo 8 ;; inputs) echo 9 ;;
                         *) echo 10 ;; esac; }
-add() { row_txt+=("$(row "$1" "$2" "$3" "$4" "$5$cur_grant")"); row_node+=("$node"); row_sev+=("$(sev_of "$2")")
+old_row() { # <verb> <link> -> OLD, the first unused old row's index, or -1
+  local i; OLD=-1
+  for ((i = 0; i < ${#o_verb[@]}; i++)); do
+    [ "${o_used[$i]}" = 0 ] && [ "${o_verb[$i]}" = "$1" ] && [ "${o_rel[$i]}" = "$2" ] && { OLD=$i; return; }
+  done
+}
+carried() { # <verb> <link> <fresh>
+  CARRIED="$3"
+  [ "$carry" = 1 ] && [ "${touched#* "${2#/}" }" = "$touched" ] || return 0
+  old_row "$1" "$2"; [ "$OLD" -ge 0 ] || return 0
+  o_used[$OLD]=1; CARRIED="${o_text[$OLD]%% · \[design\](*}"
+  [ -z "$cur_grant" ] || CARRIED="${CARRIED%"$cur_grant"}"
+}
+add() { case "$2" in answer|grant|prom|unblock|close|merge|held) carried "$2" "$4" "$5" ;; *) CARRIED="$5" ;; esac
+        row_txt+=("$(row "$1" "$2" "$3" "$4" "$CARRIED$cur_grant")"); row_node+=("$node"); row_sev+=("$(sev_of "$2")")
         [ "$2" = prom ] && row_design+=("$cur_design") || row_design+=(""); }
 # A live task becomes a sort node whether or not it renders a row, so an edge through an
 # in-progress or other-owner task still orders what it separates.
@@ -490,7 +556,8 @@ EOF
         # A draft with questions is already queued above as answer/grant; only a CLEAN
         # refined draft is the human's promote.
         crit="$(entries "$f" acceptance_criteria)" || fail3 "cannot read acceptance_criteria in $rel"
-        if [ "$qn" = 0 ] && [ -n "$crit" ]; then
+        rb=1; [ "$carry" = 0 ] || { rebake_owed "$f"; rb=$?; }
+        if [ "$qn" = 0 ] && [ -n "$crit" ] && [ "$rb" = 1 ]; then
           add "✅" prom "$t" "$rel" "$(facts_mark "$f" "$rel")$(design_mark "$f" "$pm")${trail:-$DEF_PROM}"
         fi ;;
       blocked)

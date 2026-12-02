@@ -351,6 +351,79 @@ OUT="$(cd "$B" && bash "$REPO/plugin/scripts/tick-delta.sh" check --instance . 2
 ok "tick-delta.sh check reports DELTA for the fold" "$RC,$(printf '%s\n' "$OUT" | grep -c '^DELTA: .*decisions:')" "1,1"
 
 echo
+echo "== OUT-OF-TICK RENDER: AWAITING.md and SNAPSHOT.json drop the answered row at once =="
+. "$REPO/plugin/scripts/bundle-paths.sh"
+BA="$REPO/plugin/scripts/build-awaiting.sh"
+qfix() { # <name> — a bundle on the queue and the board: supplier task-002 two questions, task-003 a stale prom, a merge row with a note
+  local b="$TMP/$1"
+  bash "$REPO/tests/fixtures/simple-board/mk.sh" "$b" >/dev/null 2>&1 || { echo "fixture failed" >&2; exit 2; }
+  b="$(cd "$b" && pwd -P)"
+  printf -- '---\ntype: Task\ntitle: Two\nkind: build\nstatus: draft\nacceptance_criteria: [ "c" ]\nopen_questions: [ "Q1: which region?", "Q2: how many?" ]\nanswered_questions: [ ]\n---\n\n## Question details\n\n### Q1\nRecommendation: eu\nOptions:\n1. eu\n\n### Q2\nRecommendation: two\nOptions:\n1. two\n\n# Notes\n\n* 2026-01-01T00:00:00Z refine: baked\n' > "$b/projects/supplier/tasks/task-002.md"
+  printf -- '---\ntype: Task\ntitle: Facts\nkind: build\nstatus: draft\ntarget_repo: o/r\nacceptance_criteria: [ "c" ]\n---\n\n## Verified facts (as of o/r@0000000000000000000000000000000000000000)\n\n- a.sh · exists\n' > "$b/projects/supplier/tasks/task-003.md"
+  printf '/%s\n/%s\n' "$AB_SNAPSHOT" "$AB_AWAITING" > "$b/.gitignore"
+  ( cd "$b" && git init -q -b main && git config user.name "Example Human" && git config user.email t@example.com && git add -A && git commit -qm fx ) >/dev/null
+  : > "$b/$AB_AWAITING"
+  ( cd "$b" && bash "$BA" --merge projects/calendar/tasks/task-003.md='[r#5](https://github.com/o/r/pull/5)' \
+      --note projects/calendar/tasks/task-003.md='criteria: ok' --trailer projects/calendar/tasks/task-003.md='CI green' \
+      --trailer projects/invoices/tasks/task-002.md='waits on mail' --trailer projects/supplier/tasks/task-002.md='pick a region' \
+      --facts projects/supplier/tasks/task-003.md=stale ) >/dev/null
+  echo "$b"
+}
+rows() { sed -n '/^## 🔴 Awaiting you/,$p' "$1/$AB_AWAITING"; }
+row() { rows "$1" | grep -F "($2)" | sed -n 1p; }
+items() { python3 -c 'import json,sys; print(" ".join(i["verb"]+":"+i["slug"]+"/"+i["task"] for i in json.load(open(sys.argv[1]))["awaiting_items"]))' "$1/$AB_SNAPSHOT" 2>/dev/null; }
+oq() { python3 -c 'import json,sys; print([t["open_questions"] for p in json.load(open(sys.argv[1]))["projects"] if p["slug"] == "invoices" for t in p["tasks"] if t["id"] == "task-003"][0])' "$1/$AB_SNAPSHOT" 2>/dev/null; }
+T3=projects/invoices/tasks/task-003.md; T2=projects/supplier/tasks/task-002.md
+B="$(qfix rr)"
+ok "before: the answer row is on the page and in the snapshot" "$(row "$B" /$T3 | grep -c 'answer')|$(items "$B" | grep -c 'answer:invoices/task-003')" "1|0"
+(cd "$B" && bash "$REPO/plugin/scripts/write-snapshot.sh" --quiet)
+ok "…once the snapshot is written"            "$(items "$B" | grep -c 'answer:invoices/task-003')" 1
+OUT="$(cd "$TMP" && bash "$SH" "$B/$T3" Q14 --text Monday 2>&1)"; RC=$?
+ok "an answer from another cwd: exit 0"        "$RC,$(grep -c '^awaiting:' <<<"$OUT")" "0,0"
+ok "…its row is gone from AWAITING.md"         "$(row "$B" /$T3)" ""
+ok "…and from SNAPSHOT.json"                   "$(items "$B" | grep -c 'invoices/task-003')" 0
+ok "…the merge row, its trailer and note stay" "$(rows "$B" | grep -A1 -F '(/projects/calendar/tasks/task-003.md)')" \
+   "$(printf '%s\n%s' '* 🔀 **merge** — [Calendar sync](/projects/calendar/tasks/task-003.md) · [r#5](https://github.com/o/r/pull/5) · CI green' '  > criteria: ok')"
+ok "…the stale facts mark stays"               "$(row "$B" /projects/supplier/tasks/task-003.md | grep -c '· stale · ')" 1
+ok "…another task's trailer row stays"         "$(row "$B" /projects/invoices/tasks/task-002.md | sed 's/.* · //')" "waits on mail"
+OUT="$(cd "$TMP" && bash "$SH" "$B/$T2" Q1 1 2>/dev/null)"
+ok "answering Q1 of two keeps Q2, drops the touched trailer" "$(row "$B" /$T2 | sed 's/.*) · //')" "Q2: how many? (recommended: two)"
+OUT="$(cd "$TMP" && bash "$SH" "$B/$T2" Q2 1 2>/dev/null)"
+ok "the last answer: no prom row while refine is owed" "$(row "$B" /$T2)" ""
+ok "…and tick-delta.sh names it refine owed"   "$(cd "$B" && bash "$REPO/plugin/scripts/tick-delta.sh" digest --instance . 2>/dev/null | grep -c "^refine owed $T2")" 1
+(cd "$B" && bash "$BA" >/dev/null)
+ok "…a tick's own render shows it"             "$(row "$B" /$T2 | grep -c 'prom')" 1
+
+for lk in held stale closed; do
+  B="$(qfix "lock-$lk")"
+  case $lk in
+    held)   bash "$REPO/plugin/scripts/tick-lock.sh" acquire --instance "$B" >/dev/null 2>&1 ;;
+    stale)  mkdir -p "$B/$AB_DIR"; : > "$B/$AB_LOCK" ;;
+    closed) FID=tick-20261113T214257Z-69e4
+            printf '* TICK 2026-11-13T21:43:39Z by someone idle — fingerprint unchanged (tick-delta) · %s\n' "$FID" > "$B/$AB_LEDGER"
+            git -C "$B" add -- "$AB_LEDGER" && git -C "$B" commit -qm ledger
+            bash "$REPO/plugin/scripts/tick-lock.sh" acquire --instance "$B" --claimant "$FID" >/dev/null 2>&1
+            printf 'session: 00000000-0000-4000-8000-000000000000\n' >> "$B/$AB_LOCK" ;;
+  esac
+  st="$(bash "$REPO/plugin/scripts/tick-lock.sh" status --instance "$B" >/dev/null 2>&1; echo $?)"
+  cp "$B/$AB_AWAITING" "$TMP/aw.before"
+  OUT="$(cd "$TMP" && bash "$SH" "$B/$T3" Q14 --text Monday 2>&1)"; RC=$?
+  ok "a $lk tick lock (status $st): the answer lands, exit 0" "$RC,$(bash "$FOLD" --list "$B/$T3" open_questions | grep -c Q14)" "0,0"
+  ok "…AWAITING.md is left to the tick's step 8" "$(cmp -s "$B/$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)" same
+  ok "…and SNAPSHOT.json is still rewritten"     "$(oq "$B")" 0
+done
+
+B="$(qfix off)"; rm -f "$B/$AB_AWAITING"
+ok "no AWAITING.md: the answer lands, exit 0"  "$(cd "$TMP" && bash "$SH" "$B/$T3" Q14 --text Monday >/dev/null 2>&1; echo $?)" 0
+ok "…and none is created"                      "$([ -e "$B/$AB_AWAITING" ] && echo present || echo absent)" absent
+B="$(qfix fail)"; chmod 000 "$B/projects/news/tasks/task-004.md"; cp "$B/$AB_AWAITING" "$TMP/aw.before"
+ERR="$(cd "$TMP" && bash "$SH" "$B/$T3" Q14 --text Monday 2>&1 >/dev/null)"; RC=$?
+chmod 644 "$B/projects/news/tasks/task-004.md"
+ok "a failed render: the answer still exits 0" "$RC,$(git -C "$B" log -1 --format=%s)" "0,docs: answer Q14 on task-003"
+ok "…one stderr line says so"                  "$(grep -c . <<<"$ERR")|$(grep -c '^awaiting: AWAITING.md not rebuilt (build-awaiting.sh exit 3)' <<<"$ERR")" "1|1"
+ok "…and the page is left as it was"           "$(cmp -s "$B/$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)" same
+
+echo
 echo "== THE SKILL routes arguments to the script =="
 ok "the skill may run answer.sh"             "$(grep -c 'scripts/answer.sh' "$SKILL" | awk '{print ($1>0)?"yes":"no"}')" yes
 ok "…and stays human-invoked only"           "$(grep -c '^disable-model-invocation: true' "$SKILL" | tr -d ' ')" 1

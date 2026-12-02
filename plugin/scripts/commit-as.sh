@@ -593,16 +593,32 @@ fi
 # judged. The shared index is left alone, so any other staged change stays staged
 # for its own author to commit. No `exec` here: the EXIT trap has to run to remove
 # the temporary index.
+pre_head="$(git rev-parse -q --verify HEAD 2>/dev/null || true)"
+rc=0
 if [ -n "$selected_index" ]; then
   GIT_INDEX_FILE="$selected_index" git \
     -c "user.name=$author_name" \
     -c "user.email=$AUTHOR_EMAIL" \
     commit --author="$author_name <$AUTHOR_EMAIL>" -m "$message" \
-    ${git_args[@]+"${git_args[@]}"}
+    ${git_args[@]+"${git_args[@]}"} || rc=$?
 else
-  exec git \
+  git \
     -c "user.name=$author_name" \
     -c "user.email=$AUTHOR_EMAIL" \
     commit --author="$author_name <$AUTHOR_EMAIL>" -m "$message" \
-    ${git_args[@]+"${git_args[@]}"}
+    ${git_args[@]+"${git_args[@]}"} || rc=$?
 fi
+
+if [ "$rc" = 0 ] && [ "$(git rev-parse -q --verify HEAD 2>/dev/null || true)" != "$pre_head" ]; then
+  promoted="$(git show --no-ext-diff --no-color --no-renames --format= -U0 HEAD -- 'projects/*/tasks/*.md' 2>/dev/null | awk '
+    /^\+\+\+ b\// { f = substr($0, 7); next }
+    /^-status:[ \t]*draft([ \t#]|$)/ { d[f] = 1 }
+    /^\+status:[ \t]*ready([ \t#]|$)/ { r[f] = 1 }
+    END { for (k in r) if (k in d) print k }' || true)"
+  if [ -n "$promoted" ] && . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/rerender-awaiting.sh"; then
+    top="$(git rev-parse --show-toplevel 2>/dev/null || true)"; docs=()
+    while IFS= read -r p; do docs+=("$top/$p"); done <<<"$promoted"
+    rerender_awaiting "${docs[@]}" || true
+  fi
+fi
+exit "$rc"
