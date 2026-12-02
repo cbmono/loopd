@@ -198,7 +198,7 @@ ledger, `AWAITING.md` or the transcript itself. The decisions it carries:
 
 | Ledger, for the minted id | Session | Reaper |
 |---|---|---|
-| close committed | not `working`, no live child | release; print the close line, Needs-you, `COST:` |
+| close committed | not `working`, no live child | release; print the close line, Needs-you, `COST:` (`--quiet`: one line, Needs-you only when changed) |
 | close committed | `blocked` or `status: idle`, a live child | hold, still finishing — a stop would kill the child |
 | close committed | `working`, turn running | hold — the tick is still pushing and rendering |
 | close committed | `working`, `status: idle` | `claude stop` it, then release — the turn is over |

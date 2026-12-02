@@ -185,6 +185,50 @@ spawned; printf '* TICK %s by me idle — fingerprint unchanged (tick-delta) · 
 ok "no transcript ⇒ no COST: line at all" "$(has "$OUT" 'COST:')" no
 mv "$TMP/t.jsonl" "$CLAUDE_CONFIG_DIR/projects/p/$SID.jsonl"
 
+echo "== --quiet (cron, interval /loop): one summary line, Needs-you only when changed =="
+again() { ID="$(bash "$SC/tick-lock.sh" mint)"; state working
+  bash "$SC/tick-lock.sh" acquire --instance "$B" --as loop --agent project-manager --claimant "$ID" >/dev/null 2>&1 \
+    && bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --gap 10m >/dev/null 2>&1; }
+closes() { printf '* TICK %s by me open: %s · x\n* TICK %s by me close: %s\n' "$TS" "$ID" "$TS" "$1" >> "$B/.loopd/log.md"; commit "$B"; state done; }
+lines() { printf '%s\n' "$OUT" | grep -c . | tr -d ' '; }
+COST="COST: usage tokens=66 tools=1 ms=60000"
+spawned; closes "dispatched task-009"; reap
+ok "no --quiet ⇒ the full output: reaped line with the session" "$(has "$OUT" "reaped: $ID · closed · session 1234abcd done")" yes
+ok "…the close line, Needs-you and COST each printed" "$(has "$OUT" "close: dispatched task-009"):$(has "$OUT" 'Needs you:'):$(has "$OUT" "$COST")" "yes:yes:yes"
+again; closes "dispatched task-010"; reap --quiet
+ok "a full tick, Needs-you unchanged since that print ⇒ exactly one line" "$RC:$(lines)" "0:1"
+ok "…tick id, full, COST folded in as one token" "$OUT" "reaped: $ID · full · $COST"
+ok "…the close line not printed" "$(has "$OUT" 'dispatched task-010')" no
+ok "…but in the ledger exactly as written" "$(grep -c "^\* TICK $TS by me close: dispatched task-010\$" "$B/.loopd/log.md" | tr -d ' ')" 1
+ok "…the lock released as without --quiet" "$(locked)" no
+ok "…and its ticks.tsv row appended" "$(grep -c "^$ID	66	1	60000	" "$B/.loopd/.tick-cost/ticks.tsv" | tr -d ' ')" 1
+again; bash "$SC/tick-delta.sh" record --idle --instance "$B" --tick-id "$ID" >/dev/null; commit "$B"; state done; reap --quiet
+ok "an idle close ⇒ the verdict reads idle" "$OUT" "reaped: $ID · idle · $COST"
+printf '# Awaiting you\n\n## 🔴 Awaiting you (1)\n* merge #13\n' > "$B/.loopd/AWAITING.md"
+again; closes "y"; reap --quiet
+ok "changed rows ⇒ the block prints in full" "$OUT" "reaped: $ID · full · $COST"$'\nNeeds you:\n* merge #13'
+again; closes "y"; reap --quiet
+ok "…and the next fire, rows unchanged, prints one line" "$(lines)" 1
+printf '# Awaiting you\n\n## 🔴 Awaiting you (0)\n\n## Later\n* not this\n' > "$B/.loopd/AWAITING.md"
+again; closes "y"; reap --quiet
+ok "rows going to none ⇒ one line saying nothing awaits" "$(printf '%s\n' "$OUT" | sed 1d)" "Needs you: nothing awaits."
+again; closes "y"; reap --quiet
+ok "…said once, not every fire" "$(lines)" 1
+printf '# Awaiting you\n\n## 🔴 Awaiting you (1)\n* answer task-011\n' > "$B/.loopd/AWAITING.md"
+again; closes "y"; reap
+ok "a full print (once) shows the new rows" "$(has "$OUT" $'Needs you:\n* answer task-011')" yes
+again; closes "y"; reap --quiet
+ok "…and updates the hash: the next quiet fire prints one line" "$(lines)" 1
+ok "the hash file sits in the self-ignoring .tick-cost" "$([ -s "$B/.loopd/.tick-cost/needs-you.cksum" ] && echo yes || echo no):$(git -C "$B" status --porcelain --untracked-files=all | grep -c tick-cost | tr -d ' ')" "yes:0"
+again; printf '* TICK 2026-10-29T11:00:00Z by me open: %s · x\n' "$ID" >> "$B/.loopd/log.md"; commit "$B"; state done; reap --quiet
+ok "a dead tick ⇒ the reaper outcome follows the verdict" "$RC:$OUT" "0:reaped: $ID · full · dead · $COST"
+mv "$CLAUDE_CONFIG_DIR/projects/p/$SID.jsonl" "$TMP/t.jsonl"
+again; state stopped; reap --quiet
+ok "an ended tick, usage UNKNOWN ⇒ no COST token" "$OUT" "reaped: $ID · full · ended"
+ok "…and its ticks.tsv row still appended as unknown" "$(grep -c "^$ID	unknown	unknown	unknown	" "$B/.loopd/.tick-cost/ticks.tsv" | tr -d ' ')" 1
+mv "$TMP/t.jsonl" "$CLAUDE_CONFIG_DIR/projects/p/$SID.jsonl"
+ok "dispatch step 0 passes --quiet under the cron and an interval /loop" "$(has "$(cat "$SKILL")" 'tick-reap.sh --quiet')" yes
+
 echo "== criterion 7: BLOCKED is reported as BLOCKED =="
 spawned; printf '* TICK %s by me open: %s · x\n' "$TS" "$ID" >> "$B/.loopd/log.md"; commit "$B"; state blocked; reap
 ok "open entry, session blocked ⇒ exit 4" "$RC" 4
