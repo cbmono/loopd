@@ -1,6 +1,7 @@
 # rerender-awaiting.sh — sourced: rerender_awaiting <doc>... rebuilds AWAITING.md out of tick (build-awaiting.sh
 # --carry, each doc --touched) unless any tick lock exists, then rewrites SNAPSHOT.json. The instance is derived from
 # the first doc's path. Never fails its caller: a failed render is one stderr line. Reasoning: needs-you-prom-verb/task-002.
+unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]}")/tick-running.sh"
 rerender_awaiting() {
   local s d inst rc a=()

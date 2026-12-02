@@ -592,7 +592,7 @@ fi
 # Commit the selected index when we built one — the same tree the guard above
 # judged. The shared index is left alone, so any other staged change stays staged
 # for its own author to commit. No `exec` here: the EXIT trap has to run to remove
-# the temporary index, and a promotion re-renders the queue after the commit.
+# the temporary index.
 pre_head="$(git rev-parse -q --verify HEAD 2>/dev/null || true)"
 rc=0
 if [ -n "$selected_index" ]; then
@@ -609,7 +609,6 @@ else
     ${git_args[@]+"${git_args[@]}"} || rc=$?
 fi
 
-# A committed `status: draft` → `ready`, by any role, takes its row off AWAITING.md at once.
 if [ "$rc" = 0 ] && [ "$(git rev-parse -q --verify HEAD 2>/dev/null || true)" != "$pre_head" ]; then
   promoted="$(git show --no-ext-diff --no-color --no-renames --format= -U0 HEAD -- 'projects/*/tasks/*.md' 2>/dev/null | awk '
     /^\+\+\+ b\// { f = substr($0, 7); next }

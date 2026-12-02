@@ -354,7 +354,7 @@ echo
 echo "== OUT-OF-TICK RENDER: AWAITING.md and SNAPSHOT.json drop the answered row at once =="
 . "$REPO/plugin/scripts/bundle-paths.sh"
 BA="$REPO/plugin/scripts/build-awaiting.sh"
-qfix() { # <name> — a bundle on the queue and the board: task-001 two questions, a merge row with a note, a stale prom
+qfix() { # <name> — a bundle on the queue and the board: supplier task-002 two questions, task-003 a stale prom, a merge row with a note
   local b="$TMP/$1"
   bash "$REPO/tests/fixtures/simple-board/mk.sh" "$b" >/dev/null 2>&1 || { echo "fixture failed" >&2; exit 2; }
   b="$(cd "$b" && pwd -P)"

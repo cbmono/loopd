@@ -26,7 +26,6 @@ S="$REPO/plugin/scripts"
 # The same scripts with the one call removed: what the tree was before this harness existed.
 MUT="$TMP/mutant"
 mkdir -p "$MUT" && cp -R "$S" "$REPO/plugin/.claude-plugin" "$MUT/" || exit 2
-# answer.sh and unblock.sh reach write-snapshot.sh through lib/rerender-awaiting.sh.
 for f in new-project-file:write-snapshot.sh answer:rerender_awaiting unblock:rerender_awaiting; do
   c="${f#*:}"; f="${f%%:*}"
   grep -vF "$c" "$S/$f.sh" > "$MUT/scripts/$f.sh"

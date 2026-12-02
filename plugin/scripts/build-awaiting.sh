@@ -126,7 +126,6 @@ done
 # same shape write-snapshot.sh uses for SNAPSHOT.json. Never create the file.
 [ -f "$out" ] || exit 0
 
-# The current page's rows as verb, link and text (notes included), for --carry.
 o_verb=(); o_rel=(); o_text=(); o_used=()
 if [ "$carry" = 1 ]; then
   python3 - "$out" > "$out.carry.$$" <<'PY' || { rm -f "$out.carry.$$"; fail3 "cannot read $out"; }
@@ -394,8 +393,6 @@ merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the �
   fi
 }
 
-# A merge or held row carried from the current page. A --touched task's keeps its link, its
-# hold reason and its notes; its trailer and grant suffix go.
 carried_merge() { # <link> <title>
   local v g t first
   for v in merge held; do
@@ -440,8 +437,6 @@ node_lines=""; node=0
 sev_of() { case "$1" in grant) echo 0 ;; unblock) echo 1 ;; do) echo 2 ;; answer) echo 3 ;; review) echo 4 ;;
                         prom) echo 5 ;; merge) echo 6 ;; held) echo 6 ;; close) echo 7 ;; continue) echo 8 ;; inputs) echo 9 ;;
                         *) echo 10 ;; esac; }
-# --carry: CARRIED is an untouched task's old <verb> row text for <link>, its design link and
-# grant suffix cut (both re-derived), or <fresh>. Each old row is used once.
 old_row() { # <verb> <link> -> OLD, the first unused old row's index, or -1
   local i; OLD=-1
   for ((i = 0; i < ${#o_verb[@]}; i++)); do
