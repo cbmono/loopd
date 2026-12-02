@@ -40,6 +40,7 @@ function cmdspan(s,   n, inner) {
   n = RLENGTH; inner = substr(s, n + 1, length(s) - 2 * n)
   return length(s) > 2 * n && match(s, /`+$/) && RLENGTH == n && inner !~ /^`|`$/ && index(inner, substr(s, 1, n)) == 0
 }
+function reply(s) { gsub(/`/, "", s); return trim(s) ~ /^((prom|prm|appr|ok|mrg|cls|ans|q|go)([ \t]+[0-9]+(-[0-9]+)?)*|[0-9]+(-[0-9]+)?([ \t]+(n[ \t]+)?[0-9]+(-[0-9]+)?)*)$/ }
 function refuse(rule, msg) { printf "REFUSED %s: %s\n", rule, msg; n_refused++ }
 function sentences(s,   c, t) {
   s = shown(s); gsub(/`[^`]*`/, "CODE", s); gsub(/(e\.g|i\.e|etc|vs)\./, "x", s)
@@ -68,6 +69,7 @@ function referent(s, word,   t) {
 BEGIN {
   split("first befor after once then that this with from into your have been will when what which there their they them should would could also just only still item items step steps", sw, " ")
   for (i in sw) STOP[sw[i]] = 1
+  split("once after when until held waiting", TRIG, " ")
   sec = "out"; items = 0; trail = 0
 }
 {
@@ -76,6 +78,11 @@ BEGIN {
   if (line ~ /^(BOARD|COST):[ \t]/) { trail = 1; next }
   if (trail) { refuse("outside", "line after the BOARD:/COST: trailer: " substr(line, 1, 60)); next }
   if (line ~ /^```/) { refuse("outside", "a code fence — a report carries no code or logs"); next }
+  if (match(line, /--match-head-commit(=|[ \t]+)["\047]?[0-9A-Fa-f]+/)) {
+    r = substr(line, RSTART, RLENGTH); sub(/^--match-head-commit(=|[ \t]+)["\047]?/, "", r)
+    if (length(r) >= 7 && length(r) < 40)
+      refuse("command", "--match-head-commit takes the full 40-character SHA, not " length(r) " characters: " substr(line, 1, 60))
+  }
   if ((r = bareref(line)) != "") refuse("link", "names " r " without its link — write it as [" r "](<url>)")
   t = line; gsub(/`[^`]*`/, "", t)
   if (t ~ /\]\(<?\/projects\//) refuse("bundle", "a link target starts /projects/, which opens nothing outside the bundle — write the absolute path")
@@ -98,7 +105,7 @@ BEGIN {
       if (line ~ /^[0-9]+\./) { items++; cmdonly[items] = 1 } else if (items > 0) cmd[items] = cmd[items] " " line
       next
     }
-    if (cmdspan(line) && items > 0) { cmd[items] = cmd[items] " " line; next }
+    if (cmdspan(line) && items > 0) { cmd[items] = cmd[items] " " line; if (!reply(line)) run[items] = run[items] " " line; next }
     if (match(line, /^[0-9]+\.[ \t]+/) && raw !~ /^    /) {
       num = substr(line, 1, index(line, ".") - 1) + 0
       items++
@@ -146,6 +153,11 @@ END {
     if (dl ~ /(^|[^a-z])(whether|either)([^a-z]|$)|or not|up to you|your call/)
       refuse("item", "item " n " offers a choice, not a recommendation — say which and why")
     S[n] = stems(t)
+    if (run[n] != "") for (k = 1; k <= 6; k++) {
+      x = referent(act, TRIG[k]); if (x == "" && act !~ "(^|[^a-z])" TRIG[k] "([^a-z]|$)") continue
+      hit = ""; for (m = 1; m < n && hit == ""; m++) hit = overlap(stems(x), S[m])
+      if (hit == "") { refuse("command", "item " n " waits (\"" TRIG[k] "\") and still carries a command — name the trigger in words and print the command in the report where it has fired"); break }
+    }
   }
   for (n = 1; n <= items; n++) {
     dl = tolower(shown(item[n])); h = dl; gsub(/\*\*|__/, "", h); h = trim(h)

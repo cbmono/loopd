@@ -66,6 +66,10 @@ ok "…it defines the Needs-you heading"   "$(has "$STYLE" 'ℹ️ **Needs you:*
 ok "…every item executable, with the URL inline" "$(has "$STYLE" 'with the URL inline, or a local file as a markdown link whose target is its absolute path')" yes
 ok "…a command is its own inline-code line, no bullet, number, prompt or prose" "$(has "$STYLE" 'A command the human runs goes on its own line as inline code, with no bullet, number, `$` prompt or trailing prose on the line, no `>` and no indentation, and never in a fenced block')" yes
 ok "…several commands are several lines, in run order" "$(has "$STYLE" 'Several commands are several such lines, in run order.')" yes
+ok "…a command line only when the human can run it now" "$(has "$STYLE" '**A command line appears only when the human can run it now, exactly as printed.**')" yes
+ok "…a waiting step names its trigger, with no command" "$(has "$STYLE" 'is words naming its trigger, with no command; the command goes in the report where the trigger has fired.')" yes
+ok "…an earlier item's trigger keeps it; a reply token is no command" "$(has "$STYLE" 'A step waiting on an earlier item of the same list keeps its command, and a reply-token line is not a command.')" yes
+ok "…a pinned SHA is the full 40 characters" "$(has "$STYLE" '`--match-head-commit` takes the full 40-character SHA, never a short one.')" yes
 ok "…every item carries a recommendation" "$(has "$STYLE" 'Every `Needs you` item ends with `Recommend: <the answer> — <one-line reason>`** on the item'"'"'s line')" yes
 ok "…except a lone merge or close whose verb is the advice, and no other" "$(has "$STYLE" '**except a lone merge or close item whose verb already is the advice** (🔀 merge once green, 🏁 close a finished project), which carries none; no other verb is exempt.')" yes
 ok "…a real choice still carries it"      "$(has "$STYLE" 'A real choice (options, yes/no, `go`/`prom`) keeps it')" yes
@@ -185,7 +189,7 @@ ok "…and its Output style section is one pointer line" "$(awk '/^### Output st
 
 echo
 total=$((pass + fail))
-ok "exactly 74 assertions ran"            "$total" 74
+ok "exactly 78 assertions ran"            "$total" 78
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"
