@@ -16,6 +16,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 usage() { sed -n '5p' "$0" >&2; exit 2; }
 refuse() { echo "$*"; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "unblock: python3 is required" >&2; exit 2; }
+. "$HERE/lib/rerender-awaiting.sh" || exit 2
 
 inst="."; doc=""; decided=0; kind=unblocked; words=()
 while [ $# -gt 0 ]; do
@@ -108,7 +109,7 @@ root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "not a g
 ( cd "$root" && bash "$HERE/commit-as.sh" human "docs: $subj" --stage -- "$dir/$(basename "$doc")" >/dev/null ) ||
   { echo "unblock: recorded, but the commit failed — commit it by hand" >&2; exit 4; }
 bash "$HERE/push-commit.sh" "$root"; rc=$?
-[ ! -f "$inst/instance.config.json" ] || ( cd "$inst" && bash "$HERE/write-snapshot.sh" --quiet >/dev/null )
+rerender_awaiting "$dir/$(basename "$doc")"
 case $rc in
   0) echo "committed and pushed" ;;
   3) echo "committed; no upstream, so not pushed" ;;

@@ -26,6 +26,7 @@ unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/lib/tick-running.sh" || exit 2
+. "$HERE/lib/rerender-awaiting.sh" || exit 2
 usage() { sed -n '5,6p' "$0" >&2; exit 2; }
 refuse() { echo "$*"; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "answer: python3 is required" >&2; exit 2; }
@@ -54,7 +55,7 @@ if [ -n "$text_file" ]; then
 fi
 task="$(basename "$doc" .md)"
 
-# publish <subject> — commit the document as the human, push it, refresh the snapshot.
+# publish <subject> — commit the document as the human, push it, re-render the queue and the snapshot.
 publish() {
   local dir root rc
   dir="$(cd "$(dirname "$doc")" && pwd -P)"
@@ -62,7 +63,7 @@ publish() {
   ( cd "$root" && bash "$HERE/commit-as.sh" human "$1" --stage -- "$dir/$(basename "$doc")" >/dev/null ) ||
     { echo "answer: recorded, but the commit failed — commit it by hand" >&2; exit 4; }
   bash "$HERE/push-commit.sh" "$root"; rc=$?
-  [ ! -f "$inst/instance.config.json" ] || ( cd "$inst" && bash "$HERE/write-snapshot.sh" --quiet >/dev/null )
+  rerender_awaiting "$dir/$(basename "$doc")"
   case $rc in
     0) echo "committed and pushed" ;;
     3) echo "committed; no upstream, so not pushed" ;;

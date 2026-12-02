@@ -2,7 +2,7 @@
 #
 # snapshot-after-write.test.sh — the in-session writers rewrite SNAPSHOT.json after their
 # commit, so /pane needs no tick: plugin/scripts/new-project-file.sh end to end, then
-# plugin/scripts/answer.sh and plugin/scripts/unblock.sh, and the step in the new-project,
+# plugin/scripts/answer.sh and plugin/scripts/unblock.sh (via plugin/scripts/lib/rerender-awaiting.sh), and the step in the new-project,
 # close-project and handoff skills. Both directions: a copy with the call removed leaves the
 # snapshot stale, an absent SNAPSHOT.json stays absent, a failing writer fails no caller.
 # Fixtures under mktemp; no gh, no network. Exit: 0 all pass · 1 one failed · 2 no fixture.
@@ -26,9 +26,11 @@ S="$REPO/plugin/scripts"
 # The same scripts with the one call removed: what the tree was before this harness existed.
 MUT="$TMP/mutant"
 mkdir -p "$MUT" && cp -R "$S" "$REPO/plugin/.claude-plugin" "$MUT/" || exit 2
-for f in new-project-file answer unblock; do
-  grep -v 'write-snapshot\.sh' "$S/$f.sh" > "$MUT/scripts/$f.sh"
-  ok "$f.sh calls write-snapshot.sh on exactly one line" \
+# answer.sh and unblock.sh reach write-snapshot.sh through lib/rerender-awaiting.sh.
+for f in new-project-file:write-snapshot.sh answer:rerender_awaiting unblock:rerender_awaiting; do
+  c="${f#*:}"; f="${f%%:*}"
+  grep -vF "$c" "$S/$f.sh" > "$MUT/scripts/$f.sh"
+  ok "$f.sh calls $c on exactly one line" \
      "$(( $(wc -l < "$S/$f.sh") - $(wc -l < "$MUT/scripts/$f.sh") ))" 1
 done
 

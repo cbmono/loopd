@@ -207,6 +207,30 @@ ok "then the words unblock it: exit 0"       "$RC" 0
 ok "…status ready"                           "$(field "$B" status)" ready
 
 echo
+echo "== OUT-OF-TICK RENDER: --grant and unblock re-render AWAITING.md from any cwd =="
+. "$REPO/plugin/scripts/bundle-paths.sh"
+G="$TMP/grant"; bash "$REPO/tests/fixtures/simple-board/mk.sh" "$G" >/dev/null 2>&1 || { echo "fixture failed"; exit 2; }
+G="$(cd "$G" && pwd -P)"; CAL=projects/calendar/tasks/task-003.md; INV=projects/invoices/tasks/task-002.md
+printf '\n# Notes\n\n- 2026-01-01T00:00:00Z by example-user-007: grant — old words\n' >> "$G/$CAL"
+printf '/%s\n/%s\n' "$AB_SNAPSHOT" "$AB_AWAITING" > "$G/.gitignore"
+( cd "$G" && git init -q -b main && git config user.name "Example Human" && git config user.email t@example.com && git add -A && git commit -qm fx ) >/dev/null
+: > "$G/$AB_AWAITING"
+( cd "$G" && bash "$REPO/plugin/scripts/build-awaiting.sh" --merge "$CAL"='[r#5](https://github.com/o/r/pull/5)' \
+    --note "$CAL"='criteria: ok' --trailer "$CAL"='CI green' --trailer "$INV"='waits on mail' ) >/dev/null
+calrow() { sed -n '/^## 🔴/,$p' "$G/$AB_AWAITING" | awk -v k="($1)" 'index($0, k) { p = 1; print; next } p && /^  > / { print; next } { p = 0 }'; }
+ok "before: the merge row carries its trailer and the old grant" "$(calrow "/$CAL" | tail -n1)" "  > criteria: ok · grant: old words"
+OUT="$(cd "$TMP" && bash "$ANS" --grant "$G/$CAL" merge once CI is green 2>&1)"; RC=$?
+ok "--grant from another cwd: exit 0"            "$RC,$(grep -c '^awaiting:' <<<"$OUT")" "0,0"
+ok "…the merge row keeps its link and note, drops the trailer, shows the new grant" "$(calrow "/$CAL")" \
+   "$(printf '%s\n%s' '* 🔀 **merge** — [Calendar sync](/projects/calendar/tasks/task-003.md) · [r#5](https://github.com/o/r/pull/5)' '  > criteria: ok · grant: merge once CI is green')"
+ok "…another task's trailer stays"               "$(calrow "/$INV" | sed 's/.* · //')" "waits on mail"
+OUT="$(cd "$TMP" && bash "$ANS" "$G/$INV" --text the account is connected 2>&1)"; RC=$?
+ok "an unblock from another cwd: exit 0"         "$RC,$(sed -n 's/^status: //p' "$G/$INV")" "0,ready"
+ok "…its row is gone from AWAITING.md"           "$(calrow "/$INV")" ""
+ok "…and from SNAPSHOT.json"                     "$(python3 -c 'import json,sys; print(sum(i["task"] == "task-002" and i["slug"] == "invoices" for i in json.load(open(sys.argv[1]))["awaiting_items"]))' "$G/$AB_SNAPSHOT")" 0
+ok "…the merge row is still there"               "$(calrow "/$CAL" | head -n1 | grep -c 'merge')" 1
+
+echo
 echo "== THE SKILLS =="
 # path-scan: absent — the unblock skill folded into answer; its absence IS the assertion
 ok "the unblock skill is gone"               "$([ -e "$REPO/plugin/skills/unblock" ] && echo present || echo gone)" gone

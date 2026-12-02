@@ -168,6 +168,7 @@ unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/critique-receipt.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/tick-ledger.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/rebake-owed.sh" || exit 2
 
 STATE_NAME="$AB_STATE_DIR"
 
@@ -925,18 +926,6 @@ untriaged() { # <file> -> 0 untriaged, 1 not, 2 unreadable
   tri="$(awk '/^# /{n = ($0 ~ /^# Notes[[:space:]]*$/); next}
               n && /^\* [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[^ ]* triage:/ {print $2}' "$1" | sort | tail -n1)"
   [ -z "$tri" ] || [[ "$con" > "$tri" ]]
-}
-# A refined draft owes a re-bake when an `answered_questions` stamp postdates its newest
-# `* <ISO 8601> triage:` or `refine:` line under `# Notes`: answer.sh moves, it never bakes.
-rebake_owed() { # <file> -> 0 owed, 1 not, 2 unreadable
-  [ "$(fmcount "$1" answered_questions)" -gt 0 ] || return 1
-  local ans rec
-  ans="$(bash "$FOLD" --list "$1" answered_questions 2>/dev/null)" || return 2
-  ans="$(printf '%s\n' "$ans" | grep -oE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[^ ]*' | sort | tail -n1)"
-  [ -n "$ans" ] || return 1
-  rec="$(awk '/^# /{n = ($0 ~ /^# Notes[[:space:]]*$/); next}
-              n && /^\* [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[^ ]* (triage|refine):/ {print $2}' "$1" | sort | tail -n1)"
-  [ -z "$rec" ] || [[ "$ans" > "$rec" ]]
 }
 # Owed while the only `not run` receipt is the newest entry; a second one ends the retries.
 rerun_owed() { # <file> -> 0 owed, 1 not, 2 unreadable

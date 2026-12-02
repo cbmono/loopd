@@ -450,5 +450,43 @@ eq "…and the stale index was never rebuilt" "stale, and nothing here may regen
    "$(cat knowledge/index.md)"
 
 echo
+echo "== a committed draft -> ready re-renders AWAITING.md and SNAPSHOT.json at once =="
+REPO_ROOT="$(cd "$(dirname "$SCRIPT")/../.." && pwd)"
+. "$REPO_ROOT/plugin/scripts/bundle-paths.sh"
+pfix() { # <name> — a board fixture, supplier task-001 a refined draft, calendar task-003 a merge row
+  local b="$TMP/$1"; rm -rf "$b"
+  bash "$REPO_ROOT/tests/fixtures/simple-board/mk.sh" "$b" >/dev/null 2>&1 || { echo "fixture failed"; exit 2; }
+  b="$(cd "$b" && pwd -P)"
+  python3 -c 'import sys; p=sys.argv[1]; s=open(p).read(); open(p,"w").write(s.replace("status: draft\n","status: draft\nacceptance_criteria: [ \"c\" ]\n",1))' "$b/projects/supplier/tasks/task-001.md"
+  printf '/%s\n/%s\n' "$AB_SNAPSHOT" "$AB_AWAITING" > "$b/.gitignore"
+  ( cd "$b" && git init -q -b main && git config user.name "Test Human" && git config user.email t@example.com && git add -A && git commit -qm fx ) >/dev/null
+  : > "$b/$AB_AWAITING"
+  ( cd "$b" && bash "$REPO_ROOT/plugin/scripts/build-awaiting.sh" --merge projects/calendar/tasks/task-003.md='[r#5](https://github.com/o/r/pull/5)' ) >/dev/null
+  echo "$b"
+}
+SUP=projects/supplier/tasks/task-001.md
+on_page() { grep -cF "($2)" "$1/$AB_AWAITING" | tr -d ' '; }
+in_snap() { python3 -c 'import json,sys; print(sum(i["slug"] == "supplier" for i in json.load(open(sys.argv[1]))["awaiting_items"]))' "$1/$AB_SNAPSHOT" 2>/dev/null; }
+for form in paths no-paths; do
+  P="$(pfix "promote-$form")"; cd "$P" || exit 1
+  bash "$REPO_ROOT/plugin/scripts/write-snapshot.sh" --quiet
+  eq "$form: before, the prom row is on the page and in the snapshot" "1|1" "$(on_page "$P" "/$SUP")|$(in_snap "$P")"
+  sed -i.bak 's/^status: draft$/status: ready/' "$SUP" && rm -f "$SUP.bak"
+  if [ "$form" = paths ]; then "$SCRIPT" human "chore: promote" --stage -- "$SUP" >/dev/null 2>"$TMP/err"; rc=$?
+  else git add -- "$SUP"; "$SCRIPT" human "chore: promote" >/dev/null 2>"$TMP/err"; rc=$?; fi
+  eq "$form: the human's promote commits, exit 0, stderr empty" "0|chore: promote|0" "$rc|$(git log -1 --format=%s)|$(grep -c . "$TMP/err" | tr -d ' ')"
+  eq "$form: the promote row is gone from AWAITING.md" "0" "$(on_page "$P" "/$SUP")"
+  eq "$form: …and the task from SNAPSHOT.json's awaiting items" "0" "$(in_snap "$P")"
+  eq "$form: …the merge row stays" "1" "$(on_page "$P" /projects/calendar/tasks/task-003.md)"
+done
+P="$(pfix no-promote)"; cd "$P" || exit 1; cp "$AB_AWAITING" "$TMP/aw.before"
+printf 'x\n' >> "$SUP"; "$SCRIPT" human "docs: edit a draft" --stage -- "$SUP" >/dev/null 2>&1
+eq "a commit with no draft -> ready leaves AWAITING.md alone" "same" "$(cmp -s "$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)"
+P="$(pfix failed-commit)"; cd "$P" || exit 1; cp "$AB_AWAITING" "$TMP/aw.before"
+"$SCRIPT" human "chore: nothing" >/dev/null 2>&1; rc=$?
+eq "a failed commit keeps git's exit code and renders nothing" "1|same" "$rc|$(cmp -s "$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)"
+cd "$TMP" || exit 1
+
+echo
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
