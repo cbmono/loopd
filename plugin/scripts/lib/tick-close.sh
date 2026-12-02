@@ -4,18 +4,23 @@
 # Sources tick-ledger.sh itself: tick-lock.sh sources this file with its errors silenced.
 . "$(dirname "${BASH_SOURCE[0]}")/tick-ledger.sh" || return 2
 
+TICK_IDLE_RE='^\* TICK [^ ]+ by [^ ]+ idle — fingerprint unchanged \(tick-delta\) · '
+
+# <close line> -> 0 on the `record --idle` grammar above
+tick_close_idle() { IDLE="$TICK_IDLE_RE" awk '{ exit !match($0, ENVIRON["IDLE"]) }' <<<"$1"; }
+
 # <tick id>, ledger text on stdin -> "closed <line>" | "open <ts>" | "none". The id counts only
 # as the token right after the line's FIRST marker, or in the exact `record --idle` grammar —
 # never in free text, which agents write. A line carrying it whose first marker is not
 # ` open: ` is closed.
 tick_close_scan() {
-  ID="$1" awk '
+  ID="$1" IDLE="$TICK_IDLE_RE" awk '
     function tok(at,   r) { r = substr($0, at); sub(/[[:space:]].*/, "", r); return r }
     function slot(   o, c, r) {
       o = index($0, " open: "); c = index($0, " close: ")
       if (o > 0 && (c == 0 || o < c)) return tok(o + 7) == ENVIRON["ID"]
       if (c > 0) return tok(c + 8) == ENVIRON["ID"]
-      if (!match($0, /^\* TICK [^ ]+ by [^ ]+ idle — fingerprint unchanged \(tick-delta\) · /)) return 0
+      if (!match($0, ENVIRON["IDLE"])) return 0
       r = substr($0, RSTART + RLENGTH)
       return r == ENVIRON["ID"] || index(r, ENVIRON["ID"] " · swept: ") == 1
     }

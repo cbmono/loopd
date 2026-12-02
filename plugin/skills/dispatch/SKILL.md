@@ -172,9 +172,12 @@ the next bare `/loopd:dispatch` starts it again.
 | **`/loopd:dispatch stop`** | end the loop: `CronDelete` every listed job whose prompt names `/loopd:dispatch` — this skill's own or a human's `/loop` — and cancel any pending wakeup; then step 5. |
 | **`/loop /loopd:dispatch`** | no interval ⇒ `/loop`'s dynamic mode — the model paces its own iterations instead of a clock doing it. The right shape for a quiet bundle whose passes would mostly find nothing. Precondition 2 creates no cron under it; step 3 is the cadence. |
 
-**Under the cron, or a `/loop` with an interval, two of the steps below change, and only
-two:**
+**Under the cron, or a `/loop` with an interval, three of the steps below change, and only
+three:**
 
+0. **Step 0 runs the reaper quiet** — `${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh --quiet`:
+   one line per firing, and `Needs you:` only when its rows changed. `once`, `dry-run` and a
+   dynamic `/loop` keep the full output.
 1. **Step 1 takes the lock with `--as loop`** — `${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh
    acquire --as loop --agent project-manager --claimant <id>`. Every decision is the
    launcher's — the id included — and the only
@@ -224,8 +227,12 @@ spawned with `--dry-run`; anything else is the inter-tick
    committed ledger close for that tick's minted id — or after writing the close itself
    when the tick's session ended or vanished with its entry open (a dead tick). Never on a
    notification, never on a session state alone. Act on its exit code:
-   - **0** — nothing held, or it reaped one: print what it printed (the tick's close line,
-     `Needs you:` from `AWAITING.md`, a `COST:` line) verbatim, then go to step 1.
+   - **0** — nothing held, or it reaped one: print what it printed verbatim, then go to
+     step 1. In full: the tick's close line, `Needs you:` from `AWAITING.md`, a `COST:` line.
+     Under `--quiet` (the cron form): one `reaped: <id> · idle|full · COST: …` line (`dead`
+     or `ended` after the verdict when the reaper closed the tick), then `Needs you:` only
+     when its rows differ from the last block printed — the full close line stays in the
+     ledger.
    - **1** — the tick is still running. Print its one line and **end the pass**: the fire
      is dropped, never queued.
    - **4** — `BLOCKED`: the tick's session waits on a prompt, or its turn ended with nothing

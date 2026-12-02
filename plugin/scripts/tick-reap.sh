@@ -3,9 +3,10 @@
 # finished? Run before every `tick-lock.sh acquire`. Releases the lock only on a COMMITTED
 # ledger close for the lock's minted id, or after closing the entry itself when the session
 # ended without one; then prints that close line, Needs-you from AWAITING.md and a COST: line,
-# and appends the tick's own usage (`unknown` when UNKNOWN) to AB_TICK_COST/ticks.tsv.
-#
-#   tick-reap.sh [--instance DIR] [--wait]   (--wait: poll until the tick is not live)
+# appends the tick's usage (`unknown` when UNKNOWN) to AB_TICK_COST/ticks.tsv and the printed
+# Needs-you rows' hash to AB_TICK_COST/needs-you.cksum. --quiet (cron, interval /loop): one
+# `reaped: <id> · idle|full[ · outcome][ · COST: …]` line, Needs-you only when its rows changed.
+#   tick-reap.sh [--instance DIR] [--wait] [--quiet]   (--wait: poll until the tick is not live)
 #
 # Exit: 0 nothing held, or reaped and released · 1 live, drop this fire (--wait: past budget)
 #       2 cannot tell, lock kept · 3 usage · 4 BLOCKED, lock kept · 5 --wait slice over, rerun
@@ -15,13 +16,14 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 3
 . "$HERE/lib/tick-close.sh" || exit 3
 
-inst="."; wait=no
+inst="."; wait=no; quiet=no
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || { echo "tick-reap: --instance needs a directory" >&2; exit 3; }
                 inst="$2"; shift 2 ;;
     --wait) wait=yes; shift ;;
-    *) echo "Usage: $(basename "$0") [--instance DIR] [--wait]" >&2; exit 3 ;;
+    --quiet) quiet=yes; shift ;;
+    *) echo "Usage: $(basename "$0") [--instance DIR] [--wait] [--quiet]" >&2; exit 3 ;;
   esac
 done
 [ -d "$inst" ] || { echo "tick-reap: no such instance directory: $inst" >&2; exit 3; }
@@ -32,10 +34,21 @@ NO_ENTRY_GRACE_S=120
 
 field() { awk -v k="$1" '!/^#/ && index($0, k ":") == 1 { sub(/^[^:]*:[[:space:]]*/, ""); print; exit }' "$LOCK" 2>/dev/null; }
 
+state_dir() {
+  local d="$inst/$AB_TICK_COST"
+  mkdir -p "$d" && { [ -e "$d/.gitignore" ] || printf '*\n' > "$d/.gitignore"; }
+}
+
 needs_you() {
+  local rows h f="$inst/$AB_TICK_COST/needs-you.cksum"
   [ -r "$inst/$AB_AWAITING" ] || return 0
-  echo "Needs you:"
-  awk '/^## 🔴 Awaiting you/ { p = 1; next } p && /^## / { exit } p && NF' "$inst/$AB_AWAITING"
+  rows="$(awk '/^## 🔴 Awaiting you/ { p = 1; next } p && /^## / { exit } p && NF' "$inst/$AB_AWAITING")"
+  h="$(printf '%s\n' "$rows" | cksum)"
+  [ "$quiet" = yes ] && [ "$h" = "$(cat "$f" 2>/dev/null)" ] && return 0
+  if [ "$quiet" = yes ] && [ -z "$rows" ]; then echo "Needs you: nothing awaits."
+  else echo "Needs you:"; [ -z "$rows" ] || printf '%s\n' "$rows"; fi
+  { state_dir && printf '%s\n' "$h" > "$f"; } 2>/dev/null
+  return 0
 }
 
 cost() {
@@ -48,13 +61,13 @@ cost() {
   else u="usage UNKNOWN"; fi
   [ "$u" = "usage UNKNOWN" ] && t=unknown n=unknown m=unknown
   record_cost "$t" "$n" "$m"
-  [ "$u" = "usage UNKNOWN" ] || echo "COST: $u"
+  usage=""; [ "$u" = "usage UNKNOWN" ] || usage="COST: $u"
 }
 
 record_cost() {
   local d="$inst/$AB_TICK_COST" f tmp
   f="$d/ticks.tsv"
-  { mkdir -p "$d" && { [ -e "$d/.gitignore" ] || printf '*\n' > "$d/.gitignore"; } \
+  { state_dir \
     && printf '%s\t%s\t%s\t%s\t%s\n' "$tick" "$1" "$2" "$3" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$f" \
     && [ "$(wc -l < "$f")" -gt "${TICK_COST_ROWS:-4320}" ] && tmp="$(mktemp "$f.XXXXXX")" \
     && tail -n "${TICK_COST_ROWS:-4320}" "$f" > "$tmp" && mv "$tmp" "$f"; } 2>/dev/null
@@ -88,10 +101,18 @@ release() { # <verdict> <close line>
   case "$state" in blocked|idle-after-close) live_kids && return 2 ;; esac
   bash "$HERE/tick-lock.sh" release --instance "$inst" || { echo "tick-reap: could not release $LOCK" >&2; exit 2; }
   case "$state" in blocked|idle-after-close) claude stop "$short" >/dev/null 2>&1 </dev/null ;; esac
+  cost
+  if [ "$quiet" = yes ]; then
+    v=full; tick_close_idle "$2" && v=idle
+    [ "$1" = closed ] || v="$v · $1"
+    echo "reaped: $tick · $v${usage:+ · $usage}"
+    needs_you
+    exit 0
+  fi
   echo "reaped: $tick · $1 · session $short $state"
   printf '%s\n' "$2"
   needs_you
-  cost
+  [ -z "$usage" ] || echo "$usage"
   exit 0
 }
 
