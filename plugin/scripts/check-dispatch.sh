@@ -38,6 +38,8 @@
 #
 #   0  the dispatch produced what it promised (or stopped honestly: `blocked`/`cancelled`)
 #   1  PARKED — status still `draft`/`ready`/`in-progress` and no PR. THE signature.
+#      An open or merged PR from `branch:` makes it 5 instead: a draft opened at the
+#      first push, which `pr:` records only at `gh pr ready` (software-engineer step 5).
 #   2  cannot answer: usage, no such file, unreadable frontmatter, a research task (it has
 #      no PR by design — read its `artifacts:`), or `gh` missing/unauthenticated when a
 #      recorded URL still had to be resolved. Unknown is never reported as fine.
@@ -48,7 +50,7 @@
 #      resolves while `status:` never moved, or a `blocked` reason naming a tool the
 #      assignee's own `tools:` list already grants. Usually one edit away from correct.
 #   5  UNRECORDED — every other check cleared, but an open or merged PR opened from
-#      `branch:` is not in `pr:`. Listed after a 0, 1, 3 or 4 too, which keeps its code;
+#      `branch:` is not in `pr:`. Listed after a 0, 3 or 4 too, which keeps its code;
 #      no `branch:`, no repo or a failing `gh` prints UNKNOWN and moves no code.
 #
 # WHAT IT IS ASKED ABOUT MATTERS: run it on a task you DISPATCHED, when its agent reports.
@@ -61,8 +63,9 @@
 # session is doing. The exit codes are exactly the ones above, with or without the field.
 #
 # THE PARKED CATCH NEEDS NO NETWORK, on purpose: an unmoved status with an empty `pr:` is
-# decided from the document alone, before the host is consulted at all, so an offline
-# machine, a missing CLI or a rate limit cannot silence the one verdict this exists for.
+# decided from the document alone, and the host can only lift it to 5 by listing an open or
+# merged PR from `branch:`, so an offline machine, a missing CLI or a rate limit cannot
+# silence the one verdict this exists for.
 #
 # GENERIC PLUGIN FILE — ships inside the `loopd` plugin; nothing to edit per
 # instance. It reads no org, repo or path literal.
@@ -431,8 +434,14 @@ finish() { # <exit code>
 }
 
 # --- the parked signature, decided from the document alone --------------------------
-# Deliberately before the host is consulted: this verdict must survive an offline machine.
+# The host may only lift it to 5 on a PR it lists: a failed listing keeps exit 1.
 if [ "$advanced" = "no" ] && [ -z "$claim" ]; then
+  if unrecorded; then
+    echo "        Not parked: $TASK is at status: $status with a PR open from its branch," >&2
+    echo "        a draft whose pr: is written at gh pr ready. Leave it to a working session." >&2
+    session_note
+    exit 5
+  fi
   echo "PARKED: $TASK is still at status: $status and names no pull request." >&2
   session_note
   echo "        The agent reported, but nothing it promised is on the host. Read its" >&2
@@ -440,7 +449,7 @@ if [ "$advanced" = "no" ] && [ -z "$claim" ]; then
   echo "        pushed, and one message asking it to open the PR recovers it." >&2
   echo "        This is a report, not an instruction — deciding what to do with it," >&2
   echo "        including whether anything is dispatched, stays with the human." >&2
-  finish 1
+  exit 1
 fi
 
 # --- resolve every URL the record claims --------------------------------------------

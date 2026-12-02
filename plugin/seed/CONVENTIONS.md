@@ -270,7 +270,8 @@ without a reason" — when your diff adds ~150 lines or more there.
 - **Get the repo's build and lint green before opening a PR, and its tests green for what
   you touched** — the tests being **the ones your change touches, not the whole suite**
   (next bullet, which is where the scope of "tests" is settled). If you can't get that
-  green, report rather than open the PR.
+  green, report rather than open the PR. A draft opened at the first push
+  (`software-engineer` step 5) stays a draft until then: `gh pr ready` is the opening.
 
 ### The full suite belongs to CI
 

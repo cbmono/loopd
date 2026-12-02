@@ -58,6 +58,7 @@ open-project-match.sh read-only
 papercuts.sh writing appends to knowledge/papercuts.md
 plugin-name.sh read-only
 pr-body-clearance.sh writing records a clearance receipt for the PR it reads
+pr-body-from-criteria.sh read-only
 pr-comment-clearance.sh read-only
 pr-quality.sh read-only
 pr-size.sh read-only

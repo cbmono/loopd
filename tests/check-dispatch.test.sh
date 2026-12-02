@@ -336,7 +336,18 @@ mk_task "$TMP/unrec-empty.md" in-review "[ ]"; with_branch "$TMP/unrec-empty.md"
 ok "in-review, empty pr:, PR on the branch: keeps  -> exit 4" "$(rc_of "$TMP/unrec-empty.md")" 4
 ok "…and still lists it" "$(grep -qF "$OTHER_PR" <<<"$(out_of "$TMP/unrec-empty.md")" && echo yes || echo no)" yes
 mk_task "$TMP/unrec-parked.md" in-progress "[ ]"; with_branch "$TMP/unrec-parked.md"
-ok "parked with a PR on the branch: keeps          -> exit 1" "$(rc_of "$TMP/unrec-parked.md")" 1
+printf '%s OPEN\n' "$OTHER_PR" > "$GHFIX/head-feat_unrec"
+DRAFT_OUT="$(out_of "$TMP/unrec-parked.md")"
+ok "in-progress, pr: unset, open draft on branch:   -> exit 5" "$(rc_of "$TMP/unrec-parked.md")" 5
+ok "…listing it"                        "$(grep -cxF "            $OTHER_PR" <<<"$DRAFT_OUT")" 1
+ok "…and never as PARKED"               "$(grep -c '^PARKED:' <<<"$DRAFT_OUT")" 0
+printf '%s\n' "$(sed -n '/^---$/,/^---$/p' "$TMP/unrec-parked.md" | sed '$d')" \
+  'acceptance_criteria:' '  - "the retry backs off on 429"' '---' > "$TMP/draft-body.task.md"
+bash "$REPO/plugin/scripts/pr-body-from-criteria.sh" "$TMP/draft-body.task.md" > "$TMP/draft-body.md" 2>/dev/null
+ok "…and that draft's generated body clears pr-body-clearance" \
+   "$(bash "$REPO/plugin/scripts/pr-body-clearance.sh" --body-file "$TMP/draft-body.md" >/dev/null 2>&1; echo $?)" 0
+printf '%s CLOSED\n' "$OTHER_PR" > "$GHFIX/head-feat_unrec"
+ok "in-progress with only a CLOSED PR on branch: -> exit 1" "$(rc_of "$TMP/unrec-parked.md")" 1
 ok "…and lists it" "$(grep -qF "$OTHER_PR" <<<"$(out_of "$TMP/unrec-parked.md")" && echo yes || echo no)" yes
 NOBR_OUT="$(out_of "$TMP/pr-bare.md")"
 ok "no branch: is UNKNOWN for this check"       "$(grep -qF 'UNRECORDED: UNKNOWN' <<<"$NOBR_OUT" && echo yes || echo no)" yes
@@ -489,7 +500,7 @@ ok "…and step 4 says a non-zero verdict is not a re-dispatch" \
 # --- the assertion total ---------------------------------------------------------------
 # A block that is skipped rather than failed still turns this file red. Move this number
 # in the same commit that adds or removes an assertion.
-EXPECTED_ASSERTIONS=105
+EXPECTED_ASSERTIONS=109
 TOTAL=$((pass + fail))
 ok "exactly $EXPECTED_ASSERTIONS assertions ran (a silently skipped block shows up here)" \
    "$TOTAL" "$EXPECTED_ASSERTIONS"
