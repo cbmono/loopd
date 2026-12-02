@@ -370,7 +370,7 @@ qfix() { # <name> — a bundle on the queue and the board: supplier task-002 two
   echo "$b"
 }
 rows() { sed -n '/^## 🔴 Awaiting you/,$p' "$1/$AB_AWAITING"; }
-row() { rows "$1" | grep -F "($2)" | head -n1; }
+row() { rows "$1" | grep -F "($2)" | sed -n 1p; }
 items() { python3 -c 'import json,sys; print(" ".join(i["verb"]+":"+i["slug"]+"/"+i["task"] for i in json.load(open(sys.argv[1]))["awaiting_items"]))' "$1/$AB_SNAPSHOT" 2>/dev/null; }
 oq() { python3 -c 'import json,sys; print([t["open_questions"] for p in json.load(open(sys.argv[1]))["projects"] if p["slug"] == "invoices" for t in p["tasks"] if t["id"] == "task-003"][0])' "$1/$AB_SNAPSHOT" 2>/dev/null; }
 T3=projects/invoices/tasks/task-003.md; T2=projects/supplier/tasks/task-002.md

@@ -228,7 +228,7 @@ OUT="$(cd "$TMP" && bash "$ANS" "$G/$INV" --text the account is connected 2>&1)"
 ok "an unblock from another cwd: exit 0"         "$RC,$(sed -n 's/^status: //p' "$G/$INV")" "0,ready"
 ok "…its row is gone from AWAITING.md"           "$(calrow "/$INV")" ""
 ok "…and from SNAPSHOT.json"                     "$(python3 -c 'import json,sys; print(sum(i["task"] == "task-002" and i["slug"] == "invoices" for i in json.load(open(sys.argv[1]))["awaiting_items"]))' "$G/$AB_SNAPSHOT")" 0
-ok "…the merge row is still there"               "$(calrow "/$CAL" | head -n1 | grep -c 'merge')" 1
+ok "…the merge row is still there"               "$(calrow "/$CAL" | sed -n 1p | grep -c 'merge')" 1
 
 echo
 echo "== THE SKILLS =="
