@@ -104,7 +104,10 @@ SEED="$REPO/plugin/seed/CLAUDE.md"
 # 16470 -> 16775 (upstream-papercut-fixes/task-011, 2026-11-29). +305 bytes, 4 lines on the
 # agent-question rule: a critique concern the installed mode delegates is left to the tick,
 # through yolo-default.sh; the owner chose the raise over a cut. Measured, not rounded.
-CEILING=16775
+# 16775 -> 16989 (needs-you-prom-verb/task-001, 2026-12-02). +214 bytes, 3 lines: the reply
+# token allowed after `Recommend:`, the `3-19` range form, and the rule that a range acts only
+# on rows of the typed verb; the owner chose the raise over a cut. Measured, not rounded.
+CEILING=16989
 
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-58s (%s)\n' "$1" "$2"; pass=$((pass+1))
