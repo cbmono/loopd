@@ -96,7 +96,9 @@
 #                           to name step 2 otherwise.
 #   critique owed <project.md> untriaged|not-run|unlaunched
 #                           a build project's design.md critique (step 2), an immediate DELTA
-#                           whatever its tasks' statuses.
+#                           whatever its tasks' statuses. A paused project (project-paused.sh
+#                           exit 1) defers the two dispatching kinds, `not-run` and `unlaunched`:
+#                           no line until it is un-paused. `untriaged` is a PM write and stays.
 #   taken default           not a line: an `answered_questions` entry cleared as
 #                           ` --- yolo default: D<n>` whose project records no such `D<n>` is an
 #                           immediate DELTA (yolo-default.sh writes both; step 2 owes the record).
@@ -802,7 +804,8 @@ $prs"
     if [ -f "${d}design.md" ] && [ "$(pkind "$p")" != research ]; then
       r="$(project_critique "$p" "$mapped")"; rc=$?
       case $rc in
-        0) printf 'critique owed projects/%s/project.md %s\n' "$(basename "$d")" "$r"; step2=1 ;;
+        0) { [ "$r" != untriaged ] && paused_now; } \
+             || { printf 'critique owed projects/%s/project.md %s\n' "$(basename "$d")" "$r"; step2=1; } ;;
         2) cause "could not read advisor_notes in projects/$(basename "$d")/project.md"; return 1 ;;
       esac
     fi
