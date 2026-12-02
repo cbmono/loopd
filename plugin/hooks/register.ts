@@ -709,8 +709,9 @@ function draw($: any, e: any, now: number): any {
   const row = (...parts: any[]) => Text({ mono: true, children: parts.filter(Boolean) })
   // A row with one pressable part: Button is the kit's only pressable, and it cannot sit inside a Text.
   const pressRow = (...parts: any[]) => Box({ flexDirection: 'row', children: parts.filter(Boolean) })
-  const copyButton = (key: string, s: string, look: Record<string, unknown>, ref: string) =>
-    Button({ key, plain: true, children: [Text({ mono: true, ...look, children: [s] })], onPress: (press: any) => copyRef($, ref, press && press.surface) })
+  // https://code.claude.com/docs/en/plugins/mods/reference#buttons-with-children-in-the-desktop-app-and-vs-code
+  const copyButton = (key: string, s: string, look: Record<string, unknown>, ref: string) => Box({ width: cols(s), overflow: 'hidden', children: [
+    Button({ key, plain: true, children: [Text({ mono: true, ...look, children: [s] })], onPress: (press: any) => copyRef($, ref, press && press.surface) })] })
   const rows: any[] = []
   const W = (toint(e && e.props ? e.props.bodyColumns : 0) || WIDTH) - 2 * PAD
   const fit = (s: string, room: number) => cut(s, Math.max(1, room))
@@ -1044,7 +1045,7 @@ function draw($: any, e: any, now: number): any {
     }
   }
 
-  return Box({ flexDirection: 'column', paddingLeft: PAD, paddingRight: PAD, children: rows })
+  return Box({ mono: true, flexDirection: 'column', paddingLeft: PAD, paddingRight: PAD, children: rows })
 }
 
 // ---------------------------------------------------------------- simple mode
