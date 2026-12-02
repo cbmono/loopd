@@ -346,6 +346,8 @@ printf '%s\n' "$(sed -n '/^---$/,/^---$/p' "$TMP/unrec-parked.md" | sed '$d')" \
 bash "$REPO/plugin/scripts/pr-body-from-criteria.sh" "$TMP/draft-body.task.md" > "$TMP/draft-body.md" 2>/dev/null
 ok "…and that draft's generated body clears pr-body-clearance" \
    "$(bash "$REPO/plugin/scripts/pr-body-clearance.sh" --body-file "$TMP/draft-body.md" >/dev/null 2>&1; echo $?)" 0
+printf '%s MERGED\n' "$OTHER_PR" > "$GHFIX/head-feat_unrec"
+ok "in-progress with only a MERGED PR on branch: -> exit 1" "$(rc_of "$TMP/unrec-parked.md")" 1
 printf '%s CLOSED\n' "$OTHER_PR" > "$GHFIX/head-feat_unrec"
 ok "in-progress with only a CLOSED PR on branch: -> exit 1" "$(rc_of "$TMP/unrec-parked.md")" 1
 ok "…and lists it" "$(grep -qF "$OTHER_PR" <<<"$(out_of "$TMP/unrec-parked.md")" && echo yes || echo no)" yes
@@ -500,7 +502,7 @@ ok "…and step 4 says a non-zero verdict is not a re-dispatch" \
 # --- the assertion total ---------------------------------------------------------------
 # A block that is skipped rather than failed still turns this file red. Move this number
 # in the same commit that adds or removes an assertion.
-EXPECTED_ASSERTIONS=109
+EXPECTED_ASSERTIONS=110
 TOTAL=$((pass + fail))
 ok "exactly $EXPECTED_ASSERTIONS assertions ran (a silently skipped block shows up here)" \
    "$TOTAL" "$EXPECTED_ASSERTIONS"

@@ -38,7 +38,7 @@
 #
 #   0  the dispatch produced what it promised (or stopped honestly: `blocked`/`cancelled`)
 #   1  PARKED — status still `draft`/`ready`/`in-progress` and no PR. THE signature.
-#      An open or merged PR from `branch:` makes it 5 instead: a draft opened at the
+#      An OPEN PR from `branch:` makes it 5 instead: a draft opened at the
 #      first push, which `pr:` records only at `gh pr ready` (software-engineer step 5).
 #   2  cannot answer: usage, no such file, unreadable frontmatter, a research task (it has
 #      no PR by design — read its `artifacts:`), or `gh` missing/unauthenticated when a
@@ -63,8 +63,8 @@
 # session is doing. The exit codes are exactly the ones above, with or without the field.
 #
 # THE PARKED CATCH NEEDS NO NETWORK, on purpose: an unmoved status with an empty `pr:` is
-# decided from the document alone, and the host can only lift it to 5 by listing an open or
-# merged PR from `branch:`, so an offline machine, a missing CLI or a rate limit cannot
+# decided from the document alone, and the host can only lift it to 5 by listing an open
+# PR from `branch:`, so an offline machine, a missing CLI or a rate limit cannot
 # silence the one verdict this exists for.
 #
 # GENERIC PLUGIN FILE — ships inside the `loopd` plugin; nothing to edit per
@@ -399,6 +399,7 @@ session_note() {
 
 unrecorded() { # prints the report; 0 only when an unlisted open or merged PR was found
   local branch listed u st hits="" found=1
+  open_hit=1
   branch="$(field branch)"
   case "$repo" in ""|"?")
     echo "UNRECORDED: UNKNOWN — no target_repo: resolves, so PRs from its branch were not listed." >&2
@@ -418,7 +419,7 @@ unrecorded() { # prints the report; 0 only when an unlisted open or merged PR wa
     hits=1
     # reclaim-worktree.sh refuses a closed-unmerged URL in pr:, so recording one is wrong advice.
     if [ "$st" = CLOSED ]; then echo "            $u (closed, not merged: listed only)" >&2
-    else echo "            $u" >&2; found=0; fi
+    else echo "            $u" >&2; found=0; [ "$st" = OPEN ] && open_hit=0; fi
   done <<EOF
 $(printf '%s\n' "$listed" | grep -oE '^https?://[^ ]+/pull/[0-9]+( [A-Z]+)?$')
 EOF
@@ -434,9 +435,9 @@ finish() { # <exit code>
 }
 
 # --- the parked signature, decided from the document alone --------------------------
-# The host may only lift it to 5 on a PR it lists: a failed listing keeps exit 1.
+# The host may only lift it to 5 on an OPEN PR it lists: a failed listing keeps exit 1.
 if [ "$advanced" = "no" ] && [ -z "$claim" ]; then
-  if unrecorded; then
+  if unrecorded && [ "$open_hit" -eq 0 ]; then
     echo "        Not parked: $TASK is at status: $status with a PR open from its branch," >&2
     echo "        a draft whose pr: is written at gh pr ready. Leave it to a working session." >&2
     session_note
