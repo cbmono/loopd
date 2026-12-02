@@ -3,7 +3,7 @@ name: answer
 disable-model-invocation: true
 description: Answer the PM's pending open_questions interactively — gather the unanswered questions (all projects, one project, or one task), ask them one at a time, then record each through answer.sh (clearing them), then acknowledge or overturn each unanswered D<n> decision. Under a mode that delegates answering it stays the owner's override. Given a blocked task, take your one decision and return it to ready. In-session convenience instead of editing each task file by hand.
 argument-hint: "[<project-slug> | projects/<slug> | <task path> [Q<n>] <n | more | later | text> | <project.md> D<n> <ok | --text overturn> | <blocked task path> [<decision>]]  omit for every project"
-allowed-tools: Bash(pwd), Bash(ls:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/decision-stamp.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/task-owner.sh:*), Read, Write, Glob, Grep, AskUserQuestion
+allowed-tools: Bash(pwd), Bash(ls:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/decision-stamp.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh status:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/task-owner.sh:*), Read, Write, Glob, Grep, AskUserQuestion
 ---
 
 Answer the Project Manager's pending `open_questions` **interactively**, instead of
@@ -52,7 +52,7 @@ Run exactly `${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh <project.md> D<n> ok`, or f
 `Write` it to `<bundle root>/tmp/answer.txt` and run `… answer.sh <project.md> D<n> --text-file <that path>`,
 and relay its output. It appends ` --- <answer>` and leaves the entry in `decisions:`, where the
 next tick folds it (`SCHEMA.md` → `decisions`). **Exit 1** — already answered, not a decision, or
-a tick is running: relay its sentence. **Exit 3** — an ok-like overturn or uncommitted changes
+a tick lock exists: relay its sentence, and on a closed tick the `tick-reap.sh` command it prints. **Exit 3** — an ok-like overturn or uncommitted changes
 in `project.md`, nothing written. Exit 4 reads as above.
 
 ## A blocked task — `<task path> [<decision>]`
@@ -68,8 +68,11 @@ line `- <ISO 8601> by <login>: unblocked — <decision>`, the stall counter rese
 committed as you. Exit 3 and 4 read as above. It never dispatches: the next tick does.
 
 ## Steps
-0. **Not during a tick.** Run `${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh AB_LOCK`, then `ls`
-   that path: when it exists, say "A tick is running; retry /loopd:answer after it." and stop.
+0. **Not during a tick.** Run `${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh status --instance .`
+   (`answer.sh`'s rule, `lib/tick-running.sh`). Exit 0: go on. Exit 5, a closed tick awaiting the
+   reaper: say "The last tick closed, but its lock is not reaped yet; reap it, then retry
+   /loopd:answer.", print its `Reap it with:` command, and stop. Any other exit: say "A tick is
+   running; retry /loopd:answer after it." and stop.
 1. **Gather.** Within the scope above, collect every task with a non-empty
    `open_questions` list. For each entry (numbered `Q1:`, `Q2:`, …) record the task path
    + question text. **Every** entry, `advisor:` concerns the installed mode would take

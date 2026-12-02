@@ -6,7 +6,8 @@
 #          answer.sh [--instance DIR] <project.md> D<n> <ok | --text <overturn> | --text-file <path>>
 #
 # `D<n>` acknowledges or overturns one unanswered decision, left in `decisions:` for the tick's
-# fold; refused while the tick lock is held, and an ok-like overturn or a dirty project.md is exit 3.
+# fold; refused while any tick lock exists (lib/tick-running.sh) — a closed tick awaiting the reaper
+# names the tick-reap.sh command that frees it — and an ok-like overturn or a dirty project.md is exit 3.
 # `--grant` records the owner's conditional grant as one stamped `# Notes` line through
 # unblock.sh: no status, no list, no promotion.
 # No Q<n> ⇒ the first unanswered entry. A bare integer is an option of its `### Q<n>` block.
@@ -24,6 +25,7 @@ unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
+. "$HERE/lib/tick-running.sh" || exit 2
 usage() { sed -n '5,6p' "$0" >&2; exit 2; }
 refuse() { echo "$*"; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "answer: python3 is required" >&2; exit 2; }
@@ -74,7 +76,12 @@ if [[ "$label" =~ ^D[0-9]+$ ]]; then
   [ "$first" -eq 0 ] && [ "$grant" -eq 0 ] || usage
   slug="$(basename "$(dirname "$doc")")"
   [ "$inst_set" -eq 1 ] || inst="$(cd "$(dirname "$(dirname "$(dirname "$doc")")")" && pwd -P)" || refuse "No bundle above $doc."
-  [ ! -f "$inst/$AB_LOCK" ] || refuse "A tick is running, so $label on $slug was not recorded; retry after it."
+  tick_running "$inst"; case $? in
+    0) ;;
+    5) echo "The last tick closed, but its lock is not reaped yet, so $label on $slug was not recorded; reap it, then retry."
+       grep 'tick-reap.sh' <<<"$TICK_RUNNING_MSG" | sed 's/^[[:space:]]*//' >&2; exit 1 ;;
+    *) refuse "A tick is running, so $label on $slug was not recorded; retry after it." ;;
+  esac
   if [ "$forced" -eq 0 ]; then
     [ "$reply" = ok ] || refuse "$label takes ok, or an overturn with --text <answer>."
   elif [[ "$(tr '[:upper:]' '[:lower:]' <<<"$reply" | sed 's/^[[:space:]]*//')" =~ ^(ok|okay|ack)([^[:alnum:]]|$) ]] || [ -z "${reply// /}" ]; then
