@@ -749,7 +749,7 @@ function draw($: any, e: any, now: number): any {
     // Group and org are what the width takes; they go whole when under two of their characters would show.
     const brandLine = room - cols(named) < 5 ? named : [named, group, brand.org ? 'org: ' + brand.org : ''].filter(Boolean).join(' · ')
     const ageRow = at ? [row(seg(gap(cols(at))), seg(at, MUTED))] : []
-    const source = e && e.surface === 'desktop' ? markSvg() : null
+    const source = e && e.surface === 'desktop' && typeof Svg === 'function' ? markSvg() : null
     const mark = source ? Svg({ source, alt: 'loopd' }) : null
     if (mark && mark.type === 'Svg') return [Box({ flexDirection: 'row', children: [
       Box({ width: lw + 1, paddingRight: 1, children: [mark] }),
