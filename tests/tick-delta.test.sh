@@ -965,6 +965,81 @@ CHECKPOINT_TODAY=2026-11-12 bash "$TMP/cdbroken/tick-delta.sh" digest --instance
 ok "a failing helper: exit 0, the project counted due" "$rc:$(grep -c '^close due projects/fin/project.md$' "$TMP/cd.out")" 0:1
 ok "…and a named cause on stderr"                  "$(grep -c 'close-delay.sh failed for projects/fin: boom' "$TMP/cd.err")" 1
 
+echo "== replay: a held bundle idles, and each real change still runs the full tick =="
+# A stamped instance: a paused build project owing an unlaunched critique, a PR on an in-review
+# task of a second project (merge mark `human`), an unanswered `do` hand-off, unmoved dirt.
+H="$TMP/held"; HG="$TMP/heldgh"; HC="$TMP/heldcl"; HP=projects/held/project.md
+mkdir -p "$H/$AB_MERGE_HOLDS" "$H/projects/held/tasks" "$H/projects/live/tasks" "$HG" "$HC"; : > "$HC/states"
+printf 'stub\n' > "$H/$AB_SCHEMA"; printf '{}\n' > "$H/instance.config.json"; printf 'notes\n' > "$H/README.md"
+printf '/%s\n/%s\n' "$AB_STATE_DIR" "$AB_SCHEMA" > "$H/.gitignore"
+hp() { printf -- '---\ntype: Project\nkind: build\nstatus: %s\n%b---\n\n# Notes\n' "$1" "${2:-}" > "$H/$HP"; }
+hd() { # <slug>: a design.md mapping two tasks, one done and one blocked
+  mkdir -p "$H/projects/$1/tasks"
+  printf -- '---\ntype: Design\ntasks:\n  - "api → task-001"\n  - "store → task-002"\n---\n' > "$H/projects/$1/design.md"
+  task "$H/projects/$1/tasks/task-001.md" "done"; task "$H/projects/$1/tasks/task-002.md" blocked
+}
+ht() { printf -- '---\ntype: Task\nkind: build\nstatus: in-review\npr: ["https://github.com/example-org/example-repo/pull/7"]\nopen_questions:\n  - "Q2: do: rotate the staging key, hand-off 0a1b2c3d-4e5f6a7b%s"\n---\n\n# Notes\n\n* 2026-11-30T23:00:00Z needs handed off %s · hand-off 0a1b2c3d-4e5f6a7b · Q2\n' \
+         "${1:-}" "$S1" > "$H/projects/live/tasks/task-001.md"; }
+hp paused; hd held; ht
+printf -- '---\ntype: Project\nkind: build\nstatus: active\n---\n' > "$H/projects/live/project.md"
+printf '*\n' > "$H/$AB_MERGE_HOLDS/.gitignore"
+printf 'abc1234\t2\thuman\texample-org/example-repo\t7\tits push trigger cannot be read\n' > "$H/$AB_MERGE_HOLDS/example-org_example-repo_7"
+GIT -C "$H" init -q; GIT -C "$H" add -A; GIT -C "$H" commit -qm held
+GIT init -q --bare "$TMP/held.git"; GIT -C "$TMP/held.git" symbolic-ref HEAD refs/heads/main
+GIT -C "$H" remote add origin "$TMP/held.git"; GIT -C "$H" push -q origin HEAD:refs/heads/main 2>/dev/null
+printf 'local edit\n' >> "$H/README.md"
+HOK='[{"__typename":"CheckRun","name":"suite","status":"COMPLETED","conclusion":"SUCCESS"}]'
+hpr() { GHDIR="$HG" prj 7 "${1:-OPEN}" "${2:-abc1234}" NONE "${3:-}" "${4:-$HOK}"; }
+HW() { PATH="$BIN:$PATH" GHDIR="$HG" CLDIR="$HC" "$SRC" "$@" --instance "$H"; }
+htick() { rm -rf "$H/$AB_TICK_START"; HW digest >/dev/null 2>&1; HW record; }
+hrun() { local out rc; out="$(HW check 2>&1)"; rc=$?; printf 'rc:%s %s' "$rc" "$(head -1 <<<"$out")"; }
+hcommit() { GIT -C "$H" add -A projects && GIT -C "$H" commit -qm "$1" && htick; }
+hidle() { hrun | cut -c1-10; }
+UNL() { printf 'rc:1 DELTA: projects/%s/project.md has a design.md task no project critique saw — step 2 owes one.' "$1"; }
+MOVED="rc:1 DELTA: the fingerprint moved —"
+hpr
+ok "the first check has no record: exit 2"           "$(hrun | cut -c1-4)" "rc:2"
+HW record
+ok "check, record, check: the second check is IDLE"  "$(hidle)" "rc:0 IDLE:"
+ok "…and stays IDLE on the next identical tick"     "$(hidle)" "rc:0 IDLE:"
+ok "…with no critique owed line in the digest"      "$(HW digest 2>/dev/null | grep -c '^critique owed')" 0
+
+hpr OPEN def5678
+ok "a new PR head is a DELTA"                        "$(hrun)" "$MOVED"
+hpr OPEN abc1234 "$REV1"
+ok "a new review is a DELTA"                         "$(hrun)" "$MOVED"
+hpr OPEN abc1234 "" '[{"__typename":"CheckRun","name":"suite","status":"COMPLETED","conclusion":"FAILURE"}]'
+ok "a changed required-check result is a DELTA"      "$(hrun)" "$MOVED"
+hpr MERGED
+ok "a merge is a DELTA"                              "$(hrun)" "$MOVED"
+hpr
+ok "…and the unchanged PR is IDLE again"            "$(hidle)" "rc:0 IDLE:"
+ht ' --- rotated'
+ok "an answered hand-off is a DELTA before its commit" "$(hrun | cut -c1-10)" "rc:1 DELTA"
+GIT -C "$H" add -A projects && GIT -C "$H" commit -qm answered
+ok "…and after it"                                  "$(hrun)" "$MOVED"
+ht; hcommit unanswered
+ok "…and the unanswered one is IDLE again"          "$(hidle)" "rc:0 IDLE:"
+
+hd open; printf -- '---\ntype: Project\nkind: build\nstatus: active\n---\n' > "$H/projects/open/project.md"; hcommit never-paused
+ok "a critique owed on a never-paused project is its DELTA line" "$(hrun)" "$(UNL open)"
+rm -rf "$H/projects/open"; hcommit rm-open
+ok "…and without that project: IDLE"                "$(hidle)" "rc:0 IDLE:"
+hp active; hcommit un-paused
+ok "the paused project un-paused, recorded: its critique owed line" "$(hrun)" "$(UNL held)"
+hp paused; hcommit re-paused
+mv "$H/$AB_SCHEMA" "$TMP/held.schema"
+ok "a pause that cannot be read (exit 2) defers nothing" "$(hrun)" "$(UNL held)"
+mv "$TMP/held.schema" "$H/$AB_SCHEMA"
+ok "…and read again it is IDLE"                     "$(hidle)" "rc:0 IDLE:"
+HNR='2026-11-17T10:00:00Z · advisor: project critique — not run (error) · saw: task-001 task-002'
+hp paused "advisor_notes:\n  - \"$HNR\"\n"; hcommit not-run
+ok "a paused project's lone not-run receipt is deferred too" "$(hidle)" "rc:0 IDLE:"
+hp active "advisor_notes:\n  - \"$HNR\"\n"; hcommit not-run-active
+ok "…and un-paused its re-dispatch is owed"         "$(hrun)" "rc:1 DELTA: $HP project critique not run — re-dispatch owed"
+hp paused "advisor_notes:\n  - \"2026-11-17T10:00:00Z · do 001 and 002 conflict? · saw: task-001 task-002\"\n"; hcommit untriaged
+ok "a paused project's untriaged critique stays a DELTA" "$(hrun)" "rc:1 DELTA: $HP has an untriaged project critique — step 2 owes it a triage."
+
 echo "== plumbing =="
 ok "not a git repo is exit 2"    "$(mkdir -p "$TMP/plain"; "$SH" check --instance "$TMP/plain" >/dev/null 2>&1; echo $?)" 2
 ok "a bad mode is usage (3)"     "$("$SH" frobnicate >/dev/null 2>&1; echo $?)" 3

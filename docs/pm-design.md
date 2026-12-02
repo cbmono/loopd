@@ -654,6 +654,14 @@ task is open, since a risk the PM already wrote down and did not act on is the f
 exists for. Escalation goes to the named tasks' `open_questions`, never `decisions:`, so
 `design-inputs.sh` sees no change.
 
+**A pause defers the dispatch, never the triage** (2026-12-02). `tick-delta.sh check`
+reported an unlaunched critique on a paused project as a `DELTA` on every tick, and the PM,
+told to dispatch nothing new from a paused project, deferred it each time: on one bundle 43
+of 46 consecutive overnight ticks ran the full walk for it and changed nothing. `check` now
+prints no unlaunched or `not run` line while `project-paused.sh` answers 1, and the tick
+that finds the project un-paused owes the critique. An untriaged concern is the PM's own
+write, costs no agent, and stays owed; a pause that cannot be read (exit 2) defers nothing.
+
 **An earlier answer settles a concern** — a `pre-mortem:` one and a paraphrase BLOCKER
 included. Each rerun asked the owner again what an `answered_questions` entry or a `D<n>`
 already answered, so the tasks never became promotable (reported 2026-11-28). Triage now

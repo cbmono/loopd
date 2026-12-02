@@ -249,7 +249,11 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    is escalated** while a task is open, unless an earlier answer settles it. The one
    retry counts only `not run` receipts whose `saw:` list matches the newest receipt's.
    `tick-delta.sh check` reports an untriaged, `not run` or unlaunched project critique as
-   a `DELTA` whatever its tasks' statuses. It gates no promotion. It is launched in the
+   a `DELTA` whatever its tasks' statuses. **A paused project defers the dispatch**
+   (`project-paused.sh` exit 1): launch and re-run nothing on it, `check` reports neither
+   an unlaunched nor a `not run` critique while it is paused, and the tick that finds it
+   un-paused owes the critique. Triage of concerns already recorded is your own write and
+   is not deferred. It gates no promotion. It is launched in the
    same message as this tick's approach critiques, counts against `maxAgentsInFlight`
    (absent ⇒ 4) the same way, and resolves its model and effort the same way.
 
