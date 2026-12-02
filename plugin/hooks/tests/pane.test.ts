@@ -3086,7 +3086,7 @@ test('DESKTOP: the Projects view draws theme keys the desktop paints per appeara
   mock.clock(on, { now: GENERATED + 3 * 60000 })
   await open($)
   const desk = await $.ui.mount({ ...NARROW, surface: 'desktop' })
-  expect(await coloursOf(desk)).toEqual(['#5ea2ff', '#ff7ac2', 'claude', 'error', 'inactive', 'subtle', 'success', 'suggestion', 'text'])
+  expect(await coloursOf(desk)).toEqual(['claude', 'error', 'inactive', 'subtle', 'success', 'suggestion', 'text'])
   expect((await desk.findAll({ type: 'Text' })).some((el: any) => el.props.backgroundColor)).toBe(false)
   await desk.unmount()
   theme = 'custom:loopd:loopd'
@@ -3105,6 +3105,54 @@ test('DESKTOP: the Metrics view drops the slate band and its white; its figures 
   expect(bands).toEqual(['transparent'])
   expect((await coloursOf(ui)).filter((c: string) => c.startsWith('#') && !['#5ea2ff', '#ff7ac2'].includes(c))).toEqual([])
   await ui.unmount()
+})
+
+const svgsOf = async (ui: any) => (await ui.findAll({ type: 'Svg' })).map((el: any) => el.props)
+const glyphMark = async (ui: any) => (await ui.findAll({ type: 'Text' })).some((el: any) => el.text === '▄')
+const BARE = { ...NARROW, props: { ...NARROW.props, bodyColumns: 0 } }
+
+test('MARK: the desktop draws LOGO_ROWS as one Svg, the brand line and rule beside it ending where the terminal\'s do; other surfaces draw the glyph rows', ONLY, async ($, on) => {
+  stubs(on, metricsWorld())
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const header = async (ui: any) => (await ui.findAll({ type: 'Text' })).map((el: any) => el.text).filter((t: string) => t.startsWith('loopd v') || /^─+$/.test(t)).slice(0, 2)
+  const cells = LOGO.join('').replace(/ /g, '').length
+  for (const mount of [NARROW, BARE]) {
+    const term = await $.ui.mount({ ...mount, surface: 'terminal' })
+    const want = await header(term)
+    await term.unmount()
+    for (const metrics of [false, true]) {
+      const desk = await $.ui.mount({ ...mount, surface: 'desktop' })
+      if (metrics) await desk.press({ key: 'view-metrics' })
+      const [svg, ...more] = await svgsOf(desk)
+      expect([more.length, svg.alt, await glyphMark(desk)]).toEqual([0, 'loopd', false])
+      expect([(svg.source.match(/M/g) || []).length, (svg.source.match(/<path fill="#ff7ac2"/g) || []).length, (svg.source.match(/<path fill="#5ea2ff"/g) || []).length]).toEqual([cells, 1, 1])
+      expect(await header(desk)).toEqual(want)
+      await desk.unmount()
+    }
+  }
+  for (const surface of ['terminal', 'vscode', 'mobile'] as const) for (const metrics of [false, true]) {
+    const ui = await $.ui.mount({ ...NARROW, surface })
+    if (metrics) await ui.press({ key: 'view-metrics' })
+    expect([surface, metrics, await svgsOf(ui), await glyphMark(ui)]).toEqual([surface, metrics, [], true])
+    await ui.unmount()
+  }
+})
+
+test('MARK: a desktop table without Svg draws the glyph rows, in both views and with no bodyColumns', ONLY, async ($, on) => {
+  stubs(on, metricsWorld())
+  on('ui.resolve', async (_: any, e: any, next: any) => {
+    const { Svg, ...rest } = await next(e)
+    return rest
+  })
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  for (const mount of [NARROW, BARE]) for (const metrics of [false, true]) {
+    const ui = await $.ui.mount({ ...mount, surface: 'desktop' })
+    if (metrics) await ui.press({ key: 'view-metrics' })
+    expect([metrics, await svgsOf(ui), await glyphMark(ui)]).toEqual([metrics, [], true])
+    await ui.unmount()
+  }
 })
 
 test('GROUND: a light /theme draws the light set; dark, auto, another custom, absent or refused draws the dark set', ONLY, async ($, on) => {

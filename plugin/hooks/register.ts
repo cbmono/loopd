@@ -185,6 +185,11 @@ const STAMPED = '.loopd/seed-base/VERSION'
 // there are never more: the gate on the top edge and the `◀━` exit arrow. Every pink pixel is
 // a decision waiting. `◀━` needs a true monospace font or the rows shear; checked by eye.
 const LOGO_ROWS = ['   |▄|▄▄▄', '|◀━|▐    ▌', '  ||▝▄▄▄▄▘']
+// Each glyph of the mark as a path in a cell 2 wide and 4 high, for the desktop app's Svg.
+const MARK_CELLS: Record<string, string> = {
+  '▄': 'm0 2h2v2h-2z', '▐': 'm1 0h1v4h-1z', '▌': 'h1v4h-1z', '▝': 'm1 0h1v2h-1z', '▘': 'h1v2h-1z',
+  '━': 'm0 1.7h2v.6h-2z', '◀': 'm2 .8v2.4l-2-1.2z',
+}
 const WORDS = ['working', 'idle', 'dead']
 const POLL_MS = 5000
 const NOTE_MS = 10000
@@ -611,6 +616,23 @@ async function refresh($: any, force: boolean): Promise<void> {
 }
 
 function cols(s: string): number { return Array.from(s).length }
+// LOGO_ROWS drawn cell by cell, one path per colour; null when a cell has no shape, so the glyph rows draw.
+function markSvg(): string | null {
+  const d = ['', '']
+  let w = 0
+  for (const [y, r] of LOGO_ROWS.entries()) {
+    let x = 0
+    for (const [i, span] of r.split('|').entries()) for (const g of span) {
+      if (g !== ' ') { if (!i || i > 2 || !MARK_CELLS[g]) return null; d[i - 1] += `M${2 * x} ${4 * y}${MARK_CELLS[g]}` }
+      x++
+    }
+    w = Math.max(w, x)
+  }
+  const [vw, vh] = [2 * w, 4 * LOGO_ROWS.length]
+  const [pw, ph] = [10 * vw, 10 * vh]
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${vw} ${vh}" width="${pw}" height="${ph}">` +
+    [GATE, TUBE].map((look, i) => `<path fill="${look.color}" d="${d[i]}"/>`).join('') + '</svg>'
+}
 // Cut by code point, so a surrogate pair is never split.
 function cut(s: string, n: number): string {
   const cp = Array.from(s)
@@ -704,7 +726,7 @@ async function copyRef($: any, ref: string, surface: unknown): Promise<void> {
 // Function-call form (this is a .ts file, so no JSX); Box, Text, Button and Link are the
 // elements every surface draws. Every string passed to Text has been through clean().
 function draw($: any, e: any, now: number): any {
-  const { Box, Text, Button, Link } = $.ui.resolve(e)
+  const { Box, Text, Button, Link, Svg } = $.ui.resolve(e)
   const line = (s: string, props: Record<string, unknown> = {}) => Text({ mono: true, ...props, children: [s] })
   const seg = (s: string, props: Record<string, unknown> = {}) => s ? Text({ mono: true, ...props, children: [s] }) : null
   const row = (...parts: any[]) => Text({ mono: true, children: parts.filter(Boolean) })
@@ -727,11 +749,18 @@ function draw($: any, e: any, now: number): any {
     const named = 'loopd' + (v ? ' v' + v : '')
     // Group and org are what the width takes; they go whole when under two of their characters would show.
     const brandLine = room - cols(named) < 5 ? named : [named, group, brand.org ? 'org: ' + brand.org : ''].filter(Boolean).join(' · ')
+    const ageRow = at ? [row(seg(gap(cols(at))), seg(at, MUTED))] : []
+    const source = e && e.surface === 'desktop' && typeof Svg === 'function' ? markSvg() : null
+    const mark = source ? Svg({ source, alt: 'loopd' }) : null
+    if (mark && mark.type === 'Svg') return [Box({ flexDirection: 'row', children: [
+      Box({ width: lw + 1, paddingRight: 1, children: [mark] }),
+      Box({ flexDirection: 'column', width: Math.max(1, room), children: [line(' '), line(fit(brandLine, room), { ...TEXT, bold: true }), line('─'.repeat(Math.max(1, room)), LINE)] }),
+    ] }), ...ageRow]
     return [...marks.map(([indent = '', pink = '', blue = ''], i) => {
       const pad = seg(' '.repeat(lw - cols(indent + pink + blue) + 1))
       return row(seg(indent), seg(pink, GATE), seg(blue, TUBE),
         ...(i === 1 ? [pad, seg(fit(brandLine, room), { ...TEXT, bold: true })] : i === 2 ? [pad, seg('─'.repeat(Math.max(1, room)), LINE)] : []))
-    }), ...(at ? [row(seg(gap(cols(at))), seg(at, MUTED))] : [])]
+    }), ...ageRow]
   }
 
   const pick = (v: typeof view) => async () => {

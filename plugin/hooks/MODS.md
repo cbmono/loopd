@@ -176,7 +176,9 @@ bar's open part (drawn blank), and the Metrics band, which turns `#eef0f4` under
 `auto` included, or no answer keeps the colours above and no tint. **The desktop app draws theme keys instead,
 whatever `/theme` names**: it reads no plugin theme and tells a plugin nothing of its appearance, but paints
 `text`, `claude`, `suggestion`, `success`, `error`, `inactive` and `subtle` in its own light or dark palette, so
-headings, status words and figures read on either; the Metrics band turns `transparent`, with no tint. The mark keeps its two.
+headings, status words and figures read on either; the Metrics band turns `transparent`, with no tint. The mark keeps its two,
+and is drawn there as one `Svg` built from `LOGO_ROWS`' cells, the brand line and rule in a column beside it; every
+other surface, or a desktop whose table lacks `Svg`, draws the glyph rows.
 
 **Every button is one slash command** (`$.command.run`, as operator mode's Answer Questions is), and every hotkey is
 unique on the screen:
