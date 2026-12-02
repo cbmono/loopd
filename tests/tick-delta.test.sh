@@ -1041,7 +1041,7 @@ hp paused "advisor_notes:\n  - \"2026-11-17T10:00:00Z · do 001 and 002 conflict
 ok "a paused project's untriaged critique stays a DELTA" "$(hrun)" "rc:1 DELTA: $HP has an untriaged project critique — step 2 owes it a triage."
 
 echo "== plumbing =="
-ok "not a git repo is exit 2"   "$(mkdir -p "$TMP/plain"; "$SH" check --instance "$TMP/plain" >/dev/null 2>&1; echo $?)" 2
+ok "not a git repo is exit 2"    "$(mkdir -p "$TMP/plain"; "$SH" check --instance "$TMP/plain" >/dev/null 2>&1; echo $?)" 2
 ok "a bad mode is usage (3)"     "$("$SH" frobnicate >/dev/null 2>&1; echo $?)" 3
 ok "the shipped file is executable in the index" \
    "$(cd "$REPO" && git ls-files -s plugin/scripts/tick-delta.sh | awk '{print $1}')" 100755
