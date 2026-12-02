@@ -704,13 +704,14 @@ async function copyRef($: any, ref: string, surface: unknown): Promise<void> {
 // elements every surface draws. Every string passed to Text has been through clean().
 function draw($: any, e: any, now: number): any {
   const { Box, Text, Button, Link } = $.ui.resolve(e)
-  const line = (s: string, props: Record<string, unknown> = {}) => Text({ ...props, children: [s] })
-  const seg = (s: string, props: Record<string, unknown> = {}) => s ? Text({ ...props, children: [s] }) : null
-  const row = (...parts: any[]) => Text({ children: parts.filter(Boolean) })
+  const line = (s: string, props: Record<string, unknown> = {}) => Text({ mono: true, ...props, children: [s] })
+  const seg = (s: string, props: Record<string, unknown> = {}) => s ? Text({ mono: true, ...props, children: [s] }) : null
+  const row = (...parts: any[]) => Text({ mono: true, children: parts.filter(Boolean) })
   // A row with one pressable part: Button is the kit's only pressable, and it cannot sit inside a Text.
   const pressRow = (...parts: any[]) => Box({ flexDirection: 'row', children: parts.filter(Boolean) })
-  const copyButton = (key: string, s: string, look: Record<string, unknown>, ref: string) =>
-    Button({ key, plain: true, children: [Text({ ...look, children: [s] })], onPress: (press: any) => copyRef($, ref, press && press.surface) })
+  // https://code.claude.com/docs/en/plugins/mods/reference#buttons-with-children-in-the-desktop-app-and-vs-code
+  const copyButton = (key: string, s: string, look: Record<string, unknown>, ref: string) => Box({ width: cols(s), overflow: 'hidden', children: [
+    Button({ key, plain: true, children: [Text({ mono: true, ...look, children: [s] })], onPress: (press: any) => copyRef($, ref, press && press.surface) })] })
   const rows: any[] = []
   const W = (toint(e && e.props ? e.props.bodyColumns : 0) || WIDTH) - 2 * PAD
   const fit = (s: string, room: number) => cut(s, Math.max(1, room))
@@ -739,7 +740,7 @@ function draw($: any, e: any, now: number): any {
     try { $.ui.invalidate('ui.render') } catch { /* no surface to redraw */ }
   }
   const tab = (v: typeof view, s: string) => [seg(view === v ? '▸ ' : '  ', HEAD),
-    Button({ key: 'view-' + v, label: s, plain: true, children: [Text({ ...(view === v ? { ...HEAD, bold: true } : MUTED), children: [s] })], onPress: pick(v) })]
+    Button({ key: 'view-' + v, label: s, plain: true, children: [Text({ mono: true, ...(view === v ? { ...HEAD, bold: true } : MUTED), children: [s] })], onPress: pick(v) })]
   rows.push(Box({ key: 'views', flexDirection: 'column', children: [
     Box({ flexDirection: 'row', children: [...tab('projects', 'Projects'), seg('  '), ...tab('metrics', 'Metrics')].filter(Boolean) }),
     line(' '),
@@ -975,7 +976,7 @@ function draw($: any, e: any, now: number): any {
         }
         const tail = ([s, ps]: [string, Pr[]]) => [seg(s, TEXT), ...ps.flatMap((p, j) => {
           const l = cut(p.label, room - (s || j ? 1 : 0))
-          return [seg(s || j ? ' ' : ''), p.url ? Text({ ...TEXT, children: [Link({ href: p.url, children: [l] })] }) : seg(l, TEXT)]
+          return [seg(s || j ? ' ' : ''), p.url ? Text({ mono: true, ...TEXT, children: [Link({ href: p.url, children: [l] })] }) : seg(l, TEXT)]
         })]
         rows.push(band(pressRow(seg(num, NEEDS_YOU), copyButton('copy-need-' + k, x.verb, NEEDS_YOU, x.ref),
           seg(' '.repeat(cols(head) - cols(num) - cols(x.verb)), NEEDS_YOU), ...tail(lines[0]!))))
@@ -988,7 +989,7 @@ function draw($: any, e: any, now: number): any {
   rows.push(line('─'.repeat(W), LINE))
   rows.push(line(' '))
   // A Button drops `color`; a coloured Text child is the kit's route to a coloured label.
-  const label = (s: string, look: Record<string, unknown>) => ({ label: s, plain: true, children: [Text({ ...look, children: [s] })] })
+  const label = (s: string, look: Record<string, unknown>) => ({ label: s, plain: true, children: [Text({ mono: true, ...look, children: [s] })] })
   rows.push(Box({
     // A gap of 1 under 43 columns, where 2 would push the three labels past the padding.
     key: 'buttons', flexDirection: 'row', columnGap: W >= 43 ? 2 : 1, children: [
@@ -1044,7 +1045,7 @@ function draw($: any, e: any, now: number): any {
     }
   }
 
-  return Box({ flexDirection: 'column', paddingLeft: PAD, paddingRight: PAD, children: rows })
+  return Box({ mono: true, flexDirection: 'column', paddingLeft: PAD, paddingRight: PAD, children: rows })
 }
 
 // ---------------------------------------------------------------- simple mode

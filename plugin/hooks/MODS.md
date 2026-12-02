@@ -326,7 +326,8 @@ store limit is the vendor's and nothing here prunes.
 
 Claude Code **2.1.332** (`claude plugin validate plugin --strict` passes, `claude plugin test`
 166/166 from the plugin root, 2026-11-30). Mods need v2.1.287 or later; `$.session.send` and
-the `session.receive` event need v2.1.293. One event may be hooked once without a matcher per
+the `session.receive` event need v2.1.293; the pane needs v2.1.299, the first release whose
+`Text` takes `mono`, which it sets on every row (earlier, the pane does not draw). One event may be hooked once without a matcher per
 module (measured on 2.1.312), which is why `session.start` and `turn.complete` are hooked once
 in `register` and handed to each mod that is on. The events and methods can change between
 releases, so after a CLI update run, from the repo root:
