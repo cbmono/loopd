@@ -133,7 +133,7 @@ EOF
 # frozen at whatever checkout it points into — so a dangling SCHEMA.md still trips it.
 # The probe list is the PRE-PLUGIN root layout, so this stays a root path.
 ln -s "$TMP/gone/SCHEMA.md" "$INST/SCHEMA.md"
-printf '## 🔴 Awaiting you (1)\n* ✅ **approve** — a thing\n' > "$INST/$AB_AWAITING"
+printf '## 🔴 Awaiting you (1)\n* ✅ **prom** — a thing\n' > "$INST/$AB_AWAITING"
 
 # THE COMMAND hooks.json REGISTERS, read out of the file and never retyped here. A
 # harness that ran `--format json` of its own accord would stay green through a
@@ -187,7 +187,7 @@ assert "…which is a real difference, not an equality dressed up" \
 
 # NO MARKDOWN MAY REACH THIS CHANNEL. `**bold**` arrives literal here — measured — so a
 # mechanism chosen for the relay path must not leak onto this one. (The awaiting ITEM in the
-# fixture contains `**approve**`, which is bundle-authored data the banner quotes verbatim
+# fixture contains `**prom**`, which is bundle-authored data the banner quotes verbatim
 # and must keep quoting verbatim; the assertion is scoped to the lines the hook composes.)
 COMPOSED="$(sed -n '/BEGIN AWAITING ITEMS/,/END AWAITING ITEMS/!p' <<<"$AC")"
 assert "the lines the banner composes carry no markdown emphasis" "$(hasnt '**' "$COMPOSED")"

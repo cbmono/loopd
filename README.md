@@ -144,7 +144,7 @@ A walkthrough of the first hour, including what to expect at each step:
 ## What needs you
 
 loopd keeps one short list: the things only a person can decide. Each item carries a glyph
-for what it needs — ✅ approve · ❓ answer · 🔀 merge · ⛔ unblock · 🏁 close — and a link
+for what it needs — ✅ prom · ❓ answer · 🔀 merge · ⛔ unblock · 🏁 close — and a link
 to the task or PR.
 
 Everything else, including work in progress, stays off that list on purpose. A list you scroll

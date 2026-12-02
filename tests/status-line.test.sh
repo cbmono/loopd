@@ -81,7 +81,7 @@ mk() { # <dir> — a bundle with 2 in-progress tasks, 1 in review, 3 awaiting it
 
 ## 🔴 Awaiting you (3)
 * 🔀 **merge** — [a](/projects/proj-a/tasks/task-001.md)
-* ✅ **approve** — [b](/projects/proj-a/tasks/task-003.md)
+* ✅ **prom** — [b](/projects/proj-a/tasks/task-003.md)
 * ❓ **answer** — [c](/projects/proj-a/tasks/task-004.md)
 
 ## Something else

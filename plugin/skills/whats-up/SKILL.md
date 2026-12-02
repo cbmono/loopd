@@ -20,7 +20,8 @@ of `/loopd:answer` takes it.
 **A command you ask the human to run goes on its own line as inline code** — never a bullet,
 number or fenced block, so it pastes into a shell as is. The relayed rows stay unchanged.
 
-The numbers are the ones the human's next reply addresses. The reply vocabulary and its
+The numbers are the ones the human's next reply addresses, and each row ends with that
+reply as inline code (`prom 3`); a reply several rows share is one more line (`prom 3-19 21 22`). The reply vocabulary and its
 promote/merge carve-out live in the instance `CLAUDE.md` → "Reporting progress"; follow
 them there, not from a copy here.
 

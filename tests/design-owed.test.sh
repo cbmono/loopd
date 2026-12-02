@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # design-owed.test.sh — a build project whose drafts are all refined and that has no
 # design.md is owed work: the digest names it and step 2, `tick-delta.sh check` never reads a
-# clean tree IDLE past it, and its ✅ approve rows say `no design yet`.
+# clean tree IDLE past it, and its ✅ prom rows say `no design yet`.
 #
 # Why (2026-11-18): a build project's drafts were all refined in one pass. The digest named
 # step 2 for the missing design.md but printed no line saying so, `check` raised no DELTA,
 # and once the tree was clean every tick went IDLE: the design was never drawn, and later
-# ticks rendered the drafts as approve rows with no design link and no pre_mortem.
+# ticks rendered the drafts as prom rows with no design link and no pre_mortem.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -94,26 +94,26 @@ rm -f "$P/tasks/task-003-c.md"
 rm -f "$P"/tasks/*.md; commit
 ok "a project with no task at all → no design owed line" "$(digest | grep -c '^design owed ')" 0
 
-echo "== build-awaiting.sh: the approve row says no design yet =="
+echo "== build-awaiting.sh: the prom row says no design yet =="
 refined task-001-a.md
 rendered() { : > "$TMP/AWAITING.md"; bash "$INST/scripts/build-awaiting.sh" --instance "$INST" --out "$TMP/AWAITING.md" >/dev/null 2>&1; echo $?; }
-approve_row() { rendered >/dev/null; grep -F '**approve**' "$TMP/AWAITING.md"; }
-row="$(approve_row)"
-ok "no design.md → the approve row stays"              "$(printf '%s\n' "$row" | grep -c '^\* ✅ \*\*approve\*\*')" 1
+prom_row() { rendered >/dev/null; grep -F '**prom**' "$TMP/AWAITING.md"; }
+row="$(prom_row)"
+ok "no design.md → the prom row stays"              "$(printf '%s\n' "$row" | grep -c '^\* ✅ \*\*prom\*\*')" 1
 ok "…marked no design yet"                             "$(printf '%s\n' "$row" | grep -c ' · no design yet · ')" 1
-design; row="$(approve_row)"
+design; row="$(prom_row)"
 ok "design.md present → not marked"                    "$(printf '%s\n' "$row" | grep -c 'no design yet')" 0
 ok "…and the row links it instead"                     "$(printf '%s\n' "$row" | grep -c '\[design\](/projects/a/design.md)')" 1
 rm -f "$P/design.md"; project research active
 ok "a research project renders (exit 0)"               "$(rendered)" 0
-row="$(grep -F '**approve**' "$TMP/AWAITING.md")"
-ok "…with its approve row"                             "$(printf '%s\n' "$row" | grep -c '^\* ✅ \*\*approve\*\*')" 1
+row="$(grep -F '**prom**' "$TMP/AWAITING.md")"
+ok "…with its prom row"                             "$(printf '%s\n' "$row" | grep -c '^\* ✅ \*\*prom\*\*')" 1
 ok "…never marked no design yet"                       "$(printf '%s\n' "$row" | grep -c 'no design yet')" 0
 project '"research"' active
-ok "a quoted research kind → never marked"             "$(approve_row | grep -c 'no design yet')" 0
+ok "a quoted research kind → never marked"             "$(prom_row | grep -c 'no design yet')" 0
 printf -- '---\ntype: Task\nkind: research\nstatus: draft\nacceptance_criteria: [ "x" ]\n---\n' > "$P/tasks/task-001-a.md"
 project build active
-ok "a research-kind draft in a build project follows the project" "$(approve_row | grep -c 'no design yet')" 1
+ok "a research-kind draft in a build project follows the project" "$(prom_row | grep -c 'no design yet')" 1
 refined task-001-a.md
 
 echo "== mutant: without the design owed print the harness fails =="

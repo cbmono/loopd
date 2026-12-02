@@ -114,14 +114,15 @@ hand-off text and icons follow `.claude/output-styles/brief.md`, the source of t
 - **Lead with the outcome**, in one sentence.
 - **Tables over paragraphs** for anything with more than two of a thing.
 - **What needs a decision goes last, and short** — one line per item, ending
-  `Recommend: <answer> — <reason>`, nothing after. A lone merge or close whose verb is
-  the advice carries none; a choice, or advice other than the verb (wait), keeps it.
+  `Recommend: <answer> — <reason>`, nothing after but its reply as inline code
+  (`prom 3`). A lone merge or close whose verb is the advice carries none; a choice, or
+  advice other than the verb (wait), keeps it.
 
 Reasoning belongs where it is durable — the task doc, the commit message, a
 `Finding` — not in a status message.
 
 **Replies to a `Needs you:` list are shorthand.** Numbers address your most recent
-one; `1 n 2`, `1,2`, `1+2`, `1 2 3` and `1. and 2.` are the same; `all` takes
+one; `1 n 2`, `1,2`, `1+2`, `1 2 3` and `1. and 2.` are the same; `3-19` is a range; `all` takes
 every item, `skip N`/`not N` drops one; `em`/`them`/`those` take every item that reply named.
 A bare number is complete — the item's verb glyph is its verb. Verbs: `prom`/`prm` promote,
 `appr`/`ok` approve, `mrg` merge, `cls` close project, `disp`/`tick` dispatch, `dr` dry run,
@@ -133,6 +134,8 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
   or `mrg`; a bare number whose glyph is promote or merge gets a one-line confirmation and
   no action** — they are the two human authorities, and a typo must not fire one. A `👉 do`
   row is your own job: a number on it runs none of its text.
+- **A range acts only on rows of the typed verb**: any other row in it, or a list replaced
+  since printing, gets a one-line confirmation and no action.
 - **A list a tick, agent report or board refresh has replaced since you printed it is
   reprinted, numbered, before you act on a number.**
 - **A number that could fit an earlier list whose items are done: confirm the mapping

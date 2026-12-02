@@ -625,7 +625,7 @@ run
 assert "…and the board ON with nothing rendered SPEAKS, it is not silence" \
   "$(has 'Board   enabled, but never rendered' "$OUT")"
 
-printf '## 🔴 Awaiting you (1)\n* ✅ **approve** — a thing\n' > "$INST/$AB_AWAITING"
+printf '## 🔴 Awaiting you (1)\n* ✅ **prom** — a thing\n' > "$INST/$AB_AWAITING"
 run
 assert "…and an AWAITING item DOES print"     "$(has '🔔 1 item needs you' "$OUT")"
 rm -f "$INST/$AB_AWAITING"
@@ -686,7 +686,7 @@ assert "…nor its body"                                  "$(hasnt 'LEAK THIS BO
 assert "…nor even the project slug"                     "$(hasnt 'demo' "$OUT")"
 # NON-VACUITY FOR THE WHOLE SECTION: the banner still fires on this same instance, so the
 # eight absences above are absences and not a dead hook.
-printf '## 🔴 Awaiting you (1)\n* ✅ **approve** — a thing\n' > "$INST/$AB_AWAITING"
+printf '## 🔴 Awaiting you (1)\n* ✅ **prom** — a thing\n' > "$INST/$AB_AWAITING"
 run
 assert "…while the banner is very much alive on the same instance" \
   "$(has '🔔 1 item needs you' "$OUT")"
@@ -699,7 +699,7 @@ echo "== 6. the settings block degrades, it does not explode =="
 # The banner must lose the block it cannot compute and keep everything else, silently: a
 # hook that printed an interpreter error at every session start would be worse than one
 # that omits a section.
-printf '## 🔴 Awaiting you (1)\n* ✅ **approve** — a thing\n' > "$INST/$AB_AWAITING"
+printf '## 🔴 Awaiting you (1)\n* ✅ **prom** — a thing\n' > "$INST/$AB_AWAITING"
 # The LAYOUT resolver travels with it and resolve-config.sh does not: since 3.0 the hook
 # cannot name one bundle file without bundle-paths.sh, so an orphan with neither would be
 # asserting about a hook that stopped at line one rather than one that lost a block.
@@ -871,7 +871,7 @@ run
 assert "not a terminal ⇒ no escapes at all"          "$(plain "$OUT")"
 # Every optional section firing at once — the coloured lines outside the two tables.
 mkdir -p "$INST/$AB_BOARD_DIR"; printf '<!doctype html>\n' > "$INST/$AB_BOARD_DIR/board.html"
-printf '## 🔴 Awaiting you (1)\n* ✅ **approve** — a thing\n' > "$INST/$AB_AWAITING"
+printf '## 🔴 Awaiting you (1)\n* ✅ **prom** — a thing\n' > "$INST/$AB_AWAITING"
 run
 assert "…not even from the board and awaiting sections" "$(plain "$OUT")"
 assert "…which did fire"                                "$(has '🔔 1 item needs you' "$OUT")"

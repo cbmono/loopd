@@ -63,7 +63,7 @@ Last refreshed: <ISO>.
 * 🧰 **grant** — [Has questions](/projects/demo/tasks/task-002-b.md) · Q2: install the foo CLI (no recommendation)
 * ⛔ **unblock** — [Stuck](/projects/demo/tasks/task-003-c.md) · waiting on a host account
 * ❓ **answer** — [Has questions](/projects/demo/tasks/task-002-b.md) · Q1: which colour? (no recommendation)
-* ✅ **approve** — [Clean draft](/projects/demo/tasks/task-001-a.md) · unverified · no design yet · refined & clean, promote `draft → ready`
+* ✅ **prom** — [Clean draft](/projects/demo/tasks/task-001-a.md) · unverified · no design yet · refined & clean
 * 🔀 **merge** — [Green](/projects/demo/tasks/task-004-d.md) · [ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7)
 WANT
 sed -E 's/^Last refreshed: .*$/Last refreshed: <ISO>./' "$B/$AB_AWAITING" > "$TMP/got"
@@ -91,7 +91,7 @@ C="$TMP/answered"; inst "$C"; : > "$C/$AB_AWAITING"
 task "$C" task-001-a "Answered" draft '"x"' '"Q1: which colour? --- blue"'
 bash "$SH" --instance "$C" >/dev/null 2>&1
 ok "an answered entry queues nothing"  "$(grep -c '❓ \*\*answer\*\*' "$C/$AB_AWAITING" | tr -d ' ')" 0
-ok "…and the clean draft is an approve" "$(grep -c '✅ \*\*approve\*\*' "$C/$AB_AWAITING" | tr -d ' ')" 1
+ok "…and the clean draft is a prom" "$(grep -c '✅ \*\*prom\*\*' "$C/$AB_AWAITING" | tr -d ' ')" 1
 
 echo
 echo "== an empty queue renders _None._ under the heading, never an empty page =="
@@ -121,7 +121,7 @@ printf '{ "org": "demo", "defaultOwner": "someone-else" }\n' > "$F/instance.conf
 printf '{ "ownerGithubUser": "me" }\n' > "$F/instance.config.local.json"
 task "$F" task-001-a "Theirs" draft '"x"' ''
 bash "$SH" --instance "$F" >/dev/null 2>&1
-ok "the other human's task is not queued" "$(grep -c '✅ \*\*approve\*\*' "$F/$AB_AWAITING" | tr -d ' ')" 0
+ok "the other human's task is not queued" "$(grep -c '✅ \*\*prom\*\*' "$F/$AB_AWAITING" | tr -d ' ')" 0
 
 echo
 echo "== a close row is narrowed by the project's owner, and fails closed =="
@@ -198,8 +198,8 @@ ok "grant: the whole row"        "$(row_is "$L2")" 1
 ok "do: the whole row"           "$(row_is "* 👉 **do** — [Deploy](/projects/demo/tasks/task-002-b.md) · $DQ (recommended: done)")" 1
 ok "review: the decision is the recommendation" \
    "$(row_is '* 👀 **review** — [Demo](/projects/demo/project.md) · D1: no cache — alternatives: redis; why: low load; reversible: yes (recommended: ok)')" 1
-ok "approve: one row, display-only, nothing added" \
-   "$(row_is '* ✅ **approve** — [Clean](/projects/demo/tasks/task-003-c.md) · unverified · no design yet · refined & clean, promote `draft → ready`')" 1
+ok "prom: one row, display-only, nothing added" \
+   "$(row_is '* ✅ **prom** — [Clean](/projects/demo/tasks/task-003-c.md) · unverified · no design yet · refined & clean')" 1
 bash "$SH" --instance "$R" --trailer "$R/projects/demo/tasks/task-001-a.md=pick a colour and a font" >/dev/null 2>&1
 ok "a trailer replaces the questions, once, never their recommendations" \
    "$(row_is '* ❓ **answer** — [Recs](/projects/demo/tasks/task-001-a.md) · pick a colour and a font (Q1 recommended: Blue, the \`brand\` colour; Q3 no recommendation)')" 1
@@ -213,14 +213,14 @@ bash "$SH" --instance "$R" >/dev/null 2>&1
 ok "a long recommendation is capped at a word" "$(grep -cE 'which colour\? \(recommended: (word ){30,32}…\)$' "$R/$AB_AWAITING" | tr -d ' ')" 1
 
 # A LIST IT CANNOT PARSE IS NOT AN EMPTY LIST. Swallowing the parser's exit renders the
-# draft as a clean `approve` row with its unresolved questions still on the page, which is
+# draft as a clean `prom` row with its unresolved questions still on the page, which is
 # the one row a human acts on without reading further.
 H="$TMP/unparsable"; inst "$H"; : > "$H/$AB_AWAITING"
 task "$H" task-001-a "Broken" draft '"x"' '"Q1: unterminated'
 cp "$H/$AB_AWAITING" "$TMP/unparsable.before"
 ok "an unreadable open_questions list is exit 3" \
    "$(bash "$SH" --instance "$H" >/dev/null 2>&1; echo $?)" 3
-ok "…and never an approve row"  "$(grep -c 'approve' "$H/$AB_AWAITING" | tr -d ' ')" 0
+ok "…and never a prom row"  "$(grep -c '\*\*prom\*\*' "$H/$AB_AWAITING" | tr -d ' ')" 0
 ok "…leaving the page as it was" \
    "$(cmp -s "$H/$AB_AWAITING" "$TMP/unparsable.before" && echo yes || echo no)" yes
 
@@ -301,7 +301,7 @@ bash "$SH" --instance "$G" >/dev/null 2>&1
 grow="$(grep '^\* ' "$G/$AB_AWAITING")"
 ok "the newest grant trails the row, escaped" "$([[ "$grow" == *' · grant: then \*promote\*' ]] && echo yes || echo "$grow")" yes
 ok "…the older one is not shown" "$(grep -c 'wait for CI' "$G/$AB_AWAITING" | tr -d ' ')" 0
-ok "…it is still the one approve row" "$(grep -c '^\* ✅ \*\*approve\*\*' "$G/$AB_AWAITING" | tr -d ' ')/$(grep -c '^\* ' "$G/$AB_AWAITING" | tr -d ' ')" 1/1
+ok "…it is still the one prom row" "$(grep -c '^\* ✅ \*\*prom\*\*' "$G/$AB_AWAITING" | tr -d ' ')/$(grep -c '^\* ' "$G/$AB_AWAITING" | tr -d ' ')" 1/1
 ok "…and the draft stays draft" "$(sed -n 's/^status: //p' "$GT")" draft
 sed -i.bak 's/: grant — /: granted — /' "$GT"
 bash "$SH" --instance "$G" >/dev/null 2>&1

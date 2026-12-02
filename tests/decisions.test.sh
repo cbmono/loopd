@@ -44,7 +44,7 @@ ok "the default pair creates a missing answered_questions: too" \
    "$(printf -- '---\nopen_questions: [ "Q1: a --- b" ]\n---\n' > "$TMP/t.md"; bash "$S/fold-answers.sh" "$TMP/t.md" >/dev/null 2>&1; echo "$?:$(grep -c '^answered_questions:' "$TMP/t.md")")" "0:1"
 
 echo
-echo "== the 👀 review row: one per unanswered D<n>, before approve, mine/held gated =="
+echo "== the 👀 review row: one per unanswered D<n>, before prom, mine/held gated =="
 I="$TMP/inst"; mkdir -p "$I/projects/demo/tasks" "$I/$AB_DIR"; : > "$I/$AB_AWAITING"
 printf '{ "org": "demo" }\n' > "$I/instance.config.json"; printf "# SCHEMA\n" > "$I/$AB_SCHEMA"
 proj() { # <slug> <title> <extra frontmatter>
@@ -61,9 +61,9 @@ AW="$I/$AB_AWAITING"
 ok "one review row per unanswered D<n>" "$(grep -c '\*\*review\*\*' "$AW" | tr -d ' ')" 1
 ok "…glyph after \`* \`, linking project.md" \
    "$(grep -cF "* 👀 **review** — [Demo](/projects/demo/project.md) · $D3" "$AW" | tr -d ' ')" 1
-ok "…sorted before approve" \
-   "$(awk '/\*\*review\*\*/ && !r {r=NR} /\*\*approve\*\*.*Demo task/ {a=NR} END {print (r && a && r < a) ? "yes" : "no"}' "$AW")" yes
-ok "…without withholding it" "$(grep -c '\*\*approve\*\*' "$AW" | tr -d ' ')" 2
+ok "…sorted before prom" \
+   "$(awk '/\*\*review\*\*/ && !r {r=NR} /\*\*prom\*\*.*Demo task/ {a=NR} END {print (r && a && r < a) ? "yes" : "no"}' "$AW")" yes
+ok "…without withholding it" "$(grep -c '\*\*prom\*\*' "$AW" | tr -d ' ')" 2
 ok "no decisions: key ⇒ 0 review rows" "$(grep -c 'review\*\* — \[Plain' "$AW" | tr -d ' ')" 0
 proj theirs Theirs "owner: someone-else
 decisions: [ \"$D1\" ]

@@ -221,7 +221,7 @@ hook_run() { OUT="$(CLAUDE_PLUGIN_ROOT="$PLUGROOT" CLAUDE_PROJECT_DIR="$INST" ba
              ERR="$(cat "$TMP/stderr" 2>/dev/null || true)"; }
 
 mkdir -p "$INST/$AB_BOARD_DIR"; printf '<!doctype html>\n' > "$INST/$AB_BOARD_DIR/board.html"
-printf '## 🔴 Awaiting you (1)\n* ✅ **approve** — a thing\n' > "$INST/$AB_AWAITING"
+printf '## 🔴 Awaiting you (1)\n* ✅ **prom** — a thing\n' > "$INST/$AB_AWAITING"
 hook_run
 assert "the registered command exits 0"                "$(eq "$RC" 0)"
 assert "…with nothing on stderr"                       "$(eq "$ERR" '')"
@@ -378,7 +378,7 @@ assert "…and NONE of it reached the human's channel" \
 assert "…nor did the forged brace or the quoted run"   "$(hasnt 'forged' "$SM")"
 assert "…and the user-visible copy still equals the text banner" \
   "$(eq "$(strip_sgr "$SM")" "$(CLAUDE_PROJECT_DIR="$INST" bash "$HOOK" 2>/dev/null)")"
-printf '## 🔴 Awaiting you (1)\n* ✅ **approve** — a thing\n' > "$INST/$AB_AWAITING"
+printf '## 🔴 Awaiting you (1)\n* ✅ **prom** — a thing\n' > "$INST/$AB_AWAITING"
 
 # =======================================================================================
 echo "== 4. the missing-file cases — the channel stays well formed, or stays silent =="
@@ -400,7 +400,7 @@ assert "…on the model's channel as well" \
 for missing in AWAITING.md SNAPSHOT.json .board-live/board.html; do
   mkdir -p "$INST/$AB_BOARD_DIR"
   printf '<!doctype html>\n' > "$INST/$AB_BOARD_DIR/board.html"
-  printf '## 🔴 Awaiting you (1)\n* ✅ **approve** — a thing\n' > "$INST/$AB_AWAITING"
+  printf '## 🔴 Awaiting you (1)\n* ✅ **prom** — a thing\n' > "$INST/$AB_AWAITING"
   printf '{ "projects": [] }\n' > "$INST/$AB_SNAPSHOT"
   rm -rf "${INST:?}/$missing"
   hook_run
@@ -561,7 +561,7 @@ if [ -f "$AB" ]; then
   # mechanism chosen for the relay would arrive there as two asterisks per marker. The
   # human's field carries no bundle-authored text at all, so it is asserted whole; the
   # model's is asserted OUTSIDE the fenced awaiting block, because the item in this fixture
-  # is `✅ **approve** — a thing` and that is quoted data the banner must keep verbatim.
+  # is `✅ **prom** — a thing` and that is quoted data the banner must keep verbatim.
   hook_run
   assert "no literal \`**\` in the field the human reads" \
     "$(hasnt '**' "$(field "$OUT" systemMessage)")"
@@ -586,7 +586,7 @@ STUBBIN="$TMP/stubbin"; mkdir -p "$STUBBIN"
 # §4 emptied the fixture. The awaiting queue is put back because these fallbacks are also
 # where the model's copy has to survive, and an absent AWAITING.md would make that half of
 # the section vacuously true.
-printf '## 🔴 Awaiting you (1)\n* ✅ **approve** — a thing\n' > "$INST/$AB_AWAITING"
+printf '## 🔴 Awaiting you (1)\n* ✅ **prom** — a thing\n' > "$INST/$AB_AWAITING"
 
 # BOTH FALLBACKS PRODUCE ONE STREAM, AND THAT STREAM'S READER IS THE MODEL — this is the
 # stdout settings.json aimed at the session's context, so what it must carry is the MODEL's
@@ -677,7 +677,7 @@ hasnt_sm() { # <stdout> <needle> -> 0 when the needle is NOT in the field a HUMA
   grep -qF -- "$2" <<<"$sm" && echo 1 || echo 0
 }
 BOARD_DIR="$INST/$AB_BOARD_DIR"
-printf '## 🔴 Awaiting you (2)\n* ✅ **approve** — a thing\n* ❓ **answer** — another\n' > "$INST/$AB_AWAITING"
+printf '## 🔴 Awaiting you (2)\n* ✅ **prom** — a thing\n* ❓ **answer** — another\n' > "$INST/$AB_AWAITING"
 
 # --- state 1: enabled and rendered. UNCHANGED, pinned against a literal fixture ---------
 mkdir -p "$BOARD_DIR"; printf '<!doctype html>\n<h1>board</h1>\n' > "$BOARD_DIR/board.html"
@@ -822,7 +822,7 @@ printf '## 🔴 Awaiting you (3)\n* a\n* b\n* c\n' > "$INST/$AB_AWAITING"
 hook_run
 assert "…while AWAITING.md still moves the human's copy" \
   "$([ "$(field "$OUT" systemMessage)" != "$SM" ] && echo 0 || echo 1)"
-printf '## 🔴 Awaiting you (2)\n* ✅ **approve** — a thing\n* ❓ **answer** — another\n' > "$INST/$AB_AWAITING"
+printf '## 🔴 Awaiting you (2)\n* ✅ **prom** — a thing\n* ❓ **answer** — another\n' > "$INST/$AB_AWAITING"
 hook_run
 SM="$(field "$OUT" systemMessage)"
 AC="$(field "$OUT" hookSpecificOutput.additionalContext)"

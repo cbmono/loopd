@@ -629,7 +629,7 @@ P1 · supersede · duplicate · status=superseded · keeper · 1234567890-412 ·
 - **The report is a task document** because `AWAITING.md` is derived and rewritten by every
   tick: a row written into that file directly is deleted by the next one. It
   is a `draft` carrying one `open_questions` entry, so it renders as `❓ answer` and never as
-  `✅ approve` — **a report is never promoted to `ready`**, which would dispatch an agent and
+  `✅ prom` — **a report is never promoted to `ready`**, which would dispatch an agent and
   make a second apply path. Declining it is `status: cancelled`.
 - **Apply writes what the report names and this exclusion set:** the regenerated
   `knowledge/index.md`, one `ledger:` entry per touched item, the report's own `status:
