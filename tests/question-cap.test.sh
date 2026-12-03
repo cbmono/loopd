@@ -41,6 +41,7 @@ doc() { # <file> <open_questions block> <answered block> <advisor_notes lines>..
 notes() { bash "$FOLD" --list "$1" advisor_notes; }
 concerns() { notes "$1" | grep -v 'approach critique —'; }
 cap() { local a=(); while IFS= read -r l; do a+=("$l"); done < <(concerns "$1" | grep -v ' · merged: '); bash "$QC" "$1" ${a[@]+"${a[@]}"}; }
+yd() { local o; o="$(bash "$YD" "$@" 2>&1)"; printf '%s\n' "${o%%$'\n'*}"; }
 verbs() { cut -d' ' -f1-2 <<<"$1" | tr '\n' ' ' | sed 's/ $//'; }
 
 R='2026-12-01T10:00:00Z · advisor: approach critique — no concerns'
@@ -91,14 +92,14 @@ s = s.replace("open_questions: [ ]", 'open_questions:\n  - "%s"' % e, 1)
 s = s.replace("## Question details\n", "## Question details\n\n### Q4\nRecommendation: yes\nOptions:\n1. yes\n2. no\n", 1)
 open(p, "w", encoding="utf-8").write(s)
 PY
-ok "yolo-default.sh prints auto" "$(bash "$YD" "$T" "$E" 2>&1 | head -n1)" "auto yes"
+ok "yolo-default.sh prints auto" "$(yd "$T" "$E")" "auto yes"
 doc "$T" "\n  - \"$E\"" '' "$R" "$C4 · deferred"
 python3 - "$T" <<'PY'
 import sys
 p = sys.argv[1]; s = open(p, encoding="utf-8").read()
 open(p, "w", encoding="utf-8").write(s.replace("## Question details\n", "## Question details\n\n### Q4\nRecommendation: yes\n", 1))
 PY
-ok "…but a leftover marker makes it escalate untagged" "$(bash "$YD" "$T" "$E" 2>&1 | head -n1)" "escalate untagged"
+ok "…but a leftover marker makes it escalate untagged" "$(yd "$T" "$E")" "escalate untagged"
 
 echo "== AC3: duplicates merge into one question, class-preserving, same task only =="
 D='2026-12-01T10:00:0%sZ · Does the cache survive a restart?  [class: gate]'
