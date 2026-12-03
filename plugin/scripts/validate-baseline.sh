@@ -40,8 +40,11 @@ vb_trusted() { # <bundle root> <file relative to it> -> 0, or 1 with the reason 
   [ -z "$(git -C "$1" status --porcelain -- "$2" 2>/dev/null)" ] || { echo "$2 has uncommitted changes"; return 1; }
   who="$(git -C "$1" log -1 --format=%an -- "$2" 2>/dev/null)"
   [ -n "$who" ] || { echo "$2 was never committed"; return 1; }
-  d="$(dirname "${BASH_SOURCE[0]:-$0}")"
+  f="${BASH_SOURCE[0]:-$0}"
+  if [ -L "$f" ]; then t="$(readlink "$f")"; case "$t" in /*) f="$t" ;; *) f="$(dirname "$f")/$t" ;; esac; fi
+  d="$(dirname "$f")"
   if [ -L "$d" ]; then t="$(readlink "$d")"; case "$t" in /*) d="$t" ;; *) d="$(dirname "$d")/$t" ;; esac; fi
+  [ -f "$d/../.claude-plugin/plugin.json" ] || { echo "the plugin's agent list is unreadable"; return 1; }
   roles="$(for f in "$d"/../agents/*.md; do if [ -f "$f" ]; then basename "$f" .md; fi; done)"
   [ -n "$roles" ] || { echo "the plugin's agent list is unreadable"; return 1; }
   if grep -qxF -- "$who" <<<"$roles"; then echo "$2 was last committed by $who, not a human"; return 1; fi

@@ -645,6 +645,14 @@ assert "an uncommitted baseline is read raw, with a warning" "$([[ $RC -eq 1 ]] 
 BGIT project-manager add -A && BGIT project-manager commit -qm baseline
 run --baseline
 assert "a baseline last committed by a role is read raw" "$([[ $RC -eq 1 ]] && [[ "$(saw 'last committed by project-manager, not a human')" == 0 ]] && echo 0 || echo 1)"
+LONE="$TMP/lone"; mkdir -p "$LONE/scripts" "$LONE/agents"; cp "$(dirname "$VALIDATOR")/validate-baseline.sh" "$LONE/scripts/"
+printf '# roster\n' > "$LONE/agents/index.md"
+LONE_RC=0; LONE_OUT="$(bash -c '. "$1"; vb_trusted . .loopd/validate-baseline.txt' _ "$LONE/scripts/validate-baseline.sh")" || LONE_RC=$?
+assert "outside the plugin tree no agent list is trusted, so a role's baseline stays unread" \
+  "$([[ $LONE_RC -eq 1 && "$LONE_OUT" == *"agent list is unreadable"* ]] && echo 0 || echo 1)"
+ln -s "$(dirname "$VALIDATOR")/validate-baseline.sh" "$LONE/linked.sh"
+assert "…while a link to the plugin's own copy still names the role" \
+  "$([[ "$(bash -c '. "$1"; vb_trusted . .loopd/validate-baseline.txt' _ "$LONE/linked.sh" || true)" == *"by project-manager, not a human"* ]] && echo 0 || echo 1)"
 BGIT Alice commit -q --allow-empty -m noop; echo >> .loopd/validate-baseline.txt; BGIT Alice commit -qam human
 run --baseline
 assert "every error baselined => exit 0" "$([[ $RC -eq 0 ]] && echo 0 || echo 1)"
