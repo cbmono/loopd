@@ -10,10 +10,11 @@ import os
 import re
 import subprocess
 import sys
+from urllib.parse import quote
 
 CAP, MAX_URLS, MAX_HANDOFFS = 10, 10, 20
-PR = re.compile(r"https://([\w.-]+)/([\w.-]+)/([\w.-]+)/pull/(\d+)")
-RUN = re.compile(r"https://([\w.-]+)/([\w.-]+)/([\w.-]+)/actions/(runs|workflows)/([\w.-]*[\w-])")
+PR = re.compile(r"https://(github\.com)/([\w.-]+)/([\w.-]+)/pull/(\d+)")
+RUN = re.compile(r"https://(github\.com)/([\w.-]+)/([\w.-]+)/actions/(?:(runs)/(\d+)|(workflows)/([\w.-]*[\w-]))")
 SHA = re.compile(r"[0-9a-f]{40}")
 here, store_rel, tasks = sys.argv[1], sys.argv[2], sys.argv[3:]
 
@@ -41,7 +42,7 @@ def root_of(task):
 def task_prs(src):
     fm = src.split("\n---", 1)[0]
     m = re.search(r"^pr:(.*(?:\n[ \t-].*)*)", fm, re.M)
-    return sorted(set(u.group(0) for u in PR.finditer(m.group(1)))) if m else []
+    return sorted(set(re.findall(r"https://[^\] ,\"']+/pull/[0-9]+", m.group(1)))) if m else []
 
 
 def waited(h, host, owner, repo):
@@ -49,18 +50,21 @@ def waited(h, host, owner, repo):
                if PR.fullmatch(u).group(1, 2, 3) == (host, owner, repo) and SHA.fullmatch(h["merge"].get(u, ""))]
     if commits:
         return commits
-    pairs = zip(h["task_prs"], h["heads"]) if len(h["task_prs"]) == len(h["heads"]) else []
+    pairs = zip(h["task_prs"], h["heads"]) if len(h["task_prs"]) == len(h["heads"]) == 1 else []
     return [t for u, t in pairs if PR.fullmatch(u).group(1, 2, 3) == (host, owner, repo) and SHA.fullmatch(t)]
 
 
 def run_green(h, m):
-    host, owner, repo, kind, ref = m.groups()
+    host, owner, repo = m.group(1, 2, 3)
+    kind, ref = (m.group(4), m.group(5)) if m.group(4) else (m.group(6), m.group(7))
     commits = waited(h, host, owner, repo)
     if not commits:
         return "no-commit"
     base = "repos/%s/%s" % (owner, repo)
     wf = gh(host, "%s/actions/runs/%s" % (base, ref), ".workflow_id") if kind == "runs" else ref
-    branch = gh(host, base, ".default_branch")
+    if not re.fullmatch(r"[\w.-]+", wf):
+        raise Unknown()
+    branch = quote(gh(host, base, ".default_branch"), safe="")
     runs = json.loads(gh(host, "%s/actions/workflows/%s/runs?branch=%s&per_page=10" % (base, wf, branch)))
     runs = sorted((r for r in runs.get("workflow_runs", []) if str(r.get("created_at", "")) > h["stamp"]),
                   key=lambda r: r["created_at"], reverse=True)

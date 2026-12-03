@@ -207,7 +207,7 @@ heads_at() { # -> one token per `pr:` URL: its head, `merged`, or `unknown`; `no
 
 filed_prs() { # -> `filed pr <url> <STATE> <head> <merge>` per PR URL in the needs (10 at most)
   local prs st u l
-  prs="$(printf '%s\n' "$needs" | grep -oE 'https://[A-Za-z0-9.-]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+' | awk '!s[$0]++' | head -10)"
+  prs="$(printf '%s\n' "$needs" | grep -oE 'https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+' | awk '!s[$0]++' | head -10)"
   [ -n "$prs" ] || return 0
   st="$(bash "$HERE/pr-states.sh" $prs 2>/dev/null)" || st=""
   for u in $prs; do

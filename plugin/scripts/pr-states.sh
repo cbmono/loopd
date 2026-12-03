@@ -6,7 +6,7 @@
 #
 #   pr-states.sh <pr-url>...  -> one line per URL, in order: `<url> <STATE> <head> <merge|->`
 #
-# Exit 0 every URL read · 2 unknown (a URL it cannot parse, two hosts, no `gh`, a failed,
+# Exit 0 every URL read · 2 unknown (a URL it cannot parse or not on github.com, no `gh`, a failed,
 # partial or capped read; prints nothing) · 1 usage. Verified by tests/session-handoff.test.sh.
 set -uo pipefail
 unset CDPATH
@@ -20,7 +20,7 @@ q="$(python3 - "$@" <<'PY'
 import re, sys
 hosts, parts = set(), []
 for i, u in enumerate(sys.argv[1:]):
-    m = re.fullmatch(r"https://([\w.-]+)/([\w.-]+)/([\w.-]+)/pull/(\d+)", u)
+    m = re.fullmatch(r"https://(github\.com)/([\w.-]+)/([\w.-]+)/pull/(\d+)", u)
     if not m:
         sys.exit(2)
     hosts.add(m.group(1))
