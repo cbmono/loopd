@@ -2087,6 +2087,30 @@ PR_ROWS="$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["rows"])' 
 assert "…and counts.sh counts register.ts's $PR_ROWS rows" "$([ "$(need)" = "$PR_ROWS/$PR_ROWS" ] && [ "$(snapn)" = "$PR_ROWS" ] && echo 0 || echo 1)"
 assert "…and not one SENTINEL reaches the snapshot" "$(fhasnt 'SENTINEL' "$AWJ")"
 
+echo "== stored row ids reach \`awaiting_items\` and \`awaiting_all\` (session-friction/task-003) =="
+cat > "$AWI/$AB_AWAITING" <<'AW'
+## 🔴 Awaiting you (3)
+* 👀 **review** #4 — [Alpha](/projects/alpha/project.md) · D1: SENTINEL-DECISION (recommended: ok)
+* 👀 **review** #5 — [Alpha](/projects/alpha/project.md) · D2: SENTINEL-DECISION (recommended: ok)
+* ✅ **prom** #12 — [Ship it](/projects/alpha/tasks/task-001.md) · SENTINEL-PROM
+
+All items at once, with the recommendations: `ok 4 5; prom 12`
+AW
+( cd "$AWI" && bash "$TPL/plugin/scripts/write-snapshot.sh" --quiet )
+assert "each item carries its stored id as a number" "$(yes_if python3 -c '
+import json,sys; sys.exit(0 if [i["id"] for i in json.load(open(sys.argv[1]))["awaiting_items"]] == [4, 5, 12] else 1)' "$AWJ")"
+assert "awaiting_all names the stored ids" "$(yes_if python3 -c '
+import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("awaiting_all") == "ok 4 5; prom 12" else 1)' "$AWJ")"
+assert "…and not one SENTINEL reaches the snapshot" "$(fhasnt 'SENTINEL' "$AWJ")"
+sed -i.bak 's/^\* ✅ \*\*prom\*\* #12 /* ✅ **prom** /' "$AWI/$AB_AWAITING"
+( cd "$AWI" && bash "$TPL/plugin/scripts/write-snapshot.sh" --quiet )
+assert "a row with no id is null, and a line over mixed rows is left out" "$(yes_if python3 -c '
+import json,sys; d=json.load(open(sys.argv[1])); sys.exit(0 if d["awaiting_items"][2]["id"] is None and "awaiting_all" not in d else 1)' "$AWJ")"
+assert "the header contract names the id field" "$(fhas 'one {verb, slug, task, decision, id} per AWAITING.md item' "$TPL/plugin/scripts/write-snapshot.sh")"
+assert "_carries names the stored id and that awaiting_all carries ids" "$(yes_if python3 -c '
+import json,sys; c=json.load(open(sys.argv[1]))["_carries"]
+sys.exit(0 if "stored id NUMBER" in c and "reply verbs and stored row ids" in c else 1)' "$AWJ")"
+
 echo
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

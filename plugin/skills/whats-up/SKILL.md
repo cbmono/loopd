@@ -1,6 +1,6 @@
 ---
 name: whats-up
-description: What's next, and what do you need from me? Reprints the Needs-you queue from AWAITING.md, numbered, with when it was last refreshed, and ends with the working agents and their tasks. Read-only.
+description: What's next, and what do you need from me? Reprints the Needs-you queue from AWAITING.md under its stored row ids, with when it was last refreshed, and ends with the working agents and their tasks. Read-only.
 allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/whats-up.sh)
 ---
 
@@ -20,8 +20,9 @@ of `/loopd:answer` takes it.
 **A command you ask the human to run goes on its own line as inline code** — never a bullet,
 number or fenced block, so it pastes into a shell as is. The relayed rows stay unchanged.
 
-The numbers are the ones the human's next reply addresses, and each row ends with that
-reply as inline code (`prom 3`); a reply several rows share is one more line (`prom 3-19 21 22`), and a list of two or
+The numbers are the ones the human's next reply addresses — each row's stored id (`- #7 …`),
+which does not shift when the queue changes, or its position on a page rendered before ids —
+and each row ends with that reply as inline code (`prom 7`); a reply several rows share is one more line (`prom 3-19 21 22`), and a list of two or
 more may end with one unnumbered all-at-once line (`prom 1 2; ok 3`). The reply vocabulary and its
 promote/merge carve-out live in the instance `CLAUDE.md` → "Reporting progress"; follow
 them there, not from a copy here.

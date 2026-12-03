@@ -327,8 +327,8 @@ printf -- '---\ntype: Task\ntitle: "T"\nstatus: draft\nacceptance_criteria: [ "x
   > "$Q/projects/p/tasks/task-001-t.md"
 bash "$QUEUE" --instance "$Q" >/dev/null 2>&1
 RENDER="$(cat "$Q/$AB_AWAITING" 2>/dev/null || true)"
-ok "the queue layout has a grant verb"     "$(saw_s "$RENDER" '* 🧰 **grant** — [T](/projects/p/tasks/task-001-t.md) · ')" yes
-ok "…distinct from the answer verb"        "$(saw_s "$RENDER" '* ❓ **answer** — [T](/projects/p/tasks/task-001-t.md) · ')" yes
+ok "the queue layout has a grant verb"     "$(saw_s "$RENDER" '* 🧰 **grant** #1 — [T](/projects/p/tasks/task-001-t.md) · ')" yes
+ok "…distinct from the answer verb"        "$(saw_s "$RENDER" '* ❓ **answer** #2 — [T](/projects/p/tasks/task-001-t.md) · ')" yes
 ok "…and says why they are different asks" "$(saw "$QUEUE" 'are different asks, and that is why `grant` has a glyph of')" yes
 ok "…and that the reply mechanism is unchanged" "$(saw "$QUEUE" '**reply mechanism is the same**')" yes
 # The banner's contract: it greps the heading and a `* ` marker. A verb glyph sits AFTER

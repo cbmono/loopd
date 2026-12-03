@@ -33,7 +33,7 @@ proj() {
   for ((i = 1; i <= no; i++)); do printf -- '---\ntype: Task\nstatus: ready\n---\n' > "$d/projects/$s/tasks/o$i.md"; done
 }
 rows() { bash "$AW" --instance "$1" >/dev/null 2>&1; grep -c '^\* ⏳ \*\*continue\*\*' "$1/$AB_AWAITING"; }
-row_for() { grep "^\* ⏳ \*\*continue\*\* — \[$2\]" "$1/$AB_AWAITING"; }
+row_for() { grep "^\* ⏳ \*\*continue\*\* #[0-9]* — \[$2\]" "$1/$AB_AWAITING"; }
 CFG='{ "org": "demo", "continueAfterTasks": 16, "continueAfterDays": 20 }'
 
 echo "== opt-in: an unconfigured bundle never asks =="
@@ -123,7 +123,7 @@ proj "$G" theirs 2026-01-01T00:00:00Z 20 1 "owner: example-user-008"
 printf '{ "ownerGithubUser": "example-user-007" }\n' > "$G/instance.config.local.json"
 rows "$G" >/dev/null
 ok "a paused project is not asked (paused is the answer)" "$(row_for "$G" paused | wc -l | tr -d ' ')" 0
-ok "an all-terminal project gets close, not continue" "$(grep -c '🏁 \*\*close\*\* — \[finished\]' "$G/$AB_AWAITING"):$(row_for "$G" finished | wc -l | tr -d ' ')" 1:0
+ok "an all-terminal project gets close, not continue" "$(grep -c '🏁 \*\*close\*\* #[0-9]* — \[finished\]' "$G/$AB_AWAITING"):$(row_for "$G" finished | wc -l | tr -d ' ')" 1:0
 ok "another human's project stays out of this clone's queue" "$(row_for "$G" theirs | wc -l | tr -d ' ')" 0
 
 echo

@@ -221,7 +221,7 @@ calrow() { sed -n '/^## 🔴/,$p' "$G/$AB_AWAITING" | awk -v k="($1)" 'index($0,
 ok "before: the merge row carries its trailer and the old grant" "$(calrow "/$CAL" | tail -n1)" "  > criteria: ok · grant: old words"
 OUT="$(cd "$TMP" && bash "$ANS" --grant "$G/$CAL" merge once CI is green 2>&1)"; RC=$?
 ok "--grant from another cwd: exit 0"            "$RC,$(grep -c '^awaiting:' <<<"$OUT")" "0,0"
-ok "…the merge row keeps its link and note, drops the trailer, shows the new grant" "$(calrow "/$CAL")" \
+ok "…the merge row keeps its link and note, drops the trailer, shows the new grant" "$(calrow "/$CAL" | sed -E 's/\*\* #[0-9]+ — /** — /')" \
    "$(printf '%s\n%s' '* 🔀 **merge** — [Calendar sync](/projects/calendar/tasks/task-003.md) · [r#5](https://github.com/o/r/pull/5)' '  > criteria: ok · grant: merge once CI is green')"
 ok "…another task's trailer stays"               "$(calrow "/$INV" | sed 's/.* · //')" "waits on mail"
 OUT="$(cd "$TMP" && bash "$ANS" "$G/$INV" --text the account is connected 2>&1)"; RC=$?

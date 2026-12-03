@@ -60,11 +60,11 @@ by each dispatch tick that changed something. Set "awaiting": false in instance.
 Last refreshed: <ISO>.
 
 ## 🔴 Awaiting you (5)
-* 🧰 **grant** — [Has questions](/projects/demo/tasks/task-002-b.md) · Q2: install the foo CLI (no recommendation)
-* ⛔ **unblock** — [Stuck](/projects/demo/tasks/task-003-c.md) · waiting on a host account
-* ❓ **answer** — [Has questions](/projects/demo/tasks/task-002-b.md) · Q1: which colour? (no recommendation)
-* ✅ **prom** — [Clean draft](/projects/demo/tasks/task-001-a.md) · unverified · no design yet · refined & clean
-* 🔀 **merge** — [Green](/projects/demo/tasks/task-004-d.md) · [ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7)
+* 🧰 **grant** #1 — [Has questions](/projects/demo/tasks/task-002-b.md) · Q2: install the foo CLI (no recommendation)
+* ⛔ **unblock** #2 — [Stuck](/projects/demo/tasks/task-003-c.md) · waiting on a host account
+* ❓ **answer** #3 — [Has questions](/projects/demo/tasks/task-002-b.md) · Q1: which colour? (no recommendation)
+* ✅ **prom** #4 — [Clean draft](/projects/demo/tasks/task-001-a.md) · unverified · no design yet · refined & clean
+* 🔀 **merge** #5 — [Green](/projects/demo/tasks/task-004-d.md) · [ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7)
 WANT
 sed -E 's/^Last refreshed: .*$/Last refreshed: <ISO>./' "$B/$AB_AWAITING" > "$TMP/got"
 ok "the rendered page is byte-identical" "$(cmp -s "$TMP/got" "$TMP/want" && echo yes || echo no)" yes
@@ -152,7 +152,7 @@ D="$TMP/deploy"; inst "$D"; : > "$D/$AB_AWAITING"
 DQ='Q1: do: deploy demo/web — https://github.com/demo/web/pull/9 merged, not deployed; answer done once it is live'
 task "$D" task-001-a "Shipped by hand" done '"x"' "\"$DQ\""
 bash "$SH" --instance "$D" >/dev/null 2>&1
-ok "unanswered: one do row on the done task" "$(grep -c '^\* 👉 \*\*do\*\* — \[Shipped by hand\](/projects/demo/tasks/task-001-a.md) · Q1: do: deploy demo/web' "$D/$AB_AWAITING" | tr -d ' ')" 1
+ok "unanswered: one do row on the done task" "$(grep -c '^\* 👉 \*\*do\*\* #1 — \[Shipped by hand\](/projects/demo/tasks/task-001-a.md) · Q1: do: deploy demo/web' "$D/$AB_AWAITING" | tr -d ' ')" 1
 ok "…and no second do row"                   "$(grep -c '^\* 👉' "$D/$AB_AWAITING" | tr -d ' ')" 1
 ok "…and no close row while it is open"     "$(grep -c '^\* 🏁' "$D/$AB_AWAITING" | tr -d ' ')" 0
 task "$D" task-001-a "Shipped by hand" done '"x"' "\"$DQ --- done\""
@@ -192,7 +192,8 @@ task "$R" task-003-c "Clean" draft '"x"' ''
 bash "$SH" --instance "$R" >/dev/null 2>&1
 L1='* ❓ **answer** — [Recs](/projects/demo/tasks/task-001-a.md) · Q1: which colour? (recommended: Blue, the \`brand\` colour); Q3: which font? (no recommendation); Q4: advisor: is the cache bounded?; advisor: is it sound?'
 L2='* 🧰 **grant** — [Recs](/projects/demo/tasks/task-001-a.md) · Q2: install the foo CLI (recommended: yes, with brew)'
-row_is() { grep -cxF -- "$1" "$R/$AB_AWAITING" | tr -d ' '; }
+# The id token is pinned in its own section below; these compare the rest of the row.
+row_is() { sed -E 's/^(\* [^ ]+ \*\*[a-z]+\*\*) #[0-9]+ — /\1 — /' "$R/$AB_AWAITING" | grep -cxF -- "$1" | tr -d ' '; }
 ok "answer: the whole row, each question with its own, escaped" "$(row_is "$L1")" 1
 ok "grant: the whole row"        "$(row_is "$L2")" 1
 ok "do: the whole row"           "$(row_is "* 👉 **do** — [Deploy](/projects/demo/tasks/task-002-b.md) · $DQ (recommended: done)")" 1
@@ -641,6 +642,69 @@ ok "a shallow clone ⇒ the row at once"              "$(closed_on "$TMP/shallow
 ok "…while Z itself, inside the delay, holds it"    "$(closed_on "$Z" 2026-11-03)" 0
 blob="$(g "$Z" rev-parse HEAD:projects/demo/tasks/task-001-a.md)"; rm -f "$Z/.git/objects/${blob:0:2}/${blob:2}"
 ok "an unreadable blob at HEAD fails open: the row" "$(closed_on "$Z" 2026-11-03)" 1
+
+echo
+echo "== stable row ids: assigned once, kept for life, never reused (session-friction/task-003) =="
+R="$TMP/rowids"; inst "$R"; : > "$R/$AB_AWAITING"
+printf -- '---\ntype: Project\ntitle: "Demo"\nstatus: active\ndecisions: [ "D1: no cache", "D2: no queue" ]\n---\n' > "$R/projects/demo/project.md"
+task "$R" task-001-a "Top" draft '"x"' ''
+task "$R" task-002-b "Mid" draft '"x"' ''
+rr() { bash "$SH" --instance "$R" "$@" >/dev/null 2>&1; }
+idof() { awk -v v="$1" -v p="$2" '$0 ~ "^\\* [^ ]+ \\*\\*" v "\\*\\* #[0-9]+ — \\[[^]]*\\]\\(" p "\\)" { sub(/^\* [^ ]+ \*\*[a-z]+\*\* #/, ""); sub(/ .*/, ""); print }' "$R/$AB_AWAITING" | tr '\n' ' ' | sed 's/ $//'; }
+rr
+M="$R/$AB_ROW_IDS/map"
+ok "the map is a directory that ignores itself"        "$([ -d "$R/$AB_ROW_IDS" ] && cat "$R/$AB_ROW_IDS/.gitignore")" '*'
+ok "every row carries '#<id>' right after its verb"     "$(grep -c '^\* [^ ]* \*\*[a-z]*\*\* #[0-9][0-9]* — \[' "$R/$AB_AWAITING" | tr -d ' ')" 4
+ok "two review rows on one project.md get two ids"      "$(idof review /projects/demo/project.md | wc -w | tr -d ' ')/$(idof review /projects/demo/project.md | tr ' ' '\n' | sort -u | wc -l | tr -d ' ')" 2/2
+ok "the map keys on path, verb and entry label"         "$(awk -F'\t' '$2 == "review" { print $4 }' "$M" | tr '\n' ' ')" 'D1 D2 '
+ok "answer, prom and the like carry an empty label"     "$(awk -F'\t' '$2 == "prom" { print "[" $4 "]" }' "$M" | tr -d '\n')" '[][]'
+mid="$(idof prom /projects/demo/tasks/task-002-b.md)"; top="$(idof prom /projects/demo/tasks/task-001-a.md)"
+rm "$R/projects/demo/tasks/task-001-a.md"; rr; rr
+ok "a row above leaves: the survivor keeps its id over two renders" "$(idof prom /projects/demo/tasks/task-002-b.md)" "$mid"
+task "$R" task-003-c "New" draft '"x"' ''; rr
+new="$(idof prom /projects/demo/tasks/task-003-c.md)"
+ok "the top row left and a new row came: a fresh id"   "$([ "$new" -gt "$top" ] && [ "$new" -gt "$mid" ] && echo fresh || echo "reused $new")" fresh
+ok "the map is pruned to live rows"                     "$(grep -c "	/projects/demo/tasks/task-001-a.md	" "$M" | tr -d ' ')" 0
+printf -- '---\ntype: Project\ntitle: "Demo"\nstatus: active\n---\n' > "$R/projects/demo/project.md"
+rm "$R"/projects/demo/tasks/*.md; rr
+ok "the queue empties: the counter does not reset"      "$(sed -n 's/^next	//p' "$M")" "$((new + 1))"
+task "$R" task-004-d "Refill" draft '"x"' ''; rr
+ok "…and the refill takes the next id, never 1"         "$(idof prom /projects/demo/tasks/task-004-d.md)" "$((new + 1))"
+
+echo "== the map: --out, a lost map, a failed write =="
+before="$(cat "$M")"
+cp "$R/$AB_AWAITING" "$TMP/preview.md"; task "$R" task-005-e "Preview" draft '"x"' ''
+bash "$SH" --instance "$R" --out "$TMP/preview.md" >/dev/null 2>&1
+ok "a render to another --out leaves the map untouched" "$([ "$(cat "$M")" = "$before" ] && echo same || echo moved)" same
+ok "…and shows no id it did not store"                  "$(grep -c ' #[0-9]* — ' "$TMP/preview.md" | tr -d ' ')" 0
+rm "$R/projects/demo/tasks/task-005-e.md"; rr
+top="$(idof prom /projects/demo/tasks/task-004-d.md)"
+rm -rf "$R/$AB_ROW_IDS"; task "$R" task-006-f "Lost" draft '"x"' ''; rr
+ok "a lost map is seeded from the largest id on the page" "$(awk -F'\t' '$1 ~ /^[0-9]+$/ && $1 + 0 <= '"$top"'' "$M" | wc -l | tr -d ' ')" 0
+page="$(cat "$R/$AB_AWAITING")"; task "$R" task-007-g "Blocked write" draft '"x"' ''
+chmod 555 "$R/$AB_ROW_IDS"; rr; rc=$?; chmod 755 "$R/$AB_ROW_IDS"
+ok "a failed map write is exit 3"                       "$rc" 3
+ok "…and AWAITING.md is left unwritten"                 "$([ "$(cat "$R/$AB_AWAITING")" = "$page" ] && echo same || echo written)" same
+mkdir "$R/$AB_ROW_IDS/lock"; touch -t 202001010000 "$R/$AB_ROW_IDS/lock"; rr
+ok "a stale lock (over a minute old) is broken"         "$(grep -c 'Blocked write' "$R/$AB_AWAITING" | tr -d ' ')/$([ -d "$R/$AB_ROW_IDS/lock" ] && echo held || echo free)" 1/free
+
+echo "== every parser reads a row that carries an id (D30) =="
+. "$REPO/plugin/scripts/counts.sh"
+I="$TMP/idparse"; inst "$I"
+printf -- '---\ntype: Project\ntitle: "Demo"\nstatus: active\n---\n' > "$I/projects/demo/project.md"
+printf '## 🔴 Awaiting you (3)\n* 👀 **review** #4 — [Demo](/projects/demo/project.md) · D1: a (recommended: ok)\n* 👀 **review** #5 — [Demo](/projects/demo/project.md) · D2: b (recommended: ok)\n* ✅ **prom** #9 — [T](/projects/demo/tasks/t.md) · refined & clean\n\nAll items at once, with the recommendations: `ok 4 5; prom 9`\n' > "$I/$AB_AWAITING"
+ok "ab_need_you: a run of id-carrying reviews counts once" "$(ab_need_you "$I")" 2
+ok "ab_all_at_once: a line naming stored ids is kept"   "$(ab_all_at_once "$I")" 'ok 4 5; prom 9'
+sed -i.bak 's/prom 9`/prom 3`/' "$I/$AB_AWAITING"
+ok "…and a line naming an id no row has is dropped"     "$(ab_all_at_once "$I")" ''
+ok "banner contract: every id row keeps the '* ' marker" "$(grep -c '^\* ' "$I/$AB_AWAITING" | tr -d ' ')" 3
+C="$TMP/idcarry"; inst "$C"; : > "$C/$AB_AWAITING"
+task "$C" task-001-a "Merge me" in-review '"x"' ''
+bash "$SH" --instance "$C" --merge "$C/projects/demo/tasks/task-001-a.md=[r#7](https://example.com/7)" --trailer "$C/projects/demo/tasks/task-001-a.md=CI green" >/dev/null 2>&1
+first="$(grep '^\* ' "$C/$AB_AWAITING")"
+bash "$SH" --instance "$C" --carry >/dev/null 2>&1
+ok "--carry round-trip: an id row comes back byte-identical" "$(grep '^\* ' "$C/$AB_AWAITING")" "$first"
+ok "…and it did carry an id"                           "$(grep -c ' \*\*merge\*\* #1 — ' "$C/$AB_AWAITING" | tr -d ' ')" 1
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

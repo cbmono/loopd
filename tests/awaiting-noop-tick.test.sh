@@ -43,9 +43,9 @@ t0=$(date +%s)
 render "$A" >/dev/null 2>&1
 echo "  render wall time: $(( $(date +%s) - t0 ))s"
 ok "the answered row is gone"          "$(rows "$A" 'deploy demo/web')" 0
-ok "the unanswered row survives"       "$(rows "$A" '^\* 👉 \*\*do\*\* — \[Shipped\].*Q2: do: deploy demo/api')" 1
+ok "the unanswered row survives"       "$(rows "$A" '^\* 👉 \*\*do\*\* #[0-9]* — \[Shipped\].*Q2: do: deploy demo/api')" 1
 ok "the merge row keeps link + trailer" \
-   "$(rows "$A" '^\* 🔀 \*\*merge\*\* — \[Green\].*\[demo#7\](https://github.com/demo/web/pull/7) · 7/7 checks green at a069721$')" 1
+   "$(rows "$A" '^\* 🔀 \*\*merge\*\* #[0-9]* — \[Green\].*\[demo#7\](https://github.com/demo/web/pull/7) · 7/7 checks green at a069721$')" 1
 
 echo "== step 8 renders on every full tick, noop: true included =="
 flat="$(tr '\n' ' ' < "$S8R" | tr -s ' ')"

@@ -91,7 +91,7 @@ ok "stale verdict ⇒ row marked stale"       "$(has "$(row t-stale)" '· stale 
 ok "unknown verdict ⇒ row marked unverified" "$(has "$(row t-nofetch)" '· unverified (facts UNKNOWN) · ')" 1
 ok "verified ⇒ row carries no mark"         "$(has "$(row t-present)" ') · refined & clean')" 1
 ok "research ⇒ never marked, whatever --facts says" "$(has "$(row t-research)" ') · refined & clean')" 1
-ok "…and a research draft's row is prom too" "$(row t-research | grep -c '^\* ✅ \*\*prom\*\* — \[t-research\](.*) · refined & clean$')" 1
+ok "…and a research draft's row is prom too" "$(row t-research | grep -c '^\* ✅ \*\*prom\*\* #[0-9]* — \[t-research\](.*) · refined & clean$')" 1
 ok "a section missing outranks a passed verdict" \
   "$(bash "$BA" --instance "$B" --facts "$P/tasks/t-missing.md=verified" >/dev/null; has "$(grep -F '[t-missing](' "$B/$AB_AWAITING")" '· unverified ·')" 1
 ok "no --facts and a section present ⇒ no mark" \

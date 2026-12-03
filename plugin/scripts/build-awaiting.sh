@@ -56,8 +56,9 @@
 #
 # Two or more rows that carry a recommendation, or whose verb is the advice (a prom with no
 # facts or design mark, a review, a merge), end the section with one unnumbered all-at-once
-# line of their reply tokens by row position. A warned row, unblock, close and an answer or
-# grant with any unrecommended question are left out (needs-you-prom-verb D7, D9).
+# line of their reply tokens by stored row id (by position where a --out preview has none).
+# A warned row, unblock, close and an answer or grant with any unrecommended question are
+# left out (needs-you-prom-verb D7, D9).
 #
 # A task's newest `# Notes` grant (`answer.sh --grant`) trails each of its rows as display-only
 # text: it never adds, drops or reorders a row, and only a typed `prom` or `mrg` acts.
@@ -748,7 +749,7 @@ ids="$(printf '%s' "$keys" | awk -F'\t' -v map="$map" -v page="$out" -v real="$r
   }')" || { rm -f "$map.tmp.$$"; fail3 "cannot write the row-id map"; }
 if [ "$real" = 1 ]; then
   mv "$map.tmp.$$" "$map" 2>/dev/null || { rm -f "$map.tmp.$$"; fail3 "cannot write the row-id map"; }
-elif printf '%s\n' "$ids" | grep -qx ''; then ids=""
+elif [ "$(printf '%s\n' "$ids" | grep -c .)" != "$nrow" ]; then ids=""
 fi
 
 linked=" "; pos=0; all=""

@@ -74,7 +74,7 @@ while IFS= read -r r; do
   ok "kind $i: the entry needs no YAML escaping" "$(yn plain_yaml "$entry")" yes
   D="$TMP/k$i"; inst "$D" "\"Q1: which colour? --- blue\", \"$entry\""
   bash "$AW" --instance "$D" >/dev/null 2>&1
-  ok "kind $i: exactly one 🧰 grant row"  "$(grep -c '^\* 🧰 \*\*grant\*\* — \[Refused\]' "$D/$AB_AWAITING" | tr -d ' ')" 1
+  ok "kind $i: exactly one 🧰 grant row"  "$(grep -c '^\* 🧰 \*\*grant\*\* #[0-9]* — \[Refused\]' "$D/$AB_AWAITING" | tr -d ' ')" 1
   ok "kind $i: …and no ❓ answer row"     "$(grep -c '^\* ❓' "$D/$AB_AWAITING" | tr -d ' ')" 0
   ok "kind $i: the report line says which" "$(yn grep -qF -- "$(fill "$which" "" "")" <<<"$line")" yes
   ok "kind $i: the report line never says cap"  "$(yn grep -qiwE 'cap' <<<"$line")" no
@@ -95,7 +95,7 @@ entry4="${entry4//<remedy>/unknown, read the refusal text}"
 ok "kind 4: the sanitised entry needs no YAML escaping" "$(yn plain_yaml "$entry4")" yes
 D="$TMP/k4"; inst "$D" "\"Q1: which colour? --- blue\", \"$entry4\""
 bash "$AW" --instance "$D" >/dev/null 2>&1
-ok "kind 4: exactly one 🧰 grant row" "$(grep -c '^\* 🧰 \*\*grant\*\* — \[Refused\]' "$D/$AB_AWAITING" | tr -d ' ')" 1
+ok "kind 4: exactly one 🧰 grant row" "$(grep -c '^\* 🧰 \*\*grant\*\* #[0-9]* — \[Refused\]' "$D/$AB_AWAITING" | tr -d ' ')" 1
 T4="$D/projects/demo/tasks/task-001-a.md"
 bash "$REPO/plugin/scripts/fold-answers.sh" --instance "$D" "$T4" >/dev/null 2>&1
 ok "kind 4: a fold leaves the blocker OPEN" \

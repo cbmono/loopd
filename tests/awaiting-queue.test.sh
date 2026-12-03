@@ -494,13 +494,13 @@ printf -- '---\ntype: Project\ntitle: held\nstatus: paused\n---\n' > "$pz/projec
 aw() { printf '# Awaiting you\n' > "$pz/$AB_AWAITING"
        bash "$TPL/plugin/scripts/build-awaiting.sh" --instance "$pz" "${merges[@]}" >/dev/null 2>&1
        cat "$pz/$AB_AWAITING"; }
-row_for() { grep -qF -- "**$2** — [$3]" <<<"$1" && echo shown || echo hidden; }
+row_for() { sed -E 's/\*\* #[0-9]+ — /** — /' <<<"$1" | grep -qF -- "**$2** — [$3]" && echo shown || echo hidden; }
 OUTQ="$(aw)"
 for v in prom answer unblock merge; do
   simple "active project keeps its $v row"  "$(row_for "$OUTQ" "$v" "live-$v")" shown
 done
 simple "the default unblock row names /loopd:answer" \
-  "$(grep -cF -- '**unblock** — [live-unblock](/projects/live/tasks/t3.md) · blocked — run `/loopd:answer <task path>` with your decision' <<<"$OUTQ" | tr -d ' ')" 1
+  "$(grep -cF -- '**unblock** — [live-unblock](/projects/live/tasks/t3.md) · blocked — run `/loopd:answer <task path>` with your decision' <<<"$(sed -E 's/\*\* #[0-9]+ — /** — /' <<<"$OUTQ")" | tr -d ' ')" 1
 for v in prom answer unblock; do
   simple "paused project drops its $v row"  "$(row_for "$OUTQ" "$v" "held-$v")" hidden
 done
@@ -590,7 +590,7 @@ simple "cycle-safe: …rows in = rows out"                     "$(orows)/$(oheld
 
 # 5 — row() is byte-unchanged and the banner still parses a sorted render.
 simple "row-format: row() is the one unchanged printf" \
-  "$(grep -cF "row() { printf '* %s **%s** — [%s](%s) · %s\\n' \"\$1\" \"\$2\" \"\$3\" \"\$4\" \"\$5\"; }" "$RENDER" | tr -d ' ')" 1
+  "$(grep -cF "row() { printf '* %s **%s**%s — [%s](%s) · %s\\n' \"\$1\" \"\$2\" \"\${3:+ #\$3}\" \"\$4\" \"\$5\" \"\$6\"; }" "$RENDER" | tr -d ' ')" 1
 cp "$TMP/sev.md" "$TMP/inst/$AB_AWAITING"
 check "row-format: the banner parses a sorted render" 6
 
@@ -606,7 +606,7 @@ simple "all-at-once: rows review review prom merge, the unverified prom left out
 simple "all-at-once: the section's last line, after a blank line" "$(tail -2 "$AQ" | tr '\n' '|')" "|$LINE|"
 WU="$(cd "$TMP/inst" && bash "$TPL/plugin/scripts/whats-up.sh" 2>/dev/null)"
 simple "all-at-once: whats-up.sh prints the same line over four numbered rows" \
-  "$(grep -cE '^[0-9]+\. ' <<<"$WU")/$(grep -cxF -- "$LINE" <<<"$WU")" 4/1
+  "$(grep -cE '^- #[0-9]+ ' <<<"$WU")/$(grep -cxF -- "$LINE" <<<"$WU")" 4/1
 need_n() { bash -c '. "$1/plugin/scripts/bundle-paths.sh"; . "$1/plugin/scripts/counts.sh"; ab_need_you "$2"' _ "$TPL" "$TMP/inst"; }
 n_with="$(need_n)"; cp "$AQ" "$TMP/aq.md"; grep -vF 'All items at once' "$TMP/aq.md" > "$AQ"
 simple "all-at-once: ab_need_you counts the same with and without it" "$n_with" "$(need_n)"
