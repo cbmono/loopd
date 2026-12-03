@@ -129,7 +129,7 @@ changed), and `SNAPSHOT.json` through `write-snapshot.sh`, its one writer, only 
 it reads is newer than the snapshot and than the last attempt (`ab_snapshot_stale`, `-nt` with
 no process). `status-line.sh` starts the same run for a stale snapshot, which covers a document
 edited by hand with no turn. One run per bundle at a time; a burst coalesces in a 2-second
-wait. The worker reads no network itself; it starts `scripts/refresh-merged.sh` detached, under
+wait. The worker reads no network itself; it starts `${CLAUDE_PLUGIN_ROOT}/scripts/refresh-merged.sh` detached, under
 a lock of its own, which reads every `in-review` task's PRs from GitHub in one call (10 s cap) at
 most once per 5 minutes per clone and re-renders `AWAITING.md` (NEEDS YOU's rows) without a merge
 row whose every PR reads `MERGED`; any failed read keeps every row. Other rows are still rebuilt
