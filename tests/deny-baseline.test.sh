@@ -1327,6 +1327,11 @@ ok "…and a commit message that names human"                  "$(verdict_agent 
 ok "…a role commit whose message names promote.sh"          "$(verdict_agent "$INSTROOT" "commit-as.sh software-engineer 'docs: fix promote.sh' -- a.md")" "allow"
 ok "…and a shell that only greps for promote.sh"            "$(verdict_agent "$INSTROOT" "bash -c 'grep -rn promote.sh plugin/'")" "allow"
 ok "a shell running promote.sh behind env and a flag is refused" "$(verdict_agent "$INSTROOT" "env X=1 bash -x plugin/scripts/promote.sh a.md")" "$H"
+ok "…env inside bash -c"                                    "$(verdict_agent "$INSTROOT" "bash -c 'env promote.sh a.md'")" "$H"
+ok "…an assignment inside bash -c"                          "$(verdict_agent "$INSTROOT" "bash -c 'X=1 promote.sh a.md'")" "$H"
+ok "…sudo before commit-as.sh human inside bash -c"         "$(verdict_agent "$INSTROOT" "bash -c 'sudo commit-as.sh human m -- a.md'")" "$H"
+ok "…a claude prompt that would run promote.sh"             "$(verdict_bg "$INSTROOT" loopd:software-engineer "claude -p 'run plugin/scripts/promote.sh a.md'")" "$H"
+ok "…but a claude prompt naming neither passes"             "$(verdict_bg "$INSTROOT" loopd:software-engineer "claude -p 'summarise commit-as.sh'")" "allow"
 
 # EVERY RULE MUST BE EXERCISED HERE. Without this, a rule added to `RULES` and never tested
 # is exactly the false comfort this baseline exists to avoid — it ships, it is documented,

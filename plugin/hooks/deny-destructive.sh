@@ -1786,17 +1786,28 @@ EOF
 # --- agent_commits_as_human ---------------------------------------------------------- #
 # JUSTIFIED BY: draft→ready is the human's gate, and `commit-as.sh human` skips the promotion
 # guard, so an agent running it or `promote.sh` promotes under the human's name. NARROW ENOUGH
-# TO KEEP: only the script a stage RUNS is judged — directly, or as the first operand of a
-# shell — so the main thread, an agent's `commit-as.sh <role>` whose message names either
-# script, and reading or grepping either script all pass.
-_runs_as_human() { # <stage> -> 0 when it runs promote.sh, or commit-as.sh with the role human
-  local c="$1" w seen=0 next=0
+# TO KEEP: only the script a stage RUNS is judged — directly, or as a shell's first operand
+# past flags, assignments and wrappers — so the main thread, an agent's `commit-as.sh <role>`
+# whose message names either script, and reading or grepping either script all pass. A
+# `claude` prompt naming either fails closed: the session it starts has no `agent_type`.
+_runs_as_human() { # <command word> <stage> -> 0 when it runs promote.sh, or commit-as.sh with the role human
+  local c="$1" w prev="" seen=0 next=0
   while IFS= read -r w; do
+    if [ "$c" = claude ]; then
+      [ "${w##*/}" = promote.sh ] && return 0
+      [ "$prev" = commit-as.sh ] && [ "$w" = human ] && return 0
+      prev="${w##*/}"; continue
+    fi
     if [ "$seen" = 0 ]; then [ "${w##*/}" = "$c" ] && seen=1; continue; fi
     if [ "$next" = 1 ]; then [ "$w" = human ]; return; fi
     case "$c" in promote.sh) return 0 ;; commit-as.sh) [ "$w" = human ]; return ;; esac
-    case "$w" in -*) continue ;; esac
-    case "${w##*/}" in promote.sh) return 0 ;; commit-as.sh) next=1 ;; *) return 1 ;; esac
+    case "$w" in -*|[A-Za-z_]*=*) continue ;; esac
+    case "${w##*/}" in
+      env|sudo|nohup|time|command|exec|nice|ionice|stdbuf|xargs|bash|sh|zsh|dash|ksh|source|.|eval) continue ;;
+      promote.sh) return 0 ;;
+      commit-as.sh) next=1 ;;
+      *) return 1 ;;
+    esac
   done <<EOT
 $(tokens_of "$2")
 EOT
@@ -1810,7 +1821,7 @@ rule_agent_commits_as_human() {
   while IFS= read -r stage; do
     [ -n "$stage" ] || continue
     c="$(first_word "$stage")" || continue
-    case "$c" in promote.sh|commit-as.sh|bash|sh|zsh|dash|ksh|source|.|eval) ;; *) continue ;; esac
+    case "$c" in promote.sh|commit-as.sh|bash|sh|zsh|dash|ksh|source|.|eval|claude) ;; *) continue ;; esac
     if _runs_as_human "$c" "$stage"; then
       printf '`promote.sh` and `commit-as.sh human` commit under the human'"'"'s name, and draft→ready is the human'"'"'s gate, so a session with an `agent_type` may not run them. Promote from the main thread: the human types `prom`, or runs `plugin/scripts/promote.sh <task-doc>...` in their own terminal. Commit your own work as your role: `commit-as.sh <role>`.'
       return 0
