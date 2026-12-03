@@ -5,15 +5,15 @@
 # rows, counted apart, `-` where that reviewer never reviewed; stall escalations from the
 # tick ledger (TICK close lines naming ESCALATE) inside each window's merge span.
 #
-#   pr-quality.sh --repo <owner/name> [--limit 40 | --pr <n>] [--window 20] [--ledger <log.md>] [--rows] [--cache <dir>]
+#   pr-quality.sh --repo <owner/name> [--limit 40 | --pr <n>] [--window 20] [--ledger <log.md>] [--rows] [--cache <dir>] [--reviewer <login>]
 #
-# --pr reads one merged PR; --cache reuses and stores each merged PR's row in <dir>/<owner>__<name>__<n>.json.
+# --reviewer counts that login's (the repo's configured `reviewers` login) as CodeRabbit's. --pr reads one merged PR; --cache reuses and stores each merged PR's row in <dir>/<owner>__<name>__<n>.json.
 # Exit: 0 printed · 1 the host could not answer, or --pr is not merged · 3 usage. Reasoning: leaner-prompts/task-001.
 set -uo pipefail
 usage() { sed -n '2,11p' "$0" >&2; exit 3; }
-repo=""; limit=40; window=20; ledger=""; rows=no; one=""; cache=""
+repo=""; limit=40; window=20; ledger=""; rows=no; one=""; cache=""; cl=""
 while [ $# -gt 0 ]; do
-  case "$1" in --repo|--limit|--window|--ledger|--pr|--cache) [ $# -ge 2 ] || usage ;; esac
+  case "$1" in --repo|--limit|--window|--ledger|--pr|--cache|--reviewer) [ $# -ge 2 ] || usage ;; esac
   case "$1" in
     --repo) repo="$2"; shift 2 ;;
     --limit) limit="$2"; shift 2 ;;
@@ -22,6 +22,7 @@ while [ $# -gt 0 ]; do
     --rows) rows=yes; shift ;;
     --pr) one="$2"; shift 2 ;;
     --cache) cache="$2"; shift 2 ;;
+    --reviewer) cl="$(printf '%s' "$2" | tr 'A-Z' 'a-z')"; cl="${cl%\[bot\]}"; shift 2 ;;
     *) usage ;;
   esac
 done
@@ -55,10 +56,6 @@ fi
 # One line per PR: number mergedAt x_rows cr_findings qa_fail — a `-` is "never reviewed by
 # that reviewer". CodeRabbit (or the repo's configured `reviewers` login) reviewed when it left a
 # review object; qa-reviewer when a non-bot issue comment carries an okf-verdict block.
-cl=""
-if line="$(bash "$(dirname "${BASH_SOURCE[0]:-$0}")/resolve-reviewer.sh" --configured "$repo" 2>/dev/null)"; then
-  case "$line" in "configured	"*) line="${line#configured	}"; cl="${line%%	*}" ;; esac
-fi
 table="$(printf '%s\n' "$prs" | while IFS=$'\t' read -r n at; do
   if row="$(cached "$n")"; then printf '%s\t%s\n' "$n" "$row"; continue; fi
   body="$(gh pr view "$n" -R "$repo" --json body --jq .body 2>/dev/null)" || exit 1

@@ -304,8 +304,8 @@ observe directly.
 
 ### Ask for the independent review once, at the head you consider final
 
-Self-review, push everything it made you change, get CI green, **then** post the repo's
-review trigger (`resolve-reviewer.sh`: `@coderabbitai review`, or its `reviewers` entry's) — **once per PR, never after a fix commit, never on a schedule**. A
+Self-review, push everything it made you change, get CI green, **then** post the
+review trigger — **once per PR, never after a fix commit, never on a schedule**. A
 review of a head that moves is spent (`review-clearance.sh` exit 4, stale). Detail:
 `conventions/review.md` → "Ask for the independent review once, at the head you consider
 final" — before you request a review. Check: `hooks/review-request.sh`.
@@ -338,7 +338,7 @@ It is the line your brief's `## Signature` call prints (`scripts/role-signature.
 --instance <bundle>`), `— <login>-<qa|dev|ops|pm>`, as the **last visible line** with
 **no blank line** before it and **never directly under a table**; an `okf-verdict v1`
 trailer still goes after it. Check: `pr-comment-clearance.sh --signature`. A label, never evidence. **Exempt:** a PR body, and the
-tick's bare review trigger. Detail: `conventions/review.md` → "Every PR comment and
+tick's bare `@coderabbitai review`. Detail: `conventions/review.md` → "Every PR comment and
 review an agent posts ends with its role signature" — when your comment ends in a
 table or carries a trailer.
 
