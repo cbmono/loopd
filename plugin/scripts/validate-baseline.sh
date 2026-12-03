@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# validate-baseline.sh — the standing-error baseline: rows, comparison and trust. Sourced, never run.
+#
+# `$AB_VALIDATE_BASELINE` holds one row per standing error, `<section>\t<path>\t<message>`:
+# section `validate` (validate-bundle.sh) or `knowledge` (build-kb-index.sh --check). A repeated
+# row is a repeated error; `#` lines are comments. Only `validate-bundle.sh --write-baseline` writes it.
+# A row's key is path plus message with any `one of:` / `known:` list dropped, so a release that
+# changes an enum neither adds nor fixes one. A file is trusted only when clean and last committed
+# by a human (not a commit-as.sh role); otherwise it is read as absent.
+# Verified by tests/validate-bundle.test.sh and tests/kb-sweep-trigger.test.sh.
+
+VB_KEY='function vbkey(p, m) {
+  gsub(/\(one of: [^)]*\)/, "(one of: ...)", m); gsub(/\(known: [^)]*\)/, "(known: ...)", m)
+  gsub(/one of: [A-Za-z][A-Za-z -]*[A-Za-z]/, "one of: ...", m)
+  return p "\t" m }'
+
+vb_rows_from_report() {
+  awk '/^  ERROR  / { p = substr($0, 10); m = ""
+    if ((getline m) > 0) sub(/^ +/, "", m)
+    gsub(/\t/, " ", m); print p "\t" m }'
+}
+
+vb_section() { # <file> <section>
+  awk -F'\t' -v s="$2" '$1 == s && NF >= 3 { m = $3; for (i = 4; i <= NF; i++) m = m " " $i; print $2 "\t" m }' "$1"
+}
+
+vb_compare() { # <current rows> <baseline rows> [<checked paths>] -> NEW\t<path>\t<msg>..., COUNT\t<b>\t<n>\t<f>
+  awk -F'\t' -v scoped="${3:+1}" "$VB_KEY"'
+    FILENAME == ARGV[1] && scoped { checked[$0] = 1; next }
+    FILENAME == ARGV[2] { if (!scoped || ($1 in checked)) b[vbkey($1, $2)]++; next }
+    { k = vbkey($1, $2); if (b[k] > 0) { b[k]--; base++ } else { new++; print "NEW\t" $1 "\t" $2 } }
+    END { for (k in b) fixed += b[k]; printf "COUNT\t%d\t%d\t%d\n", base, new, fixed }
+  ' "${3:-/dev/null}" "$2" "$1"
+}
+
+vb_trusted() { # <bundle root> <file relative to it> -> 0, or 1 with the reason on stdout
+  local roles who
+  [ -f "$1/$2" ] || { echo "there is no $2"; return 1; }
+  git -C "$1" rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "$2 is not in a git work tree"; return 1; }
+  [ -z "$(git -C "$1" status --porcelain -- "$2" 2>/dev/null)" ] || { echo "$2 has uncommitted changes"; return 1; }
+  who="$(git -C "$1" log -1 --format=%an -- "$2" 2>/dev/null)"
+  [ -n "$who" ] || { echo "$2 was never committed"; return 1; }
+  roles="$(awk -F'[()]' '/^VALID_ROLES=\(/ { print $2; exit }' "$(dirname "${BASH_SOURCE[0]:-$0}")/commit-as.sh" 2>/dev/null)"
+  [ -n "$roles" ] || { echo "the commit-as.sh role list is unreadable"; return 1; }
+  case " $roles " in *" $who "*) [ "$who" = human ] || { echo "$2 was last committed by $who, not a human"; return 1; } ;; esac
+  return 0
+}

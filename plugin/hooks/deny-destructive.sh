@@ -402,7 +402,7 @@ covers() { # <p> <x>
 # the tools falls through in microseconds. Narrowing one of these silently disables part of
 # a rule, so derive it from the rule body, and note that the deny half of that rule's tests
 # is what proves the filter still lets the real shapes through.
-RULES="terraform_destroy k8s_irreversible_delete k8s_production_target sql_destructive_remote rm_rf_repo_root force_push_protected secret_exfiltration credential_write subagent_merge subagent_push_default kb_apply_human_docs launcher_diagnoses_nothing"
+RULES="terraform_destroy k8s_irreversible_delete k8s_production_target sql_destructive_remote rm_rf_repo_root force_push_protected secret_exfiltration credential_write subagent_merge subagent_push_default kb_apply_human_docs baseline_write launcher_diagnoses_nothing"
 
 # --- terraform_destroy --------------------------------------------------------------- #
 # JUSTIFIED BY: `destroy` deletes real infrastructure and there is no legitimate agent
@@ -1684,6 +1684,64 @@ $(tokens_of "$stage")
 EOT
     if [ "$run" = 1 ] && [ "$flag" = 1 ]; then
       printf '`kb-apply.sh --human-docs` changes knowledge documents a person wrote or edited, and the slug list it asks for is printed in the report itself, so an agent passing it confirms nothing. Only a human applies it: point them at the report and let them run `plugin/scripts/kb-apply.sh --by <login> --human-docs <slugs> <report>` in their own terminal. Without the flag, `kb-apply.sh` still applies a machine-only report.'
+      return 0
+    fi
+  done <<EOF
+$(stages "$1")
+EOF
+  return 1
+}
+
+# --- the agent_type refusal ---------------------------------------------------------- #
+# 0 for a session the human-only rules refuse: any `agent_type` except the top-level
+# `<plugin>:project-manager` tick (no `agent_id`), whose payload carries the key too.
+agent_type_refused() {
+  [ -n "$AGENT_TYPE" ] || return 1
+  [ -n "$AGENT_ID" ] || [ -z "$PLUGIN_NAME" ] || [ "$AGENT_TYPE" != "$PLUGIN_NAME:project-manager" ]
+}
+
+# --- baseline_write -------------------------------------------------------------------- #
+# JUSTIFIED BY: errors in the tracked baseline stop failing `validate-bundle.sh --baseline`, so
+# an agent that wrote it could wash its own errors through. Only a human or the tick writes
+# it. NARROW ENOUGH TO KEEP: `--write-baseline <file>` to any other file — the batched
+# closeout's pre-run snapshot — and every other validate-bundle.sh run pass. A target this
+# cannot resolve statically refuses. validate-bundle.sh reads a baseline only when a human
+# last committed it clean, which covers an Edit or a copy this hook never sees.
+_baseline_target_tracked() { # <the token after --write-baseline, or empty>
+  local t="$1" d b
+  case "$t" in ""|-*) return 0 ;; esac
+  b="${t##*/}"
+  case "$b" in *'$'*|*'`'*) return 0 ;; esac
+  case "/$t" in */"$AB_DIR"/validate-baseline.txt) return 0 ;; esac
+  case "$t" in
+    *'$'*|*'`'*|'~'*) [ "$b" = validate-baseline.txt ]; return ;;
+    /*) ;;
+    *) t="$CWD/$t" ;;
+  esac
+  d="$(cd "$(dirname "$t")" 2>/dev/null && pwd -P)" || return 1
+  [ ! -L "$d/$b" ] || return 0
+  [ "$d/$b" = "$INSTANCE_ROOT/$AB_DIR/validate-baseline.txt" ]
+}
+
+rule_baseline_write() {
+  case "$1" in *write-baseline*) ;; *) return 1 ;; esac
+  agent_type_refused || return 1
+  local stage c w run next target
+  while IFS= read -r stage; do
+    [ -n "$stage" ] || continue
+    c="$(first_word "$stage")" || continue
+    case "$c" in validate-bundle.sh|bash|sh|zsh|dash|ksh|source|.|eval) ;; *) continue ;; esac
+    run=0; next=0; target=""
+    while IFS= read -r w; do
+      if [ "$next" = 1 ]; then target="$w"; next=2; continue; fi
+      case "${w##*/}" in validate-bundle.sh) run=1 ;; esac
+      if [ "$w" = --write-baseline ] && [ "$next" = 0 ]; then next=1; fi
+    done <<EOT
+$(tokens_of "$stage")
+EOT
+    [ "$run" = 1 ] && [ "$next" != 0 ] || continue
+    if _baseline_target_tracked "$target"; then
+      printf '`validate-bundle.sh --write-baseline` with no file, or one resolving to the tracked `%s/validate-baseline.txt`, decides which errors stop failing `--baseline`, so a dispatched agent may not write it. Write your snapshot to another file (`--write-baseline <file>`, then `--against <file>`); the human or the tick refreshes the tracked baseline.' "$AB_DIR"
       return 0
     fi
   done <<EOF

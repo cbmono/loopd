@@ -4,13 +4,18 @@
 # alone: every concept document has a known `type`, a `status` in that type's enum,
 # a `timestamp`, and every structural cross-reference resolves.
 #
-#   Usage: validate-bundle.sh [--strict] [--changed] [<path>...]
+#   Usage: validate-bundle.sh [--strict] [--changed] [--baseline | --against <file>] [<path>...]
+#          validate-bundle.sh --write-baseline [<file>]
 #          --strict   treat warnings as failures too
 #          --changed  only the documents git reports as changed or untracked
 #                     (exit 2 outside a work tree — "no changes" is not an answer
 #                     git could not have given)
 #          <path>...  only the documents named (a path that is not a concept
 #                     document is reported as SKIP, never as an error)
+#          --baseline lists and fails only errors outside $AB_VALIDATE_BASELINE, read
+#                     only when a human last committed it clean (validate-baseline.sh)
+#          --against  the same comparison against a file --write-baseline <file> wrote
+#          --write-baseline  record every error (and build-kb-index.sh --check's) as standing
 #
 # WHY THIS EXISTS, AND WHAT IT DELIBERATELY DOES NOT CHECK.
 # Measured across three live instances (2026-08-21, ~570 documents) BEFORE it was
@@ -101,23 +106,49 @@ set -euo pipefail
 unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/kb-words.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/validate-baseline.sh" || exit 2
 
-STRICT=0; CHANGED=0; NAMED=(); NAMED_INDEX=0
+STRICT=0; CHANGED=0; NAMED=(); NAMED_INDEX=0; BASELINE=""; AGAINST=""; WRITE=""
+usage() { echo "usage: $0 [--strict] [--changed] [--baseline | --against <file>] [<path>...] | --write-baseline [<file>]" >&2; exit 2; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --strict) STRICT=1 ;;
     --changed) CHANGED=1 ;;
+    --baseline) BASELINE=1 ;;
+    --against) [[ $# -ge 2 ]] || usage; AGAINST="$2"; shift ;;
+    --write-baseline)
+      WRITE="$AB_VALIDATE_BASELINE"
+      if [[ $# -ge 2 && "$2" != -* ]]; then WRITE="$2"; shift; fi ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
-    -*) echo "usage: $0 [--strict] [--changed] [<path>...]" >&2; exit 2 ;;
+    -*) usage ;;
     *) NAMED+=("$1") ;;
   esac
   shift
 done
+[[ -z "$BASELINE" || -z "$AGAINST" ]] || usage
+if [[ -n "$WRITE" ]]; then
+  [[ -z "$BASELINE$AGAINST" ]] || usage
+  [[ $CHANGED -eq 0 && ${#NAMED[@]} -eq 0 ]] || {
+    echo "validate-bundle: --write-baseline records a full run; it refuses --changed and paths." >&2; exit 2; }
+fi
 
 ab_is_bundle . || {
   echo "validate-bundle: run from a control-panel instance root (instance.config.json)." >&2
   exit 2
 }
+
+COMPARE=""
+if [[ -n "$AGAINST" ]]; then
+  [[ -f "$AGAINST" && -r "$AGAINST" ]] || { echo "validate-bundle: --against: no readable file $AGAINST" >&2; exit 2; }
+  COMPARE="$AGAINST"
+elif [[ -n "$BASELINE" ]]; then
+  if why="$(vb_trusted . "$AB_VALIDATE_BASELINE")"; then
+    COMPARE="$AB_VALIDATE_BASELINE"
+  else
+    echo "validate-bundle: baseline not read — $why; every error counts."
+  fi
+fi
+ERR_ROWS=""
 
 # Closed enums, per type. SCHEMA.md is the contract; this is its enforcement, so
 # keep the two in step.
@@ -372,7 +403,10 @@ head_labels() { # <file>
   list_entries "$hfm" open_questions | sed -n 's/^\(Q[0-9][0-9]*\):.*/\1/p'
 }
 
-fail() { printf '  ERROR  %s\n         %s\n' "$1" "$2"; errors=$((errors+1)); }
+fail() {
+  ERR_ROWS+="$1"$'\t'"${2//$'\t'/ }"$'\n'; errors=$((errors+1))
+  [[ -n "$COMPARE" ]] || printf '  ERROR  %s\n         %s\n' "$1" "$2"
+}
 warn() { printf '  WARN   %s\n         %s\n' "$1" "$2"; warns=$((warns+1)); }
 
 collect_files() {
@@ -630,10 +664,44 @@ if [[ ( ${#NAMED[@]} -eq 0 || $NAMED_INDEX -eq 1 ) && -r knowledge/index.md && -
   fi
 fi
 
+failed=$errors
+if [[ -n "$COMPARE" ]]; then
+  scope_file=""
+  if [[ $CHANGED -eq 1 || ${#NAMED[@]} -gt 0 ]]; then
+    scope_file="$(mktemp)"; sed -n 's|^\./||p' <<<"$FILE_LIST" > "$scope_file"
+  fi
+  cmp="$(vb_compare <(printf '%s' "$ERR_ROWS") <(vb_section "$COMPARE" validate) ${scope_file:+"$scope_file"})"
+  [[ -z "$scope_file" ]] || rm -f "$scope_file"
+  while IFS=$'\t' read -r tag p m; do
+    if [[ "$tag" == NEW ]]; then printf '  ERROR  %s\n         %s\n' "$p" "$m"; fi
+  done <<<"$cmp"
+  IFS=$'\t' read -r _ bl failed fixed <<<"$(tail -1 <<<"$cmp")"
+fi
+
 echo "---"
 # init-bundle.sh step 6 parses this line; tests/init-migrate-hint.test.sh pins the format.
 printf 'validate-bundle: checked %d, skipped %d, %d errors, %d warnings.\n' "$checked" "$skipped" "$errors" "$warns"
-[[ $errors -eq 0 ]] || exit 1
+if [[ -n "$COMPARE" ]]; then
+  if [[ -z "$scope_file" ]]; then
+    printf 'validate-bundle: baselined %d, new %d, fixed %d.\n' "$bl" "$failed" "$fixed"
+  else
+    printf 'validate-bundle: baselined %d, new %d.\n' "$bl" "$failed"
+  fi
+fi
+if [[ -n "$WRITE" ]]; then
+  mkdir -p "$(dirname "$WRITE")"
+  kb_rows=""
+  [[ ! -x "$kb_gen" ]] || kb_rows="$(bash "$kb_gen" --check 2>&1 | vb_rows_from_report || true)"
+  { echo "# validate-bundle baseline — written by validate-bundle.sh --write-baseline, never by hand."
+    echo "# <section>	<path>	<message>; a repeated row is a repeated error (validate-baseline.sh)."
+    printf '%s' "$ERR_ROWS" | sed 's/^/validate	/'
+    [[ -z "$kb_rows" ]] || printf '%s\n' "$kb_rows" | sed 's/^/knowledge	/'
+  } > "$WRITE.$$" && mv -f "$WRITE.$$" "$WRITE"
+  printf 'validate-bundle: wrote %d validate and %d knowledge row(s) to %s.\n' \
+    "$errors" "$(grep -c . <<<"$kb_rows" || true)" "$WRITE"
+  exit 0
+fi
+[[ $failed -eq 0 ]] || exit 1
 if [[ $STRICT -eq 1 && $warns -gt 0 ]]; then
   echo "(--strict: warnings are failures)"
   exit 1

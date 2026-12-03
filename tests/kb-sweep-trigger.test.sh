@@ -262,7 +262,7 @@ ok "  and no stamp dirties the tree" "$(cd "$OLD" && git status --porcelain | wc
 # A copy of the probe beside a stand-in build-kb-index.sh, so the walk can edit a doc mid-flight.
 RACE="$TMP/race"; mkdir -p "$RACE"; cp "$DUE" "$RACE/kb-sweep-due.sh"
 for s in resolve-max-agents.sh resolve-config.sh; do ln -s "$REPO/plugin/scripts/$s" "$RACE/$s"; done
-cp "$REPO/plugin/scripts/bundle-paths.sh" "$REPO/plugin/scripts/plugin-name.sh" "$RACE/"
+cp "$REPO/plugin/scripts/bundle-paths.sh" "$REPO/plugin/scripts/plugin-name.sh" "$REPO/plugin/scripts/validate-baseline.sh" "$RACE/"
 printf '#!/usr/bin/env bash\n[ -z "${EDIT_MID_WALK:-}" ] || printf "\\nMid-walk.\\n" >> "$EDIT_MID_WALK"\nexec bash "%s" "$@"\n' "$BUILD" \
   > "$RACE/build-kb-index.sh"
 W="$TMP/midwalk"; mkbundle "$W" 4
@@ -275,7 +275,7 @@ ok "  and the next probe is cached" "$(saw "$OUT" "cached, stamp")" yes
 touch "$RACE/build-kb-index.sh"
 OUT="$(bash "$RACE/kb-sweep-due.sh" --instance "$W" --dispatched 0 2>&1)"
 ok "a build-kb-index.sh newer than the stamp walks again" "$(saw "$OUT" "the index and the documents agree")" yes
-for s in bundle-paths.sh plugin-name.sh; do
+for s in bundle-paths.sh plugin-name.sh validate-baseline.sh; do
   OUT="$(bash "$RACE/kb-sweep-due.sh" --instance "$W" --dispatched 0 2>&1)"
   ok "  (cached again before touching $s)" "$(saw "$OUT" "cached, stamp")" yes
   touch "$RACE/$s"
@@ -284,11 +284,51 @@ for s in bundle-paths.sh plugin-name.sh; do
 done
 
 echo
+echo "== a trusted baseline's knowledge rows are standing, not due =="
+VB="$REPO/plugin/scripts/validate-bundle.sh"
+BL="$TMP/baseline"; mkbundle "$BL" 4; mkdir -p "$BL/.loopd"; printf '# s\n' > "$BL/.loopd/SCHEMA.md"
+cp "$REPO/plugin/seed/.gitignore" "$BL/.gitignore"
+finding "$BL" an-old-thing "An old thing has a bad status." open
+blgit() { git -C "$BL" -c user.name="$1" -c user.email=t@example.com "${@:2}"; }
+blgit t init -q . && blgit t add -A && blgit t commit -qm init
+( cd "$BL" && bash "$VB" --write-baseline >/dev/null 2>&1 )
+ok "--write-baseline writes a knowledge row for the standing error" \
+  "$(grep -c "^knowledge	knowledge/findings/an-old-thing.md	" "$BL/.loopd/validate-baseline.txt")" 1
+blgit Alice add -A && blgit Alice commit -qm baseline
+due "$BL" --dispatched 0
+ok "a human-committed baseline covering every error => not due" "$RC" 1
+ok "  the stamp stores the count outside the baseline" "$(sed -n 2p "$BL/.loopd/.kb-check-stamp" | cut -d" " -f1)" "errors=0"
+ok "  and the baseline it was cut against" "$(sed -n 2p "$BL/.loopd/.kb-check-stamp" | grep -c ' baseline=[0-9]')" 1
+due "$BL" --dispatched 0
+ok "  the next probe is cached" "$(saw "$OUT" "cached, stamp")" yes
+finding "$BL" a-new-thing "A new thing has a bad status." open
+blgit Alice add -A && blgit Alice commit -qm new
+due "$BL" --dispatched 0
+ok "an error outside the baseline => due" "$RC" 0
+ok "  counted alone" "$(saw "$OUT" "idle tick, 1 error(s)")" yes
+ok "  and listed alone" "$(saw "$OUT" "a-new-thing.md")$(saw "$OUT" "an-old-thing.md")" yesno
+rm "$BL/knowledge/findings/a-new-thing.md"; blgit Alice add -A && blgit Alice commit -qm gone
+due "$BL" --dispatched 0; due "$BL" --dispatched 0
+ok "clean against the baseline => cached" "$(saw "$OUT" "cached, stamp")" yes
+printf '# edited\n' >> "$BL/.loopd/validate-baseline.txt"; blgit Alice commit -qam edit
+due "$BL" --dispatched 0
+ok "a changed baseline invalidates the stamp" "$(saw "$OUT" "the index and the documents agree")" yes
+printf '# by a role\n' >> "$BL/.loopd/validate-baseline.txt"; blgit project-manager commit -qam role
+due "$BL" --dispatched 0
+ok "a baseline last committed by a role is not read => due" "$RC" 0
+printf '# dirty\n' >> "$BL/.loopd/validate-baseline.txt"; blgit Alice commit -qam human
+due "$BL" --dispatched 0
+ok "  human again => not due" "$RC" 1
+printf '# dirty\n' >> "$BL/.loopd/validate-baseline.txt"
+due "$BL" --dispatched 0
+ok "an uncommitted baseline is not read => due" "$RC" 0
+
+echo
 echo "== MUTATION: a trigger that ignored idleness would be caught =="
 # The mutant needs its siblings beside it — the script resolves them from its own path —
 # so it goes in a scripts/ of symlinks rather than beside the real one.
 MUTDIR="$TMP/scripts"; mkdir -p "$MUTDIR"
-for s in build-kb-index.sh resolve-max-agents.sh resolve-config.sh bundle-paths.sh; do
+for s in build-kb-index.sh resolve-max-agents.sh resolve-config.sh bundle-paths.sh validate-baseline.sh; do
   ln -s "$REPO/plugin/scripts/$s" "$MUTDIR/$s"
 done
 MUTANT="$MUTDIR/kb-sweep-due.sh"
