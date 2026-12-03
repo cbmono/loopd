@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # well-specified.sh — may a `yolo` build draft be promoted while its critiques still run?
 #   well-specified.sh <task-doc>
-# Three checks, each printed `<check>: ok` or `<check>: <why>`: design (design.md
+# Four checks, each printed `<check>: ok` or `<check>: <why>`: design (design.md
 # `inputs_hash:` equals design-inputs.sh's), decisions (the project's `decisions:` is empty,
 # every D<n> acknowledged), trigger (the newest `* <ISO 8601> refine:` line declares
-# `trigger: …` and it does not name `heavily-inferred`).
-# Exit 0 all three pass · 1 one fails · 2 usage or unreadable. Exit 0 is the only clearance.
+# `trigger: …` and it does not name `heavily-inferred`), deferred (no ` · deferred` concern).
+# Exit 0 all four pass · 1 one fails · 2 usage or unreadable. Exit 0 is the only clearance.
 # Why: plugin/tick-steps/step-2-refine-drafts.md → "Approach critique".
 set -uo pipefail
 unset CDPATH
@@ -45,4 +45,7 @@ else case "$line" in
     case "$t" in *heavily-inferred*) say trigger "heavily-inferred" ;; *) say trigger ok ;; esac ;;
   *) say trigger "the newest refine line declares no trigger:" ;;
 esac; fi
+n="$(bash "$HERE/fold-answers.sh" --list "$task" advisor_notes 2>/dev/null)" || { echo "well-specified: cannot read advisor_notes in $task" >&2; exit 2; }
+n="$(printf '%s\n' "$n" | grep -c ' · deferred$')"
+[ "$n" = 0 ] && say deferred ok || say deferred "$n deferred concern(s) in advisor_notes: step 2 raises them first"
 exit "$fail"

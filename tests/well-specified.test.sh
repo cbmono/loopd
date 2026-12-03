@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # well-specified.test.sh — plugin/scripts/well-specified.sh against fixture bundles: each of
-# its three checks passes and fails on its own, exit 1 names the failing check, it writes
+# its four checks passes and fails on its own, exit 1 names the failing check, it writes
 # nothing; and step 2 / the companion AUTONOMY.md name it for a yolo early promote.
 set -uo pipefail
 
@@ -27,10 +27,10 @@ fixture() { # <decisions block> <refine lines>
 run() { out="$(bash "$WS" "$T" 2>&1)"; rc=$?; }
 R1='* 2026-12-01T10:00:00Z refine: criteria from design.md · trigger: none'
 
-echo "== all three checks pass =="
+echo "== all four checks pass =="
 fixture 'decisions: [ ]' "$R1"; run
 ok "exit 0" "$rc" 0
-ok "…each check printed ok" "$(has "$out" ': ok')" 3
+ok "…each check printed ok" "$(has "$out" ': ok')" 4
 sum="$(cat "$T" "$P/project.md" "$P/design.md" | cksum)"; run
 ok "…and it writes nothing" "$(cat "$T" "$P/project.md" "$P/design.md" | cksum)" "$sum"
 fixture 'decisions: [ ]' '* 2026-12-01T10:00:00Z refine: x · trigger: multi-file'; run
@@ -68,6 +68,13 @@ fixture 'decisions: [ ]' "* 2026-12-01T10:00:00+02:00 refine: x · trigger: none
 ok "a non-UTC refine stamp fails closed, named" "$rc $(has "$out" 'trigger: a refine line'"'"'s stamp is not UTC')" "1 1"
 fixture 'decisions: [ ]' ''; run
 ok "no refine line fails closed" "$rc $(has "$out" 'trigger: no refine line')" "1 1"
+
+echo "== deferred =="
+fixture 'decisions: [ ]' "$R1"
+sed -i.bak 's/^open_questions: \[ \]/advisor_notes:\n  - "2026-12-01T10:00:00Z · x? [class: gate] · deferred"/' "$T"; rm -f "$T.bak"; run
+ok "a deferred concern: exit 1, named" "$rc $(has "$out" 'deferred: 1 deferred concern(s)')" "1 1"
+sed -i.bak 's/ · deferred"/ · merged: Q1"/' "$T"; rm -f "$T.bak"; run
+ok "…a merged one passes" "$rc" 0
 
 echo "== usage =="
 bash "$WS" >/dev/null 2>&1; ok "no argument: exit 2" "$?" 2

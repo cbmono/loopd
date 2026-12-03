@@ -928,17 +928,21 @@ $prs"
 # change. These are `check` short-circuits, NEVER fingerprint lines:
 # `record` must not capture them. Cheapest first; every doubt is a DELTA.
 # A draft is untriaged when a concern in `advisor_notes` postdates its newest
-# `* <ISO 8601> triage: …` line under `# Notes` (step-2-refine-drafts.md writes it).
+# `* <ISO 8601> triage: …` line under `# Notes` (step-2-refine-drafts.md writes it), or
+# holds a ` · deferred` concern while no `advisor:` entry is open (question-cap.sh).
 untriaged() { # <file> -> 0 untriaged, 1 not, 2 unreadable
   [ "$(fmcount "$1" advisor_notes)" -gt 0 ] || return 1
-  local notes con tri
+  local notes con tri open
   notes="$(bash "$FOLD" --list "$1" advisor_notes 2>/dev/null)" || return 2
   con="$(printf '%s\n' "$notes" | grep . | grep -vE "$CRITIQUE_RECEIPT" || true)"
   [ -n "$con" ] || return 1
   con="$(printf '%s\n' "$con" | sed 's/[[:space:]].*//' | sort | tail -n1)"
   tri="$(awk '/^# /{n = ($0 ~ /^# Notes[[:space:]]*$/); next}
               n && /^\* [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[^ ]* triage:/ {print $2}' "$1" | sort | tail -n1)"
-  [ -z "$tri" ] || [[ "$con" > "$tri" ]]
+  { [ -z "$tri" ] || [[ "$con" > "$tri" ]]; } && return 0
+  grep -q ' · deferred$' <<<"$notes" || return 1
+  open="$(bash "$FOLD" --list "$1" open_questions 2>/dev/null)" || return 2
+  awk '/^Q[0-9]+: advisor: / && index($0, " --- ") == 0 { f = 1 } END { exit f }' <<<"$open"
 }
 # Owed while the only `not run` receipt is the newest entry; a second one ends the retries.
 rerun_owed() { # <file> -> 0 owed, 1 not, 2 unreadable
