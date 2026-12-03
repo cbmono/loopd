@@ -37,9 +37,9 @@ ans="$(jq -r --arg r "$repo" '
     elif .[0] == "qa" then "qa\tqa-reviewer\t-"
     elif (.[0] | type) == "object"
          and (.[0].login | type) == "string" and (.[0].login | test("^[A-Za-z0-9-]+(\\[bot\\])?$"; "i"))
-         and (.[0].trigger | type) == "string" and (.[0].trigger | test("^[^\\t\\n\\r]+$"))
+         and (.[0].trigger | type) == "string" and (.[0].trigger | test("^@[A-Za-z0-9-]+(\\[bot\\])?( [^[:cntrl:]]{1,200})?$"))
     then "configured\t\(.[0].login | ascii_downcase | sub("\\[bot\\]$"; ""))\t\(.[0].trigger)"
-    else error("malformed reviewers entry for \($r): want \"qa\" or {login, trigger}") end
+    else error("malformed reviewers entry for \($r): want \"qa\" or {login, trigger: \"@<login> …\"}") end
 ' "$cfg" 2>&1)" || unknown "$cfg: $ans"
 [ "$ans" = none ] || { printf '%s\n' "$ans"; exit 0; }
 
@@ -57,7 +57,7 @@ here="$(cd "$(dirname "$self")" 2>/dev/null && pwd)" && [ -f "$here/bundle-paths
   || unknown "bundle-paths.sh not found beside this script"
 . "$here/bundle-paths.sh"
 dir="$inst/$AB_REVIEWER_CACHE"
-key="$(printf '%s' "$repo" | tr 'A-Z/' 'a-z_')"
+key="$(printf '%s' "$repo" | tr 'A-Z/' 'a-z@')"
 now="$(date +%s)"
 if [ -f "$dir/$key" ] && read -r at verdict < "$dir/$key"; then
   case "$at" in
@@ -87,7 +87,7 @@ verdict="$(printf '%s' "$out" | jq -r --argjson since "$((now - 30 * 86400))" '
      | ([.comments.nodes[]?, .reviews.nodes[]? | .author.login // "" | ascii_downcase | sub("\\[bot\\]$"; "")]
         | any(. == "coderabbitai"))
        or ([.commits.nodes[]?.commit.statusCheckRollup.contexts.nodes[]? | .name // .context // ""]
-        | any(ascii_downcase | test("coderabbit")))]
+        | any(ascii_downcase == "coderabbit"))]
   | if $r.yaml != null or $r.yml != null or any then "coderabbit" else "none" end
 ' 2>/dev/null)" || unknown "detection read for $repo returned no repository"
 

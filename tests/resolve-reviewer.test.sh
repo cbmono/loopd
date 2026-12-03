@@ -27,7 +27,7 @@ chmod +x "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH"
 
 I="$TMP/i"
-CACHE="$I/.loopd/.reviewer-cache/acme_widget"
+CACHE="$I/.loopd/.reviewer-cache/acme@widget"
 TAB="$(printf '\t')"
 QA="qa${TAB}qa-reviewer${TAB}-"
 CR="coderabbit${TAB}coderabbitai${TAB}@coderabbitai review"
@@ -73,7 +73,7 @@ ok "--instance names the bundle (cwd has no config)" \
    "$(cd "$TMP/cwd" && bash "$SH" --instance "$I" acme/widget >/dev/null 2>&1; echo $?) $(cd "$TMP/cwd" && bash "$SH" acme/widget >/dev/null 2>&1; echo $?)" "0 2"
 for bad in '"coderabbit"' '{"login": "example-user-007"}' '{"trigger": "@x review"}' \
            '{"login": "a b", "trigger": "@x review"}' '{"login": "x", "trigger": "a\tb"}' \
-           '{"login": "x", "trigger": ""}' '42'; do
+           '{"login": "x", "trigger": ""}' '{"login": "x", "trigger": "x review"}' '42'; do
   reset "{\"reviewers\": {\"acme/widget\": $bad}}"
   ok "malformed entry $bad => exit 2" "$(res)" " rc=2"
 done
@@ -102,6 +102,8 @@ reset; gql false "[$(pr MERGED "\"$(days_ago 90)\"" coderabbitai)]"
 ok "stale evidence: only a PR merged 90 days ago => qa" "$(res)" "$QA rc=0"
 reset; gql false "[$(pr OPEN null example-user-008 CodeRabbit)]"
 ok "a CodeRabbit check on an open PR => coderabbit" "$(res)" "$CR rc=0"
+reset; gql false "[$(pr OPEN null example-user-008 not-coderabbit)]"
+ok "a check merely containing the word is no evidence => qa" "$(res)" "$QA rc=0"
 reset; gql false "[$(pr OPEN null 'coderabbitai[bot]')]"
 ok "coderabbitai[bot] login normalised => coderabbit" "$(res)" "$CR rc=0"
 reset; printf '{"errors":[{"message":"Could not resolve to a Repository"}],"data":{"repository":null}}\n' > "$GHFIX/out"
@@ -114,7 +116,7 @@ echo "== detection cache (D4, D9, D13) =="
 reset; gql true '[]'; res >/dev/null
 ok "a read writes the cache under .loopd/.reviewer-cache" "$(cut -d' ' -f2 "$CACHE")" coderabbit
 ok "…in a self-ignoring directory" "$(cat "$I/.loopd/.reviewer-cache/.gitignore")" '*'
-ok "…leaving no temp file behind" "$(find "$I/.loopd/.reviewer-cache" -name '.acme_widget.*' | wc -l | tr -d ' ')" 0
+ok "…leaving no temp file behind" "$(find "$I/.loopd/.reviewer-cache" -name '.acme@widget.*' | wc -l | tr -d ' ')" 0
 : > "$GHFIX/fail"; rm -f "$GHFIX/calls"
 ok "cache fresh: answered from it, no gh read" "$(res) calls=$(calls)" "$CR rc=0 calls=0"
 printf '%s none\n' "$(( $(date +%s) - 90000 ))" > "$CACHE"
@@ -123,6 +125,8 @@ rm -f "$GHFIX/fail"; gql false '[]'
 ok "cache stale with a good read => re-detected" "$(res) $(cut -d' ' -f2 "$CACHE")" "$QA rc=0 none"
 printf 'garbage\n' > "$CACHE"; : > "$GHFIX/fail"
 ok "an unparseable cache is no cache" "$(res)" " rc=2"
+printf '%s coderabbit\n' "$(date +%s)" > "$I/.loopd/.reviewer-cache/acme@widget_x"
+ok "a cache key is injective: acme/widget_x's file is not acme/widget's" "$(res acme/widget)" " rc=2"
 rm -f "$GHFIX/fail"; gql true '[]'
 printf '1 none\n' > "$TMP/linked"; ln -f "$TMP/linked" "$CACHE"
 res >/dev/null
