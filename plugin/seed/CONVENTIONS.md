@@ -437,9 +437,8 @@ when `commit-as.sh` refuses.
 `software-engineer`, `devops-engineer` and `qa-reviewer`: say what exists — the PRs, the
 criteria tally, the task note — and end with **one status line**. **Anything the human
 must decide or provide goes in the task's `open_questions`**, the only field that reaches
-`AWAITING.md`. A step the human must do before the merge that your next round does not
-need goes last, each line starting `chore:`. Detail: `conventions/rounds.md` → "A round's final message is a
-report, not an ask" — when your round ends with something only the human can do.
+`AWAITING.md`. Detail: `conventions/rounds.md` → "A round's final message is a report, not
+an ask" — when only the human can finish your round, `chore:` lines included.
 
 ## Data and knowledge
 

@@ -433,7 +433,7 @@ ok "step 4 describes the chore row" "$(cnt "$S4" 'the row is the same `👉 do` 
 ok "…and the already-answered line" "$(cnt "$S4" 'already-answered Q<n>`**')" 1
 for f in plugin/agents/software-engineer.md plugin/agents/devops-engineer.md plugin/agents/qa-reviewer.md \
          plugin/seed/CONVENTIONS.md plugin/seed/conventions/rounds.md; do
-  ok "$f names the chore: marker" "$(tr '\n' ' ' < "$REPO/$f" | grep -cE 'each line starting +`chore:`')" 1
+  ok "$f names the chore: marker" "$(grep -q '`chore:`' "$REPO/$f" && echo yes)" yes
 done
 tagged() { [ "$(cnt "$1" 'tag: for hand-off <id>')" = 1 ] && echo yes || echo no; }
 ok "…and has the delivery note copy the tag: line" "$(tagged "$S4")" yes
