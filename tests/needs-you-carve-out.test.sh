@@ -36,6 +36,10 @@ ANSWERSH='**Record each `open_questions` answer with its own `answer.sh` call**,
 GRANT='**A conditional grant** ("wait, then promote") **is `answer.sh --grant <task> <text>`**, never auto-memory'
 SKILL="$REPO/plugin/skills/answer/SKILL.md"
 tools() { sed -n 's/^allowed-tools: //p' "$1" | tr ',' '\n' | sed 's/^ *//' | grep -cx Edit; }
+ALLLINE='**The all-at-once line takes each named row'"'"'s recommendation.** A reply that is its inline-code span as printed (`prom 1 2; ok 3`) acts on every row it names with that row'"'"'s recommendation, an `ans N` in it included'
+TYPED='`prom` and `mrg` act from it only because the reply types them.'
+MAPFIRST='**Map every number in it to its task path before the first action**, and act from that map'
+ANSEXC='**never answered on the owner'"'"'s behalf**, except by an `ans N` in the owner'"'"'s typed all-at-once line (above).'
 EXEMPT='A lone merge or close whose verb is the advice carries none; a choice, or advice other than the verb (wait), keeps it.'
 
 S="$(section "$SEED")"
@@ -47,6 +51,12 @@ ok "each decision line ends in its Recommend:"   "$(saw "$S" "$RECOMMEND")" yes
 ok "a lone merge or close carries none; a choice keeps it" "$(saw "$S" "$EXEMPT")" yes
 ok "an answer is one answer.sh call, never a hand edit"  "$(saw "$S" "$ANSWERSH")" yes
 ok "a conditional grant is answer.sh --grant, never memory" "$(saw "$S" "$GRANT")" yes
+ok "the all-at-once line takes each row's recommendation, ans included" "$(saw "$S" "$ALLLINE")" yes
+ok "…prom and mrg act from it only because they are typed" "$(saw "$S" "$TYPED")" yes
+ok "…every number is mapped to its task path before the first action" "$(saw "$S" "$MAPFIRST")" yes
+ok "…and its ans N is the named exception to answering for the owner" "$(saw "$S" "$ANSEXC")" yes
+ok "the PM never relays the line into a tick report" \
+   "$(saw "$(flatten < "$REPO/plugin/agents/project-manager.md")" '**never `AWAITING.md`'"'"'s all-at-once line**')" yes
 ok "the answer skill may not Edit"               "$(tools "$SKILL")" 0
 
 grep -vF '**Promote and merge are never inferred' "$SEED" > "$TMP/mutant.md"

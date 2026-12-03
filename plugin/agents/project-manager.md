@@ -519,7 +519,9 @@ Three parts, in this order, and nothing else:
      waits (a criteria table not all ✓, a merge, a SHA that will still move, a tick not
      finished) names its trigger in words and carries no command (refused as `command`); a
      step waiting on an earlier item of the same list keeps it, a reply token is not one, and
-     `--match-head-commit` takes the full 40-character SHA (a short one is refused too).
+     `--match-head-commit` takes the full 40-character SHA (a short one is refused too);
+   - **never `AWAITING.md`'s all-at-once line** — `/loopd:whats-up` prints it to the human,
+     and an unnumbered line in the list is refused.
 
 **The trigger list is a detector, not the rule.** It reads once, after, when, until, held and
 waiting in the action clause before ` — `; a wait worded otherwise ("not yet", "if") clears.

@@ -594,6 +594,31 @@ simple "row-format: row() is the one unchanged printf" \
 cp "$TMP/sev.md" "$TMP/inst/$AB_AWAITING"
 check "row-format: the banner parses a sorted render" 6
 
+# 6 — the all-at-once line ends the section, numbered as whats-up.sh numbers the rows, and
+# no row parser reads it as a row: whats-up.sh, ab_need_you, write-snapshot.sh, the carry
+# parser and the banner (needs-you-prom-verb D10, D12).
+AQ="$TMP/inst/$AB_AWAITING"
+oq; printf -- '---\ntype: Project\ntitle: p\nstatus: active\ndecisions: [ "D1: blue", "D2: serif" ]\n---\n' > "$TMP/inst/projects/p/project.md"
+ot p task-001-m M in-review ""; ot p task-002-p P draft ""
+orender --merge "$TMP/inst/projects/p/tasks/task-001-m.md=[pr](https://example.com/pr/1)"
+LINE='All items at once, with the recommendations: `ok 1 2; mrg 4`'
+simple "all-at-once: rows review review prom merge, the unverified prom left out" "$(overbs)" "review review prom merge"
+simple "all-at-once: the section's last line, after a blank line" "$(tail -2 "$AQ" | tr '\n' '|')" "|$LINE|"
+WU="$(cd "$TMP/inst" && bash "$TPL/plugin/scripts/whats-up.sh" 2>/dev/null)"
+simple "all-at-once: whats-up.sh prints the same line over four numbered rows" \
+  "$(grep -cE '^[0-9]+\. ' <<<"$WU")/$(grep -cxF -- "$LINE" <<<"$WU")" 4/1
+need_n() { bash -c '. "$1/plugin/scripts/bundle-paths.sh"; . "$1/plugin/scripts/counts.sh"; ab_need_you "$2"' _ "$TPL" "$TMP/inst"; }
+n_with="$(need_n)"; cp "$AQ" "$TMP/aq.md"; grep -vF 'All items at once' "$TMP/aq.md" > "$AQ"
+simple "all-at-once: ab_need_you counts the same with and without it" "$n_with" "$(need_n)"
+cp "$TMP/aq.md" "$AQ"; : > "$TMP/inst/$AB_SNAPSHOT"
+( cd "$TMP/inst" && bash "$TPL/plugin/scripts/write-snapshot.sh" --quiet )
+simple "all-at-once: the snapshot keeps four items and the line's tokens" "$(python3 -c '
+import json,sys; d=json.load(open(sys.argv[1])); print(len(d["awaiting_items"]), d.get("awaiting_all"), sep="|")' "$TMP/inst/$AB_SNAPSHOT")" "4|ok 1 2; mrg 4"
+orender --carry
+simple "all-at-once: a carry render keeps four rows and one line" "$(orows)/$(grep -cxF -- "$LINE" "$AQ")" 4/1
+run_banner
+simple "all-at-once: the banner hands the model four items, not five" "$(printf '%s' "$MODEL" | grep -c '^  • ')" 4
+
 echo
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

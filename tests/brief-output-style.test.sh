@@ -80,6 +80,8 @@ ok "…or says why it has none"             "$(has "$STYLE" 'An item with no sen
 ok "…display-only on promote and merge"   "$(has "$STYLE" 'On a promote or merge item it is display-only — only a typed `prom` or `mrg` acts')" yes
 ok "…only the item's exact reply may follow the recommendation" "$(has "$STYLE" 'Only the item'"'"'s exact reply as inline code may follow it (`prom 3`, `mrg 20`, `ans 1`), which `/loopd:whats-up` appends to a relayed row')" yes
 ok "…and a reply several rows share is one more line" "$(has "$STYLE" 'a reply several rows share is one more inline-code line after the list (`prom 3-19 21 22`).')" yes
+ok "…a list of two or more ends with one unnumbered all-at-once line" "$(has "$STYLE" '**A `Needs you` list of two or more items ends with one unnumbered line**, after those reply lines: `All items at once, with the recommendations:` then one inline-code span')" yes
+ok "…verb groups split by '; ', one item has none, the unrecommended left out" "$(has "$STYLE" 'verb groups separated by `; ` (`prom 1 2; ok 3`). A list of one item has none; an unblock, a close, a warned item and an answer with any unrecommended question are left out')" yes
 ok "…and the Done-so-far heading"        "$(has "$STYLE" '🚀 **Done so far:**')" yes
 ok "…and never invents state"            "$(has "$STYLE" 'Report only what you verified')" yes
 
@@ -189,7 +191,7 @@ ok "…and its Output style section is one pointer line" "$(awk '/^### Output st
 
 echo
 total=$((pass + fail))
-ok "exactly 78 assertions ran"            "$total" 78
+ok "exactly 80 assertions ran"            "$total" 80
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"

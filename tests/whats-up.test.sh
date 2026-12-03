@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # whats-up.test.sh — plugin/scripts/whats-up.sh reprints AWAITING.md's rows numbered and
-# verbatim, each ending with its reply token (one combined line per shared token), reads
+# verbatim, each ending with its reply token (one combined line per shared token, then
+# AWAITING.md's all-at-once line, which build-awaiting.sh renders here), reads
 # nothing else (gh and git stubbed to fail, task docs that disagree), takes the tick line
 # from tick-lock.sh status, keeps the off switch off, and ends EVERY printing exit with the
 # `working:` line from agent-sessions.sh (claude stubbed). ok() compares actual to expected.
@@ -243,6 +244,49 @@ ok "one combined line per shared reply, first use first" "$(grep '^`' <<<"$out" 
 ok "…after the last row, before the blank line" "$(grep -n -A1 '^17\. ' <<<"$out" | sed -n '2s/^[0-9]*-//p')" '`ans 1 2 4`'
 ok "a reply one row has adds no line"        "$(grep -cE '^`(mrg|cls|ok) ' <<<"$out")" 0
 ok "the rows are still seventeen numbered lines" "$(grep -cE '^[0-9]+\. ' <<<"$out")" 17
+
+echo "== a list of two or more ends with one unnumbered all-at-once line (needs-you-prom-verb D7-D11) =="
+SHA="$(printf 'a%.0s' $(seq 40))"
+A="$TMP/all"
+abundle() { rm -rf "$A"; mkdir -p "$A/.loopd" "$A/projects/p/tasks" "$A/projects/z/tasks"; : > "$A/.loopd/AWAITING.md"
+  echo '{ "closeAfterDays": 0 }' > "$A/instance.config.json"; : > "$A/projects/p/design.md"
+  printf -- '---\ntype: Project\ntitle: "P"\nkind: build\nstatus: active\n---\n' > "$A/projects/p/project.md"; }
+at() { # <stem> <status> [open question]... — Q1 carries a recommendation, any other Q none
+  local q="" e; shift 2 2>/dev/null; for e in "$@"; do q="${q:+$q, }\"$e\""; done
+  printf -- '---\ntype: Task\ntitle: "%s"\ntarget_repo: o/r\nstatus: %s\nacceptance_criteria: [ "c" ]\nopen_questions: [ %s ]\n---\n\n## Verified facts (as of o/r@%s)\n\n- a.sh · x\n\n## Question details\n\n### Q1\nRecommendation: blue\n' \
+    "$AT_STEM" "$AT_STATUS" "$q" "$SHA" > "$A/projects/p/tasks/$AT_STEM.md"; }
+t() { AT_STEM="$1"; AT_STATUS="$2"; at "$@"; }
+arender() { local a=() f; for f in "$A"/projects/p/tasks/*.md; do a+=(--facts "$f=verified"); done
+  bash "$HERE/../plugin/scripts/build-awaiting.sh" --instance "$A" "$@" "${a[@]}" >/dev/null 2>&1; }
+arun() { (cd "$A" && PATH="$TMP/stub:$PATH" bash "$S" 2>&1); }
+allof() { sed -n 's/^All items at once, with the recommendations: //p' <<<"$1"; }
+
+abundle
+t task-01-u blocked; t task-02-a draft "Q1: which colour?"; t task-03-b draft "Q1: which colour?" "Q2: which font?"
+t task-04-c draft; t task-05-d draft; t task-06-e draft; t task-07-f draft; t task-08-m in-review; t task-09-w in-review
+printf -- '---\ntype: Project\ntitle: "Z"\nstatus: active\n---\n' > "$A/projects/z/project.md"
+printf -- '---\ntitle: done\nstatus: done\n---\n' > "$A/projects/z/tasks/task-01.md"
+arender --facts "$A/projects/p/tasks/task-07-f.md=stale" \
+  --merge "$A/projects/p/tasks/task-08-m.md=[r#8](https://example.com/pull/8)" \
+  --merge "$A/projects/p/tasks/task-09-w.md=[r#9](https://example.com/pull/9)" --note "$A/projects/p/tasks/task-09-w.md=##mq1 main deploy"
+out="$(arun)"
+ok "the fixture renders ten rows, the close last"  "$(grep -cE '^[0-9]+\. ' <<<"$out")/$(grep -c '^10\. 🏁 \*\*close\*\*' <<<"$out")" 10/1
+ok "one line, verbs in first-use order, ranged, groups split by '; '" "$(allof "$out")" '`ans 2; prom 4-6; mrg 8`'
+ok "…unnumbered, after the combined lines, before the blank line" \
+   "$(grep -B1 -A1 '^All items at once' <<<"$out" | sed -n '1p;3p' | tr '\n' '|')" '`mrg 8 9`||'
+ok "left out: unblock 1, the unrecommended answer 3, stale prom 7, warned merge 9, close 10" \
+   "$(allof "$out" | tr -c '0-9-' ' ' | awk '{ for (i = 1; i <= NF; i++) { n = split($i, r, "-"); for (x = r[1]; x <= r[n]; x++) printf "%s ", x } }')" '2 4 5 6 8 '
+ok "the line is never numbered and adds no row" "$(grep -c '^[0-9]*\. All items' <<<"$out")/$(grep -cE '^[0-9]+\. ' <<<"$out")" 0/10
+
+abundle; t task-04-c draft; arender
+out="$(arun)"
+ok "a list of exactly one row prints no line"     "$(grep -cE '^[0-9]+\. ' <<<"$out")/$(grep -c 'All items at once' <<<"$out")" 1/0
+abundle; t task-01-u blocked; t task-04-c draft; arender
+out="$(arun)"
+ok "two rows, one left out: fewer than two remain, no line" "$(grep -cE '^[0-9]+\. ' <<<"$out")/$(grep -c 'All items at once' <<<"$out")" 2/0
+abundle; t task-04-c draft; t task-05-d draft; arender
+sed -i.bak 's/`prom 1 2`/`prom 1 9`/' "$A/.loopd/AWAITING.md"
+ok "a line naming a row the list does not have is not printed" "$(grep -c 'All items at once' <<<"$(arun)")" 0
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
