@@ -546,7 +546,6 @@ ok "an answer reading status: ready leaves status: draft" "$(cd "$B" && bash "$S
 
 echo
 echo "== A DIRTY DOC: an agent's hand-edited status: ready is never committed as the human =="
-# The hook does not refuse answer.sh or unblock.sh for an agent, so the scripts must.
 UB="$REPO/plugin/scripts/unblock.sh"
 dirty() { sed -i.bak 's/^status: .*/status: ready/' "$1/$TASK_REL" && rm -f "$1/$TASK_REL.bak"; }
 B="$(fixture dirty)"; HEAD0="$(git -C "$B" rev-parse HEAD)"; dirty "$B"
