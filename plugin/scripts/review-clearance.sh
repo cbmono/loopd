@@ -10,6 +10,7 @@
 #                                           [--no-merge-check] [--record <task-doc>]
 #          review-clearance.sh <pr> --threads [--repo <owner>/<name>] [--head <sha>]
 #          review-clearance.sh --match-check <check-name>
+#          review-clearance.sh --match-reviewer <login> [--repo <owner>/<name>]
 #          review-clearance.sh --self-test
 #
 # WHY THIS EXISTS — three pull requests in one tick. All three carried a GREEN reviewer
@@ -563,6 +564,7 @@ usage() {
   echo "       $(basename "$0") <pr> --threads [--repo <o>/<n>] [--head <sha>]" >&2
   echo "                       (unresolved threads not by the PR author: 0 none, 6 some, 2 unknown)" >&2
   echo "       $(basename "$0") --match-check <check-name>   (0 a reviewer's, 1 not)" >&2
+  echo "       $(basename "$0") --match-reviewer <login> [--repo <o>/<n>]   (0 a vendor, 1 not)" >&2
   echo "       $(basename "$0") --self-test                  (prove this script RUNS)" >&2
   exit 2
 }
@@ -713,11 +715,18 @@ EOF
   return 1
 }
 
-# Is <login> a known reviewer account at all?
+# Is <login> a known reviewer account at all? A REVIEWERS row, or the login the tracked
+# `reviewers` entry configures for the PR's own repo — read from the bundle, never a flag.
 reviewer_logins=""; reviewer_logins_read=""
 match_reviewer() {
+  local scope="${nwo:-$repo}" line
   [ -n "$reviewer_logins_read" ] || {
-    reviewer_logins="$(rows "$REVIEWERS" | awk '{print $1}')"; reviewer_logins_read=yes; }
+    reviewer_logins="$(rows "$REVIEWERS" | awk '{print $1}')"
+    if [ -n "$scope" ] && line="$("$RC_DIR/resolve-reviewer.sh" --configured "$scope" 2>/dev/null)"; then
+      case "$line" in "configured	"*) line="${line#configured	}"; reviewer_logins="$reviewer_logins
+${line%%	*}" ;; esac
+    fi
+    reviewer_logins_read=yes; }
   match_patterns "$1" "$reviewer_logins"
 }
 
@@ -804,9 +813,10 @@ if [ "${1:-}" = "--match-check" ]; then
   validate_tables || exit 2
   match_check "$2"; exit $?
 fi
-# Is <login> a REVIEWERS vendor? 0 yes, 1 no — review-rounds.sh drops these from `--for qa`.
+# Is <login> a vendor (for --repo, its configured login too)? 0 yes, 1 no — review-rounds.sh drops these from `--for qa`.
 if [ "${1:-}" = "--match-reviewer" ]; then
-  [ -n "${2:-}" ] && [ "$#" -eq 2 ] || usage
+  [ -n "${2:-}" ] && { [ "$#" -eq 2 ] || { [ "$#" -eq 4 ] && [ "$3" = --repo ] && [ -n "$4" ]; }; } || usage
+  repo="${4:-}"
   validate_tables || exit 2
   match_reviewer "$2"; exit $?
 fi
@@ -850,12 +860,6 @@ if [ -n "$for_check" ]; then
     exit 2
   }
 fi
-
-# The verdict trailer is honoured only for an explicitly named NON-VENDOR account. See
-# the tier-4 note: `--reviewer coderabbitai` used to re-arm the highest tier in the file
-# against that vendor's own machine-readable refusal.
-trailer_armed=""
-if [ -n "$want_reviewer" ] && ! match_reviewer "$want_reviewer"; then trailer_armed=yes; fi
 
 for tool in gh jq; do
   command -v "$tool" >/dev/null 2>&1 || {
@@ -1109,6 +1113,11 @@ nwo="$(printf '%s' "$url" | sed -E 's#^https?://[^/]+/([^/]+/[^/]+)/pull/[0-9]+.
   echo "error: could not resolve the head SHA / repo of PR $pr — refusing (fail closed)" >&2
   exit 2
 }
+# The verdict trailer is honoured only for an explicitly named NON-VENDOR account. See
+# the tier-4 note: `--reviewer coderabbitai` used to re-arm the highest tier in the file
+# against that vendor's own machine-readable refusal.
+trailer_armed=""
+if [ -n "$want_reviewer" ] && ! match_reviewer "$want_reviewer"; then trailer_armed=yes; fi
 
 # The clearance record the PreToolUse hook reads offline (ai-bridge-v3/task-044) — exit 0
 # here is precondition 2's FIRST HALF, so this line is never a merge permit on its own.

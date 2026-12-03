@@ -244,7 +244,7 @@ while read -r _ o r n; do
     && put "$f" --argjson p "$p" '.pr = $p' || { ghfail=true; continue; }
   [ "$(jq -r .pr.state "$f")" = MERGED ] || continue
   jq -e '.quality | objects' "$f" >/dev/null 2>&1 \
-    || bash "$HERE/pr-quality.sh" --repo "$o/$r" --pr "$n" --cache "$cache" >/dev/null 2>&1 || ghfail=true
+    || CLAUDE_PROJECT_DIR="$root" bash "$HERE/pr-quality.sh" --repo "$o/$r" --pr "$n" --cache "$cache" >/dev/null 2>&1 || ghfail=true
   jq -e '.rounds.coderabbit | numbers' "$f" >/dev/null 2>&1 \
     || { bash "$HERE/review-rounds.sh" "$n" --for coderabbit --repo "$o/$r" --instance "$root" --cache "$cache" >/dev/null 2>&1
          [ "$?" -le 1 ] || ghfail=true; }

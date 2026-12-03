@@ -123,7 +123,10 @@ esac
 case "${1:-} ${2:-}" in
   "pr view") src="$FIX/pr_json" ;;
   "pr checks") src="$FIX/checks_json"; [ -f "$src" ] || printf '[{"name":"CI","bucket":"pass"}]\n' > "$src" ;;
-  "api graphql") [ -f "$FIX/threads_fail" ] && exit 1
+  "api graphql") case "$*" in *coderabbit.yaml*)
+                  [ -f "$FIX/detect_json" ] && { cat "$FIX/detect_json"; exit 0; }
+                  printf '%s\n' '{"data":{"repository":{"yaml":{"__typename":"Blob"},"yml":null,"pullRequests":{"nodes":[]}}}}'; exit 0 ;; esac
+                [ -f "$FIX/threads_fail" ] && exit 1
                 t='{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}'
                 [ -f "$FIX/threads_json" ] && t="$(cat "$FIX/threads_json")"
                 printf '%s' "$t" | "$REAL_JQ" -c --slurpfile p "$FIX/pr_json" \
@@ -440,6 +443,81 @@ ok "guard: the real last-round waiver path clears" "$(clear | tr '\n' ' ')" "las
 : > "$FIX/threads_fail"
 ok "…the same waiver path, the thread read fails -> exit 2, no line" "$(clear | tail -n 1)/$(grep -c '^last-round ' "$RCPT" 2>/dev/null || true)" rc=2/1
 rm -f "$FIX/threads_fail"
+
+echo
+echo "== a configured reviewer: asked once per head, waited on, then QA (D5-D7, D11, D15-D17) =="
+cfgd="rk=configured rl=example-user-007 crr=1 qar=1 crd=0 qad=0"
+for e in 3 4 8; do
+  ok "exit $e, no trigger at this head -> request-review" "$(d rc=$e $cfgd req=no)" request-review
+  ok "…the trigger younger than reviewerWaitMinutes -> hold" "$(d rc=$e $cfgd req=yes)" hold
+  ok "…older -> dispatch QA" "$(d rc=$e $cfgd req=expired)" dispatch-qa
+done
+ok "past its last round, exit 3 -> merge path" "$(d rc=3 rk=configured rl=example-user-007 crr=1 qar=1 crd=1 qad=0)" merge-path
+ok "the wait passed and qaRounds 0 -> hold for the human" "$(d rc=3 rk=configured rl=example-user-007 crr=1 qar=0 crd=0 qad=0 req=expired)" hold
+ok "req on a CodeRabbit repo is unknown input (exit 2)" "$("$SCRIPT" --decide thr=0 rc=4 $base req=expired >/dev/null 2>&1; echo $?)" 2
+ok "D7: the reason names the login" "$("$SCRIPT" --decide thr=0 rc=3 $cfgd 2>&1 >/dev/null | grep -c 'no example-user-007 review at this head')" 1
+echo "== a repo resolved to qa-reviewer never merges unreviewed (D6) =="
+ok "rk=qa, exit 8 -> dispatch QA" "$(d rc=8 rk=qa crr=1 qar=1 crd=0 qad=0)" dispatch-qa
+ok "…a review at the head too -> dispatch QA" "$(d rc=0 rk=qa crr=1 qar=1 crd=0 qad=0)" dispatch-qa
+ok "rk=qa, qaRounds 0 -> hold, never zero-zero" "$(d rc=8 rk=qa crr=0 qar=0 crd=0 qad=0)" hold
+ok "rk=qa, qaRounds 0, a refusal -> hold, never qa-zero" "$(d rc=1 class=declined rk=qa crr=1 qar=0 crd=0 qad=0)" hold
+
+echo "== live, a configured reviewer =="
+B="$TMP/bundle3"; mkdir -p "$B"; export CLAUDE_PROJECT_DIR="$B"
+DAVE='{"reviewers": {"acme/widgets": {"login": "example-user-007", "trigger": "@example-user-007 review"}}}'
+T0="2020-06-01T00:00:00Z"; E0="$("$REAL_JQ" -n --arg t "$T0" '$t | fromdateiso8601')"
+export ARGLOG="$TMP/argv"; STAGE2="$TMP/stage2"; mkdir -p "$STAGE2"
+for s in "$REPO"/plugin/scripts/*; do ln -s "$s" "$STAGE2/"; done
+rm "$STAGE2/review-clearance.sh"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "$ARGLOG"\nexec "%s" "$@"\n' "$REPO/plugin/scripts/review-clearance.sh" > "$STAGE2/review-clearance.sh"
+chmod +x "$STAGE2/review-clearance.sh"
+fresh() { # a configured-reviewer PR at H, pushed at T0, no artifacts
+  printf '%s\n' "$DAVE" > "$B/instance.config.json"; rm -rf "$B/.loopd/.reviewer-cache"
+  rm -f "$FIX/threads_json" "$FIX/threads_fail" "$FIX/checks_json" "$FIX/detect_json" "$ARGLOG"
+  "$REAL_JQ" -n --arg h "$H" '{url:"https://github.com/acme/widgets/pull/42", number:42, headRefOid:$h, headRefName:"fix/b",
+    headRepository:{name:"widgets"}, headRepositoryOwner:{login:"acme"}, baseRefName:"main",
+    isCrossRepository:false, author:{login:"dev"}, mergeable:"MERGEABLE", mergeStateStatus:"CLEAN", commits:[]}' > "$FIX/pr_json"
+  printf '[{"sha":"%s"}]\n' "$H" > "$FIX/commits_json"; printf '[]\n' > "$FIX/reviews_json"; printf '[]\n' > "$FIX/comments_json"
+  "$REAL_JQ" -n --arg h "$H" --arg t "$T0" '[{activity_type:"push", after:$h, timestamp:$t}]' > "$FIX/activity_json"
+}
+asked() { # <login> <created_at> — a comment carrying the trigger
+  "$REAL_JQ" --arg l "$1" --arg t "$2" '. + [{user:{login:$l}, body:"@example-user-007 review", created_at:$t}]' \
+    "$FIX/comments_json" > "$FIX/c" && mv "$FIX/c" "$FIX/comments_json"
+}
+at() { REVIEW_NEXT_NOW="$((E0 + $1))" "$STAGE2/review-next.sh" 42 --repo acme/widgets 2>"$TMP/live.err"; }
+fresh
+ok "no trigger at this head -> request-review, one token" "$(at 60 | tr '\n' ' ')" "request-review "
+ok "…clearance asked with --reviewer <login>" "$(grep -cFx -- "42 --repo acme/widgets --head $H --reviewer example-user-007" "$ARGLOG")" 1
+ok "…the reason names the login" "$(grep -c 'no example-user-007 review at this head' "$TMP/live.err")" 1
+asked dev 2020-06-01T00:01:00Z
+ok "the tick's trigger 9 minutes old -> hold" "$(at 600)" hold
+ok "…61 minutes old, no reply (reviewerWaitMinutes 60) -> dispatch QA" "$(at 3720)" dispatch-qa
+printf '%s\n' "$DAVE" | "$REAL_JQ" '. + {reviewerWaitMinutes: 120}' > "$B/instance.config.json"
+ok "…reviewerWaitMinutes 120 -> still hold" "$(at 3720)" hold
+fresh; asked dev 2019-12-31T00:00:00Z
+ok "a trigger before this head's push -> request-review again" "$(at 600)" request-review
+fresh; asked example-user-007 2020-06-01T00:01:00Z
+ok "the reviewer's own reply quoting it is no request (D20)" "$(at 600)" request-review
+fresh; "$REAL_JQ" -n --rawfile b "$FIXTURES/rate-limit-refusal.pr30.md" '[{user:{login:"coderabbitai[bot]"}, body:$b}]' > "$FIX/comments_json"
+ok "D11: CodeRabbit's rate-limit refusal does not hold it" "$(at 600)" request-review
+fresh; "$REAL_JQ" -n --arg h "$H" --rawfile b "$TMP/review.md" \
+  '[{user:{login:"coderabbitai[bot]"}, state:"COMMENTED", commit_id:$h, body:$b}]' > "$FIX/reviews_json"
+ok "Q14: a CodeRabbit review at the head -> merge path, no trigger" "$(at 600)" merge-path
+fresh; printf '[{"sha":"%s"},{"sha":"%s"}]\n' "$X" "$H" > "$FIX/commits_json"
+"$REAL_JQ" -n --arg x "$X" --rawfile b "$TMP/review.md" \
+  '[{user:{login:"example-user-007"}, state:"COMMENTED", commit_id:$x, body:$b}]' > "$FIX/reviews_json"
+cmpf ahead "$(f modified a.sh 6 2)"
+ok "its round at X, a fix after it -> merge path" "$(at 600)" merge-path
+ok "…--clear pins its review object and clears as last-round" "$(clear | tr '\n' ' ')" "last-round rc=0 "
+
+echo "== live, the reviewer kind always reaches the decision (D22) =="
+fresh; printf '{}\n' > "$B/instance.config.json"
+printf '%s\n' '{"data":{"repository":{"yaml":null,"yml":null,"pullRequests":{"nodes":[]}}}}' > "$FIX/detect_json"
+ok "no entry, no CodeRabbit evidence, no artifact -> dispatch QA, not hold" "$(at 600)" dispatch-qa
+printf '{"qaRounds": 0}\n' > "$B/instance.config.json"
+ok "…with qaRounds 0 -> hold for the human" "$(at 600)" hold
+rm -rf "$B/.loopd/.reviewer-cache"; rm -f "$FIX/detect_json"; printf '{}\n' > "$B/instance.config.json"
+ok "guard: CodeRabbit evidence, no entry, no artifact -> hold as today" "$(at 600)" hold
 
 echo
 echo "pass=$pass fail=$fail"

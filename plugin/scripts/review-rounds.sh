@@ -7,7 +7,8 @@
 #
 # The mechanism behind `CONVENTIONS.md` → "TWO ROUNDS, THEN THE HUMAN DECIDES": one PR ran
 # EIGHT review rounds and, with its siblings, ~70% of a week's budget while the cap was prose.
-# `--for coderabbit` counts the external reviewer (the sibling's REVIEWERS table) against
+# `--for coderabbit` counts the external reviewer (the sibling's REVIEWERS table, or the
+# repo's configured `reviewers` login alone — `resolve-reviewer.sh`) against
 # `coderabbitRounds`; `--for qa` counts `okf-verdict` trailers against `qaRounds` — each
 # default 1, from `resolve-review-config.sh`. The two are separate: a commit reviewed by
 # both is one round for each. `--for` is required, so a caller from before the split fails.
@@ -61,7 +62,8 @@
 #
 # HOW EACH REVIEWER IS REPLAYED:
 #
-#   * `coderabbit`: a plain `review-clearance.sh <pr>` run per candidate.
+#   * `coderabbit`: a plain `review-clearance.sh <pr>` run per candidate, or
+#     `--reviewer <login>` where the repo has a configured `reviewers` login.
 #   * `qa`: `review-clearance.sh <pr> --reviewer <login>` per candidate — the sibling's
 #     route B over the `okf-verdict v1` trailer. The candidate logins are the accounts that
 #     published an artifact whose raw body contains the literal `okf-verdict`. THAT
@@ -275,6 +277,17 @@ nwo="$(printf '%s' "$url" | sed -E 's#^https?://[^/]+/([^/]+/[^/]+)/pull/[0-9]+.
   exit 2
 }
 
+RV=()
+if [ -f "$inst/instance.config.json" ]; then
+  line="$(bash "$(dirname "${BASH_SOURCE[0]:-$0}")/resolve-reviewer.sh" --instance "$inst" --configured "$nwo" 2>/dev/null)"
+  case "$?" in
+    0) case "$line" in "configured	"*) line="${line#configured	}"; RV=(--reviewer "${line%%	*}") ;; esac ;;
+    1) ;;
+    *) echo "error: the reviewers entry for $nwo in $inst is unreadable — refusing (fail closed)" >&2
+       exit 2 ;;
+  esac
+fi
+
 # --- the candidate commits, from the host and only from the host --------------
 # The PR's own commits, plus the commit each review object was stamped against. The second
 # source is not redundancy: a force-push rewrites the branch, and a commit an earlier round
@@ -331,7 +344,7 @@ grep -Ex '[A-Za-z0-9][A-Za-z0-9-]{0,38}(\[bot\])?' "$TMPD/verdict-logins-raw" \
 if [ "$for" = qa ]; then :; else : > "$TMPD/verdict-logins-all"; fi
 : > "$TMPD/verdict-logins"
 while IFS= read -r login; do
-  "$CLEARANCE" --match-reviewer "$login" >/dev/null 2>&1
+  CLAUDE_PROJECT_DIR="$inst" "$CLEARANCE" --match-reviewer "$login" --repo "$nwo" >/dev/null 2>&1
   case "$?" in
     0) ;;
     1) printf '%s\n' "$login" >> "$TMPD/verdict-logins" ;;
@@ -414,8 +427,8 @@ while IFS= read -r sha; do
   # exit 7 lands in the `*` arm and "this PR conflicts" becomes "the rounds are unknown".
   rc=1
   [ "$for" = coderabbit ] && {
-    OKF_ROUNDS_HEAD="$sha" PATH="$BIN:$PATH" \
-      "$CLEARANCE" "$pr" ${R[@]+"${R[@]}"} --no-merge-check >/dev/null 2>&1
+    OKF_ROUNDS_HEAD="$sha" CLAUDE_PROJECT_DIR="$inst" PATH="$BIN:$PATH" \
+      "$CLEARANCE" "$pr" ${R[@]+"${R[@]}"} ${RV[@]+"${RV[@]}"} --no-merge-check >/dev/null 2>&1
     rc=$?
   }
   # 5 AND 8 ARE REFUSALS, LISTED HERE BESIDE THE OTHERS BECAUSE OMITTING EITHER IS A LIVE

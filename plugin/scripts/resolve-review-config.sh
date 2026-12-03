@@ -2,18 +2,18 @@
 #
 # resolve-review-config.sh — the review-round budgets this bundle runs under.
 #
-#   Usage: resolve-review-config.sh [--instance DIR] [coderabbitRounds|qaRounds|reviewFixMaxLines]
+#   Usage: resolve-review-config.sh [--instance DIR] [coderabbitRounds|qaRounds|reviewFixMaxLines|reviewerWaitMinutes]
 #
-# No key prints `<key> <value>` for all three; a key prints its value alone. Absent (or no
-# instance.config.json) is the default: 1, 1, 300. Exit 0 resolved · 1 a value that is not
+# No key prints `<key> <value>` for all four; a key prints its value alone. Absent (or no
+# instance.config.json) is the default: 1, 1, 300, 60. Exit 0 resolved · 1 a value that is not
 # an unquoted integer 0-999999999, each bad key named on stderr · 2 usage, or the config
 # unreadable.
 # Defaults and meaning: SCHEMA.md → "Per-machine config overrides".
 set -uo pipefail
 unset CDPATH
 
-KEYS="coderabbitRounds qaRounds reviewFixMaxLines"
-default_of() { case "$1" in reviewFixMaxLines) echo 300 ;; *) echo 1 ;; esac; }
+KEYS="coderabbitRounds qaRounds reviewFixMaxLines reviewerWaitMinutes"
+default_of() { case "$1" in reviewFixMaxLines) echo 300 ;; reviewerWaitMinutes) echo 60 ;; *) echo 1 ;; esac; }
 
 inst="."; want=""
 while [ $# -gt 0 ]; do
@@ -22,7 +22,7 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || { echo "resolve-review-config: --instance needs a directory" >&2; exit 2; }
       inst="$2"; shift 2 ;;
     -h|--help) sed -n '3,5p' "$0"; exit 0 ;;
-    coderabbitRounds|qaRounds|reviewFixMaxLines)
+    coderabbitRounds|qaRounds|reviewFixMaxLines|reviewerWaitMinutes)
       [ -z "$want" ] || { echo "resolve-review-config: one key at most" >&2; exit 2; }
       want="$1"; shift ;;
     *) echo "resolve-review-config: unexpected argument $1" >&2; exit 2 ;;

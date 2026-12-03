@@ -105,5 +105,13 @@ ok "list mode reads the cached PR from the cache"         "$(grep -c 'pulls/4/' 
 run --pr 6 --cache "$C" >/dev/null; ok "--pr on an open PR is exit 1" "$?" 1
 ok "…and stores nothing"                                   "$([ -e "$C/o__r__6.json" ] && echo stored || echo none)" none
 PATH="$BIN:$PATH" bash "$PQ" --repo o/r --pr 4 --cache "$TMP/nodir" >/dev/null 2>&1; ok "a --cache that is not a directory is usage" "$?" 3
+echo "== a configured reviewers login counts as CodeRabbit does (D21) =="
+CFGB="$TMP/cfgb"; mkdir -p "$CFGB"
+printf '{"reviewers": {"o/r": {"login": "example-user-007", "trigger": "@example-user-007 review"}}}\n' > "$CFGB/instance.config.json"
+DV='{"user":{"login":"example-user-007","type":"User"}}'
+body 7 0; reviews 7 "$DV"; rcomments 7 "$DV,$DV,$DV"; icomments 7 ""
+printf '{"number":7,"mergedAt":"2026-01-07T00:00:00Z","state":"MERGED"}\n' > "$FX/view-7.json"
+ok "its review object and 3 inline comments -> 3 findings" "$(CLAUDE_PROJECT_DIR="$CFGB" run --pr 7 --rows | awk -F'\t' '$1 == 7 {print $4}')" 3
+ok "…with no entry it is nobody's review (-)" "$(CLAUDE_PROJECT_DIR="$TMP" run --pr 7 --rows | awk -F'\t' '$1 == 7 {print $4}')" -
 printf '\npass=%s fail=%s\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

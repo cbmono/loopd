@@ -108,6 +108,14 @@ L="$(bash "$TP" "$D/$IDLE_SID.jsonl" --store-dir "$EMPTY")"
 ok "record --idle with the tick's own id is idle=1"    "$(kv "$L" idle)" 1
 ok "an idle tick's calls are entry"                    "$(kv "$L" entry.tokens)" 26
 
+RR_SID="0a1b2c3d-8888-2222-3333-444455556666"
+{
+  user "Tick id: \`tick-20260101T001500Z-rr01\`"
+  msg r1 1 10 2 100 "$(bash_ v1 "$S/resolve-reviewer.sh acme/widgets")"
+} > "$D/$RR_SID.jsonl"
+L="$(bash "$TP" "$D/$RR_SID.jsonl" --store-dir "$EMPTY")"
+ok "step 4's resolve-reviewer.sh is dispatch-monitor, never UNKNOWN" "$(kv "$L" dispatch-monitor.tokens)/$(kv "$L" UNKNOWN.tokens)" 13/0
+
 user "no brief here" > "$D/0a1b2c3d-7777-2222-3333-444455556666.jsonl"
 ok "no Tick id is UNKNOWN, exit 1"                     "$(bash "$TP" "$D/0a1b2c3d-7777-2222-3333-444455556666.jsonl" >/dev/null; echo $?)" 1
 

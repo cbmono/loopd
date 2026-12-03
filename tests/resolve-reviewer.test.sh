@@ -145,6 +145,18 @@ ok "the write is an atomic rename: a hard link to the old file is untouched" \
 ok "detection asks for the repo by owner and name" \
    "$(tail -n 1 "$GHFIX/calls" | grep -c 'owner=acme.*name=widget')" 1
 
+echo "== --configured: the entry alone, never the network =="
+reset '{"reviewers": {"acme/widget": {"login": "example-user-007", "trigger": "@example-user-007 review"}}}'
+cres() { local o rc; o="$(bash "$SH" --configured "$@" 2>/dev/null)"; rc=$?; printf '%s rc=%s' "$o" "$rc"; }
+ok "an entry prints it" "$(cres --instance "$I" acme/widget)" "configured${TAB}example-user-007${TAB}@example-user-007 review rc=0"
+ok "no entry is exit 1, no gh read" "$(cres --instance "$I" acme/other) calls=$(calls)" " rc=1 calls=0"
+ok "no --instance: \$CLAUDE_PROJECT_DIR's bundle" "$(CLAUDE_PROJECT_DIR="$I" cres acme/widget | cut -f1)" configured
+git init -q "$TMP/r" && git -C "$TMP/r" -c user.email=t@example.com -c user.name=t commit -q --allow-empty -m i
+git -C "$TMP/r" worktree add -q "$TMP/w" -b x >/dev/null 2>&1
+printf '%s\n' "$I" > "$TMP/r/.git/loopd-bundle"
+ok "…or a marked worktree's bundle" "$(cd "$TMP/w" && CLAUDE_PROJECT_DIR= cres acme/widget | cut -f1)" configured
+ok "no bundle found -> exit 2" "$(cd "$TMP" && CLAUDE_PROJECT_DIR= cres acme/widget)" " rc=2"
+
 echo
 echo "resolve-reviewer.test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

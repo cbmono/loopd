@@ -218,7 +218,7 @@ printf 'Project decisions: %s/project.md — a choice that departs from one of i
 # An agent runs in a target-repo worktree, where the helper cannot find ownerGithubUser
 # unless it is handed the bundle.
 printf '\n%s\n\n' "$SIGNATURE_HEADING"
-printf 'End every PR comment and review you post with the line this prints, as its last visible line, with no blank line before it (an okf-verdict trailer still goes after it). Not on a PR body, not on a bare `@coderabbitai review`:\n'
+printf 'End every PR comment and review you post with the line this prints, as its last visible line, with no blank line before it (an okf-verdict trailer still goes after it). Not on a PR body, not on a bare `@coderabbitai review` or the repo'"'"'s configured `reviewers` trigger:\n'
 printf '`%s/role-signature.sh <your-role> --instance %s`\n' "$BIN" "${INSTANCE:-<bundle>}"
 
 printf '\n%s\n\n' "$KNOWLEDGE_HEADING"
