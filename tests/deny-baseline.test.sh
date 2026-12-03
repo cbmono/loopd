@@ -1224,13 +1224,16 @@ ok "…nor a shell running something else that names the flag" \
 
 echo "== baseline_write — no dispatched agent rewrites the tracked baseline; the human and the tick may"
 # A detached `--bg` session carries `agent_type` and no `agent_id`: the tick and a role agent alike.
-verdict_bg() { # <cwd> <agent_type> <command>
-  local out dec rule
-  out="$(jq -n --arg d "$1" --arg a "$2" --arg c "$3" '{
+payload_bg() { # <cwd> <agent_type> <command>
+  jq -n --arg d "$1" --arg a "$2" --arg c "$3" '{
     session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: $d, agent_type: $a,
     permission_mode: "auto", hook_event_name: "PreToolUse",
     tool_name: "Bash", tool_use_id: "tu-1", tool_input: { command: $c }
-  }' | HOME="$FIXHOME" CLAUDE_PROJECT_DIR="$INSTROOT" bash "$HOOK" 2>/dev/null)"
+  }'
+}
+verdict_bg() { # <cwd> <agent_type> <command>
+  local out dec rule
+  out="$(payload_bg "$1" "$2" "$3" | HOME="$FIXHOME" CLAUDE_PROJECT_DIR="$INSTROOT" bash "$HOOK" 2>/dev/null)"
   [ -n "$out" ] || { printf 'allow'; return 0; }
   dec="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "none"' 2>/dev/null)"
   [ "$dec" = deny ] || { printf 'bad:%s' "$dec"; return 0; }

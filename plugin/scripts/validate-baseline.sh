@@ -34,13 +34,15 @@ vb_compare() { # <current rows> <baseline rows> [<checked paths>] -> NEW\t<path>
 }
 
 vb_trusted() { # <bundle root> <file relative to it> -> 0, or 1 with the reason on stdout
-  local roles who
+  local roles who d t f
   [ -f "$1/$2" ] || { echo "there is no $2"; return 1; }
   git -C "$1" rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "$2 is not in a git work tree"; return 1; }
   [ -z "$(git -C "$1" status --porcelain -- "$2" 2>/dev/null)" ] || { echo "$2 has uncommitted changes"; return 1; }
   who="$(git -C "$1" log -1 --format=%an -- "$2" 2>/dev/null)"
   [ -n "$who" ] || { echo "$2 was never committed"; return 1; }
-  roles="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../agents" 2>/dev/null && ls -- *.md 2>/dev/null | sed 's/\.md$//')"
+  d="$(dirname "${BASH_SOURCE[0]:-$0}")"
+  if [ -L "$d" ]; then t="$(readlink "$d")"; case "$t" in /*) d="$t" ;; *) d="$(dirname "$d")/$t" ;; esac; fi
+  roles="$(for f in "$d"/../agents/*.md; do if [ -f "$f" ]; then basename "$f" .md; fi; done)"
   [ -n "$roles" ] || { echo "the plugin's agent list is unreadable"; return 1; }
   if grep -qxF -- "$who" <<<"$roles"; then echo "$2 was last committed by $who, not a human"; return 1; fi
   return 0
