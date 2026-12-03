@@ -1043,6 +1043,34 @@ function longSnap() {
   }
 }
 // A section's rows: from the line after its heading's blank to the next blank.
+test('NEEDS YOU ends with the snapshot\'s all-at-once line, unnumbered, and draws none for an unshaped one', ONLY, async ($, on) => {
+  const t = (id: string, awaiting: string) => ({ id, title: 'T ' + id, status: 'draft', in_flight: false, awaiting, prs: [] })
+  const snap = {
+    ...SNAP, counts: { projects: 1, tasks: 3, awaiting: 3 },
+    projects: [{ slug: 'ship', title: 'Ship', status: 'active', awaiting_close: false, phase_progress: { done: 0, total: 0 }, tasks: [t('task-001', 'approve'), t('task-002', 'approve'), t('task-003', 'answer')] }],
+    awaiting_items: [{ verb: 'approve', slug: 'ship', task: 'task-001' }, { verb: 'approve', slug: 'ship', task: 'task-002' }, { verb: 'answer', slug: 'ship', task: 'task-003' }],
+    awaiting_all: 'prom 1 2; ans 3',
+  }
+  const w = world(snap)
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED + 60000 })
+  await open($)
+  const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
+  const rows = await rowsOf(ui)
+  const at = rows.indexOf('   answer   ship · T task-003')
+  expect(rows.slice(at + 1, at + 5)).toEqual([' ', '   All items at once, with the', '   recommendations:', '   prom 1 2; ans 3'])
+  for (const r of rows) expect(cols(r)).toBeLessThanOrEqual(45)
+  await ui.unmount()
+
+  const bad = { ...snap, awaiting_all: 'prom 1; see the title' }
+  w.files.set(SNAPSHOT, { text: JSON.stringify(bad), mtimeMs: 2000 })
+  w.files.set(COUNTS, { text: JSON.stringify(countsOf(bad)), mtimeMs: 2000 })
+  const ui2 = await $.ui.mount({ ...NARROW, surface: 'terminal' })
+  await ui2.press({ key: 'refresh' })
+  expect((await rowsOf(ui2)).some(r => r.includes('All items at once'))).toBe(false)
+  await ui2.unmount()
+})
+
 function section(rows: string[], h: string): string[] {
   const at = rows.findIndex(r => r.startsWith(h)) + 2
   const rest = rows.slice(at)

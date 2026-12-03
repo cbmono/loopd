@@ -251,6 +251,7 @@ type Board = {
   rows: Project[]
   items: Need[] | null     // null: a snapshot written before awaiting_items, or with the queue off
   itemsUnknown: boolean    // awaiting_items is null: AWAITING.md could not be read (D7)
+  all: string              // awaiting_all: AWAITING.md's all-at-once tokens, '' when none or unshaped
 }
 type N = number | null     // null is drawn `?`
 type Counts = {
@@ -378,8 +379,12 @@ function shape(json: unknown): Board | null {
     group: str(top.group), generated_at: str(top.generated_at),
     projects: toint(counts.projects), tasks: toint(counts.tasks),
     rows, items, itemsUnknown: top.awaiting_items === null,
+    all: typeof top.awaiting_all === 'string' && ALL_AT_ONCE.test(top.awaiting_all) ? top.awaiting_all : '',
   }
 }
+
+// counts.sh's ab_all_at_once shape: reply verbs and row positions, verb groups split by `; `.
+const ALL_AT_ONCE = /^(prom|mrg|ok|ans)( [0-9]+(-[0-9]+)?)+(; (prom|mrg|ok|ans)( [0-9]+(-[0-9]+)?)+)*$/
 
 // One drawn row per item, but a run of one project's decision reviews once — counts.sh's ab_need_you.
 function collapse(items: Need[]): { it: Need; ids: string[] }[] {
@@ -1012,6 +1017,16 @@ function draw($: any, e: any, now: number): any {
           seg(' '.repeat(cols(head) - cols(num) - cols(x.verb)), NEEDS_YOU), ...tail(lines[0]!))))
         for (const l of lines.slice(1)) rows.push(band(row(seg(' '.repeat(cols(head))), ...tail(l))))
       })
+      if (b.items && b.all && need.length) {
+        const pre = 'All items at once, with the recommendations:', room = Math.max(1, W - 3)
+        const cmd = (s: string) => seg(s, chip({ ...HINT, bold: true }))
+        rows.push(line(' '))
+        if (cols(pre + ' ' + b.all) <= room) rows.push(row(seg('   ' + pre + ' ', TEXT), cmd(b.all)))
+        else {
+          for (const l of wrap(pre, room, Infinity)) rows.push(line('   ' + l, TEXT))
+          for (const l of wrap(b.all, room, Infinity)) rows.push(row(seg('   '), cmd(l)))
+        }
+      }
     }
   }
 
