@@ -6,7 +6,7 @@
 #
 #   critique-score.sh --bundle <root> [--from <date>] [--to <date>] [--projects-dir <dir>]
 #
-# Exit: 0 printed · 1 UNKNOWN (no python3, unreadable bundle) · 3 usage.
+# Exit: 0 printed · 1 UNKNOWN (no python3, no projects/) · 3 usage · 4 printed, a list unread (named).
 # Reasoning: tick-oversight-cost/task-003.
 set -uo pipefail
 unset CDPATH
@@ -39,7 +39,7 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/critique-score.XXXXXX")" || unknown "no temp d
 trap 'rm -rf "$TMP"' EXIT
 
 python3 - "$bundle" "$pdir" "$from" "$to" "$HERE" "$TMP" "$AB_LEDGER" "$AB_LEDGER_DIR" <<'PY'
-import glob, hashlib, json, math, os, re, subprocess, sys
+import datetime, glob, hashlib, json, math, os, re, subprocess, sys
 
 bundle, pdir, frm, to, here, tmp, ledger, ledger_dir = sys.argv[1:9]
 FOLD = os.path.join(here, "fold-answers.sh")
@@ -63,6 +63,13 @@ def answered_in_time(stamp):
     return not to or (stamp is not None and stamp < to)
 
 
+unread = []
+
+
+def unreadable(what):
+    unread.append(what)
+
+
 def git(*args):
     r = subprocess.run(["git", "-C", bundle] + list(args), capture_output=True, text=True)
     return r.stdout if r.returncode == 0 else ""
@@ -72,19 +79,27 @@ def has_key(text, key):
     return re.search(r"(?m)^%s:" % key, text) is not None
 
 
-def flist(path, text, key):
+def flist(d, text, key):
     if not has_key(text, key):
         return []
-    r = subprocess.run(["bash", FOLD, "--list", path, key], capture_output=True, text=True)
-    return [l for l in r.stdout.split("\n") if l] if r.returncode == 0 else []
+    r = subprocess.run(["bash", FOLD, "--list", d["path"], key], capture_output=True, text=True)
+    if r.returncode != 0:
+        unreadable("%s:%s" % (d["name"], key))
+        return []
+    return [l for l in r.stdout.split("\n") if l]
 
 
-def fblock(path, label):
-    r = subprocess.run(["bash", FOLD, "--block", label, path], capture_output=True, text=True)
-    try:
-        return json.loads(r.stdout) if r.returncode == 0 else {}
-    except ValueError:
+def fblock(d, label):
+    r = subprocess.run(["bash", FOLD, "--block", label, d["path"]], capture_output=True, text=True)
+    if r.returncode == 1:
         return {}
+    try:
+        if r.returncode == 0:
+            return json.loads(r.stdout)
+    except ValueError:
+        pass
+    unreadable("%s:%s" % (d["name"], label))
+    return {}
 
 
 def split_stamp(entry):
@@ -119,7 +134,7 @@ live_slugs = {os.path.basename(d) for d in live}
 for d in live:
     slug = os.path.basename(d)
     for p in [os.path.join(d, "project.md")] + sorted(glob.glob(os.path.join(d, "tasks", "*.md"))):
-        docs.append({"slug": slug, "src": "live", "path": p, "project": p.endswith("/project.md")})
+        docs.append({"slug": slug, "src": "live", "path": p, "name": os.path.relpath(p, bundle), "project": p.endswith("/project.md")})
 history = 0
 gone = {}
 for line in git("log", "--diff-filter=D", "--format=%H", "--name-only", "--", "projects/*/project.md").split("\n"):
@@ -138,20 +153,25 @@ for slug, sha in sorted(gone.items()):
     for n in names:
         dest = os.path.join(tmp, "history", n)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
+        r = subprocess.run(["git", "-C", bundle, "show", "%s^:%s" % (sha, n)], capture_output=True, text=True)
+        if r.returncode != 0:
+            unreadable("%s@%s" % (n, sha[:12]))
+            continue
         with open(dest, "w", encoding="utf-8") as fh:
-            fh.write(git("show", "%s^:%s" % (sha, n)))
-        docs.append({"slug": slug, "src": "history", "path": dest, "project": n.endswith("/project.md")})
+            fh.write(r.stdout)
+        docs.append({"slug": slug, "src": "history", "path": dest, "name": "%s@%s" % (n, sha[:12]), "project": n.endswith("/project.md")})
 
 receipts, questions, harness, dmaps, context_lines = [], [], {}, {}, []
 for d in docs:
     try:
         text = open(d["path"], encoding="utf-8").read()
-    except OSError:
+    except (OSError, UnicodeDecodeError):
+        unreadable(d["name"])
         continue
     context_lines += text.split("\n")
     if "advisor" not in text and "yolo default" not in text:
         continue
-    for e in flist(d["path"], text, "advisor_notes"):
+    for e in flist(d, text, "advisor_notes"):
         stamp, _, body = split_stamp(e)
         m = NOT_RUN.match(body)
         if m:
@@ -160,29 +180,29 @@ for d in docs:
                 harness[reason] = harness.get(reason, 0) + 1
             continue
         if NO_CONCERNS.match(body):
-            receipts.append({"stamp": stamp, "src": d["src"], "kind": "none", "key": "", "cls": None})
+            receipts.append({"stamp": stamp, "src": d["src"], "slug": d["slug"], "kind": "none", "key": "", "cls": None})
             continue
         key, tag = concern_key(body)
         cls = tag if tag else "untagged"
-        receipts.append({"stamp": stamp, "src": d["src"], "kind": "concern", "key": key, "cls": cls})
+        receipts.append({"stamp": stamp, "src": d["src"], "slug": d["slug"], "kind": "concern", "key": key, "cls": cls})
     if d["project"]:
         dm = dmaps.setdefault(d["slug"], {})
-        for e in flist(d["path"], text, "decisions"):
+        for e in flist(d, text, "decisions"):
             m = re.match(r"^(D\d+): yolo default \(", split_stamp(e)[2])
             if m:
                 dm.setdefault(m.group(1), {"acked": False})
-        for e in flist(d["path"], text, "acknowledged_decisions"):
+        for e in flist(d, text, "acknowledged_decisions"):
             stamp, login, body = split_stamp(e)
             m = re.match(r"^(D\d+): yolo default \(", body)
             if m and login:
                 ans = body.rpartition(" --- ")[2] if " --- " in body else ""
                 dm[m.group(1)] = {"acked": True, "stamp": stamp, "answer": ans}
         continue
-    for e in flist(d["path"], text, "open_questions"):
+    for e in flist(d, text, "open_questions"):
         if re.match(r"^Q\d+: advisor: ", e):
             key, tag = concern_key(e.split(" --- ", 1)[0])
             questions.append({"key": key, "tag": tag, "state": "open", "stamp": None, "slug": d["slug"]})
-    for e in flist(d["path"], text, "answered_questions"):
+    for e in flist(d, text, "answered_questions"):
         stamp, login, body = split_stamp(e)
         m = re.match(r"^(Q\d+): advisor: ", body)
         if not m or " --- " not in body:
@@ -192,7 +212,7 @@ for d in docs:
         q = {"key": key, "tag": tag, "stamp": stamp, "slug": d["slug"], "answer": answer.strip()}
         y = YOLO_NOTE.match(answer.strip())
         if login:
-            q.update(state="human", block=fblock(d["path"], m.group(1)))
+            q.update(state="human", block=fblock(d, m.group(1)))
         elif y:
             q.update(state="yolo", dlabel=y.group(1))
         else:
@@ -222,13 +242,13 @@ def label(q):
 RANK = {"human": 0, "yolo": 1, "open": 2}
 best = {}
 for q in questions:
-    cur = best.get(q["key"])
+    cur = best.get((q["slug"], q["key"]))
     if cur is None or (RANK[q["state"]], q["stamp"] or "~") < (RANK[cur["state"]], cur["stamp"] or "~"):
-        best[q["key"]] = q
+        best[(q["slug"], q["key"])] = q
 
 concerns = {}
 for r in sorted((r for r in receipts if r["kind"] == "concern"), key=lambda r: r["stamp"] or "~"):
-    concerns.setdefault(r["key"], r)
+    concerns.setdefault((r["slug"], r["key"]), r)
 concerns = {k: r for k, r in concerns.items() if in_window(r["stamp"])}
 nones = [r for r in receipts if r["kind"] == "none" and in_window(r["stamp"])]
 
@@ -290,11 +310,10 @@ def gap(stamp, end):
 
 
 def secs(s):
-    m = re.match(r"(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})", s or "")
-    if not m:
+    try:
+        return datetime.datetime.strptime((s or "")[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=datetime.timezone.utc).timestamp()
+    except ValueError:
         return 0
-    y, mo, d, h, mi, se = map(int, m.groups())
-    return ((((y * 12 + mo) * 31 + d) * 24 + h) * 60 + mi) * 60 + se
 
 
 for r in concerns.values():
@@ -329,9 +348,9 @@ try:
 except OSError:
     version = "UNKNOWN"
 print("critique-score window=%s..%s filter=receipt-stamp answers_until=%s plugin=%s script_sha256=%s critic_sha256=%s "
-      "runs=1 labels=escalated-concerns-only rates=question:answered-Q,decision:yolo-default-D-ack"
+      "runs=1 labels=escalated-concerns-only rates=question:answered-Q,decision:yolo-default-D-ack unreadable=%d"
       % (frm or "-", to or "-", to or "none", version, sha(os.path.join(here, "critique-score.sh")),
-         sha(os.path.join(here, "..", "agents", "plan-architect.md"))))
+         sha(os.path.join(here, "..", "agents", "plan-architect.md")), len(unread)))
 seen = {}
 for c in children:
     if c["receipts"]:
@@ -388,7 +407,7 @@ for name in order:
             " ".join("%s_rate=%s" % (v, rate(n, count[(s, v)])) for v in ("acknowledged", "changed", "overturned"))))
 
 orphans = {}
-receipt_keys = {r["key"] for r in receipts if r["kind"] == "concern"}
+receipt_keys = {(r["slug"], r["key"]) for r in receipts if r["kind"] == "concern"}
 for key, q in sorted(best.items()):
     if key in receipt_keys:
         continue
@@ -426,4 +445,6 @@ for l in context_lines:
             if in_window(m.group(0) if m else None):
                 counts[k] += 1
 print("tick_context %s" % " ".join("%s=%d" % kv for kv in counts.items()))
+print("unreadable count=%d%s" % (len(unread), "".join(" " + u for u in unread)))
+sys.exit(4 if unread else 0)
 PY

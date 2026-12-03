@@ -169,7 +169,7 @@ OUT="$(bash "$CS" --bundle "$B" --projects-dir "$TMP/projects")"; rc=$?
 ok "exit 0" "$rc" 0
 first="$(head -1 <<<"$OUT")"
 ok "first line names the sample, sources, cut-off, ruler" \
-  "$(grep -cE '^critique-score window=-\.\.- filter=receipt-stamp answers_until=none plugin=[^ ]+ script_sha256=[0-9a-f]{16} critic_sha256=[0-9a-f]{16} runs=1 labels=escalated-concerns-only rates=question:answered-Q,decision:yolo-default-D-ack$' <<<"$first")" 1
+  "$(grep -cE '^critique-score window=-\.\.- filter=receipt-stamp answers_until=none plugin=[^ ]+ script_sha256=[0-9a-f]{16} critic_sha256=[0-9a-f]{16} runs=1 labels=escalated-concerns-only rates=question:answered-Q,decision:yolo-default-D-ack unreadable=0$' <<<"$first")" 1
 ok "one ruler line per plugin version" "$(grep -c '^ruler version=9\.9\.[89] children=' <<<"$OUT")" 2
 ok "closed project read from git history" "$(line projects)" "projects live=1 history=1"
 
@@ -199,6 +199,7 @@ ok "token coverage split live/history/non-tick" \
 ok "not-run receipts by reason are the harness line" "$(line harness)" "harness not_run=2 error=1 no_result_by_step_8=1"
 ok "tick failures are context only" "$(line tick_context)" "tick_context dispatch_refused=1 stalled_stop=1 dead_tick=1"
 ok "no qa-reviewer line" "$(grep -c qa-reviewer <<<"$OUT")" 0
+ok "every list read" "$(line unreadable)" "unreadable count=0"
 
 echo "== window =="
 OUT="$(bash "$CS" --bundle "$B" --projects-dir "$TMP/projects" --from 2026-01-02 --to 2026-01-02T09:20Z)"
@@ -207,6 +208,40 @@ ok "window and answer cut-off on the first line" \
 ok "an answer after --to is unlabelled" "$(kv class=ask-human unlabelled)" 1
 ok "answers and D<n> acks after --to are unlabelled" "$(kv class=none unlabelled)" 5
 ok "the closed project's receipt is outside the window" "$(kv class=spend concerns)" 0
+
+echo "== one text in two projects, a month boundary, an unparseable list =="
+B2="$TMP/bundle2"; mkdir -p "$B2/projects/p1/tasks" "$B2/projects/p2/tasks"
+for s in p1 p2; do printf -- '---\ntype: Project\n---\n' > "$B2/projects/$s/project.md"; done
+cat > "$B2/projects/p1/tasks/task-001-a.md" <<EOF
+---
+type: Task
+advisor_notes:
+  - "2026-03-01T00:01:00Z · Is the retention window long enough? [class: none]"
+answered_questions:
+  - "2026-03-01T00:30:00Z $U · Q1: advisor: Is the retention window long enough? [class: none] --- ok"
+---
+EOF
+cat > "$B2/projects/p2/tasks/task-001-a.md" <<'EOF'
+---
+type: Task
+advisor_notes:
+  - "2026-03-01T00:01:00Z · Is the retention window long enough? [class: none]"
+---
+EOF
+P="$TMP/projects2/-work-bundle"; mkdir -p "$P/s1/subagents"
+parent s1 'Tick id: `tick-20260301T000000Z-ab12`' /c/plugins/cache/m/loopd/9.9.9
+child s1 near 100 2026-02-28T23:59:00Z text "Is the retention window long enough?"
+child s1 far 700 2026-03-01T01:00:00Z text "Is the retention window long enough?"
+OUT="$(bash "$CS" --bundle "$B2" --projects-dir "$TMP/projects2")"
+ok "the same text in two projects is two concerns, labelled apart" \
+  "$(tr ' ' '\n' <<<"$(line class=none)" | grep -E '^(concerns|resolved|acknowledged)=' | paste -sd' ' -)" "concerns=2 resolved=1 acknowledged=question:1,decision:0"
+ok "the child two minutes away across a month boundary wins" "$(kv class=none tokens)" 100
+printf -- '---\ntype: Task\nadvisor_notes: [ "2026-03-01T00:01:00Z · unterminated\n---\n' > "$B2/projects/p2/tasks/task-002-b.md"
+OUT="$(bash "$CS" --bundle "$B2" --projects-dir "$TMP/projects2")"; rc=$?
+ok "an unparseable list exits 4, never 0" "$rc" 4
+ok "…named on the unreadable line" "$(line unreadable)" "unreadable count=1 projects/p2/tasks/task-002-b.md:advisor_notes"
+ok "…counted on the first line" "$(head -1 <<<"$OUT" | grep -o 'unreadable=[0-9]*')" "unreadable=1"
+ok "…and the readable lists still score" "$(kv class=none concerns)" 2
 
 echo "== read-only and usage =="
 ok "the bundle is unchanged" "$(git -C "$B" status --porcelain -- projects/beta | wc -l | tr -d ' ')" 0
