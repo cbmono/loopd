@@ -54,6 +54,9 @@ fx in-review "$NC${N}$GATE" "" "$DISP$TRI$LC"
 ok "…folded away, the same" "$(concern)" "1:owed Q1"
 fx in-review "$NC${N}$GATE" "" "$DISP$TRI$LC* 2026-12-01T12:00:00Z resumed 0f0f0f0f-0000-0000-0000-000000000000 for late concern Q1\n"
 ok "a round that carried it releases the hold" "$(concern)" "0:clear"
+fx in-review "$NC" "Q2: advisor: Is the cache keyed per tenant? [class: gate] --- " \
+   "$DISP$LC* 2026-12-01T12:00:00Z resumed 0f0f0f0f-0000-0000-0000-000000000000 for late concern Q1\n* 2026-12-01T13:00:00Z late concern Q2\n"
+ok "a later late concern with an empty answer still holds" "$(concern)" "1:open Q2"
 fx in-review "$NC" "Q2: advisor: Is the cache keyed per tenant? [class: gate]" \
    "$DISP$LC* 2026-12-01T12:00:00Z resumed 0f0f0f0f-0000-0000-0000-000000000000 for late concern Q1\n* 2026-12-01T13:00:00Z late concern Q2\n"
 ok "a later late concern holds while open" "$(concern)" "1:open Q2"

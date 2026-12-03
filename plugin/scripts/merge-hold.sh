@@ -88,7 +88,8 @@ concern_of() { # <task> -> clear | open Q<n> | owed Q<n> | unrun; exit 2 unreada
   open="$(bash "$HERE/fold-answers.sh" --list "$1" open_questions 2>/dev/null)" || return 2
   for q in $(sed -nE 's/^\* [0-9]{4}-[0-9]{2}-[0-9]{2}T[^ ]* late concern (Q[0-9]+)[[:space:]]*$/\1/p' "$1"); do
     k=$((k + 1))
-    grep -E "^$q: advisor: " <<<"$open" | grep -qvF ' --- ' && { echo "open $q"; return 0; }
+    grep -E "^$q: advisor: " <<<"$open" | awk '{ n = 0; while ((i = index(substr($0, n + 1), " --- ")) > 0) n += i + 4
+      if (!(n > 0 && substr($0, n + 1) ~ /[^[:space:]]/)) o = 1 } END { exit !o }' && { echo "open $q"; return 0; }
     [ "$k" = 1 ] && ! grep -qE "for late concern $q[[:space:]]*\$" "$1" && { echo "owed $q"; return 0; }
   done
   echo clear

@@ -144,15 +144,16 @@ if [ "${#tasks[@]}" -gt 0 ]; then
         else if (f == "open_questions" || f == "answered_questions") {
           if (v == "") list = f
           else if (v !~ /^\[[[:space:]]*\]$/ && f == "open_questions") oq = 1 + gsub(/", "/, "&", v)
-          if (f == "open_questions" && v ~ /advisor: /) oqa = 1
+          if (f == "open_questions" && v ~ /(^\[|, )[[:space:]]*"?Q[0-9]+: advisor: /) oqa = 1
         }
       } else if (list != "" && $0 ~ /^[[:space:]]*- /) {
         if (list == "pr") urls($0)
-        else if (list == "open_questions") { oq++; if ($0 ~ /advisor: /) oqa = 1 }
+        else if (list == "open_questions") { oq++; if ($0 ~ /^[[:space:]]*- "?Q[0-9]+: advisor: /) oqa = 1 }
         else {
           if (match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:]+Z by /))
             printf "{\"k\":\"a\",\"month\":%s}\n", q(substr($0, RSTART, 7))
-          if ($0 ~ / · ([^"]* )?advisor: / && match($0, /^[[:space:]]*- "?[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:]+Z/)) {
+          if ($0 ~ /^[[:space:]]*- "?[0-9-]+T[0-9:]+Z( by [^ ]+)? · Q[0-9]+: advisor: / \
+              && match($0, /^[[:space:]]*- "?[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:]+Z/)) {
             ast = substr($0, RSTART, RLENGTH); sub(/^[[:space:]]*- "?/, "", ast); if (ast > aqa) aqa = ast
           }
         }

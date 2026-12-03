@@ -63,6 +63,9 @@ fixture 'decisions: [ ]' "$R1
 ok "…and a newer heavily-inferred line fails" "$rc" 1
 fixture 'decisions: [ ]' '* 2026-12-01T10:00:00Z refine: no declaration'; run
 ok "a refine line with no trigger: fails closed" "$rc $(has "$out" 'declares no trigger:')" "1 1"
+fixture 'decisions: [ ]' "* 2026-12-01T10:00:00+02:00 refine: x · trigger: none
+* 2026-12-01T09:00:00Z refine: y · trigger: heavily-inferred"; run
+ok "a non-UTC refine stamp fails closed, named" "$rc $(has "$out" 'trigger: a refine line'"'"'s stamp is not UTC')" "1 1"
 fixture 'decisions: [ ]' ''; run
 ok "no refine line fails closed" "$rc $(has "$out" 'trigger: no refine line')" "1 1"
 

@@ -98,6 +98,7 @@ answered_questions:
   - "2026-10-02T00:00:00Z by example-user-007 · Q1: which? --- this"
   - "2026-10-02T01:00:00Z by example-user-007 · Q2: when? --- now"
   - "2026-10-01T03:00:00Z · Q3: advisor: which cache? [class: none] --- yolo default: D1"
+  - "2026-10-01T05:00:00Z · Q4: keep the advisor: labels? --- yes"
 ---
 # Notes
 
@@ -114,7 +115,7 @@ timestamp: 2026-10-03T00:00:00Z
 stall_count: 1
 pr: [ $U/8 ]
 open_questions:
-  - "Q1: which region?"
+  - "Q1: which region, as advisor: notes say?"
 ---
 # Notes
 
@@ -170,7 +171,7 @@ ok "the note is the group's last row, the first a figure" "$(q '.pane[0] | [.lab
 echo "== one computed value per file-sourced family =="
 ok "delegation: share of role-agent tokens (6000/7050)" "$(q .delegation.share_role_agents)" 0.851
 ok "delegation: per role" "$(q '.delegation.by_role["software-engineer"].tokens')" 6000
-ok "late_concern_tasks: an advisor: entry after the first DISPATCH, not before it" "$(q .late_concern_tasks)" 1
+ok "late_concern_tasks: an advisor: entry after the first DISPATCH, not before it, not a mention" "$(q .late_concern_tasks)" 1
 ok "time: working hours from dispatch ms" "$(q '.tasks["alpha/task-001-done"].working_hours')" 2
 ok "time: waiting = created→TOTAL minus working" "$(q '.tasks["alpha/task-001-done"].waiting_hours')" 8
 ok "time: working unknown when a dispatch is UNKNOWN" "$(q '.tasks["alpha/task-002-live"].working_hours')" null

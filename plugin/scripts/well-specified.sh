@@ -34,12 +34,15 @@ d="$(bash "$HERE/fold-answers.sh" --list "$proj" decisions 2>/dev/null)" || { ec
 n="$(printf '%s\n' "$d" | grep -c .)"
 [ "$n" = 0 ] && say decisions ok || say decisions "$n unacknowledged D<n> in project.md"
 
-line="$(awk '/^# /{n = ($0 ~ /^# Notes[[:space:]]*$/); next}
-             n && /^\* [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[^ ]* refine:/' "$task" | sort | tail -n1)"
-case "$line" in
-  '') say trigger "no refine line" ;;
+refines="$(awk '/^# /{n = ($0 ~ /^# Notes[[:space:]]*$/); next}
+             n && /^\* [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[^ ]* refine:/' "$task")"
+line="$(printf '%s\n' "$refines" | grep . | sort | tail -n1)"
+if [ -z "$line" ]; then say trigger "no refine line"
+elif printf '%s\n' "$refines" | grep -qvE '^\* [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z refine:'; then
+  say trigger "a refine line's stamp is not UTC (…Z), so the newest cannot be told"
+else case "$line" in
   *'trigger: '*) t="${line##*trigger: }"; t="${t%%[;.]*}"
     case "$t" in *heavily-inferred*) say trigger "heavily-inferred" ;; *) say trigger ok ;; esac ;;
   *) say trigger "the newest refine line declares no trigger:" ;;
-esac
+esac; fi
 exit "$fail"
