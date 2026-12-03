@@ -125,6 +125,12 @@ ok "…a gate one does not" "$(verbs "$(cap "$T")")" "raise Q3"
 doc "$T" ' [ ]' '\n  - "2026-12-02T09:00:00Z by alice · Q2: advisor: does the cache survive a restart? [class: gate] --- yes"' "$R" "$C1"
 ok "a gate concern merges into a human-answered gate entry" "$(verbs "$(cap "$T")")" "merge Q2"
 
+doc "$T" ' [ ]' '\n  - "2026-12-02T09:00:00Z by <unknown> · Q2: advisor: does the cache survive a restart? [class: gate] --- yes"' "$R" "$C1"
+ok "…but not into an unattributed one" "$(verbs "$(cap "$T")")" "raise Q3"
+doc "$T" '\n  - "Q1: advisor: a? [class: gate]"\n  - "Q2: advisor: b? [class: gate]"\n  - "Q3: advisor: c? [class: gate]"' '' "$R" "$C1"
+chmod 640 "$T"; bash "$QC" "$T" "$C1" >/dev/null
+ok "a rewrite keeps the file mode" "$(ls -l "$T" | cut -c1-10) $(notes "$T" | grep -c ' · deferred$')" "-rw-r----- 1"
+
 echo "== AC3: the cited file:line set =="
 K1='2026-12-01T10:00:01Z · does untriaged() see it (tick-delta.sh :919-929, step-2.md:288)? [class: gate]'
 doc "$T" '\n  - "Q4: advisor: is the high-water mark wrong at step-2.md :288 and tick-delta.sh:919-929? [class: gate]"' '' "$R" "$K1"

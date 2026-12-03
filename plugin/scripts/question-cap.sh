@@ -105,7 +105,7 @@ for e in ans:
     q = label(STAMP.sub("", e, count=1))
     m = STAMP.match(e)
     if q is not None:
-        targets.append((q, parse(e), not (m and m.group(1))))
+        targets.append((q, parse(e), not (m and m.group(1)) or m.group(1) == "<unknown>"))
 
 used = sum(1 for e in opn if re.match(r"^Q\d+: advisor: ", e) and " --- " not in e)
 nxt = max([q for q, _, _ in targets] + [0]) + 1
@@ -165,8 +165,9 @@ rc=$?
 [ "$rc" = 0 ] || exit "$rc"
 
 if [ -f "$TMP/doc" ]; then
-  stage="$(dirname "$task")/.question-cap.$$.md"
-  cp -p "$task" "$stage" && cat "$TMP/doc" > "$stage" || { rm -f "$stage"; exit 3; }
+  stage="$(mktemp "$(dirname "$task")/.question-cap.XXXXXX")" || exit 3
+  { chmod "$(python3 -c 'import os, sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o7777)[2:])' "$task")" "$stage" \
+    && cat "$TMP/doc" > "$stage"; } || { rm -f "$stage"; exit 3; }
   got="$(bash "$FOLD" --list "$stage" advisor_notes 2>/dev/null)" || { rm -f "$stage"; echo "question-cap: the rewrite does not parse; nothing written" >&2; exit 3; }
   for k in open_questions answered_questions; do
     [ "$(bash "$FOLD" --list "$stage" "$k" 2>/dev/null)" = "$(cat "$TMP/$k")" ] \
