@@ -116,6 +116,8 @@ plugin/scripts/check-dispatch.sh
 plugin/scripts/decision-stamp.sh
 plugin/scripts/fold-answers.sh
 plugin/scripts/session-handoff.sh
+plugin/scripts/handoff-evidence.py
+plugin/scripts/pr-states.sh
 plugin/scripts/dependent-prs.sh
 plugin/scripts/yolo-default.sh
 plugin/hooks/deny-destructive.sh
