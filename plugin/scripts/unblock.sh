@@ -74,9 +74,8 @@ login="$(bash "$HERE/decision-stamp.sh" --instance "$inst" --self 2>/dev/null)"
 [ -n "$login" ] || login="<unknown>"
 line="- $(date -u +%Y-%m-%dT%H:%M:%SZ) by $login: $kind — $decision"
 
-# Retry-safe: the counter reset is idempotent, and the note and `status: ready` land in ONE
-# atomic replace, so a failure leaves the task blocked with no note and a retry writes it once.
-[ "$kind" = grant ] || bash "$HERE/stall-counter.sh" reset "$doc" >/dev/null || { echo "unblock: could not reset the stall counter" >&2; exit 3; }
+# Retry-safe: the note, `stall_count: 0` and `status: ready` land in ONE atomic replace, so a
+# failure leaves the task blocked and unchanged, and a retry writes it once.
 python3 - "$doc" "$line" "$kind" <<'PY' || { echo "unblock: could not write the $kind line" >&2; exit 3; }
 import os, re, shutil, sys, tempfile
 path, note, kind = sys.argv[1], sys.argv[2], sys.argv[3]
@@ -87,6 +86,11 @@ if st is None:
     sys.exit(1)
 if kind != "grant":
     lines[st] = "status: ready"
+    sc = next((i for i in range(1, close) if re.match(r"stall_count:", lines[i])), None)
+    if sc is None:
+        lines.insert(close, "stall_count: 0")
+    else:
+        lines[sc] = "stall_count: 0"
 at = next((i for i, l in enumerate(lines) if l.rstrip() == "# Notes"), None)
 if at is None:
     lines += ["", "# Notes", "", note]

@@ -120,6 +120,8 @@ else
 fi
 chmod u+w "$D" 2>/dev/null
 sed -i.bak 's/^status: ready$/status: blocked/' "$B/$TASK_REL" && rm -f "$B/$TASK_REL.bak"
+ok "an uncommitted status edit is refused: exit 3" "$(run "$B" --decision use the staging key >/dev/null 2>&1; echo $?)" 3
+git -C "$B" commit -qm block -- "$TASK_REL"
 run "$B" --decision use the staging key >/dev/null 2>&1
 ok "a later blocking episode records the same decision again" \
    "$(grep -c 'unblocked — use the staging key$' "$B/$TASK_REL" | tr -d ' ')" 2

@@ -70,7 +70,7 @@ ok "nothing refused reached the queue" "$(cat "$D/$AB_QUEUE" 2>/dev/null | wc -l
 ok "a duplicate id is refused" \
   "$(rc add "${A/ID/dddddddd}\"option\":1}")$(rc add "${A/ID/dddddddd}\"option\":2}")" 01
 ok "the queue directory ignores itself" "$(cat "$D/$(dirname "$AB_QUEUE")/.gitignore")" "*"
-( cd "$D" && git init -q && git add -A 2>/dev/null )
+( cd "$D" && git init -q && git add -A 2>/dev/null && git -c user.name=t -c user.email=t@example.com commit -qm fx )
 ok "…so neither queue nor ledger can be staged" "$(git -C "$D" status --porcelain -- "$AB_DIR/.queue" | wc -l | tr -d ' ')" 0
 ok "pending counts it" "$(bash "$WQ" pending --instance "$D")" 1
 
