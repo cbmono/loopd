@@ -140,10 +140,9 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
   only because the reply types them. **Map every number to its document path before acting.**
 - **A range acts only on rows of the typed verb**: any other row in it, or a list replaced
   since printing, gets a one-line confirmation and no action.
-- **A list a tick, agent report or board refresh has replaced since you printed it is
-  reprinted, numbered, before you act on a number.**
-- **A number that could fit an earlier list whose items are done: confirm the mapping
-  in one line before acting.**
+- **Run a `- #7` list's ids through `scripts/row-ids.sh resolve` first; confirm each
+  `stale` id in one line, acting on none.** Exit 2 or a list by position: reprint it if
+  replaced, and confirm a number fitting an earlier, finished list, before acting.
 - **Agent-raised questions go to the owner one at a time**, the `### Q<n>`
   recommendation as option 1 — **never answered on the owner's behalf** but by the typed
   all-at-once line. One other exception, for an `advisor:` concern only: `scripts/yolo-default.sh <task-doc> <entry>` printing

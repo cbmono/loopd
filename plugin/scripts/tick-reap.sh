@@ -4,6 +4,8 @@
 # ledger close for the lock's minted id, or after closing the entry itself when the session
 # ended without one; then prints that close line, Needs-you from AWAITING.md and a COST: line,
 # appends the tick's usage (`unknown` when UNKNOWN), its extra fires and idle|full to AB_TICK_COST/ticks.tsv and the printed
+# ended without one; then prints that close line, Needs-you from AWAITING.md (`- #<id>` rows)
+# and a COST: line, appends the tick's usage (`unknown` when UNKNOWN) to AB_TICK_COST/ticks.tsv and the printed
 # Needs-you rows' hash to AB_TICK_COST/needs-you.cksum. --quiet (cron, interval /loop): one
 # `reaped: <id> · idle|full[ · outcome][ · COST: …]` line, Needs-you only when its rows changed.
 # A `.tick-wanted` marker newer than every tick id this clone minted (the lock's claimant, the
@@ -52,7 +54,10 @@ state_dir() {
 needs_you() {
   local rows h f="$inst/$AB_TICK_COST/needs-you.cksum"
   [ -r "$inst/$AB_AWAITING" ] || return 0
-  rows="$(awk '/^## 🔴 Awaiting you/ { p = 1; next } p && /^## / { exit } p && NF' "$inst/$AB_AWAITING")"
+  rows="$(awk "$(cat "$HERE/lib/row-id.awk")"'
+    /^## 🔴 Awaiting you/ { p = 1; next } p && /^## / { exit }
+    p && /^\* / && (id = rowid($0)) != "" { print "- #" id " " substr(unid($0), 3); next }
+    p && NF' "$inst/$AB_AWAITING")"
   h="$(printf '%s\n' "$rows" | cksum)"
   [ "$quiet" = yes ] && [ "$h" = "$(cat "$f" 2>/dev/null)" ] && return 0
   if [ "$quiet" = yes ] && [ -z "$rows" ]; then echo "Needs you: nothing awaits."

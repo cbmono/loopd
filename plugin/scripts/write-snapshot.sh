@@ -72,17 +72,19 @@
 #   HANDLE INTO the document ("the second question in this task"), the same class of
 #   thing as `depends_on`'s task IDs; the question it names is still only in the task
 #   doc and in AWAITING.md.
-#     awaiting_items: one {verb, slug, task, decision} per AWAITING.md item, in its order —
+#     awaiting_items: one {verb, slug, task, decision, id} per AWAITING.md item, in its order —
 #              the row's `**verb**` (one of build-awaiting.sh's eleven, its `prom` carried as `approve`, else `""`) and the slug
 #              and task id of its link target, each kept only when it has a label's shape
 #              and names a file in this bundle (task `""` on a project row; both `""` for a
 #              bad task target); `decision` is the `D<n>` LABEL a project `review` row opens
-#              its sentence with — `D` plus digits, else `""` — never the decision's text.
+#              its sentence with — `D` plus digits, else `""` — never the decision's text;
+#              `id` is the row's stored id (lib/row-id.awk), a number, else null.
 #              Never a byte of the row's title or sentence: that text is
 #              agent-written (task-005, D5). Left OUT when the queue is off or the file is
 #              deleted; `null` when it is there but unreadable (D7).
 #     awaiting_all: AWAITING.md's all-at-once line as counts.sh's ab_all_at_once returns it —
-#              verbs and row positions only (`prom 1 2; ok 3`), left out when it has none
+#              verbs and stored row ids (positions on a page without ids) only (`prom 1 2; ok 3`),
+#              left out when it has none
 #     counts.need_you: counts.sh's ab_need_you over the same file, only beside a list —
 #              the count print-board.sh prints
 #   NEVER CARRIED:
@@ -862,7 +864,7 @@ fi
 AWAITING_BLOCK=""; NEED_KEY=""
 if ab_awaiting_on . && [[ -e "$AB_AWAITING" ]]; then
   a_ok=0; a_out=""
-  [[ -f "$AB_AWAITING" && -r "$AB_AWAITING" ]] && a_out="$(awk '
+  [[ -f "$AB_AWAITING" && -r "$AB_AWAITING" ]] && a_out="$(awk "$(cat "$HERE/lib/row-id.awk")"'
   /^##[[:space:]].*Awaiting you/ { inblk = 1; next }
   inblk && /^##[[:space:]]/      { exit }
   inblk && /^[[:space:]]*\* / {
@@ -874,11 +876,11 @@ if ab_awaiting_on . && [[ -e "$AB_AWAITING" ]]; then
       sl = seg[1]; if (n == 3) { tk = seg[3]; sub(/\.md$/, "", tk) }
       if (v == "review" && n == 2 && match(rest, /^ · D[0-9]+:/)) { dc = substr(rest, 1, RLENGTH - 1); sub(/^ · /, "", dc) }
     }
-    print "R\037" v "\037" sl "\037" tk "\037" dc
+    print "R\037" v "\037" sl "\037" tk "\037" dc "\037" rowid($0)
   }
 ' "$AB_AWAITING" 2>/dev/null)" && a_ok=1
   items=""
-  while IFS=$'\037' read -r a_row a_verb a_slug a_task a_dec; do
+  while IFS=$'\037' read -r a_row a_verb a_slug a_task a_dec a_id; do
     [[ "$a_row" == R ]] || continue
     case "$a_verb" in prom) a_verb="approve" ;; answer|approve|close|continue|do|grant|held|inputs|merge|review|unblock) ;; *) a_verb="" ;; esac
     [[ "$a_slug" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$a_slug" != *..* ]] || a_slug=""
@@ -886,8 +888,9 @@ if ab_awaiting_on . && [[ -e "$AB_AWAITING" ]]; then
       [[ -n "$a_slug" && "$a_task" =~ ^[A-Za-z0-9][A-Za-z0-9._-]*$ && "$a_task" != *..* && -f "projects/$a_slug/tasks/$a_task.md" ]] || { a_slug=""; a_task=""; }
     elif [[ -n "$a_slug" && ! -f "projects/$a_slug/project.md" ]]; then a_slug=""; fi
     [[ "$a_verb" == review && -n "$a_slug" && -z "$a_task" && "$a_dec" =~ ^D[0-9]+$ ]] || a_dec=""
+    [[ "$a_id" =~ ^[1-9][0-9]{0,8}$ ]] || a_id=null
     [[ -n "$items" ]] && items="$items, "
-    items="$items{\"verb\": $(jstr "$a_verb"), \"slug\": $(jstr "$a_slug"), \"task\": $(jstr "$a_task"), \"decision\": $(jstr "$a_dec")}"
+    items="$items{\"verb\": $(jstr "$a_verb"), \"slug\": $(jstr "$a_slug"), \"task\": $(jstr "$a_task"), \"decision\": $(jstr "$a_dec"), \"id\": $a_id}"
   done <<<"$a_out"
   if [[ $a_ok -eq 1 ]]; then AWAITING_BLOCK="\"awaiting_items\": [$items],
   "
@@ -915,7 +918,7 @@ cat > "$tmp" <<JSON
 {
   "_schema": "loopd board snapshot v1",
   "_sensitivity": "Derived and gitignored. AS SENSITIVE AS THE TASK DOCUMENTS IT COMES FROM: titles are human-written free text. No customer PII belongs in a task title, and none belongs here. Delete this file to take this instance off the board for good.",
-  "_carries": "project title/description/kind/status/autonomy and project owner (a GitHub USERNAME, carried deliberately so a board can separate this clone's projects from the other owner's -- see write-snapshot.sh's header and /knowledge/findings/board-owner-identity-named-not-redacted.md) and mine (true when task-owner.sh clears the project for this clone); closable and awaiting_close (booleans: every task terminal; and closeAfterDays past); deliverable_paths verbatim from project.md (closeout-stamped, shape-checked at RENDER time by build-board.sh, not by this file); design (the PATH of projects/<slug>/design.md when it exists, never its body) and, only then, repo (this bundle's own GitHub org/repo); phase title/order/status; task id/title/kind/status/assignee-ROLE/in_flight/pr_mergeable (MERGEABLE|CONFLICTING|UNKNOWN, the tick's last host read)/awaiting-VERB/open-question COUNT/open_question_ids (one Qn LABEL per open question -- the letter Q plus digits, or empty for a question that names no number; never a byte of the question TEXT)/advisor_notes COUNT/depends_on IDs/PR links; awaiting_items (one verb + project slug + task id + decision -- a Dn LABEL on a project review row, the letter D plus digits, else empty -- per AWAITING.md item, never its title or sentence); awaiting_all (AWAITING.md's all-at-once line: reply verbs and row positions only); counts.need_you (AWAITING.md's rows as counts.sh counts them); counts.backlog (the open refactor-backlog COUNT, never an entry). Never: task descriptions, document bodies, question or blocker TEXT, author EMAIL.",
+  "_carries": "project title/description/kind/status/autonomy and project owner (a GitHub USERNAME, carried deliberately so a board can separate this clone's projects from the other owner's -- see write-snapshot.sh's header and /knowledge/findings/board-owner-identity-named-not-redacted.md) and mine (true when task-owner.sh clears the project for this clone); closable and awaiting_close (booleans: every task terminal; and closeAfterDays past); deliverable_paths verbatim from project.md (closeout-stamped, shape-checked at RENDER time by build-board.sh, not by this file); design (the PATH of projects/<slug>/design.md when it exists, never its body) and, only then, repo (this bundle's own GitHub org/repo); phase title/order/status; task id/title/kind/status/assignee-ROLE/in_flight/pr_mergeable (MERGEABLE|CONFLICTING|UNKNOWN, the tick's last host read)/awaiting-VERB/open-question COUNT/open_question_ids (one Qn LABEL per open question -- the letter Q plus digits, or empty for a question that names no number; never a byte of the question TEXT)/advisor_notes COUNT/depends_on IDs/PR links; awaiting_items (one verb + project slug + task id + decision -- a Dn LABEL on a project review row, the letter D plus digits, else empty -- and the row's stored id NUMBER, per AWAITING.md item, never its title or sentence); awaiting_all (AWAITING.md's all-at-once line: reply verbs and stored row ids, or positions, only); counts.need_you (AWAITING.md's rows as counts.sh counts them); counts.backlog (the open refactor-backlog COUNT, never an entry). Never: task descriptions, document bodies, question or blocker TEXT, author EMAIL.",
   "group": $(jstr "$GROUP"),
   "generated_at": $(jstr "$NOW"),
   "counts": {"projects": $projects_n, "tasks": $tasks_total, "awaiting": $awaiting_total${NEED_KEY}${BACKLOG_KEY}},
