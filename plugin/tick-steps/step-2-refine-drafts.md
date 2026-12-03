@@ -55,6 +55,8 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    `## Question details` (`SCHEMA.md` → "Question details"): choose the recommendation,
    list it first under `Options:`, and write `Depth 1`, `Depth 2` and `Depth 3` once,
    now — nothing calls a model at answer time; otherwise leave it a clean `draft`.
+   Write a `Deadline: <ISO 8601>` line into the block only from a deadline the owner gave in
+   the request or an answer, never on your own.
    **No login, no browser-reproduction criterion.** For an app with no known login, refine
    does not draft one: it writes it as a `✗ — needs a login` row, or leaves it out.
 

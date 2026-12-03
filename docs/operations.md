@@ -995,6 +995,10 @@ The one exception is non-recurring: when an answer or an unblocking merge wrote
 one-shot `/loopd:dispatch <gap> wanted` at that tick's expected close (its spawn plus the p75
 of `ticks.tsv` column 4 over full ticks, doubling past each miss), at most one pending and at
 most 24 a UTC day per clone. The next tick this clone mints, idle or full, clears the marker.
+The reaper also prints `deadline <task-id> Q<n> <ISO 8601>` once per clone for an owner
+question whose `Deadline:` is under an hour away or past; the loop session sends one push
+notification per line with that fixed text, or lists it under Needs you when it has no push
+tool. The question stays open: nothing is defaulted at the deadline.
 
 **A firing that lands mid-tick is a clean skip, not a fault** — `acquire --as loop` prints
 one line on **stdout** and exits 1:

@@ -112,7 +112,7 @@ readers_granted() { # <file> -> count of grants that are NOT on the approved lis
     | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' \
     | grep -v '^$' \
     | grep -v -x -e 'Bash(pwd)' -e 'Bash(ls:\*)' \
-                 -e 'ScheduleWakeup' -e 'CronCreate' -e 'CronList' -e 'CronDelete' \
+                 -e 'ScheduleWakeup' -e 'CronCreate' -e 'CronList' -e 'CronDelete' -e 'PushNotification' \
                  -e 'Bash(\${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh:\*)' \
                  -e 'Bash(\${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:\*)' \
                  -e 'Bash(\${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh:\*)' \
@@ -155,6 +155,8 @@ ok "…and FAILS on an Agent grant, the old tick spawn" "$(readers_granted "$TMP
 ok "the launcher grants the reaper"     "$(granted "$LAUNCHER" 'Bash(\${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh:\*)')" yes
 ok "…and the spawn script"              "$(granted "$LAUNCHER" 'Bash(\${CLAUDE_PLUGIN_ROOT}/scripts/tick-spawn.sh:\*)')" yes
 ok "…and no Agent tool"                 "$(granted "$LAUNCHER" 'Agent')" no
+# The deadline push sends to the human and reads nothing (ticket-to-pr-latency task-005 Q1).
+ok "…and the deadline push"             "$(granted "$LAUNCHER" 'PushNotification')" yes
 
 # --- the launcher says, in the file, that it reads nothing else -------------------
 # `The launcher reads nothing else` is an anchor both files cite, so it is grepped
