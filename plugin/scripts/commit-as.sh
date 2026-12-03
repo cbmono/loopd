@@ -612,7 +612,7 @@ fi
 if [ "$rc" = 0 ] && [ "$(git rev-parse -q --verify HEAD 2>/dev/null || true)" != "$pre_head" ]; then
   promoted="$(git show --no-ext-diff --no-color --no-renames --format= -U0 HEAD -- 'projects/*/tasks/*.md' 2>/dev/null | awk '
     /^\+\+\+ b\// { f = substr($0, 7); next }
-    /^-status:[ \t]*draft([ \t#]|$)/ { d[f] = 1 }
+    /^-status:[ \t]*["\047]?draft["\047]?([ \t#]|$)/ { d[f] = 1 }
     /^\+status:[ \t]*ready([ \t#]|$)/ { r[f] = 1 }
     END { for (k in r) if (k in d) print k }' || true)"
   if [ -n "$promoted" ] && . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/rerender-awaiting.sh"; then

@@ -41,6 +41,7 @@ fixture() { # <name> — a bundle clone of a bare remote: p/task-001, p/task-002
   task "$b/projects/p/tasks/task-006-openq.md" draft '[ "c" ]' '[ "Q1: which region?" ]'
   task "$b/projects/p/tasks/task-007-unfolded.md" draft '[ "c" ]' '[ "Q1: which region? --- eu" ]'
   task "$b/projects/p/tasks/task-008-dirty.md" draft '[ "c" ]' '[ ]'
+  task "$b/projects/p/tasks/task-009-quoted.md" '"draft"' '[ "c" ]' '[ ]'
   git -C "$b" add -A && git -C "$b" commit -qm init
   git -C "$b" remote add origin "$b.git"
   git -C "$b" push -q -u origin main
@@ -70,6 +71,12 @@ for t in "$A" "$Bt" "$C"; do
 done
 ok "nothing was merged: no gh call"               "$([ -e "$TMP/gh.log" ] && echo called || echo none)" none
 ok "the work tree is clean"                       "$(git -C "$B" status --porcelain | wc -l | tr -d ' ')" 0
+
+echo
+echo "== A QUOTED status: \"draft\" is promoted and rendered like a bare one =="
+B="$(fixture quoted)"; rm -f "$TMP/render.log"; Q=projects/p/tasks/task-009-quoted.md
+ok "it exits 0, status ready"                     "$(run "$B" "$Q" >/dev/null 2>&1; echo $?)|$(st "$B/$Q")" "0|ready"
+ok "…and AWAITING.md is rendered for it"          "$(grep -c -- "--touched .*/$Q" "$TMP/render.log" 2>/dev/null)" 1
 
 echo
 echo "== ALL OR NOTHING: one bad task refuses the call, names it, writes nothing =="

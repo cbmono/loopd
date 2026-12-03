@@ -1324,6 +1324,9 @@ ok "…and a bg agent's"                                       "$(verdict_bg "$I
 ok "…grepping or reading promote.sh"                         "$(verdict_agent "$INSTROOT" "grep -n status plugin/scripts/promote.sh && cat plugin/scripts/commit-as.sh")" "allow"
 ok "…running the promote harness"                            "$(verdict_bg "$GITREPO" loopd:software-engineer "bash tests/promote.test.sh")" "allow"
 ok "…and a commit message that names human"                  "$(verdict_agent "$INSTROOT" "commit-as.sh software-engineer 'docs: human commit-as.sh promote' -- a.md")" "allow"
+ok "…a role commit whose message names promote.sh"          "$(verdict_agent "$INSTROOT" "commit-as.sh software-engineer 'docs: fix promote.sh' -- a.md")" "allow"
+ok "…and a shell that only greps for promote.sh"            "$(verdict_agent "$INSTROOT" "bash -c 'grep -rn promote.sh plugin/'")" "allow"
+ok "a shell running promote.sh behind env and a flag is refused" "$(verdict_agent "$INSTROOT" "env X=1 bash -x plugin/scripts/promote.sh a.md")" "$H"
 
 # EVERY RULE MUST BE EXERCISED HERE. Without this, a rule added to `RULES` and never tested
 # is exactly the false comfort this baseline exists to avoid — it ships, it is documented,

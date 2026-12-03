@@ -119,12 +119,14 @@ else
   ok "…and moves it to ready"                "$(field "$B" status)" ready
 fi
 chmod u+w "$D" 2>/dev/null
-sed -i.bak 's/^status: ready$/status: blocked/' "$B/$TASK_REL" && rm -f "$B/$TASK_REL.bak"
-ok "an uncommitted status edit is refused: exit 3" "$(run "$B" --decision use the staging key >/dev/null 2>&1; echo $?)" 3
+sed -i.bak 's/^status: .*/status: blocked/' "$B/$TASK_REL" && rm -f "$B/$TASK_REL.bak"
+printf -- '- hand edit\n' >> "$B/$TASK_REL"
+ok "an uncommitted edit is refused: exit 3"  "$(run "$B" --decision use the staging key >/dev/null 2>&1; echo $?)" 3
 git -C "$B" commit -qm block -- "$TASK_REL"
+N0="$(grep -c 'unblocked — use the staging key$' "$B/$TASK_REL" | tr -d ' ')"
 run "$B" --decision use the staging key >/dev/null 2>&1
 ok "a later blocking episode records the same decision again" \
-   "$(grep -c 'unblocked — use the staging key$' "$B/$TASK_REL" | tr -d ' ')" 2
+   "$(grep -c 'unblocked — use the staging key$' "$B/$TASK_REL" | tr -d ' ')" "$((N0 + 1))"
 
 echo
 echo "== ANSWER: a blocked task path routes to unblock.sh =="
