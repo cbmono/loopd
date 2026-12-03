@@ -3,7 +3,7 @@ name: dispatch
 disable-model-invocation: true
 description: Start the Project Manager loop as a SERIAL, completion-driven loop (one tick at a time) in this control-panel instance repo — bare, it owns its own cadence
 argument-hint: "[gap|once|dry-run|stop]  cadence between passes, default 10m (e.g. 30m); once = a single tick, no cadence; dry-run = once, reporting only; stop = end the loop"
-allowed-tools: Bash(pwd), Bash(ls:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-spawn.sh:*), ScheduleWakeup, CronCreate, CronList, CronDelete
+allowed-tools: Bash(pwd), Bash(ls:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-spawn.sh:*), ScheduleWakeup, CronCreate, CronList, CronDelete, PushNotification
 ---
 
 Start the **Project Manager loop** — but as a **SERIAL, completion-driven** loop:
@@ -256,6 +256,14 @@ spawned with `--dry-run`; anything else is the inter-tick
    with a `cron`): `delaySeconds` = the line's `<s>` when it is shorter than the gap, and
    `prompt` = `/loopd:dispatch <gap> wanted`, so it is counted under the same cap; no job is
    created. **`once` and `dry-run` never arm.**
+
+   **The push: a loop-session action, run after the reaper and never a read.** A
+   `deadline <task-id> Q<n> <ISO 8601>` line, printed before any `tick-wanted` line, is an
+   owner question whose deadline is under an hour away or past; the reaper prints each once
+   per clone. Print it, then send one `PushNotification` per `deadline` line, its message
+   fixed text only — `<task-id> Q<n> due <ISO 8601>`, never the question text. A session
+   without that tool, or one whose push fails, must print the line under `Needs you:` instead.
+   Nothing is answered or defaulted at the deadline: the question stays open for the owner.
    - **4** — `BLOCKED`: the tick's session waits on a prompt, or its turn ended with nothing
      still running under it, before a committed close. A `blocked` session with a live fork
      or `Agent` child is exit **1**, never 4. Put its line in front of the human and end the

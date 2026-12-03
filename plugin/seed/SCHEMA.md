@@ -481,6 +481,13 @@ yet (a moved document is read from its old path; where git cannot say, it warns)
 recommendation beside it, `(no recommendation)` when it has none. The published snapshot never
 carries any of it.
 
+A block may carry one `Deadline: <ISO 8601>` line (UTC, `YYYY-MM-DDTHH:MM:SSZ`), in the block and
+never on the entry line, so the entry's end-anchored `[class: …]` tag is untouched. Refine writes
+it only from a deadline the owner gave (tick step 2). `tick-reap.sh` prints
+`deadline <task-id> Q<n> <ISO 8601>` once per clone when it is under an hour away or past, and
+`/loopd:dispatch`'s loop session pushes it. Nothing is defaulted at the deadline: the
+question stays open until the owner answers it.
+
 ## type: Design  (`projects/<slug>/design.md`) — optional, build projects only
 
 One Mermaid picture of what a build project will build, written by the PM at refine once

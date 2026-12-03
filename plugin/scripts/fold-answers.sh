@@ -5,7 +5,7 @@
 #
 #   Usage: fold-answers.sh [--instance DIR] [--keys SRC DST] [--answer <entry> <text>] <doc>
 #          fold-answers.sh --list <task-doc> <frontmatter-key>   # read-only
-#          fold-answers.sh --block Q<n> <task-doc>   # read-only: the ### Q<n> block as JSON, exit 1 if absent
+#          fold-answers.sh --block Q<n> <task-doc>   # read-only: the ### Q<n> block as JSON (`deadline` when it has one), exit 1 if absent
 #          fold-answers.sh [--keys SRC DST] --add <doc> <entry>...  # append, skipping any open or answered
 #          fold-answers.sh --sweep <entry> <note> <doc>  # append ` · sweep: <note>` to one open entry, fold nothing
 #          fold-answers.sh --clear <entry> <note> <doc>  # move that one entry as `<ISO 8601> · <entry> --- <note>`: no human answered, so no `by`
@@ -361,11 +361,15 @@ if block_label:
             break
     if blk is None:
         sys.exit(1)
-    rec, opts, deps, field = "", {}, {}, None
+    rec, opts, deps, field, due = "", {}, {}, None, ""
     for l in blk:
         m = re.match(r"Recommendation:\s*(.*\S)", l)
         if m:
             rec, field = m.group(1), None
+            continue
+        m = re.match(r"Deadline:\s*(\S+)\s*$", l)
+        if m:
+            due, field = m.group(1), None
             continue
         m = re.match(r"(\w+):\s*$", l)
         if m:
@@ -382,11 +386,14 @@ if block_label:
                 deps[cur] = [m.group(2).strip()]
             elif deps:
                 deps[max(deps)].append(l.strip())
-    print(json.dumps({
+    out = {
         "recommendation": rec,
         "options": [[n, opts[n]] for n in sorted(opts)],
         "depths": ["\n".join(deps[n]).strip() for n in sorted(deps)],
-    }))
+    }
+    if due:
+        out["deadline"] = due
+    print(json.dumps(out))
     sys.exit(0)
 
 if list_key:

@@ -11,6 +11,8 @@
 # `tick-wanted <age>m · cron <M H D Mo *> · in <s>s · extra <n>/24 today`, aimed at the running
 # tick's spawn plus the p75 of ticks.tsv column 4 over non-idle rows, doubling past each miss and
 # never under a minute out, or `tick-wanted <age>m · capped <n>/24 today`.
+# Before it, on the same exits: `deadline <task-id> Q<n> <ISO 8601>` per unanswered question whose
+# `Deadline:` (fold-answers.sh --block) is under an hour away or past, once per clone (AB_TICK_COST/deadlines.sent).
 #   tick-reap.sh [--instance DIR] [--wait] [--quiet] [--extra]
 #   (--wait: poll until the tick is not live · --extra: this fire is the one-shot, counted only
 #    while the marker stands)
@@ -41,6 +43,7 @@ TERMINAL=" done gone stopped completed cancelled failed error exited "
 NO_ENTRY_GRACE_S=120
 # Extra fires per UTC day per clone (owner, ticket-to-pr-latency task-004 Q12).
 WANTED_DAILY_CAP=24
+DEADLINE_WARN_S=3600
 
 field() { awk -v k="$1" '!/^#/ && index($0, k ":") == 1 { sub(/^[^:]*:[[:space:]]*/, ""); print; exit }' "$LOCK" 2>/dev/null; }
 
@@ -90,6 +93,32 @@ pending() { local n; n="$(cat "$inst/$AB_TICK_COST/wanted.pending" 2>/dev/null)"
 
 epoch_fields() { # <epoch> <format> — local time, BSD then GNU
   date -r "$1" "$2" 2>/dev/null || date -d "@$1" "$2" 2>/dev/null
+}
+
+iso_epoch() { # <YYYY-MM-DDTHH:MM:SSZ> — BSD then GNU
+  date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$1" +%s 2>/dev/null || date -u -d "$1" +%s 2>/dev/null
+}
+
+deadline_lines() {
+  local sent="$inst/$AB_TICK_COST/deadlines.sent" now doc id e q due ep
+  now="$(date +%s)"
+  grep -l '^Deadline:' "$inst"/projects/*/tasks/*.md 2>/dev/null | while IFS= read -r doc; do
+    id="$(basename "$doc" .md)"
+    [[ "$id" =~ ^[A-Za-z0-9._-]+$ ]] || continue
+    bash "$HERE/fold-answers.sh" --list "$doc" open_questions 2>/dev/null | while IFS= read -r e; do
+      [[ "$e" =~ ^(Q[0-9]+): ]] || continue
+      q="${BASH_REMATCH[1]}"
+      case "$e" in *' --- '*) continue ;; esac
+      due="$(bash "$HERE/fold-answers.sh" --block "$q" "$doc" 2>/dev/null \
+        | sed -n 's/.*"deadline": "\([^"]*\)".*/\1/p')"
+      [[ "$due" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || continue
+      ep="$(iso_epoch "$due")" && [ $(( ep - now )) -lt "$DEADLINE_WARN_S" ] || continue
+      grep -qxF "$id $q $due" "$sent" 2>/dev/null && continue
+      echo "deadline $id $q $due"
+      { state_dir && printf '%s %s %s\n' "$id" "$q" "$due" >> "$sent"; } 2>/dev/null
+    done
+  done
+  return 0
 }
 
 # The last line on every exit but usage: whether a tick is wanted, and when the extra fire lands.
@@ -269,7 +298,7 @@ assess() {
   ended
 }
 
-trap wanted_line EXIT
+trap 'deadline_lines; wanted_line' EXIT
 
 if [ "$wait" = no ]; then
   assess; rc=$?
