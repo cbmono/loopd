@@ -135,7 +135,7 @@ echo "== a blocked task: links are ours, the agent's markdown is escaped =="
 OUT="$(one "$T/task-030-links.md")"; ID2="$(id_of "$T/task-030-links.md")"
 ok "handed off as Q2, after the answered Q1" "$OUT" "handed-off b2b2b2b2 $ID2 Q2 rc=0"
 render
-ok "one do row per hand-off" "$(grep -c '^\* 👉 \*\*do\*\* — \[task-022-sso\]' "$AWF")" 1
+ok "one do row per hand-off" "$(grep -c '^\* 👉 \*\*do\*\* #[0-9]* — \[task-022-sso\]' "$AWF")" 1
 ok "…known repo#N links" "$(cnt "$AWF" '[terraform#866](https://github.com/example-user-007/terraform/pull/866)')" 1
 ok "…a run id links its own -R repo" "$(cnt "$AWF" 'run rerun [39260575390](https://github.com/example-user-007/labs/actions/runs/39260575390)')" 1
 ok "…the second -R is the second run's" "$(cnt "$AWF" '[22222222](https://github.com/example-user-008/other/actions/runs/22222222)')" 1
@@ -196,7 +196,7 @@ OUT="$(one "$T/task-009-done.md")"; ID4="$(id_of "$T/task-009-done.md")"
 ok "done + blocked with needs: filed, then stopped" "$OUT" "stopped 9d4e0877 done rc=0"
 ok "…its hand-off entry exists" "$(bash "$FOLD" --list "$T/task-009-done.md" open_questions | grep -c "^Q1: do: .*$ID4")" 1
 render
-ok "…and its row renders though the task is done" "$(grep -c '^\* 👉 \*\*do\*\* — \[task-009-done\].*backfill' "$AWF")" 1
+ok "…and its row renders though the task is done" "$(grep -c '^\* 👉 \*\*do\*\* #[0-9]* — \[task-009-done\].*backfill' "$AWF")" 1
 ok "done + blocked, no needs: stopped" "$(one "$T/task-011-done.md")" "stopped d8d8d8d8 done rc=0"
 ok "…nothing filed" "$(grep -c 'hand-off' "$T/task-011-done.md")" 0
 ok "done + an ended session: nothing to stop" "$(one "$T/task-010-ended.md")" "ended e5e5e5e5 done rc=0"
@@ -390,7 +390,7 @@ ok "…its entry is do: chore" "$(bash "$FOLD" --list "$CT" open_questions | gre
 ok "…its note says chore" "$(grep -c "needs handed off $U9 · hand-off $IDC · Q1 · chore · session stopped by the tick · heads none$" "$CT")" 1
 ok "…its block says no round follows" "$(grep -c '^- Depth 3: Answer `done` once they are done: no round follows' "$CT")" 1
 render
-ok "…one do row with the agent's text" "$(grep -c '^\* 👉 \*\*do\*\* — \[task-071-chore\].*delete the preview environment.*then answer Q1 `done`' "$AWF")" 1
+ok "…one do row with the agent's text" "$(grep -c '^\* 👉 \*\*do\*\* #[0-9]* — \[task-071-chore\].*delete the preview environment.*then answer Q1 `done`' "$AWF")" 1
 solo stopped 1791557000003
 ok "unanswered: not owed" "$(one --owed "$CT")" "not-owed unanswered rc=1"
 sed -i.bak "s/^  - \"\\(Q1: do: .*\\)\"\$/  - \"\\1 --- done\"/" "$CT"

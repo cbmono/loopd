@@ -56,8 +56,9 @@
 #
 # Two or more rows that carry a recommendation, or whose verb is the advice (a prom with no
 # facts or design mark, a review, a merge), end the section with one unnumbered all-at-once
-# line of their reply tokens by row position. A warned row, unblock, close and an answer or
-# grant with any unrecommended question are left out (needs-you-prom-verb D7, D9).
+# line of their reply tokens by stored row id (by position where a --out preview has none).
+# A warned row, unblock, close and an answer or grant with any unrecommended question are
+# left out (needs-you-prom-verb D7, D9).
 #
 # A task's newest `# Notes` grant (`answer.sh --grant`) trails each of its rows as display-only
 # text: it never adds, drops or reorders a row, and only a typed `prom` or `mrg` acts.
@@ -138,7 +139,7 @@ if [ "$carry" = 1 ]; then
 import re, sys
 rows, cur = [], None
 for l in open(sys.argv[1], encoding="utf-8").read().split("\n"):
-    m = re.match(r"\* \S+ \*\*(\w+)\*\* — \[(?:\\.|[^\]\\])*\]\((/[^)\s]*)\) · (.*)$", l)
+    m = re.match(r"\* \S+ \*\*(\w+)\*\*(?: #\d+)? — \[(?:\\.|[^\]\\])*\]\((/[^)\s]*)\) · (.*)$", l)
     if m:
         cur = [m.group(1), m.group(2), m.group(3)]; rows.append(cur)
     elif cur and l.startswith("  > "):
@@ -268,7 +269,9 @@ do_row() { # <entry> <file> <rel> <title>
                    case "$r|$t" in 'recommended: done|'*'`done`') r="" ;; esac ;;
     *) t="$1" ;;
   esac
-  add "👉" do "$4" "$3" "$t${r:+ ($r)}"
+  local l; l="$(printf '%s' "$1" | grep -oE 'hand-off [0-9a-f]{8}-[0-9a-f]{8}' | head -1)"; l="${l#hand-off }"
+  [ -n "$l" ] || l="$(qlabel "$1")"
+  add "👉" do "$l" "$4" "$3" "$t${r:+ ($r)}"
 }
 
 handoffs_of() { # <file> <rel> <title> -> one 👉 row per unanswered hand-off or deploy entry
@@ -391,9 +394,9 @@ merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the �
       hand-off) why="hand-off open — finish its do row first" ;;
       *) why="session unknown — no fresh session listing (agent-sessions.sh save); the next tick reads it again" ;;
     esac
-    add "⏸" held "$3" "$2" "${h#* } merge held: $why${4:+ · $4}$(notes_of "$1")"
+    add "⏸" held "" "$3" "$2" "${h#* } merge held: $why${4:+ · $4}$(notes_of "$1")"
   elif [ -n "$m" ]; then
-    add "🔀" merge "$3" "$2" "$m${4:+ · $4}$(notes_of "$1")"
+    add "🔀" merge "" "$3" "$2" "$m${4:+ · $4}$(notes_of "$1")"
   elif [ "$carry" = 1 ]; then
     carried_merge "$2" "$3"
   fi
@@ -404,13 +407,13 @@ carried_merge() { # <link> <title>
   for v in merge held; do
     old_row "$v" "$1"; [ "$OLD" -ge 0 ] || continue
     g="🔀"; [ "$v" = merge ] || g="⏸"
-    if [ "${touched#* "${1#/}" }" = "$touched" ]; then add "$g" "$v" "$2" "$1" ""; return; fi
+    if [ "${touched#* "${1#/}" }" = "$touched" ]; then add "$g" "$v" "" "$2" "$1" ""; return; fi
     o_used[$OLD]=1; t="${o_text[$OLD]% · grant: *}"; first="${t%%$'\n'*}"; t="${t#"$first"}"
     case "$v|$first" in
       merge\|*') · '*) first="${first%%) · *})" ;;
       held\|*' merge held: '*' · '*) g="${first#* merge held: }"; first="${first%% merge held: *} merge held: ${g%% · *}"; g="⏸" ;;
     esac
-    add "$g" "$v" "$2" "$1" "$first$t"; return
+    add "$g" "$v" "" "$2" "$1" "$first$t"; return
   done
 }
 
@@ -433,12 +436,16 @@ design_mark() { # <task> <project.md> -> "no design yet · " or nothing
     || printf 'no design yet · '
 }
 
-# A row is `* <glyph> **<verb>** — [<title>](<link>) · <trailer>` and nothing else. One
-# writer for every row, so a new verb cannot arrive with a new marker: session-banner.sh
-# greps the `* ` literally.
-row() { printf '* %s **%s** — [%s](%s) · %s\n' "$1" "$2" "$3" "$4" "$5"; }
+# A row is `* <glyph> **<verb>** #<id> — [<title>](<link>) · <trailer>` and nothing else
+# (the id's one place: lib/row-id.awk). One writer for every row, so a new verb cannot arrive
+# with a new marker: session-banner.sh greps the `* ` literally.
+row() { printf '* %s **%s**%s — [%s](%s) · %s\n' "$1" "$2" "${3:+ #$3}" "$4" "$5" "$6"; }
 
-row_txt=(); row_node=(); row_sev=(); row_design=(); row_tok=(); cur_design=""; cur_grant=""; all_rec=0
+# A row's id key is its link, verb and entry label: D<n> on review, Q<n> on grant, the
+# hand-off id (else Q<n>) on do, and empty on every other verb.
+qlabel() { [[ "$1" =~ ^(Q[0-9]+): ]] && printf '%s' "${BASH_REMATCH[1]}"; }
+
+row_txt=(); row_key=(); row_node=(); row_sev=(); row_design=(); row_tok=(); cur_design=""; cur_grant=""; all_rec=0
 node_lines=""; node=0
 sev_of() { case "$1" in grant) echo 0 ;; unblock) echo 1 ;; do) echo 2 ;; answer) echo 3 ;; review) echo 4 ;;
                         prom) echo 5 ;; merge) echo 6 ;; held) echo 6 ;; close) echo 7 ;; continue) echo 8 ;; inputs) echo 9 ;;
@@ -456,8 +463,10 @@ carried() { # <verb> <link> <fresh>
   o_used[$OLD]=1; CARRIED="${o_text[$OLD]%% · \[design\](*}"
   [ -z "$cur_grant" ] || CARRIED="${CARRIED%"$cur_grant"}"
 }
-add() { case "$2" in answer|grant|prom|unblock|close|merge|held) carried "$2" "$4" "$5" ;; *) CARRIED="$5" ;; esac
-        row_txt+=("$(row "$1" "$2" "$3" "$4" "$CARRIED$cur_grant")"); row_node+=("$node"); row_sev+=("$(sev_of "$2")")
+add() { # <glyph> <verb> <label> <title> <link> <text>
+        case "$2" in answer|grant|prom|unblock|close|merge|held) carried "$2" "$5" "$6" ;; *) CARRIED="$6" ;; esac
+        row_txt+=("$1"$'\x1f'"$2"$'\x1f'"$4"$'\x1f'"$5"$'\x1f'"$CARRIED$cur_grant"); row_key+=("$2	$5	$3")
+        row_node+=("$node"); row_sev+=("$(sev_of "$2")")
         [ "$2" = prom ] && row_design+=("$cur_design") || row_design+=("")
         row_tok+=("$(all_tok "$2" "$CARRIED$cur_grant")"); }
 all_tok() { # <verb> <row text> -> its token in the all-at-once line, or nothing
@@ -508,7 +517,7 @@ for pm in "$inst"/projects/*/project.md; do
   held=0; paused "$pm" && held=1
   if [ "$held" = 0 ] && waiting_inputs "$pm" && mine "$pm"; then
     held=1; add_node "$pm" "${pm#"$inst"}" "$slug"
-    add "📥" inputs "$(title_of "$pm")" "${pm#"$inst"}" \
+    add "📥" inputs "" "$(title_of "$pm")" "${pm#"$inst"}" \
       "add your files to \`projects/$slug/sources/\` — the next tick releases it and refines from them · no files after all ⇒ set \`inputs: now\` in project.md"
   fi
   cur_design=""; [ -f "$(dirname "$pm")/design.md" ] && cur_design="${pm%project.md}design.md" && cur_design="${cur_design#"$inst"}"
@@ -554,8 +563,8 @@ for pm in "$inst"/projects/*/project.md; do
       r="$(rec_of "$f" "$e")"
       if is_grant "$e"; then
         all_rec=0; [ "${r#recommended: }" = "$r" ] || all_rec=1
-        if [ -n "$trail" ]; then add "🧰" grant "$t" "$rel" "$trail${r:+ (${e%%:*} $r)}"
-        else add "🧰" grant "$t" "$rel" "$e${r:+ ($r)}"; fi
+        if [ -n "$trail" ]; then add "🧰" grant "$(qlabel "$e")" "$t" "$rel" "$trail${r:+ (${e%%:*} $r)}"
+        else add "🧰" grant "$(qlabel "$e")" "$t" "$rel" "$e${r:+ ($r)}"; fi
         continue
       fi
       qs="${qs:+$qs; }$e${r:+ ($r)}"
@@ -565,8 +574,8 @@ for pm in "$inst"/projects/*/project.md; do
 $qlist
 EOF
     all_rec=$qall
-    if [ -n "$qs" ] && [ -n "$trail" ]; then add "❓" answer "$t" "$rel" "$trail${qr:+ ($qr)}"
-    elif [ -n "$qs" ]; then add "❓" answer "$t" "$rel" "$qs"; fi
+    if [ -n "$qs" ] && [ -n "$trail" ]; then add "❓" answer "" "$t" "$rel" "$trail${qr:+ ($qr)}"
+    elif [ -n "$qs" ]; then add "❓" answer "" "$t" "$rel" "$qs"; fi
 
     merge_rows "$f" "$rel" "$t" "$trail"
 
@@ -577,10 +586,10 @@ EOF
         crit="$(entries "$f" acceptance_criteria)" || fail3 "cannot read acceptance_criteria in $rel"
         rb=1; [ "$carry" = 0 ] || { rebake_owed "$f"; rb=$?; }
         if [ "$qn" = 0 ] && [ -n "$crit" ] && [ "$rb" = 1 ]; then
-          add "✅" prom "$t" "$rel" "$(facts_mark "$f" "$rel")$(design_mark "$f" "$pm")${trail:-$DEF_PROM}"
+          add "✅" prom "" "$t" "$rel" "$(facts_mark "$f" "$rel")$(design_mark "$f" "$pm")${trail:-$DEF_PROM}"
         fi ;;
       blocked)
-        add "⛔" unblock "$t" "$rel" "${trail:-$DEF_UNBLOCK}" ;;
+        add "⛔" unblock "" "$t" "$rel" "${trail:-$DEF_UNBLOCK}" ;;
     esac
   done
   cur_grant=""
@@ -591,7 +600,7 @@ EOF
     while IFS= read -r e; do
       case "$e" in D[0-9]*:*) ;; *) continue ;; esac
       case "$e" in *' --- '*[![:space:]]*) [ -n "$(printf '%s' "${e##* --- }" | tr -d '[:space:]')" ] && continue ;; esac
-      add "👀" review "$(title_of "$pm")" "${pm#"$inst"}" "$e (recommended: ok)"
+      add "👀" review "${e%%:*}" "$(title_of "$pm")" "${pm#"$inst"}" "$e (recommended: ok)"
     done <<EOF
 $dlist
 EOF
@@ -600,7 +609,7 @@ EOF
   if [ "$held" = 0 ] && [ "$owed" = 0 ] && [ "$ntask" -gt 0 ] && [ "$ntask" = "$nterm" ] && mine "$pm" && ! close_held "$slug"; then
     add_node "$pm" "${pm#"$inst"}" "$slug"
     pt="$(title_of "$pm")"; ptrail="$(lookup "$pm" trailer)"
-    add "🏁" close "$pt" "${pm#"$inst"}" "${ptrail:-$DEF_CLOSE$slug\`}"
+    add "🏁" close "" "$pt" "${pm#"$inst"}" "${ptrail:-$DEF_CLOSE$slug\`}"
   fi
 
   ck="$(printf '%s\n' "$due" | awk -F'\t' -v p="${pm#"$inst"}" '$1 == p { print; exit }')"
@@ -609,7 +618,7 @@ EOF
 $ck
 EOF
     add_node "$pm" "${pm#"$inst"}" "$slug"
-    add "⏳" continue "$(title_of "$pm")" "${pm#"$inst"}" \
+    add "⏳" continue "" "$(title_of "$pm")" "${pm#"$inst"}" \
       "$ckwho: should this continue? $ckwhy · yes ⇒ add \`continued: $ckrec\` to project.md · no ⇒ pause or close it"
   fi
 done
@@ -690,18 +699,75 @@ if [ "$(printf '%s\n' "$ord" | grep -cE '^[0-9]+$')" != "$nrow" ] \
   ord="$(seq 0 $((nrow - 1)) 2>/dev/null)"
 fi
 [ "$nrow" -gt 0 ] || ord=""
+
+# STABLE ROW IDS. Only a render to the real AWAITING.md moves the map: a new key takes the
+# next value of a counter that never goes back, not even past the largest id on the page, and
+# the map keeps only this render's rows. It is written under a mkdir lock, temp + mv, before
+# the page; a failed write leaves the page as it was. Another --out reads it and shows ids only
+# when every row has one.
+map="$inst/$AB_ROW_IDS/map"; lockd="$inst/$AB_ROW_IDS/lock"; locked=""
+trap '[ -z "$locked" ] || rmdir "$locked" 2>/dev/null' EXIT
+real=0; [ "$(norm "$out")" = "$inst/$AB_AWAITING" ] && real=1
+if [ "$real" = 1 ]; then
+  { mkdir -p "$inst/$AB_ROW_IDS" && { [ -e "$inst/$AB_ROW_IDS/.gitignore" ] || printf '*\n' > "$inst/$AB_ROW_IDS/.gitignore"; }; } 2>/dev/null \
+    || fail3 "cannot create $AB_ROW_IDS"
+  for _w in $(seq 1 50); do
+    mkdir "$lockd" 2>/dev/null && { locked="$lockd"; break; }
+    [ -n "$(find "$lockd" -maxdepth 0 -mmin +1 2>/dev/null)" ] && rmdir "$lockd" 2>/dev/null
+    sleep 0.1
+  done
+  [ -n "$locked" ] || fail3 "the row-id map is locked: $lockd"
+fi
+keys=""
+while IFS= read -r i; do [ -z "$i" ] || keys="$keys${row_key[$i]}
+"; done <<EOF
+$ord
+EOF
+ids="$(printf '%s' "$keys" | awk -F'\t' -v map="$map" -v page="$out" -v real="$real" -v tmp="$map.tmp.$$" \
+  "$(cat "$HERE/lib/row-id.awk")"'
+  BEGIN {
+    next_id = 1
+    while ((getline l < map) > 0) {
+      split(l, f, "\t")
+      if (f[1] == "next" && f[2] ~ /^[0-9]+$/) { if (f[2] + 0 > next_id) next_id = f[2] + 0; continue }
+      if (f[1] ~ /^[0-9]+$/) { k = f[2] "\t" f[3] "\t" f[4]; id[k] = f[1]; if (f[1] + 1 > next_id) next_id = f[1] + 1 }
+    }
+    close(map)
+    while ((getline l < page) > 0) { x = rowid(l); if (x != "" && x + 1 > next_id) next_id = x + 1 }
+    close(page)
+  }
+  { k = $1 "\t" $2 "\t" $3; if (++seen[k] > 1) k = k "#" seen[k]
+    if (k in id) got = id[k]; else if (real) { got = next_id++; id[k] = got } else got = ""
+    out[NR] = got; key[NR] = k }
+  END {
+    if (real) {
+      printf "next\t%d\n", next_id > tmp
+      for (i = 1; i <= NR; i++) printf "%s\t%s\n", out[i], key[i] > tmp
+      if (close(tmp) != 0) exit 3
+    }
+    for (i = 1; i <= NR; i++) print out[i]
+  }')" || { rm -f "$map.tmp.$$"; fail3 "cannot write the row-id map"; }
+if [ "$real" = 1 ]; then
+  mv "$map.tmp.$$" "$map" 2>/dev/null || { rm -f "$map.tmp.$$"; fail3 "cannot write the row-id map"; }
+elif [ "$(printf '%s\n' "$ids" | grep -c .)" != "$nrow" ]; then ids=""
+fi
+
 linked=" "; pos=0; all=""
 while IFS= read -r i; do
   [ -n "$i" ] || continue
-  pos=$((pos + 1)); [ -z "${row_tok[$i]}" ] || all="$all${row_tok[$i]} $pos
+  pos=$((pos + 1)); rid="$(printf '%s\n' "$ids" | sed -n "${pos}p")"
+  [ -z "${row_tok[$i]}" ] || all="$all${row_tok[$i]} ${rid:-$pos}
 "
+  r="${row_txt[$i]}"; rg="${r%%$'\x1f'*}"; r="${r#*$'\x1f'}"; rv="${r%%$'\x1f'*}"; r="${r#*$'\x1f'}"
+  rt="${r%%$'\x1f'*}"; r="${r#*$'\x1f'}"; rl="${r%%$'\x1f'*}"; r="${r#*$'\x1f'}"
+  line="$(row "$rg" "$rv" "$rid" "$rt" "$rl" "$r")"
   dz="${row_design[$i]}"
   # One design link per project: its first promote row in render order, never again.
   if [ -n "$dz" ] && [ "${linked#* "$dz" }" = "$linked" ]; then
-    rows="$rows${row_txt[$i]} · [design]($dz)$(pre_mortem_of "$inst$dz")
+    rows="$rows$line · [design]($dz)$(pre_mortem_of "$inst$dz")
 "; linked="$linked$dz "
   else
-    rows="$rows${row_txt[$i]}
+    rows="$rows$line
 "
   fi
 done <<EOF

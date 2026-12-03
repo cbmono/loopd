@@ -179,7 +179,7 @@ printf -- '---\ntype: Project\ntitle: "Demo"\nstatus: active\n---\n' > "$D/proje
 printf -- '---\ntype: Task\ntitle: "First"\nkind: build\nstatus: ready\nacceptance_criteria: [ "x" ]\nopen_questions: [ "%s" ]\n---\n' \
   "$entry" > "$D/projects/demo/tasks/task-001-a.md"
 bash "$AW" --instance "$D" >/dev/null 2>&1
-ok "task-003's entry still renders as one grant row" "$(grep -c '^\* 🧰 \*\*grant\*\* — \[First\]' "$D/$AB_AWAITING" | tr -d ' ')" 1
+ok "task-003's entry still renders as one grant row" "$(grep -c '^\* 🧰 \*\*grant\*\* #1 — \[First\]' "$D/$AB_AWAITING" | tr -d ' ')" 1
 
 echo
 echo "spawn-preflight.test: $pass passed, $fail failed"

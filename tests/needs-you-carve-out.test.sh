@@ -29,8 +29,9 @@ section() { # <file> — the `## Reporting progress` body, flattened
 }
 
 CARVE='**Promote and merge are never inferred: act on either only when the reply types `prom` or `mrg`; a bare number whose glyph is promote or merge gets a one-line confirmation and no action**'
-STALE='reprinted, numbered, before you act on a number.'
-CONFIRM='could fit an earlier list whose items are done: confirm the mapping in one line before acting.**'
+RESOLVE='**Run a `- #7` list'"'"'s ids through `scripts/row-ids.sh resolve` first; confirm each `stale` id in one line, acting on none.**'
+STALE='Exit 2 or a list by position: reprint it if replaced'
+CONFIRM='confirm a number fitting an earlier, finished list, before acting.'
 RECOMMEND='one line per item, ending `Recommend: <answer> — <reason>`'
 ANSWERSH='**Record each `open_questions` answer with its own `answer.sh` call**, never by hand-editing a task doc (perl, sed or Edit)'
 GRANT='**A conditional grant** ("wait, then promote") **is `answer.sh --grant <task> <text>`**, never auto-memory'
@@ -45,7 +46,8 @@ EXEMPT='A lone merge or close whose verb is the advice carries none; a choice, o
 S="$(section "$SEED")"
 ok "the vocabulary is in § Reporting progress"   "$(saw "$S" 'Replies to a `Needs you:` list are shorthand.')" yes
 ok "promote and merge are never inferred"        "$(saw "$S" "$CARVE")" yes
-ok "a superseded list is reprinted first"        "$(saw "$S" "$STALE")" yes
+ok "stored ids are resolved first, a stale one confirmed" "$(saw "$S" "$RESOLVE")" yes
+ok "exit 2 or a position list: a superseded list is reprinted first" "$(saw "$S" "$STALE")" yes
 ok "a reply fitting a done list is confirmed"    "$(saw "$S" "$CONFIRM")" yes
 ok "each decision line ends in its Recommend:"   "$(saw "$S" "$RECOMMEND")" yes
 ok "a lone merge or close carries none; a choice keeps it" "$(saw "$S" "$EXEMPT")" yes

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # report-clearance.sh — refuse a report that is not the three-part shape: what happened,
-# what is blocking (only when something is), and a numbered `Needs you:` list. The spec,
+# what is blocking (only when something is), and a `Needs you:` list numbered 1, 2, 3 or,
+# for AWAITING.md rows, by stored id (`- #7 …`, tick-reap.sh's form), never both. The spec,
 # and what each detector does NOT catch: agents/project-manager.md → "Output".
 #
 #   Usage: report-clearance.sh --body-file <path|->
@@ -83,7 +84,8 @@ BEGIN {
     if (length(r) >= 7 && length(r) < 40)
       refuse("command", "--match-head-commit takes the full 40-character SHA, not " length(r) " characters: " substr(line, 1, 60))
   }
-  if ((r = bareref(line)) != "") refuse("link", "names " r " without its link — write it as [" r "](<url>)")
+  r = line; sub(/^[-*+][ \t]+#[0-9]+[ \t]+/, "", r)
+  if ((r = bareref(r)) != "") refuse("link", "names " r " without its link — write it as [" r "](<url>)")
   t = line; gsub(/`[^`]*`/, "", t)
   if (t ~ /\]\(<?\/projects\//) refuse("bundle", "a link target starts /projects/, which opens nothing outside the bundle — write the absolute path")
   if (b ~ /^(blocking|blocked|blockers?)[ \t]*:/) {
@@ -106,10 +108,17 @@ BEGIN {
       next
     }
     if (cmdspan(line) && items > 0) { cmd[items] = cmd[items] " " line; if (!reply(line)) run[items] = run[items] " " line; next }
+    if (match(line, /^[-*+][ \t]+#[0-9]+[ \t]+/) && raw !~ /^    /) {
+      if (items > ided) refuse("shape", "a Needs you list mixes stored ids (- #<id>) and positions — print every item one way")
+      items++; ided++
+      item[items] = substr(line, RLENGTH + 1)
+      next
+    }
     if (match(line, /^[0-9]+\.[ \t]+/) && raw !~ /^    /) {
       num = substr(line, 1, index(line, ".") - 1) + 0
       items++
-      if (num != items) refuse("shape", "Needs you item " num " where " items " was due — number the list 1, 2, 3")
+      if (ided) refuse("shape", "a Needs you list mixes stored ids (- #<id>) and positions — print every item one way")
+      else if (num != items) refuse("shape", "Needs you item " num " where " items " was due — number the list 1, 2, 3")
       item[items] = substr(line, RLENGTH + 1)
       next
     }

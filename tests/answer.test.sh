@@ -405,7 +405,7 @@ OUT="$(cd "$TMP" && bash "$SH" "$B/$T3" Q14 --text Monday 2>&1)"; RC=$?
 ok "an answer from another cwd: exit 0"        "$RC,$(grep -c '^awaiting:' <<<"$OUT")" "0,0"
 ok "…its row is gone from AWAITING.md"         "$(row "$B" /$T3)" ""
 ok "…and from SNAPSHOT.json"                   "$(items "$B" | grep -c 'invoices/task-003')" 0
-ok "…the merge row, its trailer and note stay" "$(rows "$B" | grep -A1 -F '(/projects/calendar/tasks/task-003.md)')" \
+ok "…the merge row, its trailer and note stay" "$(rows "$B" | grep -A1 -F '(/projects/calendar/tasks/task-003.md)' | sed -E 's/\*\* #[0-9]+ — /** — /')" \
    "$(printf '%s\n%s' '* 🔀 **merge** — [Calendar sync](/projects/calendar/tasks/task-003.md) · [r#5](https://github.com/o/r/pull/5) · CI green' '  > criteria: ok')"
 ok "…the stale facts mark stays"               "$(row "$B" /projects/supplier/tasks/task-003.md | grep -c '· stale · ')" 1
 ok "…another task's trailer row stays"         "$(row "$B" /projects/invoices/tasks/task-002.md | sed 's/.* · //')" "waits on mail"

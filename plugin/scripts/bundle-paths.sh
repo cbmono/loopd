@@ -30,6 +30,8 @@ AB_METRICS_RUN="$AB_DIR/.metrics-run"
 # Per clone: the reviewer resolver's detection verdict, one <owner>@<repo> file per repo, 24 h. Ignores itself (a `*` .gitignore).
 AB_REVIEWER_CACHE="$AB_DIR/.reviewer-cache"
 AB_AWAITING="$AB_DIR/AWAITING.md"
+# Per clone: AWAITING.md's stable row ids, `map` (build-awaiting.sh writes, row-ids.sh reads). Ignores itself (a `*` .gitignore).
+AB_ROW_IDS="$AB_DIR/.row-ids"
 AB_LEDGER="$AB_DIR/log.md"
 AB_LEDGER_DIR="$AB_DIR/log"
 AB_INDEX="$AB_DIR/index.md"

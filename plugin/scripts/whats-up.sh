@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #
-# whats-up.sh — reprint AWAITING.md's rows as a numbered `Needs you:` block, each ending with
-# its reply as inline code (`prom 3`; a reply two rows share gets one combined line), then
-# AWAITING.md's all-at-once line, from the instance root, and end every output with one
-# `working:` line. Reads that file,
+# whats-up.sh — reprint AWAITING.md's rows as a `Needs you:` block under their stored ids
+# (`- #7`; a page without ids by position), each ending with its reply as inline code
+# (`prom 7`; a reply two rows share gets one combined line), then AWAITING.md's all-at-once
+# line, from the instance root, and end every output with one `working:` line. Reads that file,
 # `tick-lock.sh status` and `agent-sessions.sh working` (the owner's ask, 2026-11-02: which
 # agents are working, on which task), nothing else: no task document of its own, no `gh`, no
 # `git`, so it never becomes a second status view (docs/conventions.md #3).
@@ -101,8 +101,10 @@ items="$(printf '%s\n' "$items" | awk -v inst="$inst" '
     print out line }')"
 
 echo "ℹ️ **Needs you:**"
-# Reply tokens, one line per shared token, then AWAITING.md's all-at-once line.
-printf '%s\n' "$items" | awk "$(cat "$here/lib/reply-ranges.awk")"'
+# Each row under its stored id (`- #7 …`, never an ordered-list number a renderer renumbers)
+# when every row has one, else under its position; its reply token, one line per shared
+# token, then AWAITING.md's all-at-once line.
+printf '%s\n' "$items" | awk "$(cat "$here/lib/reply-ranges.awk" "$here/lib/row-id.awk")"'
   function tok(v) {
     if (v == "prom" || v == "approve") return "prom"
     if (v == "merge") return "mrg"
@@ -111,13 +113,17 @@ printf '%s\n' "$items" | awk "$(cat "$here/lib/reply-ranges.awk")"'
     if (v == "review") return "ok"
     return ""
   }
-  { t = ""
-    if ($2 ~ /^\*\*[a-z]+\*\*$/) t = tok(substr($2, 3, length($2) - 4))
-    if (t == "") { printf "%d. %s\n", NR, $0; next }
-    printf "%d. %s `%s %d`\n", NR, $0, t, NR
-    if (!(t in n)) order[++k] = t
-    nums[t, ++n[t]] = NR }
+  { line[NR] = $0; id[NR] = rowid("* " $0); if (id[NR] == "") noid = 1 }
   END {
+    for (r = 1; r <= NR; r++) {
+      $0 = line[r]; t = ""; m = noid ? r : id[r]
+      if ($2 ~ /^\*\*[a-z]+\*\*$/) t = tok(substr($2, 3, length($2) - 4))
+      head = noid ? r "." : "- #" m; row = noid ? $0 : substr(unid("* " $0), 3)
+      if (t == "") { printf "%s %s\n", head, row; continue }
+      printf "%s %s `%s %d`\n", head, row, t, m
+      if (!(t in n)) order[++k] = t
+      nums[t, ++n[t]] = m
+    }
     for (i = 1; i <= k; i++) {
       t = order[i]; if (n[t] < 2) continue
       printf "`%s`\n", ranged(t)

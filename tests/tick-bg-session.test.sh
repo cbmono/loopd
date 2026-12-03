@@ -219,6 +219,10 @@ again; closes "y"; reap
 ok "a full print (once) shows the new rows" "$(has "$OUT" $'Needs you:\n* answer task-011')" yes
 again; closes "y"; reap --quiet
 ok "…and updates the hash: the next quiet fire prints one line" "$(lines)" 1
+printf '# Awaiting you\n\n## 🔴 Awaiting you (2)\n* ✅ **prom** #12 — [T](/projects/p/tasks/t.md) · refined\n* 👀 **review** #4 — [P](/projects/p/project.md) · D1: x\n' > "$B/.loopd/AWAITING.md"
+again; closes "y"; reap
+ok "rows with stored ids print under them (- #<id>), the token moved off the row" \
+   "$(has "$OUT" $'Needs you:\n- #12 ✅ **prom** — [T](/projects/p/tasks/t.md) · refined\n- #4 👀 **review** — [P](/projects/p/project.md) · D1: x')" yes
 ok "the hash file sits in the self-ignoring .tick-cost" "$([ -s "$B/.loopd/.tick-cost/needs-you.cksum" ] && echo yes || echo no):$(git -C "$B" status --porcelain --untracked-files=all | grep -c tick-cost | tr -d ' ')" "yes:0"
 again; printf '* TICK 2026-10-29T11:00:00Z by me open: %s · x\n' "$ID" >> "$B/.loopd/log.md"; commit "$B"; state done; reap --quiet
 ok "a dead tick ⇒ the reaper outcome follows the verdict" "$RC:$OUT" "0:reaped: $ID · full · dead · $COST"

@@ -112,7 +112,7 @@ printf -- '---\ntype: Project\ntitle: "P"\nstatus: active\n---\n' > "$QI/project
 printf -- '---\ntype: Task\ntitle: "T"\nstatus: blocked\nacceptance_criteria: [ "x" ]\nopen_questions: [ ]\n---\n' \
   > "$QI/projects/p/tasks/task-001-t.md"
 bash "$REPO/plugin/scripts/build-awaiting.sh" --instance "$QI" >/dev/null 2>&1
-assert "build-awaiting.sh renders that same row"   "$(has '* ⛔ **unblock** — ' "$(cat "$QI/$AB_AWAITING" 2>/dev/null)")"
+assert "build-awaiting.sh renders that same row"   "$(has '* ⛔ **unblock** #1 — ' "$(cat "$QI/$AB_AWAITING" 2>/dev/null)")"
 assert "…whose default trailer names /loopd:answer" "$(has '· blocked — run `/loopd:answer <task path>` with your decision' "$(cat "$QI/$AB_AWAITING" 2>/dev/null)")"
 
 echo

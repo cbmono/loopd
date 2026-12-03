@@ -1082,6 +1082,36 @@ test('NEEDS YOU ends with the snapshot\'s all-at-once line, unnumbered, and draw
   await ui3.unmount()
 })
 
+test('NEEDS YOU draws each item under its stored row id, a decision run\'s ids as a list, and the all-at-once line over them', ONLY, async ($, on) => {
+  const t = (id: string, awaiting: string) => ({ id, title: 'T ' + id, status: 'draft', in_flight: false, awaiting, prs: [] })
+  const snap = {
+    ...SNAP, counts: { projects: 1, tasks: 2, awaiting: 4 },
+    projects: [{ slug: 'ship', title: 'Ship', status: 'active', awaiting_close: false, phase_progress: { done: 0, total: 0 }, tasks: [t('task-001', 'approve'), t('task-002', 'answer')] }],
+    awaiting_items: [{ verb: 'review', slug: 'ship', task: '', decision: 'D1', id: 4 }, { verb: 'review', slug: 'ship', task: '', decision: 'D2', id: 5 },
+      { verb: 'approve', slug: 'ship', task: 'task-001', decision: '', id: 12 }, { verb: 'answer', slug: 'ship', task: 'task-002', decision: '', id: 7 }],
+    awaiting_all: 'ok 4 5; prom 12',
+  }
+  const w = world(snap)
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED + 60000 })
+  await open($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const rows = await rowsOf(ui)
+  expect(verbRows(rows)).toEqual(['   4 5  review   ship (2 decisions) · D1, D2', '   12   prom     ship · T task-001', '   7    answer   ship · T task-002'])
+  expect(rows.some(r => r.includes('All items at once, with the recommendations: ok 4 5; prom 12'))).toBe(true)
+  await ui.unmount()
+
+  const old = { ...snap, awaiting_items: snap.awaiting_items.map(({ id, ...i }) => i) }
+  w.files.set(SNAPSHOT, { text: JSON.stringify(old), mtimeMs: 2000 })
+  w.files.set(COUNTS, { text: JSON.stringify(countsOf(old)), mtimeMs: 2000 })
+  const ui2 = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui2.press({ key: 'refresh' })
+  const rows2 = await rowsOf(ui2)
+  expect(verbRows(rows2)[0]).toBe('   review   ship (2 decisions) · D1, D2')
+  expect(rows2.some(r => r.includes('All items at once'))).toBe(false)
+  await ui2.unmount()
+})
+
 function section(rows: string[], h: string): string[] {
   const at = rows.findIndex(r => r.startsWith(h)) + 2
   const rest = rows.slice(at)
@@ -3065,7 +3095,7 @@ test('SIMPLE HAS NO SWITCH: no Projects or Metrics button, and METRICS.json is n
 
 // ---------------------------------------------------------------- decision runs and the held verb
 // tests/snapshot.test.sh reads PARITY (keep it one JSON line) and pins counts.sh's ab_need_you to `rows`.
-const PARITY = {"items": [{"verb": "review", "slug": "alpha", "task": "", "decision": "D1"}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D3"}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D7"}, {"verb": "review", "slug": "beta", "task": "", "decision": "D1"}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D9"}, {"verb": "review", "slug": "alpha", "task": "", "decision": ""}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D2"}, {"verb": "held", "slug": "alpha", "task": "task-001", "decision": ""}, {"verb": "inputs", "slug": "beta", "task": "", "decision": ""}], "rows": 7}
+const PARITY = {"items": [{"verb": "review", "slug": "alpha", "task": "", "decision": "D1", "id": null}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D3", "id": null}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D7", "id": null}, {"verb": "review", "slug": "beta", "task": "", "decision": "D1", "id": null}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D9", "id": null}, {"verb": "review", "slug": "alpha", "task": "", "decision": "", "id": null}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D2", "id": null}, {"verb": "held", "slug": "alpha", "task": "task-001", "decision": "", "id": null}, {"verb": "inputs", "slug": "beta", "task": "", "decision": "", "id": null}], "rows": 7}
 const verbRows = (rows: string[]) => section(rows, 'NEEDS YOU').filter(r => /^ {3}\S/.test(r))
 const needOf = (rows: string[], slug: string) => (rows.find(r => r.startsWith('● ' + slug + ' ')) || '').match(/(\d+) needs? you/)?.[1] || '0'
 const ten = Array.from({ length: 10 }, (_, i) => ({ verb: 'review', slug: 'alpha', task: '', decision: 'D' + (i + 1) }))

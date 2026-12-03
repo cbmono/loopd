@@ -219,7 +219,7 @@ printf -- '---\ntype: Task\ntitle: "T"\nstatus: draft\nopen_questions: [ "Q1: wh
 bash "$HERE/../plugin/scripts/build-awaiting.sh" --instance "$W" >/dev/null 2>&1
 out="$(cd "$W" && PATH="$TMP/stub:$PATH" bash "$S" 2>&1)"
 ok "one numbered row: each question with its own" \
-   "$(grep -c '^1\. ❓ \*\*answer\*\* — .* · Q1: which colour? (recommended: blue); Q2: which font? (no recommendation) `ans 1`$' <<<"$out")" 1
+   "$(grep -c '^- #1 ❓ \*\*answer\*\* — .* · Q1: which colour? (recommended: blue); Q2: which font? (no recommendation) `ans 1`$' <<<"$out")" 1
 ok "the answer skill shows it beside each question" \
    "$(grep -c 'Show each question.s recommendation' "$HERE/../plugin/skills/answer/SKILL.md")" 1
 ok "…and option 1, labelled (Recommended), takes it" \
@@ -269,26 +269,37 @@ arender --facts "$A/projects/p/tasks/task-07-f.md=stale" \
   --merge "$A/projects/p/tasks/task-08-m.md=[r#8](https://example.com/pull/8)" \
   --merge "$A/projects/p/tasks/task-09-w.md=[r#9](https://example.com/pull/9)" --note "$A/projects/p/tasks/task-09-w.md=##mq1 main deploy"
 out="$(arun)"
-ok "the fixture renders ten rows, the close last"  "$(grep -cE '^[0-9]+\. ' <<<"$out")/$(grep -c '^10\. 🏁 \*\*close\*\*' <<<"$out")" 10/1
+ok "the fixture renders ten rows, the close last"  "$(grep -cE '^- #[0-9]+ ' <<<"$out")/$(grep -c '^- #10 🏁 \*\*close\*\*' <<<"$out")" 10/1
 ok "one line, verbs in first-use order, ranged, groups split by '; '" "$(allof "$out")" '`ans 2; prom 4-6; mrg 8`'
 ok "…unnumbered, after the combined lines, before the blank line" \
    "$(grep -B1 -A1 '^All items at once' <<<"$out" | sed -n '1p;3p' | tr '\n' '|')" '`mrg 8 9`||'
 ok "left out: unblock 1, the unrecommended answer 3, stale prom 7, warned merge 9, close 10" \
    "$(allof "$out" | tr -c '0-9-' ' ' | awk '{ for (i = 1; i <= NF; i++) { n = split($i, r, "-"); for (x = r[1]; x <= r[n]; x++) printf "%s ", x } }')" '2 4 5 6 8 '
-ok "the line is never numbered and adds no row" "$(grep -c '^[0-9]*\. All items' <<<"$out")/$(grep -cE '^[0-9]+\. ' <<<"$out")" 0/10
+ok "the line is never numbered and adds no row" "$(grep -cE '^([0-9]*\.|- #[0-9]*) All items' <<<"$out")/$(grep -cE '^- #[0-9]+ ' <<<"$out")" 0/10
 
 abundle; t task-04-c draft; arender
 out="$(arun)"
-ok "a list of exactly one row prints no line"     "$(grep -cE '^[0-9]+\. ' <<<"$out")/$(grep -c 'All items at once' <<<"$out")" 1/0
+ok "a list of exactly one row prints no line"     "$(grep -cE '^- #[0-9]+ ' <<<"$out")/$(grep -c 'All items at once' <<<"$out")" 1/0
 abundle; t task-01-u blocked; t task-04-c draft; arender
 out="$(arun)"
-ok "two rows, one left out: fewer than two remain, no line" "$(grep -cE '^[0-9]+\. ' <<<"$out")/$(grep -c 'All items at once' <<<"$out")" 2/0
+ok "two rows, one left out: fewer than two remain, no line" "$(grep -cE '^- #[0-9]+ ' <<<"$out")/$(grep -c 'All items at once' <<<"$out")" 2/0
 abundle; t task-04-c draft; t task-05-d draft; arender
 sed -i.bak 's/`prom 1 2`/`prom 1 9`/' "$A/.loopd/AWAITING.md"
 ok "a line naming a row the list does not have is not printed" "$(grep -c 'All items at once' <<<"$(arun)")" 0
 abundle; t task-02-a draft "Q1: which flags?"; t task-03-b draft "Q1: which flags?"
 sed -i.bak 's/^Recommendation: blue$/Recommendation: enable compiler warnings/' "$A"/projects/p/tasks/*.md; arender
 ok "a recommendation that names warnings is not a warned row" "$(allof "$(arun)")" '`ans 1 2`'
+
+echo "== stored ids, not render-time positions (session-friction/task-003) =="
+abundle; t task-04-c draft; t task-05-d draft; t task-06-e draft; arender
+rm "$A/projects/p/tasks/task-04-c.md"; arender; out="$(arun)"
+ok "the top row left: the survivors keep ids 2 and 3, no '1'" "$(grep -oE '^- #[0-9]+' <<<"$out" | tr '\n' ' ')" '- #2 - #3 '
+ok "…their reply tokens name the stored ids"     "$(grep -c '`prom 2`$' <<<"$out")/$(grep -c '`prom 3`$' <<<"$out")" 1/1
+ok "…and so does the all-at-once line"           "$(allof "$out")" '`prom 2 3`'
+t task-07-f draft; arender; out="$(arun)"
+ok "a new row takes a fresh id, never the freed 1" "$(grep -c '^- #4 ✅ \*\*prom\*\* — \[task-07-f\]' <<<"$out")" 1
+ok "every number on the all-at-once line is a printed id" \
+   "$(allof "$out" | tr -d '`' | tr -c '0-9\n' ' ' | tr ' ' '\n' | grep . | while read -r n; do grep -q "^- #$n " <<<"$out" && echo y || echo n; done | sort -u | tr -d '\n')" y
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

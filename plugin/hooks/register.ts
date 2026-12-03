@@ -242,7 +242,7 @@ type Project = {
   owner: string
   tasks: Task[]
 }
-type Need = { verb: string; slug: string; task: string; decision: string }
+type Need = { verb: string; slug: string; task: string; decision: string; id: number | null }
 type Board = {
   group: string
   generated_at: string
@@ -373,7 +373,8 @@ function shape(json: unknown): Board | null {
   const items = Array.isArray(top.awaiting_items) ? top.awaiting_items.map(i => {
     const io = obj(i) || {}
     const d = raw(io.decision)
-    return { verb: str(io.verb), slug: raw(io.slug), task: raw(io.task), decision: /^D[0-9]+$/.test(d) ? d : '' }
+    const id = typeof io.id === 'number' && Number.isInteger(io.id) && io.id > 0 ? io.id : null
+    return { verb: str(io.verb), slug: raw(io.slug), task: raw(io.task), decision: /^D[0-9]+$/.test(d) ? d : '', id }
   }) : null
   return {
     group: str(top.group), generated_at: str(top.generated_at),
@@ -383,16 +384,17 @@ function shape(json: unknown): Board | null {
   }
 }
 
-// counts.sh's ab_all_at_once shape: reply verbs and row positions, verb groups split by `; `.
+// counts.sh's ab_all_at_once shape: reply verbs and stored row ids (positions on an older page), verb groups split by `; `.
 const ALL_AT_ONCE = /^(prom|mrg|ok|ans)( [0-9]+(-[0-9]+)?)+(; (prom|mrg|ok|ans)( [0-9]+(-[0-9]+)?)+)*$/
 
-// One drawn row per item, but a run of one project's decision reviews once — counts.sh's ab_need_you.
-function collapse(items: Need[]): { it: Need; ids: string[] }[] {
-  const out: { it: Need; ids: string[] }[] = []
+// One drawn row per item, but a run of one project's decision reviews once — counts.sh's ab_need_you;
+// nums are the run's stored row ids, drawn as a list (`4 5`).
+function collapse(items: Need[]): { it: Need; ids: string[]; nums: number[] }[] {
+  const out: { it: Need; ids: string[]; nums: number[] }[] = []
   for (const it of items) {
     const prev = out[out.length - 1], dec = it.verb === 'review' && !it.task && !!it.slug && !!it.decision
-    if (dec && prev && prev.ids.length && prev.it.slug === it.slug) prev.ids.push(it.decision)
-    else out.push({ it, ids: dec ? [it.decision] : [] })
+    if (dec && prev && prev.ids.length && prev.it.slug === it.slug) { prev.ids.push(it.decision); if (it.id !== null) prev.nums.push(it.id) }
+    else out.push({ it, ids: dec ? [it.decision] : [], nums: it.id !== null ? [it.id] : [] })
   }
   return out
 }
@@ -827,9 +829,9 @@ function draw($: any, e: any, now: number): any {
     // NEEDS YOU: AWAITING.md's items from the snapshot, title looked up by task id; a snapshot
     // without them gets print-board.sh's rule — a task's AWAITING verb, plus one close per awaiting_close project.
     // Items the writer could not read (null) are unknown: no rows, and no fallback.
-    const need: { verb: string; text: string; ref: string; prs: Pr[] }[] = []
+    const need: { verb: string; text: string; ref: string; prs: Pr[]; num: string }[] = []
     if (b.items) {
-      for (const { it, ids } of collapse(b.items)) {
+      for (const { it, ids, nums } of collapse(b.items)) {
         const p = b.rows.find(r => r.ref === it.slug)
         const t = p && it.task ? p.tasks.find(x => x.ref === it.task) : undefined
         const slug = clean(it.slug)
@@ -839,12 +841,13 @@ function draw($: any, e: any, now: number): any {
             : ids.length > 1 ? slug + ' (' + ids.length + ' decisions) · ' + decisionIds(ids) : ids.length ? slug + ' · ' + ids[0] : slug,
           ref: it.task ? pathOf(it.slug, it.task) : okRef(it.slug) ? it.slug : '',
           prs: t ? t.prs : [],
+          num: nums.join(' '),
         })
       }
     } else if (!b.itemsUnknown) {
       for (const p of b.rows) {
-        if (p.awaiting_close) need.push({ verb: 'close', text: p.slug, ref: okRef(p.ref) ? p.ref : '', prs: [] })
-        for (const t of p.tasks) if (needs(t)) need.push({ verb: shownVerb(t.awaiting), text: p.slug + ' · ' + (t.title || t.id), ref: taskPath(p, t), prs: t.prs })
+        if (p.awaiting_close) need.push({ verb: 'close', text: p.slug, ref: okRef(p.ref) ? p.ref : '', prs: [], num: '' })
+        for (const t of p.tasks) if (needs(t)) need.push({ verb: shownVerb(t.awaiting), text: p.slug + ' · ' + (t.title || t.id), ref: taskPath(p, t), prs: t.prs, num: '' })
       }
     }
     // A row is placed by task_status in counts.json, the source of the heading count; the
@@ -996,10 +999,10 @@ function draw($: any, e: any, now: number): any {
       rows.push(heading('NEEDS YOU', b.itemsUnknown ? null : counts.need_you, NEEDS_YOU, true))
       rows.push(line(' '))
       if (need.length === 0 && !b.itemsUnknown) rows.push(line('   nothing', MUTED))
-      const vw = Math.max(7, ...need.map(x => cols(x.verb)))
+      const vw = Math.max(7, ...need.map(x => cols(x.verb))), iw = Math.max(0, ...need.map(x => cols(x.num)))
       const band = (r: any) => tints.has(NEEDS_YOU.color) ? Box({ backgroundColor: tints.get(NEEDS_YOU.color), children: [r] }) : r
       need.forEach((x, k) => {
-        const num = '   '
+        const num = iw ? '   ' + x.num.padEnd(iw) + '  ' : '   '
         const head = num + x.verb.padEnd(vw) + '  '
         const room = Math.max(1, W - cols(head))
         const lines: [string, Pr[]][] = wrap(x.text, room, ROW_LINES).map(l => [l, []])
@@ -1017,7 +1020,7 @@ function draw($: any, e: any, now: number): any {
           seg(' '.repeat(cols(head) - cols(num) - cols(x.verb)), NEEDS_YOU), ...tail(lines[0]!))))
         for (const l of lines.slice(1)) rows.push(band(row(seg(' '.repeat(cols(head))), ...tail(l))))
       })
-      if (b.items && b.all && need.length === b.items.length) {
+      if (b.items && b.all && (need.length === b.items.length || b.items.every(i => i.id !== null))) {
         const pre = 'All items at once, with the recommendations:', room = Math.max(1, W - 3)
         const cmd = (s: string) => seg(s, chip({ ...HINT, bold: true }))
         rows.push(line(' '))

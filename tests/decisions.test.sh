@@ -60,11 +60,11 @@ bash "$S/build-awaiting.sh" --instance "$I" >/dev/null 2>&1
 AW="$I/$AB_AWAITING"
 ok "one review row per unanswered D<n>" "$(grep -c '\*\*review\*\*' "$AW" | tr -d ' ')" 1
 ok "…glyph after \`* \`, linking project.md" \
-   "$(grep -cF "* 👀 **review** — [Demo](/projects/demo/project.md) · $D3" "$AW" | tr -d ' ')" 1
+   "$(sed -E 's/\*\* #[0-9]+ — /** — /' "$AW" | grep -cF "* 👀 **review** — [Demo](/projects/demo/project.md) · $D3" | tr -d ' ')" 1
 ok "…sorted before prom" \
    "$(awk '/\*\*review\*\*/ && !r {r=NR} /\*\*prom\*\*.*Demo task/ {a=NR} END {print (r && a && r < a) ? "yes" : "no"}' "$AW")" yes
 ok "…without withholding it" "$(grep -c '\*\*prom\*\*' "$AW" | tr -d ' ')" 2
-ok "no decisions: key ⇒ 0 review rows" "$(grep -c 'review\*\* — \[Plain' "$AW" | tr -d ' ')" 0
+ok "no decisions: key ⇒ 0 review rows" "$(grep -c 'review\*\* #[0-9]* — \[Plain' "$AW" | tr -d ' ')" 0
 proj theirs Theirs "owner: someone-else
 decisions: [ \"$D1\" ]
 "
@@ -73,13 +73,13 @@ proj held Held "decisions: [ \"$D1\" ]
 sed -i.bak 's/^status: active/status: paused/' "$I/projects/held/project.md"
 printf '{ "ownerGithubUser": "me" }\n' > "$I/instance.config.local.json"
 bash "$S/build-awaiting.sh" --instance "$I" >/dev/null 2>&1
-ok "the other human's project ⇒ 0 review rows" "$(grep -c 'review\*\* — \[Theirs' "$AW" | tr -d ' ')" 0
-ok "a paused project ⇒ 0 review rows"          "$(grep -c 'review\*\* — \[Held' "$AW" | tr -d ' ')" 0
-ok "…and mine still renders"                   "$(grep -c 'review\*\* — \[Demo' "$AW" | tr -d ' ')" 1
+ok "the other human's project ⇒ 0 review rows" "$(grep -c 'review\*\* #[0-9]* — \[Theirs' "$AW" | tr -d ' ')" 0
+ok "a paused project ⇒ 0 review rows"          "$(grep -c 'review\*\* #[0-9]* — \[Held' "$AW" | tr -d ' ')" 0
+ok "…and mine still renders"                   "$(grep -c 'review\*\* #[0-9]* — \[Demo' "$AW" | tr -d ' ')" 1
 proj empty Empty "decisions: [ \"$D1 --- \", \"$D2 --- a --- \" ]
 "
 bash "$S/build-awaiting.sh" --instance "$I" >/dev/null 2>&1
-ok "an empty final \` --- \` answer keeps its review row" "$(grep -c 'review\*\* — \[Empty' "$AW" | tr -d ' ')" 2
+ok "an empty final \` --- \` answer keeps its review row" "$(grep -c 'review\*\* #[0-9]* — \[Empty' "$AW" | tr -d ' ')" 2
 
 echo
 echo "== tick-delta: an answered D<n> is a DELTA naming step 2; folded, it is IDLE =="

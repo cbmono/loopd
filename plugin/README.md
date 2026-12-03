@@ -57,7 +57,7 @@ setup and nothing on a machine needs a clone. A stale link an older `--config` l
 
 | Skill | What it does |
 |---|---|
-| `/whats-up` | Read-only. Reprints the Needs-you rows of `AWAITING.md`, numbered and verbatim, each ending with its reply (`prom 3`), with when it was last refreshed — nothing else is read. |
+| `/whats-up` | Read-only. Reprints the Needs-you rows of `AWAITING.md` under their stored ids (`- #7`) and verbatim, each ending with its reply (`prom 7`), with when it was last refreshed — nothing else is read. |
 | `/metrics [--project <slug>] [--since <YYYY-MM>]` | Read-only. Prints the metrics report from `.loopd/METRICS.json` through `metrics-report.sh`, ending with up to three rule-based suggested changes. |
 | `/add-task <slug> <description> [kind=<build\|research>]` | Writes the next `draft` task into an open project through `add-task.sh`: kind and `target_repo` from `project.md`, the description verbatim as `original_request`; validated, committed and pushed. Refuses a done or missing project and a `kind=` that differs. |
 | `/dispatch [gap]` | The gated background loop. It carries the contract itself now — during the migration it delegated to the bundle's own copy verbatim, so there was never a second implementation to drift. |
