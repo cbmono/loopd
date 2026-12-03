@@ -2,7 +2,7 @@
 name: answer
 disable-model-invocation: true
 description: Answer the PM's pending open_questions interactively — gather the unanswered questions (all projects, one project, or one task), ask them one at a time, then record each through answer.sh (clearing them), then acknowledge or overturn each unanswered D<n> decision. Under a mode that delegates answering it stays the owner's override. Given a blocked task, take your one decision and return it to ready. In-session convenience instead of editing each task file by hand.
-argument-hint: "[<project-slug> | projects/<slug> | <task path> [Q<n>] <n | more | later | text> | <project.md> D<n> <ok | --text overturn> | <blocked task path> [<decision>]]  omit for every project"
+argument-hint: "[<project-slug> | projects/<slug> | <task path> [Q<n>] <n | more | later | text> | <project.md> D<n> <ok | --text overturn> | <project.md> D<a>-D<b> ok | --batch-file <path> | <blocked task path> [<decision>]]  omit for every project"
 allowed-tools: Bash(pwd), Bash(ls:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/decision-stamp.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh status:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/task-owner.sh:*), Read, Write, Glob, Grep, AskUserQuestion
 ---
 
@@ -54,6 +54,15 @@ and relay its output. It appends ` --- <answer>` and leaves the entry in `decisi
 next tick folds it (`SCHEMA.md` → `decisions`). **Exit 1** — already answered, not a decision, or
 a tick lock exists: relay its sentence, and on a closed tick the `tick-reap.sh` command it prints. **Exit 3** — an ok-like overturn or uncommitted changes
 in `project.md`, nothing written. Exit 4 reads as above.
+
+## Several at once — `<project.md> D<a>-D<b> ok` or `--batch-file <path>`
+Run exactly `${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh <the arguments>` and relay its output. A range
+acknowledges every unanswered decision in it and lists those it skipped as already answered; an
+overturn keeps its own call. A batch file holds one `<doc>` TAB `<Q<n>|D<n>>` TAB `<answer>` line per
+answer, across task docs and `project.md` files: `ok` acknowledges a `D<n>`, other text overturns it,
+and a bare integer is an option of the `### Q<n>` block when it has one. Every entry is checked before
+the first write: one refusal writes nothing and names its line (exit 1 or 3, as for one answer), a
+batch holding a `D<n>` is refused whole while a tick lock exists, and the rest is one commit and one push.
 
 ## A blocked task — `<task path> [<decision>]`
 When the task's `status:` is `blocked` and no `Q<n>` was given, `answer.sh` hands it to
