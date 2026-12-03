@@ -447,6 +447,93 @@ ok "…one stderr line says so"                  "$(grep -c . <<<"$ERR")|$(grep 
 ok "…and the page is left as it was"           "$(cmp -s "$B/$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)" same
 
 echo
+echo "== BATCH: a decision range or a --batch-file, checked whole, one commit and one push =="
+T2_REL="projects/p/tasks/task-002-y.md"
+bfix() { # <name> — fixture plus a project.md with D1-D5 (D2 answered, D3 acknowledged) and a second task
+  local b; b="$(fixture "$1")"
+  cat > "$b/$PROJ_REL" <<'MD'
+---
+type: Project
+status: active
+decisions:
+  - "D1: use a file store — alternatives: a database; why: one host; reversible: yes"
+  - "D2: one region — alternatives: two; why: cost; reversible: yes --- ok"
+  - "D4: a queue of 1000 — alternatives: unbounded; why: memory; reversible: yes"
+  - "D5: retry twice — alternatives: never; why: flaky host; reversible: yes"
+acknowledged_decisions:
+  - "2026-11-20T10:00:00Z by example-user-007 · D3: an earlier choice --- ok"
+---
+MD
+  printf -- '---\ntype: Task\ntitle: "Y"\nstatus: draft\nopen_questions: [ "Q1: which port?" ]\nanswered_questions: [ ]\n---\n' > "$b/$T2_REL"
+  git -C "$b" add -A && git -C "$b" commit -qm batch && git -C "$b" push -q origin main
+  git -C "$b.git" config core.logAllRefUpdates always
+  echo "$b"
+}
+pushes() { git -C "$1.git" reflog show main 2>/dev/null | wc -l | tr -d ' '; }
+commits() { git -C "$1" rev-list --count HEAD; }
+same() { local f; for f in "$PROJ_REL" "$TASK_REL" "$T2_REL"; do cmp -s "$1/$f" "$2/$f" || { echo no; return; }; done; echo yes; }
+snap() { mkdir -p "$2/projects/p/tasks"; cp "$1/$PROJ_REL" "$2/$PROJ_REL"; cp "$1/$TASK_REL" "$2/$TASK_REL"; cp "$1/$T2_REL" "$2/$T2_REL"; }
+
+B="$(bfix range)"; c0="$(commits "$B")"
+OUT="$(prun "$B" D1-D5 ok 2>&1)"; RC=$?
+ok "D1-D5 ok: exit 0"                          "$RC" 0
+ok "…every unanswered decision acknowledged"   "$(dec "$B" | grep -c ' --- ok$')" 4
+ok "…the answered ones skipped and listed"     "$(grep -c '^skipped D2, D3 on p: already answered$' <<<"$OUT")" 1
+ok "…D3 stays acknowledged once"               "$(dec "$B" acknowledged_decisions | wc -l | tr -d ' ')" 1
+ok "…in one commit, pushed"                    "$(( $(commits "$B") - c0 )),$(git -C "$B.git" log -1 --format=%s main)" "1,docs: acknowledge D1-D5 on p"
+ok "a range takes ok only: an overturn refuses" "$(prun "$B" D1-D2 --text no >/dev/null 2>&1; echo $?)" 1
+ok "a range with nothing open refuses"         "$(prun "$B" D1-D5 ok >/dev/null 2>&1; echo $?)" 1
+ok "a range on a task doc refuses"             "$(run "$B" D1-D2 ok >/dev/null 2>&1; echo $?)" 1
+
+B="$(bfix file)"; c0="$(commits "$B")"; p0="$(pushes "$B")"
+printf '%s\tQ1\t2\n%s\tQ2\tthree, one per zone\n%s\tQ1\t8080\n\n%s\tD1\tok\n%s\tD4\tbound it at 50\n' \
+  "$TASK_REL" "$TASK_REL" "$T2_REL" "$PROJ_REL" "$PROJ_REL" > "$TMP/batch.tsv"
+OUT="$(cd "$B" && bash -x "$SH" --batch-file "$TMP/batch.tsv" 2>"$TMP/batch.trace")"; RC=$?
+ok "--batch-file, 5 answers in 3 documents: exit 0" "$RC" 0
+ok "…Q1 records option 2's text"               "$(bash "$FOLD" --list "$B/$TASK_REL" answered_questions | sed -n 1p | sed 's/^.*· //')" "Q1: which region? --- us-east-1, close to the users"
+ok "…Q2 records the words"                     "$(lastans "$B" | sed 's/^.*· //')" "Q2: how many replicas? --- three, one per zone"
+ok "…a bare number past no block is an answer too" "$(bash "$FOLD" --list "$B/$T2_REL" answered_questions | sed 's/^.*· //')" "Q1: which port? --- 8080"
+ok "…D1 acknowledged, D4 overturned"           "$(dec "$B" | grep -c -e '^D1: .* --- ok$' -e '^D4: .* --- bound it at 50$')" 2
+ok "…one commit, as the human"                 "$(( $(commits "$B") - c0 )),$(git -C "$B" log -1 --format='%an <%ae>')" "1,Example Human <u7@example.com>"
+ok "…one push"                                 "$(( $(pushes "$B") - p0 )),$(git -C "$B.git" log -1 --format=%s main)" "1,docs: answer 5 entries in 3 documents"
+ok "…AWAITING re-rendered once, with every doc" "$(grep -E '^\++ rerender_awaiting ' "$TMP/batch.trace" | grep -F "$T2_REL" | grep -F "$TASK_REL" | grep -cF "$PROJ_REL")|$(grep -cE '^\++ rerender_awaiting ' "$TMP/batch.trace")" "1|1"
+ok "…no status: line changed"                  "$(git -C "$B" show HEAD | grep -cE '^[-+]status:')" 0
+ok "…the work tree is clean"                   "$(git -C "$B" status --porcelain | wc -l | tr -d ' ')" 0
+
+B="$(bfix whole)"; snap "$B" "$TMP/whole.before"; c0="$(commits "$B")"
+refused() { # <name> <tsv> — exit code, then whether nothing was written and nothing committed
+  local rc; (cd "$B" && bash "$SH" --batch-file "$2" >"$TMP/refused.out" 2>&1); rc=$?
+  echo "$rc,$(same "$B" "$TMP/whole.before"),$(( $(commits "$B") - c0 ))"
+}
+printf '%s\tQ1\t1\n%s\tD1\tok\n%s\tQ9\tyes\n' "$TASK_REL" "$PROJ_REL" "$T2_REL" > "$TMP/bad.tsv"
+ok "a batch naming no such Q<n>: exit 1, nothing written" "$(refused noq "$TMP/bad.tsv")" "1,yes,0"
+ok "…naming its line"                          "$(grep -cF "line 3: $T2_REL	Q9	yes" "$TMP/refused.out")" 1
+printf '%s\tQ1\t1\n%s\tD1\tOK, fine\n' "$TASK_REL" "$PROJ_REL" > "$TMP/okish.tsv"
+ok "an overturn written as ok: exit 3, nothing written" "$(refused okish "$TMP/okish.tsv")" "3,yes,0"
+printf '%s\tD2\tok\n' "$PROJ_REL" > "$TMP/done.tsv"
+ok "an answered D<n>: exit 1, nothing written" "$(refused done "$TMP/done.tsv")" "1,yes,0"
+printf '%s\tQ1\t1\n%s\tQ1\t2\n' "$TASK_REL" "$TASK_REL" > "$TMP/twice.tsv"
+ok "the same entry twice: exit 1, nothing written" "$(refused twice "$TMP/twice.tsv")" "1,yes,0"
+printf '%s\tQ1\n' "$TASK_REL" > "$TMP/short.tsv"
+ok "a line with no answer: exit 1, nothing written" "$(refused short "$TMP/short.tsv")" "1,yes,0"
+printf '\n' >> "$B/$T2_REL"; snap "$B" "$TMP/whole.before"
+printf '%s\tQ1\t1\n%s\tQ1\t8080\n' "$TASK_REL" "$T2_REL" > "$TMP/dirty.tsv"
+ok "a dirty doc: exit 3, nothing written"      "$(refused dirty "$TMP/dirty.tsv")" "3,yes,0"
+git -C "$B" checkout -q -- "$T2_REL"; snap "$B" "$TMP/whole.before"
+
+mkdir -p "$B/$AB_DIR" && : > "$B/$AB_LOCK"
+printf '%s\tQ1\t1\n%s\tD1\tok\n' "$TASK_REL" "$PROJ_REL" > "$TMP/lock.tsv"
+ok "a batch holding a D<n> under a tick lock: exit 1, nothing written" "$(refused lock "$TMP/lock.tsv")" "1,yes,0"
+ok "…so is a range"                            "$(prun "$B" D1-D5 ok >/dev/null 2>&1; echo $?),$(same "$B" "$TMP/whole.before")" "1,yes"
+rm -f "$B/$AB_LOCK"
+
+sed -i.bak 's/^status: draft$/status: ready/' "$B/$T2_REL" && rm -f "$B/$T2_REL.bak"
+printf '%s\tQ1\t8080\n' "$T2_REL" > "$TMP/promote.tsv"
+ok "an agent's uncommitted status: ready rides no batch: exit 3" "$(cd "$B" && bash "$SH" --batch-file "$TMP/promote.tsv" >/dev/null 2>&1; echo $?),$(git -C "$B" show HEAD:"$T2_REL" | sed -n 's/^status: //p')" "3,draft"
+git -C "$B" checkout -q -- "$T2_REL"
+printf '%s\tQ1\tstatus: ready\n' "$T2_REL" > "$TMP/payload.tsv"
+ok "an answer reading status: ready leaves status: draft" "$(cd "$B" && bash "$SH" --batch-file "$TMP/payload.tsv" >/dev/null 2>&1; echo $?),$(git -C "$B" show HEAD:"$T2_REL" | sed -n 's/^status: //p')" "0,draft"
+echo
 echo "== THE SKILL routes arguments to the script =="
 ok "the skill may run answer.sh"             "$(grep -c 'scripts/answer.sh' "$SKILL" | awk '{print ($1>0)?"yes":"no"}')" yes
 ok "…and stays human-invoked only"           "$(grep -c '^disable-model-invocation: true' "$SKILL" | tr -d ' ')" 1
