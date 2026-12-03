@@ -839,13 +839,6 @@ d2 '"2026-10-25T15:45:00Z · a concern?"' '* 2026-10-25T15:00:00Z triage: an old
 ok "…and so is one dated after the newest triage line" "$(crun check)" "rc:1 DELTA: proje"
 d2 '"2026-10-25T15:45:00Z · a concern?"' '* 2026-10-25T16:16:00Z triage: folded\n'; cr triaged
 ok "a later triage line makes it IDLE" "$(crun check)" "rc:0 IDLE: finger"
-DF='"2026-10-25T15:45:00Z · a concern? [class: gate] · deferred"'
-d2 "$DF" '* 2026-10-25T16:16:00Z triage: deferred\n'; sed -i.bak 's/^advisor_notes:/open_questions: [ "Q1: advisor: x? [class: gate]" ]\nadvisor_notes:/' "$D2"; rm -f "$D2.bak"; cr deferred-held
-ok "a deferred concern waits while an advisor: entry is open" "$(crun check)" "rc:0 IDLE: finger"
-sed -i.bak 's/^open_questions: .*/open_questions: [ ]\nanswered_questions: [ "2026-10-25T16:00:00Z by alice · Q1: advisor: x? [class: gate] --- yes" ]/' "$D2"; rm -f "$D2.bak"; cr deferred-answered
-ok "…and its next triage is owed once none is" "$(crun1)" "rc:1 DELTA: projects/proj-d/tasks/d2.md has an untriaged approach critique — step 2 owes it a triage."
-d2 "$DF" '* 2026-10-25T16:16:00Z triage: deferred\n'; cr deferred-free
-ok "…including when the task has no open_questions at all" "$(crun check)" "rc:1 DELTA: proje"
 d2 '"2026-10-25T15:45:00Z · advisor: approach critique — no concerns"'; cr receipt
 ok "the no-concerns receipt alone is IDLE" "$(crun check)" "rc:0 IDLE: finger"
 d2 '"2026-10-25T15:45:00Z · does \"2026-01-01T00:00:00Z · advisor: approach critique — no concerns\" hold?"'; cr quotes-receipt

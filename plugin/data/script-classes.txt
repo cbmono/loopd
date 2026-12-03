@@ -73,7 +73,7 @@ prune-wt.sh writing removes git worktrees
 push-commit.sh writing rebases and pushes a branch
 qa-disagreement.sh writing writes a question on a task doc
 qa-dispatch.sh writing mint records the QA dispatch the merge gate checks
-question-cap.sh writing marks a task doc's advisor_notes concerns deferred or merged
+question-dedupe.sh writing marks a task doc's duplicate advisor_notes concerns merged
 question-sweep.sh writing --apply appends sweep notes to task docs
 rebase-pr.sh writing rebases and pushes a PR branch
 reclaim-worktree.sh writing removes a task's worktree

@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# question-cap.sh — raise, defer or merge each advisor_notes concern a refine triage escalates.
-#   question-cap.sh <task-doc> <entry>...
+# question-dedupe.sh — merge or raise each advisor_notes concern a refine triage escalates.
+#   question-dedupe.sh <task-doc> <entry>...
 # Each <entry> is one advisor_notes concern verbatim, taken in advisor_notes order and printed as
-# `merge Q<n> <line>` (same normalised text or non-empty cited file:line set as a question on this
-# task, class allowed), `raise Q<n> <line>` while fewer than 3 `advisor:` entries are open, else
-# `defer <line>`. Writes only advisor_notes markers: ` · merged: Q<n>`, ` · deferred`, the second
-# stripped on raise; each write is read back through fold-answers.sh --list.
-# Exit: 0 printed · 2 usage, unreadable, or an entry not a concern in advisor_notes · 3 the write did not round-trip, nothing written.
+# `merge Q<n> <line>` when its normalised text or non-empty cited file:line set equals a question
+# on this task and its class allows it, else `raise Q<n> <line>` (the next free label). Writes
+# only the ` · merged: Q<n>` marker, read back through fold-answers.sh --list.
+# Exit: 0 printed · 2 usage, unreadable, or an entry not a concern in advisor_notes · 3 nothing written: the rewrite did not round-trip, or the task changed while read.
 # Reasoning: plugin/tick-steps/step-2-refine-drafts.md → "Approach critique".
 set -uo pipefail
 unset CDPATH
@@ -15,16 +14,16 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || exit 2
 FOLD="$HERE/fold-answers.sh"
 . "$HERE/lib/critique-receipt.sh" || exit 2
 usage() { sed -n '3p' "$0" >&2; exit 2; }
-command -v python3 >/dev/null 2>&1 || { echo "question-cap: python3 is required" >&2; exit 2; }
+command -v python3 >/dev/null 2>&1 || { echo "question-dedupe: python3 is required" >&2; exit 2; }
 [ $# -ge 2 ] && [ -f "$1" ] && [ -r "$1" ] && [ -w "$1" ] || usage
 task="$1"; shift
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/question-cap.XXXXXX")" || exit 2
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/question-dedupe.XXXXXX")" || exit 2
 read_sum="$(cksum < "$task")" || exit 2
 trap 'rm -rf "$TMP"' EXIT
 for k in advisor_notes open_questions answered_questions; do
   bash "$FOLD" --list "$task" "$k" > "$TMP/$k" 2>"$TMP/err" \
-    || { echo "question-cap: cannot read $k: $(head -n1 "$TMP/err")" >&2; exit 2; }
+    || { echo "question-dedupe: cannot read $k: $(head -n1 "$TMP/err")" >&2; exit 2; }
 done
 printf '%s\0' "$@" > "$TMP/args"
 
@@ -33,11 +32,10 @@ import os, re, sys
 
 task, tmp, receipt = sys.argv[1:4]
 receipt = re.compile(receipt.replace("[[:space:]]", r"\s"))
-CAP = 3
 CLASSES = ("gate", "spend", "credential", "deletion", "overturn", "ask-human", "none")
 STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z(?: by ([^ ]+))? · ")
 HEAD = re.compile(r"^(?:task-\d+(?: task-\d+)*: )?(?:(?:BLOCKER|WARNING|SUGGESTION) )?(?:(?:pre-mortem|paraphrase): )?")
-MARK = re.compile(r" · (?:deferred|merged: Q\d+)$")
+MARK = re.compile(r" · merged: Q\d+$")
 TAG = re.compile(r" \[class: ([a-z-]+)\]$")
 CITE = re.compile(r"(?<![^\s(\x60'\",;])([^\s(\x60'\",;]+\.[A-Za-z0-9]+) ?:(\d+(?:-\d+)?)")
 
@@ -47,7 +45,7 @@ def lines(name):
 
 
 def die(code, msg):
-    print("question-cap: " + msg, file=sys.stderr)
+    print("question-dedupe: " + msg, file=sys.stderr)
     sys.exit(code)
 
 
@@ -108,7 +106,6 @@ for e in ans:
     if q is not None:
         targets.append((q, parse(e), not (m and m.group(1)) or m.group(1) == "<unknown>"))
 
-used = sum(1 for e in opn if re.match(r"^Q\d+: advisor: ", e) and " --- " not in e)
 nxt = max([q for q, _, _ in targets] + [0]) + 1
 new = list(notes)
 out = []
@@ -118,22 +115,16 @@ for i in picked:
     if m:
         out.append("merge %s %s" % (m.group(1), line))
         continue
-    base = re.sub(r" · deferred$", "", line)
-    text, cls, cites = parse(base)
+    text, cls, cites = parse(line)
     hit = next((q for q, (tt, tc, tq), nb in targets
                 if (tt == text or (cites and tq == cites)) and may_merge(cls, tc, nb)), None)
     if hit is not None:
-        new[i] = "%s · merged: Q%d" % (base, hit)
+        new[i] = "%s · merged: Q%d" % (line, hit)
         out.append("merge Q%d %s" % (hit, new[i]))
-    elif used < CAP:
-        new[i] = base
-        targets.append((nxt, (text, cls, cites), False))
-        out.append("raise Q%d %s" % (nxt, base))
-        used += 1
-        nxt += 1
     else:
-        new[i] = base + " · deferred"
-        out.append("defer %s" % new[i])
+        targets.append((nxt, (text, cls, cites), False))
+        out.append("raise Q%d %s" % (nxt, line))
+        nxt += 1
 
 with open(os.path.join(tmp, "new"), "w", encoding="utf-8") as fh:
     fh.write("\n".join(new) + ("\n" if new else ""))
@@ -166,16 +157,16 @@ rc=$?
 [ "$rc" = 0 ] || exit "$rc"
 
 if [ -f "$TMP/doc" ]; then
-  stage="$(mktemp "$(dirname "$task")/.question-cap.XXXXXX")" || exit 3
+  stage="$(mktemp "$(dirname "$task")/.question-dedupe.XXXXXX")" || exit 3
   { chmod "$(python3 -c 'import os, sys; print(oct(os.stat(sys.argv[1]).st_mode & 0o7777)[2:])' "$task")" "$stage" \
     && cat "$TMP/doc" > "$stage"; } || { rm -f "$stage"; exit 3; }
-  got="$(bash "$FOLD" --list "$stage" advisor_notes 2>/dev/null)" || { rm -f "$stage"; echo "question-cap: the rewrite does not parse; nothing written" >&2; exit 3; }
+  got="$(bash "$FOLD" --list "$stage" advisor_notes 2>/dev/null)" || { rm -f "$stage"; echo "question-dedupe: the rewrite does not parse; nothing written" >&2; exit 3; }
   for k in open_questions answered_questions; do
     [ "$(bash "$FOLD" --list "$stage" "$k" 2>/dev/null)" = "$(cat "$TMP/$k")" ] \
-      || { rm -f "$stage"; echo "question-cap: the rewrite moved $k; nothing written" >&2; exit 3; }
+      || { rm -f "$stage"; echo "question-dedupe: the rewrite moved $k; nothing written" >&2; exit 3; }
   done
-  [ "$got" = "$(cat "$TMP/new")" ] || { rm -f "$stage"; echo "question-cap: advisor_notes did not round-trip; nothing written" >&2; exit 3; }
-  [ "$(cksum < "$task")" = "$read_sum" ] || { rm -f "$stage"; echo "question-cap: $task changed while it was read; nothing written" >&2; exit 3; }
+  [ "$got" = "$(cat "$TMP/new")" ] || { rm -f "$stage"; echo "question-dedupe: advisor_notes did not round-trip; nothing written" >&2; exit 3; }
+  [ "$(cksum < "$task")" = "$read_sum" ] || { rm -f "$stage"; echo "question-dedupe: $task changed while it was read; nothing written" >&2; exit 3; }
   mv "$stage" "$task" || { rm -f "$stage"; exit 3; }
 fi
 cat "$TMP/out"

@@ -92,8 +92,7 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    critiques still run** — a `gated` project keeps them before the human's promote — when
    `${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh <task-doc>` exits 0 after this tick's
    redraw: design.md's `inputs_hash:` is current, the project's `decisions:` is empty and the
-   newest refine line's `trigger:` names no `heavily-inferred`, and no concern is
-   ` · deferred`. Write
+   newest refine line's `trigger:` names no `heavily-inferred`. Write
    `* <ISO 8601> early promote: critiques running` under `# Notes` with the status write, and
    launch a critique it has no receipt for in the same message. Exit 1 names the failing
    check: the draft waits for its critiques as before. **Every refine line of a build draft
@@ -255,8 +254,7 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    the project's first `draft` when it names none, else its first task not `done` or
    `cancelled`; with none left, the triage line records it, because no task remains for it
    to change. **Each entry you escalate goes through `yolo-default.sh`** (the approach
-   critique's rule below). Project concerns are escalated before a task's own, fill its
-   `question-cap.sh` slots first and are never deferred. **An earlier answer settles a concern here too** (the approach critique's
+   critique's rule below). **An earlier answer settles a concern here too** (the approach critique's
    rule below), an answer on any task of the project included. **A `pre-mortem:` concern
    is escalated** while a task is open, unless an earlier answer settles it. The one
    retry counts only `not run` receipts whose `saw:` list matches the newest receipt's.
@@ -307,19 +305,12 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    **A default the loop took is not such an answer** — an `answered_questions` entry
    stamped without `by`, or an unacknowledged `D<n>` opening `yolo default`: it settles
    no concern, and re-asking it is not an overturn.
-   **That rule settles only an answered concern, so dedupe and cap what is left with
-   `${CLAUDE_PLUGIN_ROOT}/scripts/question-cap.sh <task-doc> <entry>`** — one concern per
-   call, in `advisor_notes` order, each after the previous one's escalation and
-   `yolo-default.sh`, so a default taken frees its slot. `merge Q<n>`: its normalised text
-   or non-empty cited `file:line` set equals a question on this task of equal class (a
-   `none` concern also merges into a stricter one), and the script wrote ` · merged: Q<n>`
-   on the line — name it in the triage line, write no entry. `raise Q<n>`: escalate the
-   printed line as `Q<n>` (any ` · deferred` is gone). `defer`: the task already has **3**
-   open `advisor:` entries and the script wrote ` · deferred` — never dropped or defaulted;
-   `tick-delta.sh check` owes the next triage once no `advisor:` entry is open, and until
-   it runs the line holds promotion (`well-specified.sh` exits 1) and, on a dispatched
-   task, the merge, because that triage raises it as a late concern before step 4. Only
-   critique concerns count; your own refine questions do not.
+   **That rule settles only an answered concern, so dedupe what is left with
+   `${CLAUDE_PLUGIN_ROOT}/scripts/question-dedupe.sh <task-doc> <entry>...`**, the concerns
+   in `advisor_notes` order. `merge Q<n>`: its normalised text or non-empty cited
+   `file:line` set equals a question on this task of equal class (a `none` concern also
+   merges into a stricter one), and the script wrote ` · merged: Q<n>` on the line — name
+   it in the triage line, write no entry. `raise Q<n>`: escalate the printed line as `Q<n>`.
    **Write an escalated concern as `Q<n>: advisor: <the concern exactly as `advisor_notes`
    records it, class tag included>`**, with its `### Q<n>` block. You may replace the tag
    with a stricter class, never with `none`. **Then run
