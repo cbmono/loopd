@@ -345,6 +345,69 @@ ok "…its text is in the bundle's store" "$(cat "$HO/$ID5.txt" 2>/dev/null)" "r
 ok "…and not under that cwd" "$([ -e "$TMP/elsewhere/.loopd" ] && echo yes || echo no)" no
 mkdir -p "$J/${U3%%-*}"; printf '{"state":"blocked","suggestedReply":"x"}\n' > "$J/${U3%%-*}/state.json"; all_blocked
 
+echo "== an answered hand-off repeated at the same heads is not filed again =="
+U9=e9e9e9e9-0000-4000-8000-000000000009
+solo() { printf '[{"id":"%s","sessionId":"%s","kind":"background","state":"%s","startedAt":%s}]\n' "${U9%%-*}" "$U9" "$1" "$2" > "$TMP/agents.json"; }
+AT="$T/task-070-again.md"; NA='rotate the deploy key, then merge #12'
+again() { # a hand-off of $NA at head $HH, answered `done` and delivered to U9
+  mk "$AT" in-review "$U9"; printf "$DISP" software-engineer >> "$AT"
+  sed -i.bak 's#^status: in-review$#status: in-review\npr: [ https://github.com/octo/demo/pull/7 ]#' "$AT"
+  job "$U9" "$NA"; solo blocked 1791557000001; one "$AT" >/dev/null; IDA="$(id_of "$AT")"
+  sed -i.bak "s/^  - \"\\(Q1: do: .*\\)\"\$/  - \"\\1 --- done\"/" "$AT"; ( cd "$B" && bash "$FOLD" "$AT" ) >/dev/null 2>&1
+  printf '* 2026-10-21T10:00:00Z woke %s for hand-off %s\n' "$U9" "$IDA" >> "$AT"
+  solo blocked 1791557000002
+}
+again; : > "$TMP/calls"
+ok "the resumed round repeats it: stopped, not filed" "$(one "$AT")" "stopped e9e9e9e9 already-answered Q1 rc=0"
+ok "…no second do: entry" "$( { bash "$FOLD" --list "$AT" open_questions; bash "$FOLD" --list "$AT" answered_questions; } | grep -c ': do: ')" 1
+ok "…one note naming the answered hand-off" "$(grep -c "needs not filed again $U9 · hand-off e9e9e9e9-[0-9a-f]* · repeats answered hand-off $IDA · Q1 · session stopped by the tick$" "$AT")" 1
+ok "…and the session was stopped" "$(cnt "$TMP/calls" "stop e9e9e9e9")" 1
+solo blocked 1791557000002
+ok "a retry writes the note once" "$( { one "$AT"; grep -c 'needs not filed again' "$AT"; } | paste -sd' ' -)" "stopped e9e9e9e9 already-answered Q1 rc=0 1"
+ok "…and is no owed round" "$(solo stopped 1791557000002; one --owed "$AT")" "not-owed already-resumed rc=1"
+again; printf 'https://github.com/octo/demo/pull/7 OPEN %s 2026-10-21T08:00:00Z 0\n' 1111111111111111111111111111111111111111 > "$B/.loopd/.tick-start/heads"
+ok "the PR moved since: filed as today" "$(one "$AT" | cut -d' ' -f1,4-)" "handed-off Q2 rc=0"
+printf 'https://github.com/octo/demo/pull/7 OPEN %s 2026-10-21T08:00:00Z 0\nhttps://github.com/octo/demo/pull/8 MERGED %s 2026-10-21T08:00:00Z 0\n' "$HH" "$HH" > "$B/.loopd/.tick-start/heads"
+again; rm -f "$HO/$IDA.txt"
+ok "no stored text (pruned, another clone): filed as today" "$(one "$AT" | cut -d' ' -f1,4-)" "handed-off Q2 rc=0"
+again; sed -i.bak '/ woke .* for hand-off /d' "$AT"
+ok "never delivered (a stopped session): filed as today" "$(one "$AT" | cut -d' ' -f1,4-)" "handed-off Q2 rc=0"
+again; sed -i.bak 's/ --- done"$/"/' "$AT"
+ok "unanswered: filed as today" "$(one "$AT" | cut -d' ' -f1,4-)" "handed-off Q2 rc=0"
+again; job "$U9" "$NA, and bump the version"
+ok "other text: filed as today" "$(one "$AT" | cut -d' ' -f1,4-)" "handed-off Q2 rc=0"
+rm -f "$AT" "$AT.bak"; all_blocked
+
+echo "== a chore: every needs line marked, filed as a reminder that owes no round =="
+CT="$T/task-071-chore.md"; NC=$'chore: delete the preview environment\n  chore: revoke the temporary token'
+mk "$CT" in-review "$U9"; printf "$DISP" software-engineer >> "$CT"
+job "$U9" "$NC"; solo blocked 1791557000003
+OUT="$(one "$CT")"; IDC="$(id_of "$CT")"
+ok "a multi-line chore: handed off as a chore" "$OUT" "handed-off e9e9e9e9 $IDC Q1 chore rc=0"
+ok "…its entry is do: chore" "$(bash "$FOLD" --list "$CT" open_questions | grep -c "^Q1: do: chore hand-off $IDC — ")" 1
+ok "…its note says chore" "$(grep -c "needs handed off $U9 · hand-off $IDC · Q1 · chore · session stopped by the tick · heads none$" "$CT")" 1
+ok "…its block says no round follows" "$(grep -c '^- Depth 3: Answer `done` once they are done: no round follows' "$CT")" 1
+render
+ok "…one do row with the agent's text" "$(grep -c '^\* 👉 \*\*do\*\* — \[task-071-chore\].*delete the preview environment.*then answer Q1 `done`' "$AWF")" 1
+solo stopped 1791557000003
+ok "unanswered: not owed" "$(one --owed "$CT")" "not-owed unanswered rc=1"
+sed -i.bak "s/^  - \"\\(Q1: do: .*\\)\"\$/  - \"\\1 --- done\"/" "$CT"
+ok "answered: no round" "$(one --owed "$CT")" "not-owed chore rc=1"
+render
+ok "…and the row leaves the page" "$(grep -c 'task-071-chore' "$AWF")" 0
+NM=$'chore: delete the preview environment\nmerge #12 once CI is green'
+mk "$CT" in-review "$U9"; printf "$DISP" software-engineer >> "$CT"; job "$U9" "$NM"; solo blocked 1791557000004
+OUT="$(one "$CT")"; IDM="$(id_of "$CT")"
+ok "one unmarked line: an ordinary hand-off" "$OUT" "handed-off e9e9e9e9 $IDM Q1 rc=0"
+ok "…its entry as today" "$(bash "$FOLD" --list "$CT" open_questions | grep -c "^Q1: do: finish the agent's hand-off $IDM — its jobs are in AWAITING.md; answer done, or with what its next round should know$")" 1
+ok "…its note as today" "$(grep -c "needs handed off $U9 · hand-off $IDM · Q1 · session stopped by the tick · heads none$" "$CT")" 1
+mk "$CT" in-review "$U9"; printf "$DISP" software-engineer >> "$CT"; job "$U9" "$NC"; solo working 1791557000005
+ok "--busy: never a chore" "$( ( cd "$B" && bash "$SH" --busy "$CT" --jobs-dir "$J" 2>/dev/null ) | grep -c ' chore$'; bash "$FOLD" --list "$CT" open_questions | grep -c ': do: finish the agent')" "0
+1"
+mk "$CT" done "$U9"; job "$U9" "$NC"; solo blocked 1791557000006
+ok "a done task: never a chore" "$( { one "$CT"; bash "$FOLD" --list "$CT" open_questions | grep -c ': do: finish the agent'; } | paste -sd' ' -)" "stopped e9e9e9e9 done rc=0 1"
+rm -f "$CT" "$CT.bak"; all_blocked
+
 echo "== not its case, and unknown =="
 : > "$TMP/calls"
 ok "blocked with no needs" "$(one "$T/task-031-none.md")" "not-handed-off no-needs rc=1"
@@ -364,6 +427,12 @@ ok "…and runs it" "$(cnt "$S4" 'scripts/session-handoff.sh --owed <task-path>'
 ok "…and sends a QA hand-off's answer to a fresh round" "$(cnt "$S4" 'dispatch a fresh `loopd:<role>` round as step 3 spawns it')" 1
 ok "step 5 stops a done task's session through it" "$(cnt "$S5" 'scripts/session-handoff.sh <task-path>')" 1
 ok "…filing a pending needs first" "$(cnt "$S5" '**A `needs` it still holds is filed first**')" 1
+ok "step 4 describes the chore row" "$(cnt "$S4" 'the row is the same `👉 do` reminder')" 1
+ok "…and the already-answered line" "$(cnt "$S4" 'already-answered Q<n>`**')" 1
+for f in plugin/agents/software-engineer.md plugin/agents/devops-engineer.md plugin/agents/qa-reviewer.md \
+         plugin/seed/CONVENTIONS.md plugin/seed/conventions/rounds.md; do
+  ok "$f names the chore: marker" "$(tr '\n' ' ' < "$REPO/$f" | grep -cE 'each line starting +`chore:`')" 1
+done
 tagged() { [ "$(cnt "$1" 'tag: for hand-off <id>')" = 1 ] && echo yes || echo no; }
 ok "…and has the delivery note copy the tag: line" "$(tagged "$S4")" yes
 sed 's/tag: for hand-off <id>//' "$S4" > "$TMP/s4-untagged.md"

@@ -336,4 +336,5 @@ if [ "$kind" != chore ] && [ "$busy" != 1 ] && again="$(answered_again)"; then
 fi
 handoff || exit 2
 stop_it || exit 3
+[ "$kind" = chore ] && q="$q chore"
 echo "handed-off $short $hid $q"

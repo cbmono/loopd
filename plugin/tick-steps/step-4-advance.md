@@ -98,7 +98,13 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
      `Q<n>: do: …hand-off <id>…` entry, its block and a `needs handed off` note, in one
      write — and the session is stopped. The task keeps its status. Exit 3 — the stop did
      not land: report it; the next tick retries and writes nothing twice. Exit 1 (a live
-     `waitingFor` prompt, or no `needs`) or 2 — change nothing.
+     `waitingFor` prompt, or no `needs`) or 2 — change nothing. **A chore** — every `needs`
+     line starts `chore:`, a step before the merge the next round does not need — prints
+     `handed-off <short> <id> Q<n> chore`: the entry is `Q<n>: do: chore hand-off <id> …`,
+     the row is the same `👉 do` reminder, it holds the merge like any hand-off, and once
+     answered `--owed` prints `not-owed chore`: no round. **`stopped <short>
+     already-answered Q<n>`** — the round repeated, at the same PR heads, the hand-off it
+     was resumed with: no entry, one `needs not filed again` note, the session stopped.
    - **`prompt <uuid> <why>`, any other why** — a `waitingFor` prompt, or nothing shows
      its turn ended. Never stopped by the tick: surface it as `claude attach <the UUID's
      first field>` to answer it. A stalled resume (below) is checked first.
@@ -118,7 +124,7 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    and the session is `stopped` or `done`. **`round: dispatch <role>` means a `qa-reviewer` filed it, and a checker writes no code — never resume it: dispatch a fresh `loopd:<role>` round as step 3 spawns it, its brief carrying the answer verbatim, the `.loopd/.handoffs/<id>.txt` path and the PR's QA verdict comment URL, and write `dispatched <uuid> ` followed by the `tag:` line's text after `tag: ` under `# Notes` — or, when its id is unresolved, step 3's `spawned; session id unresolved` note, which `--owed` reads the same way.** On `round: resume`, resume it by the three calls below with the message
    `The human finished hand-off <id>: <text>. Carry on with this task.`, read the id back with
    `resume-id`, and write `woke <uuid> ` / `resumed <uuid> ` followed by the `tag:` line's text after `tag: ` — **the tagged note is written in place of the bare `woke`/`resumed` note the calls below write, never beside it**. That note, or the `resume launched` one
-   below, is what makes the next tick answer `not-owed already-resumed`; a bare `woke`/`resumed` note does not. **Exit 1** (`not-owed <why>`, `accepted` for a QA hand-off answered exactly `done` or `accept`) — nothing to send. **Exit 2** — no `* DISPATCH` role above the hand-off: unknown, change nothing. A
+   below, is what makes the next tick answer `not-owed already-resumed`; a bare `woke`/`resumed` note does not. **Exit 1** (`not-owed <why>`, `accepted` for a QA hand-off answered exactly `done` or `accept`, `chore` for an answered chore) — nothing to send. **Exit 2** — no `* DISPATCH` role above the hand-off: unknown, change nothing. A
    `done` task is never owed: its hand-off row stays in `AWAITING.md` until answered, and
    the answer is the human's record, not a round.
 

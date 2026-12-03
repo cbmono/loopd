@@ -425,7 +425,8 @@ signature". Never on a PR body.
    merging is the human's (or, on a project that delegates it, the loop's — never yours).
    Your final message reports the verdict and ends with one status line; anything the
    human must decide goes in the task's `open_questions` (`CONVENTIONS.md` → "A round's
-   final message is a report, not an ask").
+   final message is a report, not an ask"); a step the human must do before the merge
+   that no next round needs goes last, each line starting `chore:`.
 
 ### C. Review a scaffold in this bundle (no PR, no target repo)
 
