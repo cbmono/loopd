@@ -44,7 +44,7 @@ here="$(cd "$(dirname "$self")" 2>/dev/null && pwd)" || here=""
 [ -n "$here" ] && { [ "$cached" = 1 ] || [ -f "$here/build-kb-index.sh" ]; } \
   || { echo "kb-sweep-due: build-kb-index.sh not found beside this script" >&2; exit 2; }
 . "$here/bundle-paths.sh" || exit 2
-. "$here/validate-baseline.sh" || exit 2
+[ "$cached" = 1 ] || . "$here/validate-baseline.sh" || exit 2
 
 iv="$(bash "$here/resolve-config.sh" --instance "$inst" kbSweepIntervalHours 2>/dev/null)" || iv=""
 case "$iv" in

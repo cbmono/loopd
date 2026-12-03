@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # validate-baseline.sh — the standing-error baseline: rows, comparison and trust. Sourced, never run.
 #
-# `$AB_VALIDATE_BASELINE` holds one row per standing error, `<section>\t<path>\t<message>`:
+# `.loopd/validate-baseline.txt` holds one row per standing error, `<section>\t<path>\t<message>`:
 # section `validate` (validate-bundle.sh) or `knowledge` (build-kb-index.sh --check). A repeated
 # row is a repeated error; `#` lines are comments. Only `validate-bundle.sh --write-baseline` writes it.
 # A row's key is path plus message with any `one of:` / `known:` list dropped, so a release that
 # changes an enum neither adds nor fixes one. A file is trusted only when clean and last committed
-# by a human (not a commit-as.sh role); otherwise it is read as absent.
+# by a human (no plugin agent's name); otherwise it is read as absent.
 # Verified by tests/validate-bundle.test.sh and tests/kb-sweep-trigger.test.sh.
 
 VB_KEY='function vbkey(p, m) {
@@ -40,8 +40,8 @@ vb_trusted() { # <bundle root> <file relative to it> -> 0, or 1 with the reason 
   [ -z "$(git -C "$1" status --porcelain -- "$2" 2>/dev/null)" ] || { echo "$2 has uncommitted changes"; return 1; }
   who="$(git -C "$1" log -1 --format=%an -- "$2" 2>/dev/null)"
   [ -n "$who" ] || { echo "$2 was never committed"; return 1; }
-  roles="$(awk -F'[()]' '/^VALID_ROLES=\(/ { print $2; exit }' "$(dirname "${BASH_SOURCE[0]:-$0}")/commit-as.sh" 2>/dev/null)"
-  [ -n "$roles" ] || { echo "the commit-as.sh role list is unreadable"; return 1; }
-  case " $roles " in *" $who "*) [ "$who" = human ] || { echo "$2 was last committed by $who, not a human"; return 1; } ;; esac
+  roles="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../agents" 2>/dev/null && ls -- *.md 2>/dev/null | sed 's/\.md$//')"
+  [ -n "$roles" ] || { echo "the plugin's agent list is unreadable"; return 1; }
+  if grep -qxF -- "$who" <<<"$roles"; then echo "$2 was last committed by $who, not a human"; return 1; fi
   return 0
 }
