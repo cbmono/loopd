@@ -8,7 +8,11 @@
 #     task `done`/`cancelled` -> `stopped <short> <status>` (a pending `needs` is filed
 #                                first), or `ended <short> <state>` when terminal with no live pid
 #     any other task, its session `blocked` with a `needs` and no live prompt
-#                             -> `handed-off <short> <id> Q<n>`, then `claude stop <short>`
+#                             -> `handed-off <short> <id> Q<n>`, then `claude stop <short>`;
+#                                `… Q<n> chore` when every `needs` line starts `chore:`; or
+#                                `stopped <short> already-answered Q<n>` when it repeats, at the
+#                                same heads, the answered hand-off its round was resumed with or
+#                                the answered chore this session filed
 #   session-handoff.sh --busy <task-doc>
 #                             -> as a hand-off, for a round past maxBgRoundMinutes: its `needs`,
 #                                or `busy past maxBgRoundMinutes — stopped` when it has none
@@ -20,6 +24,10 @@
 #                                delivered it since, and the session has ended. A `qa-reviewer` filer
 #                                (last `* DISPATCH` above the hand-off) gets a fresh round of
 #                                the task's `assignee:`, or `not-owed accepted` on `done`/`accept`
+#
+# A CHORE (every `needs` line `chore:`: a step before the merge its next round does not
+# need) is filed as `Q<n>: do: chore hand-off <id> …`, holds the merge as a hand-off does and
+# owes no round (`not-owed chore`). Never on `--busy` or a done task.
 #
 # A HAND-OFF writes the agent's `needs` VERBATIM (whitespace folded) to the per-clone,
 # ignored `$AB_HANDOFFS/<id>.txt`, which AWAITING.md renders — and the task gets only fixed
@@ -43,7 +51,7 @@ unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
-usage() { sed -n '7,22p' "$0" >&2; exit 2; }
+usage() { sed -n '7,26p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "session-handoff: python3 is required" >&2; exit 2; }
 
 task=""; jobs="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs"; owed=0; busy=0
@@ -52,7 +60,7 @@ while [ $# -gt 0 ]; do
     --jobs-dir) [ $# -ge 2 ] || usage; jobs="$2"; shift 2 ;;
     --owed)     owed=1; shift ;;
     --busy)     busy=1; shift ;;
-    -h|--help)  sed -n '3,40p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '3,48p' "$0"; exit 0 ;;
     -*) usage ;;
     *) [ -z "$task" ] || usage; task="$1"; shift ;;
   esac
@@ -101,6 +109,8 @@ for e in answered.splitlines() + open_q.splitlines():
     body = re.sub(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z by [^\n]*? · ", "", e, count=1)
     if body.startswith(q + ": do: ") and hid in body:
         head, sep, ans = body.rpartition(" --- ")
+        if sep and ans.strip() and body.startswith(q + ": do: chore "):
+            print("not-owed chore"); sys.exit(1)
         if sep and ans.strip():
             roles = [m.group(1) for m in (re.match(r"\* DISPATCH \S+ · ([^ ·]+) ·", l) for l in notes[:i]) if m]
             if not roles or (roles[-1] == "qa-reviewer" and not assignee):
@@ -138,6 +148,8 @@ if os.path.exists(rec):
         sys.exit(2)
 uuid = row.get("sessionId") or d.get("sessionId") or sid
 needs = d.get("needs") if isinstance(d.get("needs"), str) else ""
+lines = [l for l in needs.splitlines() if l.strip()]
+kind = "chore" if sys.argv[4] != "1" and lines and all(l.lstrip().startswith("chore:") for l in lines) else "-"
 needs = re.sub(r"\s+", " ", "".join(c if c.isprintable() else " " for c in needs)).strip()
 if not needs and sys.argv[4] == "1":
     needs = "busy past maxBgRoundMinutes — stopped"
@@ -147,12 +159,12 @@ if not needs or row.get("waitingFor") or d.get("waitingFor"):
 else:
     h = hashlib.sha256("\n".join([uuid, str(row.get("startedAt")), needs]).encode()).hexdigest()[:8]
     hid = "%s-%s" % (uuid.split("-")[0], h)
-print(state, hid, uuid, "waiting" if (row.get("waitingFor") or d.get("waitingFor")) else "-", "live" if live else "-")
+print(state, hid, uuid, "waiting" if (row.get("waitingFor") or d.get("waitingFor")) else "-", "live" if live else "-", kind)
 print(needs)
 PY
 }
 info="$(read_needs "$row" "$rec" "$sid" "$busy")" || { echo "session-handoff: unreadable job record $rec" >&2; exit 2; }
-read -r state hid uuid waiting live <<EOF
+read -r state hid uuid waiting live kind <<EOF
 $info
 EOF
 needs="$(printf '%s\n' "$info" | sed -n '2,$p')"
@@ -194,13 +206,15 @@ file_it() { # -> prints Q<n>
         | grep -oE '(^|[^A-Za-z0-9])Q[0-9]+:' | grep -oE '[0-9]+' | sort -n | tail -1)"
   n="Q$(( ${qn:-0} + 1 ))"
   entry="$n: do: finish the agent's hand-off $hid — its jobs are in AWAITING.md; answer done, or with what its next round should know"
+  [ "$kind" = chore ] && entry="$n: do: chore hand-off $hid — the agent's steps before the merge are in AWAITING.md; answer done once they are done, no round follows"
   cp -p "$task" "$tmp" || return 2
   bash "$HERE/fold-answers.sh" --add "$tmp" "$entry" >/dev/null || { rm -f "$tmp"; return 2; }
   local why="A role session ended its round with jobs only you can do"
   [ "$busy" = 1 ] && why="A role session's round ran past maxBgRoundMinutes"
-  python3 - "$tmp" "$n" "$hid" "$uuid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$AB_HANDOFFS" "$why" "$(heads_at)" <<'PY' || { rm -f "$tmp"; return 2; }
+  [ "$kind" = chore ] && why="A role session ended its round with steps before the merge only you can do, which its next round does not need"
+  python3 - "$tmp" "$n" "$hid" "$uuid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$AB_HANDOFFS" "$why" "$(heads_at)" "$kind" <<'PY' || { rm -f "$tmp"; return 2; }
 import re, sys
-path, q, hid, uuid, now, store, why, heads = sys.argv[1:9]
+path, q, hid, uuid, now, store, why, heads, kind = sys.argv[1:10]
 src = open(path, encoding="utf-8").read()
 end = src.find("\n---", 3) + 4
 head, lines = src[:end], src[end:].split("\n")
@@ -228,8 +242,9 @@ append_to("## Question details", ["", "### " + q,
     "Context:",
     "- Depth 1: %s (hand-off %s), and the tick stopped it." % (why, hid),
     "- Depth 2: The jobs are in AWAITING.md; the full text is `%s/%s.txt` on the clone that filed it, and `claude logs %s` shows the session." % (store, hid, uuid.split("-")[0]),
+    "- Depth 3: Answer `done` once they are done: no round follows, and the merge waits until then." if kind == "chore" else
     "- Depth 3: Your answer is the resumed session's next message — `done`, or anything it should know first."])
-append_to("# Notes", ["* %s needs handed off %s · hand-off %s · %s · session stopped by the tick · heads %s" % (now, uuid, hid, q, heads)])
+append_to("# Notes", ["* %s needs handed off %s · hand-off %s · %s%s · session stopped by the tick · heads %s" % (now, uuid, hid, q, " · chore" if kind == "chore" else "", heads)])
 out = head + "\n".join(lines)
 open(path, "w", encoding="utf-8").write(out if out.endswith("\n") else out + "\n")
 PY
@@ -237,6 +252,60 @@ PY
   [ "$(bash "$HERE/fold-answers.sh" --list "$tmp" open_questions 2>/dev/null | grep -cF "hand-off $hid ")" = 1 ] \
     && [ "$(grep -cF "· hand-off $hid ·" "$tmp")" = 1 ] && mv -f "$tmp" "$task" || { rm -f "$tmp"; return 2; }
   printf '%s' "$n"
+}
+
+answered_again() { # -> `Q<n> <id>` of the answered hand-off (delivered) or chore (this session's) repeated at today's heads
+  local ans; ans="$(bash "$HERE/fold-answers.sh" --list "$task" answered_questions 2>/dev/null
+    bash "$HERE/fold-answers.sh" --list "$task" open_questions 2>/dev/null)"
+  python3 - "$task" "$uuid" "$hid" "$needs" "$store" "$(heads_at)" "$ans" <<'PY'
+import os, re, sys
+path, uuid, new, needs, store, heads, ans = sys.argv[1:8]
+notes, last = open(path, encoding="utf-8").read().split("\n"), None
+for i, l in enumerate(notes):
+    m = re.search(r"needs handed off ([0-9a-f-]+) · hand-off ([0-9a-f]{8}-[0-9a-f]{8}) · (Q\d+)\b(.*)$", l)
+    if m:
+        hs = re.search(r" · heads (.*)$", m.group(4))
+        last = (i, m.group(2), m.group(3), hs.group(1).strip() if hs else "unknown", m.group(1), m.group(4).startswith(" · chore ·"))
+if not last or last[1] == new or "unknown" in last[3].split():
+    sys.exit(1)
+i, hid, q, was, filer, chore = last
+if was != heads:
+    sys.exit(1)
+short = uuid.split("-")[0]
+got = r"\b(?:woke|resumed|dispatched) %s[0-9a-f-]* for hand-off %s(?![0-9a-f-])" % (re.escape(short), re.escape(hid))
+if not (filer.split("-")[0] == short if chore else any(re.search(got, l) for l in notes[i + 1:])):
+    sys.exit(1)
+done = r"(?:^|· )%s: do: (?:chore|finish the agent's) hand-off %s .* --- \S" % (q, re.escape(hid))
+if not any(re.search(done, e) for e in ans.splitlines()):
+    sys.exit(1)
+try:
+    old = re.sub(r"\s+", " ", open(os.path.join(store, hid + ".txt"), encoding="utf-8").read()).strip()
+except OSError:
+    sys.exit(1)
+if old != needs:
+    sys.exit(1)
+print(q, hid)
+PY
+}
+
+note_it() { # <line> -> appended under `# Notes`, read back before it replaces the task
+  local tmp="$(dirname "$task")/.session-handoff.$$.md"
+  cp -p "$task" "$tmp" && python3 - "$tmp" "$1" <<'PY' && [ "$(grep -cxF -- "$1" "$tmp")" = 1 ] && mv -f "$tmp" "$task" || { rm -f "$tmp"; return 2; }
+import re, sys
+path, add = sys.argv[1:3]
+src = open(path, encoding="utf-8").read()
+end = src.find("\n---", 3) + 4
+head, lines = src[:end], src[end:].rstrip("\n").split("\n")
+at = next((i for i, l in enumerate(lines) if re.match(r"# Notes\s*$", l)), None)
+if at is None:
+    lines += ["", "# Notes", ""]
+    at = len(lines) - 1
+e = next((j for j in range(at + 1, len(lines)) if re.match(r"#{1,2}\s", lines[j])), len(lines))
+while e > at + 1 and not lines[e - 1].strip():
+    e -= 1
+lines.insert(e, add)
+open(path, "w", encoding="utf-8").write(head + "\n".join(lines) + "\n")
+PY
 }
 
 handoff() { # -> 0 filed (or already filed), 2 a write failed; sets q
@@ -248,6 +317,7 @@ handoff() { # -> 0 filed (or already filed), 2 a write failed; sets q
 case "$status" in
   done|cancelled)
     # Jobs left for after the merge are filed first: the done path never discards them.
+    kind=-
     if [ "$state" = blocked ] && [ "$hid" != - ]; then handoff || exit 2; fi
     case "$TERMINAL" in *" $state "*) [ "$live" = live ] || { echo "ended $short $state"; exit 0; } ;; esac
     stop_it || exit 3
@@ -258,6 +328,14 @@ case "$TERMINAL" in *" $state "*) echo "not-handed-off ended $state"; exit 1 ;; 
 [ "$state" = blocked ] || [ "$busy" = 1 ] || { echo "not-handed-off not-blocked $state"; exit 1; }
 [ "$waiting" = - ] || { echo "not-handed-off waiting-for"; exit 1; }
 [ "$hid" != - ] || { echo "not-handed-off no-needs"; exit 1; }
+if [ "$busy" != 1 ] && again="$(answered_again)"; then
+  read -r aq aid <<<"$again"
+  grep -qF "· hand-off $hid · repeats answered" "$task" \
+    || note_it "* $(date -u +%Y-%m-%dT%H:%M:%SZ) needs not filed again $uuid · hand-off $hid · repeats answered hand-off $aid · $aq · session stopped by the tick" || exit 2
+  stop_it || exit 3
+  echo "stopped $short already-answered $aq"; exit 0
+fi
 handoff || exit 2
 stop_it || exit 3
+[ "$kind" = chore ] && q="$q chore"
 echo "handed-off $short $hid $q"

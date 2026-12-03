@@ -123,7 +123,9 @@ blocked session. This is for background sessions only: interactive ones keep the
 6. **Report back** per the shared conventions (`status: in-review`, `pr:`,
    `# Result`). Your final message reports what exists — PRs, criteria tally, task note —
    and ends with one status line; anything the human must decide or provide goes in the
-   task's `open_questions`, never the final message.
+   task's `open_questions`, never the final message. A step the human must do before the
+   merge that your next round does not need goes last, each line starting `chore:`: the tick files it as a
+   reminder row and resumes nothing.
 
 **Same change, same check, same error twice = a dead end — stop iterating on it.** Record it with
 `${CLAUDE_PLUGIN_ROOT}/scripts/do-not-repeat.sh append <task-doc> --line "<approach> — <evidence>"` and write

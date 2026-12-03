@@ -37,7 +37,8 @@
 # (session-handoff.sh): ONE `👉 **do**` row, whose sentence is the agent's own `needs` read
 # from the per-clone `$AB_HANDOFFS/<id>.txt` — never from a tracked file — escaped, capped at
 # a word boundary, with the PR and run references it names linked. It renders on a done task
-# too until it is answered: jobs left for after the merge are the point of it. So does a
+# too until it is answered: jobs left for after the merge are the point of it. A
+# `Q<n>: do: chore hand-off <id> …` entry renders the same row. So does a
 # `Q<n>: do: deploy …` entry (reflect-deploy.sh), as its own text and never a hand-off.
 #
 # A `close` row, like `continue`, renders only where `mine` clears the project.md, so it

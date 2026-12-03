@@ -438,7 +438,7 @@ when `commit-as.sh` refuses.
 criteria tally, the task note — and end with **one status line**. **Anything the human
 must decide or provide goes in the task's `open_questions`**, the only field that reaches
 `AWAITING.md`. Detail: `conventions/rounds.md` → "A round's final message is a report, not
-an ask" — when your round ends with something only the human can do.
+an ask" — when only the human can finish your round, `chore:` lines included.
 
 ## Data and knowledge
 

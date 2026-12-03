@@ -211,6 +211,12 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
   not lost**: the CLI files the jobs it names as the session's `needs`, the tick shows them
   in `AWAITING.md` as one hand-off (`Q<n>: do:` on the task), stops the session, and
   resumes it — same task, same PR — with the human's answer (measured 2026-10-21).
+- **A chore is a step the human must do before the merge that your next round does not
+  need** (deleting a preview environment, revoking a temporary token). End the round with
+  it, each line starting `chore:`: the tick files a `Q<n>: do: chore …` entry, renders it
+  as the same `👉 do` row, holds the merge until it is answered and resumes nothing. One
+  line without the marker makes the whole `needs` an ordinary hand-off. A step after the
+  merge is never a chore: the hold would wait on it forever.
 
 ### Commit your task-doc edit immediately after each write
 
