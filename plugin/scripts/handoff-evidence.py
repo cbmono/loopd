@@ -1,15 +1,17 @@
 """handoff-evidence.py — `session-handoff.sh --evidence`: close an open hand-off whose every
-job names a URL and every URL has evidence: a PR open at filing (its `filed pr` record) and
-MERGED now, or a workflow's default-branch run concluding `success` after the hand-off's
-stamp whose head contains the commit the hand-off waited on. Anything else, or any failed
-read, keeps it open and writes nothing. 10 URLs per hand-off, 20 hand-offs per call; one
-batched PR read (pr-states.sh). Exit 0 · 2 a close that could not be written.
+job (each `filed job` line) names a URL and every URL has evidence: a PR open at filing (its
+`filed pr` record) and MERGED now, or a workflow's run on this repo's default branch, not from
+a pull request, concluding `success` after the hand-off's stamp whose head contains the commit
+the hand-off waited on. Anything else, or any failed read, keeps it open and writes nothing.
+10 URLs per hand-off, 20 needing reads per call; one batched PR read (pr-states.sh); run reads
+share one 10 s budget. Exit 0 · 2 a close that could not be written.
 Reasoning: docs/pm-design.md#step-4. Verified by tests/session-handoff.test.sh."""
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 from urllib.parse import quote
 
 CAP, MAX_URLS, MAX_HANDOFFS = 10, 10, 20
@@ -17,6 +19,8 @@ PR = re.compile(r"https://(github\.com)/([\w.-]+)/([\w.-]+)/pull/(\d+)")
 RUN = re.compile(r"https://(github\.com)/([\w.-]+)/([\w.-]+)/actions/(?:(runs)/(\d+)|(workflows)/([\w.-]*[\w-]))")
 SHA = re.compile(r"[0-9a-f]{40}")
 here, store_rel, tasks = sys.argv[1], sys.argv[2], sys.argv[3:]
+CAP = int(os.environ["PR_STATES_CAP"]) if os.environ.get("PR_STATES_CAP", "").isdigit() else CAP
+DEADLINE = None
 
 
 class Unknown(Exception):
@@ -25,8 +29,11 @@ class Unknown(Exception):
 
 def gh(host, path, jq=None):
     cmd = ["gh", "api", "--hostname", host, path] + (["--jq", jq] if jq else [])
+    left = DEADLINE - time.monotonic()
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=CAP, stdin=subprocess.DEVNULL)
+        if left <= 0:
+            raise OSError()
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=left, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired):
         raise Unknown()
     if r.returncode != 0 or not r.stdout.strip():
@@ -42,7 +49,7 @@ def root_of(task):
 def task_prs(src):
     fm = src.split("\n---", 1)[0]
     m = re.search(r"^pr:(.*(?:\n[ \t-].*)*)", fm, re.M)
-    return sorted(set(re.findall(r"https://[^\] ,\"']+/pull/[0-9]+", m.group(1)))) if m else []
+    return sorted(u for u in set(re.findall(r"https://[^\] ,\"']+/pull/[0-9]+", m.group(1))) if PR.fullmatch(u)) if m else []
 
 
 def waited(h, host, owner, repo):
@@ -64,9 +71,11 @@ def run_green(h, m):
     wf = gh(host, "%s/actions/runs/%s" % (base, ref), ".workflow_id") if kind == "runs" else ref
     if not re.fullmatch(r"[\w.-]+", wf):
         raise Unknown()
-    branch = quote(gh(host, base, ".default_branch"), safe="")
-    runs = json.loads(gh(host, "%s/actions/workflows/%s/runs?branch=%s&per_page=10" % (base, wf, branch)))
-    runs = sorted((r for r in runs.get("workflow_runs", []) if str(r.get("created_at", "")) > h["stamp"]),
+    default = gh(host, base, ".default_branch")
+    runs = json.loads(gh(host, "%s/actions/workflows/%s/runs?branch=%s&per_page=10" % (base, wf, quote(default, safe=""))))
+    runs = sorted((r for r in runs.get("workflow_runs", []) if str(r.get("created_at", "")) > h["stamp"]
+                   and r.get("head_branch") == default and not str(r.get("event", "pull_request")).startswith("pull_request")
+                   and str((r.get("head_repository") or {}).get("full_name", "")).lower() == base[6:].lower()),
                   key=lambda r: r["created_at"], reverse=True)
     for r in runs:
         head = str(r.get("head_sha", ""))
@@ -77,7 +86,6 @@ def run_green(h, m):
 
 
 def handoffs():
-    seen = 0
     for task in tasks:
         root = root_of(task)
         try:
@@ -92,10 +100,6 @@ def handoffs():
             if not m or " --- " in e:
                 continue
             q, hid = m.groups()
-            seen += 1
-            if seen > MAX_HANDOFFS:
-                print("deferred %s" % hid)
-                continue
             yield task, root, src, e, q, hid
 
 
@@ -108,6 +112,7 @@ def assess(task, root, src, entry, q, hid):
     if not note:
         return None, "no-note"
     needs, filed = lines[0], {}
+    jobs = [l[len("filed job "):] for l in lines[1:] if l.startswith("filed job ")]
     for l in lines[1:]:
         f = l.split()
         if len(f) == 6 and f[:2] == ["filed", "pr"]:
@@ -118,7 +123,9 @@ def assess(task, root, src, entry, q, hid):
         return None, "no-url"
     if len(prs + runs) > MAX_URLS:
         return None, "over-bound"
-    for job in re.split(r";|(?<=[.!?])\s+", needs):
+    if not jobs:
+        return None, "unrecorded"
+    for job in (j for line in jobs for j in re.split(r";|(?<=[.!?])\s+", line)):
         if re.search(r"[A-Za-z]{2}", job) and not (PR.search(job) or RUN.search(job)):
             return None, "no-url"
     for u in prs:
@@ -132,7 +139,9 @@ def main():
     pending, failed = [], 0
     for args in handoffs():
         h, why = assess(*args)
-        if h:
+        if h and len(pending) >= MAX_HANDOFFS:
+            print("deferred %s" % args[5])
+        elif h:
             pending.append(h)
         else:
             print("open %s %s" % (args[5], why))
@@ -147,6 +156,8 @@ def main():
         for l in r.stdout.splitlines():
             u, st, _, merge = l.split()
             states[u] = (st, merge)
+    global DEADLINE
+    DEADLINE = time.monotonic() + CAP
     for h in pending:
         if any(states[u][0] != "MERGED" for u in h["prs"]):
             print("open %s pr-not-merged" % h["hid"])

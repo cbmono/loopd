@@ -918,13 +918,15 @@ hand-off outlives the `done`**: jobs meant for after the merge are the measured 
 `AWAITING.md` keeps the row until it is answered, and step 5 files a pending `needs` before
 it stops the session.
 **A hand-off whose evidence is observable closes without the human** (`--evidence`, step 4,
-2026-12-03): a PR merged since filing, or a workflow's default-branch run concluding
-`success` after the stamp whose head contains the commit waited on. Its URLs are the
+2026-12-03): a PR merged since filing, or a workflow's run on the repo's own default branch,
+never a pull request's, concluding `success` after the stamp whose head contains the commit
+waited on — a fork's branch named `main` matches `?branch=` too. Its URLs are the
 agent's own text, so a PR counts only when the filing read (`filed pr` lines in the store)
 saw it open — an agent naming an already-merged PR would otherwise release `merge-hold.sh`
 through its answered-entry skip — and a run only when it contains that commit, never any
-green run. A ready PR is never evidence; a job with no URL, a failed or capped read, or more
-than 10 URLs keeps it open, and it answers the entry `closed on evidence: <urls>` with no
+green run. A ready PR is never evidence; a job with no URL (each `needs` line is filed as a
+`filed job` line, since line 1 is folded), a failed or capped read, or more than 10 URLs keeps
+it open, and it answers the entry `closed on evidence: <urls>` with no
 `by`, so `--owed` resumes the round as for a human answer.
 The tick's grants are `Bash(claude stop *)` and `Bash(claude --bg --resume *)`, written by
 `/loopd:init` on the same yes as the spawn grant; a permission rule cannot name one

@@ -35,7 +35,8 @@
 #
 # A HAND-OFF writes the agent's `needs` VERBATIM (whitespace folded) to the per-clone,
 # ignored `$AB_HANDOFFS/<id>.txt` (line 1, which AWAITING.md renders; then one `filed pr <url>
-# <STATE> <head> <merge>` line per PR URL it names, read at filing) — and the task gets only fixed
+# <STATE> <head> <merge>` line per PR URL it names, read at filing, and one `filed job <line>`
+# per `needs` line, so --evidence sees where each job ends) — and the task gets only fixed
 # text the tick wrote: ONE `Q<n>: do: …hand-off <id>…` entry in `open_questions`, its
 # `### Q<n>` block, and a `needs handed off <uuid> · hand-off <id> · Q<n>` `# Notes` line, in
 # one atomic write, ending `· heads <sha|merged|unknown>…` per `pr:` URL from tick-delta.sh's
@@ -66,7 +67,7 @@ while [ $# -gt 0 ]; do
     --owed)     owed=1; shift ;;
     --busy)     busy=1; shift ;;
     --evidence) evidence=1; shift ;;
-    -h|--help)  sed -n '3,53p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '3,54p' "$0"; exit 0 ;;
     -*) usage ;;
     *) tasks+=("$1"); shift ;;
   esac
@@ -143,7 +144,7 @@ fi
 row="$(bash "$HERE/agent-sessions.sh" row "$sid" 2>/dev/null)"; rc=$?
 case $rc in 0) ;; 3) row='{"state":"gone"}' ;; *) echo "session-handoff: cannot read session $sid" >&2; exit 2 ;; esac
 rec="$jobs/$short/state.json"; [ -f "$rec" ] || rec="$jobs/$sid/state.json"
-# -> `<state> <id|-> <uuid>` then the folded needs text; exit 2 unreadable.
+# -> `<state> <id|-> <uuid>`, the folded needs text, then each needs line folded; exit 2 unreadable.
 read_needs() { # <row> <record> <session> <busy>
   PYTHONPATH="$HERE" python3 - "$@" <<'PY'
 import hashlib, json, os, re, sys
@@ -162,7 +163,8 @@ uuid = row.get("sessionId") or d.get("sessionId") or sid
 needs = d.get("needs") if isinstance(d.get("needs"), str) else ""
 lines = [l for l in needs.splitlines() if l.strip()]
 kind = "chore" if sys.argv[4] != "1" and lines and all(l.lstrip().startswith("chore:") for l in lines) else "-"
-needs = re.sub(r"\s+", " ", "".join(c if c.isprintable() else " " for c in needs)).strip()
+fold = lambda t: re.sub(r"\s+", " ", "".join(c if c.isprintable() else " " for c in t)).strip()
+needs = fold(needs)
 if not needs and sys.argv[4] == "1":
     needs = "busy past maxBgRoundMinutes — stopped"
 # A live prompt is answered in the session, never filed: a fresh round would park on it.
@@ -173,13 +175,15 @@ else:
     hid = "%s-%s" % (uuid.split("-")[0], h)
 print(state, hid, uuid, "waiting" if (row.get("waitingFor") or d.get("waitingFor")) else "-", "live" if live else "-", kind)
 print(needs)
+for l in lines:
+    print(fold(l))
 PY
 }
 info="$(read_needs "$row" "$rec" "$sid" "$busy")" || { echo "session-handoff: unreadable job record $rec" >&2; exit 2; }
 read -r state hid uuid waiting live kind <<EOF
 $info
 EOF
-needs="$(printf '%s\n' "$info" | sed -n '2,$p')"
+needs="$(printf '%s\n' "$info" | sed -n 2p)"; jobs_of="$(printf '%s\n' "$info" | sed -n '3,$p')"
 
 stop_it() { # -> 0 the stop landed, 3 it did not
   claude stop "$short" >/dev/null 2>&1 </dev/null
@@ -220,7 +224,8 @@ filed_prs() { # -> `filed pr <url> <STATE> <head> <merge>` per PR URL in the nee
 # copy beside the task that replaces it only after it reads back.
 file_it() { # -> prints Q<n>
   mkdir -p "$store" && { [ -f "$store/.gitignore" ] || printf '*\n' > "$store/.gitignore"; } \
-    && printf '%s\n' "$needs" > "$store/$hid.txt" && filed_prs >> "$store/$hid.txt" || return 2
+    && printf '%s\n' "$needs" > "$store/$hid.txt" && filed_prs >> "$store/$hid.txt" \
+    && { [ -z "$jobs_of" ] || printf '%s\n' "$jobs_of" | sed 's/^/filed job /' >> "$store/$hid.txt"; } || return 2
   local qn n entry tmp="$(dirname "$task")/.session-handoff.$$.md"
   # The highest number in use ANYWHERE: an `advisor: Q1:` entry and a `### Q1` heading
   # both hold their number, and a second `### Q1` would answer the wrong block.

@@ -123,8 +123,9 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    `success` after the hand-off whose head contains the commit it waited on: the entry is
    answered `closed on evidence: <urls>` with no `by`, and `--owed` below owes its round as
    for a human answer. It writes no status and no merge receipt. **`open <id> <why>`** and
-   **`deferred <id>`** (past 20 hand-offs; next tick) write nothing: the row waits for the
-   human as before.
+   **`deferred <id>`** (past 20 needing reads; next tick) write nothing: the row waits for
+   the human as before. **Exit 2** (a close not written) or any other non-zero: no hand-off
+   is closed by what failed, and `--owed` below still runs.
 
    **A hand-off's round is RESUMED once the human has answered it** — same task, same PR
    (`CONVENTIONS.md` → "A subagent works ONE task"). For EVERY task whose `# Notes` carry a
