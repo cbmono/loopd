@@ -253,9 +253,7 @@ PY
   printf '%s' "$n"
 }
 
-# The latest hand-off, answered and delivered to THIS session, whose stored text equals the
-# new `needs` and whose heads are today's. No stored text (pruned, another clone) never matches.
-answered_again() { # -> `Q<n> <id>` and 0, else 1
+answered_again() { # -> `Q<n> <id>` of the delivered, answered hand-off repeated at today's heads
   local ans; ans="$(bash "$HERE/fold-answers.sh" --list "$task" answered_questions 2>/dev/null
     bash "$HERE/fold-answers.sh" --list "$task" open_questions 2>/dev/null)"
   python3 - "$task" "$uuid" "$hid" "$needs" "$store" "$(heads_at)" "$ans" <<'PY'
@@ -263,9 +261,9 @@ import os, re, sys
 path, uuid, new, needs, store, heads, ans = sys.argv[1:8]
 notes, last = open(path, encoding="utf-8").read().split("\n"), None
 for i, l in enumerate(notes):
-    m = re.search(r"needs handed off [0-9a-f-]+ · hand-off ([0-9a-f]{8}-[0-9a-f]{8}) · (Q\d+) ·.* · heads (.*)$", l)
+    m = re.search(r"needs handed off [0-9a-f-]+ · hand-off ([0-9a-f]{8}-[0-9a-f]{8}) · (Q\d+)\b(?:.* · heads (.*))?$", l)
     if m:
-        last = (i, m.group(1), m.group(2), m.group(3).strip())
+        last = (i, m.group(1), m.group(2), (m.group(3) or "unknown").strip())
 if not last or last[1] == new or "unknown" in last[3].split():
     sys.exit(1)
 i, hid, q, was = last
