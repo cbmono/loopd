@@ -76,6 +76,19 @@ ok "…and it reached the remote"              "$(git -C "$B.git" log -1 --forma
 ok "the work tree is clean"                  "$(git -C "$B" status --porcelain | wc -l | tr -d ' ')" 0
 
 echo
+echo "== TICK-TRIGGER: a recorded answer touches .tick-wanted and spawns nothing =="
+B="$(fixture trig)"; mkdir -p "$TMP/bin"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/claude.argv"\n' "$TMP" > "$TMP/bin/claude"; chmod +x "$TMP/bin/claude"
+W="$B/.loopd/.tick-cost/.tick-wanted"
+(cd "$B" && PATH="$TMP/bin:$PATH" bash "$SH" "$TASK_REL" Q1 9 >/dev/null 2>&1)
+ok "a refused answer writes no marker"        "$([ -e "$W" ] && echo yes || echo no)" no
+(cd "$B" && PATH="$TMP/bin:$PATH" bash "$SH" "$TASK_REL" 2 >/dev/null 2>&1); RC=$?
+ok "the answer exits 0"                       "$RC" 0
+ok "…the marker is present, written by answer" "$(awk '{ print $3 }' "$W" 2>/dev/null)" answer
+ok "…in the self-ignoring tick-cost directory" "$(cat "$B/.loopd/.tick-cost/.gitignore" 2>/dev/null):$(git -C "$B" status --porcelain | wc -l | tr -d ' ')" "*:0"
+ok "…and no claude was invoked"               "$([ -e "$TMP/claude.argv" ] && echo yes || echo no)" no
+
+echo
 echo "== CDPATH: an exported CDPATH=. still commits and pushes the answer =="
 B="$(fixture cdpath)"
 OUT="$(cd "$B" && CDPATH=. bash "$SH" "$TASK_REL" 2 2>&1)"; RC=$?

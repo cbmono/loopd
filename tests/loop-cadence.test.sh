@@ -144,8 +144,24 @@ D="$(flatten "$DISPATCH")"
 ok "the standard form is named, bare"     "$(saw "$D" '`/'"${PN}:"'dispatch` is the standard way to run this loop in a session — bare')" yes
 ok "…it is a loop, not a tick"            "$(saw "$D" 'It is a loop, not a tick')" yes
 ok "…the job's prompt is the skill, with its gap" "$(saw "$D" '`prompt` = `/'"${PN}:"'dispatch <gap>`')" yes
-ok "…created only when no job names it"   "$(saw "$D" 'if **no** listed job'"'"'s prompt names `/'"${PN}:"'dispatch`, `CronCreate` one')" yes
-ok "…never two jobs"                      "$(saw "$D" '**Never two jobs.**')" yes
+ok "…created only when no job names it"   "$(saw "$D" 'if **no** listed recurring job'"'"'s prompt names `/'"${PN}:"'dispatch`, `CronCreate` one')" yes
+ok "…never two recurring jobs"            "$(saw "$D" '**Never two recurring jobs.**')" yes
+ok "…the old 'never two jobs' is gone"    "$(saw "$D" '**Never two jobs.**')" no
+# THE EXTRA FIRE (ticket-to-pr-latency/task-004): one non-recurring job, armed only on reaper
+# exit 1 with a tick-wanted line, under the cron and interval forms; dynamic shortens instead.
+ok "…the extra fire is non-recurring, gone once it fires" "$(saw "$D" 'The extra fire (step 0'"'"'s `tick-wanted` line) is a non-recurring job, gone once it fires')" yes
+ok "…armed only on reaper exit 1"         "$(saw "$D" 'Arm the extra fire **only when the reaper exited 1** with that line')" yes
+ok "…only under the cron or an interval /loop" "$(saw "$D" '**only under the cron or a `/loop` with an interval**')" yes
+ok "…at most one pending"                 "$(saw "$D" 'if no non-recurring job naming `/'"${PN}:"'dispatch` is listed — at most one pending')" yes
+ok "…aimed at the running tick's expected close" "$(saw "$D" '`cron` = the line'"'"'s `<expr>` (local time, aimed at the running tick'"'"'s expected close)')" yes
+ok "…its prompt marks it wanted"          "$(saw "$D" '`prompt` = `/'"${PN}:"'dispatch <gap> wanted`, not recurring')" yes
+ok "…re-armed when it lands on a running tick" "$(saw "$D" 'its own step 0 exits 1 again and re-arms from the new line')" yes
+ok "…the base cron stays one job"         "$(saw "$D" 'The base cron stays one job at its gap')" yes
+ok "…the wanted fire passes --extra"      "$(saw "$D" 'pass `--extra` to step 0'"'"'s reaper')" yes
+ok "…dynamic /loop shortens its wakeup"   "$(saw "$D" '**Under `/loop`'"'"'s dynamic mode, shorten the step-3 wakeup instead:**')" yes
+ok "…once and dry-run never arm"          "$(saw "$D" '**`once` and `dry-run` never arm.**')" yes
+ok "…stop deletes a pending one-shot"     "$(saw "$D" 'or a pending one-shot extra fire — and cancel any pending wakeup')" yes
+ok "…and step 5 says so too"              "$(saw "$D" '(a pending one-shot extra fire included)')" yes
 ok "…a human's /loop job is honoured, not doubled" "$(saw "$D" 'one a human'"'"'s `/loop 10m /'"${PN}:"'dispatch` created — means the cadence is owned: create nothing')" yes
 ok "…CronCreate is granted"               "$(saw "$(awk '/^---$/{d++; next} d==1 && /^allowed-tools:/' "$DISPATCH")" 'CronCreate')" yes
 ok "…once is a single tick"               "$(saw "$D" '**`/'"${PN}:"'dispatch once`** | one tick, no cadence')" yes
@@ -231,7 +247,7 @@ ok "…the seven-day expiry"                "$(saw "$O" 'it expires after seven 
 ok "…the interval's basis"                "$(saw "$O" 'What the interval *is* tuned to is the slowest thing a tick waits on')" yes
 ok "…the one-orchestrator claim, with the lock as proof" \
   "$(saw "$O" 'A clock never spawns a second orchestrator, and the lock is the proof')" yes
-ok "…and the in-session never-two-jobs rule" "$(saw "$O" '**never two jobs** rule')" yes
+ok "…and the in-session never-two-recurring-jobs rule" "$(saw "$O" '**never two recurring jobs** rule')" yes
 ok "…and that the exit code does not move" "$(saw "$O" '**The exit code deliberately does not move.**')" yes
 
 ok "…/schedule is quoted as REMOTE"       "$(saw "$O" 'scheduled **remote** Claude Code agents (routines)')" yes
@@ -246,7 +262,7 @@ echo
 # nine of them and the file still reported fail=0. Pin the count so a block that stops
 # executing shows up here rather than as silence.
 total=$((pass + fail))
-ok "exactly 75 assertions ran"            "$total" 75
+ok "exactly 89 assertions ran"            "$total" 89
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"

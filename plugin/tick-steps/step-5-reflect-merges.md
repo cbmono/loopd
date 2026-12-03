@@ -9,7 +9,10 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    with `${CLAUDE_PLUGIN_ROOT}/scripts/reclaim-worktree.sh <task-path>` (below).
    Never remove a path by hand, never use `prune-worktrees.sh` for it — that one still
    deletes nothing — and never widen either into a sweep (`docs/pm-design.md#step-5` has
-   the incident). Then re-evaluate dependents. If review
+   the incident). Then re-evaluate dependents: run
+   `${CLAUDE_PLUGIN_ROOT}/scripts/tick-wanted.sh merged <task-path>…` once over the tasks
+   you moved to `done`; it touches the `.tick-wanted` marker only when one of them satisfies a
+   `ready` task's `depends_on`, so the loop fires its next tick sooner. If review
    **requests changes** → back to `in-progress`. If a PR is **closed unmerged** and
    abandoned → `cancelled` (or `blocked`) with a note. A multi-PR task stays
    `in-review` until all merge. **`done` and `cancelled` are the two writes a task's

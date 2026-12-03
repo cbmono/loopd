@@ -13,6 +13,7 @@
 # No Q<n> ⇒ the first unanswered entry. A bare integer is an option of its `### Q<n>` block.
 # `--text-file` reads the answer from a file, so no caller has to put free text in an argument.
 # `later` appends `<task path>#Q<n>` to AB_ANSWER_LATER; neither it nor `more` edits a tracked file.
+# A recorded answer or decision touches the `.tick-wanted` marker (tick-wanted.sh); it spawns nothing.
 # A `blocked` task with no Q<n> goes to unblock.sh: no words show the blocker, words are the
 # decision (`more`, `later` or a bare integer only with --text); refused while it still has an
 # open question. `--first` answers its first open question instead, numbered or not.
@@ -59,7 +60,9 @@ task="$(basename "$doc" .md)"
 publish() {
   local dir root rc
   dir="$(cd "$(dirname "$doc")" && pwd -P)"
-  root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "not a git work tree: nothing committed"; exit 0; }
+  root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)"
+  bash "$HERE/tick-wanted.sh" touch --instance "${root:-$inst}" --by answer >/dev/null 2>&1
+  [ -n "$root" ] || { echo "not a git work tree: nothing committed"; exit 0; }
   ( cd "$root" && bash "$HERE/commit-as.sh" human "$1" --stage -- "$dir/$(basename "$doc")" >/dev/null ) ||
     { echo "answer: recorded, but the commit failed — commit it by hand" >&2; exit 4; }
   bash "$HERE/push-commit.sh" "$root"; rc=$?
