@@ -1,0 +1,136 @@
+#!/usr/bin/env bash
+#
+# resolve-reviewer.test.sh — resolve-reviewer.sh: the tracked `reviewers` entry wins, else
+# CodeRabbit only on repo evidence, else qa; unknown is exit 2, never qa. Exit 0 = all pass.
+set -uo pipefail
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+SH="$REPO/plugin/scripts/resolve-reviewer.sh"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/resolve-reviewer.XXXXXX")" || exit 2
+trap 'rm -rf "$TMP"' EXIT
+command -v jq >/dev/null 2>&1 || { echo "resolve-reviewer.test: jq is required" >&2; exit 2; }
+pass=0; fail=0
+ok() {
+  if [ "$2" = "$3" ]; then printf '  PASS  %-66s (%s)\n' "$1" "$2"; pass=$((pass+1))
+  else printf '  FAIL  %-66s got [%s], want [%s]\n' "$1" "$2" "$3"; fail=$((fail+1)); fi
+}
+
+export GHFIX="$TMP/ghfix"
+mkdir -p "$GHFIX" "$TMP/bin"
+cat > "$TMP/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+printf '%s\n' "$*" >> "$GHFIX/calls"
+[ -f "$GHFIX/fail" ] && { echo "HTTP 502" >&2; exit 1; }
+cat "$GHFIX/out"
+STUB
+chmod +x "$TMP/bin/gh"
+export PATH="$TMP/bin:$PATH"
+
+I="$TMP/i"
+CACHE="$I/.loopd/.reviewer-cache/acme_widget"
+TAB="$(printf '\t')"
+QA="qa${TAB}qa-reviewer${TAB}-"
+CR="coderabbit${TAB}coderabbitai${TAB}@coderabbitai review"
+reset() { rm -rf "$I" "$GHFIX"/*; mkdir -p "$I"; local c="${1:-}"; [ -n "$c" ] || c='{}'; printf '%s\n' "$c" > "$I/instance.config.json"; }
+res() { local o rc; o="$(bash "$SH" --instance "$I" "${1-acme/widget}" 2>"$TMP/err")"; rc=$?; printf '%s rc=%s' "$o" "$rc"; }
+calls() { [ -f "$GHFIX/calls" ] && wc -l < "$GHFIX/calls" | tr -d ' ' || echo 0; }
+days_ago() { jq -nr --argjson d "$1" 'now - $d * 86400 | floor | todate'; }
+gql() { # <yaml?> <pr json array>
+  jq -n --argjson y "$1" --argjson prs "$2" \
+    '{data: {repository: {yaml: (if $y then {__typename: "Blob"} else null end), yml: null, pullRequests: {nodes: $prs}}}}' \
+    > "$GHFIX/out"
+}
+pr() { # <state> <mergedAt|null> <comment login> [<check name>]
+  jq -n --arg s "$1" --argjson m "$2" --arg c "$3" --arg k "${4:-}" '{state: $s, mergedAt: $m,
+    comments: {nodes: [{author: {login: $c}}]}, reviews: {nodes: []},
+    commits: {nodes: [{commit: {statusCheckRollup: (if $k == "" then null else {contexts: {nodes: [{name: $k}]}} end)}}]}}'
+}
+
+echo "== the four named cases =="
+reset '{"reviewers": {"acme/widget": {"login": "example-user-007", "trigger": "@example-user-007 review"}}}'
+ok "a configured reviewer wins, no gh read" "$(res) calls=$(calls)" \
+   "configured${TAB}example-user-007${TAB}@example-user-007 review rc=0 calls=0"
+reset; gql false "[$(pr OPEN null example-user-008)]"
+ok "none configured, no evidence => qa" "$(res)" "$QA rc=0"
+reset; gql false "[$(pr OPEN null coderabbitai)]"
+ok "CodeRabbit comment on an open PR => coderabbit" "$(res)" "$CR rc=0"
+reset; chmod 000 "$I/instance.config.json"
+if [ -r "$I/instance.config.json" ]; then ok "unreadable config (skipped: running as root)" skip skip
+else ok "unreadable config => exit 2, nothing on stdout" "$(res)" " rc=2"; fi
+chmod 644 "$I/instance.config.json"
+
+echo "== contract (D8) =="
+reset '{"reviewers": {"acme/widget": "qa"}}'
+ok "explicit \"qa\" entry => qa, no gh read" "$(res) calls=$(calls)" "$QA rc=0 calls=0"
+reset '{"reviewers": {"Acme/Widget": {"login": "Example-User-007[bot]", "trigger": "@example-user-007 review"}}}'
+ok "[bot] dropped, login and repo key matched case-insensitively" "$(res acme/widget)" \
+   "configured${TAB}example-user-007${TAB}@example-user-007 review rc=0"
+reset '{"reviewers": {"acme/widget": {"login": "example-user-007", "trigger": "@x review"}}}'
+ok "output has exactly three tab-separated fields" \
+   "$(bash "$SH" --instance "$I" acme/widget | awk -F'\t' '{print NF}')" 3
+rm -rf "$TMP/cwd"; mkdir -p "$TMP/cwd"
+ok "--instance names the bundle (cwd has no config)" \
+   "$(cd "$TMP/cwd" && bash "$SH" --instance "$I" acme/widget >/dev/null 2>&1; echo $?) $(cd "$TMP/cwd" && bash "$SH" acme/widget >/dev/null 2>&1; echo $?)" "0 2"
+for bad in '"coderabbit"' '{"login": "example-user-007"}' '{"trigger": "@x review"}' \
+           '{"login": "a b", "trigger": "@x review"}' '{"login": "x", "trigger": "a\tb"}' \
+           '{"login": "x", "trigger": ""}' '42'; do
+  reset "{\"reviewers\": {\"acme/widget\": $bad}}"
+  ok "malformed entry $bad => exit 2" "$(res)" " rc=2"
+done
+reset '{"reviewers": ["acme/widget"]}'
+ok "reviewers not an object => exit 2" "$(res)" " rc=2"
+reset '{"reviewers": {"acme/widget": "qa", "ACME/widget": "qa"}}'
+ok "two entries for one repo => exit 2" "$(res)" " rc=2"
+reset '{"reviewers": {"acme/widget": null}}'; gql false '[]'
+ok "a null entry is absence => detection" "$(res)" "$QA rc=0"
+reset; gql false '[]'
+printf '%s\n' '{"reviewers": {"acme/widget": {"login": "example-user-007", "trigger": "@x review"}}}' \
+  > "$I/instance.config.local.json"
+ok "an instance.config.local.json entry is ignored" "$(res)" "$QA rc=0"
+reset
+ok "usage: no repo => exit 4" "$(res '')" " rc=4"
+ok "usage: not <org>/<repo> => exit 4" "$(res 'acme/widget/x')" " rc=4"
+
+echo "== detection evidence (D2, D9) =="
+reset; gql true '[]'
+ok "yaml-only, zero PRs => coderabbit" "$(res)" "$CR rc=0"
+reset; gql false '[]'
+ok "zero PRs, no yaml => qa" "$(res)" "$QA rc=0"
+reset; gql false "[$(pr MERGED "\"$(days_ago 3)\"" coderabbitai)]"
+ok "CodeRabbit on a PR merged 3 days ago => coderabbit" "$(res)" "$CR rc=0"
+reset; gql false "[$(pr MERGED "\"$(days_ago 90)\"" coderabbitai)]"
+ok "stale evidence: only a PR merged 90 days ago => qa" "$(res)" "$QA rc=0"
+reset; gql false "[$(pr OPEN null example-user-008 CodeRabbit)]"
+ok "a CodeRabbit check on an open PR => coderabbit" "$(res)" "$CR rc=0"
+reset; gql false "[$(pr OPEN null 'coderabbitai[bot]')]"
+ok "coderabbitai[bot] login normalised => coderabbit" "$(res)" "$CR rc=0"
+reset; printf '{"errors":[{"message":"Could not resolve to a Repository"}],"data":{"repository":null}}\n' > "$GHFIX/out"
+ok "a payload with no repository => exit 2" "$(res)" " rc=2"
+reset; : > "$GHFIX/fail"
+ok "a failed read with no cache => exit 2, never qa" "$(res)" " rc=2"
+ok "…stderr says unknown" "$(grep -c 'unknown' "$TMP/err" | tr -d ' ')" 1
+
+echo "== detection cache (D4, D9, D13) =="
+reset; gql true '[]'; res >/dev/null
+ok "a read writes the cache under .loopd/.reviewer-cache" "$(cut -d' ' -f2 "$CACHE")" coderabbit
+ok "…in a self-ignoring directory" "$(cat "$I/.loopd/.reviewer-cache/.gitignore")" '*'
+ok "…leaving no temp file behind" "$(find "$I/.loopd/.reviewer-cache" -name '.acme_widget.*' | wc -l | tr -d ' ')" 0
+: > "$GHFIX/fail"; rm -f "$GHFIX/calls"
+ok "cache fresh: answered from it, no gh read" "$(res) calls=$(calls)" "$CR rc=0 calls=0"
+printf '%s none\n' "$(( $(date +%s) - 90000 ))" > "$CACHE"
+ok "cache stale with a failed read => exit 2" "$(res)" " rc=2"
+rm -f "$GHFIX/fail"; gql false '[]'
+ok "cache stale with a good read => re-detected" "$(res) $(cut -d' ' -f2 "$CACHE")" "$QA rc=0 none"
+printf 'garbage\n' > "$CACHE"; : > "$GHFIX/fail"
+ok "an unparseable cache is no cache" "$(res)" " rc=2"
+rm -f "$GHFIX/fail"; gql true '[]'
+printf '1 none\n' > "$TMP/linked"; ln -f "$TMP/linked" "$CACHE"
+res >/dev/null
+ok "the write is an atomic rename: a hard link to the old file is untouched" \
+   "$(cat "$TMP/linked") / $(cut -d' ' -f2 "$CACHE")" "1 none / coderabbit"
+ok "detection asks for the repo by owner and name" \
+   "$(tail -n 1 "$GHFIX/calls" | grep -c 'owner=acme.*name=widget')" 1
+
+echo
+echo "resolve-reviewer.test: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]
