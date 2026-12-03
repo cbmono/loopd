@@ -336,7 +336,29 @@ mk_task "$TMP/unrec-empty.md" in-review "[ ]"; with_branch "$TMP/unrec-empty.md"
 ok "in-review, empty pr:, PR on the branch: keeps  -> exit 4" "$(rc_of "$TMP/unrec-empty.md")" 4
 ok "…and still lists it" "$(grep -qF "$OTHER_PR" <<<"$(out_of "$TMP/unrec-empty.md")" && echo yes || echo no)" yes
 mk_task "$TMP/unrec-parked.md" in-progress "[ ]"; with_branch "$TMP/unrec-parked.md"
-ok "parked with a PR on the branch: keeps          -> exit 1" "$(rc_of "$TMP/unrec-parked.md")" 1
+printf '%s OPEN\n' "$OTHER_PR" > "$GHFIX/head-feat_unrec"
+DRAFT_OUT="$(out_of "$TMP/unrec-parked.md")"
+ok "in-progress, pr: unset, open draft on branch:   -> exit 5" "$(rc_of "$TMP/unrec-parked.md")" 5
+ok "…listing it"                        "$(grep -cxF "            $OTHER_PR" <<<"$DRAFT_OUT")" 1
+ok "…and never as PARKED"               "$(grep -c '^PARKED:' <<<"$DRAFT_OUT")" 0
+ok "…nor told to record the draft"      "$(grep -c 'Record each open or merged' <<<"$DRAFT_OUT")" 0
+printf '#!/usr/bin/env bash\n[ "${1:-}" = agents ] || exit 1\necho %s\n' \
+  "'[ {\"id\":\"cccc3333\",\"sessionId\":\"cccc3333-0000-4000-8000-000000000003\",\"kind\":\"background\",\"state\":\"done\"} ]'" > "$TMP/bin/claude"
+chmod +x "$TMP/bin/claude"
+sed 's/^branch: feat\/unrec$/&\nsession: cccc3333/' "$TMP/unrec-parked.md" > "$TMP/unrec-exited.md"
+EXITED_OUT="$(out_of "$TMP/unrec-exited.md")"
+ok "…an ended session is named as leaving the draft open" "$(grep -c 'EXITED with the draft open' <<<"$EXITED_OUT")" 1
+ok "…never as never opening the PR"     "$(grep -c 'without opening the pull request' <<<"$EXITED_OUT")" 0
+rm -f "$TMP/bin/claude"
+printf '%s\n' "$(sed -n '/^---$/,/^---$/p' "$TMP/unrec-parked.md" | sed '$d')" \
+  'acceptance_criteria:' '  - "the retry backs off on 429"' '---' > "$TMP/draft-body.task.md"
+bash "$REPO/plugin/scripts/pr-body-from-criteria.sh" "$TMP/draft-body.task.md" > "$TMP/draft-body.md" 2>/dev/null
+ok "…and that draft's generated body clears pr-body-clearance" \
+   "$(bash "$REPO/plugin/scripts/pr-body-clearance.sh" --body-file "$TMP/draft-body.md" >/dev/null 2>&1; echo $?)" 0
+printf '%s MERGED\n' "$OTHER_PR" > "$GHFIX/head-feat_unrec"
+ok "in-progress with only a MERGED PR on branch: -> exit 1" "$(rc_of "$TMP/unrec-parked.md")" 1
+printf '%s CLOSED\n' "$OTHER_PR" > "$GHFIX/head-feat_unrec"
+ok "in-progress with only a CLOSED PR on branch: -> exit 1" "$(rc_of "$TMP/unrec-parked.md")" 1
 ok "…and lists it" "$(grep -qF "$OTHER_PR" <<<"$(out_of "$TMP/unrec-parked.md")" && echo yes || echo no)" yes
 NOBR_OUT="$(out_of "$TMP/pr-bare.md")"
 ok "no branch: is UNKNOWN for this check"       "$(grep -qF 'UNRECORDED: UNKNOWN' <<<"$NOBR_OUT" && echo yes || echo no)" yes
@@ -489,7 +511,7 @@ ok "…and step 4 says a non-zero verdict is not a re-dispatch" \
 # --- the assertion total ---------------------------------------------------------------
 # A block that is skipped rather than failed still turns this file red. Move this number
 # in the same commit that adds or removes an assertion.
-EXPECTED_ASSERTIONS=105
+EXPECTED_ASSERTIONS=113
 TOTAL=$((pass + fail))
 ok "exactly $EXPECTED_ASSERTIONS assertions ran (a silently skipped block shows up here)" \
    "$TOTAL" "$EXPECTED_ASSERTIONS"

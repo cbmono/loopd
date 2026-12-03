@@ -144,8 +144,10 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    waiting on a background job looks like. **3** — its `pr:` names a pull request the
    host does not resolve. **4** — status and `pr:` contradict each other. **5** —
    UNRECORDED: everything else cleared, but an open or merged PR from the task's
-   `branch:` is not in `pr:`; record it or close it before step 5 closes the task. A 1, 3
-   or 4 lists such PRs too and keeps its code; `UNRECORDED: UNKNOWN` never means "none".
+   `branch:` is not in `pr:`; record it or close it before step 5 closes the task. On a
+   `ready`/`in-progress` task it is a draft opened at the first push, whose `pr:` the agent
+   writes at `gh pr ready`: a `working` session is left alone, an ended one is resumed as on
+   exit 1. A 3 or 4 lists such PRs too and keeps its code; `UNRECORDED: UNKNOWN` never means "none".
    **2** — it
    could not answer; treat as unknown, not as fine.
    **A non-zero verdict is never a re-dispatch.** On exit 1, read the agent's worktree

@@ -90,12 +90,25 @@ blocked session. This is for background sessions only: interactive ones keep the
    test-first on something outside those classes, say so in the task's
    `acceptance_criteria`, which is already a channel agents must satisfy and must never
    invent — a second switch would compete with it.
-5. **Verify, then open the PR** per the shared conventions — install/build/lint/test
-   green first (check `package.json`, `Makefile`, CI config); if you can't get them
-   green, report the failure and **don't** open the PR. **Where the repo ships a runner
+5. **Open the PR as a draft right after the first push, then verify** per the shared
+   conventions. **Body first:** write
+   `${CLAUDE_PLUGIN_ROOT}/scripts/pr-body-from-criteria.sh <task-doc>` to your scratch
+   file — the full required body with every `acceptance_criteria` row
+   `✗ — not yet verified` — check it with `pr-body-clearance.sh --body-file`, and open it
+   with `gh pr create --draft`, so a round that stops early still leaves a PR whose body
+   clears. **Leave the task's `pr:` unset while it is a draft**: `check-dispatch.sh` lists
+   the draft from `branch:` as UNRECORDED (exit 5), and a recorded `pr:` reads as finished
+   work. A resumed round that finds the draft edits it (`gh pr edit --body-file`), never
+   opens a second. **Flip each row to `✓`** with its command and result as you verify
+   it, through `gh pr edit --body-file` after a fresh `--body-file` check, and **rewrite
+   both generator placeholders** — the heading's `not yet verified` reason and
+   `none — nothing decided yet` — before `gh pr ready`; neither may survive to it.
+   **Run `gh pr ready` only once install/build/lint/test are green** (check
+   `package.json`, `Makefile`, CI config), **and only then write the URL to `pr:`**. If
+   you can't get them green, report the failure and leave the PR a draft. **Where the repo ships a runner
    that selects on the diff — `tests/run.sh --changed` in `cbmono/loopd` — that is
    the default; the full suite is CI's, so run `--all` only when the human asks.** **Self-review your diff and fix
-   what it flags** (per the shared conventions) before opening it. PR body: the required
+   what it flags** (per the shared conventions) before `gh pr ready`. PR body: the required
    short shape — opening with the literal heading `## Description`, then a
    one-sentence TL;DR, the task's `acceptance_criteria` as a `✓`/`✗` table with how each
    was verified, and any threshold question as one `⚠️` line (per the shared conventions).
