@@ -305,6 +305,12 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    **A default the loop took is not such an answer** — an `answered_questions` entry
    stamped without `by`, or an unacknowledged `D<n>` opening `yolo default`: it settles
    no concern, and re-asking it is not an overturn.
+   **That rule settles only an answered concern, so dedupe what is left with
+   `${CLAUDE_PLUGIN_ROOT}/scripts/question-dedupe.sh <task-doc> <entry>...`**, the concerns
+   in `advisor_notes` order. `merge Q<n>`: its normalised text or non-empty cited
+   `file:line` set equals a question on this task of equal class (a `none` concern also
+   merges into a stricter one), and the script wrote ` · merged: Q<n>` on the line — name
+   it in the triage line, write no entry. `raise Q<n>`: escalate the printed line as `Q<n>`.
    **Write an escalated concern as `Q<n>: advisor: <the concern exactly as `advisor_notes`
    records it, class tag included>`**, with its `### Q<n>` block. You may replace the tag
    with a stricter class, never with `none`. **Then run
