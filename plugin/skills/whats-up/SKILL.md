@@ -21,7 +21,8 @@ of `/loopd:answer` takes it.
 number or fenced block, so it pastes into a shell as is. The relayed rows stay unchanged.
 
 The numbers are the ones the human's next reply addresses, and each row ends with that
-reply as inline code (`prom 3`); a reply several rows share is one more line (`prom 3-19 21 22`). The reply vocabulary and its
+reply as inline code (`prom 3`); a reply several rows share is one more line (`prom 3-19 21 22`), and a list of two or
+more may end with one unnumbered all-at-once line (`prom 1 2; ok 3`). The reply vocabulary and its
 promote/merge carve-out live in the instance `CLAUDE.md` → "Reporting progress"; follow
 them there, not from a copy here.
 

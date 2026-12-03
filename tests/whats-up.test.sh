@@ -251,11 +251,10 @@ A="$TMP/all"
 abundle() { rm -rf "$A"; mkdir -p "$A/.loopd" "$A/projects/p/tasks" "$A/projects/z/tasks"; : > "$A/.loopd/AWAITING.md"
   echo '{ "closeAfterDays": 0 }' > "$A/instance.config.json"; : > "$A/projects/p/design.md"
   printf -- '---\ntype: Project\ntitle: "P"\nkind: build\nstatus: active\n---\n' > "$A/projects/p/project.md"; }
-at() { # <stem> <status> [open question]... — Q1 carries a recommendation, any other Q none
-  local q="" e; shift 2 2>/dev/null; for e in "$@"; do q="${q:+$q, }\"$e\""; done
+t() { # <stem> <status> [open question]... — Q1 carries a recommendation, any other Q none
+  local stem="$1" st="$2" q="" e; shift 2; for e in "$@"; do q="${q:+$q, }\"$e\""; done
   printf -- '---\ntype: Task\ntitle: "%s"\ntarget_repo: o/r\nstatus: %s\nacceptance_criteria: [ "c" ]\nopen_questions: [ %s ]\n---\n\n## Verified facts (as of o/r@%s)\n\n- a.sh · x\n\n## Question details\n\n### Q1\nRecommendation: blue\n' \
-    "$AT_STEM" "$AT_STATUS" "$q" "$SHA" > "$A/projects/p/tasks/$AT_STEM.md"; }
-t() { AT_STEM="$1"; AT_STATUS="$2"; at "$@"; }
+    "$stem" "$st" "$q" "$SHA" > "$A/projects/p/tasks/$stem.md"; }
 arender() { local a=() f; for f in "$A"/projects/p/tasks/*.md; do a+=(--facts "$f=verified"); done
   bash "$HERE/../plugin/scripts/build-awaiting.sh" --instance "$A" "$@" "${a[@]}" >/dev/null 2>&1; }
 arun() { (cd "$A" && PATH="$TMP/stub:$PATH" bash "$S" 2>&1); }
