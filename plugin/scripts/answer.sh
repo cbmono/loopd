@@ -13,6 +13,7 @@
 # No Q<n> ⇒ the first unanswered entry. A bare integer is an option of its `### Q<n>` block.
 # `--text-file` reads the answer from a file, so no caller has to put free text in an argument.
 # `later` appends `<task path>#Q<n>` to AB_ANSWER_LATER; neither it nor `more` edits a tracked file.
+# A recorded answer, decision, grant or unblock touches the `.tick-wanted` marker (tick-wanted.sh); it spawns nothing.
 # A `blocked` task with no Q<n> goes to unblock.sh: no words show the blocker, words are the
 # decision (`more`, `later` or a bare integer only with --text); refused while it still has an
 # open question. `--first` answers its first open question instead, numbered or not.
@@ -55,10 +56,24 @@ if [ -n "$text_file" ]; then
 fi
 task="$(basename "$doc" .md)"
 
+# wanted — touch the tick marker in this answer's bundle: --instance, else the nearest directory
+# above the document holding instance.config.json, never the git toplevel.
+wanted() {
+  local b="$inst"
+  if [ "$inst_set" -eq 0 ]; then
+    b="$(cd "$(dirname "$doc")" && pwd -P)"
+    while [ "$b" != / ] && [ ! -f "$b/instance.config.json" ]; do b="$(dirname "$b")"; done
+  fi
+  bash "$HERE/tick-wanted.sh" touch --instance "$b" --by answer >/dev/null 2>&1
+}
+# unblocked <unblock.sh args> — a recorded grant or decision (exit 0, or 4: committed) wants a tick.
+unblocked() { local rc; bash "$HERE/unblock.sh" --instance "$inst" "$doc" "$@"; rc=$?; case $rc in 0|4) wanted ;; esac; exit "$rc"; }
+
 # publish <subject> — commit the document as the human, push it, re-render the queue and the snapshot.
 publish() {
   local dir root rc
   dir="$(cd "$(dirname "$doc")" && pwd -P)"
+  wanted
   root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "not a git work tree: nothing committed"; exit 0; }
   ( cd "$root" && bash "$HERE/commit-as.sh" human "$1" --stage -- "$dir/$(basename "$doc")" >/dev/null ) ||
     { echo "answer: recorded, but the commit failed — commit it by hand" >&2; exit 4; }
@@ -111,7 +126,7 @@ if [ "$grant" -eq 1 ]; then
   [ "$first" -eq 0 ] || usage
   reply="${label:+$label${reply:+ }}$reply"
   [ -n "${reply// /}" ] || usage
-  exec bash "$HERE/unblock.sh" --instance "$inst" "$doc" --grant "$reply"
+  unblocked --grant "$reply"
 fi
 
 open_list="$(bash "$HERE/fold-answers.sh" --list "$doc" open_questions)" || exit 3
@@ -128,7 +143,7 @@ if [ "$status" = blocked ] && [ -z "$label" ] && [ "$first" -eq 0 ]; then
   [ -n "${reply// /}" ] || { [ "$forced" -eq 0 ] || usage; exec bash "$HERE/unblock.sh" --instance "$inst" "$doc"; }
   [ "$forced" -eq 1 ] || ! [[ "$reply" =~ ^(more|later|[0-9]+)$ ]] ||
     refuse "$task is blocked, so '$reply' would be its unblock decision; to record that, use --text $reply."
-  exec bash "$HERE/unblock.sh" --instance "$inst" "$doc" --decision "$reply"
+  unblocked --decision "$reply"
 fi
 [ -n "${reply// /}" ] || usage
 entry=""

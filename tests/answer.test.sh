@@ -76,6 +76,19 @@ ok "…and it reached the remote"              "$(git -C "$B.git" log -1 --forma
 ok "the work tree is clean"                  "$(git -C "$B" status --porcelain | wc -l | tr -d ' ')" 0
 
 echo
+echo "== TICK-TRIGGER: a recorded answer touches .tick-wanted and spawns nothing =="
+B="$(fixture trig)"; mkdir -p "$TMP/bin"
+printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$*" >> "%s/claude.argv"\n' "$TMP" > "$TMP/bin/claude"; chmod +x "$TMP/bin/claude"
+W="$B/.loopd/.tick-cost/.tick-wanted"
+(cd "$B" && PATH="$TMP/bin:$PATH" bash "$SH" "$TASK_REL" Q1 9 >/dev/null 2>&1)
+ok "a refused answer writes no marker"        "$([ -e "$W" ] && echo yes || echo no)" no
+(cd "$B" && PATH="$TMP/bin:$PATH" bash "$SH" "$TASK_REL" 2 >/dev/null 2>&1); RC=$?
+ok "the answer exits 0"                       "$RC" 0
+ok "…the marker is present, written by answer" "$(awk '{ print $3 }' "$W" 2>/dev/null)" answer
+ok "…in the self-ignoring tick-cost directory" "$(cat "$B/.loopd/.tick-cost/.gitignore" 2>/dev/null):$(git -C "$B" status --porcelain | wc -l | tr -d ' ')" "*:0"
+ok "…and no claude was invoked"               "$([ -e "$TMP/claude.argv" ] && echo yes || echo no)" no
+
+echo
 echo "== CDPATH: an exported CDPATH=. still commits and pushes the answer =="
 B="$(fixture cdpath)"
 OUT="$(cd "$B" && CDPATH=. bash "$SH" "$TASK_REL" 2 2>&1)"; RC=$?
@@ -230,6 +243,16 @@ ok "the commit is the human's, pushed"       "$(git -C "$B" log -1 --format='%an
 ok "words work too, status and questions untouched" \
    "$(grep -c ': grant — then promote$' "$B/$TASK_REL"),$(sed -n 's/^status: //p' "$B/$TASK_REL"),$(openq "$B" | wc -l | tr -d ' ')" "1,draft,2"
 ok "--grant with --first is a usage error"   "$(cd "$B" && bash "$SH" --grant --first "$TASK_REL" x >/dev/null 2>&1; echo $?)" 2
+ok "the unblock route's grant touches .tick-wanted" "$(awk '{ print $3 }' "$B/.loopd/.tick-cost/.tick-wanted" 2>/dev/null)" answer
+
+echo
+echo "== TICK-TRIGGER: the bundle is the one holding instance.config.json, never the git toplevel =="
+P="$TMP/parent"; git init -q -b main "$P"; mkdir -p "$P/b/$(dirname "$TASK_REL")"
+cp "$(fixture nested)/instance.config.json" "$P/b/"; cp "$TMP/nested/$TASK_REL" "$P/b/$TASK_REL"
+git -C "$P" add -A >/dev/null 2>&1; git -C "$P" -c user.name=t -c user.email=t@example.com commit -qm init >/dev/null 2>&1
+(cd "$P/b" && bash "$SH" "$TASK_REL" 2 >/dev/null 2>&1)
+ok "the marker lands in the nested bundle"   "$([ -e "$P/b/.loopd/.tick-cost/.tick-wanted" ] && echo yes || echo no)" yes
+ok "…and not at the git toplevel"            "$([ -e "$P/.loopd" ] && echo yes || echo no)" no
 
 echo
 echo "== YOLO: the owner answers a delegated concern, a skipped one stays the loop's, D<n> ok and overturn =="

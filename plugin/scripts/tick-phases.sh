@@ -81,6 +81,7 @@ reflect          kb-usage.sh
 reflect          prune-worktrees.sh
 reflect          reclaim-worktree.sh
 reflect          reflect-deploy.sh
+reflect          tick-wanted.sh   merged
 reflect          session-sweep.sh
 reflect          prune-state.sh
 reflect          close-delay.sh

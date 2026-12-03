@@ -111,6 +111,7 @@ tick-lock.sh writing acquire and release write the tick lock
 tick-phases.sh writing reaches session-usage.sh, whose --settle writes
 tick-reap.sh writing runs claude stop and releases the tick lock
 tick-spawn.sh writing starts a claude --bg session
+tick-wanted.sh writing writes the .tick-wanted marker under the tick-cost directory
 unblock.sh writing commits and pushes a task doc
 update-plugin.sh writing updates the installed plugin outside the bundle
 validate-bundle.sh writing reaches build-kb-index.sh, which regenerates knowledge/index.md

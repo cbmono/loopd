@@ -94,8 +94,8 @@ page is the contract they code against.
   figures are the previous file's, each marked `"stale": true`. With no previous file they
   come from the cache, also marked stale.
 * **Tick cost:** `tick-reap.sh` appends one row per reaped tick to
-  `.loopd/.tick-cost/ticks.tsv` (gitignored, ignores itself): tick id, tokens, tools, ms
-  and reap time, `unknown` on `usage UNKNOWN` and never 0, the newest 4,320 rows kept. The
+  `.loopd/.tick-cost/ticks.tsv` (gitignored, ignores itself): tick id, tokens, tools, ms,
+  reap time, `wanted` (the extra fires counted into that tick) and `idle` or `full`, `unknown` on `usage UNKNOWN` and never 0, the newest 4,320 rows kept. The
   file is per clone, so another clone's ticks are never in it.
 
 ## Markers a reader draws

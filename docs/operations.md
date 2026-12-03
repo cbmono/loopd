@@ -987,9 +987,14 @@ and the check and the write are one `O_EXCL` create, so there is no window to in
 The guarantee never rested on the cadence, which is why putting a clock in front of it
 changes nothing. **One loop per clone** still holds for the same reason two
 `/loopd:dispatch` sessions on one working tree was always the bug: the lock bounds
-ticks, not loops. Inside one session, the skill's **never two jobs** rule — it creates a
-job only when none naming `/loopd:dispatch` is listed — is what keeps a second
+ticks, not loops. Inside one session, the skill's **never two recurring jobs** rule — it creates a
+recurring job only when none naming `/loopd:dispatch` is listed — is what keeps a second
 `/loopd:dispatch`, or a `/loop` typed over a running loop, from doubling the passes.
+The one exception is non-recurring: when an answer or an unblocking merge wrote
+`.loopd/.tick-cost/.tick-wanted` while a tick runs, the reaper's `tick-wanted` line arms one
+one-shot `/loopd:dispatch <gap> wanted` at that tick's expected close (its spawn plus the p75
+of `ticks.tsv` column 4 over full ticks, doubling past each miss), at most one pending and at
+most 24 a UTC day per clone. The next tick this clone mints, idle or full, clears the marker.
 
 **A firing that lands mid-tick is a clean skip, not a fault** — `acquire --as loop` prints
 one line on **stdout** and exits 1:

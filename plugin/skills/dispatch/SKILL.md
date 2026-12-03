@@ -58,12 +58,14 @@ reads nothing else"; anything not on it is a tick or a subagent. Both checks bel
 2. **Own the cadence — one session cron, created once.** `CronList`. If a job's prompt
    is `run the project-manager agent for one LIVE tick` (an older approach), `CronDelete`
    it. Then, **unless** the argument is `once` or `stop`, or a `/loop` with no interval is
-   driving this pass (its instructions are in your context): if **no** listed job's prompt
+   driving this pass (its instructions are in your context): if **no** listed recurring job's prompt
    names `/loopd:dispatch`, `CronCreate` one — `cron` = `*/<gap in minutes> * * * *`,
    `prompt` = `/loopd:dispatch <gap>`, recurring — and print the actual next-run time the
-   result gives. A job that already names `/loopd:dispatch` — this skill's own from an
+   result gives. A recurring job that already names `/loopd:dispatch` — this skill's own from an
    earlier pass, or one a human's `/loop 10m /loopd:dispatch` created — means the cadence
-   is owned: create nothing, say nothing. **Never two jobs.**
+   is owned: create nothing, say nothing. **Never two recurring jobs.** The extra fire
+   (step 0's `tick-wanted` line) is a non-recurring job, gone once it fires, never a
+   second cadence.
 
 ### The launcher reads nothing else — an ALLOWLIST of four, and everything else is a tick
 
@@ -79,7 +81,8 @@ the machine — is exactly these operations:**
    and prints what the human needs from it. It is here because a detached tick notifies
    nobody, and the question is bounded to that one tick; the script owns every read.
 4. **The cron step** — `CronList`, then `CronDelete` on the old job whose prompt matches
-   and `CronCreate` when no job of ours is listed: precondition 2 above, and the three
+   and `CronCreate` when no job of ours is listed, or for the one extra fire step 0 arms:
+   precondition 2 above, and the three
    tools the frontmatter's `allowed-tools` grants for it. It reads and writes the
    **scheduler**, never this bundle's state, so it is inside the category the list closes
    over rather than an exception to it.
@@ -169,7 +172,7 @@ the next bare `/loopd:dispatch` starts it again.
 |---|---|
 | **`/loopd:dispatch once`** | one tick, no cadence. Nothing is created, nothing scheduled; step 2 waits for its close. |
 | **`/loopd:dispatch dry-run`** | `once`, with the tick briefed DRY RUN: steps 1–2 and a report, no role agent spawned, no target repo written. |
-| **`/loopd:dispatch stop`** | end the loop: `CronDelete` every listed job whose prompt names `/loopd:dispatch` — this skill's own or a human's `/loop` — and cancel any pending wakeup; then step 5. |
+| **`/loopd:dispatch stop`** | end the loop: `CronDelete` every listed job whose prompt names `/loopd:dispatch` — this skill's own, a human's `/loop`, or a pending one-shot extra fire — and cancel any pending wakeup; then step 5. |
 | **`/loop /loopd:dispatch`** | no interval ⇒ `/loop`'s dynamic mode — the model paces its own iterations instead of a clock doing it. The right shape for a quiet bundle whose passes would mostly find nothing. Precondition 2 creates no cron under it; step 3 is the cadence. |
 
 **Under the cron, or a `/loop` with an interval, three of the steps below change, and only
@@ -204,7 +207,7 @@ holds under the cron for the same reason it holds for `once` — the guarantee n
 on the cadence, and adding a clock does not touch it. **One loop per clone**, exactly as
 before: the lock bounds ticks, not loops, so two sessions looping one working tree is still
 the bug it always was — the lock catches it rather than blessing it. Inside one session,
-precondition 2's "never two jobs" is what keeps a second `/loopd:dispatch`, or a `/loop`
+precondition 2's "never two recurring jobs" is what keeps a second `/loopd:dispatch`, or a `/loop`
 typed on top of a running loop, from doubling the passes.
 
 **Not a cloud routine.** `/schedule` (alias `/routines`) creates *remote* agents; a bundle
@@ -213,7 +216,9 @@ loop at all. The measurement is in `docs/operations.md` → "Running the loop on
 
 ## How the serial loop works
 
-Parse `$ARGUMENTS`: `stop` ⇒ the stop form above, then step 5, and nothing else; `once`
+Parse `$ARGUMENTS`: a trailing `wanted` marks the one-shot extra fire — drop it, and pass
+`--extra` to step 0's reaper; when that reaper prints no `tick-wanted` line, the marker
+already cleared: **end the pass after step 0** — no acquire, no spawn; `stop` ⇒ the stop form above, then step 5, and nothing else; `once`
 ⇒ a single tick (no cron, no wakeup, `--as launcher`); `dry-run` ⇒ the same single tick,
 spawned with `--dry-run`; anything else is the inter-tick
 **gap** (default **10m**, whole minutes — a 5-field cron has no finer unit, so there is no
@@ -235,6 +240,22 @@ spawned with `--dry-run`; anything else is the inter-tick
      ledger.
    - **1** — the tick is still running. Print its one line and **end the pass**: the fire
      is dropped, never queued.
+
+   **A `tick-wanted` line is the reaper's last line** when an answer or an unblocking merge
+   wrote `.tick-wanted` after the newest tick this clone minted:
+   `tick-wanted <age>m · cron <expr> · in <s>s · extra <n>/24 today`, or
+   `… · capped <n>/24 today`, which arms nothing. Print it. Arm the extra fire **only when
+   the reaper exited 1** with that line and **only under the cron or a `/loop` with an
+   interval**: if no non-recurring job naming `/loopd:dispatch` is listed — at most one
+   pending — `CronCreate` one with `cron` = the line's `<expr>` (local time, aimed at the
+   running tick's expected close), `prompt` = `/loopd:dispatch <gap> wanted`, not
+   recurring. It is gone once it fires; when it lands on a tick still running, its own
+   step 0 exits 1 again and re-arms from the new line, inside the daily cap of 24 the
+   reaper enforces. The base cron stays one job at its gap. **Under `/loop`'s dynamic
+   mode, shorten the step-3 wakeup instead, on the same condition** (reaper exit 1, a line
+   with a `cron`): `delaySeconds` = the line's `<s>` when it is shorter than the gap, and
+   `prompt` = `/loopd:dispatch <gap> wanted`, so it is counted under the same cap; no job is
+   created. **`once` and `dry-run` never arm.**
    - **4** — `BLOCKED`: the tick's session waits on a prompt, or its turn ended with nothing
      still running under it, before a committed close. A `blocked` session with a live fork
      or `Agent` child is exit **1**, never 4. Put its line in front of the human and end the
@@ -348,7 +369,7 @@ spawned with `--dry-run`; anything else is the inter-tick
    clock re-fires `/loopd:dispatch <gap>` on its own and you schedule **nothing** — two
    schedulers is double the passes. Under `once` there is no next tick. **Only under
    `/loop`'s dynamic mode** (no interval) schedule the next tick after the gap yourself:
-   `ScheduleWakeup` with `delaySeconds` = the gap and `prompt` = `/dispatch <gap>`.
+   `ScheduleWakeup` with `delaySeconds` = the gap (shortened only as step 0 says) and `prompt` = `/dispatch <gap>`.
    **Always pass `noop` and `reason`.** `noop: true` when step 0 reaped nothing or a tick
    whose close line reports no change; `noop: false` when it did.
    **A board refresh or a render is not a change** — every tick refreshes the board, so
@@ -362,7 +383,8 @@ spawned with `--dry-run`; anything else is the inter-tick
    tick is in flight. Query nothing else here.
 
 5. **Stop** on `/loopd:dispatch stop`, or when the user says so: `CronList`, `CronDelete`
-   every job whose prompt names `/loopd:dispatch`, cancel any pending wakeup, and
+   every job whose prompt names `/loopd:dispatch` (a pending one-shot extra fire included),
+   cancel any pending wakeup, and
    dispatch no further ticks. **Release nothing.** A tick still running closes its own
    entry, and the next fire's step 0 — whenever a `/loopd:dispatch` next runs — reaps it
    and releases its lock; a tick that dies meanwhile is closed as dead there. A live
