@@ -1308,10 +1308,10 @@ test('METRICS VIEW: Projects and Metrics are plain buttons with no hotkey; Proje
 const METRICS_LINES: [string, unknown, RegExp][] = [
   ['not JSON', '{ not json', /^\.loopd\/METRICS\.json is not valid JSON — the next metrics\.sh run overwrites it$/],
   ['an array', '[1, 2]', /^\.loopd\/METRICS\.json is not a JSON object/],
-  ['schema_version 1', { ...MET, schema_version: 1 }, /^\.loopd\/METRICS\.json has schema_version 1; this pane reads 2 and 3 and 4 and 5 and 6$/],
-  ['schema_version "2"', { ...MET, schema_version: '2' }, /^\.loopd\/METRICS\.json has schema_version "2"; this pane reads 2 and 3 and 4 and 5 and 6$/],
-  ['no schema_version', { headline: MET.headline }, /^\.loopd\/METRICS\.json has schema_version none; this pane reads 2 and 3 and 4 and 5 and 6$/],
-  ['schema_version 7', { ...MET, schema_version: 7 }, /^\.loopd\/METRICS\.json has schema_version 7; this pane reads 2 and 3 and 4 and 5 and 6$/],
+  ['schema_version 1', { ...MET, schema_version: 1 }, /^\.loopd\/METRICS\.json has schema_version 1; this pane reads 2 and 3 and 4 and 5 and 6 and 7$/],
+  ['schema_version "2"', { ...MET, schema_version: '2' }, /^\.loopd\/METRICS\.json has schema_version "2"; this pane reads 2 and 3 and 4 and 5 and 6 and 7$/],
+  ['no schema_version', { headline: MET.headline }, /^\.loopd\/METRICS\.json has schema_version none; this pane reads 2 and 3 and 4 and 5 and 6 and 7$/],
+  ['schema_version 8', { ...MET, schema_version: 8 }, /^\.loopd\/METRICS\.json has schema_version 8; this pane reads 2 and 3 and 4 and 5 and 6 and 7$/],
 ]
 // METRICS.json absent: [name, snapshot, config, lock age in ms or null, failure marker or null, the one line]
 const NOT_COMPUTED = /^metrics not computed yet — the next session turn computes them\.$/
@@ -1599,7 +1599,7 @@ test('METRICS PANE: schema 3 draws the pane block verbatim in its groups within 
   await ui.unmount()
 })
 
-for (const v of [4, 5, 6]) {
+for (const v of [4, 5, 6, 7]) {
   test('METRICS PANE: schema ' + v + ' draws the pane block', ONLY, async ($, on) => {
     const w = metricsWorld(SNAP, { ...MET3, schema_version: v })
     stubs(on, w)

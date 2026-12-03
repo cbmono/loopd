@@ -116,9 +116,10 @@ its own. A stale `headline.self_merge_rate` ends in ` (stale)`.
 
 | Key | Value |
 |---|---|
-| `schema_version` | `6` (task-006 added `pane`, task-011 the medians and `closed_projects`, task-013 `tokens.merged_prs.reflected_prs` and the per reflected PR rows, 6 `dropped_records`). Bumped only when a key is added, in `metrics.sh`, the pane's `METRICS_VERSION` and `metrics-report.sh`'s together (`tests/metrics-version.test.sh`) |
+| `schema_version` | `7` (task-006 added `pane`, task-011 the medians and `closed_projects`, task-013 `tokens.merged_prs.reflected_prs` and the per reflected PR rows, 6 `dropped_records`, 7 `late_concern_tasks`). Bumped only when a key is added, in `metrics.sh`, the pane's `METRICS_VERSION` and `metrics-report.sh`'s together (`tests/metrics-version.test.sh`) |
 | `generated_at` | UTC, `YYYY-MM-DDTHH:MM:SSZ` (`METRICS_NOW` pins it for tests) |
 | `dropped_records` | an integer: input records with no key (a ledger `Project added`/`closed` heading that names no slug) left out of every keyed map rather than aborting the run. JSON only; the pane and `/loopd:metrics` do not show it |
+| `late_concern_tasks` | an integer: tasks, live and from history, with an open `advisor:` entry after a `* DISPATCH` line, or an answered one stamped after their first — a build paused or redone by a critique concern that landed after dispatch. JSON only |
 | `headline` | five ready-formatted strings, below |
 | `pane` | the `/pane` Metrics view's figures, ready to draw, below |
 | `delegation`, `time`, `tokens`, `idle_tick_spend`, `blocked_by_cause`, `owner_response`, `self_merge`, `quality`, `kb_efficiency` | one object per family |

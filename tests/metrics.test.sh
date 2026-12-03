@@ -97,6 +97,7 @@ open_questions: [ ]
 answered_questions:
   - "2026-10-02T00:00:00Z by example-user-007 · Q1: which? --- this"
   - "2026-10-02T01:00:00Z by example-user-007 · Q2: when? --- now"
+  - "2026-10-01T03:00:00Z · Q3: advisor: which cache? [class: none] --- yolo default: D1"
 ---
 # Notes
 
@@ -126,6 +127,8 @@ status: done
 timestamp: 2026-10-05T00:00:00Z
 pr: [ $U/9, $U/10 ]
 open_questions: [ ]
+answered_questions:
+  - "2026-10-05T02:00:00Z · Q1: advisor: which cache? [class: none] --- yolo default: D2"
 ---
 # Notes
 
@@ -143,7 +146,7 @@ q() { jq -c "$1" "$F" 2>/dev/null; }
 
 echo "== it writes the file =="
 calls; bash "$M" "$B"; ok "exit 0" "$?" 0
-ok "schema_version" "$(q .schema_version)" 6
+ok "schema_version" "$(q .schema_version)" 7
 ok "generated_at is UTC and pinned" "$(q .generated_at)" '"2026-11-01T00:00:00Z"'
 ok "one object per family" "$(q '[.delegation,.time,.tokens,.idle_tick_spend,.blocked_by_cause,.owner_response,.self_merge,.quality,.kb_efficiency] | map(type) | unique')" '["object"]'
 ok "headline holds five strings" "$(q '.headline | map_values(type) | [.delegation_share,.tokens_per_merged_pr,.idle_tick_spend,.top_block_cause,.self_merge_rate] | unique')" '["string"]'
@@ -167,6 +170,7 @@ ok "the note is the group's last row, the first a figure" "$(q '.pane[0] | [.lab
 echo "== one computed value per file-sourced family =="
 ok "delegation: share of role-agent tokens (6000/7050)" "$(q .delegation.share_role_agents)" 0.851
 ok "delegation: per role" "$(q '.delegation.by_role["software-engineer"].tokens')" 6000
+ok "late_concern_tasks: an advisor: entry after the first DISPATCH, not before it" "$(q .late_concern_tasks)" 1
 ok "time: working hours from dispatch ms" "$(q '.tasks["alpha/task-001-done"].working_hours')" 2
 ok "time: waiting = created→TOTAL minus working" "$(q '.tasks["alpha/task-001-done"].waiting_hours')" 8
 ok "time: working unknown when a dispatch is UNKNOWN" "$(q '.tasks["alpha/task-002-live"].working_hours')" null
@@ -287,7 +291,7 @@ cat > "$S/.loopd/log.md" <<'LOG'
 LOG
 bash "$M" "$S"; ok "exits 0 with a heading that parses to no slug" "$?" 0
 sq() { jq -c "$1" "$S/.loopd/METRICS.json"; }
-ok "…schema_version" "$(sq .schema_version)" 6
+ok "…schema_version" "$(sq .schema_version)" 7
 ok "…each slug, state and open_days" "$(sq '.projects | map_values([.state, .open_days])')" \
   '{"billing-sync":["closed",3],"flagged":["closed",8],"kept":["closed",5],"ledger-only":["closed",4],"plain":["closed",2],"plain-two":["closed",3],"ticked-one":["closed",4],"widget-export":["closed",5],"widget-refresh":["live",null]}'
 ok "…the slugless heading dropped and counted" "$(sq .dropped_records)" 1
@@ -468,7 +472,7 @@ delegation source stale unit role_agent_tokens supervision_tokens share_role_age
 time tasks_reflected mean_draft_hours mean_queued_hours mean_in_flight_hours median_draft_hours median_queued_hours median_in_flight_hours median_hours mean_working_hours mean_waiting_hours projects_closed mean_project_open_days pr_open_to_merge_hours
 supervision role_agents supervision_ticks supervision_ticks_measured merged_prs totals prs reflected_prs per_pr fix_rounds fix_rounds_per_pr
 ticks idle_ticks idle_share tokens_measured unmeasured_share blocked_by_cause causes owner merge_gate holds stalled_agent rounds classifier_block usage_limit ci_flake top hours
-owner_response answers needs_you_to_action_hours ready_pr_to_merge_hours self_merge quality
+late_concern_tasks owner_response answers needs_you_to_action_hours ready_pr_to_merge_hours self_merge quality
 kb_efficiency citation_files sources_citing pr_records cited not_cited mean_tokens mean_rounds
 tasks project status created promoted first_dispatch reflected dispatches_measured tokens_from draft_hours queued_hours in_flight_hours working_hours waiting_hours pr_opened pr_merged stall_count open_questions
 projects state added closed open_days tasks_reflected periods ticks_measured tick_tokens dispatch_tokens idle_measured citations
@@ -604,8 +608,8 @@ named() { # <label> <want-substring> — exit 4 with a named error
   out="$(rep "$V")"; ok "$1: exit 4" "$?" 4; ok "…named" "$(has "$out" "metrics-report: .loopd/METRICS.json $2")" 1; }
 : > "$V/.loopd/METRICS.json"; named "a zero-byte file" "is empty"
 head -c 300 "$TMP/report-before.json" > "$V/.loopd/METRICS.json"; named "a truncated file" "is truncated or not JSON"
-variant '.schema_version = 7'; named "an unknown schema" 'has an unknown schema_version 7'
-variant 'del(.periods)'; named "a missing section" "is missing a section of schema 6"
+variant '.schema_version = 8'; named "an unknown schema" 'has an unknown schema_version 8'
+variant 'del(.periods)'; named "a missing section" "is missing a section of schema 7"
 variant '.'; out="$(cd "$V" && PATH="$TMP/nojq" "$BASH" "$MR" 2>&1)"; rc=$?
 ok "without jq: exit 2 and a named error" "$rc $(has "$out" 'jq not found')" "2 1"
 ok "metrics-report.sh never uses python3" "$(grep -c python3 "$MR" | tr -d ' ')" 0
