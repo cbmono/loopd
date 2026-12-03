@@ -416,6 +416,130 @@ mk "$CT" done "$U9"; job "$U9" "$NC"; solo blocked 1791557000006
 ok "a done task: never a chore" "$( { one "$CT"; bash "$FOLD" --list "$CT" open_questions | grep -c ': do: finish the agent'; } | paste -sd' ' -)" "stopped e9e9e9e9 done rc=0 1"
 rm -f "$CT" "$CT.bak"; all_blocked
 
+echo "== evidence: a hand-off closes on a merged PR and a green run that contains it =="
+# `gh api graphql` answers from $STUB_DIR/prs (`<url> <STATE> <head> <merge>`), a REST path
+# from $STUB_DIR/rest (`<path><TAB><answer>`); anything else fails. Every call is logged.
+cat > "$TMP/bin/gh" <<'STUB'
+#!/usr/bin/env python3
+import json, os, re, sys, time
+d = os.environ["STUB_DIR"]; a = sys.argv[1:]
+open(os.path.join(d, "ghcalls"), "a").write(" ".join(a) + "\n")
+if a[:2] == ["api", "graphql"]:
+    if os.environ.get("STUB_GH_SLEEP"):
+        os.execvp("sleep", ["sleep", "30"])
+    q = next(x[6:] for x in a if x.startswith("query="))
+    rows = dict((l.split()[0], l.split()[1:]) for l in open(os.path.join(d, "prs")) if l.strip())
+    data = {}
+    for k, o, r, n in re.findall(r'(p\d+): repository\(owner: "([^"]+)", name: "([^"]+)"\) \{ pullRequest\(number: (\d+)\)', q):
+        st = rows.get("https://github.com/%s/%s/pull/%s" % (o, r, n))
+        if not st:
+            sys.exit(1)
+        data[k] = {"pullRequest": {"state": st[0], "headRefOid": st[1], "mergeCommit": None if st[2] == "-" else {"oid": st[2]}}}
+    print(json.dumps({"data": data})); sys.exit(0)
+path = [x for x in a[1:] if not x.startswith("--")][1] if "--hostname" in a else a[1]
+for l in open(os.path.join(d, "rest")):
+    k, _, v = l.rstrip("\n").partition("\t")
+    if k == path:
+        print(v); sys.exit(0)
+sys.exit(1)
+STUB
+chmod +x "$TMP/bin/gh"; : > "$TMP/ghcalls"; : > "$TMP/rest"
+H1=1111111111111111111111111111111111111111; MC=2222222222222222222222222222222222222222
+HS=3333333333333333333333333333333333333333; HX=4444444444444444444444444444444444444444
+P41=https://github.com/octo/demo/pull/41; RUN=https://github.com/octo/demo/actions/runs/500
+printf '%s OPEN %s -\n' "$P41" "$H1" > "$TMP/prs"
+ET="$T/task-080-evidence.md"; NE="merge $P41; then watch $RUN go green"
+mk "$ET" in-review "$U9"; printf "$DISP" software-engineer >> "$ET"; job "$U9" "$NE"; solo blocked 1791557000010
+OUT="$(one "$ET")"; IDE="$(id_of "$ET")"
+ok "filing reads every named PR's state into the store" "$(sed -n 2p "$HO/$IDE.txt")" "filed pr $P41 OPEN $H1 -"
+ok "…line 1 stays the agent's text" "$(sed -n 1p "$HO/$IDE.txt")" "$NE"
+render
+ok "…and only line 1 renders" "$(grep -c "filed pr" "$AWF")" 0
+mv "$TMP/prs" "$TMP/prs.ok"; : > "$TMP/prs"
+mk "$ET" in-review "$U9"; printf "$DISP" software-engineer >> "$ET"; job "$U9" "$NE, today"; solo blocked 1791557000011
+one "$ET" >/dev/null; IDU="$(id_of "$ET")"
+ok "a failed read at filing records unknown" "$(sed -n 2p "$HO/$IDU.txt")" "filed pr $P41 unknown - -"
+mv "$TMP/prs.ok" "$TMP/prs"
+
+ST=2026-12-01T10:00:00Z
+fab() { # <task> <id> <needs> <store lines after line 1> [<pr: url>] [<heads>] — one filed, unanswered hand-off
+  mk "$1" in-review "$U9"; printf "$DISP" software-engineer >> "$1"
+  [ -z "${5:-}" ] || sed -i.bak "s#^status: in-review\$#status: in-review\npr: [ $5 ]#" "$1"
+  bash "$FOLD" --add "$1" "Q1: do: finish the agent's hand-off $2 — its jobs are in AWAITING.md; answer done, or with what its next round should know" >/dev/null
+  printf '* %s needs handed off %s · hand-off %s · Q1 · session stopped by the tick · heads %s\n' "$ST" "$U9" "$2" "${6:-none}" >> "$1"
+  printf '%s\n%s' "$3" "$4" > "$HO/$2.txt"
+}
+ev() { ( cd "$B" && bash "$SH" --evidence "$@" 2>/dev/null ); echo "rc=$?"; }
+evs() { ev "$@" | paste -sd' ' -; }
+sum() { cksum < "$1"; }
+wfruns() { # <head> <conclusion> <created> ...
+  local out="" ; while [ $# -gt 0 ]; do out="$out${out:+,}{\"head_sha\":\"$1\",\"status\":\"completed\",\"conclusion\":\"$2\",\"created_at\":\"$3\"}"; shift 3; done
+  printf '{"workflow_runs":[%s]}' "$out"
+}
+rest() { printf '%s\t%s\n' "repos/octo/demo/actions/runs/500" 9 "repos/octo/demo" main \
+  "repos/octo/demo/actions/workflows/9/runs?branch=main&per_page=10" "$1" \
+  "repos/octo/demo/compare/$MC...$HS" ahead "repos/octo/demo/compare/$MC...$HX" diverged \
+  "repos/octo/demo/compare/$H1...$HS" ahead > "$TMP/rest"; }
+EV=e9e9e9e9-0000000e; FL="filed pr $P41 OPEN $H1 -"
+fab "$ET" "$EV" "$NE" "$FL"; B0="$(sum "$ET")"
+rest "$(wfruns "$HS" success 2026-12-01T11:00:00Z)"
+ok "a named PR still open (or ready for review): open, nothing written" "$(evs "$ET"):$([ "$(sum "$ET")" = "$B0" ] && echo same)" "open $EV pr-not-merged rc=0:same"
+printf '%s MERGED %s %s\n' "$P41" "$H1" "$MC" > "$TMP/prs"
+rest "$(wfruns "$HS" failure 2026-12-01T11:00:00Z)"
+ok "a named run that is not success: open, nothing written" "$(evs "$ET"):$([ "$(sum "$ET")" = "$B0" ] && echo same)" "open $EV run-not-success rc=0:same"
+rest "$(wfruns "$HX" success 2026-12-01T11:00:00Z)"
+ok "an unrelated green run (does not contain the merge): open" "$(evs "$ET")" "open $EV no-run rc=0"
+rest "$(wfruns "$HS" success 2026-12-01T09:00:00Z)"
+ok "a green run from before the stamp: open" "$(evs "$ET")" "open $EV no-run rc=0"
+: > "$TMP/rest"
+ok "a failed run read is unknown: open, nothing written" "$(evs "$ET"):$([ "$(sum "$ET")" = "$B0" ] && echo same)" "open $EV unknown rc=0:same"
+cp "$TMP/prs" "$TMP/prs.ok"; : > "$TMP/prs"
+ok "a failed PR read is unknown: open" "$(evs "$ET")" "open $EV unknown rc=0"
+cp "$TMP/prs.ok" "$TMP/prs"; : > "$TMP/ghcalls"
+T0=$(date +%s)
+ok "a PR read past the cap (stub sleeps 30 s): open" "$(PR_STATES_CAP=1 STUB_GH_SLEEP=1 evs "$ET")" "open $EV unknown rc=0"
+ok "…killed at the cap, not waited out" "$([ $(( $(date +%s) - T0 )) -lt 10 ] && echo yes)" yes
+ok "…the default cap is 10 s" "$(grep -c '^cap="${PR_STATES_CAP:-10}"$' "$REPO/plugin/scripts/pr-states.sh")" 1
+rest "$(wfruns "$HX" success 2026-12-01T12:00:00Z "$HS" success 2026-12-01T11:00:00Z)"
+RC0="$(ls -A "$B/.loopd" | grep -c receipt)"
+ok "merged since filing, and a later green run contains its merge: closed" "$(evs "$ET")" "closed $EV Q1 rc=0"
+ok "…answered closed on evidence, no by" "$(bash "$FOLD" --list "$ET" answered_questions | grep -cE "^[0-9T:-]+Z · Q1: do: finish the agent's hand-off $EV .* --- closed on evidence: $P41 $RUN\$")" 1
+ok "…the status is unchanged" "$(grep -c '^status: in-review$' "$ET")" 1
+ok "…and no merge receipt is written" "$(ls -A "$B/.loopd" | grep -c receipt)" "$RC0"
+solo stopped 1791557000010
+ok "a hand-off closed on evidence is owed its resume" "$(run --owed "$ET" | sed -n '1p;3p' | paste -sd'|' -)" "owed $U9 $EV|answer: closed on evidence: $P41 $RUN"
+ok "…and is never closed twice" "$(evs "$ET")" "rc=0"
+
+fab "$ET" "$EV" "$NE" "filed pr $P41 MERGED $H1 $MC"
+ok "a PR already merged at filing is not evidence" "$(evs "$ET")" "open $EV not-open-at-filing rc=0"
+fab "$ET" "$EV" "$NE" ""
+ok "a PR with no filing record (filed before this) is not evidence" "$(evs "$ET")" "open $EV unrecorded rc=0"
+fab "$ET" "$EV" "merge $P41; re-login SSO" "$FL"
+ok "a job with no URL: open" "$(evs "$ET")" "open $EV no-url rc=0"
+fab "$ET" "$EV" "watch $RUN go green" ""
+ok "a run-only hand-off with no PR and no head: open" "$(evs "$ET")" "open $EV no-commit rc=0"
+fab "$ET" "$EV" "watch $RUN go green" "" https://github.com/octo/demo/pull/7 "$H1"
+rest "$(wfruns "$HS" success 2026-12-01T11:00:00Z)"
+ok "…with the task PR's head from the heads stamp: closed" "$(evs "$ET")" "closed $EV Q1 rc=0"
+U11="$(for i in $(seq 1 11); do printf 'merge https://github.com/octo/demo/pull/%s; ' "$i"; done)"
+fab "$ET" "$EV" "$U11" ""
+ok "11 URLs in one hand-off: open past the bound" "$(evs "$ET")" "open $EV over-bound rc=0"
+mk "$ET" in-review "$U9"
+for i in $(seq 1 21); do
+  h="$(printf 'e9e9e9e9-%08x' "$i")"
+  bash "$FOLD" --add "$ET" "Q$i: do: finish the agent's hand-off $h — its jobs are in AWAITING.md; answer done, or with what its next round should know" >/dev/null
+  printf '* %s needs handed off %s · hand-off %s · Q%s · session stopped by the tick · heads none\n' "$ST" "$U9" "$h" "$i" >> "$ET"
+  printf 'chase the vendor\n' > "$HO/$h.txt"
+done
+ok "21 hand-offs: 20 read, the rest deferred to the next tick" "$(ev "$ET" | cut -d' ' -f1 | sort | uniq -c | awk '{ print $2 "=" $1 }' | paste -sd' ' -)" "deferred=1 open=20 rc=0=1"
+fab "$ET" "$EV" "$NE" "$FL"; ET2="$T/task-081-evidence.md"; fab "$ET2" e9e9e9e9-0000000f "merge https://github.com/octo/demo/pull/42" "filed pr https://github.com/octo/demo/pull/42 OPEN $H1 -"
+printf '%s MERGED %s %s\nhttps://github.com/octo/demo/pull/42 OPEN %s -\n' "$P41" "$H1" "$MC" "$H1" > "$TMP/prs"; : > "$TMP/ghcalls"
+evs "$ET" "$ET2" >/dev/null
+ok "two tasks' PRs: one batched graphql read" "$(grep -c '^api graphql' "$TMP/ghcalls")" 1
+ok "step 4 runs --evidence before --owed" \
+   "$(grep -n 'session-handoff.sh --evidence <task-path>\|session-handoff.sh --owed <task-path>' "$S4" | cut -d: -f2- | sed 's/.*\(--[a-z]*\).*/\1/' | paste -sd' ' -)" "--evidence --owed"
+rm -f "$ET" "$ET.bak" "$ET2" "$ET2.bak"; all_blocked
+
 echo "== not its case, and unknown =="
 : > "$TMP/calls"
 ok "blocked with no needs" "$(one "$T/task-031-none.md")" "not-handed-off no-needs rc=1"
@@ -452,7 +576,7 @@ ok "the board says promotion only for a draft" "$(grep -c 'if t.get("status") ==
 
 echo "== the header's ranges =="
 ok "--help ends with the header's last line" "$(bash "$SH" --help | tail -1)" "# string did not. Reasoning: docs/pm-design.md#step-4. Verified by tests/session-handoff.test.sh."
-ok "usage ends with the synopsis's last line" "$(bash "$SH" 2>&1 | tail -1 | sed 's/^# *//')" "the task's \`assignee:\`, or \`not-owed accepted\` on \`done\`/\`accept\`"
+ok "usage ends with the synopsis's last line" "$(bash "$SH" 2>&1 | tail -1 | sed 's/^# *//')" "written) or \`deferred <id>\` (past 20 per call; next tick)"
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"

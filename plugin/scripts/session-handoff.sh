@@ -24,13 +24,18 @@
 #                                delivered it since, and the session has ended. A `qa-reviewer` filer
 #                                (last `* DISPATCH` above the hand-off) gets a fresh round of
 #                                the task's `assignee:`, or `not-owed accepted` on `done`/`accept`
+#   session-handoff.sh --evidence <task-doc>...
+#                             -> per open hand-off: `closed <id> Q<n>` (answered `closed on
+#                                evidence: <urls>`, no `by`), `open <id> <why>` (nothing
+#                                written) or `deferred <id>` (past 20 per call; next tick)
 #
 # A CHORE (every `needs` line `chore:`: a step before the merge its next round does not
 # need) is filed as `Q<n>: do: chore hand-off <id> …`, holds the merge as a hand-off does and
 # owes no round (`not-owed chore`). Never on `--busy` or a done task.
 #
 # A HAND-OFF writes the agent's `needs` VERBATIM (whitespace folded) to the per-clone,
-# ignored `$AB_HANDOFFS/<id>.txt`, which AWAITING.md renders — and the task gets only fixed
+# ignored `$AB_HANDOFFS/<id>.txt` (line 1, which AWAITING.md renders; then one `filed pr <url>
+# <STATE> <head> <merge>` line per PR URL it names, read at filing) — and the task gets only fixed
 # text the tick wrote: ONE `Q<n>: do: …hand-off <id>…` entry in `open_questions`, its
 # `### Q<n>` block, and a `needs handed off <uuid> · hand-off <id> · Q<n>` `# Notes` line, in
 # one atomic write, ending `· heads <sha|merged|unknown>…` per `pr:` URL from tick-delta.sh's
@@ -51,21 +56,28 @@ unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
-usage() { sed -n '7,26p' "$0" >&2; exit 2; }
+usage() { sed -n '7,30p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "session-handoff: python3 is required" >&2; exit 2; }
 
-task=""; jobs="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs"; owed=0; busy=0
+task=""; tasks=(); jobs="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs"; owed=0; busy=0; evidence=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --jobs-dir) [ $# -ge 2 ] || usage; jobs="$2"; shift 2 ;;
     --owed)     owed=1; shift ;;
     --busy)     busy=1; shift ;;
-    -h|--help)  sed -n '3,48p' "$0"; exit 0 ;;
+    --evidence) evidence=1; shift ;;
+    -h|--help)  sed -n '3,53p' "$0"; exit 0 ;;
     -*) usage ;;
-    *) [ -z "$task" ] || usage; task="$1"; shift ;;
+    *) tasks+=("$1"); shift ;;
   esac
 done
-[ -n "$task" ] || usage
+if [ "$evidence" = 1 ]; then
+  [ -n "${tasks[*]+x}" ] && [ "$owed$busy" = 00 ] || usage
+  PYTHONPATH="$HERE" python3 "$HERE/handoff-evidence.py" "$HERE" "$AB_HANDOFFS" "${tasks[@]}"
+  exit $?
+fi
+[ -n "${tasks[*]+x}" ] && [ "${#tasks[@]}" = 1 ] || usage
+task="${tasks[0]}"
 [ -f "$task" ] && [ -r "$task" ] || { echo "session-handoff: no readable task document: $task" >&2; exit 2; }
 
 fm="$(awk 'NR==1 && $0!="---" {exit} /^---$/ {n++; if (n==2) exit; next} n==1' "$task")"
@@ -106,7 +118,7 @@ delivered = r"\b(woke|resumed|dispatched) [0-9a-f-]{8,} for hand-off " + re.esca
 if any(re.search(delivered + r"|\bresume launched\b|\bspawned; session id unresolved\b", l) for l in notes[i + 1:]):
     print("not-owed already-resumed"); sys.exit(1)
 for e in answered.splitlines() + open_q.splitlines():
-    body = re.sub(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z by [^\n]*? · ", "", e, count=1)
+    body = re.sub(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z(?: by [^\n]*?)? · ", "", e, count=1)
     if body.startswith(q + ": do: ") and hid in body:
         head, sep, ans = body.rpartition(" --- ")
         if sep and ans.strip() and body.startswith(q + ": do: chore "):
@@ -193,11 +205,22 @@ heads_at() { # -> one token per `pr:` URL: its head, `merged`, or `unknown`; `no
   printf '%s' "${out# }"; [ -n "$out" ] || printf none
 }
 
+filed_prs() { # -> `filed pr <url> <STATE> <head> <merge>` per PR URL in the needs (10 at most)
+  local prs st u l
+  prs="$(printf '%s\n' "$needs" | grep -oE 'https://[A-Za-z0-9.-]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+' | awk '!s[$0]++' | head -10)"
+  [ -n "$prs" ] || return 0
+  st="$(bash "$HERE/pr-states.sh" $prs 2>/dev/null)" || st=""
+  for u in $prs; do
+    l="$(U="$u" awk '$1 == ENVIRON["U"] { print; exit }' <<<"$st")"
+    printf 'filed pr %s\n' "${l:-$u unknown - -}"
+  done
+}
+
 # ONE atomic write: the entry, its block and the note land together or not at all, on a
 # copy beside the task that replaces it only after it reads back.
 file_it() { # -> prints Q<n>
   mkdir -p "$store" && { [ -f "$store/.gitignore" ] || printf '*\n' > "$store/.gitignore"; } \
-    && printf '%s\n' "$needs" > "$store/$hid.txt" || return 2
+    && printf '%s\n' "$needs" > "$store/$hid.txt" && filed_prs >> "$store/$hid.txt" || return 2
   local qn n entry tmp="$(dirname "$task")/.session-handoff.$$.md"
   # The highest number in use ANYWHERE: an `advisor: Q1:` entry and a `### Q1` heading
   # both hold their number, and a second `### Q1` would answer the wrong block.
@@ -279,7 +302,7 @@ done = r"(?:^|· )%s: do: (?:chore|finish the agent's) hand-off %s .* --- \S" % 
 if not any(re.search(done, e) for e in ans.splitlines()):
     sys.exit(1)
 try:
-    old = re.sub(r"\s+", " ", open(os.path.join(store, hid + ".txt"), encoding="utf-8").read()).strip()
+    old = re.sub(r"\s+", " ", open(os.path.join(store, hid + ".txt"), encoding="utf-8").read().split("\n")[0]).strip()
 except OSError:
     sys.exit(1)
 if old != needs:

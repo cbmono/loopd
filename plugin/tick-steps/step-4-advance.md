@@ -110,6 +110,22 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
      first field>` to answer it. A stalled resume (below) is checked first.
    - **`not-blocked <state>`** — the rows above apply. **Exit 2** — unknown: change nothing.
 
+   **A hand-off closes on evidence before the human answers it.** Once per tick, after step
+   2's fold and before `--owed`, run it once over every task whose `# Notes` carry a
+   `needs handed off` line, each task named once:
+
+   ```bash
+   ${CLAUDE_PLUGIN_ROOT}/scripts/session-handoff.sh --evidence <task-path>...
+   ```
+
+   **`closed <id> Q<n>`** — every job named a URL, each PR it named was open at filing and
+   is merged now, and each run or workflow it named has a default-branch run concluding
+   `success` after the hand-off whose head contains the commit it waited on: the entry is
+   answered `closed on evidence: <urls>` with no `by`, and `--owed` below owes its round as
+   for a human answer. It writes no status and no merge receipt. **`open <id> <why>`** and
+   **`deferred <id>`** (past 20 hand-offs; next tick) write nothing: the row waits for the
+   human as before.
+
    **A hand-off's round is RESUMED once the human has answered it** — same task, same PR
    (`CONVENTIONS.md` → "A subagent works ONE task"). For EVERY task whose `# Notes` carry a
    `needs handed off` line, whatever its status — `in-progress`, `in-review` or `blocked` —

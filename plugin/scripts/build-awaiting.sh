@@ -183,7 +183,7 @@ tr = tr if re.fullmatch(r"[\w.-]+/[\w.-]+", tr) else ""
 owner = tr.split("/")[0] if tr else org
 known = set(known.split()) | ({tr.split("/")[1]} if tr else set())
 try:
-    text = open(path, encoding="utf-8").read().strip()
+    text = open(path, encoding="utf-8").read().split("\n")[0].strip()
 except OSError:
     text = ""
 if not text:
