@@ -38,7 +38,7 @@ out="$(mktemp "${TMPDIR:-/tmp}/pr-states.XXXXXX")" || exit 2
 trap 'rm -f "$out"' EXIT
 gh api graphql --hostname "$host" -f query="$q" > "$out" 2>/dev/null </dev/null &
 pid=$!
-( sleep "$cap"; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+( sleep "$cap"; kill "$pid" 2>/dev/null; sleep 2; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &
 dog=$!
 wait "$pid"; rc=$?
 kill "$dog" 2>/dev/null
