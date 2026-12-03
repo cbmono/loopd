@@ -7,8 +7,8 @@
 # No --decision: print last_blocker and the escalation note, write nothing. With one: a
 # `# Notes` line stamped `by <login>`, stall_count 0, status ready, committed as the human.
 # --grant: only the `grant —` line, on any status, committed and pushed the same way.
-# Exit: 0 done · 1 refused, one sentence · 2 usage · 3 a write failed · 4 committed, but the
-#       commit or push failed — nothing forced. Reasoning: interactive-board/task-003.
+# Exit: 0 done · 1 refused, one sentence · 2 usage · 3 a write failed, or the doc was dirty
+#       4 committed, but the commit or push failed — nothing forced. Reasoning: interactive-board/task-003.
 set -uo pipefail
 unset CDPATH
 
@@ -65,6 +65,11 @@ fi
 decision="$(printf '%s ' ${words[@]+"${words[@]}"} | tr '\n\t\r' '   ' | sed 's/  */ /g; s/^ //; s/ $//')"
 [ -n "$decision" ] || usage
 
+dir="$(cd "$(dirname "$doc")" && pwd -P)"
+if git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1 &&
+   [ -n "$(git -C "$dir" status --porcelain -- "$(basename "$doc")")" ]; then
+  echo "unblock: $doc has uncommitted changes; commit or discard them first" >&2; exit 3
+fi
 login="$(bash "$HERE/decision-stamp.sh" --instance "$inst" --self 2>/dev/null)"
 [ -n "$login" ] || login="<unknown>"
 line="- $(date -u +%Y-%m-%dT%H:%M:%SZ) by $login: $kind — $decision"
@@ -104,7 +109,6 @@ PY
 if [ "$kind" = grant ]; then subj="grant on $task"; echo "grant recorded on $task: $decision"
 else subj="unblock $task"; echo "unblocked $task: back to ready with your decision — the next tick dispatches it."; fi
 
-dir="$(cd "$(dirname "$doc")" && pwd -P)"
 root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "not a git work tree: nothing committed"; exit 0; }
 ( cd "$root" && bash "$HERE/commit-as.sh" human "docs: $subj" --stage -- "$dir/$(basename "$doc")" >/dev/null ) ||
   { echo "unblock: recorded, but the commit failed — commit it by hand" >&2; exit 4; }

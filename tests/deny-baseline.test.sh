@@ -1302,6 +1302,29 @@ ok "the same commit in a product repo passes" "$(verdict_agent_in "$BLB" "$GITRE
 ok "…and commit-as.sh is not this rule's"  "$(verdict_agent_in "$BLB" "$BLB" "bash /opt/loopd/plugin/scripts/commit-as.sh software-engineer m --stage -- projects/x.md")" "allow"
 ok "the human commits the changed baseline" "$(verdict_from "$BLB" "$BLB" 'git commit -qam x')" "allow"
 
+echo
+echo "== agent_commits_as_human — any session with an agent_type may not promote or commit as the human; the main thread may"
+ok "the bg-agent fixture carries agent_type and no agent_id" \
+   "$(jq -r '[has("agent_type"), has("agent_id")] | map(tostring) | join(",")' "$REPO/tests/fixtures/hook-payloads/bg-agent.PreToolUse.Bash.json")" "true,false"
+H=deny:agent_commits_as_human
+PROM="bash /opt/loopd/plugin/scripts/promote.sh projects/p/tasks/task-001-a.md projects/p/tasks/task-002-b.md"
+CAH="bash /opt/loopd/plugin/scripts/commit-as.sh human 'docs: promote' --stage -- projects/p/tasks/task-001-a.md"
+ok "a subagent's promote.sh is refused, the rule named"      "$(verdict_agent "$INSTROOT" "$PROM")" "deny:agent_commits_as_human"
+ok "…and its commit-as.sh human"                             "$(verdict_agent "$INSTROOT" "$CAH")" "$H"
+ok "a top-level --bg --agent session's promote.sh is refused" "$(verdict_bg "$INSTROOT" loopd:software-engineer "$PROM")" "$H"
+ok "…and its commit-as.sh human"                             "$(verdict_bg "$INSTROOT" loopd:software-engineer "$CAH")" "$H"
+ok "…from a target-repo worktree too"                        "$(verdict_bg "$GITREPO" loopd:software-engineer "$CAH")" "$H"
+ok "…the script run directly"                                "$(verdict_agent "$INSTROOT" "promote.sh projects/p/tasks/task-001-a.md")" "$H"
+ok "…after a cd"                                             "$(verdict_agent "$INSTROOT" "cd $INSTROOT && commit-as.sh human m -- a.md")" "$H"
+ok "…inside bash -c"                                         "$(verdict_agent "$INSTROOT" "bash -c 'commit-as.sh human m -- a.md'")" "$H"
+ok "the MAIN thread runs promote.sh untouched"               "$(verdict "$INSTROOT" "$PROM")" "allow"
+ok "…and commit-as.sh human"                                 "$(verdict "$INSTROOT" "$CAH")" "allow"
+ok "an agent's commit-as.sh as its role is untouched"        "$(verdict_agent "$INSTROOT" "bash /opt/loopd/plugin/scripts/commit-as.sh software-engineer m --stage -- a.md")" "allow"
+ok "…and a bg agent's"                                       "$(verdict_bg "$INSTROOT" loopd:software-engineer "commit-as.sh project-manager m -- a.md")" "allow"
+ok "…grepping or reading promote.sh"                         "$(verdict_agent "$INSTROOT" "grep -n status plugin/scripts/promote.sh && cat plugin/scripts/commit-as.sh")" "allow"
+ok "…running the promote harness"                            "$(verdict_bg "$GITREPO" loopd:software-engineer "bash tests/promote.test.sh")" "allow"
+ok "…and a commit message that names human"                  "$(verdict_agent "$INSTROOT" "commit-as.sh software-engineer 'docs: human commit-as.sh promote' -- a.md")" "allow"
+
 # EVERY RULE MUST BE EXERCISED HERE. Without this, a rule added to `RULES` and never tested
 # is exactly the false comfort this baseline exists to avoid — it ships, it is documented,
 # and nobody has ever seen it fire.

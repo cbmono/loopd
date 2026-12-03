@@ -1083,6 +1083,8 @@ deterministic check covers.
 and each is the human's **absolutely** unless a project explicitly delegates it (next
 paragraph) — there is no third way for the loop to acquire either:
 1. **Promote `draft → ready`** — the only way work enters execution. By default the PM never sets `ready`.
+   `scripts/promote.sh <task-doc>...` promotes several in one commit as the human; `deny-destructive.sh`'s
+   `agent_commits_as_human` refuses it, and `commit-as.sh human`, in any session with an `agent_type`.
 2. **Merge the PR(s)** — by default the PM never merges; it only *reflects* a merge by setting `done`.
 
 **Delegated authority (optional, and off by default).** A project's `autonomy` field

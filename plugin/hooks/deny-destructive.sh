@@ -153,6 +153,7 @@ CMD="$(printf '%s' "$payload" | jq -r '.tool_input.command // ""' 2>/dev/null ||
 # WHY agent_id). Most rules below are command-shape rules that apply to every session; the
 # session-scoped ones read these two and say so in their own header — `subagent_push_default`,
 # `kb_apply_human_docs` and `subagent_merge`'s APPROVAL half fire only for a dispatched agent,
+# `agent_commits_as_human` for any session with an `agent_type`,
 # `launcher_diagnoses_nothing` only for the main thread, and `subagent_merge`'s MERGE half
 # for every caller in a bundle session, reading `agent_type` as the role rather than as a
 # presence test.
@@ -402,7 +403,7 @@ covers() { # <p> <x>
 # the tools falls through in microseconds. Narrowing one of these silently disables part of
 # a rule, so derive it from the rule body, and note that the deny half of that rule's tests
 # is what proves the filter still lets the real shapes through.
-RULES="terraform_destroy k8s_irreversible_delete k8s_production_target sql_destructive_remote rm_rf_repo_root force_push_protected secret_exfiltration credential_write subagent_merge subagent_push_default kb_apply_human_docs baseline_write launcher_diagnoses_nothing"
+RULES="terraform_destroy k8s_irreversible_delete k8s_production_target sql_destructive_remote rm_rf_repo_root force_push_protected secret_exfiltration credential_write subagent_merge subagent_push_default kb_apply_human_docs baseline_write agent_commits_as_human launcher_diagnoses_nothing"
 
 # --- terraform_destroy --------------------------------------------------------------- #
 # JUSTIFIED BY: `destroy` deletes real infrastructure and there is no legitimate agent
@@ -1776,6 +1777,38 @@ rule_baseline_write() {
           return 0
         fi ;;
     esac
+  done <<EOF
+$(stages "$1")
+EOF
+  return 1
+}
+
+# --- agent_commits_as_human ---------------------------------------------------------- #
+# JUSTIFIED BY: draft→ready is the human's gate, and `commit-as.sh human` skips the promotion
+# guard, so an agent running it or `promote.sh` promotes under the human's name. NARROW ENOUGH
+# TO KEEP: the main thread runs both; an agent's `commit-as.sh <role>`, reading or grepping
+# either script, and `tests/promote.test.sh` all pass — except inside `bash -c`, whose one
+# string naming the script is refused: it fails closed.
+rule_agent_commits_as_human() {
+  agent_type_refused || return 1
+  case "$1" in *promote.sh*|*commit-as.sh*) ;; *) return 1 ;; esac
+  local stage c w run prev
+  while IFS= read -r stage; do
+    [ -n "$stage" ] || continue
+    c="$(first_word "$stage")" || continue
+    case "$c" in promote.sh|commit-as.sh|bash|sh|zsh|dash|ksh|source|.|eval|claude) ;; *) continue ;; esac
+    run=0; prev=""
+    while IFS= read -r w; do
+      case "${w##*/}" in promote.sh) run=1 ;; esac
+      [ "$prev" = commit-as.sh ] && [ "$w" = human ] && run=1
+      prev="${w##*/}"
+    done <<EOT
+$(tokens_of "$stage")
+EOT
+    if [ "$run" = 1 ]; then
+      printf '`promote.sh` and `commit-as.sh human` commit under the human'"'"'s name, and draft→ready is the human'"'"'s gate, so a session with an `agent_type` may not run them. Promote from the main thread: the human types `prom`, or runs `plugin/scripts/promote.sh <task-doc>...` in their own terminal. Commit your own work as your role: `commit-as.sh <role>`.'
+      return 0
+    fi
   done <<EOF
 $(stages "$1")
 EOF

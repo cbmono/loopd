@@ -68,6 +68,7 @@ pr-verdict-clearance.sh writing records a clearance receipt for the PR it reads
 print-board.sh read-only
 project-inputs.sh writing --release rewrites a project's inputs field
 project-paused.sh read-only
+promote.sh writing commits and pushes the named tasks as ready
 prompt-cost.sh read-only
 prune-state.sh writing --apply removes aged per-machine files under .loopd
 prune-worktrees.sh read-only
