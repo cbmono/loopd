@@ -1069,6 +1069,17 @@ test('NEEDS YOU ends with the snapshot\'s all-at-once line, unnumbered, and draw
   await ui2.press({ key: 'refresh' })
   expect((await rowsOf(ui2)).some(r => r.includes('All items at once'))).toBe(false)
   await ui2.unmount()
+
+  // Two decision reviews draw as one row, so position 4 has no fourth row: no line.
+  const runs = { ...snap, awaiting_items: [{ verb: 'review', slug: 'ship', task: '', decision: 'D1' }, { verb: 'review', slug: 'ship', task: '', decision: 'D2' }, ...snap.awaiting_items.slice(0, 2)], awaiting_all: 'ok 1 2; prom 3 4' }
+  w.files.set(SNAPSHOT, { text: JSON.stringify(runs), mtimeMs: 3000 })
+  w.files.set(COUNTS, { text: JSON.stringify(countsOf(runs)), mtimeMs: 3000 })
+  const ui3 = await $.ui.mount({ ...NARROW, surface: 'terminal' })
+  await ui3.press({ key: 'refresh' })
+  const rows3 = await rowsOf(ui3)
+  expect(rows3.some(r => r.includes('(2 decisions)'))).toBe(true)
+  expect(rows3.some(r => r.includes('All items at once'))).toBe(false)
+  await ui3.unmount()
 })
 
 function section(rows: string[], h: string): string[] {

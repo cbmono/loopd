@@ -461,7 +461,7 @@ add() { case "$2" in answer|grant|prom|unblock|close|merge|held) carried "$2" "$
         [ "$2" = prom ] && row_design+=("$cur_design") || row_design+=("")
         row_tok+=("$(all_tok "$2" "$CARRIED$cur_grant")"); }
 all_tok() { # <verb> <row text> -> its token in the all-at-once line, or nothing
-  printf '%s' "$2" | grep -qiE 'warning|recommended: (wait|don.?t|do not)' && return 0
+  printf '%s' "$2" | grep -qiE '^  > warning: |recommended: (wait|don.?t|do not)' && return 0
   case "$1" in
     prom|merge) printf '%s' "$2" | grep -qiE '^(unverified|stale|no design yet) |(^|[^[:alpha:]])wait([^[:alpha:]]|$)' \
                   || { [ "$1" = prom ] && printf prom || printf mrg; } ;;

@@ -38,7 +38,7 @@ SKILL="$REPO/plugin/skills/answer/SKILL.md"
 tools() { sed -n 's/^allowed-tools: //p' "$1" | tr ',' '\n' | sed 's/^ *//' | grep -cx Edit; }
 ALLLINE='**The all-at-once line takes each named row'"'"'s recommendation.** A reply that is its span as printed (`prom 1 2; ok 3`) acts on every row it names, an `ans N` in it included'
 TYPED='`prom` and `mrg` act from it only because the reply types them.'
-MAPFIRST='**Map its numbers to task paths before the first action.**'
+MAPFIRST='**Map every number to its document path before acting.**'
 ANSEXC='**never answered on the owner'"'"'s behalf** but by the typed all-at-once line.'
 EXEMPT='A lone merge or close whose verb is the advice carries none; a choice, or advice other than the verb (wait), keeps it.'
 
@@ -53,7 +53,7 @@ ok "an answer is one answer.sh call, never a hand edit"  "$(saw "$S" "$ANSWERSH"
 ok "a conditional grant is answer.sh --grant, never memory" "$(saw "$S" "$GRANT")" yes
 ok "the all-at-once line takes each row's recommendation, ans included" "$(saw "$S" "$ALLLINE")" yes
 ok "…prom and mrg act from it only because they are typed" "$(saw "$S" "$TYPED")" yes
-ok "…every number is mapped to its task path before the first action" "$(saw "$S" "$MAPFIRST")" yes
+ok "…every number is mapped to its task or project document before acting" "$(saw "$S" "$MAPFIRST")" yes
 ok "…and its ans N is the named exception to answering for the owner" "$(saw "$S" "$ANSEXC")" yes
 ok "the PM never relays the line into a tick report" \
    "$(saw "$(flatten < "$REPO/plugin/agents/project-manager.md")" '**never `AWAITING.md`'"'"'s all-at-once line**')" yes

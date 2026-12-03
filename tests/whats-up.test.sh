@@ -286,6 +286,9 @@ ok "two rows, one left out: fewer than two remain, no line" "$(grep -cE '^[0-9]+
 abundle; t task-04-c draft; t task-05-d draft; arender
 sed -i.bak 's/`prom 1 2`/`prom 1 9`/' "$A/.loopd/AWAITING.md"
 ok "a line naming a row the list does not have is not printed" "$(grep -c 'All items at once' <<<"$(arun)")" 0
+abundle; t task-02-a draft "Q1: which flags?"; t task-03-b draft "Q1: which flags?"
+sed -i.bak 's/^Recommendation: blue$/Recommendation: enable compiler warnings/' "$A"/projects/p/tasks/*.md; arender
+ok "a recommendation that names warnings is not a warned row" "$(allof "$(arun)")" '`ans 1 2`'
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

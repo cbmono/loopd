@@ -137,7 +137,7 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
 - **The all-at-once line takes each named row's recommendation.** A reply that is its span
   as printed (`prom 1 2; ok 3`) acts on every row it names, an `ans N` in it included (each
   `### Q<n>` recommendation; a bare `ans N` still opens them). `prom` and `mrg` act from it
-  only because the reply types them. **Map its numbers to task paths before the first action.**
+  only because the reply types them. **Map every number to its document path before acting.**
 - **A range acts only on rows of the typed verb**: any other row in it, or a list replaced
   since printing, gets a one-line confirmation and no action.
 - **A list a tick, agent report or board refresh has replaced since you printed it is

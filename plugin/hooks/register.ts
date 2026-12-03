@@ -1017,7 +1017,7 @@ function draw($: any, e: any, now: number): any {
           seg(' '.repeat(cols(head) - cols(num) - cols(x.verb)), NEEDS_YOU), ...tail(lines[0]!))))
         for (const l of lines.slice(1)) rows.push(band(row(seg(' '.repeat(cols(head))), ...tail(l))))
       })
-      if (b.items && b.all && need.length) {
+      if (b.items && b.all && need.length === b.items.length) {
         const pre = 'All items at once, with the recommendations:', room = Math.max(1, W - 3)
         const cmd = (s: string) => seg(s, chip({ ...HINT, bold: true }))
         rows.push(line(' '))
