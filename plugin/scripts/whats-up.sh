@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
 # whats-up.sh — reprint AWAITING.md's rows as a numbered `Needs you:` block, each ending with
-# its reply as inline code (`prom 3`; a reply two rows share gets one combined line), from the
-# instance root, and end every output with one `working:` line. Reads that file,
+# its reply as inline code (`prom 3`; a reply two rows share gets one combined line), then
+# AWAITING.md's all-at-once line, from the instance root, and end every output with one
+# `working:` line. Reads that file,
 # `tick-lock.sh status` and `agent-sessions.sh working` (the owner's ask, 2026-11-02: which
 # agents are working, on which task), nothing else: no task document of its own, no `gh`, no
 # `git`, so it never becomes a second status view (docs/conventions.md #3).
@@ -14,6 +15,7 @@ set -uo pipefail
 unset CDPATH
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$here/bundle-paths.sh" || exit 2
+. "$here/counts.sh" || exit 2
 
 # On EXIT, so no path that prints can end without it. Unknown is never `none`.
 working_line() {
@@ -99,8 +101,8 @@ items="$(printf '%s\n' "$items" | awk -v inst="$inst" '
     print out line }')"
 
 echo "ℹ️ **Needs you:**"
-# Reply tokens, then one line per shared token.
-printf '%s\n' "$items" | awk '
+# Reply tokens, one line per shared token, then AWAITING.md's all-at-once line.
+printf '%s\n' "$items" | awk "$(cat "$here/lib/reply-ranges.awk")"'
   function tok(v) {
     if (v == "prom" || v == "approve") return "prom"
     if (v == "merge") return "mrg"
@@ -118,15 +120,11 @@ printf '%s\n' "$items" | awk '
   END {
     for (i = 1; i <= k; i++) {
       t = order[i]; if (n[t] < 2) continue
-      out = t
-      for (j = 1; j <= n[t]; j = e + 1) {
-        e = j; while (e < n[t] && nums[t, e + 1] == nums[t, e] + 1) e++
-        if (e - j >= 2) out = out " " nums[t, j] "-" nums[t, e]
-        else for (x = j; x <= e; x++) out = out " " nums[t, x]
-      }
-      printf "`%s`\n", out
+      printf "`%s`\n", ranged(t)
     }
   }'
+all="$(ab_all_at_once .)"
+[ -z "$all" ] || echo "$AB_ALL_AT_ONCE\`$all\`"
 echo
 echo "$fresh"
 echo "$tick"

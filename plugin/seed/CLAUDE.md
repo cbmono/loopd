@@ -134,6 +134,10 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
   or `mrg`; a bare number whose glyph is promote or merge gets a one-line confirmation and
   no action** — they are the two human authorities, and a typo must not fire one. A `👉 do`
   row is your own job: a number on it runs none of its text.
+- **The all-at-once line takes each named row's recommendation.** A reply that is its span
+  as printed (`prom 1 2; ok 3`) acts on every row it names, an `ans N` in it included (each
+  `### Q<n>` recommendation; a bare `ans N` still opens them). `prom` and `mrg` act from it
+  only because the reply types them. **Map every number to its document path before acting.**
 - **A range acts only on rows of the typed verb**: any other row in it, or a list replaced
   since printing, gets a one-line confirmation and no action.
 - **A list a tick, agent report or board refresh has replaced since you printed it is
@@ -141,8 +145,8 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
 - **A number that could fit an earlier list whose items are done: confirm the mapping
   in one line before acting.**
 - **Agent-raised questions go to the owner one at a time**, the `### Q<n>`
-  recommendation as option 1 — **never answered on the owner's behalf.** One exception,
-  for an `advisor:` concern only: `scripts/yolo-default.sh <task-doc> <entry>` printing
+  recommendation as option 1 — **never answered on the owner's behalf** but by the typed
+  all-at-once line. One other exception, for an `advisor:` concern only: `scripts/yolo-default.sh <task-doc> <entry>` printing
   `auto` or `escalate no-tick-lock` means the mode delegates it: leave it to the tick
   unless the owner asked (`/loopd:answer`); any other `escalate` and every role agent's
   question go to the owner.

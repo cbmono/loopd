@@ -54,6 +54,11 @@
 # this script never runs git. With no --facts it reads presence only. Never on research.
 # It is marked `no design yet` while its project has no design.md (never on research).
 #
+# Two or more rows that carry a recommendation, or whose verb is the advice (a prom with no
+# facts or design mark, a review, a merge), end the section with one unnumbered all-at-once
+# line of their reply tokens by row position. A warned row, unblock, close and an answer or
+# grant with any unrecommended question are left out (needs-you-prom-verb D7, D9).
+#
 # A task's newest `# Notes` grant (`answer.sh --grant`) trails each of its rows as display-only
 # text: it never adds, drops or reorders a row, and only a typed `prom` or `mrg` acts.
 #
@@ -433,7 +438,7 @@ design_mark() { # <task> <project.md> -> "no design yet · " or nothing
 # greps the `* ` literally.
 row() { printf '* %s **%s** — [%s](%s) · %s\n' "$1" "$2" "$3" "$4" "$5"; }
 
-row_txt=(); row_node=(); row_sev=(); row_design=(); cur_design=""; cur_grant=""
+row_txt=(); row_node=(); row_sev=(); row_design=(); row_tok=(); cur_design=""; cur_grant=""; all_rec=0
 node_lines=""; node=0
 sev_of() { case "$1" in grant) echo 0 ;; unblock) echo 1 ;; do) echo 2 ;; answer) echo 3 ;; review) echo 4 ;;
                         prom) echo 5 ;; merge) echo 6 ;; held) echo 6 ;; close) echo 7 ;; continue) echo 8 ;; inputs) echo 9 ;;
@@ -453,7 +458,17 @@ carried() { # <verb> <link> <fresh>
 }
 add() { case "$2" in answer|grant|prom|unblock|close|merge|held) carried "$2" "$4" "$5" ;; *) CARRIED="$5" ;; esac
         row_txt+=("$(row "$1" "$2" "$3" "$4" "$CARRIED$cur_grant")"); row_node+=("$node"); row_sev+=("$(sev_of "$2")")
-        [ "$2" = prom ] && row_design+=("$cur_design") || row_design+=(""); }
+        [ "$2" = prom ] && row_design+=("$cur_design") || row_design+=("")
+        row_tok+=("$(all_tok "$2" "$CARRIED$cur_grant")"); }
+all_tok() { # <verb> <row text> -> its token in the all-at-once line, or nothing
+  printf '%s' "$2" | grep -qiE '^  > warning: |recommended: (wait|don.?t|do not)' && return 0
+  case "$1" in
+    prom|merge) printf '%s' "$2" | grep -qiE '^(unverified|stale|no design yet) |(^|[^[:alpha:]])wait([^[:alpha:]]|$)' \
+                  || { [ "$1" = prom ] && printf prom || printf mrg; } ;;
+    review) printf ok ;;
+    answer|grant) [ "$all_rec" = 0 ] || printf ans ;;
+  esac
+}
 # A live task becomes a sort node whether or not it renders a row, so an edge through an
 # in-progress or other-owner task still orders what it separates.
 add_node() { # <file> <rel> <slug>
@@ -527,7 +542,7 @@ for pm in "$inst"/projects/*/project.md; do
     # UNANSWERED questions only: an entry carrying ` --- ` is answered and belongs to
     # step 2's fold, not to the human's queue.
     # A --trailer replaces the question text, never its recommendation: that follows it.
-    qs=""; qr=""; qn=0
+    qs=""; qr=""; qn=0; qall=1
     qlist="$(entries "$f" open_questions)" || fail3 "cannot read open_questions in $rel"
     while IFS= read -r e; do
       [ -n "$e" ] || continue
@@ -538,15 +553,18 @@ for pm in "$inst"/projects/*/project.md; do
       esac
       r="$(rec_of "$f" "$e")"
       if is_grant "$e"; then
+        all_rec=0; [ "${r#recommended: }" = "$r" ] || all_rec=1
         if [ -n "$trail" ]; then add "🧰" grant "$t" "$rel" "$trail${r:+ (${e%%:*} $r)}"
         else add "🧰" grant "$t" "$rel" "$e${r:+ ($r)}"; fi
         continue
       fi
       qs="${qs:+$qs; }$e${r:+ ($r)}"
+      [ "${r#recommended: }" != "$r" ] || qall=0
       [ -z "$r" ] || qr="${qr:+$qr; }${e%%:*} $r"
     done <<EOF
 $qlist
 EOF
+    all_rec=$qall
     if [ -n "$qs" ] && [ -n "$trail" ]; then add "❓" answer "$t" "$rel" "$trail${qr:+ ($qr)}"
     elif [ -n "$qs" ]; then add "❓" answer "$t" "$rel" "$qs"; fi
 
@@ -672,9 +690,11 @@ if [ "$(printf '%s\n' "$ord" | grep -cE '^[0-9]+$')" != "$nrow" ] \
   ord="$(seq 0 $((nrow - 1)) 2>/dev/null)"
 fi
 [ "$nrow" -gt 0 ] || ord=""
-linked=" "
+linked=" "; pos=0; all=""
 while IFS= read -r i; do
   [ -n "$i" ] || continue
+  pos=$((pos + 1)); [ -z "${row_tok[$i]}" ] || all="$all${row_tok[$i]} $pos
+"
   dz="${row_design[$i]}"
   # One design link per project: its first promote row in render order, never again.
   if [ -n "$dz" ] && [ "${linked#* "$dz" }" = "$linked" ]; then
@@ -691,6 +711,13 @@ EOF
 n="$(printf '%s' "$rows" | ab_need_you "$inst" -)" || fail3 "cannot count the rows"
 body="$rows"
 [ -n "$rows" ] || body="_None._
+"
+all="$(printf '%s' "$all" | awk "$(cat "$HERE/lib/reply-ranges.awk")"'
+  { if (!($1 in n)) order[++k] = $1; nums[$1, ++n[$1]] = $2 }
+  END { if (NR < 2) exit
+        for (i = 1; i <= k; i++) printf "%s%s", (i > 1 ? "; " : ""), ranged(order[i]) }')"
+[ -z "$all" ] || body="$body
+$AB_ALL_AT_ONCE\`$all\`
 "
 
 tmp="$out.tmp.$$"

@@ -107,7 +107,10 @@ SEED="$REPO/plugin/seed/CLAUDE.md"
 # 16775 -> 16989 (needs-you-prom-verb/task-001, 2026-12-02). +214 bytes, 3 lines: the reply
 # token allowed after `Recommend:`, the `3-19` range form, and the rule that a range acts only
 # on rows of the typed verb; the owner chose the raise over a cut. Measured, not rounded.
-CEILING=16989
+# 16989 -> 17400 (needs-you-prom-verb/task-004, 2026-12-03). +411 bytes, 5 lines: the typed
+# all-at-once line takes each row's recommendation, `ans N` included (the owner's Q4 amends the
+# never-on-the-owner's-behalf rule), and its numbers map to paths first (Q10). Measured, not rounded.
+CEILING=17400
 
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-58s (%s)\n' "$1" "$2"; pass=$((pass+1))

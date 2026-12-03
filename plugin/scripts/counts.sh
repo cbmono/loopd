@@ -13,6 +13,8 @@
 #   ab_need_you <root> [-] prints CNT_NEED_YOU: one per AWAITING.md row, a run of one project's
 #                           `review` rows on `D<n>:` decisions once, as register.ts collapses
 #                           them; `-` reads the rows on stdin (build-awaiting.sh's new body)
+#   ab_all_at_once <root>   prints AWAITING.md's all-at-once tokens (`prom 1 2; ok 3`), or
+#                           nothing unless every number names one of two or more rows
 #   ab_write_counts <root>  writes them to AB_COUNTS (temp + mv), `?` as null, no free text
 #                           but the in-session agents' one-line descriptions,
 #                           plus plugin_version (this plugin's VERSION; omitted unless x.y.z)
@@ -138,6 +140,20 @@ ab_need_you() {
     }
     END { print n + 0 }
   ' "$f"
+}
+
+AB_ALL_AT_ONCE='All items at once, with the recommendations: '
+ab_all_at_once() { # <root> -> the tokens of AWAITING.md's all-at-once line, or nothing when unshaped
+  awk -v pre="$AB_ALL_AT_ONCE" '
+    /^##[[:space:]].*Awaiting you/ { inblk = 1; next }
+    inblk && /^##[[:space:]]/      { exit }
+    inblk && /^[[:space:]]*\* /    { rows++; next }
+    inblk && line == "" && index($0, pre "`") == 1 { line = substr($0, length(pre) + 2); sub(/`$/, "", line) }
+    END {
+      if (rows < 2 || line !~ /^(prom|mrg|ok|ans)( [0-9]+(-[0-9]+)?)+(; (prom|mrg|ok|ans)( [0-9]+(-[0-9]+)?)+)*$/) exit
+      s = line; gsub(/[^0-9]+/, " ", s); k = split(s, x, " ")
+      for (i = 1; i <= k; i++) if (x[i] + 0 < 1 || x[i] + 0 > rows) exit
+      print line }' "$1/$AB_AWAITING"
 }
 
 _ab_jnum() { case "$2" in ''|*[!0-9]*) printf -v "$1" null ;; *) printf -v "$1" '%s' "$2" ;; esac; }
