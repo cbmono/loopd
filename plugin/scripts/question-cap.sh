@@ -20,6 +20,7 @@ command -v python3 >/dev/null 2>&1 || { echo "question-cap: python3 is required"
 task="$1"; shift
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/question-cap.XXXXXX")" || exit 2
+read_sum="$(cksum < "$task")" || exit 2
 trap 'rm -rf "$TMP"' EXIT
 for k in advisor_notes open_questions answered_questions; do
   bash "$FOLD" --list "$task" "$k" > "$TMP/$k" 2>"$TMP/err" \
@@ -38,7 +39,7 @@ STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z(?: by ([^ ]+))? · ")
 HEAD = re.compile(r"^(?:task-\d+(?: task-\d+)*: )?(?:(?:BLOCKER|WARNING|SUGGESTION) )?(?:(?:pre-mortem|paraphrase): )?")
 MARK = re.compile(r" · (?:deferred|merged: Q\d+)$")
 TAG = re.compile(r" \[class: ([a-z-]+)\]$")
-CITE = re.compile(r"([A-Za-z0-9_./-]+\.[A-Za-z0-9]+) ?:(\d+(?:-\d+)?)")
+CITE = re.compile(r"(?<![^\s(\x60'\",;])([^\s(\x60'\",;]+\.[A-Za-z0-9]+) ?:(\d+(?:-\d+)?)")
 
 
 def lines(name):
@@ -174,6 +175,7 @@ if [ -f "$TMP/doc" ]; then
       || { rm -f "$stage"; echo "question-cap: the rewrite moved $k; nothing written" >&2; exit 3; }
   done
   [ "$got" = "$(cat "$TMP/new")" ] || { rm -f "$stage"; echo "question-cap: advisor_notes did not round-trip; nothing written" >&2; exit 3; }
+  [ "$(cksum < "$task")" = "$read_sum" ] || { rm -f "$stage"; echo "question-cap: $task changed while it was read; nothing written" >&2; exit 3; }
   mv "$stage" "$task" || { rm -f "$stage"; exit 3; }
 fi
 cat "$TMP/out"

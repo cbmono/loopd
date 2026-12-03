@@ -141,6 +141,12 @@ ok "a different cite set: raised" "$(verbs "$(cap "$T")")" "raise Q5"
 doc "$T" '\n  - "Q4: advisor: is anything else wrong? [class: gate]"' '' "$R" "$C1"
 ok "two empty cite sets are not equal" "$(verbs "$(cap "$T")")" "raise Q5"
 
+P1='2026-12-01T10:00:01Z · is the admin guard checked (src/routes/admin/+page.svelte:20)? [class: gate]'
+doc "$T" '\n  - "Q4: advisor: is the users guard checked (src/routes/users/+page.svelte:20)? [class: gate]"' '' "$R" "$P1"
+ok "two paths sharing a basename are different cites" "$(verbs "$(cap "$T")")" "raise Q5"
+doc "$T" '\n  - "Q4: advisor: does the guard run at src/routes/admin/+page.svelte :20? [class: gate]"' '' "$R" "$P1"
+ok "…and the full path still merges" "$(verbs "$(cap "$T")")" "merge Q4"
+
 echo "== never across tasks =="
 doc "$T2" '\n  - "Q1: advisor: does the cache survive a restart? [class: gate]"' '' "$R"
 doc "$T" ' [ ]' '' "$R" "$C1"
@@ -156,6 +162,17 @@ sed -i.bak "s/^open_questions: \[ \]/open_questions:/" "$T" && sed -i.bak "/^ope
 out="$(bash "$QC" "$T" "$C1")"
 ok "a flow list is rewritten as a block and round-trips" "$(notes "$T" | sed -n 2p)" "$C1 · deferred"
 ok "…every other key unchanged" "$(bash "$FOLD" --list "$T" open_questions | grep -c .)/$(grep -c '^answered_questions: \[ \]$' "$T")" "3/1"
+
+echo "== a write that lands while it reads is never overwritten =="
+mkdir -p "$TMP/race/lib"; cp "$S/question-cap.sh" "$TMP/race/"; cp "$S/lib/critique-receipt.sh" "$TMP/race/lib/"
+cat > "$TMP/race/fold-answers.sh" <<SH
+case "\$2" in */.question-cap.*) [ -e "$TMP/race/done" ] || { : > "$TMP/race/done"; printf '\\n* an answer written meanwhile\\n' >> "$T"; } ;; esac
+exec bash "$FOLD" "\$@"
+SH
+doc "$T" '\n  - "Q1: advisor: a? [class: gate]"\n  - "Q2: advisor: b? [class: gate]"\n  - "Q3: advisor: c? [class: gate]"' '' "$R" "$C1"
+bash "$TMP/race/question-cap.sh" "$T" "$C1" >/dev/null 2>&1; rc=$?
+ok "exit 3, nothing written" "$rc $(notes "$T" | grep -c ' · deferred') $(grep -c 'written meanwhile' "$T")" "3 0 1"
+ok "…and no stage file is left" "$(find "$P/tasks" -name '.question-cap.*' | grep -c .)" 0
 
 echo "== wiring =="
 ok "step 2 names question-cap.sh in the triage rule" "$(grep -c 'scripts/question-cap.sh <task-doc>' "$REPO/plugin/tick-steps/step-2-refine-drafts.md" | awk '$1>0{print "yes"}')" yes
