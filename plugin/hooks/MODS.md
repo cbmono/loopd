@@ -129,8 +129,12 @@ changed), and `SNAPSHOT.json` through `write-snapshot.sh`, its one writer, only 
 it reads is newer than the snapshot and than the last attempt (`ab_snapshot_stale`, `-nt` with
 no process). `status-line.sh` starts the same run for a stale snapshot, which covers a document
 edited by hand with no turn. One run per bundle at a time; a burst coalesces in a 2-second
-wait. No network: a PR merged on GitHub still reaches the files at the next tick, and
-`AWAITING.md` (NEEDS YOU's rows) is still rebuilt by the tick alone.
+wait. The worker reads no network itself; it starts `scripts/refresh-merged.sh` detached, under
+a lock of its own, which reads every `in-review` task's PRs from GitHub in one call (10 s cap) at
+most once per 5 minutes per clone and re-renders `AWAITING.md` (NEEDS YOU's rows) without a merge
+row whose every PR reads `MERGED`; any failed read keeps every row. Other rows are still rebuilt
+by the tick, an answer, an unblock or a promote. NEEDS YOU's heading prints the snapshot's
+`awaiting_refreshed_at`, the last tick's render, as an age.
 
 No operator button has a hotkey: the kit draws a Button's `hotkey` as an `a:` hint before
 its label (owner, 2026-11-11: no hints), so each is pressed, never keyed.

@@ -8,9 +8,10 @@
 # METRICS.json: one detached metrics.sh run, reading no PR, for a pending pane Refresh (served
 # once), or when the file is absent or older than the newest full tick (one attempt per tick);
 # killed after REFRESH_STATE_METRICS_MAX seconds (600 when unset). Rules: docs/metrics.md.
+# AWAITING.md: refresh-merged.sh, detached and separately locked, which may read GitHub once per 5 min.
 # Started detached by hooks/refresh-state.sh and status-line.sh. One run per root (a mkdir lock,
 # a dead run's taken over after 2 min); a burst coalesces in REFRESH_STATE_DEBOUNCE (2 s). Prints
-# nothing, exits 0; no network, no model, no tracked file.
+# nothing, exits 0; no model, no tracked file, and no network but refresh-merged.sh's.
 set -uo pipefail
 unset CDPATH
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || exit 0
@@ -109,6 +110,7 @@ for i in 1 2 3; do
     pass=$((pass + 1))
   done
   [ "$i" -gt 1 ] || metrics_request || metrics_refresh
+  [ "$i" -gt 1 ] || ( trap '' HUP; exec bash "$here/refresh-merged.sh" "$root" ) </dev/null >/dev/null 2>&1 &
   rmdir "$lock" 2>/dev/null
   ab_snapshot_stale "$root" "$stamp" || { [ "$astamp" = "$stamp" ] || : > "$astamp" 2>/dev/null; exit 0; }
 done

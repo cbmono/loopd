@@ -10,7 +10,8 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
    nothing else, and only a render takes the answered row off the page. Out of tick,
    `answer.sh`, `unblock.sh` and a `commit-as.sh` commit that moves a task `draft → ready`
    already re-render it with `--carry` (`lib/rerender-awaiting.sh`), keeping the rows below
-   that only you supply, and never while a tick lock exists. **You never format the page**:
+   that only you supply, while no tick runs (a closed tick awaiting the reaper does not
+   count), and keep your `Last refreshed:` under their `Updated:`. **You never format the page**:
 
    ```bash
    ${CLAUDE_PLUGIN_ROOT}/scripts/build-awaiting.sh \
