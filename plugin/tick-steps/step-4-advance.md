@@ -104,7 +104,7 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
      the row is the same `👉 do` reminder, it holds the merge like any hand-off, and once
      answered `--owed` prints `not-owed chore`: no round. **`stopped <short>
      already-answered Q<n>`** — the round repeated, at the same PR heads, the hand-off it
-     was resumed with: no entry, one `needs not filed again` note, the session stopped.
+     was resumed with or the answered chore its session filed: no entry, one `needs not filed again` note, the session stopped.
    - **`prompt <uuid> <why>`, any other why** — a `waitingFor` prompt, or nothing shows
      its turn ended. Never stopped by the tick: surface it as `claude attach <the UUID's
      first field>` to answer it. A stalled resume (below) is checked first.

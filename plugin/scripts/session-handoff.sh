@@ -10,8 +10,9 @@
 #     any other task, its session `blocked` with a `needs` and no live prompt
 #                             -> `handed-off <short> <id> Q<n>`, then `claude stop <short>`;
 #                                `… Q<n> chore` when every `needs` line starts `chore:`; or
-#                                `stopped <short> already-answered Q<n>` when it repeats the
-#                                answered hand-off its round was resumed with, at the same heads
+#                                `stopped <short> already-answered Q<n>` when it repeats, at the
+#                                same heads, the answered hand-off its round was resumed with or
+#                                the answered chore this session filed
 #   session-handoff.sh --busy <task-doc>
 #                             -> as a hand-off, for a round past maxBgRoundMinutes: its `needs`,
 #                                or `busy past maxBgRoundMinutes — stopped` when it has none
@@ -50,7 +51,7 @@ unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
-usage() { sed -n '7,25p' "$0" >&2; exit 2; }
+usage() { sed -n '7,26p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "session-handoff: python3 is required" >&2; exit 2; }
 
 task=""; jobs="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs"; owed=0; busy=0
@@ -59,7 +60,7 @@ while [ $# -gt 0 ]; do
     --jobs-dir) [ $# -ge 2 ] || usage; jobs="$2"; shift 2 ;;
     --owed)     owed=1; shift ;;
     --busy)     busy=1; shift ;;
-    -h|--help)  sed -n '3,47p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '3,48p' "$0"; exit 0 ;;
     -*) usage ;;
     *) [ -z "$task" ] || usage; task="$1"; shift ;;
   esac
@@ -253,7 +254,7 @@ PY
   printf '%s' "$n"
 }
 
-answered_again() { # -> `Q<n> <id>` of the delivered, answered hand-off repeated at today's heads
+answered_again() { # -> `Q<n> <id>` of the answered hand-off (delivered) or chore (this session's) repeated at today's heads
   local ans; ans="$(bash "$HERE/fold-answers.sh" --list "$task" answered_questions 2>/dev/null
     bash "$HERE/fold-answers.sh" --list "$task" open_questions 2>/dev/null)"
   python3 - "$task" "$uuid" "$hid" "$needs" "$store" "$(heads_at)" "$ans" <<'PY'
@@ -261,18 +262,20 @@ import os, re, sys
 path, uuid, new, needs, store, heads, ans = sys.argv[1:8]
 notes, last = open(path, encoding="utf-8").read().split("\n"), None
 for i, l in enumerate(notes):
-    m = re.search(r"needs handed off [0-9a-f-]+ · hand-off ([0-9a-f]{8}-[0-9a-f]{8}) · (Q\d+)\b(?:.* · heads (.*))?$", l)
+    m = re.search(r"needs handed off ([0-9a-f-]+) · hand-off ([0-9a-f]{8}-[0-9a-f]{8}) · (Q\d+)\b(.*)$", l)
     if m:
-        last = (i, m.group(1), m.group(2), (m.group(3) or "unknown").strip())
+        hs = re.search(r" · heads (.*)$", m.group(4))
+        last = (i, m.group(2), m.group(3), hs.group(1).strip() if hs else "unknown", m.group(1), m.group(4).startswith(" · chore ·"))
 if not last or last[1] == new or "unknown" in last[3].split():
     sys.exit(1)
-i, hid, q, was = last
+i, hid, q, was, filer, chore = last
 if was != heads:
     sys.exit(1)
-got = r"\b(?:woke|resumed|dispatched) %s[0-9a-f-]* for hand-off %s(?![0-9a-f-])" % (re.escape(uuid.split("-")[0]), re.escape(hid))
-if not any(re.search(got, l) for l in notes[i + 1:]):
+short = uuid.split("-")[0]
+got = r"\b(?:woke|resumed|dispatched) %s[0-9a-f-]* for hand-off %s(?![0-9a-f-])" % (re.escape(short), re.escape(hid))
+if not (filer.split("-")[0] == short if chore else any(re.search(got, l) for l in notes[i + 1:])):
     sys.exit(1)
-done = r"(?:^|· )%s: do: finish the agent's hand-off %s .* --- \S" % (q, re.escape(hid))
+done = r"(?:^|· )%s: do: (?:chore|finish the agent's) hand-off %s .* --- \S" % (q, re.escape(hid))
 if not any(re.search(done, e) for e in ans.splitlines()):
     sys.exit(1)
 try:
@@ -325,7 +328,7 @@ case "$TERMINAL" in *" $state "*) echo "not-handed-off ended $state"; exit 1 ;; 
 [ "$state" = blocked ] || [ "$busy" = 1 ] || { echo "not-handed-off not-blocked $state"; exit 1; }
 [ "$waiting" = - ] || { echo "not-handed-off waiting-for"; exit 1; }
 [ "$hid" != - ] || { echo "not-handed-off no-needs"; exit 1; }
-if [ "$kind" != chore ] && [ "$busy" != 1 ] && again="$(answered_again)"; then
+if [ "$busy" != 1 ] && again="$(answered_again)"; then
   read -r aq aid <<<"$again"
   grep -qF "· hand-off $hid · repeats answered" "$task" \
     || note_it "* $(date -u +%Y-%m-%dT%H:%M:%SZ) needs not filed again $uuid · hand-off $hid · repeats answered hand-off $aid · $aq · session stopped by the tick" || exit 2

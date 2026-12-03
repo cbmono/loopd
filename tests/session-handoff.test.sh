@@ -397,6 +397,12 @@ sed -i.bak "s/^  - \"\\(Q1: do: .*\\)\"\$/  - \"\\1 --- done\"/" "$CT"
 ok "answered: no round" "$(one --owed "$CT")" "not-owed chore rc=1"
 render
 ok "…and the row leaves the page" "$(grep -c 'task-071-chore' "$AWF")" 0
+solo blocked 1791557000007
+ok "a resumed round repeats the answered chore: stopped, not filed" "$(one "$CT")" "stopped e9e9e9e9 already-answered Q1 rc=0"
+ok "…no second chore entry" "$( { bash "$FOLD" --list "$CT" open_questions; bash "$FOLD" --list "$CT" answered_questions; } | grep -c ': do: chore ')" 1
+ok "…one note naming the answered chore" "$(grep -c "needs not filed again $U9 · hand-off e9e9e9e9-[0-9a-f]* · repeats answered hand-off $IDC · Q1 ·" "$CT")" 1
+sed -i.bak "s/needs handed off $U9 · hand-off $IDC/needs handed off $U1 · hand-off $IDC/" "$CT"; solo blocked 1791557000008
+ok "…but filed by another session: filed as today" "$(one "$CT" | cut -d' ' -f1,4-)" "handed-off Q2 chore rc=0"
 NM=$'chore: delete the preview environment\nmerge #12 once CI is green'
 mk "$CT" in-review "$U9"; printf "$DISP" software-engineer >> "$CT"; job "$U9" "$NM"; solo blocked 1791557000004
 OUT="$(one "$CT")"; IDM="$(id_of "$CT")"
