@@ -281,6 +281,7 @@ if [ -n "$batch_file" ] || [[ "$label" =~ - ]]; then
           t="$(tail -n +2 <<<"$out")"
         fi
       fi
+      [[ "$t" == *" --- "* ]] && bfail 3 "An answer must be one line without ' --- '; answer $l in its own call."
       bent+=("$entry"); bans+=("$t")
     fi
   done

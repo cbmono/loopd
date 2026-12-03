@@ -510,6 +510,8 @@ ok "a batch naming no such Q<n>: exit 1, nothing written" "$(refused noq "$TMP/b
 ok "…naming its line"                          "$(grep -cF "line 3: $T2_REL	Q9	yes" "$TMP/refused.out")" 1
 printf '%s\tQ1\t1\n%s\tD1\tOK, fine\n' "$TASK_REL" "$PROJ_REL" > "$TMP/okish.tsv"
 ok "an overturn written as ok: exit 3, nothing written" "$(refused okish "$TMP/okish.tsv")" "3,yes,0"
+printf '%s\tD1\tok\n%s\tQ1\ta --- b\n' "$PROJ_REL" "$TASK_REL" > "$TMP/sep.tsv"
+ok "a Q<n> answer holding ' --- ': exit 3, nothing written" "$(refused sep "$TMP/sep.tsv")" "3,yes,0"
 printf '%s\tD2\tok\n' "$PROJ_REL" > "$TMP/done.tsv"
 ok "an answered D<n>: exit 1, nothing written" "$(refused done "$TMP/done.tsv")" "1,yes,0"
 printf '%s\tQ1\t1\n%s\tQ1\t2\n' "$TASK_REL" "$TASK_REL" > "$TMP/twice.tsv"
