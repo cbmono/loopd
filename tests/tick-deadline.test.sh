@@ -102,6 +102,14 @@ sed -i.bak "/^### Q2$/,/^### Q3$/s/^Deadline: .*/Deadline: $NEW/" "$DOC" && rm -
 reap
 ok "Q2 moved under the hour prints once"        "$DL" "deadline task-001-demo Q2 $NEW"
 
+echo "== the same basename in another project is its own question =="
+mkdir -p "$B/projects/other/tasks"
+sed "/^### Q1$/,/^### Q2$/s/^Deadline: .*/Deadline: $NEW/" "$DOC" > "$B/projects/other/tasks/task-001-demo.md"
+sed -i.bak "/^### Q1$/,/^### Q2$/s/^Deadline: .*/Deadline: $NEW/" "$DOC" && rm -f "$DOC.bak"
+reap
+ok "both projects' Q1 print"                    "$(grep -c "^deadline task-001-demo Q1 $NEW\$" <<<"$DL" | tr -d ' ')" 2
+ok "…keyed by project-relative path"            "$(grep -c "^projects/other/tasks/task-001-demo.md Q1 $NEW\$" "$B/.loopd/.tick-cost/deadlines.sent" | tr -d ' ')" 1
+
 echo "== shipped text =="
 SCHEMA_QD="$(awk '/^### Question details/ { p = 1; next } p && /^## type:/ { exit } p' "$REPO/plugin/seed/SCHEMA.md")"
 ok "SCHEMA.md Question details names Deadline:" "$(has "$SCHEMA_QD" 'Deadline: <ISO 8601>')" yes

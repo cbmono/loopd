@@ -100,7 +100,7 @@ iso_epoch() { # <YYYY-MM-DDTHH:MM:SSZ> — BSD then GNU
 }
 
 deadline_lines() {
-  local sent="$inst/$AB_TICK_COST/deadlines.sent" now doc id e q due ep
+  local sent="$inst/$AB_TICK_COST/deadlines.sent" now doc id e q due ep key
   now="$(date +%s)"
   grep -l '^Deadline:' "$inst"/projects/*/tasks/*.md 2>/dev/null | while IFS= read -r doc; do
     id="$(basename "$doc" .md)"
@@ -113,9 +113,10 @@ deadline_lines() {
         | sed -n 's/.*"deadline": "\([^"]*\)".*/\1/p')"
       [[ "$due" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || continue
       ep="$(iso_epoch "$due")" && [ $(( ep - now )) -lt "$DEADLINE_WARN_S" ] || continue
-      grep -qxF "$id $q $due" "$sent" 2>/dev/null && continue
+      key="${doc#"$inst"/}"
+      grep -qxF "$key $q $due" "$sent" 2>/dev/null && continue
       echo "deadline $id $q $due"
-      { state_dir && printf '%s %s %s\n' "$id" "$q" "$due" >> "$sent"; } 2>/dev/null
+      { state_dir && printf '%s %s %s\n' "$key" "$q" "$due" >> "$sent"; } 2>/dev/null
     done
   done
   return 0
