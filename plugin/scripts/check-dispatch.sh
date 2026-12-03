@@ -381,7 +381,7 @@ esac
 # It NEVER moves a verdict: a live agent and a dead one leave the same document behind,
 # so the exit code is what it always was. It says WHICH of the two a human is looking at,
 # which is the difference between waiting and recovering.
-session_note() {
+session_note() { # [draft]: an open PR from branch: is already established
   local sid st here
   sid="$(field session)"
   [ -n "$sid" ] || return 0
@@ -391,13 +391,15 @@ session_note() {
     working) echo "        SESSION $sid is WORKING — it has not parked; give it time." >&2 ;;
     blocked) echo "        SESSION $sid is BLOCKED on a prompt nobody can answer, and it" >&2
              echo "        holds a maxAgentsInFlight slot until somebody stops it." >&2 ;;
-    done)    echo "        SESSION $sid has EXITED without opening the pull request." >&2 ;;
+    done)    if [ "${1:-}" = draft ]; then
+               echo "        SESSION $sid has EXITED with the draft open, before gh pr ready." >&2
+             else echo "        SESSION $sid has EXITED without opening the pull request." >&2; fi ;;
     gone)    echo "        SESSION $sid is not listed: it never started, or was removed." >&2 ;;
     *)       echo "        SESSION $sid: state unknown — the session list did not answer." >&2 ;;
   esac
 }
 
-unrecorded() { # prints the report; 0 only when an unlisted open or merged PR was found
+unrecorded() { # [draft]; prints the report; 0 only when an unlisted open or merged PR was found
   local branch listed u st hits="" found=1
   open_hit=1
   branch="$(field branch)"
@@ -425,6 +427,7 @@ $(printf '%s\n' "$listed" | grep -oE '^https?://[^ ]+/pull/[0-9]+( [A-Z]+)?$')
 EOF
   [ -n "$hits" ] || echo "ok: no other pull requests from $branch in $repo."
   [ "$found" -eq 0 ] || return 1
+  [ "${1:-}" = draft ] && [ "$open_hit" -eq 0 ] && return 0
   echo "            Record each open or merged one in pr: or close it. Nothing was changed." >&2
 }
 
@@ -437,10 +440,10 @@ finish() { # <exit code>
 # --- the parked signature, decided from the document alone --------------------------
 # The host may only lift it to 5 on an OPEN PR it lists: a failed listing keeps exit 1.
 if [ "$advanced" = "no" ] && [ -z "$claim" ]; then
-  if unrecorded && [ "$open_hit" -eq 0 ]; then
+  if unrecorded draft && [ "$open_hit" -eq 0 ]; then
     echo "        Not parked: $TASK is at status: $status with a PR open from its branch," >&2
     echo "        a draft whose pr: is written at gh pr ready. Leave it to a working session." >&2
-    session_note
+    session_note draft
     exit 5
   fi
   echo "PARKED: $TASK is still at status: $status and names no pull request." >&2

@@ -52,7 +52,9 @@ def scalar(text, i):
     while i < len(text):
         c = text[i]
         if q == '"' and c == "\\" and i + 1 < len(text):
-            buf.append(ESC.get(text[i + 1], text[i + 1]))
+            if text[i + 1] not in ESC:
+                die("unsupported escape \\%s in acceptance_criteria" % text[i + 1])
+            buf.append(ESC[text[i + 1]])
             i += 2
             continue
         if c == q:
@@ -89,6 +91,10 @@ def criteria(text):
         die("unterminated flow list in acceptance_criteria")
     i = text.find("\n", i) + 1
     while 0 < i < len(text):
+        blank = re.match(r"[ \t]*\n", text[i:])
+        if blank:
+            i += blank.end()
+            continue
         m = re.match(r"([ \t]*)- [ \t]*", text[i:])
         if not m:
             break

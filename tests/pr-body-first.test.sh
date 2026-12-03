@@ -77,6 +77,10 @@ ok "…single quotes unescaped"           "$(has "$TMP/esc.md" "| single 'quoted
 ok "…a plain scalar keeps its backticks" "$(has "$TMP/esc.md" '| plain `code` entry | ✗ |')" yes
 ok "…no row split across lines"         "$(grep -c "^| " "$TMP/esc.md")" 5
 
+task "$TMP/gap/tasks/t.md" "$(printf '%s\n' '  - "first"' '' '  - "second"')"
+bash "$GEN" "$TMP/gap/tasks/t.md" > "$TMP/gap.md"
+ok "a blank line between entries: two rows, tally 2" "$(rows "$TMP/gap.md")/$(tally "$TMP/gap.md")" 2/2
+
 echo
 echo "== it refuses rather than prints a body that names nothing =="
 task "$TMP/flow/tasks/t.md" '  - "x"'; sed -i.bak 's/^acceptance_criteria:$/acceptance_criteria: [ "a, b", c ]/; /^  - "x"$/d' "$TMP/flow/tasks/t.md"
@@ -90,12 +94,14 @@ task "$TMP/proj/tasks/t.md" '  - "x"'; sed -i.bak '/^target_repo:/d' "$TMP/proj/
 ok "no target_repo: anywhere -> exit 3" "$(bash "$GEN" "$TMP/proj/tasks/t.md" >/dev/null 2>&1; echo $?)" 3
 printf -- '---\ntype: Project\ntarget_repo: acme/gears\n---\n' > "$TMP/proj/project.md"
 ok "…the project's target_repo: is read" "$(bash "$GEN" "$TMP/proj/tasks/t.md" | grep -c 'github.com/acme/gears/tree/feat/retry')" 1
+task "$TMP/uesc/tasks/t.md" '  - "returns \u2713"'
+ok "an unsupported escape -> exit 3"    "$(bash "$GEN" "$TMP/uesc/tasks/t.md" >/dev/null 2>&1; echo $?)" 3
 printf 'no frontmatter\n' > "$TMP/bare.md"
 ok "no frontmatter -> exit 3"           "$(bash "$GEN" "$TMP/bare.md" >/dev/null 2>&1; echo $?)" 3
 ok "a missing file -> exit 2"           "$(bash "$GEN" "$TMP/absent.md" >/dev/null 2>&1; echo $?)" 2
 ok "no argument -> exit 2"              "$(bash "$GEN" >/dev/null 2>&1; echo $?)" 2
 
 echo
-ok "exactly 35 assertions ran" "$((pass+fail))" 35
+ok "exactly 37 assertions ran" "$((pass+fail))" 37
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
