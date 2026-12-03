@@ -217,7 +217,8 @@ loop at all. The measurement is in `docs/operations.md` → "Running the loop on
 ## How the serial loop works
 
 Parse `$ARGUMENTS`: a trailing `wanted` marks the one-shot extra fire — drop it, and pass
-`--extra` to step 0's reaper; `stop` ⇒ the stop form above, then step 5, and nothing else; `once`
+`--extra` to step 0's reaper; when that reaper prints no `tick-wanted` line, the marker
+already cleared: **end the pass after step 0** — no acquire, no spawn; `stop` ⇒ the stop form above, then step 5, and nothing else; `once`
 ⇒ a single tick (no cron, no wakeup, `--as launcher`); `dry-run` ⇒ the same single tick,
 spawned with `--dry-run`; anything else is the inter-tick
 **gap** (default **10m**, whole minutes — a 5-field cron has no finer unit, so there is no
@@ -241,7 +242,7 @@ spawned with `--dry-run`; anything else is the inter-tick
      is dropped, never queued.
 
    **A `tick-wanted` line is the reaper's last line** when an answer or an unblocking merge
-   wrote `.tick-wanted` after the last tick opened:
+   wrote `.tick-wanted` after the newest tick this clone minted:
    `tick-wanted <age>m · cron <expr> · in <s>s · extra <n>/24 today`, or
    `… · capped <n>/24 today`, which arms nothing. Print it. Arm the extra fire **only when
    the reaper exited 1** with that line and **only under the cron or a `/loop` with an
@@ -251,8 +252,10 @@ spawned with `--dry-run`; anything else is the inter-tick
    recurring. It is gone once it fires; when it lands on a tick still running, its own
    step 0 exits 1 again and re-arms from the new line, inside the daily cap of 24 the
    reaper enforces. The base cron stays one job at its gap. **Under `/loop`'s dynamic
-   mode, shorten the step-3 wakeup instead:** `delaySeconds` = the line's `<s>` when it is
-   shorter than the gap; no job is created. **`once` and `dry-run` never arm.**
+   mode, shorten the step-3 wakeup instead, on the same condition** (reaper exit 1, a line
+   with a `cron`): `delaySeconds` = the line's `<s>` when it is shorter than the gap, and
+   `prompt` = `/loopd:dispatch <gap> wanted`, so it is counted under the same cap; no job is
+   created. **`once` and `dry-run` never arm.**
    - **4** — `BLOCKED`: the tick's session waits on a prompt, or its turn ended with nothing
      still running under it, before a committed close. A `blocked` session with a live fork
      or `Agent` child is exit **1**, never 4. Put its line in front of the human and end the
@@ -366,7 +369,7 @@ spawned with `--dry-run`; anything else is the inter-tick
    clock re-fires `/loopd:dispatch <gap>` on its own and you schedule **nothing** — two
    schedulers is double the passes. Under `once` there is no next tick. **Only under
    `/loop`'s dynamic mode** (no interval) schedule the next tick after the gap yourself:
-   `ScheduleWakeup` with `delaySeconds` = the gap (a `tick-wanted` line's `<s>` when shorter) and `prompt` = `/dispatch <gap>`.
+   `ScheduleWakeup` with `delaySeconds` = the gap (shortened only as step 0 says) and `prompt` = `/dispatch <gap>`.
    **Always pass `noop` and `reason`.** `noop: true` when step 0 reaped nothing or a tick
    whose close line reports no change; `noop: false` when it did.
    **A board refresh or a render is not a change** — every tick refreshes the board, so

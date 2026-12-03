@@ -993,7 +993,8 @@ recurring job only when none naming `/loopd:dispatch` is listed — is what keep
 The one exception is non-recurring: when an answer or an unblocking merge wrote
 `.loopd/.tick-cost/.tick-wanted` while a tick runs, the reaper's `tick-wanted` line arms one
 one-shot `/loopd:dispatch <gap> wanted` at that tick's expected close (its spawn plus the p75
-of `ticks.tsv` column 4), at most one pending and at most 24 a UTC day per clone.
+of `ticks.tsv` column 4 over full ticks, doubling past each miss), at most one pending and at
+most 24 a UTC day per clone. The next tick this clone mints, idle or full, clears the marker.
 
 **A firing that lands mid-tick is a clean skip, not a fault** — `acquire --as loop` prints
 one line on **stdout** and exits 1:

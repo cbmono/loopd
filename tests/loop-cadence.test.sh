@@ -158,7 +158,9 @@ ok "…its prompt marks it wanted"          "$(saw "$D" '`prompt` = `/'"${PN}:"'
 ok "…re-armed when it lands on a running tick" "$(saw "$D" 'its own step 0 exits 1 again and re-arms from the new line')" yes
 ok "…the base cron stays one job"         "$(saw "$D" 'The base cron stays one job at its gap')" yes
 ok "…the wanted fire passes --extra"      "$(saw "$D" 'pass `--extra` to step 0'"'"'s reaper')" yes
-ok "…dynamic /loop shortens its wakeup"   "$(saw "$D" '**Under `/loop`'"'"'s dynamic mode, shorten the step-3 wakeup instead:**')" yes
+ok "…dynamic /loop shortens its wakeup, on exit 1 only" "$(saw "$D" '**Under `/loop`'"'"'s dynamic mode, shorten the step-3 wakeup instead, on the same condition** (reaper exit 1, a line with a `cron`)')" yes
+ok "…and its shortened wakeup is counted"  "$(saw "$D" '`prompt` = `/'"${PN}:"'dispatch <gap> wanted`, so it is counted under the same cap')" yes
+ok "…a wanted fire on a cleared marker ends at step 0" "$(saw "$D" 'when that reaper prints no `tick-wanted` line, the marker already cleared: **end the pass after step 0** — no acquire, no spawn')" yes
 ok "…once and dry-run never arm"          "$(saw "$D" '**`once` and `dry-run` never arm.**')" yes
 ok "…stop deletes a pending one-shot"     "$(saw "$D" 'or a pending one-shot extra fire — and cancel any pending wakeup')" yes
 ok "…and step 5 says so too"              "$(saw "$D" '(a pending one-shot extra fire included)')" yes
@@ -262,7 +264,7 @@ echo
 # nine of them and the file still reported fail=0. Pin the count so a block that stops
 # executing shows up here rather than as silence.
 total=$((pass + fail))
-ok "exactly 89 assertions ran"            "$total" 89
+ok "exactly 91 assertions ran"            "$total" 91
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"

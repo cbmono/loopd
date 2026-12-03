@@ -243,6 +243,16 @@ ok "the commit is the human's, pushed"       "$(git -C "$B" log -1 --format='%an
 ok "words work too, status and questions untouched" \
    "$(grep -c ': grant — then promote$' "$B/$TASK_REL"),$(sed -n 's/^status: //p' "$B/$TASK_REL"),$(openq "$B" | wc -l | tr -d ' ')" "1,draft,2"
 ok "--grant with --first is a usage error"   "$(cd "$B" && bash "$SH" --grant --first "$TASK_REL" x >/dev/null 2>&1; echo $?)" 2
+ok "the unblock route's grant touches .tick-wanted" "$(awk '{ print $3 }' "$B/.loopd/.tick-cost/.tick-wanted" 2>/dev/null)" answer
+
+echo
+echo "== TICK-TRIGGER: the bundle is the one holding instance.config.json, never the git toplevel =="
+P="$TMP/parent"; git init -q -b main "$P"; mkdir -p "$P/b/$(dirname "$TASK_REL")"
+cp "$(fixture nested)/instance.config.json" "$P/b/"; cp "$TMP/nested/$TASK_REL" "$P/b/$TASK_REL"
+git -C "$P" add -A >/dev/null 2>&1; git -C "$P" -c user.name=t -c user.email=t@example.com commit -qm init >/dev/null 2>&1
+(cd "$P/b" && bash "$SH" "$TASK_REL" 2 >/dev/null 2>&1)
+ok "the marker lands in the nested bundle"   "$([ -e "$P/b/.loopd/.tick-cost/.tick-wanted" ] && echo yes || echo no)" yes
+ok "…and not at the git toplevel"            "$([ -e "$P/.loopd" ] && echo yes || echo no)" no
 
 echo
 echo "== YOLO: the owner answers a delegated concern, a skipped one stays the loop's, D<n> ok and overturn =="

@@ -3,15 +3,17 @@
 # finished? Run before every `tick-lock.sh acquire`. Releases the lock only on a COMMITTED
 # ledger close for the lock's minted id, or after closing the entry itself when the session
 # ended without one; then prints that close line, Needs-you from AWAITING.md and a COST: line,
-# appends the tick's usage (`unknown` when UNKNOWN) and its extra fires to AB_TICK_COST/ticks.tsv and the printed
+# appends the tick's usage (`unknown` when UNKNOWN), its extra fires and idle|full to AB_TICK_COST/ticks.tsv and the printed
 # Needs-you rows' hash to AB_TICK_COST/needs-you.cksum. --quiet (cron, interval /loop): one
 # `reaped: <id> · idle|full[ · outcome][ · COST: …]` line, Needs-you only when its rows changed.
-# A `.tick-wanted` marker newer than the last ledger open adds a last line on every exit but 3:
+# A `.tick-wanted` marker newer than every tick id this clone minted (the lock's claimant, the
+# ticks.tsv rows) adds a last line on every exit but 3; a later id deletes it, idle ticks included:
 # `tick-wanted <age>m · cron <M H D Mo *> · in <s>s · extra <n>/24 today`, aimed at the running
-# tick's spawn plus the p75 of ticks.tsv column 4 (never under a minute out), or
-# `tick-wanted <age>m · capped <n>/24 today`; an older marker is deleted (that open cleared it).
+# tick's spawn plus the p75 of ticks.tsv column 4 over non-idle rows, doubling past each miss and
+# never under a minute out, or `tick-wanted <age>m · capped <n>/24 today`.
 #   tick-reap.sh [--instance DIR] [--wait] [--quiet] [--extra]
-#   (--wait: poll until the tick is not live · --extra: this fire is the one-shot, counted)
+#   (--wait: poll until the tick is not live · --extra: this fire is the one-shot, counted only
+#    while the marker stands)
 #
 # Exit: 0 nothing held, or reaped and released · 1 live, drop this fire (--wait: past budget)
 #       2 cannot tell, lock kept · 3 usage · 4 BLOCKED, lock kept · 5 --wait slice over, rerun
@@ -76,7 +78,7 @@ record_cost() {
   local d="$inst/$AB_TICK_COST" f tmp w
   f="$d/ticks.tsv"; w="$(pending)"
   { state_dir \
-    && printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$tick" "$1" "$2" "$3" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$w" >> "$f" \
+    && printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$tick" "$1" "$2" "$3" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$w" "${rkind:-full}" >> "$f" \
     && rm -f "$d/wanted.pending" \
     && [ "$(wc -l < "$f")" -gt "${TICK_COST_ROWS:-4320}" ] && tmp="$(mktemp "$f.XXXXXX")" \
     && tail -n "${TICK_COST_ROWS:-4320}" "$f" > "$tmp" && mv "$tmp" "$f"; } 2>/dev/null
@@ -92,12 +94,14 @@ epoch_fields() { # <epoch> <format> — local time, BSD then GNU
 
 # The last line on every exit but usage: whether a tick is wanted, and when the extra fire lands.
 wanted_line() {
-  local d="$inst/$AB_TICK_COST" m iso ep last now used p75 sp tgt f
+  local d="$inst/$AB_TICK_COST" m iso ep last now used k sp tgt f
   m="$(cat "$d/.tick-wanted" 2>/dev/null)" || return 0
   read -r iso ep _ <<<"$m"
   case "$ep" in ''|*[!0-9]*) return 0 ;; esac
-  last="$(tick_ledger_read "$inst" 2>/dev/null | awk '$1 == "*" && $2 == "TICK" && / open: / && $3 > t { t = $3 } END { print t }')"
-  if [ -n "$last" ] && [[ ! "$last" < "$iso" ]]; then rm -f "$d/.tick-wanted"; return 0; fi
+  last="$( { field claimant; cut -f1 "$d/ticks.tsv" 2>/dev/null; } \
+    | sed -n 's/^tick-\([0-9]\{8\}T[0-9]\{6\}Z\)-[0-9a-f]*$/\1/p' | sort | tail -n1)"
+  if [ -n "$last" ] && [[ "$last" > "$(tr -d ':-' <<<"$iso")" ]]; then rm -f "$d/.tick-wanted"; return 0; fi
+  [ "$extra" = yes ] && { state_dir && echo $(( $(pending) + 1 )) > "$d/wanted.pending"; } 2>/dev/null
   now="$(date +%s)"
   used="$(awk -F'\t' -v day="$(date -u +%Y-%m-%d)" 'index($5, day) == 1 && $6 ~ /^[0-9]+$/ { n += $6 } END { print n + 0 }' "$d/ticks.tsv" 2>/dev/null)"
   used=$(( ${used:-0} + $(pending) ))
@@ -106,9 +110,13 @@ wanted_line() {
   fi
   tgt=$(( now + 60 ))
   sp="$(field spawned)"
-  p75="$(awk -F'\t' '$4 ~ /^[0-9]+$/ { print $4 }' "$d/ticks.tsv" 2>/dev/null | sort -n \
+  k="$(awk -F'\t' '$4 ~ /^[0-9]+$/ && $7 != "idle" { print $4 }' "$d/ticks.tsv" 2>/dev/null | sort -n \
     | awk '{ v[NR] = $1 } END { if (NR) { i = int((NR * 3 + 3) / 4); print int(v[i] / 1000) } }')"
-  case "$sp" in ''|*[!0-9]*) ;; *) [ -n "$p75" ] && [ $(( sp + p75 )) -gt "$tgt" ] && tgt=$(( sp + p75 )) ;; esac
+  case "$k" in ''|0|*[!0-9]*) k=60 ;; esac
+  case "$sp" in
+    ''|*[!0-9]*) ;;
+    *) while [ $(( sp + k )) -lt "$tgt" ]; do k=$(( k * 2 )); done; tgt=$(( sp + k )) ;;
+  esac
   tgt=$(( (tgt + 59) / 60 * 60 ))
   f="$(epoch_fields "$tgt" '+%M %H %d %m')" || return 0
   set -- $f
@@ -141,9 +149,10 @@ release() { # <verdict> <close line>
   case "$state" in blocked|idle-after-close) live_kids && return 2 ;; esac
   bash "$HERE/tick-lock.sh" release --instance "$inst" || { echo "tick-reap: could not release $LOCK" >&2; exit 2; }
   case "$state" in blocked|idle-after-close) claude stop "$short" >/dev/null 2>&1 </dev/null ;; esac
+  rkind=full; tick_close_idle "$2" && rkind=idle
   cost
   if [ "$quiet" = yes ]; then
-    v=full; tick_close_idle "$2" && v=idle
+    v=$rkind
     [ "$1" = closed ] || v="$v · $1"
     echo "reaped: $tick · $v${usage:+ · $usage}"
     needs_you
@@ -257,9 +266,6 @@ assess() {
   ended
 }
 
-if [ "$extra" = yes ]; then
-  { state_dir && echo $(( $(pending) + 1 )) > "$inst/$AB_TICK_COST/wanted.pending"; } 2>/dev/null
-fi
 trap wanted_line EXIT
 
 if [ "$wait" = no ]; then

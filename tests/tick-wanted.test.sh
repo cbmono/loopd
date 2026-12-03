@@ -3,8 +3,9 @@
 # tick-wanted.test.sh — the `.tick-wanted` marker: tick-wanted.sh writes it (touch; merged only
 # when a ready task's depends_on is met), session-handoff.sh never does, and tick-reap.sh
 # reports it as its last line on exit 0 and exit 1 with a cron at the running tick's spawn plus
-# the p75 of ticks.tsv column 4, clears it once a later open line exists, counts `--extra`
-# fires into ticks.tsv's `wanted` column, and stops printing a cron at 24 a UTC day.
+# the p75 of full rows' column 4 (doubling past each miss), clears it once this clone mints a
+# later tick id (never on a typed ledger timestamp), counts `--extra` fires only while it stands
+# into ticks.tsv's `wanted` column, and stops printing a cron at 24 a UTC day.
 # A stub `claude` records every argv. Reasoning: ticket-to-pr-latency/task-004.
 set -uo pipefail
 
@@ -63,6 +64,8 @@ want() { bash "$SC/tick-wanted.sh" touch --instance "$B" --by "${1:-answer}" >/d
 reap() { OUT="$(bash "$SC/tick-reap.sh" --instance "$B" "$@" 2>&1)"; RC=$?; LAST="$(tail -n1 <<<"$OUT")"; }
 field() { sed -n "s/.* · $1 \([^·]*\).*/\1/p" <<<"$LAST" | sed 's/ *$//'; }
 spawn_epoch() { awk '/^spawned:/ { print $2 }' "$B/.loopd/.tick-lock"; }
+iso_at() { date -u -r "$1" "+$2" 2>/dev/null || date -u -d "@$1" "+$2"; }
+later_id() { echo "tick-$(iso_at $(( $(date +%s) + 60 )) %Y%m%dT%H%M%SZ)-beef"; }
 cron_at() { # <epoch> -> the cron the reaper should print for that minute (local time)
   local f; f="$(date -r "$1" '+%M %H %d %m' 2>/dev/null || date -d "@$1" '+%M %H %d %m')"; set -- $f
   echo "$((10#$1)) $((10#$2)) $((10#$3)) $((10#$4)) *"
@@ -80,12 +83,13 @@ reap
 ok "exit 1, the in-progress line first" "$RC:$(head -n1 <<<"$OUT" | grep -c "^tick $ID in progress" | tr -d ' ')" "1:1"
 ok "…tick-wanted is the last line" "$(has "$LAST" 'tick-wanted 0m · cron ')" yes
 ok "…with no rows yet, the cron is a minute out" "$(field in | tr -d s | awk '{ print ($1 >= 60 && $1 <= 120) }')" 1
-printf 'a\t1\t1\t60000\t%s\t0\nb\t1\t1\t120000\t%s\t0\nc\t1\t1\t600000\t%s\t0\nd\t1\t1\t1200000\t%s\t0\n' x x x x > "$TC/ticks.tsv"
+printf 'a\t1\t1\t60000\tx\t0\tfull\nb\t1\t1\t120000\tx\t0\tfull\nc\t1\t1\t600000\tx\t0\tfull\nd\t1\t1\t1200000\tx\t0\tfull\n' > "$TC/ticks.tsv"
+for i in 1 2 3 4 5 6 7 8; do printf 'i%s\t1\t1\t1000\tx\t0\tidle\n' "$i"; done >> "$TC/ticks.tsv"
 reap; t=$(( ( $(spawn_epoch) + 600 + 59 ) / 60 * 60 ))
-ok "aimed at spawn + p75 of column 4 (600s of 60/120/600/1200)" "$(field cron)" "$(cron_at "$t")"
+ok "aimed at spawn + p75 of full rows (600s; eight 1s idle rows ignored)" "$(field cron)" "$(cron_at "$t")"
 d=$(( $(field in | tr -d s) + $(date +%s) - t )); ok "…and the delay agrees (within 2s of the clock)" "$(( d >= 0 && d <= 2 ))" 1
-sed -i.bak "s/^spawned: .*/spawned: $(( $(date +%s) - 3600 ))/" "$B/.loopd/.tick-lock"
-reap; ok "a tick past its estimate: never under a minute out" "$(field in | tr -d s | awk '{ print ($1 >= 60 && $1 <= 120) }')" 1
+sp=$(( $(date +%s) - 3600 )); sed -i.bak "s/^spawned: .*/spawned: $sp/" "$B/.loopd/.tick-lock"
+reap; ok "a tick 60m in, p75 10m: backs off to spawn + 80m, not a minute out" "$(field cron)" "$(cron_at $(( (sp + 4800 + 59) / 60 * 60 )))"
 reap --quiet; ok "--quiet keeps the line last" "$RC:$(has "$LAST" 'tick-wanted ')" "1:yes"
 
 echo "== the reaper: exit 0 (reaped) =="
@@ -93,9 +97,14 @@ closed; reap --quiet
 ok "exit 0, reaped: then tick-wanted" "$RC:$(grep -n '^reaped: \|^tick-wanted ' <<<"$OUT" | cut -d: -f1 | tr '\n' ' ')" "0:1 $(grep -c . <<<"$OUT") "
 ok "nothing held: still reported" "$(reap; echo "$RC:$(has "$LAST" 'tick-wanted ')")" "0:yes"
 
-echo "== a later open line clears it =="
-printf '* TICK %s by me open: tick-next · walking\n' "$(date -u -r $(( $(date +%s) + 60 )) +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$(( $(date +%s) + 60 ))" +%Y-%m-%dT%H:%M:%SZ)" >> "$B/.loopd/log.md"
-reap; ok "no tick-wanted line, marker gone" "$(has "$OUT" 'tick-wanted')$([ -e "$W" ] && echo yes || echo no)" "nono"
+echo "== a tick this clone mints later clears it; a typed timestamp does not =="
+printf '* TICK %s by other open: tick-20991231T000000Z-0000 · walking\n' "$(iso_at $(( $(date +%s) + 3600 )) %Y-%m-%dT%H:%M:%SZ)" >> "$B/.loopd/log.md"
+reap; ok "a later open line typed by any clone: still wanted" "$(has "$LAST" 'tick-wanted ')" yes
+printf '%s\t1\t1\t1000\t%s\t0\tidle\n' "$(later_id)" "$(iso_at "$(date +%s)" %Y-%m-%dT%H:%M:%SZ)" >> "$TC/ticks.tsv"
+reap; ok "an idle tick minted later (its ticks.tsv row): no line, marker gone" "$(has "$OUT" 'tick-wanted')$([ -e "$W" ] && echo yes || echo no)" "nono"
+spawned; want; sed -i.bak "s/^claimant: .*/claimant: $(later_id)/" "$B/.loopd/.tick-lock"
+reap; ok "a running tick minted later (the lock's claimant): cleared" "$(has "$OUT" 'tick-wanted')$([ -e "$W" ] && echo yes || echo no)" "nono"
+reap --extra; ok "an --extra fire on a cleared marker counts nothing" "$([ -e "$TC/wanted.pending" ] && echo yes || echo no)" no
 
 echo "== --extra counts into the wanted column; the daily cap =="
 spawned; want
@@ -121,6 +130,9 @@ ok "a merge that meets a ready task's depends_on: exit 0, marked merge" "$r:$(aw
 rm -rf "$M/.loopd"; task task-005 done ""
 bash "$SC/tick-wanted.sh" merged --instance "$M" "$M/projects/p/tasks/task-005.md" >/dev/null; r=$?
 ok "a bare id in the same project matches too" "$r" 0
+rm -rf "$M/.loopd"; task task-006 done ""; task task-007 ready '"projects/p/tasks/task-006.md"'
+bash "$SC/tick-wanted.sh" merged --instance "$M" "$M/projects/p/tasks/task-006.md" >/dev/null; r=$?
+ok "a path with no leading slash matches too" "$r" 0
 ok "step 5 runs it" "$(grep -c 'tick-wanted.sh merged' "$REPO/plugin/tick-steps/step-5-reflect-merges.md" | tr -d ' ')" 1
 ok "session-handoff.sh is not a writer (D15)" "$(grep -c 'tick-wanted' "$SC/session-handoff.sh" | tr -d ' ')" 0
 
