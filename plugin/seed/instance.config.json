@@ -56,6 +56,8 @@
   "$qaRounds": "How many loopd:qa-reviewer rounds one PR may have before scripts/review-rounds.sh --for qa refuses another. Absent => 1. Any integer >= 0; 0 runs none, and is an OPT-IN to unreviewed merges: with a CodeRabbit refusal (read from comment text), or with coderabbitRounds 0 too, a yolo project merges a PR nobody reviewed once its required checks are green. AUTONOMY.md, 'Merge after the last round'. TRACKED, never per-machine: a merge policy both clones must agree on.",
   "reviewFixMaxLines": 300,
   "$reviewFixMaxLines": "The most changed lines (added plus deleted) a fix may carry since the last reviewed commit and still merge with no re-review; over it the loop holds for the human. Read by scripts/review-next.sh --clear (AUTONOMY.md, 'Merge after the last round'). Absent => 300. Any integer >= 0. TRACKED, never per-machine: a merge policy both clones must agree on.",
+  "reviewerWaitMinutes": 60,
+  "$reviewerWaitMinutes": "Minutes scripts/review-next.sh holds after the tick posted a configured reviewer's trigger (a `reviewers` entry) at the PR's head before it gives up on that reviewer and dispatches loopd:qa-reviewer. Absent => 60. Any integer >= 0. CodeRabbit is never timed out. TRACKED, never per-machine: a merge policy both clones must agree on.",
   "codegraphSkip": "",
   "externalReviewer": null,
   "board": true,

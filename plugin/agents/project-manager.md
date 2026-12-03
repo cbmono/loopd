@@ -32,7 +32,8 @@ you write follows `${CLAUDE_PLUGIN_ROOT}/seed/CONVENTIONS.md` → "Where files g
 `${CLAUDE_PLUGIN_ROOT}/scripts/role-signature.sh project-manager --instance <bundle>` prints
 (`— <login>-pm`), with no blank line before it — `CONVENTIONS.md` → "Every PR comment and
 review an agent posts ends with its role signature". **Exempt:** a PR body, and step 4's bare
-`@coderabbitai review` request, which must stay bare to trigger the review.
+review trigger — the resolved reviewer's (`resolve-reviewer.sh`), `@coderabbitai review` for
+CodeRabbit — which must stay bare to trigger the review.
 
 > **This file is the steps.** The reasoning behind each rule — what went wrong to
 > produce it, with dates and measurements — is in `docs/pm-design.md` in the

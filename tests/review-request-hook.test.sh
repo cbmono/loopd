@@ -95,6 +95,23 @@ for c in 'gh pr comment 42 --body "thanks"' \
   ok "silent, no read: ${c:0:44}"                       "$(v "$c")/$(reads)" silent/0
 done
 
+echo "== a configured reviewers trigger, read from the tracked config only =="
+DAVE='gh pr comment 42 --body "@example-user-008 review"'
+comments '[{"author":{"login":"dev"},"body":"@example-user-008 review"}]'
+ok "no reviewers entry: silent, no gh read"             "$(v "$DAVE")/$(reads)" silent/0
+printf '{"reviewers": {"acme/widgets": {"login": "example-user-008", "trigger": "@example-user-008 review"}}}\n' > "$BUNDLE/instance.config.json"
+ok "an entry: its repeated trigger is reported"         "$(v "$DAVE")" report
+ok "…naming that trigger"                               "$(v "$DAVE" >/dev/null; PATH="$TMP/bin:$PATH" GH_CALLS="$CALLS" GH_FIXTURE="$TMP/fixture.json" CLAUDE_PROJECT_DIR="$BUNDLE" bash "$HOOK" < "$TMP/payload" | jq -r .systemMessage | grep -c '`@example-user-008 review` comment')" 1
+comments '[{"author":{"login":"example-user-008"},"body":"Reply to @example-user-008 review: done."}]'
+ok "…the reviewer's own reply quoting it is not a request" "$(v "$DAVE")/$(reads)" silent/1
+comments "$ASKED"
+ok "…and @coderabbitai review is still matched"         "$(v "$ASK")" report
+printf '{"reviewers": {"acme/widgets": {"login": "x"}}}\n' > "$BUNDLE/instance.config.json"
+ok "a malformed entry: silent for its trigger"          "$(v "$DAVE")/$(reads)" silent/0
+printf 'not json' > "$BUNDLE/instance.config.json"
+ok "an unreadable config: @coderabbitai review still matched" "$(v "$ASK")" report
+printf '{}\n' > "$BUNDLE/instance.config.json"
+
 echo "== an unreadable PR is silently allowed =="
 ok "gh exits non-zero"                                  "$(GH_FAIL=1 v "$ASK")" silent
 printf 'not json' > "$TMP/fixture.json"

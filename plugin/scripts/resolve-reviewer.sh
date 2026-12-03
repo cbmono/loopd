@@ -2,28 +2,47 @@
 #
 # resolve-reviewer.sh — which code reviewer a target repo uses.
 #
-#   Usage: resolve-reviewer.sh [--instance DIR] <org>/<repo>
+#   Usage: resolve-reviewer.sh [--instance DIR] [--configured] <org>/<repo>
 #
 # Prints one tab-separated line `<kind> <login> <trigger>`: `configured …` from the tracked
 # `reviewers` key, else `coderabbit coderabbitai @coderabbitai review` on repo evidence, else
-# `qa qa-reviewer -`. Exit 0 resolved · 2 unknown (config or detection unreadable) · 4 usage.
-# Entry shape, evidence window and cache: SCHEMA.md → "Per-machine config overrides".
+# `qa qa-reviewer -`. `--configured` reads the entry alone, never the network: no entry is exit 1.
+# Exit 0 resolved · 1 no entry · 2 unknown · 4 usage. No --instance: the bundle of
+# $CLAUDE_PROJECT_DIR or $PWD, or of a worktree `link-repos.sh` marked. SCHEMA.md → "Per-machine config overrides".
 set -uo pipefail
 unset CDPATH
 
-inst="."; repo=""
-usage() { echo "resolve-reviewer: $1 (usage: resolve-reviewer.sh [--instance DIR] <org>/<repo>)" >&2; exit 4; }
+inst=""; repo=""; only=""
+usage() { echo "resolve-reviewer: $1 (usage: resolve-reviewer.sh [--instance DIR] [--configured] <org>/<repo>)" >&2; exit 4; }
 unknown() { echo "resolve-reviewer: unknown: $1" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || usage "--instance needs a directory"; inst="$2"; shift 2 ;;
-    -h|--help) sed -n '3,10p' "$0"; exit 0 ;;
+    --configured) only=yes; shift ;;
+    -h|--help) sed -n '3,11p' "$0"; exit 0 ;;
     -*) usage "unknown flag $1" ;;
     *) [ -z "$repo" ] || usage "one repo at most"; repo="$1"; shift ;;
   esac
 done
 printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' || usage "not <org>/<repo>: '$repo'"
 command -v jq >/dev/null 2>&1 || unknown "jq is required"
+
+if [ -z "$inst" ]; then
+  inst="${CLAUDE_PROJECT_DIR:-}"
+  [ -n "$inst" ] && [ -f "$inst/instance.config.json" ] || inst="$PWD"
+  if [ ! -f "$inst/instance.config.json" ] && [ -f "$inst/.git" ]; then
+    gd=""; IFS= read -r gd 2>/dev/null < "$inst/.git" || gd=""
+    gd="${gd#gitdir:}"; gd="${gd# }"
+    case "$gd" in ""|/*) ;; *) gd="$inst/$gd" ;; esac
+    cd_="$gd"
+    if [ -n "$gd" ] && [ -f "$gd/commondir" ]; then
+      c=""; IFS= read -r c 2>/dev/null < "$gd/commondir" || c=""
+      case "$c" in "") ;; /*) cd_="$c" ;; *) cd_="$gd/$c" ;; esac
+    fi
+    b=""; [ -n "$cd_" ] && [ -f "$cd_/loopd-bundle" ] && { IFS= read -r b 2>/dev/null < "$cd_/loopd-bundle" || b=""; }
+    [ -n "$b" ] && [ -f "$b/instance.config.json" ] && inst="$b"
+  fi
+fi
 
 cfg="$inst/instance.config.json"
 [ -r "$cfg" ] || unknown "$cfg is unreadable"
@@ -42,6 +61,7 @@ ans="$(jq -rs --arg r "$repo" '
     else error("malformed reviewers entry for \($r): want \"qa\" or {login, trigger: \"@<login> …\"}") end
 ' "$cfg" 2>&1)" || unknown "$cfg: $ans"
 [ "$ans" = none ] || { printf '%s\n' "$ans"; exit 0; }
+[ -z "$only" ] || exit 1
 
 emit() {
   case "$1" in

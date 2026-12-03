@@ -530,6 +530,26 @@ ok "…and the fixture PR reports no mergeability, so it is the guard" \
    "$(grep -c 'mergeable' "$FIX/pr_json")" "0"
 
 echo
+echo "== a configured reviewers login: --for coderabbit counts it alone, --for qa drops it =="
+CFG="$TMP/cfg"; mkdir -p "$CFG"
+printf '{"coderabbitRounds": 2, "qaRounds": 2, "reviewers": {"octo/demo": {"login": "example-user-007", "trigger": "@example-user-007 review"}}}\n' > "$CFG/instance.config.json"
+both() { # a CodeRabbit round at THIRD, the configured login's review quoting a verdict at CLEAN_HEAD
+  setup; commit "$THIRD"; commit "$CLEAN_HEAD"
+  review "coderabbitai[bot]" "COMMENTED" "$THIRD" "$(body 'Two findings.')"
+  review "example-user-007" "COMMENTED" "$CLEAN_HEAD" "$(verdict_body "$CLEAN_HEAD")"
+}
+both
+ok "--for coderabbit counts the configured login's round only" "$(run coderabbit "$CFG")" "0 1"
+ok "…--last is the commit it reviewed" "$(run coderabbit "$CFG" --last)" "0 $CLEAN_HEAD"
+ok "--for qa: its quoted okf-verdict adds no QA round" "$(run qa "$CFG")" "0 0"
+both
+ok "guard: no entry, --for coderabbit counts the table vendor" "$(run coderabbit "$CAPS2")" "0 1"
+ok "guard: no entry, the same login's trailer is a QA round" "$(run qa "$CAPS2")" "0 1"
+printf '{"reviewers": {"octo/demo": {"login": "a b"}}}\n' > "$TMP/bad.json"; mkdir -p "$TMP/bad"; mv "$TMP/bad.json" "$TMP/bad/instance.config.json"
+both
+ok "a malformed entry refuses (exit 2), never counts every vendor" "$(run coderabbit "$TMP/bad" | cut -d' ' -f1)" 2
+
+echo
 echo "== --cache: a closed PR's count is frozen, an open PR's is read every time =="
 C="$TMP/cache"; mkdir -p "$C"
 setup; commit "$CLEAN_HEAD"; commit "$THIRD"

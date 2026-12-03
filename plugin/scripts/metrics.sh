@@ -243,8 +243,10 @@ while read -r _ o r n; do
         | map(select(. != null and ($m == null or . <= $m))) | max)}' 2>/dev/null)" \
     && put "$f" --argjson p "$p" '.pr = $p' || { ghfail=true; continue; }
   [ "$(jq -r .pr.state "$f")" = MERGED ] || continue
+  RV=(); line="$(bash "$HERE/resolve-reviewer.sh" --instance "$root" --configured "$o/$r" 2>/dev/null)" \
+    && case "$line" in "configured	"*) line="${line#configured	}"; RV=(--reviewer "${line%%	*}") ;; esac
   jq -e '.quality | objects' "$f" >/dev/null 2>&1 \
-    || bash "$HERE/pr-quality.sh" --repo "$o/$r" --pr "$n" --cache "$cache" >/dev/null 2>&1 || ghfail=true
+    || bash "$HERE/pr-quality.sh" --repo "$o/$r" --pr "$n" --cache "$cache" ${RV[@]+"${RV[@]}"} >/dev/null 2>&1 || ghfail=true
   jq -e '.rounds.coderabbit | numbers' "$f" >/dev/null 2>&1 \
     || { bash "$HERE/review-rounds.sh" "$n" --for coderabbit --repo "$o/$r" --instance "$root" --cache "$cache" >/dev/null 2>&1
          [ "$?" -le 1 ] || ghfail=true; }

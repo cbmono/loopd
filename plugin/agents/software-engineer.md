@@ -114,7 +114,7 @@ blocked session. This is for background sessions only: interactive ones keep the
    was verified, and any threshold question as one `⚠️` line (per the shared conventions).
    **Each row carries a command and its result** — `` `foo.test.sh` 40/0 `` — not a
    narration of how you got there, and stays readable enough that a person can check the
-   claim from it. The table is what the independent reviewer checks against; the reasoning
+   claim from it. The table is what the independent reviewer — the repo's resolved one, `resolve-reviewer.sh <org>/<repo>` — checks against; the reasoning
    goes in the commit message and the task doc, not the PR body.
    **Last, before you post: write `### Decided without asking`** under the table — one row
    per technical choice no criterion or answered question named, a row for any choice

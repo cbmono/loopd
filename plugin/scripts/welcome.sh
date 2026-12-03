@@ -977,7 +977,7 @@ check_review_config() {
     return 0
   fi
   if err="$(bash "$BIN/resolve-review-config.sh" --instance "$ROOT" 2>&1 >/dev/null)"; then
-    good "review rounds: coderabbitRounds, qaRounds and reviewFixMaxLines resolve"
+    good "review rounds: coderabbitRounds, qaRounds, reviewFixMaxLines and reviewerWaitMinutes resolve"
     return 0
   fi
   keys="$(printf '%s\n' "$err" | sed -n 's/^resolve-review-config: \([A-Za-z]*\) must be.*/\1/p' | tr '\n' ' ')"

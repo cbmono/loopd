@@ -8,7 +8,8 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
   fix commit.** This is the ordering rule, and it comes before the "don't re-trigger" rule
   below because it is what makes that one cheap: **self-review your own diff first, push
   everything it made you change, get CI green, and only then post
-  `@coderabbitai review`.** A review of a head that moves ten minutes later is a spent
+  the repo's review trigger** — the third field `resolve-reviewer.sh <org>/<repo>` prints:
+  `@coderabbitai review` for CodeRabbit, else the repo's `reviewers` entry's trigger. A review of a head that moves ten minutes later is a spent
   review that clears nothing — `review-clearance.sh` answers **exit 4 (stale)** for it,
   which looks identical on the PR page to no review at all.
   **The quota is shared and it is per hour, not per PR.** Three agents pushing fixes into
@@ -48,7 +49,7 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
 - **One review per PR — fix findings, don't re-trigger.** Address every review comment,
   push the fix, and reply once stating what changed (or why you disagree). Do **not** ask
   for a re-review to confirm your fixes: a re-review of addressed findings reliably finds
-  nothing and costs a full session. Request one (`@coderabbitai review`) only after a
+  nothing and costs a full session. Request one (the repo's trigger, as above) only after a
   *substantial rewrite* that invalidates the original review. Repos should pin this with
   `.coderabbit.yaml` (`auto_review.enabled: false`, `auto_incremental_review: false`,
   `chat.auto_reply: false`) so it holds by default rather than by everyone's discipline.
@@ -119,7 +120,7 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
   with a text line first (a separate block becomes `pr-comment-clearance.sh`'s closing block and folds your
   evidence into the last entry); an `okf-verdict v1` trailer, an HTML comment, still goes
   after it. **A label, never evidence:** the implementer can type it too, so no gate takes
-  it as evidence; `pr-comment-clearance.sh --signature <line>` checks only where it sits. **Exempt:** a PR body, and the tick's bare `@coderabbitai review`, which must stay bare.
+  it as evidence; `pr-comment-clearance.sh --signature <line>` checks only where it sits. **Exempt:** a PR body, and the tick's bare `@coderabbitai review` or the repo's configured `reviewers` trigger, which must stay bare.
 
   ```md
   Evidence: `foo.test.sh` 41/0 · CI run 1234 green.

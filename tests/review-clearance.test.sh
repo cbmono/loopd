@@ -428,5 +428,26 @@ setup "$CLEAN_HEAD"; add_comment qa-bot "$(qa_trailer '<!-- a --> then `<!--` qu
 expect "…and a span after a closed comment is code again" 0 --reviewer qa-bot
 
 echo
+echo "== a configured \`reviewers\` login is a vendor, for its own repo only =="
+CB="$TMP/cfg-bundle"; mkdir -p "$CB"
+printf '{"reviewers": {"acme/widgets": {"login": "example-user-007", "trigger": "@example-user-007 review"}}}\n' > "$CB/instance.config.json"
+mr() { CLAUDE_PROJECT_DIR="$CB" "$SCRIPT" --match-reviewer "$@" >/dev/null 2>&1; echo $?; }
+assert "--match-reviewer <configured login> on its repo -> 0" "$(mr example-user-007 --repo acme/widgets)"
+assert "…the same login on another repo -> 1" "$([ "$(mr example-user-007 --repo acme/gadgets)" = 1 ]; echo $?)"
+assert "…with no --repo -> 1, the table alone" "$([ "$(mr example-user-007)" = 1 ]; echo $?)"
+assert "…an entry in the local file is ignored" "$(printf '{"reviewers": {"acme/gadgets": {"login": "example-user-007", "trigger": "@example-user-007 review"}}}\n' > "$CB/instance.config.local.json"; [ "$(mr example-user-007 --repo acme/gadgets)" = 1 ]; echo $?)"
+rm -f "$CB/instance.config.local.json"
+assert "…a table vendor is still one" "$(mr coderabbitai --repo acme/gadgets)"
+export CLAUDE_PROJECT_DIR="$CB"
+RCPT_CFG="$("$SCRIPTS/clearance-receipt.sh" path --bundle "$CB" --repo acme/widgets --pr 42 --head "$CLEAN_HEAD")"
+setup "$CLEAN_HEAD"; add_review example-user-007 COMMENTED "$CLEAN_HEAD" "$(body_file 'Looks right: one nit, see a.sh.')"
+expect "its review object at the head clears with --reviewer <login>" 0 --reviewer example-user-007
+assert "…as an external receipt, no checker table asked" "$(awk '$1 == "pass" && $2 == "review-clearance.sh" && $4 == "external" { f = 1 } END { exit !f }' "$RCPT_CFG" 2>/dev/null; echo $?)"
+expect "…and unscoped, the bundle naming it a vendor" 0
+setup "$CLEAN_HEAD"; add_comment example-user-007 "$(qa_trailer 'Quoting a verdict.')"
+expect "its okf-verdict trailer never clears: the tier is not armed" 4 --reviewer example-user-007
+unset CLAUDE_PROJECT_DIR
+
+echo
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

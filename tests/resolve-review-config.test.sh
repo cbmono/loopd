@@ -21,11 +21,12 @@ cfg() { mkdir -p "$TMP/i"; printf '%s\n' "$1" > "$TMP/i/instance.config.json"; }
 
 echo "== defaults =="
 rm -rf "$TMP/i"; mkdir -p "$TMP/i"
-ok "no instance.config.json: all three defaults" "$(res)" "coderabbitRounds 1 qaRounds 1 reviewFixMaxLines 300 rc=0"
+ok "no instance.config.json: all four defaults" "$(res)" "coderabbitRounds 1 qaRounds 1 reviewFixMaxLines 300 reviewerWaitMinutes 60 rc=0"
 cfg '{"org": "x"}'
 ok "absent coderabbitRounds => 1"   "$(res coderabbitRounds)"  "1 rc=0"
 ok "absent qaRounds => 1"           "$(res qaRounds)"          "1 rc=0"
 ok "absent reviewFixMaxLines => 300" "$(res reviewFixMaxLines)" "300 rc=0"
+ok "absent reviewerWaitMinutes => 60" "$(res reviewerWaitMinutes)" "60 rc=0"
 cfg '{"coderabbitRounds": null}'
 ok "null is absence => 1"            "$(res coderabbitRounds)"  "1 rc=0"
 ok "resolve-config.sh still exits 1 on an absent key" \
@@ -33,10 +34,10 @@ ok "resolve-config.sh still exits 1 on an absent key" \
 
 echo "== integers >= 0, 0 included =="
 cfg '{"coderabbitRounds": 0, "qaRounds": 3, "reviewFixMaxLines": 0}'
-ok "0 / 3 / 0 resolve as written" "$(res)" "coderabbitRounds 0 qaRounds 3 reviewFixMaxLines 0 rc=0"
+ok "0 / 3 / 0 resolve as written" "$(res)" "coderabbitRounds 0 qaRounds 3 reviewFixMaxLines 0 reviewerWaitMinutes 60 rc=0"
 
 echo "== bad values: refused, the key named on stderr =="
-for k in coderabbitRounds qaRounds reviewFixMaxLines; do
+for k in coderabbitRounds qaRounds reviewFixMaxLines reviewerWaitMinutes; do
   for bad in true '"1"' -1 1.0; do
     cfg "{\"$k\": $bad}"
     out="$(res "$k")"
@@ -62,7 +63,7 @@ done
 printf '{"org": "x", "qaRounds": 2}\n' > "$W/instance.config.json"
 out="$(bash "$WELCOME" check --instance "$W" 2>&1)"
 ok "a good value: no warning, a healthy line" \
-   "$(printf '%s\n' "$out" | grep -c 'review rounds: coderabbitRounds, qaRounds and reviewFixMaxLines resolve' | tr -d ' ')" 1
+   "$(printf '%s\n' "$out" | grep -c 'review rounds: coderabbitRounds, qaRounds, reviewFixMaxLines and reviewerWaitMinutes resolve' | tr -d ' ')" 1
 ok "welcome lists the row as ambiguous (fix never touches config)" \
    "$(bash "$WELCOME" check --list | awk -F'\t' '$1=="review-config"{print $2}')" ambiguous
 
@@ -70,7 +71,7 @@ echo "== seeded, documented, and not overridable per machine =="
 SEED="$REPO/plugin/seed/instance.config.json"; SCHEMA="$REPO/plugin/seed/SCHEMA.md"
 ok "the seed carries 1 / 1 / 300" \
    "$(jq -c '[.coderabbitRounds, .qaRounds, .reviewFixMaxLines]' "$SEED")" "[1,1,300]"
-for k in coderabbitRounds qaRounds reviewFixMaxLines; do
+for k in coderabbitRounds qaRounds reviewFixMaxLines reviewerWaitMinutes; do
   ok "\$$k note present" "$(jq -r --arg k "\$$k" '.[$k] | type' "$SEED")" string
   ok "SCHEMA row marks $k not overridable" \
      "$(grep -c "^| \`$k\` | \*\*no\*\* — a merge policy both clones must agree on" "$SCHEMA" | tr -d ' ')" 1

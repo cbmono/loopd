@@ -334,6 +334,7 @@ case " $* " in
   " api repos/"*"/demo --jq "*) [ -f "$RF/repofail" ] && exit 1; out "$RF/repo" ;;
   *"/pulls?state=open&"*) [ -f "$RF/depsfail" ] && exit 1; out "$RF/deps" ;;
   " pr checks "*) out "$RF/checks" ;;
+  *"coderabbit.yaml"*) echo '{"data":{"repository":{"yaml":{"__typename":"Blob"},"yml":null,"pullRequests":{"nodes":[]}}}}' ;;
   *" graphql "*) [ -f "$RF/fail" ] && exit 1; cat "$RF/threads" ;;
   *"/actions/workflows "*) ;;
   *"/branches/"*) echo '{}' ;;

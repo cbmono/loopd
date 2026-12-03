@@ -106,6 +106,7 @@ plugin/scripts/review-next.sh
 plugin/scripts/qa-dispatch.sh
 plugin/scripts/resolve-config.sh
 plugin/scripts/resolve-review-config.sh
+plugin/scripts/resolve-reviewer.sh
 plugin/scripts/bundle-paths.sh
 plugin/scripts/merge-hold.sh
 plugin/scripts/lib/critique-receipt.sh
@@ -483,7 +484,15 @@ if [ -n "$reviewer_checks" ]; then
 $reviewer_checks
 EOF
 else
-  if clearance_for; then crc=0; else crc=$?; fi
+  # The tracked `reviewers` entry only, never detection; resolve-reviewer.sh finds the bundle from
+  # $CLAUDE_PROJECT_DIR, $PWD, or the bundle a worktree's `.git/loopd-bundle` names.
+  cfg_login=""
+  if line="$("$(dirname "${BASH_SOURCE[0]:-$0}")/resolve-reviewer.sh" --configured "$nwo" 2>/dev/null)"; then
+    case "$line" in "configured	"*) line="${line#configured	}"; cfg_login="${line%%	*}" ;; esac
+  fi
+  crc=1
+  if [ -n "$cfg_login" ]; then if clearance_for --reviewer "$cfg_login"; then crc=0; else crc=$?; fi; fi
+  if [ "$crc" -ne 0 ]; then if clearance_for; then crc=0; else crc=$?; fi; fi
   [ "$crc" -eq 0 ] || past_last "$crc" || refuse_clearance "no independent review clears PR $pr" "$crc"
 fi
 
