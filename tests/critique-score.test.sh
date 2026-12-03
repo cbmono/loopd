@@ -242,6 +242,10 @@ ok "an unparseable list exits 4, never 0" "$rc" 4
 ok "…named on the unreadable line" "$(line unreadable)" "unreadable count=1 projects/p2/tasks/task-002-b.md:advisor_notes"
 ok "…counted on the first line" "$(head -1 <<<"$OUT" | grep -o 'unreadable=[0-9]*')" "unreadable=1"
 ok "…and the readable lists still score" "$(kv class=none concerns)" 2
+mv "$B2/projects/p2/tasks/task-002-b.md" "$B2/projects/p2/tasks/a b"$'\n'"harness not_run=9.md"
+OUT="$(bash "$CS" --bundle "$B2" --projects-dir "$TMP/projects2")"
+ok "a file name cannot forge a report line" "$(grep -c '^harness not_run=9' <<<"$OUT")" 0
+ok "…it is encoded on the unreadable line" "$(line unreadable)" "unreadable count=1 projects/p2/tasks/a%20b%0Aharness%20not_run%3D9.md:advisor_notes"
 
 echo "== read-only and usage =="
 ok "the bundle is unchanged" "$(git -C "$B" status --porcelain -- projects/beta | wc -l | tr -d ' ')" 0

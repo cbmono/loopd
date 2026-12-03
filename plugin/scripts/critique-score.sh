@@ -39,7 +39,7 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/critique-score.XXXXXX")" || unknown "no temp d
 trap 'rm -rf "$TMP"' EXIT
 
 python3 - "$bundle" "$pdir" "$from" "$to" "$HERE" "$TMP" "$AB_LEDGER" "$AB_LEDGER_DIR" <<'PY'
-import datetime, glob, hashlib, json, math, os, re, subprocess, sys
+import datetime, glob, hashlib, json, math, os, re, subprocess, sys, urllib.parse
 
 bundle, pdir, frm, to, here, tmp, ledger, ledger_dir = sys.argv[1:9]
 FOLD = os.path.join(here, "fold-answers.sh")
@@ -445,6 +445,6 @@ for l in context_lines:
             if in_window(m.group(0) if m else None):
                 counts[k] += 1
 print("tick_context %s" % " ".join("%s=%d" % kv for kv in counts.items()))
-print("unreadable count=%d%s" % (len(unread), "".join(" " + u for u in unread)))
+print("unreadable count=%d%s" % (len(unread), "".join(" " + urllib.parse.quote(u, safe="/:@._-") for u in unread)))
 sys.exit(4 if unread else 0)
 PY
