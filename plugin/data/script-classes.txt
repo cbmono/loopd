@@ -90,6 +90,7 @@ resolve-effort.sh read-only
 resolve-max-agents.sh read-only
 resolve-model.sh read-only
 resolve-review-config.sh read-only
+resolve-reviewer.sh writing writes its detection cache under .loopd/.reviewer-cache
 resource-gate.sh read-only
 review-clearance.sh writing records a clearance receipt and --record writes a task doc
 review-next.sh writing records a clearance receipt

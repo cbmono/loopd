@@ -27,6 +27,8 @@ AB_TICK_COST="$AB_DIR/.tick-cost"
 # Per clone: metrics.sh's run lock (lock/), and the session hook's last attempt and failure
 # marker (refresh-state.sh). Ignores itself (a `*` .gitignore).
 AB_METRICS_RUN="$AB_DIR/.metrics-run"
+# Per clone: the reviewer resolver's detection verdict, one <owner>@<repo> file per repo, 24 h. Ignores itself (a `*` .gitignore).
+AB_REVIEWER_CACHE="$AB_DIR/.reviewer-cache"
 AB_AWAITING="$AB_DIR/AWAITING.md"
 AB_LEDGER="$AB_DIR/log.md"
 AB_LEDGER_DIR="$AB_DIR/log"
