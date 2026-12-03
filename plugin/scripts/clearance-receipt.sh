@@ -6,7 +6,7 @@
 #   clearance-receipt.sh record <script> [--kind internal|external] [--fail [--at YYYY-MM-DDTHH:MM:SSZ]] --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record pr-body-clearance.sh --criteria M --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record review-next.sh --unreviewed last-round|qa-head|qa-zero|zero-zero --repo O/R --pr N --head SHA [--bundle DIR]
-#   clearance-receipt.sh record merge-hold.sh --hold clear|live|hand-off|unknown --mark M --repo O/R --pr N --head SHA [--bundle DIR]
+#   clearance-receipt.sh record merge-hold.sh --hold clear|live|hand-off|concern|unknown --mark M --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record dependent-prs.sh --dependents clear|dependent|unknown --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh verify [--unreviewed] [--criteria] --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh path   --repo O/R --pr N --head SHA [--bundle DIR]
@@ -74,7 +74,7 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
-[ "$script" != merge-hold.sh ] || case "$result" in clear|live|hand-off|unknown) [ -n "$mark" ] ;; *) false ;; esac || usage
+[ "$script" != merge-hold.sh ] || case "$result" in clear|live|hand-off|concern|unknown) [ -n "$mark" ] ;; *) false ;; esac || usage
 [ "$script" != dependent-prs.sh ] || case "$result" in clear|dependent|unknown) ;; *) false ;; esac || usage
 
 # Only a fail line may carry --at: a backdated pass or a forward-dated waiver line clears.

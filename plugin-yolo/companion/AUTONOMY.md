@@ -73,6 +73,12 @@ open question stays `draft`: the loop empties that list only by the rule in "Que
 `yolo`", and every question that rule escalates waits for the human — that is not
 negotiable, because no amount of autonomy substitutes for an answer only the human has.
 
+**The loop may promote while its approach and project critiques still run** only when
+core's `${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh <task-doc>` exits 0 — design.md
+current, every project `D<n>` acknowledged, no heavily-inferred trigger; otherwise the
+critiques come first, as under `gated`. A concern that lands later holds the merge, never
+the working round (core's step 2, "A concern that lands after promotion").
+
 ## Questions under `yolo`
 
 takes-recommendations: yolo

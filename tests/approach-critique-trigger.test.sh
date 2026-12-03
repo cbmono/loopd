@@ -138,7 +138,9 @@ echo "== 3. ADVISORY in authority — findings go to advisor_notes and nowhere e
 ok "findings land in advisor_notes"      "$(in_block '`advisor_notes`')" yes
 ok "…only there"                         "$(in_block 'only there: never `open_questions`, never `# Notes`')" yes
 ok "…in the field's defined shape"       "$(in_block '<ISO 8601> · <the concern, as a question>')" yes
-ok "…triaged on a later tick"            "$(in_block 'triage the list on a later tick')" yes
+ok "…triaged in the tick it returns in"  "$(in_block 'triage the list in the tick it returns in, before step 8')" yes
+ok "…the old later-tick triage is gone"  "$(in_block 'triage the list on a later tick')" no
+ok "…under yolo beside an early promote" "$(in_block 'under `yolo`, beside the early promote')" yes
 ok "…never blocking promotion"           "$(in_block 'does not block promotion')" yes
 ok "…never a row in AWAITING.md"         "$(in_block 'puts no row in `AWAITING.md`')" yes
 ok "…and no validator reads it"          "$(in_block 'no validator reads it')" yes
@@ -169,7 +171,8 @@ ok "…while the receipt is not made a gate" "$(in_block 'they are a receipt')" 
 ok "a not-run receipt is defined"           "$(in_block 'advisor: approach critique — not run (<reason>)')" yes
 ok "…and never counts as ran"              "$(in_block '`not run` never counts as ran')" yes
 ok "…a returned retry replaces the receipt" "$(in_block 'A retry that returns replaces the receipt')" yes
-ok "…and promotion ends the retry"         "$(in_block 'Promotion ends the retry')" yes
+ok "…and promotion ends neither the retry nor the triage" "$(in_block 'Promotion ends neither the retry nor the triage')" yes
+ok "…the old promotion-ends-the-retry line is gone" "$(in_block 'Promotion ends the retry.')" no
 
 echo
 echo "== 5. mandatory-on-trigger is not mandatory-to-EXIST =="

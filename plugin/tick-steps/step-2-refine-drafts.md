@@ -88,6 +88,16 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    leave it `draft` for the human unless that project delegates promotion and
    `AUTONOMY.md` defines the mode. A delegated promotion of a build draft runs
    `verified-facts.sh <task-doc>` immediately before it and promotes only on exit 0.
+   **Under `yolo` only, a build draft may be promoted while its approach and project
+   critiques still run** — a `gated` project keeps them before the human's promote — when
+   `${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh <task-doc>` exits 0 after this tick's
+   redraw: design.md's `inputs_hash:` is current, the project's `decisions:` is empty and the
+   newest refine line's `trigger:` names no `heavily-inferred`. Write
+   `* <ISO 8601> early promote: critiques running` under `# Notes` with the status write, and
+   launch a critique it has no receipt for in the same message. Exit 1 names the failing
+   check: the draft waits for its critiques as before. **Every refine line of a build draft
+   ends `· trigger: <none|multi-file|heavily-inferred>`** (both, comma-separated, when both
+   hold) — the approach critique's trigger as you judged it.
 
 
    **Bake the answer in FIRST, then run the script for the move.** The human answers by
@@ -262,7 +272,8 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    its `acceptance_criteria` had to be heavily inferred — you **must** dispatch the
    `loopd:plan-architect` agent on the task's `# Context` + `acceptance_criteria`, plus
    its project's `need:`, `success_criteria` and its sibling tasks' titles,
-   **before the human is asked to promote**. It ships in the `loopd` plugin beside you
+   **before the human is asked to promote** — under `yolo`, beside the early promote
+   `well-specified.sh` allows (Promotion, above). It ships in the `loopd` plugin beside you
    and resolves only under that namespace — a bare `plan-architect` does NOT resolve;
    skip silently if absent (an older plugin that does not ship it): mandatory on its
    trigger is not mandatory to exist, and a missing critic never parks a task. On that trigger it runs: not a judgement call, not a budget call.
@@ -276,7 +287,7 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    does not block promotion, puts no row in `AWAITING.md`, and no validator reads it.
    One entry per concern, `<ISO 8601> · <the concern, as a question>`, ending with the
    ` [class: <tag>]` the critic gave it, unchanged; you triage the
-   list on a later tick. **A line under its `## Refactor opportunities` heading is not a
+   list in the tick it returns in, before step 8 — one read after step 8 is triaged next tick. **A line under its `## Refactor opportunities` heading is not a
    concern**: record it with `${CLAUDE_PLUGIN_ROOT}/scripts/refactor-backlog.sh add --repo
    <target_repo> --path <p> --what <t> --why <t> --by plan-architect`, never in the task. **The triage — your decision, not the critique's findings — writes
    exactly one `* <ISO 8601> triage: …` line under `# Notes`**, and that line is what
@@ -327,7 +338,22 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    **`not run` never counts as ran**: the first owes one re-dispatch on a later tick
    (`tick-delta.sh check`); a second ends it, named in that tick's report and one `# Notes`
    triage line. **A retry that returns replaces the receipt** (delete it as you record the
-   result), or the receipt stays newest and owes a retry. Promotion ends the retry.
+   result), or the receipt stays newest and owes a retry. Promotion ends neither the retry
+   nor the triage: `tick-delta.sh check` owes both on a `ready`, `in-progress` or
+   `in-review` task too.
+   **A concern that lands after promotion** is triaged the same way, `yolo-default.sh
+   --apply` included, and stops no working round. `auto` also writes
+   `* <ISO 8601> next round: D<n> <recommendation>` under `# Notes`, which the next round's
+   brief carries — the first brief, on a task not yet dispatched. `escalate` leaves the
+   entry open: on a `ready` task with no `* DISPATCH` line it holds dispatch
+   (`dispatchable-ready.sh`); on one with a `* DISPATCH` line write
+   `* <ISO 8601> late concern Q<n>` under `# Notes`, and `merge-hold.sh` holds the merge
+   while the entry is open. **The task's first late concern owes one redo round**: the merge
+   stays held after the answer until a round carries it (step 4, `… for late concern Q<n>`).
+   **A later one holds the task for the owner**: no round is owed, the merge is held while
+   the entry is open, and the owner's answer releases it. **An early-promoted task merges
+   only with a ran receipt**: `merge-hold.sh` holds it while its `advisor_notes` holds nothing
+   but `not run` receipts (`merge-hold.sh concern <task-doc>` prints `unrun`).
    **The no-concerns receipt goes in `advisor_notes`, not `answered_questions`**, which
    only `fold-answers.sh` writes and only from an answered `open_questions` entry — a
    critique that raised nothing has no such entry, so the receipt had nowhere it was

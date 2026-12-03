@@ -67,7 +67,7 @@ raw 'status: draft\nacceptance_criteria: [ "x" ]\nadvisor_notes: [ ]\n'
 ok "a returned retry, receipt deleted and concerns triaged, is IDLE" "$(check | cut -c1-10)" "rc:0 IDLE:"
 printf -- '---\ntype: Task\nstatus: in-review\npr: []\n---\n' > "$INST/projects/p/tasks/dep.md"
 raw "status: ready\ndepends_on: [ /projects/p/tasks/dep.md ]\nadvisor_notes:\n  - \"2026-11-01T10:00:00Z $NR (error)\"\n"
-ok "promotion ends the retry: a ready task's lone receipt owes none" "$(check | cut -c1-10)" "rc:0 IDLE:"
+ok "promotion keeps the retry: a ready task's lone receipt owes one" "$(check | cut -c1-10)" "rc:1 DELTA"
 rm -f "$INST/projects/p/tasks/dep.md"
 
 echo "== write-snapshot.sh counts neither receipt =="

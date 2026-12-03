@@ -108,6 +108,7 @@ plugin/scripts/resolve-config.sh
 plugin/scripts/resolve-review-config.sh
 plugin/scripts/bundle-paths.sh
 plugin/scripts/merge-hold.sh
+plugin/scripts/lib/critique-receipt.sh
 plugin/scripts/agent-sessions.sh
 plugin/scripts/agent-sessions-classify.py
 plugin/scripts/pid_alive.py

@@ -317,6 +317,11 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    refused at the cap (exit 1), move the oldest entries out of the field into `# Notes`
    yourself, so the next round has a slot to record one.
 
+   **Late critique notes.** Copy every `* <ISO 8601> next round: …` line under the task's
+   `# Notes` with no `* DISPATCH` line after it into the brief, verbatim, under
+   `## Late critique notes`: a critique concern taken as a yolo default after promotion
+   (step 2), which the first brief carries on a task not yet dispatched.
+
    **Model routing.** Read `models` (tier → alias) and `roleTiers` (role → default
    tier) from `instance.config.json`. For each dispatch: start from the assignee's
    default tier; **bump one tier up** (toward `deep`) for a genuinely complex build
