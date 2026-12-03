@@ -75,11 +75,12 @@ H="$(printf 'a%.0s' $(seq 40))"
 fx in-review "$NC${N}$GATE" "$Q1" "$DISP$TRI$LC"
 out="$(bash "$S/merge-hold.sh" check "$T" --head "$H" --instance "$INST" 2>&1)"
 ok "check: exit 1, the concern named" "$?:$out" "1:late concern open Q1"
+bash "$S/merge-hold.sh" check "$T" --head "$H" --instance "$INST" --record --repo o/r --pr 1 >/dev/null 2>&1
+rf="$(bash "$S/clearance-receipt.sh" path --bundle "$INST" --repo o/r --pr 1 --head "$H" 2>/dev/null)"
+ok "--record writes the concern verdict to the receipt" "$(awk '$2 == "merge-hold.sh" { print $1 }' "$rf" 2>/dev/null)" concern
 fx in-review "$NC" "" "$DISP"
 out="$(bash "$S/merge-hold.sh" check "$T" --head "$H" --instance "$INST" 2>&1)"
 ok "…and clear without one" "$?:$out" "0:clear"
-ok "the receipt accepts the concern verdict" \
-   "$(grep -c 'clear|live|hand-off|concern|unknown' "$S/clearance-receipt.sh")" 2
 
 echo "== tick-delta.sh owes critique work past draft =="
 check() { GIT -C "$INST" add -A && GIT -C "$INST" commit -qm fx -q

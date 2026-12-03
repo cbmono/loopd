@@ -59,7 +59,7 @@ while [ $# -gt 0 ]; do
         *) usage ;;
       esac ;;
     --hold)   [ "$mode" = record ] && [ "$script" = merge-hold.sh ] || usage
-              case "${2:-}" in clear|live|hand-off|unknown) result="$2" ;; *) usage ;; esac; shift 2 ;;
+              case "${2:-}" in clear|live|hand-off|concern|unknown) result="$2" ;; *) usage ;; esac; shift 2 ;;
     --dependents) [ "$mode" = record ] && [ "$script" = dependent-prs.sh ] || usage
               case "${2:-}" in clear|dependent|unknown) result="$2" ;; *) usage ;; esac; shift 2 ;;
     --criteria)
@@ -179,7 +179,7 @@ EOF
     {
       printf 'repo %s\npr %s\nhead %s\n' "$repo" "$pr" "$head"
       # One line per script AND kind: an internal run at this head cannot erase an external one.
-      [ -f "$file" ] && awk '$1 ~ /^(pass|fail|last-round|qa-head|qa-zero|zero-zero|clear|live|hand-off|dependent|unknown)$/ &&
+      [ -f "$file" ] && awk '$1 ~ /^(pass|fail|last-round|qa-head|qa-zero|zero-zero|clear|live|hand-off|concern|dependent|unknown)$/ &&
         !($2 == s && ($4 == "external" ? "external" : "internal") == k)' \
         s="$script" k="${kind:-internal}" "$file"
       printf '%s %s %s%s\n' "$result" "$script" "$stamp" "${kind:+ $kind}${mark:+ $mark}${crit:+ $crit}"
