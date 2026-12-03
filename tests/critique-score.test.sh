@@ -21,7 +21,7 @@ trap 'rm -rf "$TMP"' EXIT
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-62s (%s)\n' "$1" "$2"; pass=$((pass+1))
        else printf '  FAIL  %-62s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi; }
-line() { grep -E "^$1( |$)" <<<"$OUT" | head -1; }
+line() { grep -m1 -E "^$1( |$)" <<<"$OUT"; }
 kv() { tr ' ' '\n' <<<"$(line "$1")" | sed -n "s/^$2=//p"; }
 
 command -v python3 >/dev/null 2>&1 || { echo "SKIP: python3 not installed (the scorer requires it)"; exit 0; }
