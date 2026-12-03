@@ -498,6 +498,7 @@ ok "…one commit, as the human"                 "$(( $(commits "$B") - c0 )),$(
 ok "…one push"                                 "$(( $(pushes "$B") - p0 )),$(git -C "$B.git" log -1 --format=%s main)" "1,docs: answer 5 entries in 3 documents"
 ok "…AWAITING re-rendered once, with every doc" "$(grep -E '^\++ rerender_awaiting ' "$TMP/batch.trace" | grep -F "$T2_REL" | grep -F "$TASK_REL" | grep -cF "$PROJ_REL")|$(grep -cE '^\++ rerender_awaiting ' "$TMP/batch.trace")" "1|1"
 ok "…no status: line changed"                  "$(git -C "$B" show HEAD | grep -cE '^[-+]status:')" 0
+ok "…the bundle's .tick-wanted touched, though the batch file is outside it" "$(awk '{ print $3 }' "$B/.loopd/.tick-cost/.tick-wanted" 2>/dev/null)" answer
 ok "…the work tree is clean"                   "$(git -C "$B" status --porcelain | wc -l | tr -d ' ')" 0
 
 B="$(bfix whole)"; snap "$B" "$TMP/whole.before"; c0="$(commits "$B")"
