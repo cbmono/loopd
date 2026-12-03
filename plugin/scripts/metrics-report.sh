@@ -9,7 +9,7 @@
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-METRICS_VERSION=6
+METRICS_VERSION=7
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/lib/tick-ledger.sh" || exit 2
 

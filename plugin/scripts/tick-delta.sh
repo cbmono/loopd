@@ -102,6 +102,10 @@
 #   taken default           not a line: an `answered_questions` entry cleared as
 #                           ` --- yolo default: D<n>` whose project records no such `D<n>` is an
 #                           immediate DELTA (yolo-default.sh writes both; step 2 owes the record).
+#   late critique           not a line: a ready, in-progress or in-review task's untriaged or
+#                           `not run` approach critique, an `early promote:` with no receipt, or
+#                           the redo round a first late concern owes (merge-hold.sh concern) is an
+#                           immediate DELTA: step 2 owes it, and step 4 the redo.
 #   merge hold              not a line: a `hold`/`unknown` mark merge-queue.sh keeps under
 #                           AB_MERGE_HOLDS for a PR still on an in-flight task is an immediate
 #                           DELTA, because a default-branch run finishing moves nothing above.
@@ -568,6 +572,7 @@ draft_owes() { # <task> <project dir/> -> 0 owes
   [ ! -f "${2}design.md" ]
 }
 SESS="$(dirname "${BASH_SOURCE[0]}")/agent-sessions.sh"
+MHOLD="$(dirname "${BASH_SOURCE[0]}")/merge-hold.sh"
 # Only the parser's exit 3 (a list it refused) is 3 here — skip-and-name; anything else is 2.
 # No cheap ` --- ` grep first: an answered entry in a list the parser refuses must be named.
 answered_open() { # <file> -> 0 answered · 1 not · 2 cannot run · 3 unparseable; reason in $PERR
@@ -681,7 +686,7 @@ fingerprint() { # <probe|digest>
   [ -f "$inst/$AB_AWAITING" ]   && printf 'queue present\n'    || printf 'queue absent\n'
   [ -f "$inst/$AB_SNAPSHOT" ] && printf 'snapshot present\n' || printf 'snapshot absent\n'
 
-  local p d pst f st prs urls="" ntask nterm closable="" cdue="" cdv wtp sid sids="" ipsids="" dl redraw mapped b inw rc r rel bad="" held prel ao nref unref
+  local p d pst f st prs urls="" ntask nterm closable="" cdue="" cdv wtp sid sids="" ipsids="" dl redraw mapped b inw rc r rel bad="" held prel ao nref unref why
   skip() { # <instance-relative path> <reason>
     case "$bad" in *"|$1|"*) return 0 ;; esac
     bad="$bad|$1|"; step2=1
@@ -764,6 +769,14 @@ fingerprint() { # <probe|digest>
           unref=1
           [ "$(fmcount "$f" open_questions)" = 0 ] && ! paused_now && { printf 'refine owed %s\n' "${f#"$inst"/}"; step2=1; }
         fi
+      fi
+      if [ "$mode" = digest ]; then
+        case "$st" in ready|in-progress|in-review)
+          why="$(late_owed "$f")"; case $? in
+            0) step2=1; case "$why" in late\ concern*) step4=1 ;; esac ;;
+            2) cause "could not read advisor_notes or open_questions in ${f#"$inst"/}"; return 1 ;;
+          esac ;;
+        esac
       fi
       # Step 5's reclaim retry: nothing else on disk moves while an own-session refusal waits.
       if [ "$st" = "done" ] && wtp="$(fmfirst "$f" worktree)" && [ -n "$wtp" ] && [ -d "$wtp" ] \
@@ -937,6 +950,18 @@ rerun_owed() { # <file> -> 0 owed, 1 not, 2 unreadable
   rest="$(printf '%s\n' "$notes" | grep . | grep -vE "$CRITIQUE_NOT_RUN" | sed 's/[[:space:]].*//' | sort | tail -n1)"
   [ -z "$rest" ] || [[ "$rest" < "${nr%% *}" ]]
 }
+late_owed() { # <file> -> prints why; 0 owed, 1 not, 2 unreadable
+  local c
+  untriaged "$1"; case $? in 0) echo "has an untriaged approach critique — step 2 owes it a triage."; return 0 ;; 2) return 2 ;; esac
+  rerun_owed "$1"; case $? in 0) echo "critique not run — re-dispatch owed"; return 0 ;; 2) return 2 ;; esac
+  grep -qE '^\* [0-9]{4}-[0-9]{2}-[0-9]{2}T[^ ]* early promote:' "$1" && [ "$(fmcount "$1" advisor_notes)" = 0 ] \
+    && { echo "was promoted early with no critique receipt — step 2 owes its launch."; return 0; }
+  grep -qE '^\* [0-9]{4}-[0-9]{2}-[0-9]{2}T[^ ]* late concern Q[0-9]+' "$1" || return 1
+  c="$(bash "$MHOLD" concern "$1" 2>/dev/null)"
+  case $? in 2) return 2 ;; esac
+  case "$c" in owed*) echo "late concern ${c#owed } owes its redo round — step 4 resumes it."; return 0 ;; esac
+  return 1
+}
 project_critique() { # <project.md> <mapped task ids> -> prints why; 0 owed, 1 not, 2 unreadable
   local notes saw id nr
   untriaged "$1"; case $? in 0) echo untriaged; return 0 ;; 2) return 2 ;; esac
@@ -966,7 +991,7 @@ taken_unrecorded() { # -> the first `<task> D<n>` a cleared entry cites and its 
   done | head -n1
 }
 owed_work() {
-  local t p cap crc n
+  local t p cap crc n why
   while IFS= read -r t; do
     [ -n "$t" ] || continue
     untriaged "$inst/$t"; case $? in
@@ -979,6 +1004,15 @@ owed_work() {
     esac
   done <<EOF
 $(printf '%s\n' "$FP" | sed -n 's/^task \(.*\) draft$/\1/p')
+EOF
+  while IFS= read -r t; do
+    [ -n "$t" ] || continue
+    why="$(late_owed "$inst/$t")"; case $? in
+      0) echo "DELTA: $t $why"; exit 1 ;;
+      2) fail2 "could not read advisor_notes or open_questions on $t" ;;
+    esac
+  done <<EOF
+$(printf '%s\n' "$FP" | sed -nE 's/^task (.*) (ready|in-progress|in-review)$/\1/p')
 EOF
   grep -q '^task .* ready$' <<<"$FP" || return 0
   p="$(bash "$DREADY" --instance "$inst" --first 2>/dev/null)" || fail2 "dispatchable-ready.sh could not read the tasks"

@@ -43,7 +43,7 @@ trap 'rm -rf "$work"; rmdir "$lock" 2>/dev/null' EXIT
 rec="$work/rec.ndjson"
 shopt -s nullglob
 export LC_ALL=C
-SCHEMA=6
+SCHEMA=7
 
 AWK_LIB='
 function san(s) { gsub(/[^A-Za-z0-9._\/:@+-]/, "_", s); return s }
@@ -121,16 +121,16 @@ if [ "${#tasks[@]}" -gt 0 ]; then
       if (key == "") return
       prs = ""; for (i = 1; i <= npr; i++) prs = prs (i > 1 ? "," : "") q(pr[i])
       pf = ""; for (i = 1; i <= npf; i++) pf = pf (i > 1 ? "," : "") q(prf[i])
-      printf "{\"k\":\"t\",\"closed\":%s,\"key\":%s,\"project\":%s,\"status\":%s,\"created\":%s,\"promoted\":%s,\"first_dispatch\":%s,\"total_at\":%s,\"dispatches\":%d,\"dispatches_measured\":%d,\"dispatch_tokens\":%s,\"working_ms\":%s,\"rounds\":%s,\"total_tokens\":%s,\"prs\":[%s],\"pr_field\":[%s],\"stall_count\":%d,\"open_questions\":%d}\n",
+      printf "{\"k\":\"t\",\"closed\":%s,\"key\":%s,\"project\":%s,\"status\":%s,\"created\":%s,\"promoted\":%s,\"first_dispatch\":%s,\"total_at\":%s,\"dispatches\":%d,\"dispatches_measured\":%d,\"dispatch_tokens\":%s,\"working_ms\":%s,\"rounds\":%s,\"total_tokens\":%s,\"prs\":[%s],\"pr_field\":[%s],\"stall_count\":%d,\"open_questions\":%d,\"late_concern\":%s}\n",
         (index(file, hist) == 1 ? "true" : "false"), q(key), q(proj), q(status), q(created), q(promoted), q(fd), q(tat), nd, ndm,
         (ndm > 0 ? dtok : "null"), ((nd > 0 && ndm == nd) ? dms : "null"),
-        nz(rounds), nz(ttok), prs, pf, stall, oq
+        nz(rounds), nz(ttok), prs, pf, stall, oq, ((fd != "" && (oqa || (aqa != "" && aqa > fd))) ? "true" : "false")
     }
     FNR == 1 {
       flush(); file = FILENAME
       n = split(FILENAME, seg, "/"); key = seg[n - 2] "/" seg[n]; sub(/\.md$/, "", key); proj = seg[n - 2]
       fm = 0; list = ""; status = created = promoted = fd = tat = rounds = ttok = ""
-      nd = ndm = dtok = dms = stall = oq = npr = npf = 0
+      nd = ndm = dtok = dms = stall = oq = npr = npf = oqa = 0; aqa = ""
     }
     fm < 2 && /^---[[:space:]]*$/ { fm++; next }
     fm == 1 {
@@ -144,12 +144,19 @@ if [ "${#tasks[@]}" -gt 0 ]; then
         else if (f == "open_questions" || f == "answered_questions") {
           if (v == "") list = f
           else if (v !~ /^\[[[:space:]]*\]$/ && f == "open_questions") oq = 1 + gsub(/", "/, "&", v)
+          if (f == "open_questions" && v ~ /(^\[|, )[[:space:]]*"?Q[0-9]+: advisor: /) oqa = 1
         }
       } else if (list != "" && $0 ~ /^[[:space:]]*- /) {
         if (list == "pr") urls($0)
-        else if (list == "open_questions") oq++
-        else if (match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:]+Z by /))
-          printf "{\"k\":\"a\",\"month\":%s}\n", q(substr($0, RSTART, 7))
+        else if (list == "open_questions") { oq++; if ($0 ~ /^[[:space:]]*- "?Q[0-9]+: advisor: /) oqa = 1 }
+        else {
+          if (match($0, /[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:]+Z by /))
+            printf "{\"k\":\"a\",\"month\":%s}\n", q(substr($0, RSTART, 7))
+          if ($0 ~ /^[[:space:]]*- "?[0-9-]+T[0-9:]+Z( by [^ ]+)? · Q[0-9]+: advisor: / \
+              && match($0, /^[[:space:]]*- "?[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9:]+Z/)) {
+            ast = substr($0, RSTART, RLENGTH); sub(/^[[:space:]]*- "?/, "", ast); if (ast > aqa) aqa = ast
+          }
+        }
       }
       next
     }
@@ -253,7 +260,7 @@ printf '{"k":"named","n":%d}\n' "$(grep -c . "$work/named")" >> "$rec"
 self="$(jq -r '.ownerGithubUser // empty | strings' "$root/instance.config.local.json" 2>/dev/null)"
 [ -n "$self" ] || self="$(jq -r '.ownerGithubUser // empty | strings' "$root/instance.config.json" 2>/dev/null)"
 prev="$work/prev.json"
-jq -e --argjson v "$SCHEMA" 'objects | select(.schema_version | IN(2, 3, 4, 5, $v))' "$out" > "$prev" 2>/dev/null || : > "$prev"
+jq -e --argjson v "$SCHEMA" 'objects | select(.schema_version | IN(2, 3, 4, 5, 6, $v))' "$out" > "$prev" 2>/dev/null || : > "$prev"
 
 { printf '{"k":"holds","names":['
   sep=""; for h in "$root/$AB_MERGE_HOLDS"/*; do printf '%s"%s"' "$sep" "$(basename "$h" | tr -cd 'A-Za-z0-9._-')"; sep=,; done
@@ -420,6 +427,7 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
     tick_cost: tickcost($ticks | map(select(.idle)))},
   blocked_by_cause: {source: "task docs+merge holds", stale: false, unit: "count now",
     causes: $causes, top: (if $top.n == 0 then null else $top.k end), hours: none},
+  late_concern_tasks: ($tasks | map(select(.late_concern)) | length),
   owner_response: {source: "answered_questions", stale: false,
     answers: ($ans | length), needs_you_to_action_hours: none,
     ready_pr_to_merge_hours: gh($ghfail; {prs: ($r2m | length), mean_hours: ($r2m | mean)})},

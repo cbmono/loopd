@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 #
-# merge-hold.sh — does the task's role session or an open hand-off hold its PR's merge?
+# merge-hold.sh — does the task's role session, an open hand-off or a late concern hold its PR's merge?
 #
 #   merge-hold.sh check <task-doc> --head <sha> [--instance DIR] [--record --repo O/R --pr N]
-#                       -> clear · role session live · hand-off open · session unknown
+#                       -> clear · role session live · hand-off open · late concern <why> · session unknown
 #   merge-hold.sh verify --bundle DIR --repo O/R --pr N --head SHA   (merge-permit.sh)
 #   merge-hold.sh marks <bundle>   -> `<task> <mark>` per task (agent-sessions.sh save)
+#   merge-hold.sh concern <task-doc> -> clear · open Q<n> · owed Q<n> · unrun (step-2-refine-drafts.md)
 #
 # Exit 0 clear · 1 held, or verify refuses · 2 unknown, or usage. The session is read from the
 # listing step 4 saves, stale past FRESH_MINUTES or past a resume since. Reasoning:
@@ -15,9 +16,10 @@ unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || exit 2
 . "$HERE/bundle-paths.sh" || exit 2
+. "$HERE/lib/critique-receipt.sh" || exit 2
 FRESH_MINUTES=30
 TERMINAL=" done gone stopped completed cancelled failed error exited "
-usage() { sed -n '5,8p' "$0" >&2; exit 2; }
+usage() { sed -n '5,9p' "$0" >&2; exit 2; }
 
 fmval() { # <doc> <key>
   awk 'NR == 1 && $0 != "---" { exit } /^---[[:space:]]*$/ { n++; if (n == 2) exit; next } n == 1' "$1" 2>/dev/null \
@@ -77,12 +79,30 @@ handoff_of() { # <task> -> clear | hand-off; exit 2 unreadable
   echo clear
 }
 
-judge() { # <task>... -> the first hold among them: live, hand-off, unknown, else clear
-  local f s h worst=clear
+concern_of() { # <task> -> clear | open Q<n> | owed Q<n> | unrun; exit 2 unreadable
+  local open notes q k=0
+  if grep -qE '^\* [0-9]{4}-[0-9]{2}-[0-9]{2}T[^ ]* early promote:' "$1"; then
+    notes="$(bash "$HERE/fold-answers.sh" --list "$1" advisor_notes 2>/dev/null)" || return 2
+    printf '%s\n' "$notes" | grep . | grep -qvE "$CRITIQUE_NOT_RUN" || { echo unrun; return 0; }
+  fi
+  open="$(bash "$HERE/fold-answers.sh" --list "$1" open_questions 2>/dev/null)" || return 2
+  for q in $(sed -nE 's/^\* [0-9]{4}-[0-9]{2}-[0-9]{2}T[^ ]* late concern (Q[0-9]+)[[:space:]]*$/\1/p' "$1"); do
+    k=$((k + 1))
+    grep -E "^$q: advisor: " <<<"$open" | awk '{ n = 0; while ((i = index(substr($0, n + 1), " --- ")) > 0) n += i + 4
+      if (!(n > 0 && substr($0, n + 1) ~ /[^[:space:]]/)) o = 1 } END { exit !o }' && { echo "open $q"; return 0; }
+    [ "$k" = 1 ] && ! grep -qE "for late concern $q[[:space:]]*\$" "$1" && { echo "owed $q"; return 0; }
+  done
+  echo clear
+}
+
+judge() { # <task>... -> the first hold among them: live, hand-off, concern, unknown, else clear
+  local f s h c worst=clear
   for f; do
     s="$(session_of "$f")"; h="$(handoff_of "$f")" || h=unknown
     [ "$s" = live ] && { echo live; return; }
     [ "$h" = hand-off ] && worst=hand-off
+    c="$(concern_of "$f")" || c=unknown
+    case "$worst:$c" in clear:open*|clear:owed*|clear:unrun) worst=concern ;; *:unknown) h=unknown ;; esac
     [ "$worst" = clear ] && [ "$s$h" != clearclear ] && worst=unknown
   done
   echo "$worst"
@@ -102,6 +122,11 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if [ "$mode" = concern ]; then
+  [ "${#tasks[@]}" = 1 ] && [ -f "${tasks[0]}" ] || usage
+  c="$(concern_of "${tasks[0]}")" || { echo "merge-hold: open_questions or advisor_notes unreadable in ${tasks[0]}" >&2; exit 2; }
+  echo "$c"; [ "$c" = clear ]; exit
+fi
 if [ "$mode" = marks ]; then
   [ "${#tasks[@]}" = 1 ] && [ -d "${tasks[0]}" ] || usage
   for f in "${tasks[0]}"/projects/*/tasks/*.md; do [ -f "$f" ] && printf '%s %s\n' "$(ab_task_key "$f")" "$(mark "$f")"; done
@@ -129,6 +154,8 @@ if [ "$mode" = verify ]; then
   for f in "${docs[@]}"; do
     h="$(handoff_of "$f")" || { echo "open_questions unreadable in $f"; exit 1; }
     [ "$h" = clear ] || { echo "a hand-off is open at $head in $f"; exit 1; }
+    c="$(concern_of "$f")" || { echo "advisor_notes unreadable in $f"; exit 1; }
+    [ "$c" = clear ] || { echo "a late concern holds $f: $c"; exit 1; }
   done
   exit 0
 fi
@@ -154,6 +181,8 @@ v="$(judge "${docs[@]}")"
 case "$v" in
   live) echo "role session live"; exit 1 ;;
   hand-off) echo "hand-off open"; exit 1 ;;
+  concern) for f in "${docs[@]}"; do c="$(concern_of "$f")"; [ "$c" = clear ] || break; done
+           echo "late concern $c"; exit 1 ;;
   unknown) echo "session unknown"; exit 2 ;;
 esac
 echo clear

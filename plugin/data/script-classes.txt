@@ -117,6 +117,7 @@ verified-facts.sh writing fetches into the product clone outside the bundle
 watch-board.sh writing renders the board into a caller-chosen --out
 web-queue.sh writing append and consume write the answer queue
 welcome.sh writing check --fetch fetches the marketplace clone, and fix stamps the bundle through init-bundle.sh
+well-specified.sh writing reaches design-inputs.sh and fold-answers.sh, which rewrite task docs
 whats-up.sh writing reaches tick-lock.sh and agent-sessions.sh, which write the lock and session marks
 wording-notes.sh read-only
 write-snapshot.sh writing writes SNAPSHOT.json, which the board and the pane mod read

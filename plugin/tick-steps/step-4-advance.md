@@ -128,6 +128,17 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    `done` task is never owed: its hand-off row stays in `AWAITING.md` until answered, and
    the answer is the human's record, not a round.
 
+   **A late concern's redo round** (step 2, "A concern that lands after promotion"). For
+   every task whose `# Notes` carry a `late concern Q<n>` line, run
+   `${CLAUDE_PLUGIN_ROOT}/scripts/merge-hold.sh concern <task-path>`. **`owed Q<n>`** and its
+   `session:` neither `working` nor `blocked`: resume it as a hand-off's round, with
+   `The owner answered late concern Q<n>: <answer>. Carry on with this task.`, and write
+   `woke <uuid> for late concern Q<n>` / `resumed <uuid> for late concern Q<n>` in place of
+   the bare note; with no `session:`, dispatch a fresh round of its `assignee:` as step 3
+   does and write `dispatched <uuid> for late concern Q<n>`. While it is `working`, wait for
+   the round to end. Any other answer owes no round. At most one per task: a later late
+   concern waits for the owner.
+
    **Save the session listing once, after the stop and resume sweep above** —
    `${CLAUDE_PLUGIN_ROOT}/scripts/agent-sessions.sh save <bundle root>` writes one `claude agents`
    listing to the ignored `.loopd/.sessions/listing.json`, with each task's round mark beside
