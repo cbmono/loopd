@@ -100,7 +100,7 @@ rows() { grep '^\* ' "$INST/$AB_AWAITING" || true; }
 render() { bash "${1:-$SCRIPTS}/build-awaiting.sh" --instance "$INST" >/dev/null 2>&1; }
 mk_inst p later; render
 ok "waiting: exactly one row"                      "$(rows | wc -l | tr -d ' ')" 1
-ok "…and it is the inputs row for the project"     "$(rows | grep -c '📥 \*\*inputs\*\* — \[Wait for it\](/projects/p/project.md)' | tr -d ' ')" 1
+ok "…and it is the inputs row for the project"     "$(rows | grep -c '📥 \*\*inputs\*\* #[0-9]* — \[Wait for it\](/projects/p/project.md)' | tr -d ' ')" 1
 ok "…naming the folder to fill"                    "$(rows | grep -cF '`projects/p/sources/`' | tr -d ' ')" 1
 ok "…and not the draft's question"                 "$(rows | grep -c 'answer' | tr -d ' ')" 0
 printf 'x\n' > "$INST/projects/p/sources/notes.txt"; render

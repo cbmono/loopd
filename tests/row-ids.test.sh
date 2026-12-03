@@ -61,7 +61,7 @@ got="$(res "$lo-$hi" | cut -f1 | tr '\n' ' ')"
 want="$(cut -f1 "$B/$AB_ROW_IDS/map" | grep -E '^[0-9]+$' | sort -n | tr '\n' ' ')"
 ok "a-b prints every live id inside it, no stale" "$got" "$want"
 ok "…and a range with a pruned id inside is exit 0" "$(res "$lo-$hi" >/dev/null; echo $?)" 0
-ok "the same pruned id typed singly is stale" "$(res "$a" "$lo-$hi" | head -1)" "stale $a"
+ok "the same pruned id typed singly is stale" "$(res "$a" "$lo-$hi" | sed -n 1p)" "stale $a"
 
 echo "== gates: resolution never promotes, merges or writes =="
 sum() { find "$B" -type f ! -path '*/.row-ids/*' -exec cksum {} + | sort; }
