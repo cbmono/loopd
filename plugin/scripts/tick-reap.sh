@@ -98,9 +98,12 @@ wanted_line() {
   m="$(cat "$d/.tick-wanted" 2>/dev/null)" || return 0
   read -r iso ep _ <<<"$m"
   case "$ep" in ''|*[!0-9]*) return 0 ;; esac
+  iso="$(tr -d ':-' <<<"$iso")"
+  [[ "$iso" =~ ^[0-9]{8}T[0-9]{6}Z$ ]] || return 0
   last="$( { field claimant; cut -f1 "$d/ticks.tsv" 2>/dev/null; } \
-    | sed -n 's/^tick-\([0-9]\{8\}T[0-9]\{6\}Z\)-[0-9a-f]*$/\1/p' | sort | tail -n1)"
-  if [ -n "$last" ] && [[ "$last" > "$(tr -d ':-' <<<"$iso")" ]]; then rm -f "$d/.tick-wanted"; return 0; fi
+    | sed -n 's/^tick-\([0-9]\{8\}T[0-9]\{6\}Z\)-[0-9a-f]*$/\1/p' \
+    | awk -v now="$(date -u +%Y%m%dT%H%M%SZ)" '$0 <= now' | sort | tail -n1)"
+  if [ -n "$last" ] && [[ "$last" > "$iso" ]]; then rm -f "$d/.tick-wanted"; return 0; fi
   [ "$extra" = yes ] && { state_dir && echo $(( $(pending) + 1 )) > "$d/wanted.pending"; } 2>/dev/null
   now="$(date +%s)"
   used="$(awk -F'\t' -v day="$(date -u +%Y-%m-%d)" 'index($5, day) == 1 && $6 ~ /^[0-9]+$/ { n += $6 } END { print n + 0 }' "$d/ticks.tsv" 2>/dev/null)"

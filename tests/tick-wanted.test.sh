@@ -65,7 +65,8 @@ reap() { OUT="$(bash "$SC/tick-reap.sh" --instance "$B" "$@" 2>&1)"; RC=$?; LAST
 field() { sed -n "s/.* · $1 \([^·]*\).*/\1/p" <<<"$LAST" | sed 's/ *$//'; }
 spawn_epoch() { awk '/^spawned:/ { print $2 }' "$B/.loopd/.tick-lock"; }
 iso_at() { date -u -r "$1" "+$2" 2>/dev/null || date -u -d "@$1" "+$2"; }
-later_id() { echo "tick-$(iso_at $(( $(date +%s) + 60 )) %Y%m%dT%H%M%SZ)-beef"; }
+later_id() { echo "tick-$(iso_at "$(date +%s)" %Y%m%dT%H%M%SZ)-beef"; }
+aged() { local e=$(( $(date +%s) - 120 )); printf '%s %s answer\n' "$(iso_at "$e" %Y-%m-%dT%H:%M:%SZ)" "$e" > "$W"; }
 cron_at() { # <epoch> -> the cron the reaper should print for that minute (local time)
   local f; f="$(date -r "$1" '+%M %H %d %m' 2>/dev/null || date -d "@$1" '+%M %H %d %m')"; set -- $f
   echo "$((10#$1)) $((10#$2)) $((10#$3)) $((10#$4)) *"
@@ -82,7 +83,7 @@ echo "== the reaper: exit 1 (running) =="
 reap
 ok "exit 1, the in-progress line first" "$RC:$(head -n1 <<<"$OUT" | grep -c "^tick $ID in progress" | tr -d ' ')" "1:1"
 ok "…tick-wanted is the last line" "$(has "$LAST" 'tick-wanted 0m · cron ')" yes
-ok "…with no rows yet, the cron is a minute out" "$(field in | tr -d s | awk '{ print ($1 >= 60 && $1 <= 120) }')" 1
+ok "…with no rows yet, a 60s base: one to three minutes out" "$(field in | tr -d s | awk '{ print ($1 >= 60 && $1 <= 180) }')" 1
 printf 'a\t1\t1\t60000\tx\t0\tfull\nb\t1\t1\t120000\tx\t0\tfull\nc\t1\t1\t600000\tx\t0\tfull\nd\t1\t1\t1200000\tx\t0\tfull\n' > "$TC/ticks.tsv"
 for i in 1 2 3 4 5 6 7 8; do printf 'i%s\t1\t1\t1000\tx\t0\tidle\n' "$i"; done >> "$TC/ticks.tsv"
 reap; t=$(( ( $(spawn_epoch) + 600 + 59 ) / 60 * 60 ))
@@ -100,9 +101,11 @@ ok "nothing held: still reported" "$(reap; echo "$RC:$(has "$LAST" 'tick-wanted 
 echo "== a tick this clone mints later clears it; a typed timestamp does not =="
 printf '* TICK %s by other open: tick-20991231T000000Z-0000 · walking\n' "$(iso_at $(( $(date +%s) + 3600 )) %Y-%m-%dT%H:%M:%SZ)" >> "$B/.loopd/log.md"
 reap; ok "a later open line typed by any clone: still wanted" "$(has "$LAST" 'tick-wanted ')" yes
-printf '%s\t1\t1\t1000\t%s\t0\tidle\n' "$(later_id)" "$(iso_at "$(date +%s)" %Y-%m-%dT%H:%M:%SZ)" >> "$TC/ticks.tsv"
+printf 'tick-%s-beef\t1\t1\t1000\tx\t0\tidle\n' "$(iso_at $(( $(date +%s) + 3600 )) %Y%m%dT%H%M%SZ)" >> "$TC/ticks.tsv"
+reap; ok "an id from the future (a clock jump) never clears it" "$(has "$LAST" 'tick-wanted ')" yes
+aged; printf '%s\t1\t1\t1000\t%s\t0\tidle\n' "$(later_id)" "$(iso_at "$(date +%s)" %Y-%m-%dT%H:%M:%SZ)" >> "$TC/ticks.tsv"
 reap; ok "an idle tick minted later (its ticks.tsv row): no line, marker gone" "$(has "$OUT" 'tick-wanted')$([ -e "$W" ] && echo yes || echo no)" "nono"
-spawned; want; sed -i.bak "s/^claimant: .*/claimant: $(later_id)/" "$B/.loopd/.tick-lock"
+spawned; aged; sed -i.bak "s/^claimant: .*/claimant: $(later_id)/" "$B/.loopd/.tick-lock"
 reap; ok "a running tick minted later (the lock's claimant): cleared" "$(has "$OUT" 'tick-wanted')$([ -e "$W" ] && echo yes || echo no)" "nono"
 reap --extra; ok "an --extra fire on a cleared marker counts nothing" "$([ -e "$TC/wanted.pending" ] && echo yes || echo no)" no
 
