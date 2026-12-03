@@ -38,12 +38,11 @@ out="$(mktemp "${TMPDIR:-/tmp}/pr-states.XXXXXX")" || exit 2
 trap 'rm -f "$out"' EXIT
 gh api graphql --hostname "$host" -f query="$q" > "$out" 2>/dev/null </dev/null &
 pid=$!
-i=0
-while kill -0 "$pid" 2>/dev/null; do
-  [ "$i" -ge $((cap * 10)) ] && { kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; exit 2; }
-  sleep 0.1; i=$((i + 1))
-done
-wait "$pid" || exit 2
+( sleep "$cap"; kill "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+dog=$!
+wait "$pid"; rc=$?
+kill "$dog" 2>/dev/null
+[ "$rc" = 0 ] || exit 2
 
 python3 - "$out" "$@" <<'PY'
 import json, re, sys
