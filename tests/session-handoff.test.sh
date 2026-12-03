@@ -374,6 +374,8 @@ again; sed -i.bak '/ woke .* for hand-off /d' "$AT"
 ok "never delivered (a stopped session): filed as today" "$(one "$AT" | cut -d' ' -f1,4-)" "handed-off Q2 rc=0"
 again; sed -i.bak 's/ --- done"$/"/' "$AT"
 ok "unanswered: filed as today" "$(one "$AT" | cut -d' ' -f1,4-)" "handed-off Q2 rc=0"
+again; sed -i.bak 's/ · heads [0-9a-f]*$//' "$AT"
+ok "a hand-off with no heads field: filed as today" "$(one "$AT" | cut -d' ' -f1,4-)" "handed-off Q2 rc=0"
 again; job "$U9" "$NA, and bump the version"
 ok "other text: filed as today" "$(one "$AT" | cut -d' ' -f1,4-)" "handed-off Q2 rc=0"
 rm -f "$AT" "$AT.bak"; all_blocked
