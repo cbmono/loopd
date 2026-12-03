@@ -27,17 +27,17 @@ command -v jq >/dev/null 2>&1 || unknown "jq is required"
 
 cfg="$inst/instance.config.json"
 [ -r "$cfg" ] || unknown "$cfg is unreadable"
-ans="$(jq -r --arg r "$repo" '
-  if type != "object" then error("not a JSON object") else . end
-  | (.reviewers // {}) as $m
+ans="$(jq -rs --arg r "$repo" '
+  if length != 1 or (.[0] | type) != "object" then error("not exactly one JSON object") else .[0] end
+  | (if .reviewers == null then {} else .reviewers end) as $m
   | if ($m | type) != "object" then error("reviewers is not an object") else . end
   | [$m | to_entries[] | select(.value != null and (.key | ascii_downcase) == ($r | ascii_downcase)) | .value]
   | if length > 1 then error("two reviewers entries for \($r)")
     elif length == 0 then "none"
     elif .[0] == "qa" then "qa\tqa-reviewer\t-"
     elif (.[0] | type) == "object"
-         and (.[0].login | type) == "string" and (.[0].login | test("^[A-Za-z0-9-]+(\\[bot\\])?$"; "i"))
-         and (.[0].trigger | type) == "string" and (.[0].trigger | test("^@[A-Za-z0-9-]+(\\[bot\\])?( [^[:cntrl:]]{1,200})?$"))
+         and (.[0].login | type) == "string" and (.[0].login | test("\\A[A-Za-z0-9-]+(\\[bot\\])?\\z"; "i"))
+         and (.[0].trigger | type) == "string" and (.[0].trigger | test("\\A@[A-Za-z0-9-]+(\\[bot\\])?( [^[:cntrl:]]{1,200})?\\z"))
     then "configured\t\(.[0].login | ascii_downcase | sub("\\[bot\\]$"; ""))\t\(.[0].trigger)"
     else error("malformed reviewers entry for \($r): want \"qa\" or {login, trigger: \"@<login> …\"}") end
 ' "$cfg" 2>&1)" || unknown "$cfg: $ans"

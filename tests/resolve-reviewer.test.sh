@@ -79,6 +79,16 @@ for bad in '"coderabbit"' '{"login": "example-user-007"}' '{"trigger": "@x revie
 done
 reset '{"reviewers": ["acme/widget"]}'
 ok "reviewers not an object => exit 2" "$(res)" " rc=2"
+reset '{"reviewers": false}'; gql false '[]'
+ok "reviewers false => exit 2, no detection" "$(res) calls=$(calls)" " rc=2 calls=0"
+reset; : > "$I/instance.config.json"; gql false '[]'
+ok "an empty config => exit 2, no detection" "$(res) calls=$(calls)" " rc=2 calls=0"
+reset '{"reviewers": {"acme/widget": "qa"}} {"reviewers": {"acme/widget": "qa"}}'
+ok "two JSON objects in the config => exit 2" "$(res)" " rc=2"
+reset '{"reviewers": {"acme/widget": {"login": "example-user-007\n", "trigger": "@x review"}}}'
+ok "a login ending in a newline => exit 2" "$(res)" " rc=2"
+reset '{"reviewers": {"acme/widget": {"login": "x", "trigger": "@x review\n"}}}'
+ok "a trigger ending in a newline => exit 2" "$(res)" " rc=2"
 reset '{"reviewers": {"acme/widget": "qa", "ACME/widget": "qa"}}'
 ok "two entries for one repo => exit 2" "$(res)" " rc=2"
 reset '{"reviewers": {"acme/widget": null}}'; gql false '[]'
