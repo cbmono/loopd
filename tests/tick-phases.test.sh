@@ -195,6 +195,17 @@ W="$(bash "$TP" --window 2026-01-01T00:15Z 2026-01-01T00:25Z --bundle "$B" --pro
 ok "window: minute bounds are whole minutes, [00:15, 00:25)" "$(kv "$(sed -n 1p <<<"$W")" ticks)/$(kv "$(sed -n 1p <<<"$W")" covered)" 1/1
 ok "window: a bad date is a usage error, exit 3"       "$(bash "$TP" --window yesterday 2026-01-02 --bundle "$B" >/dev/null 2>&1; echo $?)" 3
 
+LB="$(cd -P "$B" && pwd -P)"; mkdir -p "$P/-launcher"
+lmsg() { jq -nc --arg id "$1" --arg t "$2" --argjson o "$3" '{type: "assistant", timestamp: $t, message: {id: $id, usage: {input_tokens: 1, cache_creation_input_tokens: 0, output_tokens: $o, cache_read_input_tokens: 5}, content: []}}'; }
+{ jq -nc --arg b "$LB" '{type: "user", cwd: $b, timestamp: "2026-01-01T00:01:00Z", message: {role: "user", content: "<command-message>loopd:dispatch</command-message>\n<command-name>/loopd:dispatch</command-name>"}}'
+  lmsg l1 2026-01-01T00:01:01.500Z 9; lmsg l1 2026-01-01T00:01:02.000Z 9; lmsg l2 2026-01-01T00:11:00Z 20; lmsg l3 2026-01-02T00:01:00Z 400
+} > "$P/-launcher/0a1b2c3d-8888-2222-3333-444455556666.jsonl"
+{ jq -nc '{type: "user", cwd: "/elsewhere", message: {role: "user", content: "/loopd:dispatch 10m"}}'; lmsg o1 2026-01-01T00:02:00Z 7000; } \
+  > "$P/-launcher/0a1b2c3d-9999-2222-3333-444455556666.jsonl"
+W="$(bash "$TP" --window 2026-01-01 2026-01-02 --bundle "$B" --projects-dir "$P" --store-dir "$EMPTY")"
+ok "window: launcher row, this bundle's /loopd:dispatch session, in-window messages once each" \
+  "$(grep '^launcher ' <<<"$W")" "launcher sessions=1 tokens=31 cached=10"
+
 echo
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

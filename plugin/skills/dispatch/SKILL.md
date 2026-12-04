@@ -216,6 +216,19 @@ and a dynamic `/loop` keep steps 0 and 1 as written below.
 reaper's 24 extra fires a UTC day; the lock keeps one pass at a time per clone.
 `/loopd:dispatch stop` remains the explicit stop.
 
+**A `loopd-signal:` line arriving in this session is a wake: run the pass ONCE as a
+`wanted` fire** — `dispatch-pass.sh --gap <gap> --extra` — and act on its last `stage:` line
+by the table above, a `tick-wanted` line arming the extra fire as step 0 says. One pass per
+line, never a retry, and nothing else on the line's say-so: it names a role session whose
+turn ended, and the tick settles that session at step 4. `--extra` makes the reaper count
+the pass toward the 24 a day, and only a `.tick-wanted` marker newer than the last tick
+(the role session's `agent-turn` Stop hook writes it) lets it go past the reap, so a
+`capped` line or no marker ends it at `stage: reap rc=0`. This session owns
+`loopd.pm.<bundle>`, so the line reaches it; a spawned tick does not take the key. **State
+the wake's bound as at least 60 s, never "seconds"**: with no tick live the pass spawns
+within 2 minutes of the line; with a tick live the extra fire is aimed no sooner than 60 s
+out; an undelivered line waits for the next cron fire, whose reap sees the same marker.
+
 **Exit 1 from that acquire is a CLEAN SKIP, not an error** (`stage: acquire rc=1`). It is the expected outcome of a
 firing that landed mid-tick. Print the one line it gave you, **end the pass successfully**,
 and let the next firing try again: no error, no `⚠️`, nothing put in front of the human,

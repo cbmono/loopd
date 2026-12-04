@@ -90,6 +90,17 @@ test('PM side: a session that starts in a bundle root records itself under loopd
   expect(w.reads).toEqual([])        // a bundle root never reads .git, commondir or the marker
 })
 
+test('PM side: a spawned bg tick (a session running as an agent) leaves the /loopd:dispatch session on loopd.pm.<root>', ONLY, async ($, on) => {
+  const w = world()
+  w.files.set(BUNDLE + '/instance.config.json', '{}')
+  pmRecorded(w)
+  stubs(on, w, BUNDLE, 'cccccccc-1111-2222-3333-444444444444')
+  on('session.info', () => ({ value: { transcriptPath: '', agentType: 'loopd:project-manager' } }))
+
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: BUNDLE })
+  expect((w.store.get('loopd.pm.' + BUNDLE) as any).sessionId).toBe(PM_SID)
+})
+
 test('role side: a turn in a marked worktree writes loopd.signal.<sid> and sends the PM exactly one line', ONLY, async ($, on) => {
   const w = world()
   worktree(w); pmRecorded(w)
