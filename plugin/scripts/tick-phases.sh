@@ -3,6 +3,7 @@
 # scripts, commands and files its calls name (PHASES); two or more split evenly, step files only is entry, a
 # nearest row only takes the last single-phase message's, none is UNKNOWN. Children join their Agent call's
 # phase by toolUseId; the tick-cost row is reconciled: store = phases + children, transcript = phases.
+# --window: an `idle` row with tokens 0 is a dispatch-pass.sh idle pass, no transcript: covered, idle, `passes=`.
 #
 #   tick-phases.sh <transcript> [--store-dir <dir>] [--no-split]
 #   tick-phases.sh --window <from> <to> --bundle <root> [--projects-dir <dir>] [--store-dir <dir>] [--no-split]
@@ -279,7 +280,7 @@ ts_re='^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z)?$'
 rows="$bundle/$AB_TICK_COST/ticks.tsv"
 if [ -e "$rows" ]; then [ -r "$rows" ] || unknown "cannot read $rows"; fi
 
-awk -F'\t' -v a="$from" -v b="$to" 'NF >= 5 && $1 ~ /^tick-/ && $5 >= a && $5 < b && !s[$1]++ { print $1 }' \
+awk -F'\t' -v a="$from" -v b="$to" 'NF >= 5 && $1 ~ /^tick-/ && $5 >= a && $5 < b && !s[$1]++ { print $1, ($7 == "idle" && $2 == "0" ? "pass" : "") }' \
   "$rows" 2>/dev/null > "$TMP/ticks"
 find -H "$pdir" -mindepth 2 -maxdepth 2 -name '*.jsonl' -type f -print0 2>/dev/null \
   | xargs -0 awk 'FNR == 1 { done = 0 }
@@ -288,7 +289,8 @@ find -H "$pdir" -mindepth 2 -maxdepth 2 -name '*.jsonl' -type f -print0 2>/dev/n
         nextfile }' > "$TMP/index" 2>/dev/null
 
 : > "$TMP/lines"; covered=0; missed=0
-while IFS= read -r id; do
+while read -r id kind; do
+  [ "$kind" != pass ] || { echo "idle=1 source=pass" >> "$TMP/lines"; covered=$((covered + 1)); continue; }
   hits="$(awk -F'\t' -v id="$id" '$1 == id { print $2 }' "$TMP/index")"
   if [ "$(printf '%s' "$hits" | grep -c .)" -eq 1 ] && l="$(one "$hits")"; then
     printf '%s\n' "$l" >> "$TMP/lines"; covered=$((covered + 1))
@@ -297,7 +299,7 @@ done < "$TMP/ticks"
 
 awk -v from="$from" -v to="$to" -v cov="$covered" -v miss="$missed" -v names="$PHASE_NAMES" '
   { delete kv; for (i = 1; i <= NF; i++) { j = index($i, "="); kv[substr($i, 1, j - 1)] = substr($i, j + 1) }
-    c = kv["idle"] == 1 ? "idle" : "full"; n[c]++; ver[kv["version"]]++
+    c = kv["idle"] == 1 ? "idle" : "full"; n[c]++; if (kv["source"] != "pass") ver[kv["version"]]++
     for (k in kv) if (k ~ /\.(tokens|cached|children)$/ || k ~ /^moved\./ || k == "children" || k == "children_unfound") s[c, k] += kv[k]
     src[c, kv["source"]]++; if (kv["reconcile"] == "mismatch") mis[c]++ }
   END {
@@ -308,6 +310,6 @@ awk -v from="$from" -v to="$to" -v cov="$covered" -v miss="$missed" -v names="$P
       for (p = 1; p <= np; p++) for (f = 1; f <= 3; f++) { m = f == 1 ? "tokens" : f == 2 ? "cached" : "children"; k = P[p] "." m
         out = out " " k "=" s[c, k] + 0 " " k "_mean=" (t ? int(s[c, k] / t + 0.5) : "-") }
       nm = split("path nearest split entry agent", M, " "); for (i = 1; i <= nm; i++) out = out " moved." M[i] "=" s[c, "moved." M[i]] + 0
-      printf "%s children=%d children_unfound=%d store=%d transcript=%d none=%d mismatch=%d\n", out,
-        s[c, "children"], s[c, "children_unfound"], src[c, "store"], src[c, "transcript"], src[c, "none"], mis[c] }
+      printf "%s children=%d children_unfound=%d store=%d transcript=%d none=%d mismatch=%d passes=%d\n", out,
+        s[c, "children"], s[c, "children_unfound"], src[c, "store"], src[c, "transcript"], src[c, "none"], mis[c], src[c, "pass"] }
   }' "$TMP/lines"

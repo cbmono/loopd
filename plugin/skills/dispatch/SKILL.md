@@ -3,7 +3,7 @@ name: dispatch
 disable-model-invocation: true
 description: Start the Project Manager loop as a SERIAL, completion-driven loop (one tick at a time) in this control-panel instance repo — bare, it owns its own cadence
 argument-hint: "[gap|once|dry-run|stop]  cadence between passes, default 10m (e.g. 30m); once = a single tick, no cadence; dry-run = once, reporting only; stop = end the loop"
-allowed-tools: Bash(pwd), Bash(ls:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-spawn.sh:*), ScheduleWakeup, CronCreate, CronList, CronDelete, PushNotification
+allowed-tools: Bash(pwd), Bash(ls:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-spawn.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh:*), ScheduleWakeup, CronCreate, CronList, CronDelete, PushNotification
 ---
 
 Start the **Project Manager loop** — but as a **SERIAL, completion-driven** loop:
@@ -80,6 +80,11 @@ the machine — is exactly these operations:**
    answers whether the tick the lock records has finished, releases the lock when it has,
    and prints what the human needs from it. It is here because a detached tick notifies
    nobody, and the question is bounded to that one tick; the script owns every read.
+   Under the cron and an interval `/loop` it runs inside
+   `${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh`, one call that also takes item 2's lock,
+   runs the tick's own first probe (`tick-delta.sh check`) and spawns or records the idle
+   tick — by decision (dispatcher-in-code D1), not by analogy. It prints only the reaper's
+   lines, the probe's `IDLE:` line and `stage:` lines; every other read stays in the script.
 4. **The cron step** — `CronList`, then `CronDelete` on the old job whose prompt matches
    and `CronCreate` when no job of ours is listed, or for the one extra fire step 0 arms:
    precondition 2 above, and the three
@@ -175,24 +180,42 @@ the next bare `/loopd:dispatch` starts it again.
 | **`/loopd:dispatch stop`** | end the loop: `CronDelete` every listed job whose prompt names `/loopd:dispatch` — this skill's own, a human's `/loop`, or a pending one-shot extra fire — and cancel any pending wakeup; then step 5. |
 | **`/loop /loopd:dispatch`** | no interval ⇒ `/loop`'s dynamic mode — the model paces its own iterations instead of a clock doing it. The right shape for a quiet bundle whose passes would mostly find nothing. Precondition 2 creates no cron under it; step 3 is the cadence. |
 
-**Under the cron, or a `/loop` with an interval, three of the steps below change, and only
-three:**
+**Under the cron, or a `/loop` with an interval, steps 0 and 1 are ONE call — the pass:**
 
-0. **Step 0 runs the reaper quiet** — `${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh --quiet`:
-   one line per firing, and `Needs you:` only when its rows changed. `once`, `dry-run` and a
-   dynamic `/loop` keep the full output.
-1. **Step 1 takes the lock with `--as loop`** — `${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh
-   acquire --as loop --agent project-manager --claimant <id>`. Every decision is the
-   launcher's — the id included — and the only
-   difference is that a held lock is reported in **one line** instead of a block, because
-   at a fixed interval most firings land while an earlier tick is still running. `once`
-   keeps `--as launcher`: a human typed it and expected a dispatch, so a held lock is the
-   loud block.
-2. **Skip step 3.** The cron job *is* the cadence, so scheduling a wakeup as well gives the
-   session two schedulers and double the passes. Skip step 2's wait too: reap, acquire,
-   spawn, and end the pass — the next fire's step 0 reaps what this one spawned.
+    ${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --gap <gap>
 
-**Exit 1 from that acquire is a CLEAN SKIP, not an error.** It is the expected outcome of a
+(a `wanted` fire adds `--extra`). **Run it with the Bash tool's longest timeout**, as for
+`--wait`: an idle pass commits and pushes the ledger. It runs the reaper as
+`tick-reap.sh --quiet`, mints, takes the lock `--as loop`, runs
+`tick-delta.sh check --gap <gap>`, then spawns the tick (`tick-spawn.sh`) on any check exit
+but 0, or runs the idle path in shell (`tick-idle.sh`, the tick's own step 0.9) and releases
+the lock — **an idle pass starts no `claude` session**. A trap releases the lock on every
+exit between the acquire and the spawn. Print its output verbatim, then **act on its LAST
+`stage:` line**, never on the exit code alone — three stages share codes:
+
+| Last line | Action |
+|---|---|
+| `stage: reap rc=0` | a `wanted` fire whose marker already cleared: end the pass |
+| `stage: reap rc=1` | the tick is still running: end the pass; a `tick-wanted` line arms the extra fire (step 0) |
+| `stage: reap rc=2` or `rc=4` | step 0's 2 and 4: put the line in front of the human |
+| `stage: acquire rc=1` | HELD: the clean skip below |
+| `stage: acquire rc=2` or `rc=3` | step 1's 2 and 3: to the human, and stop |
+| `stage: idle rc=0` | the idle tick is recorded and the lock released: end the pass |
+| `stage: idle rc=2` | an idle step failed (commit, push, `record`) and the lock is released: report the line |
+| `stage: spawn rc=0` | the tick is dispatched: end the pass |
+| `stage: spawn rc=1` or `rc=3` | step 1's spawn codes: 1 already released the lock, 3 is a refusal; report it |
+
+Step 0's `deadline`, `tick-wanted` and `Needs you:` lines arrive in that output unchanged and
+get step 0's handling, one `PushNotification` per `deadline` line included. **Skip step 3**:
+the cron job *is* the cadence, so a wakeup as well gives the session two schedulers. Skip
+step 2's wait too — the next fire's reaper reaps what this one spawned. `once`, `dry-run`
+and a dynamic `/loop` keep steps 0 and 1 as written below.
+
+**Spawn bound — no new cap.** A pass spawns at most one tick per cron fire, plus at most the
+reaper's 24 extra fires a UTC day; the lock keeps one pass at a time per clone.
+`/loopd:dispatch stop` remains the explicit stop.
+
+**`stage: acquire rc=1` is a CLEAN SKIP, not an error.** It is the expected outcome of a
 firing that landed mid-tick. Print the one line it gave you, **end the pass successfully**,
 and let the next firing try again: no error, no `⚠️`, nothing put in front of the human,
 and nothing retried. A loop that reports a fault six times an hour for working correctly is
@@ -217,8 +240,9 @@ loop at all. The measurement is in `docs/operations.md` → "Running the loop on
 ## How the serial loop works
 
 Parse `$ARGUMENTS`: a trailing `wanted` marks the one-shot extra fire — drop it, and pass
-`--extra` to step 0's reaper; when that reaper prints no `tick-wanted` line, the marker
-already cleared: **end the pass after step 0** — no acquire, no spawn; `stop` ⇒ the stop form above, then step 5, and nothing else; `once`
+`--extra` to the pass (or to step 0's reaper under a dynamic `/loop`); when that reaper prints
+no `tick-wanted` line, the marker already cleared: **end the pass after step 0** — no
+acquire, no spawn (the pass prints `stage: reap rc=0` and does exactly that); `stop` ⇒ the stop form above, then step 5, and nothing else; `once`
 ⇒ a single tick (no cron, no wakeup, `--as launcher`); `dry-run` ⇒ the same single tick,
 spawned with `--dry-run`; anything else is the inter-tick
 **gap** (default **10m**, whole minutes — a 5-field cron has no finer unit, so there is no
@@ -428,7 +452,7 @@ template `tick-spawn.sh` fills — never retyped here, and never composed by you
   there; do not quiet it in place.
 - A tick with nothing to do is a fast no-op — the gap keeps idle cycles cheap — and
   **its whole report is one line naming the next check** (`project-manager.md` step
-  0.9). Pass the gap on: the tick puts it in `tick-delta.sh check --gap <gap>` so
+  0.9). Under the cron that line is the pass's own, and no tick is spawned for it. Pass the gap on: the tick puts it in `tick-delta.sh check --gap <gap>` so
   that line can say when you will next hear from the loop.
 - Each full tick refreshes `AWAITING.md` **only when that file already exists**,
   `noop: true` full ticks included, so an answered row leaves on the tick the answer's

@@ -28,6 +28,7 @@ deploy-mode.sh read-only
 deprecation-windows.sh read-only
 design-inputs.sh writing reaches fold-answers.sh, which rewrites task docs
 dispatch-brief.sh writing reaches kb-select.sh, whose --record appends to a task doc
+dispatch-pass.sh writing takes and releases the tick lock and starts a claude --bg session through tick-spawn.sh
 dispatchable-ready.sh read-only
 do-not-repeat.sh writing appends to a task's do_not_repeat
 fold-answers.sh writing moves answered questions within a task doc
@@ -114,6 +115,7 @@ stall-counter.sh writing writes stall_count on a task doc
 status-line.sh writing writes counts.json through counts.sh
 task-owner.sh read-only
 tick-delta.sh writing record appends to the ledger and the fingerprint
+tick-idle.sh writing appends, commits and pushes the idle ledger line and records the fingerprint
 tick-lock.sh writing acquire and release write the tick lock
 tick-phases.sh writing reaches session-usage.sh, whose --settle writes
 tick-reap.sh writing runs claude stop and releases the tick lock

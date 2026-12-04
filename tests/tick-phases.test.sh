@@ -179,14 +179,16 @@ user "Tick id: \`$DUP\`" > "$D/0a1b2c3d-6666-2222-3333-444455556666.jsonl"
 printf '%s\t1\t1\t1\t%s\n' "$TICK" 2026-01-01T00:05:00Z "$IDLE_TICK" 2026-01-01T00:15:00Z \
   "$DUP" 2026-01-01T00:25:00Z tick-20260101T003000Z-none 2026-01-01T00:35:00Z \
   tick-20251231T000000Z-old0 2025-12-31T00:05:00Z "$TICK" 2026-01-01T00:06:00Z > "$B/.loopd/.tick-cost/ticks.tsv"
+printf 'tick-20260101T004000Z-pass\t0\t0\t0\t2026-01-01T00:45:00Z\t0\tidle\n' >> "$B/.loopd/.tick-cost/ticks.tsv"
 W="$(bash "$TP" --window 2026-01-01 2026-01-02 --bundle "$B" --projects-dir "$P" --store-dir "$EMPTY")"
 H="$(sed -n 1p <<<"$W")"; F="$(grep '^full ' <<<"$W")"; I="$(grep '^idle ' <<<"$W")"
-ok "window: rows in [from, to), each tick once"        "$(kv "$H" ticks)" 4
-ok "window: 0 or 2+ transcripts are not covered"       "$(kv "$H" covered)/$(kv "$H" not_covered)" 2/2
+ok "window: rows in [from, to), each tick once"        "$(kv "$H" ticks)" 5
+ok "window: 0 or 2+ transcripts are not covered"       "$(kv "$H" covered)/$(kv "$H" not_covered)" 3/2
 ok "window: versions per transcript"                   "$(kv "$H" versions)" 9.9.9:2
-ok "window: full and idle apart"                       "$(kv "$F" ticks)/$(kv "$I" ticks)" 1/1
+ok "window: full and idle apart"                       "$(kv "$F" ticks)/$(kv "$I" ticks)" 1/2
+ok "window: an idle pass (tokens 0) is idle, not missed" "$(kv "$I" passes)/$(kv "$F" passes)" 1/0
 ok "window: full sum and mean"                         "$(kv "$F" render.tokens)/$(kv "$F" render.tokens_mean)" 85/85
-ok "window: idle sum"                                  "$(kv "$I" entry.tokens)" 26
+ok "window: idle sum, the pass adding 0"                "$(kv "$I" entry.tokens)" 26
 ok "window: sources and mismatches counted"            "$(kv "$F" transcript)/$(kv "$F" mismatch)" 1/0
 ok "window: moved tokens summed"                       "$(kv "$F" moved.nearest)/$(kv "$F" moved.split)" 37/49
 W="$(bash "$TP" --window 2026-01-01T00:15Z 2026-01-01T00:25Z --bundle "$B" --projects-dir "$P" --store-dir "$EMPTY")"
