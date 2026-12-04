@@ -545,20 +545,22 @@ printf '%s\tQ1\tstatus: ready\n' "$T2_REL" > "$TMP/payload.tsv"
 ok "an answer reading status: ready leaves status: draft" "$(cd "$B" && bash "$SH" --batch-file "$TMP/payload.tsv" >/dev/null 2>&1; echo $?),$(git -C "$B" show HEAD:"$T2_REL" | sed -n 's/^status: //p')" "0,draft"
 
 echo
-echo "== A DIRTY DOC: an agent's hand-edited status: ready is never committed as the human =="
+echo "== A DIRTY DOC: a hand-edited status: ready is never committed as the human =="
 UB="$REPO/plugin/scripts/unblock.sh"
 dirty() { sed -i.bak 's/^status: .*/status: ready/' "$1/$TASK_REL" && rm -f "$1/$TASK_REL.bak"; }
 B="$(fixture dirty)"; HEAD0="$(git -C "$B" rev-parse HEAD)"; dirty "$B"
-hook() { # <command> — the hook's decision for a top-level --bg --agent payload in this bundle
-  jq --arg d "$B" --arg c "$1" \
-     '.cwd = $d | .agent_type = "loopd:software-engineer" | .tool_name = "Bash" | .hook_event_name = "PreToolUse" | .tool_input.command = $c' \
+hook() { # <command> [main] — the hook's decision for a top-level --bg --agent payload in this bundle, or the main thread's
+  jq --arg d "$B" --arg c "$1" --arg m "${2:-}" \
+     '.cwd = $d | .agent_type = "loopd:software-engineer" | .tool_name = "Bash" | .hook_event_name = "PreToolUse" | .tool_input.command = $c
+      | if $m == "main" then del(.agent_type) else . end' \
      "$REPO/tests/fixtures/hook-payloads/bg-agent.PreToolUse.Bash.json" \
   | CLAUDE_PROJECT_DIR="$B" bash "$REPO/plugin/hooks/deny-destructive.sh" 2>/dev/null \
   | jq -r '.hookSpecificOutput.permissionDecision // empty' 2>/dev/null
 }
 if command -v jq >/dev/null 2>&1; then
   ok "the hook is armed: that agent's commit-as.sh human is denied" "$(hook "bash commit-as.sh human m -- $TASK_REL")" deny
-  ok "…but its answer.sh passes the hook"                          "$(hook "bash $SH $TASK_REL Q1 1")" ""
+  ok "…and so are its answer.sh and unblock.sh (Q7)"                "$(hook "bash $SH $TASK_REL Q1 1")|$(hook "bash $UB $TASK_REL --decision go")" "deny|deny"
+  ok "…while the main thread's answer.sh passes the hook"          "$(hook "bash $SH $TASK_REL Q1 1" main)" ""
 fi
 ERR="$(run "$B" Q1 1 2>&1 >/dev/null)"; RC=$?
 ok "answer.sh Q1 on the dirty doc: exit 3"     "$RC" 3

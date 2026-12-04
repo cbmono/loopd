@@ -153,7 +153,7 @@ CMD="$(printf '%s' "$payload" | jq -r '.tool_input.command // ""' 2>/dev/null ||
 # WHY agent_id). Most rules below are command-shape rules that apply to every session; the
 # session-scoped ones read these two and say so in their own header — `subagent_push_default`,
 # `kb_apply_human_docs` and `subagent_merge`'s APPROVAL half fire only for a dispatched agent,
-# `agent_commits_as_human` for any session with an `agent_type`,
+# `agent_commits_as_human` for any session with an `agent_type`, the tick included,
 # `launcher_diagnoses_nothing` only for the main thread, and `subagent_merge`'s MERGE half
 # for every caller in a bundle session, reading `agent_type` as the role rather than as a
 # presence test.
@@ -1696,8 +1696,10 @@ EOF
 # --- the agent_type refusal ---------------------------------------------------------- #
 # 0 for a session the human-only rules refuse: any `agent_type` except the top-level
 # `<plugin>:project-manager` tick (no `agent_id`), whose payload carries the key too.
-agent_type_refused() {
+# `--tick` refuses the tick as well, for a script only the human ever runs directly.
+agent_type_refused() { # [--tick]
   [ -n "$AGENT_TYPE" ] || return 1
+  [ "${1:-}" = --tick ] && return 0
   [ -n "$AGENT_ID" ] || [ -z "$PLUGIN_NAME" ] || [ "$AGENT_TYPE" != "$PLUGIN_NAME:project-manager" ]
 }
 
@@ -1784,46 +1786,51 @@ EOF
 }
 
 # --- agent_commits_as_human ---------------------------------------------------------- #
-# JUSTIFIED BY: draft→ready is the human's gate, and `commit-as.sh human` skips the promotion
-# guard, so an agent running it or `promote.sh` promotes under the human's name. NARROW ENOUGH
-# TO KEEP: only the script a stage RUNS is judged — directly, or as a shell's first operand
-# past flags, assignments and wrappers — so the main thread, an agent's `commit-as.sh <role>`
-# whose message names either script, and reading or grepping either script all pass. A
-# `claude` prompt naming either fails closed: the session it starts has no `agent_type`.
-_runs_as_human() { # <command word> <stage> -> 0 when it runs promote.sh, or commit-as.sh with the role human
+# JUSTIFIED BY: draft→ready and an answer are the human's, and `commit-as.sh human` skips the
+# promotion guard, so an agent running it, `promote.sh`, `answer.sh` or `unblock.sh` decides
+# under the human's name. Every `agent_type` is refused, the top-level tick included
+# (`agent_type_refused --tick`): it never runs one directly, and its `web-queue.sh consume`,
+# which runs `answer.sh` itself, names none. NARROW ENOUGH TO KEEP: only the script a stage
+# RUNS is judged — directly, or as a shell's first operand past flags, assignments and
+# wrappers — so the main thread, an agent's `commit-as.sh <role>` whose message names any of
+# them, and reading or grepping them all pass. A `claude` prompt naming one fails closed: the
+# session it starts has no `agent_type`.
+_human_script() { case "${1##*/}" in promote.sh|answer.sh|unblock.sh) return 0 ;; esac; return 1; }
+_runs_as_human() { # <command word> <stage> -> 0 when it runs a _human_script, or commit-as.sh with the role human
   local c="$1" w prev="" seen=0 next=0
   while IFS= read -r w; do
     if [ "$c" = claude ]; then
-      [ "${w##*/}" = promote.sh ] && return 0
+      _human_script "$w" && return 0
       [ "$prev" = commit-as.sh ] && [ "$w" = human ] && return 0
       prev="${w##*/}"; continue
     fi
     if [ "$seen" = 0 ]; then [ "${w##*/}" = "$c" ] && seen=1; continue; fi
     if [ "$next" = 1 ]; then [ "$w" = human ]; return; fi
-    case "$c" in promote.sh) return 0 ;; commit-as.sh) [ "$w" = human ]; return ;; esac
+    _human_script "$c" && return 0
+    case "$c" in commit-as.sh) [ "$w" = human ]; return ;; esac
     case "$w" in -*|[A-Za-z_]*=*) continue ;; esac
+    _human_script "$w" && return 0
     case "${w##*/}" in
       env|sudo|nohup|time|command|exec|nice|ionice|stdbuf|xargs|bash|sh|zsh|dash|ksh|source|.|eval) continue ;;
-      promote.sh) return 0 ;;
       commit-as.sh) next=1 ;;
       *) return 1 ;;
     esac
   done <<EOT
 $(tokens_of "$2")
 EOT
-  [ "$seen" = 1 ] && [ "$c" = promote.sh ]
+  [ "$seen" = 1 ] && _human_script "$c"
 }
 
 rule_agent_commits_as_human() {
-  agent_type_refused || return 1
-  case "$1" in *promote.sh*|*commit-as.sh*) ;; *) return 1 ;; esac
+  agent_type_refused --tick || return 1
+  case "$1" in *promote.sh*|*answer.sh*|*unblock.sh*|*commit-as.sh*) ;; *) return 1 ;; esac
   local stage c
   while IFS= read -r stage; do
     [ -n "$stage" ] || continue
     c="$(first_word "$stage")" || continue
-    case "$c" in promote.sh|commit-as.sh|bash|sh|zsh|dash|ksh|source|.|eval|claude) ;; *) continue ;; esac
+    case "$c" in promote.sh|answer.sh|unblock.sh|commit-as.sh|bash|sh|zsh|dash|ksh|source|.|eval|claude) ;; *) continue ;; esac
     if _runs_as_human "$c" "$stage"; then
-      printf '`promote.sh` and `commit-as.sh human` commit under the human'"'"'s name, and draft→ready is the human'"'"'s gate, so a session with an `agent_type` may not run them. Promote from the main thread: the human types `prom`, or runs `plugin/scripts/promote.sh <task-doc>...` in their own terminal. Commit your own work as your role: `commit-as.sh <role>`.'
+      printf '`promote.sh`, `answer.sh`, `unblock.sh` and `commit-as.sh human` commit under the human'"'"'s name, and promotion and answers are the human'"'"'s, so a session with an `agent_type` may not run them. Leave it to the main thread: the human types `prom` or `/loopd:answer`, or runs the script in their own terminal. Commit your own work as your role: `commit-as.sh <role>`.'
       return 0
     fi
   done <<EOF

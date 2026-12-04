@@ -1303,7 +1303,7 @@ ok "…and commit-as.sh is not this rule's"  "$(verdict_agent_in "$BLB" "$BLB" "
 ok "the human commits the changed baseline" "$(verdict_from "$BLB" "$BLB" 'git commit -qam x')" "allow"
 
 echo
-echo "== agent_commits_as_human — any session with an agent_type may not promote or commit as the human; the main thread may"
+echo "== agent_commits_as_human — any session with an agent_type may not promote, answer or commit as the human; the main thread may"
 ok "the bg-agent fixture carries agent_type and no agent_id" \
    "$(jq -r '[has("agent_type"), has("agent_id")] | map(tostring) | join(",")' "$REPO/tests/fixtures/hook-payloads/bg-agent.PreToolUse.Bash.json")" "true,false"
 H=deny:agent_commits_as_human
@@ -1332,6 +1332,22 @@ ok "…an assignment inside bash -c"                          "$(verdict_agent "
 ok "…sudo before commit-as.sh human inside bash -c"         "$(verdict_agent "$INSTROOT" "bash -c 'sudo commit-as.sh human m -- a.md'")" "$H"
 ok "…a claude prompt that would run promote.sh"             "$(verdict_bg "$INSTROOT" loopd:software-engineer "claude -p 'run plugin/scripts/promote.sh a.md'")" "$H"
 ok "…but a claude prompt naming neither passes"             "$(verdict_bg "$INSTROOT" loopd:software-engineer "claude -p 'summarise commit-as.sh'")" "allow"
+ANS="bash /opt/loopd/plugin/scripts/answer.sh projects/p/tasks/task-001-a.md Q1 1"
+UNB="bash /opt/loopd/plugin/scripts/unblock.sh projects/p/tasks/task-001-a.md --decision go"
+ok "Q7: a subagent's answer.sh is refused"                  "$(verdict_agent "$INSTROOT" "$ANS")" "$H"
+ok "…and its unblock.sh"                                    "$(verdict_agent "$INSTROOT" "$UNB")" "$H"
+ok "…a bg agent's, from a worktree"                         "$(verdict_bg "$GITREPO" loopd:software-engineer "$ANS")" "$H"
+ok "…run directly, after a cd"                              "$(verdict_agent "$INSTROOT" "cd $INSTROOT && answer.sh --first a.md yes")" "$H"
+ok "…behind env and a flag"                                 "$(verdict_agent "$INSTROOT" "env X=1 bash -x plugin/scripts/unblock.sh a.md")" "$H"
+ok "…inside bash -c"                                        "$(verdict_agent "$INSTROOT" "bash -c 'answer.sh a.md Q1 1'")" "$H"
+ok "…in a claude prompt"                                    "$(verdict_bg "$INSTROOT" loopd:software-engineer "claude -p 'run unblock.sh a.md --decision go'")" "$H"
+ok "the top-level tick may not run answer.sh directly"      "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$ANS")" "$H"
+ok "…nor promote.sh nor commit-as.sh human"                 "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$PROM")|$(verdict_bg "$INSTROOT" "$PN:project-manager" "$CAH")" "$H|$H"
+ok "…but its web-queue.sh consume, which runs answer.sh, passes" "$(verdict_bg "$INSTROOT" "$PN:project-manager" "bash /opt/loopd/plugin/scripts/web-queue.sh consume")" "allow"
+ok "…and its commit-as.sh as its role"                      "$(verdict_bg "$INSTROOT" "$PN:project-manager" "commit-as.sh project-manager m -- a.md")" "allow"
+ok "the MAIN thread runs answer.sh and unblock.sh"          "$(verdict "$INSTROOT" "$ANS")|$(verdict "$INSTROOT" "$UNB")" "allow|allow"
+ok "an agent may read, grep and list with fold-answers.sh"  "$(verdict_agent "$INSTROOT" "cat plugin/scripts/answer.sh; grep -n exit plugin/scripts/unblock.sh; bash plugin/scripts/fold-answers.sh --list a.md open_questions")" "allow"
+ok "…run the answer harness, or commit a message naming both" "$(verdict_bg "$GITREPO" loopd:software-engineer "bash tests/answer.test.sh && commit-as.sh software-engineer 'fix: answer.sh and unblock.sh' -- a.md")" "allow"
 
 # EVERY RULE MUST BE EXERCISED HERE. Without this, a rule added to `RULES` and never tested
 # is exactly the false comfort this baseline exists to avoid — it ships, it is documented,
