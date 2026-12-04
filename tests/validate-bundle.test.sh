@@ -724,6 +724,32 @@ run --baseline
 assert "…and a replace ref does not launder a role's commit" "$([[ $RC -eq 1 ]] && [[ "$(saw 'by project-manager, not a human')" == 0 ]] && echo 0 || echo 1)"
 cd "$B"
 
+echo "== the batched closeout: one validation against the pre-run set, never the tracked baseline alone (task-006) =="
+CB="$TMP/closeout"; mkdir -p "$CB/projects/alpha/tasks" "$CB/projects/keep/tasks" && cd "$CB"
+echo '{}' > instance.config.json; printf 'tmp/\n' > .gitignore
+printf -- '---\ntype: Task\ntitle: a\nstatus: done\ntimestamp: %s\n---\n' "$TS" > projects/alpha/tasks/task-001-a.md
+printf -- '---\ntype: Task\ntitle: k\nstatus: ready\ndepends_on: [ /projects/alpha/tasks/task-001-a.md ]\ntimestamp: %s\n---\n' "$TS" > projects/keep/tasks/task-001-k.md
+BGIT Alice init -q . && BGIT Alice add -A && BGIT Alice commit -qm init
+BGIT Alice init -q --bare "$TMP/closeout-remote.git" && BGIT Alice remote add origin "$TMP/closeout-remote.git" && BGIT Alice push -q origin HEAD:main
+mv projects/alpha "$TMP/alpha.keep"; run --write-baseline; mv "$TMP/alpha.keep" projects/alpha
+BGIT Alice add -A && BGIT Alice commit -qm "a human's baseline, written while the ref dangled"
+BATCH="$(dirname "$VALIDATOR")/close-batch.sh"
+set +e; bash "$BATCH" preflight alpha >/dev/null 2>&1; PRC=$?; set -e
+assert "the closeout records its pre-run set with --write-baseline <file>" \
+  "$([[ $PRC -eq 0 ]] && grep -q 'validate-bundle baseline' tmp/close-project/pre-run.txt && echo 0 || echo 1)"
+BGIT Alice rm -rq projects/alpha
+HEAD0="$(BGIT Alice rev-parse HEAD)"; REMOTE0="$(BGIT Alice --git-dir="$TMP/closeout-remote.git" rev-parse main)"
+run --baseline
+assert "the tracked baseline alone would hide the closeout's dangling ref" "$([[ $RC -eq 0 ]] && echo 0 || echo 1)"
+set +e; COUT="$(bash "$BATCH" validate alpha 2>&1)"; CRC=$?; set -e
+assert "…the pre-run set does not: --against <file> refuses it" \
+  "$([[ $CRC -eq 1 ]] && grep -q 'baselined 0, new 1' <<<"$COUT" && echo 0 || echo 1)"
+assert "…naming the slug" "$(grep -qxF 'refused: a new error names alpha' <<<"$COUT" && echo 0 || echo 1)"
+assert "…committing nothing" "$([[ "$(BGIT Alice rev-parse HEAD)" == "$HEAD0" ]] && echo 0 || echo 1)"
+assert "…pushing nothing" "$([[ "$(BGIT Alice --git-dir="$TMP/closeout-remote.git" rev-parse main)" == "$REMOTE0" ]] && echo 0 || echo 1)"
+assert "…and restoring the folder" "$([[ -f projects/alpha/tasks/task-001-a.md && -z "$(BGIT Alice status --porcelain)" ]] && echo 0 || echo 1)"
+cd "$B"
+
 echo "== refusing to run outside an instance root =="
 mkdir -p "$TMP/notabundle" && cd "$TMP/notabundle"
 set +e; bash "$VALIDATOR" >/dev/null 2>&1; OUTSIDE=$?; set -e

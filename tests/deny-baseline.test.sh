@@ -1257,6 +1257,8 @@ ok "…and from a project-manager DISPATCHED as a subagent" \
 ok "an agent's --write-baseline <tmpfile> is allowed" \
    "$(verdict_agent "$INSTROOT" "$VBS --write-baseline $TMP/pre-run.txt")" "allow"
 ok "…and through a variable directory"     "$(verdict_agent "$INSTROOT" "$VBS --write-baseline \"\$TMPDIR/pre-run.txt\"")" "allow"
+ok "…and the closeout agent's pre-run set, directly or through close-batch.sh (task-006)" \
+   "$(verdict_role "$INSTROOT" "$PN:project-manager" "$VBS --write-baseline tmp/close-project/pre-run.txt && close-batch.sh preflight alpha beta")" "allow"
 ok "…and --against, --baseline and a plain run" \
    "$(verdict_agent "$INSTROOT" "$VBS --against $TMP/pre-run.txt && $VBS --baseline && $VBS")" "allow"
 ok "the HUMAN's session writes the tracked baseline" \

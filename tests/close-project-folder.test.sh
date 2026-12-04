@@ -627,8 +627,9 @@ assert "…and the 'no archive/' line says what replaces it" \
   "$(yes_if grep -q 'there is still no .archive/.; what replaces it is an INDEX' "$SCH")"
 assert "…and retain: is NOT removed by this change"     "$(yes_if grep -qF 'With `retain: true`** the folder stays' "$SCH")"
 assert "…and deliverable_paths: as closeout-written"    "$(yes_if grep -qE '^  - "/projects/<slug>/deliverables/' "$SCH")"
-assert "the retained staging bullet names projects/CLOSED.md beside projects/<slug>" \
-  "$(has '`projects/CLOSED.md` beside it' "$(grep -A1 -F '**retained** — `git add -A -- projects/<slug>`' "$CMD")")"
+# task-006 (owner, Q10): CLOSED.md moved from the slug's commit to the batch's kb: closeout.
+assert "the kb: closeout commit names projects/CLOSED.md among the shared files" \
+  "$(has '`projects/CLOSED.md`, `objectives/`' "$(grep -A2 -F '`kb: closeout <slugs>` commit takes every dirty shared path' "$CMD")")"
 assert "SCHEMA.md says a retained project keeps its folder and gets a stanza" \
   "$(yes_if grep -qF 'A retained project keeps its folder and gets a stanza too' "$SCH")"
 assert "…and that pinned: is HEAD when closeout ran"    "$(yes_if grep -qF 'is HEAD when closeout ran, i.e. the parent of the closing commit' "$SCH")"

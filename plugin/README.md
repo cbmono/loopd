@@ -65,7 +65,7 @@ setup and nothing on a machine needs a clone. A stale link an older `--config` l
 | `/welcome` | The welcome screen: bundle, owner, config layers, tier→model routing, board path, what awaits you. `check` reports state that could be wrong; `fix` repairs only the idempotent tier. |
 | `/init <dir>` | Create a bundle, refresh one, or convert one stamped by the retired `install.sh` — data only, and the only symlinks it leaves are under `repos/`. |
 | `/new-project <description>` | Scaffold a project: phases, draft tasks, acceptance criteria. |
-| `/close-project [<slug>]` | Close a project and fold its conclusions into `knowledge/`. |
+| `/close-project [<slug>...]` | Close one or more projects in one batch and fold their conclusions into `knowledge/`. |
 | `/answer` | Answer the PM's open questions; given a `blocked` task, take your one decision and return it to `ready`. |
 | `/board` | Serve the board on a local URL, or publish it as a private artifact. |
 | `/fanout <task>` | Parallel work across several repos. |

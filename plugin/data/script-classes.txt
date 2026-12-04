@@ -12,6 +12,7 @@ check-template-version.sh writing fetches the marketplace clone and caches its v
 cite-check.sh read-only
 clearance-receipt.sh writing record writes the merge gate's clearance receipt
 cli-theme.sh read-only
+close-batch.sh writing preflight writes the pre-run error set; validate restores; commit commits the batch
 close-delay.sh read-only
 close-project-folder.sh writing --apply removes or freezes a project folder
 comment-check.sh read-only
