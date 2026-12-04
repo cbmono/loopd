@@ -471,6 +471,9 @@ ok "…with no kb: closeout commit"                  "$(G rev-list --count "$hea
 ok "the marker: delta committed"                   "$(bash "$BATCH" state delta)" committed
 ok "…epsilon marked"                               "$(bash "$BATCH" state epsilon)" marked
 ok "…an untouched slug fresh"                      "$(bash "$BATCH" state keep)" fresh
+ok "…and a slug that is only part of a marked one fresh" "$(bash "$BATCH" state epsi)" fresh
+rb state ../keep
+ok "a slug that is a path is refused"              "$RC" 2
 rb preflight epsilon keep
 ok "a batch mixing fresh with a re-run is refused" "$RC" 1
 rb preflight delta epsilon

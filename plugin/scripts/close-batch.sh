@@ -26,7 +26,7 @@ ab_is_bundle . || { echo "close-batch: run from a control-panel instance root (i
 SLUGS=(); EXTRA=()
 while [ "$#" -gt 0 ]; do
   [ "$1" = "--" ] && { shift; EXTRA=("$@"); break; }
-  case "$1" in -*|*/*|.|..|"") usage ;; esac
+  case "$1" in -*|.|..|""|*[!A-Za-z0-9._-]*) usage ;; esac
   SLUGS+=("$1"); shift
 done
 [ "${#SLUGS[@]}" -gt 0 ] || usage
@@ -42,7 +42,7 @@ state() { # <slug>
     echo committed; return
   fi
   if git diff HEAD -- "$AB_LEDGER" "$AB_LEDGER_DIR" 2>/dev/null \
-       | grep -E '^\+' | grep -F 'Project closed' | grep -qF -- "$s"; then
+       | grep -E '^\+' | grep -F 'Project closed' | grep -qE "(^|[^A-Za-z0-9._-])$s([^A-Za-z0-9._-]|$)"; then
     echo marked; return
   fi
   echo fresh
