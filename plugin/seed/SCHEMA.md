@@ -391,7 +391,7 @@ last_blocker: "<what the last round ended on>"   # PM-OWNED, NEVER HAND-EDITED. 
 # re-dispatching: `stall-counter.sh escalate` sets `status: blocked`, records the blocker under
 # `# Notes`, and emits the one `⛔ **unblock**` line for `AWAITING.md`. Same blocker twice ⇒ the
 # human decides, never a fresh agent at the same wall — with `/loopd:answer <task>`, which
-# routes a blocked task to `unblock.sh`: it stamps the decision under `# Notes`, runs `stall-counter.sh reset` and sets `status: ready`.
+# routes a blocked task to `unblock.sh`: it stamps the decision under `# Notes` and sets `stall_count: 0` and `status: ready` in one write.
 do_not_repeat: [ "<approach> — <evidence it failed on>", ... ]   # AGENT-OWNED, one line per approach an earlier round of THIS task already tried, at most 200 chars each and capped at 10. Written by the role agent with `scripts/do-not-repeat.sh append` whenever its round ends without a green PR (`CONVENTIONS.md`), and read at the NEXT dispatch: `do-not-repeat.sh brief` prints the block the PM pastes into the dispatch brief verbatim, under a fixed heading. Absent ⇒ nothing has failed yet, which is every first dispatch. The counterpart of `stall_count`: that says how MANY rounds, this says what not to try again. At the cap the script refuses and the PM folds the oldest entries into `# Notes`. It is read by a human here and pasted into a brief: **no customer PII, and never a secret or an environment value** — the failing check, not the output that failed.
 artifacts: [ /projects/<slug>/deliverables/<file>, ... ]   # the non-code file(s) this task produces: a RESEARCH task's deliverable, or what a BUILD task hands a human or a later task (a sheet, instructions, an export, a report). Code goes in `pr:`, never here. `CONVENTIONS.md` → "Where files go"
 timestamp: <ISO 8601>
@@ -1083,6 +1083,9 @@ deterministic check covers.
 and each is the human's **absolutely** unless a project explicitly delegates it (next
 paragraph) — there is no third way for the loop to acquire either:
 1. **Promote `draft → ready`** — the only way work enters execution. By default the PM never sets `ready`.
+   `scripts/promote.sh <task-doc>...` promotes several in one commit as the human; `deny-destructive.sh`'s
+   `agent_commits_as_human` refuses it, `answer.sh`, `unblock.sh` and `commit-as.sh human` run directly in any
+   session with an `agent_type`, the tick included.
 2. **Merge the PR(s)** — by default the PM never merges; it only *reflects* a merge by setting `done`.
 
 **Delegated authority (optional, and off by default).** A project's `autonomy` field

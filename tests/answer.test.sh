@@ -543,6 +543,35 @@ ok "an agent's uncommitted status: ready rides no batch: exit 3" "$(cd "$B" && b
 git -C "$B" checkout -q -- "$T2_REL"
 printf '%s\tQ1\tstatus: ready\n' "$T2_REL" > "$TMP/payload.tsv"
 ok "an answer reading status: ready leaves status: draft" "$(cd "$B" && bash "$SH" --batch-file "$TMP/payload.tsv" >/dev/null 2>&1; echo $?),$(git -C "$B" show HEAD:"$T2_REL" | sed -n 's/^status: //p')" "0,draft"
+
+echo
+echo "== A DIRTY DOC: a hand-edited status: ready is never committed as the human =="
+UB="$REPO/plugin/scripts/unblock.sh"
+dirty() { sed -i.bak 's/^status: .*/status: ready/' "$1/$TASK_REL" && rm -f "$1/$TASK_REL.bak"; }
+B="$(fixture dirty)"; HEAD0="$(git -C "$B" rev-parse HEAD)"; dirty "$B"
+hook() { # <command> [main] — the hook's decision for a top-level --bg --agent payload in this bundle, or the main thread's
+  jq --arg d "$B" --arg c "$1" --arg m "${2:-}" \
+     '.cwd = $d | .agent_type = "loopd:software-engineer" | .tool_name = "Bash" | .hook_event_name = "PreToolUse" | .tool_input.command = $c
+      | if $m == "main" then del(.agent_type) else . end' \
+     "$REPO/tests/fixtures/hook-payloads/bg-agent.PreToolUse.Bash.json" \
+  | CLAUDE_PROJECT_DIR="$B" bash "$REPO/plugin/hooks/deny-destructive.sh" 2>/dev/null \
+  | jq -r '.hookSpecificOutput.permissionDecision // empty' 2>/dev/null
+}
+if command -v jq >/dev/null 2>&1; then
+  ok "the hook is armed: that agent's commit-as.sh human is denied" "$(hook "bash commit-as.sh human m -- $TASK_REL")" deny
+  ok "…and so are its answer.sh and unblock.sh (Q7)"                "$(hook "bash $SH $TASK_REL Q1 1")|$(hook "bash $UB $TASK_REL --decision go")" "deny|deny"
+  ok "…while the main thread's answer.sh passes the hook"          "$(hook "bash $SH $TASK_REL Q1 1" main)" ""
+fi
+ERR="$(run "$B" Q1 1 2>&1 >/dev/null)"; RC=$?
+ok "answer.sh Q1 on the dirty doc: exit 3"     "$RC" 3
+ok "…says why"                                 "$(grep -c 'has uncommitted changes' <<<"$ERR")" 1
+ok "…no commit, Q1 still open"                 "$(git -C "$B" rev-parse HEAD)|$(openq "$B" | grep -c '^Q1:')" "$HEAD0|1"
+ok "…the hand edit is left, uncommitted"       "$(git -C "$B" status --porcelain | awk '{print $2}')" "$TASK_REL"
+ok "answer.sh --grant on it: exit 3"           "$( (cd "$B" && bash "$SH" --grant "$TASK_REL" wait for it) >/dev/null 2>&1; echo $?)|$(git -C "$B" rev-parse HEAD)" "3|$HEAD0"
+ok "unblock.sh --decision on it: exit 3"       "$( (cd "$B" && sed -i.bak 's/^status: .*/status: blocked/' "$TASK_REL" && rm -f "$TASK_REL.bak" && bash "$UB" "$TASK_REL" --decision go) >/dev/null 2>&1; echo $?)|$(git -C "$B" rev-parse HEAD)" "3|$HEAD0"
+git -C "$B" checkout -q -- "$TASK_REL"
+ok "once clean, the same answer lands: exit 0" "$(run "$B" Q1 1 >/dev/null 2>&1; echo $?)|$(git -C "$B" log -1 --format=%s)" "0|docs: answer Q1 on task-001-x"
+
 echo
 echo "== THE SKILL routes arguments to the script =="
 ok "the skill may run answer.sh"             "$(grep -c 'scripts/answer.sh' "$SKILL" | awk '{print ($1>0)?"yes":"no"}')" yes

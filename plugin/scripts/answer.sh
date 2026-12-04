@@ -8,7 +8,8 @@
 #
 # `D<n>` acknowledges or overturns one unanswered decision, left in `decisions:` for the tick's
 # fold; refused while any tick lock exists (lib/tick-running.sh) — a closed tick awaiting the reaper
-# names the tick-reap.sh command that frees it — and an ok-like overturn or a dirty project.md is exit 3.
+# names the tick-reap.sh command that frees it — and an ok-like overturn is exit 3. A dirty document
+# is exit 3 on every path that writes it.
 # A range acknowledges each unanswered D<n> in it; `--batch-file` takes `<doc>\t<Q<n>|D<n>>\t<answer>` lines.
 # A batch is checked whole, then written in one commit and one push. Reasoning: session-friction/task-001.
 # `--grant` records the owner's conditional grant as one stamped `# Notes` line through
@@ -409,6 +410,9 @@ if [ "$forced" -eq 0 ] && [[ "$reply" =~ ^[0-9]+$ ]]; then
   answer="$(tail -n +2 <<<"$out")"
 fi
 
+if dirty "$doc"; then
+  echo "answer: $doc has uncommitted changes; commit or discard them first" >&2; exit 3
+fi
 bash "$HERE/fold-answers.sh" --instance "$inst" --answer "$entry" "$answer" "$doc" >/dev/null || exit 3
 rm -f "$depth_file"
 unlater 2>/dev/null
