@@ -828,8 +828,15 @@ Add infra/assets repos with no useful call graph via `codegraphSkip` (space-sepa
 
 `scripts/kb-sync.sh status` says `KB mount is clean and pushed.` only when no tracked file
 under the knowledge path has uncommitted changes **and** no KB commit is unpushed; either
-one prints the count and the `kb-sync.sh commit` to run, and exits 1. An **untracked** new
-document still reads as clean.
+one prints the count, each file as a shell-quoted, bundle-relative `knowledge/<path>` that
+pastes into `kb-sync.sh commit -- <path>`, and the `kb-sync.sh commit` to run, and exits 1. Under
+`path: /` an **untracked** new document still reads as clean.
+
+Under `path: knowledge` the KB work tree is the bundle root, so a KB root file the bundle
+also has (`README.md`) stays skip-worktree in the KB index: `pull` and `commit` set the bit
+again on an older mount that lost it. Git would remove the bundle's file when the KB
+deletes its own at that path, so `pull` and `commit` refuse such a delete and name the
+path: move the bundle's file aside, run the same command again, then move it back.
 
 ### A knowledge-base migration that stopped part-way
 
