@@ -361,8 +361,9 @@ ok "the split checker sees a leaked command" \
 # --- THE BATCH, DRIVEN: close-batch.sh and the brief's push line in a fixture bundle -----
 BATCH="$REPO/plugin/scripts/close-batch.sh"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+export CONTROL_PLANE_AUTHOR_EMAIL=t@example.com
 G() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -c commit.gpgsign=false "$@"; }
-FX="$TMP/fx"; mkdir -p "$FX" && G init -q --bare "$FX/remote.git"
+FX="$TMP/fx"; mkdir -p "$FX" && G init -q --bare -b main "$FX/remote.git"
 B="$FX/b"; mkdir -p "$B" && cd "$B" || exit 2
 mk() { mkdir -p "$(dirname "$1")"; printf -- '---\ntype: %s\ntitle: x\nstatus: %s\ntimestamp: 2026-01-01T00:00:00Z\n%s---\nbody\n' "$2" "$3" "${4:-}" > "$1"; }
 proj() { mk "projects/$1/project.md" Project active; mk "projects/$1/tasks/task-001-a.md" Task done; }
@@ -424,7 +425,7 @@ read -r -a push_argv <<<"$PUSH"
 G "${push_argv[@]:1}" -q 2>/dev/null
 ok "…and one push lands the batch"                 "$(remote_head)" "$(G rev-parse HEAD)"
 
-other="$FX/other"; G clone -q "$FX/remote.git" "$other" && (cd "$other" && G commit -q --allow-empty -m elsewhere && G push -q origin main)
+other="$FX/other"; G clone -q -b main "$FX/remote.git" "$other" && (cd "$other" && G commit -q --allow-empty -m elsewhere && G push -q origin main)
 moved="$(remote_head)"
 rb preflight solo; close solo; rb validate solo; rb commit solo
 G "${push_argv[@]:1}" -q 2>/dev/null; prc=$?
@@ -470,6 +471,11 @@ rb validate gamma -- .
 ok "…and a dependent wider than one task doc"      "$RC" 2
 rb validate gamma -- ':(glob)projects/**'
 ok "…or pathspec magic"                            "$RC" 2
+ok "a re-run still runs the pre-flight, recording the re-run" \
+  "$(in_brief "still run the pre-flight's \`close-batch.sh preflight\` line")" yes
+NOGIT="$FX/nogit"; mkdir -p "$NOGIT" && echo '{}' > "$NOGIT/instance.config.json"
+OUT="$(cd "$NOGIT" && bash "$BATCH" preflight alpha 2>&1)"; RC=$?
+ok "a failed git status refuses the pre-flight, never reads as clean" "$RC" 2
 rb preflight epsilon keep
 ok "a batch mixing fresh with a re-run is refused" "$RC" 1
 rb preflight delta epsilon

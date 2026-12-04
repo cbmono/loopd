@@ -166,7 +166,7 @@ of them, keeping **one commit per project** (steps 2 and 7 of the brief). This r
 rebuild and validation.
 
 **A pre-flight escalation on ANY slug stops the whole batch before its first write.** The
-brief's step 0 tests every slug before anything is written; a refusal at step 1, either
+brief's pre-flight tests every slug before anything is written; a refusal at step 1, either
 escalation, or a dirty shared path ends the invocation there with nothing written, and the
 report names the slug that stopped it and why. Answer it, then re-invoke with every slug —
 an escalation is unanswered until a human answers it, and the projects beside it would be
@@ -234,7 +234,9 @@ is, while the log entry still names the human who decided.
 > commit on `projects/<slug>` is its closing commit), `marked` (the ledger's diff against
 > HEAD adds a **Project closed** entry naming it — an earlier run did steps 1–6 and
 > stopped at step 7, or at a failed commit) or `fresh`. When no slug is `fresh`, skip steps
-> 0–6 and run step 7 — `--apply` only for a `marked` slug whose folder is not already gone
+> 1–6 and the escalation checks, but still run the pre-flight's `close-batch.sh preflight` line —
+> it records the re-run, so a refused `validate` keeps the earlier run's edits — then step
+> 7: `--apply` only for a `marked` slug whose folder is not already gone
 > with its deletion staged (`git status --porcelain -- projects/<slug>`); a second `--apply`
 > on a retained folder only re-confirms the stamp and the stanza. `commit` skips each
 > `committed` slug. A batch mixing `fresh` with the rest is refused by the pre-flight: say

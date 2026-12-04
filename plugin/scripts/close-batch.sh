@@ -40,9 +40,10 @@ SHARED=("$AB_LEDGER" "$AB_LEDGER_DIR" "$AB_DIR/upstream-proposals.md" projects/C
 
 # --- the per-slug re-run marker, against HEAD ------------------------------------------
 state() { # <slug>
-  local s="$1" last
+  local s="$1" last st
   last="$(git log -1 --format=%s HEAD -- "projects/$s" 2>/dev/null)"
-  if [ "$last" = "chore: close $s project" ] && [ -z "$(git status --porcelain -- "projects/$s")" ]; then
+  st="$(git status --porcelain -- "projects/$s")" || { echo "close-batch: git status failed for projects/$s" >&2; exit 2; }
+  if [ "$last" = "chore: close $s project" ] && [ -z "$st" ]; then
     echo committed; return
   fi
   if git diff HEAD -- "$AB_LEDGER" "$AB_LEDGER_DIR" 2>/dev/null \
@@ -55,7 +56,7 @@ state() { # <slug>
 dirty() { git status --porcelain --untracked-files=all -- "$@" | cut -c4-; }
 known() { local p; for p in "$@"; do git cat-file -e "HEAD:$p" 2>/dev/null || [ -n "$(git ls-files -- "$p")" ] && echo "$p"; done; }
 
-if [ "$cmd" = state ]; then state "${SLUGS[0]}"; exit 0; fi
+if [ "$cmd" = state ]; then state "${SLUGS[0]}"; exit $?; fi
 
 FOLDERS=(); for s in "${SLUGS[@]}"; do FOLDERS+=("projects/$s"); done
 TOUCHED=("${SHARED[@]}" "${FOLDERS[@]}" ${EXTRA[@]+"${EXTRA[@]}"})
@@ -64,7 +65,7 @@ case "$cmd" in
 preflight)
   fresh=0; rerun=0
   for s in "${SLUGS[@]}"; do
-    st="$(state "$s")"; echo "$s: $st"
+    st="$(state "$s")" || exit 2; echo "$s: $st"
     if [ "$st" = fresh ]; then fresh=$((fresh + 1)); else rerun=$((rerun + 1)); fi
   done
   if [ "$fresh" -gt 0 ] && [ "$rerun" -gt 0 ]; then
@@ -75,7 +76,7 @@ preflight)
     [ -s "$PRE" ] || { echo "refused: re-run, but no pre-run error set at $PRE — nothing to compare against."; exit 1; }
     echo rerun > "$MODE"; echo "re-run: comparing against $PRE"; exit 0
   fi
-  d="$(dirty "${TOUCHED[@]}")"
+  d="$(dirty "${TOUCHED[@]}")" || { echo "refused: git status failed, so the tree cannot be proven clean."; exit 1; }
   if [ -n "$d" ]; then
     echo "refused: dirty before the run, so a restore could discard work this run did not write:"
     sed 's/^/  /' <<<"$d"; exit 1
@@ -99,7 +100,7 @@ validate)
     paths=(); while IFS= read -r p; do paths+=("$p"); done < <(known "${TOUCHED[@]}")
     [ "${#paths[@]}" -eq 0 ] || git restore --source=HEAD --staged --worktree -- "${paths[@]}" || exit 2
     echo "restored: ${paths[*]:-nothing}"
-    left="$(dirty "${TOUCHED[@]}")"
+    left="$(dirty "${TOUCHED[@]}")" || left="(git status failed — check by hand)"
     [ -z "$left" ] || { echo "left untracked (not restored):"; sed 's/^/  /' <<<"$left"; }
   else
     echo "re-run: nothing restored — the earlier run's edits are kept for the human."
@@ -110,13 +111,15 @@ commit)
   done_=()
   for i in "${!SLUGS[@]}"; do
     s="${SLUGS[i]}"
-    if [ "$(state "$s")" = committed ]; then done_+=("$s"); continue; fi
+    st="$(state "$s")" || exit 2
+    if [ "$st" = committed ]; then done_+=("$s"); continue; fi
     if ! bash "$here/commit-as.sh" project-manager "chore: close $s project" --stage -- "projects/$s" >/dev/null; then
       echo "refused: commit of $s failed; committed: ${done_[*]:-none}; not committed: ${SLUGS[*]:i}; nothing pushed."; exit 1
     fi
     done_+=("$s"); echo "committed $s: $(git rev-parse --short HEAD)"
   done
-  paths=(); while IFS= read -r p; do [ -n "$p" ] && paths+=("$p"); done < <(dirty "${SHARED[@]}" ${EXTRA[@]+"${EXTRA[@]}"})
+  list="$(dirty "${SHARED[@]}" ${EXTRA[@]+"${EXTRA[@]}"})" || { echo "refused: git status failed before the kb: closeout commit; committed: ${done_[*]:-none}; nothing pushed."; exit 1; }
+  paths=(); while IFS= read -r p; do [ -n "$p" ] && paths+=("$p"); done <<<"$list"
   if [ "${#paths[@]}" -gt 0 ]; then
     bash "$here/commit-as.sh" project-manager "kb: closeout ${SLUGS[*]}" --stage -- "${paths[@]}" >/dev/null \
       || { echo "refused: the kb: closeout commit failed; committed: ${done_[*]:-none}; nothing pushed."; exit 1; }

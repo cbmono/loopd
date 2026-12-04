@@ -1627,7 +1627,8 @@ already say.
 On the human's OK (in-session, or via `/close-project <slug>...`), **closeout** runs
 in this order — for several slugs as one batch: one `cataloguer` pass, one validation
 against the error set taken before the run, one commit per `projects/<slug>`, then one
-`kb: closeout` commit for the shared files and one push (`close-batch.sh`):
+`kb: closeout` commit for the shared files (`close-batch.sh`), then one plain push by the
+closeout agent:
 
 1. **Consolidate knowledge.** A final `cataloguer` pass ensures every durable,
    reusable learning from the project is captured in `knowledge/` (Finding /
