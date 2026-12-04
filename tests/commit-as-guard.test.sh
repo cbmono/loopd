@@ -16,7 +16,7 @@ trap 'rm -rf "$TMP"' EXIT
 # "capability absent" cases below would otherwise be decided by whatever the developer
 # happens to have installed rather than by the fixture. An empty config dir means an
 # absent registry, which is the gated answer. Every assertion in this file is unchanged.
-export CLAUDE_CONFIG_DIR="$TMP/no-plugins"
+export CLAUDE_CONFIG_DIR="$TMP/no-plugins" AWAITING_GH_READ=off
 mkdir -p "$CLAUDE_CONFIG_DIR"
 
 pass=0; fail=0
@@ -485,6 +485,28 @@ eq "a commit with no draft -> ready leaves AWAITING.md alone" "same" "$(cmp -s "
 P="$(pfix failed-commit)"; cd "$P" || exit 1; cp "$AB_AWAITING" "$TMP/aw.before"
 "$SCRIPT" human "chore: nothing" >/dev/null 2>&1; rc=$?
 eq "a failed commit keeps git's exit code and renders nothing" "1|same" "$rc|$(cmp -s "$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)"
+for lk in held stale closed; do
+  P="$(pfix "promote-lock-$lk")"; cd "$P" || exit 1
+  case $lk in
+    held)   bash "$REPO_ROOT/plugin/scripts/tick-lock.sh" acquire --instance "$P" >/dev/null 2>&1 ;;
+    stale)  mkdir -p "$AB_DIR"; : > "$AB_LOCK" ;;
+    closed) FID=tick-20261113T214257Z-69e4
+            printf '* TICK 2026-11-13T21:43:39Z by someone idle — fingerprint unchanged (tick-delta) · %s\n' "$FID" > "$AB_LEDGER"
+            git add -- "$AB_LEDGER" && git commit -qm ledger
+            bash "$REPO_ROOT/plugin/scripts/tick-lock.sh" acquire --instance "$P" --claimant "$FID" >/dev/null 2>&1
+            printf 'session: 00000000-0000-4000-8000-000000000000\n' >> "$AB_LOCK" ;;
+  esac
+  st="$(bash "$REPO_ROOT/plugin/scripts/tick-lock.sh" status --instance "$P" >/dev/null 2>&1; echo $?)"
+  cp "$AB_AWAITING" "$TMP/aw.before"
+  sed -i.bak 's/^status: draft$/status: ready/' "$SUP" && rm -f "$SUP.bak"
+  "$SCRIPT" human "chore: promote" --stage -- "$SUP" >/dev/null 2>"$TMP/err"; rc=$?
+  case $st in
+    5) eq "status 5 ($lk): the promote renders, the row is gone, stderr empty" "0|0|0" \
+          "$rc|$(on_page "$P" "/$SUP")|$(grep -c . "$TMP/err" | tr -d ' ')" ;;
+    *) eq "status $st ($lk): the promote commits, AWAITING.md left, one stderr line with the lock's message" "0|same|1|1" \
+          "$rc|$(cmp -s "$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)|$(grep -c . "$TMP/err" | tr -d ' ')|$(grep -cE '^awaiting: AWAITING.md not rebuilt: (HELD|UNREADABLE): ' "$TMP/err")" ;;
+  esac
+done
 cd "$TMP" || exit 1
 
 echo

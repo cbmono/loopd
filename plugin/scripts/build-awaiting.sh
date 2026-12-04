@@ -9,7 +9,7 @@
 #                            [--held    <task-path>=<session-live|hand-off|session-unknown> <pr markdown link>]...
 #                            [--note    <task-path>=<one line under that task's merge or held row>]...
 #                            [--facts   <task-path>=<verified-facts.sh verdict>]...
-#                            [--carry [--touched <task-path or project.md>]...]
+#                            [--carry [--touched <task-path or project.md>]... [--drop-merged <task-path>]...]
 #
 # Exit: 0 rendered (or no AWAITING.md, which is the off switch) · 2 usage · 3 a path it
 # could not read. Why the structure is not prose: docs/pm-design.md#step-8.
@@ -67,7 +67,9 @@
 # the rows only a tick supplies are carried from the current page. An untouched task's merge,
 # held, answer, grant, prom, unblock and close rows keep their old text, trailer and facts mark;
 # a --touched one's are derived afresh and its merge or held row keeps only its link and notes.
-# A draft whose answers are not baked yet (lib/rebake-owed.sh) shows no prom row.
+# A draft whose answers are not baked yet (lib/rebake-owed.sh) shows no prom row. A --drop-merged
+# task, every PR of it read MERGED, shows no merge or held row. The page keeps the tick's
+# `Last refreshed:` and adds `Updated:` for this write.
 #
 # GENERIC PLUGIN FILE — no org, repo or path literals.
 set -uo pipefail
@@ -77,12 +79,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/counts.sh" || exit 2
 . "$HERE/lib/rebake-owed.sh" || exit 2
-usage() { echo "Usage: $(basename "$0") [--instance DIR] [--out FILE] [--trailer PATH=TEXT]... [--merge PATH=LINK]... [--held PATH=WHY LINK]... [--note PATH=TEXT]... [--facts PATH=VERDICT]... [--carry [--touched PATH]...]" >&2; exit 2; }
+usage() { echo "Usage: $(basename "$0") [--instance DIR] [--out FILE] [--trailer PATH=TEXT]... [--merge PATH=LINK]... [--held PATH=WHY LINK]... [--note PATH=TEXT]... [--facts PATH=VERDICT]... [--carry [--touched PATH]... [--drop-merged PATH]...]" >&2; exit 2; }
 fail3() { echo "build-awaiting: $1" >&2; exit 3; }
 
 inst="$PWD"; out=""
 trailer_paths=(); trailer_texts=(); touched_in=(); merge_paths=(); merge_links=(); facts_paths=(); facts_verdicts=()
-hold_paths=(); hold_vals=(); note_paths=(); note_texts=(); carry=0; touched=" "
+hold_paths=(); hold_vals=(); note_paths=(); note_texts=(); carry=0; touched=" "; dropped_in=(); dropped=" "
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || usage; inst="$2"; shift 2 ;;
@@ -104,6 +106,7 @@ while [ $# -gt 0 ]; do
                 facts_paths+=("${2%%=*}");   facts_verdicts+=("${2#*=}"); shift 2 ;;
     --carry)    carry=1; shift ;;
     --touched)  [ $# -ge 2 ] || usage; touched_in+=("$2"); shift 2 ;;
+    --drop-merged) [ $# -ge 2 ] || usage; dropped_in+=("$2"); shift 2 ;;
     -h|--help)  usage ;;
     *) usage ;;
   esac
@@ -128,6 +131,7 @@ for _t in ${touched_in[@]+"${touched_in[@]}"}; do
   case "$_t" in */project.md|project.md) _t="projects/$(basename "$(dirname "$(norm "$_t")")")/project.md" ;; *) _t="$(pkey "$_t")" ;; esac
   touched="$touched$_t "
 done
+for _t in ${dropped_in[@]+"${dropped_in[@]}"}; do dropped="$dropped$(pkey "$_t") "; done
 
 # ABSENCE IS THE OFF SWITCH, and it is the script's rule rather than the caller's — the
 # same shape write-snapshot.sh uses for SNAPSHOT.json. Never create the file.
@@ -135,6 +139,8 @@ done
 
 o_verb=(); o_rel=(); o_text=(); o_used=()
 if [ "$carry" = 1 ]; then
+  refreshed="$(sed -n 's/.*Last refreshed:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$out" | head -n1)"; refreshed="${refreshed%.}"
+  [[ "$refreshed" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || refreshed=never
   python3 - "$out" > "$out.carry.$$" <<'PY' || { rm -f "$out.carry.$$"; fail3 "cannot read $out"; }
 import re, sys
 rows, cur = [], None
@@ -386,6 +392,7 @@ notes_of() { # <file>
 
 merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the ⏸ held row in its place
   local m h why
+  [ "${dropped#* "${2#/}" }" = "$dropped" ] || return 0
   m="$(lookup "$1" merge)"
   h="$(lookup "$1" held)"
   if [ -n "$h" ]; then
@@ -791,7 +798,11 @@ tmp="$out.tmp.$$"
   printf '# Awaiting you\n\n'
   printf 'Derived and gitignored — **do not hand-edit**. Rewritten from `projects/*/tasks/*.md`\n'
   printf 'by each dispatch tick that changed something. Set "awaiting": false in instance.config.json to turn the queue off.\n'
-  printf 'Last refreshed: %s.\n\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  if [ "$carry" = 1 ]; then
+    printf 'Last refreshed: %s.\nUpdated: %s.\n\n' "$refreshed" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  else
+    printf 'Last refreshed: %s.\n\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  fi
   printf '## 🔴 Awaiting you (%s)\n' "$n"
   printf '%s' "$body"
 } > "$tmp" || { rm -f "$tmp"; fail3 "cannot write beside $out"; }

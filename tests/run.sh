@@ -455,6 +455,8 @@ canary() {
 canary_before="$(canary)"
 sandbox="$(mktemp -d "${TMPDIR:-/tmp}/run-cfg.XXXXXX")" || { fatal "mktemp -d failed under TMPDIR=${TMPDIR:-/tmp}"; exit 2; }
 export CLAUDE_CONFIG_DIR="$sandbox"
+# No harness reads GitHub through the out-of-tick AWAITING.md render; awaiting-merged.test.sh unsets it behind a gh stub.
+export AWAITING_GH_READ=off
 
 # The merge gate must not be able to spend a paid `claude` run. AB_TIER tells a harness
 # which tier it is in (absent, it is a by-hand run and deep), and the shim makes a spawn

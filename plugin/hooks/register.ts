@@ -252,6 +252,7 @@ type Board = {
   items: Need[] | null     // null: a snapshot written before awaiting_items, or with the queue off
   itemsUnknown: boolean    // awaiting_items is null: AWAITING.md could not be read (D7)
   all: string              // awaiting_all: AWAITING.md's all-at-once tokens, '' when none or unshaped
+  refreshed: string        // awaiting_refreshed_at: the last tick's render of AWAITING.md, ISO or 'never'; '' when absent or unshaped
 }
 type N = number | null     // null is drawn `?`
 type Counts = {
@@ -381,6 +382,7 @@ function shape(json: unknown): Board | null {
     projects: toint(counts.projects), tasks: toint(counts.tasks),
     rows, items, itemsUnknown: top.awaiting_items === null,
     all: typeof top.awaiting_all === 'string' && ALL_AT_ONCE.test(top.awaiting_all) ? top.awaiting_all : '',
+    refreshed: top.awaiting_refreshed_at === 'never' || (typeof top.awaiting_refreshed_at === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(top.awaiting_refreshed_at)) ? top.awaiting_refreshed_at : '',
   }
 }
 
@@ -692,6 +694,8 @@ function headAge(now: number, b: Board): string {
   const w = counts.written_at
   return age(now, counts.state === 'ok' && /^\d{4}-\d\d-\d\dT/.test(w) && isFinite(Date.parse(w)) ? w : b.generated_at)
 }
+// NEEDS YOU's own age: when a tick last rendered AWAITING.md, which an out-of-tick render keeps.
+const needAge = (now: number, b: Board) => b.refreshed === 'never' ? 'never' : b.refreshed ? age(now, b.refreshed) : ''
 // A NaN on either side keeps the note: a clock that cannot be read never hides it.
 const noteLive = (now: number) => note !== '' && !(now - noteAt >= NOTE_MS)
 const countsGone = () => counts.state !== 'ok'
@@ -703,7 +707,7 @@ function newer(a: string, b: string): boolean {
 const updateDue = () => counts.state === 'ok' && !!counts.plugin_version && !!counts.latest_version && newer(counts.latest_version, counts.plugin_version)
 // What the poll compares: an age or a note's expiry changing redraws.
 const metricsAge = (now: number) => metrics.state !== 'ok' ? metrics.detail : (metrics.computing ? 'computing…' : age(now, metrics.generated_at)) + metrics.request
-function ageKey(now: number): string { return (view === 'metrics' ? metricsAge(now) : board ? headAge(now, board) : '') + '|' + noteLive(now) }
+function ageKey(now: number): string { return (view === 'metrics' ? metricsAge(now) : board ? headAge(now, board) + '|' + needAge(now, board) : '') + '|' + noteLive(now) }
 
 function summary(): string {
   if (kind !== 'ok' || !board) return detail
@@ -893,8 +897,8 @@ function draw($: any, e: any, now: number): any {
     }
     const needYou = (n: number | string) => n + (n === 1 ? ' needs you' : ' need you')
     // `?` is drawn, never taken for a zero; PROJECTS hides a known zero, the three sections under it show it.
-    const heading = (s: string, v: N, look: Record<string, unknown>, zero = false) =>
-      row(seg(s, { ...look, bold: true }), seg(v === 0 && !zero ? '' : ' (' + nstr(v) + ')', look))
+    const heading = (s: string, v: N, look: Record<string, unknown>, zero = false, tail = '') =>
+      row(seg(s, { ...look, bold: true }), seg(v === 0 && !zero ? '' : ' (' + nstr(v) + ')', look), ...(tail ? [seg(tail, MUTED)] : []))
     const showNeed = !queueOff()
 
     rows.push(...banner(b.group, headAge(now, b)))
@@ -996,7 +1000,7 @@ function draw($: any, e: any, now: number): any {
     if (showNeed) {
       rows.push(line(' '))
       rows.push(line(' '))
-      rows.push(heading('NEEDS YOU', b.itemsUnknown ? null : counts.need_you, NEEDS_YOU, true))
+      rows.push(heading('NEEDS YOU', b.itemsUnknown ? null : counts.need_you, NEEDS_YOU, true, needAge(now, b) && ' · refreshed ' + needAge(now, b)))
       rows.push(line(' '))
       if (need.length === 0 && !b.itemsUnknown) rows.push(line('   nothing', MUTED))
       const vw = Math.max(7, ...need.map(x => cols(x.verb))), iw = Math.max(0, ...need.map(x => cols(x.num)))

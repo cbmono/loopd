@@ -707,5 +707,23 @@ bash "$SH" --instance "$C" --carry >/dev/null 2>&1
 ok "--carry round-trip: an id row comes back byte-identical" "$(grep '^\* ' "$C/$AB_AWAITING")" "$first"
 ok "…and it did carry an id"                           "$(grep -c ' \*\*merge\*\* #1 — ' "$C/$AB_AWAITING" | tr -d ' ')" 1
 
+echo
+echo "== --carry keeps the tick's Last refreshed: and adds Updated: (session-friction/task-008) =="
+K="$TMP/stamp"; inst "$K"; : > "$K/$AB_AWAITING"
+task "$K" task-001-a "Stuck" blocked '"x"' ''
+bash "$SH" --instance "$K" >/dev/null 2>&1
+ok "a tick render writes Last refreshed: and no Updated:" "$(grep -cE '^Last refreshed: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z\.$' "$K/$AB_AWAITING")|$(grep -c '^Updated:' "$K/$AB_AWAITING")" "1|0"
+sed -i.bak 's/^Last refreshed: .*/Last refreshed: 2026-01-02T03:04:05Z./' "$K/$AB_AWAITING"
+bash "$SH" --instance "$K" --carry >/dev/null 2>&1
+ok "--carry keeps the tick's stamp"                    "$(grep '^Last refreshed:' "$K/$AB_AWAITING")" "Last refreshed: 2026-01-02T03:04:05Z."
+ok "…and adds one Updated: line for its own write"     "$(grep -cE '^Updated: [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z\.$' "$K/$AB_AWAITING")" 1
+bash "$SH" --instance "$K" --carry >/dev/null 2>&1
+ok "a second --carry still keeps it, one Updated: line" "$(grep -c '^Last refreshed: 2026-01-02T03:04:05Z\.$' "$K/$AB_AWAITING")|$(grep -c '^Updated:' "$K/$AB_AWAITING")" "1|1"
+bash "$SH" --instance "$K" >/dev/null 2>&1
+ok "the next tick render restamps and drops Updated:"  "$(grep -c '^Last refreshed: 2026-01-02' "$K/$AB_AWAITING")|$(grep -c '^Updated:' "$K/$AB_AWAITING")" "0|0"
+printf '# Awaiting you\n\nDerived. Set "awaiting": false in instance.config.json\nto turn the queue off. Last refreshed: never (no tick has run yet).\n\n## 🔴 Awaiting you (0)\n_None._\n' > "$K/$AB_AWAITING"
+bash "$SH" --instance "$K" --carry >/dev/null 2>&1
+ok "--carry over the seed page keeps never"            "$(grep '^Last refreshed:' "$K/$AB_AWAITING")|$(grep -c '^Updated:' "$K/$AB_AWAITING")" "Last refreshed: never.|1"
+
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

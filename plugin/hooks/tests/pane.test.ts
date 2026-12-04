@@ -1175,6 +1175,22 @@ test('STALE SNAPSHOT: a row sits under the section counts.json counts it in, not
   await ui.unmount()
 })
 
+const REFRESHED = new Date(GENERATED - 22 * 60000).toISOString().replace(/\.\d{3}Z$/, 'Z')
+for (const [at, want] of [[REFRESHED, 'NEEDS YOU (0) · refreshed 23 min ago'], ['never', 'NEEDS YOU (0) · refreshed never'],
+  [undefined, 'NEEDS YOU (0)'], ['soon', 'NEEDS YOU (0)']] as const) {
+  test('NEEDS YOU with awaiting_refreshed_at ' + (at === undefined ? 'absent' : JSON.stringify(at === REFRESHED ? '22 min old' : at)) + ' draws ' + JSON.stringify(want) + ', the header keeping its own age', ONLY, async ($, on) => {
+    const snap: any = needSnap('x')
+    snap.projects = snap.projects.slice(2)
+    if (at !== undefined) snap.awaiting_refreshed_at = at
+    stubs(on, world(snap))
+    mock.clock(on, { now: GENERATED + 60000 })
+    await open($)
+    const rows = await rowsOf(await $.ui.mount({ ...NARROW, surface: 'terminal' }))
+    expect(rows[3]).toBe(' '.repeat(36) + '1 min ago')
+    expect(rows.filter(r => r.startsWith('NEEDS YOU'))).toEqual([want])
+  })
+}
+
 test('with nothing needing you: NEEDS YOU (0) and a dim nothing, never hidden; the two session sections show (0) too', ONLY, async ($, on) => {
   const snap = needSnap('x')
   snap.projects = snap.projects.slice(2)

@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# A merged PR's merge row leaves AWAITING.md between ticks (session-friction/task-008): the
+# out-of-tick render reads every in-review task's PRs in one stubbed `gh api graphql` call, drops
+# only a task whose every PR reads MERGED, keeps every row on any failure or at the cap, reads at
+# most once per 5 minutes per clone, never with AWAITING_GH_READ=off, and re-checks the tick lock
+# after the read; refresh-state.sh starts the read detached.
+set -uo pipefail
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+S="$REPO/plugin/scripts"
+. "$S/bundle-paths.sh"
+command -v python3 >/dev/null 2>&1 || { echo "awaiting-merged.test: python3 required" >&2; exit 2; }
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/awaiting-merged.XXXXXX")" || exit 2
+[ -n "$TMP" ] && [ -d "$TMP" ] || exit 2
+trap 'rm -rf "$TMP"' EXIT
+TMP="$(cd -P "$TMP" && pwd -P)" || exit 2
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+pass=0; fail=0
+ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-66s (%s)\n' "$1" "$2"; pass=$((pass+1))
+       else printf '  FAIL  %-66s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi; }
+
+STUB="$TMP/stub"; mkdir -p "$STUB/bin"
+cat > "$STUB/bin/gh" <<'GH'
+#!/usr/bin/env bash
+d="$(cd "$(dirname "$0")/.." && pwd)"
+echo call >> "$d/gh.log"
+mode="$(cat "$d/mode" 2>/dev/null)"
+case "$mode" in
+  fail) exit 1 ;;
+  noauth) echo "To get started with GitHub CLI, please run:  gh auth login" >&2; exit 4 ;;
+  sleep) exec sleep 30 ;;
+  lock) bash "$d/take-lock" ;;
+esac
+q=""; for a in "$@"; do case "$a" in query=*) q="${a#query=}" ;; esac; done
+python3 - "$mode" "$q" "$(cat "$d/states" 2>/dev/null)" <<'PY'
+import json, re, sys
+mode, q, states = sys.argv[1], sys.argv[2], sys.argv[3].split()
+n = len(re.findall(r"\bp\d+:", q))
+data = {"p%d" % i: {"pullRequest": {"state": (states[i] if i < len(states) else "OPEN"), "headRefOid": "a" * 40,
+        "mergeCommit": {"oid": "b" * 40} if i < len(states) and states[i] == "MERGED" else None}} for i in range(n)}
+out = {"data": data}
+if mode == "partial":
+    out["errors"] = [{"message": "Could not resolve to a PullRequest"}]
+    data["p%d" % (n - 1)] = {"pullRequest": None}
+print(json.dumps(out))
+PY
+GH
+chmod +x "$STUB/bin/gh"
+export PATH="$STUB/bin:$PATH" XDG_CACHE_HOME="$TMP/cache" REFRESH_STATE_DEBOUNCE=0 CLAUDE_CONFIG_DIR="$TMP/config"
+unset AWAITING_GH_READ CLAUDE_PLUGIN_ROOT
+calls() { [ -f "$STUB/gh.log" ] && grep -c . "$STUB/gh.log" | tr -d ' ' || echo 0; }
+stub() { printf '%s\n' "$1" > "$STUB/mode"; printf '%s\n' "${2:-}" > "$STUB/states"; rm -f "$STUB/gh.log"; }
+
+C=projects/calendar/tasks
+base() { # calendar task-003/004/005 in review, one PR each, each with a merge row
+  local b="$TMP/base" n
+  bash "$REPO/tests/fixtures/simple-board/mk.sh" "$b" >/dev/null 2>&1 || { echo "fixture failed" >&2; exit 2; }
+  b="$(cd "$b" && pwd -P)"
+  for n in 3 4 5; do
+    printf -- '---\ntype: Task\ntitle: Sync %s\nkind: build\nstatus: in-review\npr: [ "https://github.com/o/r/pull/%s" ]\n---\n' "$n" "$n" > "$b/$C/task-00$n.md"
+  done
+  printf '/%s\n/%s\n/%s/\n' "$AB_SNAPSHOT" "$AB_AWAITING" "$AB_ROW_IDS" > "$b/.gitignore"
+  ( cd "$b" && git init -q -b main && git config user.name "Example Human" && git config user.email t@example.com && git add -A && git commit -qm fx ) >/dev/null
+  : > "$b/$AB_AWAITING"
+  ( cd "$b" && AWAITING_GH_READ=off bash "$S/build-awaiting.sh" \
+      --merge $C/task-003.md='[r#3](https://github.com/o/r/pull/3)' --merge $C/task-004.md='[r#4](https://github.com/o/r/pull/4)' \
+      --merge $C/task-005.md='[r#5](https://github.com/o/r/pull/5)' && bash "$S/write-snapshot.sh" --quiet ) >/dev/null
+}
+base
+fix() { cp -R "$TMP/base" "$TMP/$1" && echo "$TMP/$1"; }
+merges() { sed -n '/^## 🔴/,$p' "$1/$AB_AWAITING" | grep -oE '\*\*merge\*\* #[0-9]+ — \[Sync [0-9]' | sed -E 's/.*#([0-9]+) — \[Sync /\1:/' | tr '\n' ' ' | sed 's/ $//'; }
+inst() { bash -c '. "$1/lib/rerender-awaiting.sh"; rerender_awaiting_instance "$2"' _ "$S" "$1"; }
+
+echo "== one batched read drops the merge row of a task whose every PR is MERGED =="
+B="$(fix merged)"; ALL="$(merges "$B")"; read -r I3 I4 I5 <<<"$(printf '%s' "$ALL" | sed -E 's/:[0-9]//g')"
+ok "before: three merge rows with stored ids"           "$ALL" "$I3:3 $I4:4 $I5:5"
+stub ok "MERGED OPEN MERGED"
+inst "$B"
+ok "one gh call for three tasks"                         "$(calls)" 1
+ok "task-003 and task-005 dropped, task-004 (OPEN) kept under its id" "$(merges "$B")" "$I4:4"
+ok "row-ids.sh resolve: the dropped ids are stale, the kept one live" \
+   "$(bash "$S/row-ids.sh" resolve --instance "$B" "$I3" "$I4" "$I5" 2>/dev/null | cut -f1,2 | tr '\t\n' ': ' | sed 's/ $//')" "stale $I3 $I4:merge stale $I5"
+ok "…the snapshot follows"                               "$(python3 -c 'import json,sys; print(sum(i["verb"] == "merge" for i in json.load(open(sys.argv[1]))["awaiting_items"]))' "$B/$AB_SNAPSHOT")" 1
+ok "the stamp is per clone and ignores itself"           "$(git -C "$B" status --porcelain -- "$AB_MERGED_READ" | grep -c .)" 0
+
+echo "== the middle row of three drops, the other two keep their ids (Q11) =="
+B="$(fix middle)"; stub ok "OPEN MERGED OPEN"; inst "$B"
+ok "the first and last keep their ids"                  "$(merges "$B")" "$I3:3 $I5:5"
+ok "…the middle id resolves stale"                       "$(bash "$S/row-ids.sh" resolve --instance "$B" "$I4"; echo "rc=$?")" "$(printf 'stale %s\nrc=1' "$I4")"
+
+echo "== an entry pr-states.sh cannot read keeps only its own task's rows =="
+B="$(fix unread)"
+sed -i.bak 's#^pr: .*#pr: [ "https://github.com/o/r/pull/3", "http://github.com/o/r/pull/9" ]#' "$B/$C/task-003.md"
+sed -i.bak 's#^pr: .*#pr: [ "https://github.com/o/r/pull/4", "https://github.com/o/r/pull/4/files", "git@github.com:o/r.git" ]#' "$B/$C/task-004.md"
+sed -i.bak 's#^pr: .*#pr: [ "https://github.com/o/r/pull/5", "https://github.com/o/r/pull/6" ]#' "$B/$C/task-005.md"
+stub ok "MERGED MERGED MERGED MERGED"
+ok "one --drop-merged for task-005's two MERGED PRs, none for the unreadable" \
+   "$(bash -c '. "$1/lib/rerender-awaiting.sh"; rr_read_merged "$2" "$1"; printf "%s " "${RR_DROP[@]}"' _ "$S" "$B")" "--drop-merged $C/task-005.md "
+rm -f "$B/$AB_MERGED_READ/stamp"; stub ok "MERGED MERGED MERGED MERGED"; inst "$B"
+ok "one call; task-003 (http) and task-004 (/files, git@) kept, task-005 dropped" "$(calls)|$(merges "$B")" "1|$I3:3 $I4:4"
+ok "the snapshot is backdated to the read's stamp" \
+   "$([ "$B/$AB_SNAPSHOT" -nt "$B/$AB_MERGED_READ/stamp" ] || [ "$B/$AB_MERGED_READ/stamp" -nt "$B/$AB_SNAPSHOT" ] && echo differs || echo same)" same
+
+echo "== any failure keeps every row =="
+for m in "ok:OPEN OPEN OPEN" "ok:CLOSED CLOSED CLOSED" "partial:MERGED MERGED MERGED" "fail:" "noauth:"; do
+  B="$(fix "keep-${m%%:*}-${#m}")"; cp "$B/$AB_AWAITING" "$TMP/aw.before"; stub "${m%%:*}" "${m#*:}"; inst "$B"
+  ok "${m%%:*} ${m#*:}: one call, AWAITING.md unchanged" "$(calls)|$(cmp -s "$B/$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)" "1|same"
+done
+B="$(fix cap)"; cp "$B/$AB_AWAITING" "$TMP/aw.before"; stub sleep
+t0=$(date +%s); PR_STATES_CAP=2 inst "$B"; t1=$(date +%s)
+ok "a read that sleeps past the cap is killed: back in under 8 s" "$([ $((t1 - t0)) -lt 8 ] && echo yes || echo "no ($((t1 - t0)) s)")" yes
+ok "…every row kept"                                     "$(cmp -s "$B/$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)" same
+ok "the cap is a background job and kill, never timeout(1)" "$(grep -cE '(^|[^_[:alnum:]])timeout ' "$S/pr-states.sh" "$S/lib/rerender-awaiting.sh" | awk -F: '{ n += $2 } END { print n }')" 0
+
+echo "== rate limit and off switch =="
+B="$(fix rate)"; stub ok "MERGED MERGED MERGED"
+AWAITING_GH_READ=off inst "$B"
+ok "AWAITING_GH_READ=off: no gh call"                    "$(calls)" 0
+bash "$S/refresh-merged.sh" "$B"; bash "$S/refresh-merged.sh" "$B"
+ok "two triggers of refresh-merged.sh inside 5 min: one gh call" "$(calls)" 1
+B="$(fix off)"; stub ok "MERGED MERGED MERGED"
+python3 - "$B/instance.config.json" <<'PY2'
+import json, sys
+c = json.load(open(sys.argv[1])); c["awaiting"] = False; json.dump(c, open(sys.argv[1], "w"))
+PY2
+bash "$S/refresh-merged.sh" "$B"
+ok "awaiting: false: refresh-merged.sh makes no gh call"  "$(calls)" 0
+B="$(fix answer)"; stub ok "MERGED MERGED MERGED"
+mkdir -p "$B/$AB_MERGED_READ"; date +%s > "$B/$AB_MERGED_READ/stamp"
+OUT="$(cd "$TMP" && bash "$S/answer.sh" "$B/projects/invoices/tasks/task-003.md" Q14 --text Monday 2>&1)"; RC=$?
+ok "answer.sh inside the window: exit 0, no gh call, rows kept" "$RC|$(calls)|$(merges "$B")" "0|0|$ALL"
+echo $(( $(date +%s) - 301 )) > "$B/$AB_MERGED_READ/stamp"
+OUT="$(cd "$TMP" && bash "$S/answer.sh" "$B/projects/news/tasks/task-004.md" Q13 2 2>&1)"; RC=$?
+ok "answer.sh past the window: one gh call, the merged rows drop" "$RC|$(calls)|$(merges "$B")" "0|1|"
+B="$(fix none)"; for n in 3 4 5; do sed -i.bak 's/^status: in-review/status: ready/' "$B/$C/task-00$n.md"; done; stub ok "MERGED"
+inst "$B"
+ok "no in-review PR: no gh call, no stamp"               "$(calls)|$([ -e "$B/$AB_MERGED_READ/stamp" ] && echo stamp || echo none)" "0|none"
+
+echo "== the background refresh: refresh-state.sh starts it detached =="
+B="$(fix bg)"; stub ok "MERGED OPEN OPEN"
+bash "$S/refresh-state.sh" "$B"
+i=0; while [ "$(merges "$B")" != "$I4:4 $I5:5" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done
+ok "the first trigger reads once and drops the merged row" "$(calls)|$(merges "$B")" "1|$I4:4 $I5:5"
+bash "$S/refresh-state.sh" "$B"; sleep 1
+ok "a second trigger inside 5 min makes no second call"  "$(calls)" 1
+ok "refresh-merged.sh is separately locked"               "$(grep -c '^dir="$root/$AB_MERGED_READ"; lock="$dir/lock"$' "$S/refresh-merged.sh")" 1
+
+echo "== the tick lock: checked again after the read (D46) =="
+B="$(fix race)"; cp "$B/$AB_AWAITING" "$TMP/aw.before"; stub lock "MERGED MERGED MERGED"
+printf '#!/usr/bin/env bash\nbash "%s/tick-lock.sh" acquire --instance "%s" >/dev/null 2>&1\n' "$S" "$B" > "$STUB/take-lock"
+ERR="$(bash -c '. "$1/lib/rerender-awaiting.sh"; rerender_awaiting "$2"' _ "$S" "$B/$C/task-004.md" 2>&1 >/dev/null)"
+ok "a lock taken during the read: one gh call, AWAITING.md unchanged" "$(calls)|$(cmp -s "$B/$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)" "1|same"
+ok "…and one stderr line names the lock"                 "$(printf '%s\n' "$ERR" | grep -c .)|$(printf '%s' "$ERR" | grep -c '^awaiting: AWAITING.md not rebuilt: ')" "1|1"
+
+echo
+echo "pass=$pass fail=$fail"
+[ "$fail" -eq 0 ]

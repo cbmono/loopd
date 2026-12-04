@@ -36,7 +36,7 @@ integer records that option's **text** from the `### Q<n>` block (`SCHEMA.md` â†
 details"), `--text <words>` records the words even when they are a number or `more`, and
 any other words are the answer. It moves the entry into `answered_questions`, stamped
 `by <login>` from `decision-stamp.sh --self`, commits it as you through `commit-as.sh human`, then pushes it through `push-commit.sh` when the clone has
-an upstream, and re-renders `AWAITING.md` and `SNAPSHOT.json` (`lib/rerender-awaiting.sh`, best-effort; `AWAITING.md` is left to the tick while any tick lock exists) so the answered row leaves `/pane` and `/loopd:whats-up` at once. It bakes nothing into the body: the moved line and the `### Q<n>` block are
+an upstream, and re-renders `AWAITING.md` and `SNAPSHOT.json` (`lib/rerender-awaiting.sh`, best-effort; `AWAITING.md` is left to the tick, in one stderr line, while a tick runs or its lock is stale; at most once per 5 minutes per clone it first reads the in-review PRs from GitHub, which can hold the answer up to about 12 s) so the answered row leaves `/pane` and `/loopd:whats-up` at once. It bakes nothing into the body: the moved line and the `### Q<n>` block are
 the record. `more` prints the next stored depth (1, then 2, then 3) and changes no tracked file.
 `later` sends `Q<n>` to the end of the pane's inbox (one line in this clone's untracked
 `AB_ANSWER_LATER` file) and changes no tracked file either; only a numbered question can wait.

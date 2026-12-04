@@ -329,6 +329,7 @@ echo "== 4. this repo's own machinery is clean, or allowlisted with a reason =="
 ALLOW=(
   "plugin/scripts/watch-board.sh|1|run_wait backgrounds a one-shot render (write-snapshot, build-board) and waits on it immediately, so its own INT/TERM trap fires at once instead of after the child returns; the child exits on its own and nothing is detached."
   "plugin/hooks/refresh-state.sh|1|the hook detaches one refresh-state.sh run so the session never waits on a write; the run takes a lock, makes at most three bounded passes and exits on its own."
+  "plugin/scripts/refresh-state.sh|1|the worker detaches one refresh-merged.sh run so the snapshot pass never waits on GitHub; that run holds its own lock, its one gh read is killed at 10 s by pr-states.sh, and it exits on its own."
   "plugin/scripts/status-line.sh|1|a stale snapshot detaches one refresh-state.sh run so the redraw never waits on the write; the run is bounded (lock, at most three passes) and exits on its own."
   "tests/artifact-board.test.sh|1|a one-shot page render of a 900-million-question fixture, backgrounded only so the harness can cap the hang it is asserting about; the generator exits on its own."
   "tests/refactor-backlog.test.sh|3|one-shot refactor-backlog.sh add calls racing on its lock on purpose (three on one repo, then two from two orgs); each exits in well under a second (the lock gives up after ten) and the harness waits for all of them."

@@ -85,6 +85,8 @@
 #     awaiting_all: AWAITING.md's all-at-once line as counts.sh's ab_all_at_once returns it —
 #              verbs and stored row ids (positions on a page without ids) only (`prom 1 2; ok 3`),
 #              left out when it has none
+#     awaiting_refreshed_at: AWAITING.md's `Last refreshed:` stamp — the last tick's render, which an
+#              out-of-tick render keeps — as an ISO time or `never`, left out when it is neither
 #     counts.need_you: counts.sh's ab_need_you over the same file, only beside a list —
 #              the count print-board.sh prints
 #   NEVER CARRIED:
@@ -897,6 +899,10 @@ if ab_awaiting_on . && [[ -e "$AB_AWAITING" ]]; then
     a_all="$(ab_all_at_once . 2>/dev/null)"
     [[ -z "$a_all" ]] || AWAITING_BLOCK="$AWAITING_BLOCK\"awaiting_all\": $(jstr "$a_all"),
   "
+    a_ref="$(sed -n 's/.*Last refreshed:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$AB_AWAITING" 2>/dev/null | head -n1)"; a_ref="${a_ref%.}"
+    [[ "$a_ref" == never || "$a_ref" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] \
+      && AWAITING_BLOCK="$AWAITING_BLOCK\"awaiting_refreshed_at\": $(jstr "$a_ref"),
+  "
     a_n="$(ab_need_you . 2>/dev/null)" && [[ "$a_n" =~ ^[0-9]+$ ]] && NEED_KEY=", \"need_you\": $a_n"
   else AWAITING_BLOCK="\"awaiting_items\": null,
   "
@@ -918,7 +924,7 @@ cat > "$tmp" <<JSON
 {
   "_schema": "loopd board snapshot v1",
   "_sensitivity": "Derived and gitignored. AS SENSITIVE AS THE TASK DOCUMENTS IT COMES FROM: titles are human-written free text. No customer PII belongs in a task title, and none belongs here. Delete this file to take this instance off the board for good.",
-  "_carries": "project title/description/kind/status/autonomy and project owner (a GitHub USERNAME, carried deliberately so a board can separate this clone's projects from the other owner's -- see write-snapshot.sh's header and /knowledge/findings/board-owner-identity-named-not-redacted.md) and mine (true when task-owner.sh clears the project for this clone); closable and awaiting_close (booleans: every task terminal; and closeAfterDays past); deliverable_paths verbatim from project.md (closeout-stamped, shape-checked at RENDER time by build-board.sh, not by this file); design (the PATH of projects/<slug>/design.md when it exists, never its body) and, only then, repo (this bundle's own GitHub org/repo); phase title/order/status; task id/title/kind/status/assignee-ROLE/in_flight/pr_mergeable (MERGEABLE|CONFLICTING|UNKNOWN, the tick's last host read)/awaiting-VERB/open-question COUNT/open_question_ids (one Qn LABEL per open question -- the letter Q plus digits, or empty for a question that names no number; never a byte of the question TEXT)/advisor_notes COUNT/depends_on IDs/PR links; awaiting_items (one verb + project slug + task id + decision -- a Dn LABEL on a project review row, the letter D plus digits, else empty -- and the row's stored id NUMBER, per AWAITING.md item, never its title or sentence); awaiting_all (AWAITING.md's all-at-once line: reply verbs and stored row ids, or positions, only); counts.need_you (AWAITING.md's rows as counts.sh counts them); counts.backlog (the open refactor-backlog COUNT, never an entry). Never: task descriptions, document bodies, question or blocker TEXT, author EMAIL.",
+  "_carries": "project title/description/kind/status/autonomy and project owner (a GitHub USERNAME, carried deliberately so a board can separate this clone's projects from the other owner's -- see write-snapshot.sh's header and /knowledge/findings/board-owner-identity-named-not-redacted.md) and mine (true when task-owner.sh clears the project for this clone); closable and awaiting_close (booleans: every task terminal; and closeAfterDays past); deliverable_paths verbatim from project.md (closeout-stamped, shape-checked at RENDER time by build-board.sh, not by this file); design (the PATH of projects/<slug>/design.md when it exists, never its body) and, only then, repo (this bundle's own GitHub org/repo); phase title/order/status; task id/title/kind/status/assignee-ROLE/in_flight/pr_mergeable (MERGEABLE|CONFLICTING|UNKNOWN, the tick's last host read)/awaiting-VERB/open-question COUNT/open_question_ids (one Qn LABEL per open question -- the letter Q plus digits, or empty for a question that names no number; never a byte of the question TEXT)/advisor_notes COUNT/depends_on IDs/PR links; awaiting_items (one verb + project slug + task id + decision -- a Dn LABEL on a project review row, the letter D plus digits, else empty -- and the row's stored id NUMBER, per AWAITING.md item, never its title or sentence); awaiting_all (AWAITING.md's all-at-once line: reply verbs and stored row ids, or positions, only); awaiting_refreshed_at (AWAITING.md's Last refreshed stamp: an ISO time or never); counts.need_you (AWAITING.md's rows as counts.sh counts them); counts.backlog (the open refactor-backlog COUNT, never an entry). Never: task descriptions, document bodies, question or blocker TEXT, author EMAIL.",
   "group": $(jstr "$GROUP"),
   "generated_at": $(jstr "$NOW"),
   "counts": {"projects": $projects_n, "tasks": $tasks_total, "awaiting": $awaiting_total${NEED_KEY}${BACKLOG_KEY}},

@@ -15,7 +15,7 @@ SKILL="$REPO/plugin/skills/answer/SKILL.md"
 command -v python3 >/dev/null 2>&1 || { echo "unblock.test: python3 required" >&2; exit 2; }
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/unblock-test.XXXXXX")" || exit 2
 trap 'rm -rf "$TMP"' EXIT
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 AWAITING_GH_READ=off
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-62s (%s)\n' "$1" "$2"; pass=$((pass+1))
        else printf '  FAIL  %-62s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi }
@@ -229,6 +229,40 @@ ok "an unblock from another cwd: exit 0"         "$RC,$(sed -n 's/^status: //p' 
 ok "…its row is gone from AWAITING.md"           "$(calrow "/$INV")" ""
 ok "…and from SNAPSHOT.json"                     "$(python3 -c 'import json,sys; print(sum(i["task"] == "task-002" and i["slug"] == "invoices" for i in json.load(open(sys.argv[1]))["awaiting_items"]))' "$G/$AB_SNAPSHOT")" 0
 ok "…the merge row is still there"               "$(calrow "/$CAL" | sed -n 1p | grep -c 'merge')" 1
+
+echo
+echo "== OUT-OF-TICK RENDER under each tick-lock status: 0 and 5 render, 1 and 2 say so in one line =="
+lfix() { # <name> — a simple-board bundle with an AWAITING.md, invoices task-002 blocked
+  local b="$TMP/$1"
+  bash "$REPO/tests/fixtures/simple-board/mk.sh" "$b" >/dev/null 2>&1 || { echo "fixture failed"; exit 2; }
+  b="$(cd "$b" && pwd -P)"
+  printf '/%s\n/%s\n' "$AB_SNAPSHOT" "$AB_AWAITING" > "$b/.gitignore"
+  ( cd "$b" && git init -q -b main && git config user.name "Example Human" && git config user.email t@example.com && git add -A && git commit -qm fx ) >/dev/null
+  : > "$b/$AB_AWAITING"; ( cd "$b" && bash "$REPO/plugin/scripts/build-awaiting.sh" ) >/dev/null
+  echo "$b"
+}
+for lk in none held stale closed; do
+  L="$(lfix "lock-$lk")"
+  case $lk in
+    held)   bash "$REPO/plugin/scripts/tick-lock.sh" acquire --instance "$L" >/dev/null 2>&1 ;;
+    stale)  mkdir -p "$L/$AB_DIR"; : > "$L/$AB_LOCK" ;;
+    closed) FID=tick-20261113T214257Z-69e4
+            printf '* TICK 2026-11-13T21:43:39Z by someone idle — fingerprint unchanged (tick-delta) · %s\n' "$FID" > "$L/$AB_LEDGER"
+            git -C "$L" add -- "$AB_LEDGER" && git -C "$L" commit -qm ledger
+            bash "$REPO/plugin/scripts/tick-lock.sh" acquire --instance "$L" --claimant "$FID" >/dev/null 2>&1
+            printf 'session: 00000000-0000-4000-8000-000000000000\n' >> "$L/$AB_LOCK" ;;
+  esac
+  st="$(bash "$REPO/plugin/scripts/tick-lock.sh" status --instance "$L" >/dev/null 2>&1; echo $?)"
+  cp "$L/$AB_AWAITING" "$TMP/aw.before"
+  OUT="$(cd "$TMP" && bash "$ANS" "$L/$INV" --text the account is connected 2>&1)"; RC=$?
+  ok "status $st ($lk): the unblock lands, exit 0" "$RC,$(sed -n 's/^status: //p' "$L/$INV")" "0,ready"
+  case $st in
+    0|5) ok "…AWAITING.md re-rendered without the row, no lock line" \
+            "$(grep -cF "(/$INV)" "$L/$AB_AWAITING"),$(printf '%s\n' "$OUT" | grep -c '^awaiting: AWAITING.md not rebuilt')" "0,0" ;;
+    *)   ok "…AWAITING.md left to the tick, one line with the lock's message" \
+            "$(cmp -s "$L/$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)|$(printf '%s\n' "$OUT" | grep -cE '^awaiting: AWAITING.md not rebuilt: (HELD|UNREADABLE): ')" "same|1" ;;
+  esac
+done
 
 echo
 echo "== THE SKILLS =="

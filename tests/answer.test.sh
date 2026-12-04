@@ -12,7 +12,7 @@ SKILL="$REPO/plugin/skills/answer/SKILL.md"
 command -v python3 >/dev/null 2>&1 || { echo "answer.test: python3 required" >&2; exit 2; }
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/answer-test.XXXXXX")" || exit 2
 trap 'rm -rf "$TMP"' EXIT
-export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 AWAITING_GH_READ=off
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-62s (%s)\n' "$1" "$2"; pass=$((pass+1))
        else printf '  FAIL  %-62s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi }
@@ -417,9 +417,10 @@ ok "…and tick-delta.sh names it refine owed"   "$(cd "$B" && bash "$REPO/plugi
 (cd "$B" && bash "$BA" >/dev/null)
 ok "…a tick's own render shows it"             "$(row "$B" /$T2 | grep -c 'prom')" 1
 
-for lk in held stale closed; do
+for lk in none held stale closed; do
   B="$(qfix "lock-$lk")"
   case $lk in
+    none)   ;;
     held)   bash "$REPO/plugin/scripts/tick-lock.sh" acquire --instance "$B" >/dev/null 2>&1 ;;
     stale)  mkdir -p "$B/$AB_DIR"; : > "$B/$AB_LOCK" ;;
     closed) FID=tick-20261113T214257Z-69e4
@@ -432,7 +433,13 @@ for lk in held stale closed; do
   cp "$B/$AB_AWAITING" "$TMP/aw.before"
   OUT="$(cd "$TMP" && bash "$SH" "$B/$T3" Q14 --text Monday 2>&1)"; RC=$?
   ok "a $lk tick lock (status $st): the answer lands, exit 0" "$RC,$(bash "$FOLD" --list "$B/$T3" open_questions | grep -c Q14)" "0,0"
-  ok "…AWAITING.md is left to the tick's step 8" "$(cmp -s "$B/$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)" same
+  case $st in
+    0|5) ok "…status $st renders AWAITING.md: the row is gone, no lock line" \
+            "$(row "$B" /$T3 | grep -c .),$(printf '%s\n' "$OUT" | grep -c '^awaiting: AWAITING.md not rebuilt')" "0,0" ;;
+    *)   ok "…status $st leaves AWAITING.md to the tick" "$(cmp -s "$B/$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)" same
+         ok "…and says so in one line, the lock's own message" \
+            "$(printf '%s\n' "$OUT" | grep -c '^awaiting: AWAITING.md not rebuilt')|$(printf '%s\n' "$OUT" | grep -cE '^awaiting: AWAITING.md not rebuilt: (HELD|UNREADABLE): .*\.loopd/\.tick-lock')" "1|1" ;;
+  esac
   ok "…and SNAPSHOT.json is still rewritten"     "$(oq "$B")" 0
 done
 
