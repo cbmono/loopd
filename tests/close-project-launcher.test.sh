@@ -359,10 +359,6 @@ ok "the split checker sees a leaked command" \
      | grep -cF '${CLAUDE_PLUGIN_ROOT}/scripts/validate-bundle.sh' | tr -d ' ')" 1
 
 # --- THE BATCH, DRIVEN: close-batch.sh and the brief's push line in a fixture bundle -----
-# task-006. Prose cannot be tested, so the batch's writes live in one script and are run
-# here against a throwaway bundle with a bare remote: the pre-flight's dirty refusal, the
-# restore on a refused validation, one commit per slug plus `kb: closeout`, the stop at a
-# failed commit k, the per-slug re-run marker, and a push that refuses a non-fast-forward.
 BATCH="$REPO/plugin/scripts/close-batch.sh"
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 G() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -c commit.gpgsign=false "$@"; }
@@ -388,8 +384,7 @@ close() { # <slug>... — what steps 3 and 7's folder step write, minus the cata
 }
 remote_head() { G --git-dir="$FX/remote.git" rev-parse main; }
 
-# Q12: a dirty shared path refuses the run before its first write, so the restore below
-# can only ever discard what the run wrote.
+# Q12: a dirty shared path refuses the run before its first write.
 echo '* a tick line nobody committed' >> "$LEDGER"
 rb preflight alpha beta
 ok "pre-flight refuses while the ledger is dirty" "$RC" 1
@@ -429,7 +424,6 @@ read -r -a push_argv <<<"$PUSH"
 G "${push_argv[@]:1}" -q 2>/dev/null
 ok "…and one push lands the batch"                 "$(remote_head)" "$(G rev-parse HEAD)"
 
-# A non-fast-forward is refused: the remote moved, and the batch stays local.
 other="$FX/other"; G clone -q "$FX/remote.git" "$other" && (cd "$other" && G commit -q --allow-empty -m elsewhere && G push -q origin main)
 moved="$(remote_head)"
 rb preflight solo; close solo; rb validate solo; rb commit solo
@@ -438,8 +432,7 @@ ok "the push refuses a non-fast-forward"           "$([ "$prc" -ne 0 ] && echo y
 ok "…leaving the remote where it was"              "$(remote_head)" "$moved"
 G pull -q --rebase origin main 2>/dev/null; G push -q origin HEAD 2>/dev/null
 
-# D21: one slug runs the same pre-run comparison — the error standing before the run is
-# not its gate (it was "zero errors" before), a new one is.
+# D21: one slug runs the same pre-run comparison.
 ok "a single slug ran the same comparison" \
   "$(G log -2 --format=%s | tr '\n' '|')" "kb: closeout solo|chore: close solo project|"
 
@@ -454,7 +447,6 @@ ok "…the folder is back in the index and the tree" \
 ok "…every touched path restored"                  "$(G status --porcelain | wc -l | tr -d ' ')" 0
 ok "…no commit"                                    "$(G rev-parse HEAD)" "$head_before"
 ok "…and no push"                                  "$(remote_head)" "$remote_before"
-# NON-VACUITY: the same refusal on a re-run keeps the earlier run's edits for the human.
 echo rerun > tmp/close-project/mode; close gamma; rb validate gamma
 ok "…while a re-run's refusal restores nothing"    "$([ -f projects/gamma/project.md ] && echo yes || echo no)" no
 G reset -q --hard HEAD
