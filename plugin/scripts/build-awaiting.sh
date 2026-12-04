@@ -63,7 +63,7 @@
 # A task's newest `# Notes` grant (`answer.sh --grant`) trails each of its rows; it never adds,
 # drops or reorders a row. A grant is conditional, so it marks the `prom` row `deferred by grant`
 # and leaves its token out of the all-at-once line; a `mrg` row only for a grant newer than the
-# task's `promoted … by …` line (none ⇒ any grant). Only a typed `prom` or `mrg` acts.
+# task's `promoted … by …` line (no such line ⇒ unmarked). Only a typed `prom` or `mrg` acts.
 #
 # `--carry` is the out-of-tick render (lib/rerender-awaiting.sh, after an answer or a promote):
 # the rows only a tick supplies are carried from the current page. An untouched task's merge,
@@ -485,7 +485,7 @@ deferred() { # <verb> -> 0 when the task's grant defers this row's verb
   [ -n "$cur_grant" ] || return 1
   case "$1" in
     prom) return 0 ;;
-    merge) [ -z "$cur_promoted_at" ] || [[ "$cur_grant_at" > "$cur_promoted_at" ]] ;;
+    merge) [ -n "$cur_promoted_at" ] && [[ "$cur_grant_at" > "$cur_promoted_at" ]] ;;
     *) return 1 ;;
   esac
 }
