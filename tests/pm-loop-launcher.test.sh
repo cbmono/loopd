@@ -117,6 +117,7 @@ readers_granted() { # <file> -> count of grants that are NOT on the approved lis
                  -e 'Bash(\${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:\*)' \
                  -e 'Bash(\${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh:\*)' \
                  -e 'Bash(\${CLAUDE_PLUGIN_ROOT}/scripts/tick-spawn.sh:\*)' \
+                 -e 'Bash(\${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh:\*)' \
     | wc -l | tr -d ' '
 }
 

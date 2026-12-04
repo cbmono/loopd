@@ -24,6 +24,7 @@ unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 3
 . "$HERE/lib/tick-close.sh" || exit 3
+. "$HERE/lib/tick-cost.sh" || exit 3
 
 inst="."; wait=no; quiet=no; extra=no
 while [ $# -gt 0 ]; do
@@ -47,10 +48,7 @@ DEADLINE_WARN_S=3600
 
 field() { awk -v k="$1" '!/^#/ && index($0, k ":") == 1 { sub(/^[^:]*:[[:space:]]*/, ""); print; exit }' "$LOCK" 2>/dev/null; }
 
-state_dir() {
-  local d="$inst/$AB_TICK_COST"
-  mkdir -p "$d" && { [ -e "$d/.gitignore" ] || printf '*\n' > "$d/.gitignore"; }
-}
+state_dir() { tick_cost_dir "$inst"; }
 
 needs_you() {
   local rows h f="$inst/$AB_TICK_COST/needs-you.cksum"
@@ -76,23 +74,11 @@ cost() {
     u="$(bash "$HERE/agent-usage.sh" fmt --tokens "$t" --tools "$n" --duration-ms "$m")" || u="usage UNKNOWN"
   else u="usage UNKNOWN"; fi
   [ "$u" = "usage UNKNOWN" ] && t=unknown n=unknown m=unknown
-  record_cost "$t" "$n" "$m"
+  record_cost "$inst" "$tick" "$t" "$n" "$m" "${rkind:-full}"
   usage=""; [ "$u" = "usage UNKNOWN" ] || usage="COST: $u"
 }
 
-record_cost() {
-  local d="$inst/$AB_TICK_COST" f tmp w
-  f="$d/ticks.tsv"; w="$(pending)"
-  { state_dir \
-    && printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$tick" "$1" "$2" "$3" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$w" "${rkind:-full}" >> "$f" \
-    && rm -f "$d/wanted.pending" \
-    && [ "$(wc -l < "$f")" -gt "${TICK_COST_ROWS:-4320}" ] && tmp="$(mktemp "$f.XXXXXX")" \
-    && tail -n "${TICK_COST_ROWS:-4320}" "$f" > "$tmp" && mv "$tmp" "$f"; } 2>/dev/null
-  [ -z "${tmp:-}" ] || rm -f "$tmp" 2>/dev/null
-  return 0
-}
-
-pending() { local n; n="$(cat "$inst/$AB_TICK_COST/wanted.pending" 2>/dev/null)"; case "$n" in ''|*[!0-9]*) n=0 ;; esac; echo "$n"; }
+pending() { tick_cost_pending "$inst"; }
 
 epoch_fields() { # <epoch> <format> — local time, BSD then GNU
   date -r "$1" "$2" 2>/dev/null || date -d "@$1" "$2" 2>/dev/null

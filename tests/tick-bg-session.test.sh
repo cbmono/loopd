@@ -363,7 +363,8 @@ reap; ok "the real reaper frees it" "$RC:$(locked)" "0:no"
 echo "== no plugin prompt tells a tick to write the ledger at the root =="
 stray="$(grep -rnE --include='*.md' 'root `log\.md`|>> ?log\.md|-- log\.md| log\.md objectives' "$REPO/plugin" | sed "s|^$REPO/||")"
 ok "no prompt names a root log.md ledger" "${stray:-none}" none
-ok "the idle path calls the script" "$(has "$(cat "$PM")" 'tick-delta.sh record --idle --tick-id <the tick id from your brief>')" yes
+ok "the idle path calls the script" "$(has "$(cat "$PM")" 'tick-idle.sh --tick-id <the tick id from your brief>')" yes
+ok "…which writes the line through record --idle" "$(has "$(cat "$SC/tick-idle.sh")" 'args=(record --instance "$inst" --idle)')" yes
 ok "…and never spells the line for a hand append" "$(has "$(cat "$PM")" '`* TICK <ISO-8601> by <login> idle')" no
 
 echo "== criterion 8: once / DRY RUN wait through the reaper; stop releases nothing =="

@@ -246,21 +246,20 @@ state, and act only on deltas.
      `* <ISO 8601> triage:` line, and no unrefined draft (`refine owed`: no criteria, no open
      question, project active and not waiting on inputs), and no `fold owed` draft (an answered
      `open_questions` entry), and no `design owed` project. **Skip steps 1–7.**
-     Except one: run `${CLAUDE_PLUGIN_ROOT}/scripts/session-sweep.sh <bundle-root>` (step 5's
-     sweep — an IDLE tick still stops finished, stalled and idle sessions), and beside it
-     `${CLAUDE_PLUGIN_ROOT}/scripts/prune-state.sh <bundle-root> --apply --offline` (at most
-     daily; its stamp keeps the `prune:` line, which goes on no ledger line here). A `handed-off`,
-     `stopped … stalled` or `escalated` line means it edited a task: run the full tick instead. **The script writes the one already-closed
-     ledger line — never append it yourself:**
-     `${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh record --idle --tick-id <the tick id from your brief>`,
-     plus `--swept "<its lines, `; `-joined>"` when it printed any (no id ⇒ drop `--tick-id`).
-     Exit 1 on a refused `--swept` (ledger grammar or a home path): run it again with the
-     sweep's `stopped <short> (<age>) <class>` tokens only; on any other exit 1, say so.
-     Then step 8 commits the file its `idle: <ts> — commit <file>` line names,
-     by that path, and syncs it, reporting `noop: true`.
+     Run the idle path — **one script, the same one `/loopd:dispatch`'s pass runs**, so the
+     two cannot drift:
+     `${CLAUDE_PLUGIN_ROOT}/scripts/tick-idle.sh --tick-id <the tick id from your brief>`
+     (no id ⇒ drop the flag). It runs step 5's sweep,
+     `${CLAUDE_PLUGIN_ROOT}/scripts/session-sweep.sh <bundle-root>` (an IDLE tick still stops
+     finished, stalled and idle sessions), and `${CLAUDE_PLUGIN_ROOT}/scripts/prune-state.sh <bundle-root> --apply --offline`
+     (at most daily; its stamp keeps the `prune:` line, which goes on no ledger line here), writes the one already-closed ledger line through `tick-delta.sh record --idle`
+     (never append it yourself), commits that file by name, pushes when `origin` exists, and
+     re-records the fingerprint. Exit **0**: report `noop: true`. Exit **1** (a conflicted path, a
+     rebase in progress, or a `handed-off`, `stopped … stalled` or `escalated` sweep line —
+     it edited a task): **run the full tick instead**. Exit **2**: a step failed, its line
+     says which — put it in your one-line report.
      **Then stop — your entire report is that one line, the probe's own, verbatim.**
-     Rewrite no queue, no snapshot, no board — **then re-record the fingerprint**,
-     `${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh record`, **after** the commit and the push.
+     Rewrite no queue, no snapshot, no board.
    - **1 (DELTA)** or **2 (cannot answer)** — run the full tick; DELTA's named lines are a
      hint for your report, never the orientation.
    - **Script missing**: run the full tick and say `TICK DELTA: absent — re-stamp this instance`;
