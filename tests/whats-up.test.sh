@@ -296,6 +296,14 @@ ok "a deferred-by-grant row keeps its own reply token (D7)" "$(grep -c '^- #2 .*
 ok "…but joins neither the combined line nor the all-at-once line" "$(grep '^`prom ' <<<"$out")|$(allof "$out")" '`prom 1 3`|`prom 1 3`'
 sed -i.bak 's/: grant — /: granted — /' "$A/projects/p/tasks/task-05-d.md"; arender; out="$(arun)"
 ok "mutant: no grant line -> the combined line takes it back" "$(grep '^`prom ' <<<"$out")|$(allof "$out")" '`prom 1-3`|`prom 1-3`'
+abundle; t task-08-m in-review; t task-09-n in-review; t task-10-o in-review
+printf '\n# Notes\n\n- 2026-12-04T10:00:00Z by example-user-007: grant — (at in-review) merge after the release\n' >> "$A/projects/p/tasks/task-09-n.md"
+arender --merge "$A/projects/p/tasks/task-08-m.md=[r#8](https://example.com/pull/8)" \
+  --merge "$A/projects/p/tasks/task-09-n.md=[r#9](https://example.com/pull/9)" --note "$A/projects/p/tasks/task-09-n.md=criteria: ok" \
+  --merge "$A/projects/p/tasks/task-10-o.md=[r#10](https://example.com/pull/10)"
+out="$(arun)"
+ok "a noted, granted merge row carries the mark on its note line" "$(grep -c '^  > criteria: ok · deferred by grant · grant: merge after the release$' "$A/.loopd/AWAITING.md")" 1
+ok "…and joins neither the combined line nor the all-at-once line" "$(grep '^`mrg ' <<<"$out")|$(allof "$out")" '`mrg 1 3`|`mrg 1 3`'
 
 echo "== stored ids, not render-time positions (session-friction/task-003) =="
 abundle; t task-04-c draft; t task-05-d draft; t task-06-e draft; arender

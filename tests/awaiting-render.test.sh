@@ -340,6 +340,10 @@ ok "an ungranted row's text is byte-identical to before" \
 bash "$SH" --instance "$GD" --carry >/dev/null 2>&1
 ok "--carry keeps the mark exactly once (D2)"          "$(grep '\[Held B\]' "$GD/$AB_AWAITING" | grep -o 'deferred by grant' | grep -c . | tr -d ' ')" 1
 ok "…and the page byte-identical below its stamps"     "$(diff <(grep -v '^Last refreshed:\|^Updated:' "$P1") <(grep -v '^Last refreshed:\|^Updated:' "$GD/$AB_AWAITING") >/dev/null && echo same || echo differ)" same
+sed -i.bak 's/do not promote yet$/hold for the audit/' "$GD/projects/demo/tasks/task-002-b.md"
+bash "$SH" --instance "$GD" --carry >/dev/null 2>&1
+ok "--carry over a changed grant: the mark once, the new grant only" \
+   "$(grep '\[Held B\]' "$GD/$AB_AWAITING" | grep -o 'deferred by grant' | grep -c . | tr -d ' ')/$(grep -c '\[Held B\].* · refined & clean · deferred by grant · grant: hold for the audit$' "$GD/$AB_AWAITING" | tr -d ' ')/$(grep -c 'do not promote yet' "$GD/$AB_AWAITING" | tr -d ' ')" 1/1/0
 sed -i.bak 's/: grant — /: granted — /' "$GD/projects/demo/tasks/task-003-c.md"
 bash "$SH" --instance "$GD" >/dev/null 2>&1
 ok "mutant: no grant line -> the token is back"        "$(has_tok "$GD/$AB_AWAITING" prom 'Neutral C')" in
@@ -368,6 +372,7 @@ ok "…and so does a grant that records no status"       "$(has_tok "$P2" mrg 'L
 arow="$(grep '^\* .*\[After A\]' "$P2")"
 ok "…the deferred merge row keeps its link, marked, the status not shown" "$([[ "$arow" == '* 🔀 **merge** #'*' · [r#1](https://example.com/1) · deferred by grant · grant: merge after the release' ]] && echo yes || echo "$arow")" yes
 ok "…the draft-time grant still trails, unmarked"      "$(grep '\[Before B\]' "$P2" | grep -c ' · grant: do not promote yet$' | tr -d ' ')/$(grep '\[Before B\]' "$P2" | grep -c 'deferred' | tr -d ' ')" 1/0
+bash "$SH" --instance "$GM" --carry >/dev/null 2>&1
 ok "--carry: an untouched merge row keeps the mark once" "$(grep '\[After A\]' "$GM/$AB_AWAITING" | grep -o 'deferred by grant' | grep -c . | tr -d ' ')" 1
 bash "$SH" --instance "$GM" --carry --touched "$GM/projects/demo/tasks/task-001-a.md" >/dev/null 2>&1
 ok "--carry --touched: the merge row keeps the mark once" "$(grep '\[After A\]' "$GM/$AB_AWAITING" | grep -o 'deferred by grant' | grep -c . | tr -d ' ')/$(grep -c '\[After A\].* · grant: merge after the release$' "$GM/$AB_AWAITING" | tr -d ' ')" 1/1

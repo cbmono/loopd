@@ -53,6 +53,11 @@ fi
 items="$(awk '/^##[[:space:]].*Awaiting you/ { inblk=1; next }
               inblk && /^##[[:space:]]/       { exit }
               inblk && /^[[:space:]]*\* /     { sub(/^[[:space:]]*\* /, ""); print }' "$f")"
+deferred="$(awk '/^##[[:space:]].*Awaiting you/ { inblk=1; next }
+                 inblk && /^##[[:space:]]/       { exit }
+                 inblk && /^[[:space:]]*\* /     { r++ }
+                 inblk && r && index($0, " · deferred by grant · grant: ") { d[r] = 1 }
+                 END { printf " "; for (i = 1; i <= r; i++) if (i in d) printf "%d ", i }' "$f")"
 
 # The seed writes `Last refreshed: never (…)` mid-line; build-awaiting.sh writes an ISO line.
 stamp="$(sed -n 's/.*Last refreshed:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$f" | head -1)"
@@ -104,7 +109,7 @@ echo "ℹ️ **Needs you:**"
 # Each row under its stored id (`- #7 …`, never an ordered-list number a renderer renumbers)
 # when every row has one, else under its position; its reply token, one line per shared
 # token (a `deferred by grant` row keeps its own and joins none), then AWAITING.md's all-at-once line.
-printf '%s\n' "$items" | awk "$(cat "$here/lib/reply-ranges.awk" "$here/lib/row-id.awk")"'
+printf '%s\n' "$items" | awk -v deferred="$deferred" "$(cat "$here/lib/reply-ranges.awk" "$here/lib/row-id.awk")"'
   function tok(v) {
     if (v == "prom" || v == "approve") return "prom"
     if (v == "merge") return "mrg"
@@ -121,7 +126,7 @@ printf '%s\n' "$items" | awk "$(cat "$here/lib/reply-ranges.awk" "$here/lib/row-
       head = noid ? r "." : "- #" m; row = noid ? $0 : substr(unid("* " $0), 3)
       if (t == "") { printf "%s %s\n", head, row; continue }
       printf "%s %s `%s %d`\n", head, row, t, m
-      if (index($0, " · deferred by grant · grant: ")) continue
+      if (index(deferred, " " r " ")) continue
       if (!(t in n)) order[++k] = t
       nums[t, ++n[t]] = m
     }

@@ -480,7 +480,7 @@ carried() { # <verb> <link> <fresh>
   [ "$carry" = 1 ] && [ "${touched#* "${2#/}" }" = "$touched" ] || return 0
   old_row "$1" "$2"; [ "$OLD" -ge 0 ] || return 0
   o_used[$OLD]=1; CARRIED="${o_text[$OLD]%% · \[design\](*}"
-  [ -z "$cur_grant" ] || { CARRIED="${CARRIED%"$cur_grant"}"; CARRIED="${CARRIED%"$DEFER"}"; }
+  [ -z "$cur_grant" ] || { CARRIED="${CARRIED% · grant: *}"; CARRIED="${CARRIED%"$DEFER"}"; }
 }
 deferred() { # <verb> -> 0 when the task's grant defers this row's verb
   [ -n "$cur_grant" ] || return 1
