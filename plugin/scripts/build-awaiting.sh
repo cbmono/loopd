@@ -62,8 +62,9 @@
 #
 # A task's newest `# Notes` grant (`answer.sh --grant`) trails each of its rows; it never adds,
 # drops or reorders a row. A grant is conditional, so it marks the `prom` row `deferred by grant`
-# and leaves its token out of the all-at-once line; a `mrg` row only for a grant newer than the
-# task's `promoted … by …` line (no such line ⇒ unmarked). Only a typed `prom` or `mrg` acts.
+# and leaves its token out of the all-at-once line; a `mrg` row only for a grant whose line
+# records a status past `draft` (`(at <status>)`; none recorded ⇒ unmarked). Only a typed `prom`
+# or `mrg` acts.
 #
 # `--carry` is the out-of-tick render (lib/rerender-awaiting.sh, after an answer or a promote):
 # the rows only a tick supplies are carried from the current page. An untouched task's merge,
@@ -294,21 +295,21 @@ $(entries "$1" open_questions || true)
 EOF
 }
 
-notes_stamp() { # <file> <grant|promoted> -> the newest such `# Notes` line's ISO stamp, or nothing
-  awk -v k="$2" '/^# /{n = ($0 ~ /^# Notes[[:space:]]*$/); next}
-       !n {next}
-       k == "grant" && /^- [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[^ ]* by [^ ]*: grant — / && $2 > t {t = $2}
-       k == "promoted" && /^[-*] promoted [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[^ ]* by / && $3 > t {t = $3}
-       END {print t}' "$1"
-}
-
-grant_of() { # <file> -> " · grant: <text>" for the newest grant line under `# Notes`, or nothing
+grant_line() { # <file> -> the newest grant line under `# Notes`, or nothing
   awk '/^# /{n = ($0 ~ /^# Notes[[:space:]]*$/); next}
        n && /^- [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[^ ]* by [^ ]*: grant — / && $2 >= t {t = $2; g = $0}
-       END {print g}' "$1" | python3 -c '
+       END {print g}' "$1"
+}
+
+grant_status() { # <grant line> -> the status its `(at <status>)` recorded, or nothing
+  [[ "$1" =~ ': grant — (at '([a-z][a-z-]*)') ' ]] && printf '%s' "${BASH_REMATCH[1]}"
+}
+
+grant_of() { # <grant line> -> " · grant: <text>", or nothing
+  printf '%s' "$1" | python3 -c '
 import re, sys
 v = sys.stdin.read().strip().split(": grant — ", 1)
-v = v[1].strip() if len(v) == 2 else ""
+v = re.sub(r"^\(at [a-z][a-z-]*\) ", "", v[1].strip()) if len(v) == 2 else ""
 if len(v) > 160:
     cut = v.rfind(" ", 0, 160); v = v[:cut if cut > 0 else 160].rstrip() + " …"
 if v: print(" · grant: " + re.sub(r"([\\`*_\[\]()<>|~!#])", r"\\\1", v), end="")
@@ -463,7 +464,7 @@ row() { printf '* %s **%s**%s — [%s](%s) · %s\n' "$1" "$2" "${3:+ #$3}" "$4" 
 qlabel() { [[ "$1" =~ ^(Q[0-9]+): ]] && printf '%s' "${BASH_REMATCH[1]}"; }
 
 row_txt=(); row_key=(); row_node=(); row_sev=(); row_design=(); row_tok=(); cur_design=""; cur_grant=""; all_rec=0
-cur_grant_at=""; cur_promoted_at=""; DEFER=' · deferred by grant'
+cur_grant_status=""; DEFER=' · deferred by grant'
 node_lines=""; node=0
 sev_of() { case "$1" in grant) echo 0 ;; unblock) echo 1 ;; do) echo 2 ;; answer) echo 3 ;; review) echo 4 ;;
                         prom) echo 5 ;; merge) echo 6 ;; held) echo 6 ;; close) echo 7 ;; continue) echo 8 ;; inputs) echo 9 ;;
@@ -485,7 +486,7 @@ deferred() { # <verb> -> 0 when the task's grant defers this row's verb
   [ -n "$cur_grant" ] || return 1
   case "$1" in
     prom) return 0 ;;
-    merge) [ -n "$cur_promoted_at" ] && [[ "$cur_grant_at" > "$cur_promoted_at" ]] ;;
+    merge) [ -n "$cur_grant_status" ] && [ "$cur_grant_status" != draft ] ;;
     *) return 1 ;;
   esac
 }
@@ -553,7 +554,7 @@ for pm in "$inst"/projects/*/project.md; do
     cur_grant=""
     [ -f "$f" ] || continue
     [ -r "$f" ] || fail3 "cannot read $f"
-    cur_grant="$(grant_of "$f")"; cur_grant_at="$(notes_stamp "$f" grant)"; cur_promoted_at="$(notes_stamp "$f" promoted)"
+    gline="$(grant_line "$f")"; cur_grant="$(grant_of "$gline")"; cur_grant_status="$(grant_status "$gline")"
     rel="${f#"$inst"}"
     st="$(fmfirst "$f" status)"; st="${st%% *}"
     ntask=$((ntask + 1))

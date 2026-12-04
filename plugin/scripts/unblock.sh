@@ -6,7 +6,7 @@
 #
 # No --decision: print last_blocker and the escalation note, write nothing. With one: a
 # `# Notes` line stamped `by <login>`, stall_count 0, status ready, committed as the human.
-# --grant: only the `grant —` line, on any status, committed and pushed the same way.
+# --grant: only the `grant — (at <status>) …` line, on any status, committed and pushed the same way.
 # Exit: 0 done · 1 refused, one sentence · 2 usage · 3 a write failed, or the doc was dirty
 #       4 committed, but the commit or push failed — nothing forced. Reasoning: interactive-board/task-003.
 set -uo pipefail
@@ -72,7 +72,8 @@ if git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1 &&
 fi
 login="$(bash "$HERE/decision-stamp.sh" --instance "$inst" --self 2>/dev/null)"
 [ -n "$login" ] || login="<unknown>"
-line="- $(date -u +%Y-%m-%dT%H:%M:%SZ) by $login: $kind — $decision"
+at=""; [ "$kind" != grant ] || ! [[ "$status" =~ ^[a-z][a-z-]*$ ]] || at="(at $status) "
+line="- $(date -u +%Y-%m-%dT%H:%M:%SZ) by $login: $kind — $at$decision"
 
 # Retry-safe: the note, `stall_count: 0` and `status: ready` land in ONE atomic replace, so a
 # failure leaves the task blocked and unchanged, and a retry writes it once.

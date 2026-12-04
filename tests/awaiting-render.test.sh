@@ -318,7 +318,7 @@ gtask() { # <dir> <id> <title> <status> [<notes line>...] — a clean task with 
 }
 gl() { printf -- '- %s by example-user-007: grant — %s' "$1" "$2"; }
 gtask "$GD" task-001-a "Plain A" draft
-gtask "$GD" task-002-b "Held B" draft "$(gl 2026-12-04T10:00:00Z 'do not promote yet')"
+gtask "$GD" task-002-b "Held B" draft "$(gl 2026-12-04T10:00:00Z '(at draft) do not promote yet')"
 gtask "$GD" task-003-c "Neutral C" draft "$(gl 2026-12-04T10:00:00Z 'ok to promote once #12 merges')"
 gtask "$GD" task-004-d "Plain D" draft
 P1="$TMP/grantdefer.before"; bash "$SH" --instance "$GD" >/dev/null 2>&1; cp "$GD/$AB_AWAITING" "$P1"
@@ -346,26 +346,28 @@ ok "mutant: no grant line -> the token is back"        "$(has_tok "$GD/$AB_AWAIT
 ok "…and the row has no mark"                          "$(grep '\[Neutral C\]' "$GD/$AB_AWAITING" | grep -c 'deferred by grant' | tr -d ' ')" 0
 
 echo
-echo "== a merge row is deferred only by a grant recorded after its promotion (Q2) =="
+echo "== a merge row is deferred only by a grant whose line records a status past draft (Q2, Q7) =="
 GM="$TMP/grantmerge"; inst "$GM"; : > "$GM/$AB_AWAITING"
 PR1='* promoted 2026-12-01T10:00:00Z by example-user-007'
-gtask "$GM" task-001-a "After A"  in-review "$PR1" "$(gl 2026-12-02T10:00:00Z 'merge after the release')"
-gtask "$GM" task-002-b "Before B" in-review "$(gl 2026-11-30T10:00:00Z 'do not promote yet')" "$PR1"
+gtask "$GM" task-001-a "After A"  in-review "$(gl 2026-12-01T09:00:00Z '(at ready) merge after the release')" "$PR1"
+gtask "$GM" task-002-b "Before B" in-review "$(gl 2026-11-30T10:00:00Z '(at draft) do not promote yet')" "$PR1"
 gtask "$GM" task-003-c "Plain C"  in-review "$PR1"
-gtask "$GM" task-004-d "Unstamped D" in-review "$(gl 2026-12-02T10:00:00Z 'merge after the release')"
+gtask "$GM" task-004-d "Legacy D" in-review "$PR1" "$(gl 2026-12-02T10:00:00Z 'merge after the release')"
+gtask "$GM" task-005-e "Plain E"  in-review
 gmerge() { bash "$SH" --instance "$GM" "$@" \
   --merge "$GM/projects/demo/tasks/task-001-a.md=[r#1](https://example.com/1)" \
   --merge "$GM/projects/demo/tasks/task-002-b.md=[r#2](https://example.com/2)" \
   --merge "$GM/projects/demo/tasks/task-003-c.md=[r#3](https://example.com/3)" \
-  --merge "$GM/projects/demo/tasks/task-004-d.md=[r#4](https://example.com/4)" >/dev/null 2>&1; }
+  --merge "$GM/projects/demo/tasks/task-004-d.md=[r#4](https://example.com/4)" \
+  --merge "$GM/projects/demo/tasks/task-005-e.md=[r#5](https://example.com/5)" >/dev/null 2>&1; }
 gmerge; P2="$TMP/grantmerge.before"; cp "$GM/$AB_AWAITING" "$P2"
-ok "a grant newer than the promotion drops the mrg token" "$(has_tok "$P2" mrg 'After A')" out
-ok "…one older than it keeps the token"                "$(has_tok "$P2" mrg 'Before B')/$(has_tok "$P2" mrg 'Plain C')" in/in
-ok "…and so does a grant on a task with no promoted line" "$(has_tok "$P2" mrg 'Unstamped D')/$(grep '\[Unstamped D\]' "$P2" | grep -c 'deferred' | tr -d ' ')" in/0
+ok "two ungranted merge rows keep their tokens, so the line prints (D8)" "$(has_tok "$P2" mrg 'Plain C')/$(has_tok "$P2" mrg 'Plain E')" in/in
+ok "a grant recorded at ready drops the mrg token, though it predates the promoted stamp" "$(has_tok "$P2" mrg 'After A')" out
+ok "…one recorded at draft keeps the token"            "$(has_tok "$P2" mrg 'Before B')" in
+ok "…and so does a grant that records no status"       "$(has_tok "$P2" mrg 'Legacy D')/$(grep '\[Legacy D\]' "$P2" | grep -c 'deferred' | tr -d ' ')" in/0
 arow="$(grep '^\* .*\[After A\]' "$P2")"
-ok "…the deferred merge row keeps its link, marked"    "$([[ "$arow" == '* 🔀 **merge** #'*' · [r#1](https://example.com/1) · deferred by grant · grant: merge after the release' ]] && echo yes || echo "$arow")" yes
-ok "…the older grant still trails, unmarked"           "$(grep '\[Before B\]' "$P2" | grep -c ' · grant: do not promote yet$' | tr -d ' ')/$(grep '\[Before B\]' "$P2" | grep -c 'deferred' | tr -d ' ')" 1/0
-bash "$SH" --instance "$GM" --carry >/dev/null 2>&1
+ok "…the deferred merge row keeps its link, marked, the status not shown" "$([[ "$arow" == '* 🔀 **merge** #'*' · [r#1](https://example.com/1) · deferred by grant · grant: merge after the release' ]] && echo yes || echo "$arow")" yes
+ok "…the draft-time grant still trails, unmarked"      "$(grep '\[Before B\]' "$P2" | grep -c ' · grant: do not promote yet$' | tr -d ' ')/$(grep '\[Before B\]' "$P2" | grep -c 'deferred' | tr -d ' ')" 1/0
 ok "--carry: an untouched merge row keeps the mark once" "$(grep '\[After A\]' "$GM/$AB_AWAITING" | grep -o 'deferred by grant' | grep -c . | tr -d ' ')" 1
 bash "$SH" --instance "$GM" --carry --touched "$GM/projects/demo/tasks/task-001-a.md" >/dev/null 2>&1
 ok "--carry --touched: the merge row keeps the mark once" "$(grep '\[After A\]' "$GM/$AB_AWAITING" | grep -o 'deferred by grant' | grep -c . | tr -d ' ')/$(grep -c '\[After A\].* · grant: merge after the release$' "$GM/$AB_AWAITING" | tr -d ' ')" 1/1

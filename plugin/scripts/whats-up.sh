@@ -103,7 +103,7 @@ items="$(printf '%s\n' "$items" | awk -v inst="$inst" '
 echo "ℹ️ **Needs you:**"
 # Each row under its stored id (`- #7 …`, never an ordered-list number a renderer renumbers)
 # when every row has one, else under its position; its reply token, one line per shared
-# token, then AWAITING.md's all-at-once line.
+# token (a `deferred by grant` row keeps its own and joins none), then AWAITING.md's all-at-once line.
 printf '%s\n' "$items" | awk "$(cat "$here/lib/reply-ranges.awk" "$here/lib/row-id.awk")"'
   function tok(v) {
     if (v == "prom" || v == "approve") return "prom"
@@ -121,6 +121,7 @@ printf '%s\n' "$items" | awk "$(cat "$here/lib/reply-ranges.awk" "$here/lib/row-
       head = noid ? r "." : "- #" m; row = noid ? $0 : substr(unid("* " $0), 3)
       if (t == "") { printf "%s %s\n", head, row; continue }
       printf "%s %s `%s %d`\n", head, row, t, m
+      if (index($0, " · deferred by grant · grant: ")) continue
       if (!(t in n)) order[++k] = t
       nums[t, ++n[t]] = m
     }
