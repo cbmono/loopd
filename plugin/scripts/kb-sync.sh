@@ -212,7 +212,6 @@ kbg() { ( cd "$KB_WT" && git --git-dir="$KBGIT" "$@" ); }
 # clears its skip-worktree bit unless told to expect it there; merge and rebase then refuse.
 kb_keep_sparse() {
   [ -n "$KB_SPARSE" ] && [ -d "$KBGIT" ] || return 0
-  kb_put_back || return 1
   git --git-dir="$KBGIT" config sparse.expectFilesOutsideOfPatterns true || return 1
   local e list=()
   while IFS= read -r -d '' e; do
@@ -222,29 +221,54 @@ kb_keep_sparse() {
   [ "${#list[@]}" -eq 0 ] || printf '%s\0' "${list[@]}" | kbg update-index --skip-worktree -z --stdin
 }
 
-# Git still unlinks a skip-worktree file whose entry the incoming tree deletes, so a bundle
-# file at such a path is copied aside first and put back if it went.
-kb_set_aside() { # <commit>
-  [ -n "$KB_SPARSE" ] || return 0
-  local f gone rc=0
-  gone="$(mktemp "${TMPDIR:-/tmp}/kb-sync-gone.XXXXXX")" || return 1
-  kbg diff --name-only -z --no-renames --diff-filter=D HEAD "$1" > "$gone" 2>/dev/null || rc=1
-  while [ "$rc" -eq 0 ] && IFS= read -r -d '' f; do
-    case "$f" in "$KB_SPARSE"/*) continue ;; esac
-    [ -f "$KB_WT/$f" ] || continue
-    mkdir -p "$(dirname "$KBGIT/loopd-keep/$f")" && cp -p "$KB_WT/$f" "$KBGIT/loopd-keep/$f" || rc=1
-  done < "$gone"
-  rm -f "$gone"; return $rc
+# One shell-quoted name per line, so a pasted name is one argument and no control byte
+# reaches the terminal. stdin is NUL-framed; --porcelain drops status codes and rename sources.
+shown() { # <prefix> [--porcelain | --minus <NUL-framed file>]
+  python3 -c '
+import sys, shlex
+pre, mode = sys.argv[1].encode(), sys.argv[2:3]
+drop = set(open(sys.argv[3], "rb").read().split(b"\0")) if mode == ["--minus"] else set()
+skip, out = False, []
+for b in sys.stdin.buffer.read().split(b"\0"):
+    if skip or not b or b in drop:
+        skip = False; continue
+    if mode == ["--porcelain"]:
+        skip, b = b[:1] in (b"R", b"C"), b[3:]
+    out.append(pre + b)
+for b in (sorted(out) if mode == ["--minus"] else out):
+    try: t = b.decode("utf-8")
+    except UnicodeDecodeError: t = None
+    if t is None or not t.isprintable():
+        t = "$\x27" + "".join(chr(c) if 32 <= c < 127 and c not in (39, 92) else "\\x%02x" % c for c in b) + "\x27"
+    else: t = shlex.quote(t)
+    sys.stdout.buffer.write(t.encode() + b"\n")
+' "$@"
 }
 
-kb_put_back() {
-  [ -d "$KBGIT/loopd-keep" ] || return 0
-  local f
-  while IFS= read -r -d '' f; do
-    f="${f#./}"; [ ! -e "$KB_WT/$f" ] || continue
-    mkdir -p "$(dirname "$KB_WT/$f")" && mv "$KBGIT/loopd-keep/$f" "$KB_WT/$f" || return 1
-  done < <(cd "$KBGIT/loopd-keep" && find . -type f -print0)
-  rm -rf "$KBGIT/loopd-keep"
+# Git unlinks a skip-worktree file whose entry the incoming tree deletes, the bundle's own
+# file at that path included, so such a delete is refused by name before the merge or rebase.
+kb_refuse_deletes() { # <commit>
+  [ -n "$KB_SPARSE" ] || return 0
+  kbg rev-parse -q --verify HEAD >/dev/null 2>&1 || return 0
+  local f rc=0 gone hits
+  gone="$(mktemp "${TMPDIR:-/tmp}/kb-sync-gone.XXXXXX")" || return 1
+  hits="$(mktemp "${TMPDIR:-/tmp}/kb-sync-hits.XXXXXX")" || { rm -f "$gone"; return 1; }
+  if ! kbg diff --name-only -z --no-renames --diff-filter=D HEAD "$1" > "$gone" 2>/dev/null; then
+    warn "could not list what $KB_REPO deletes, so it is not known to spare this bundle's files."
+    rc=1
+  fi
+  while [ "$rc" -eq 0 ] && IFS= read -r -d '' f; do
+    case "$f" in "$KB_SPARSE"/*) continue ;; esac
+    [ -e "$KB_WT/$f" ] || [ -L "$KB_WT/$f" ] || continue
+    printf '%s\0' "$f" >> "$hits"
+  done < "$gone"
+  if [ "$rc" -eq 0 ] && [ -s "$hits" ]; then
+    warn "$KB_REPO deletes these, and this bundle has its own file at each; git would remove it:"
+    shown "" < "$hits" | sed 's|^|         |' >&2
+    warn "move each aside, run the same kb-sync.sh command again, then move it back."
+    rc=1
+  fi
+  rm -f "$gone" "$hits"; return $rc
 }
 
 # Under `path: knowledge` the worktree is the bundle root, so the bundle's `/knowledge/`
@@ -420,16 +444,15 @@ pull_one() { # <gitdir> <ref> <label>
   fi
   wt="$(git --git-dir="$gd" config core.worktree 2>/dev/null)"
   [ -n "$wt" ] && [ -d "$wt" ] || { warn "$label is fetched but not checked out — run 'kb-sync.sh mount'"; return 0; }
-  [ "$gd" != "$KBGIT" ] || kb_set_aside FETCH_HEAD \
-    || { warn "could not set the bundle's own root files aside — $label left untouched (not fatal)"; return 0; }
+  [ "$gd" != "$KBGIT" ] || kb_refuse_deletes FETCH_HEAD \
+    || { warn "$label is left untouched (not fatal)"; return 0; }
   ( cd "$wt" && git --git-dir="$gd" merge --ff-only --quiet FETCH_HEAD ) 2>/dev/null \
     || warn "$label is not fast-forwardable — left untouched (not fatal)"
-  [ "$gd" != "$KBGIT" ] || kb_put_back || warn "could not put the bundle's own root files back from $KBGIT/loopd-keep"
 }
 
 # --- the write transaction ---------------------------------------------------
 rebase_in_progress() { [ -d "$KBGIT/rebase-merge" ] || [ -d "$KBGIT/rebase-apply" ]; }
-abort_rebase() { rebase_in_progress && kbg rebase --abort >/dev/null 2>&1; kb_put_back; return 0; }
+abort_rebase() { rebase_in_progress && kbg rebase --abort >/dev/null 2>&1; return 0; }
 
 regenerate_index() {
   bash "$HERE/build-kb-index.sh" >/dev/null 2>&1 || return 1
@@ -540,8 +563,9 @@ push_with_one_retry() {
     bounded git --git-dir="$KBGIT" fetch --quiet origin "$KB_REF"; rc=$?
     if [ "$rc" -ne 0 ]; then
       warn "could not fetch $KB_REPO on attempt $attempt: $(why_failed "$rc")"
-    elif ! kb_set_aside FETCH_HEAD; then
-      die "could not set the bundle's own root files aside — nothing was rebased or pushed."
+    elif ! kb_refuse_deletes FETCH_HEAD; then
+      die "the KB transaction stopped before its rebase on attempt $attempt.
+       Your commit is local in $KB_MOUNT and nothing was pushed."
     elif ! kbg rebase --quiet FETCH_HEAD >/dev/null 2>&1; then
       if ! resolve_conflicts; then
         abort_rebase
@@ -549,7 +573,6 @@ push_with_one_retry() {
        Your commit is local in $KB_MOUNT; resolve and re-run 'kb-sync.sh commit'."
       fi
     fi
-    kb_put_back
     bounded git --git-dir="$KBGIT" push --quiet origin "HEAD:refs/heads/$KB_REF"; rc=$?
     if [ "$rc" -eq 0 ]; then
       trap cleanup EXIT
@@ -613,23 +636,24 @@ EOF
       exit 1; }
     # Tracked files under the KB path only: under `path: knowledge` the worktree is the
     # bundle root, where every bundle file is untracked and the bundle's README differs.
-    changed="$(kbg -c core.quotePath=true status --porcelain --untracked-files=no -- "${KB_PREFIX:-.}" 2>/dev/null)" \
-      || die "could not read the state of the KB mount in $KB_MOUNT — it is NOT known to be clean."
     pre="knowledge/"; [ -z "$KB_SPARSE" ] || pre=""
-    changed="$(printf '%s\n' "$changed" | sed -e '/./!d' -e 's/^...//' -e 's/.* -> //' -e "s|^|$pre|")"
+    changed="$(kbg status --porcelain -z --untracked-files=no -- "${KB_PREFIX:-.}" 2>/dev/null | shown "$pre" --porcelain)" \
+      || die "could not read the state of the KB mount in $KB_MOUNT — it is NOT known to be clean."
     dirty="$(printf '%s' "$changed" | grep -c .)"
     # New files too under `path: knowledge`: the bundle's ignore line hides every one, so a
     # new Finding read as clean and pushed. kb_stage's view rooted at knowledge/ sees them,
     # but its paths miss the index's `knowledge/` prefix, so the tracked files are taken out.
-    fresh=""
+    fresh_names=""
     if [ -n "$KB_SPARSE" ]; then
-      view="$(cd "$KB_MOUNT" && git --git-dir="$KBGIT" -c core.quotePath=true --work-tree=. ls-files -o --exclude-standard -- . 2>/dev/null)" \
-        && known="$(cd "$KB_MOUNT" && git --git-dir="$KBGIT" -c core.quotePath=true ls-files -- . 2>/dev/null)" \
+      known="$(mktemp "${TMPDIR:-/tmp}/kb-sync-known.XXXXXX")" \
         || die "could not list new files in the KB mount in $KB_MOUNT — it is NOT known to be clean."
-      fresh="$(printf '%s\n' "$view" | grep . | sort | comm -23 - <(printf '%s\n' "$known" | sort))"
+      ( cd "$KB_MOUNT" && git --git-dir="$KBGIT" ls-files -z -- . ) > "$known" 2>/dev/null \
+        && fresh_names="$( (cd "$KB_MOUNT" && git --git-dir="$KBGIT" --work-tree=. ls-files -o --exclude-standard -z -- .) 2>/dev/null \
+          | shown knowledge/ --minus "$known")" \
+        || { rm -f "$known"; die "could not list new files in the KB mount in $KB_MOUNT — it is NOT known to be clean."; }
+      rm -f "$known"
     fi
-    fresh_names="$(printf '%s' "$fresh" | sed 's|^|knowledge/|')"
-    fresh="$(printf '%s' "$fresh" | grep -c .)"; dirty=$((dirty + fresh))
+    fresh="$(printf '%s' "$fresh_names" | grep -c .)"; dirty=$((dirty + fresh))
     ahead="$(unpushed_count)"
     name_each() { printf '%s\n' "$1" | sed '/./!d; s|^|         |' >&2; }
     [ "$fresh" -eq 0 ] || { warn "$fresh new KB file(s) are not committed in $KB_MOUNT."; name_each "$fresh_names"; }

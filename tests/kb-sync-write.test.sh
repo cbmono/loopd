@@ -424,13 +424,23 @@ ok "commit -- README.md is still refused" "$rc$(has "$out" 'outside knowledge/')
 ok "…and the KB README is untouched" "$(git --git-dir="$BARE6" show main:README.md)" "# the KB README, edited"
 
 up6 git rm -q README.md
-bash "$SYNC" --instance "$KR" pull >/dev/null 2>&1
-ok "an upstream delete of README.md is pulled" "$(at_remote "$KR")$(git --git-dir="$KR/$AB_DIR/kb.git" ls-files README.md | grep -c . | tr -d ' ')" yes0
+out="$(bash "$SYNC" --instance "$KR" pull 2>&1)"; rc=$?
+ok "pull REFUSES an upstream delete of a path the bundle has on disk" "$rc$(at_remote "$KR")" 0no
+ok "…naming it" "$(grep -cxF '         README.md' <<<"$out" | tr -d ' ')" 1
 ok "…and the bundle README stays, byte-identical" "$(same "$KR")" yes
+mv "$KR/README.md" "$TMP/kr-readme"; bash "$SYNC" --instance "$KR" pull >/dev/null 2>&1; mv "$TMP/kr-readme" "$KR/README.md"
+ok "moved aside, the same pull takes the delete" "$(at_remote "$KR")$(git --git-dir="$KR/$AB_DIR/kb.git" ls-files README.md | grep -c . | tr -d ' ')$(same "$KR")" yes0yes
 up6 git rm -q CLAUDE.md
 finding "$KR/knowledge/findings/pi.md" pi "committed over an upstream delete"
+out="$(bash "$SYNC" --instance "$KR" commit --message "docs: pi" -- knowledge/findings/pi.md 2>&1)"; rc=$?
+ok "commit REFUSES to rebase over an upstream delete of a bundle file" "$rc$(grep -cxF '         CLAUDE.md' <<<"$out" | tr -d ' ')" 11
+ok "…pushing nothing and leaving no rebase behind" \
+  "$(git --git-dir="$BARE6" show main:knowledge/findings/pi.md >/dev/null 2>&1; echo $?)$([ -d "$KR/$AB_DIR/kb.git/rebase-merge" ] && echo yes || echo no)" 128no
+ok "…and the bundle file stays, byte-identical" "$(same "$KR")" yes
+mv "$KR/CLAUDE.md" "$TMP/kr-claude"
 bash "$SYNC" --instance "$KR" commit --message "docs: pi" -- knowledge/findings/pi.md >/dev/null 2>&1; rc=$?
-ok "a commit that rebases over an upstream delete keeps the bundle file" "$rc$(at_remote "$KR")$(same "$KR")" 0yesyes
+mv "$TMP/kr-claude" "$KR/CLAUDE.md"
+ok "moved aside, the same commit rebases and pushes" "$rc$(at_remote "$KR")$(same "$KR")" 0yesyes
 up6 sh -c 'printf "# the KB README\n" > README.md'
 bash "$SYNC" --instance "$KR" pull >/dev/null 2>&1
 ok "an upstream re-add of README.md is pulled skip-worktree, over the bundle's own" "$(at_remote "$KR")$(git --git-dir="$KR/$AB_DIR/kb.git" ls-files -v README.md)$(same "$KR")" "yesS README.mdyes"
@@ -454,21 +464,30 @@ ok "path: knowledge — the tracked file is named under its warning" \
   "$rc$(has "$out" '1 tracked KB file(s) have UNCOMMITTED')$(grep -cxF '         knowledge/findings/mu.md' <<<"$out" | tr -d ' ')" 1yes1
 ok "…and the new file too, bundle-relative" "$(grep -cxF '         knowledge/findings/omicron.md' <<<"$out" | tr -d ' ')" 1
 ok "…and never a bundle root file" "$(has "$out" 'README')$(has "$out" 'CLAUDE.md')" nono
-names=(); while IFS= read -r n; do names+=("$n"); done < <(sed -n 's/^         \(knowledge\/.*\)$/\1/p' <<<"$out")
+pasted() { eval "names=($(sed -n 's/^         //p' <<<"$1"))"; }
+spaced="$KR/knowledge/findings/with space é.md"; finding "$spaced" rho "a name with a space and non-ASCII"
+out="$(bash "$SYNC" --instance "$KR" status 2>&1)"; pasted "$out"
+ok "a new name with a space and non-ASCII pastes back as one argument" \
+  "$(printf '%s\n' "${names[@]}" | grep -cxF 'knowledge/findings/with space é.md' | tr -d ' ')" 1
 bash "$SYNC" --instance "$KR" commit --message "docs: named" -- "${names[@]}" >/dev/null 2>&1; rc=$?
 ok "the named paths paste into commit, which leaves the mount clean" \
   "$rc$(bash "$SYNC" --instance "$KR" status >/dev/null 2>&1; echo $?)" 00
-printf 'edited\n' >> "$A/knowledge/findings/beta.md"
-out="$(bash "$SYNC" --instance "$A" status 2>&1)"
+two="findings/two words.md"; printf 'two\n' > "$A/knowledge/$two"
+bash "$SYNC" --instance "$A" commit --message "docs: two words" -- "knowledge/$two" >/dev/null 2>&1
+printf 'edited\n' >> "$A/knowledge/findings/beta.md"; printf 'edited\n' >> "$A/knowledge/$two"
+out="$(bash "$SYNC" --instance "$A" status 2>&1)"; pasted "$out"
 ok "path: / — the tracked file is named bundle-relative too" "$(grep -cxF '         knowledge/findings/beta.md' <<<"$out" | tr -d ' ')" 1
+ok "…and a spaced name pastes back as one argument" \
+  "$(printf '%s\n' "${names[@]}" | grep -cxF "knowledge/$two" | tr -d ' ')" 1
 odd=$'findings/odd\nR  x.md'; printf 'odd\n' > "$A/knowledge/$odd"
 bash "$SYNC" --instance "$A" commit --message "docs: odd name" -- "knowledge/$odd" >/dev/null 2>&1
 printf 'edited\n' >> "$A/knowledge/$odd"
-out="$(bash "$SYNC" --instance "$A" status 2>&1)"
+out="$(bash "$SYNC" --instance "$A" status 2>&1)"; pasted "$out"
 ok "a name holding a newline and an R line is counted once, never hiding the next" \
-  "$(has "$out" '2 tracked KB file(s) have UNCOMMITTED')" yes
-ok "…and printed quoted, on one line" "$(grep -cF '"findings/odd\nR  x.md"' <<<"$out" | tr -d ' ')" 1
-( cd "$A/knowledge" && git --git-dir="../$AB_DIR/kb.git" checkout -q -- findings/beta.md "$odd" )
+  "$(has "$out" '3 tracked KB file(s) have UNCOMMITTED')" yes
+ok "…printed escaped on one line, and still pastes back exactly" \
+  "$(grep -cF "\$'knowledge/findings/odd\\x0aR  x.md'" <<<"$out" | tr -d ' ')$(for n in "${names[@]}"; do [ "$n" = "knowledge/$odd" ] && echo 1; done)" 11
+( cd "$A/knowledge" && git --git-dir="../$AB_DIR/kb.git" checkout -q -- findings/beta.md "$two" "$odd" )
 
 TOK="$TMP/res-tok"; mkdir -p "$TOK/knowledge"; : > "$TOK/knowledge/log.md"
 printf '{ "knowledge": { "repo": "https://u:s3cr3tt0ken@example.com/kb.git", "path": "/" } }\n' > "$TOK/instance.config.json"
