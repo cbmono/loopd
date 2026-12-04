@@ -1703,47 +1703,79 @@ agent_type_refused() {
 # --- baseline_write -------------------------------------------------------------------- #
 # JUSTIFIED BY: errors in the tracked baseline stop failing `validate-bundle.sh --baseline`, so
 # an agent that wrote it could wash its own errors through. Only a human or the tick writes
-# it. NARROW ENOUGH TO KEEP: `--write-baseline <file>` to any other file — the batched
-# closeout's pre-run snapshot — and every other validate-bundle.sh run pass. A target this
-# cannot resolve statically refuses. validate-bundle.sh reads a baseline only when a human
-# last committed it clean, which covers an Edit or a copy this hook never sees.
-_baseline_target_tracked() { # <the token after --write-baseline, or empty>
-  local t="$1" d b
-  case "$t" in ""|-*) return 0 ;; esac
-  b="${t##*/}"
-  case "$b" in *'$'*|*'`'*) return 0 ;; esac
-  case "/$t" in */"$AB_DIR"/validate-baseline.txt) return 0 ;; esac
-  case "$t" in
-    *'$'*|*'`'*|'~'*) [ "$b" = validate-baseline.txt ]; return ;;
-    /*) ;;
-    *) t="$CWD/$t" ;;
-  esac
-  d="$(cd "$(dirname "$t")" 2>/dev/null && pwd -P)" || return 1
-  [ ! -L "$d/$b" ] || return 0
-  [ "$d/$b" = "$INSTANCE_ROOT/$AB_DIR/validate-baseline.txt" ]
+# it. NARROW ENOUGH TO KEEP: `--write-baseline <file>` to a plain name not starting
+# `validate-baseline` — the batched closeout's pre-run snapshot — every other
+# validate-bundle.sh run, and an agent's commit while the tracked baseline is unchanged. Each
+# `--write-baseline` is judged, on both the shell's words and the raw ones, and a name it
+# cannot read statically refuses. validate-bundle.sh reads a baseline only when its content is
+# HEAD's and a human last committed it, which covers an Edit, a copy or an index flag this hook
+# never sees; it cannot tell an agent's commit under the clone's identity from the human's.
+_baseline_target_refused() { # <the word after --write-baseline, or empty>
+  local b
+  case "$1" in ""|-*) return 0 ;; esac
+  b="$(lower "${1##*/}")"
+  case "$b" in ""|validate-baseline*|*[!abcdefghijklmnopqrstuvwxyz0123456789._+-]*) return 0 ;; esac
+  return 1
+}
+
+_baseline_write_stage() { # <stage> -> 0 when one of its --write-baseline targets the tracked file
+  local reading w run i n
+  local -a t
+  for reading in "$(tokens_of "$(_push_unredirect "$(_push_unquote "$1")")")" \
+                 "$(tokens_of "$(_push_unredirect "$1")")"; do
+    t=(); run=0
+    while IFS= read -r w; do
+      [ -n "$w" ] || continue
+      t+=("$w")
+      case "${w##*/}" in validate-bundle.sh) run=1 ;; esac
+    done <<EOT
+$reading
+EOT
+    [ "$run" = 1 ] || continue
+    n=${#t[@]}; i=0
+    while [ "$i" -lt "$n" ]; do
+      if [ "${t[$i]}" = --write-baseline ] && _baseline_target_refused "${t[$((i+1))]:-}"; then return 0; fi
+      i=$((i+1))
+    done
+  done
+  return 1
+}
+
+_baseline_commit_stage() { # <command> <stage> -> 0 for a commit that may reach a changed tracked baseline
+  local w hit=0
+  while IFS= read -r w; do [ "$w" = commit ] && hit=1; done <<EOT
+$(tokens_of "$2")
+EOT
+  [ "$hit" = 1 ] || return 1
+  if [ "$(repo_root)" != "$INSTANCE_ROOT" ]; then
+    case " $(tokens_of "$1" | tr '\n' ' ')" in
+      *" cd "*|*" pushd "*|*" -C "*|*--git-dir*|*--work-tree*|*GIT_DIR*|*GIT_WORK_TREE*) ;;
+      *) return 1 ;;
+    esac
+  fi
+  [ -n "$(git -C "$INSTANCE_ROOT" status --porcelain -- "$AB_DIR/validate-baseline.txt" 2>/dev/null)" ]
 }
 
 rule_baseline_write() {
-  case "$1" in *write-baseline*) ;; *) return 1 ;; esac
+  local s="${1//[\"\'\\]/}"
+  case "$s" in *write-baseline*|*commit*) ;; *) return 1 ;; esac
   agent_type_refused || return 1
-  local stage c w run next target
+  local stage c
   while IFS= read -r stage; do
     [ -n "$stage" ] || continue
     c="$(first_word "$stage")" || continue
-    case "$c" in validate-bundle.sh|bash|sh|zsh|dash|ksh|source|.|eval) ;; *) continue ;; esac
-    run=0; next=0; target=""
-    while IFS= read -r w; do
-      if [ "$next" = 1 ]; then target="$w"; next=2; continue; fi
-      case "${w##*/}" in validate-bundle.sh) run=1 ;; esac
-      if [ "$w" = --write-baseline ] && [ "$next" = 0 ]; then next=1; fi
-    done <<EOT
-$(tokens_of "$stage")
-EOT
-    [ "$run" = 1 ] && [ "$next" != 0 ] || continue
-    if _baseline_target_tracked "$target"; then
-      printf '`validate-bundle.sh --write-baseline` with no file, or one resolving to the tracked `%s/validate-baseline.txt`, decides which errors stop failing `--baseline`, so a dispatched agent may not write it. Write your snapshot to another file (`--write-baseline <file>`, then `--against <file>`); the human or the tick refreshes the tracked baseline.' "$AB_DIR"
-      return 0
-    fi
+    case "$c" in
+      git)
+        if _baseline_commit_stage "$1" "$stage"; then
+          printf 'The tracked `%s/validate-baseline.txt` has uncommitted changes, and a dispatched agent'"'"'s commit in the bundle would record them under the human'"'"'s name, which is what `validate-bundle.sh --baseline` trusts. Commit your own paths with `commit-as.sh <role> <msg> --stage -- <paths>`; the human commits the baseline.' "$AB_DIR"
+          return 0
+        fi ;;
+      validate-bundle.sh|bash|sh|zsh|dash|ksh|source|.|eval|timeout|gtimeout|'{'|'!')
+        if _baseline_write_stage "$stage"; then
+          printf '`validate-bundle.sh --write-baseline` with no file, or a file named `validate-baseline*` or not plain ASCII, can write the tracked `%s/validate-baseline.txt`, which decides which errors stop failing `--baseline`, so a dispatched agent may not run it. Write your snapshot to another plain name (`--write-baseline <file>`, then `--against <file>`). The human refreshes the tracked baseline; one the tick writes is read only after a human commits it.' "$AB_DIR"
+          return 0
+        fi ;;
+    esac
   done <<EOF
 $(stages "$1")
 EOF

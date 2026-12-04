@@ -52,9 +52,6 @@ case "$iv" in
   *[!0-9]*|0*) echo "kb-sweep-due: kbSweepIntervalHours '$iv' is not a positive integer; using 24" >&2; iv=24 ;;
 esac
 stamp="$inst/$AB_KB_STAMP"; ref=""
-bl_sig=none; fresh=0
-[ "$cached" = 1 ] || ! vb_trusted "$inst" "$AB_VALIDATE_BASELINE" >/dev/null \
-  || bl_sig="$(cksum < "$inst/$AB_VALIDATE_BASELINE" | tr -d ' \t')"
 if [ "$cached" = 1 ]; then
   [ -f "$stamp" ] || not_due "no stamp yet"
   read -r st_at st_epoch < "$stamp" || { echo "kb-sweep-due: unreadable stamp $AB_KB_STAMP" >&2; exit 2; }
@@ -71,6 +68,8 @@ fi
 [ "$cat_inflight" -eq 0 ] || not_due "a cataloguer is already in flight"
 cap="$(bash "$here/resolve-max-agents.sh" --instance "$inst" 2>/dev/null)" || cap=4
 [ "$inflight" -lt "$cap" ] || not_due "$inflight agent(s) in flight at the cap of $cap"
+bl_sig=none; fresh=0
+! vb_trusted "$inst" "$AB_VALIDATE_BASELINE" >/dev/null || bl_sig="$(cksum < "$inst/$AB_VALIDATE_BASELINE" | tr -d ' \t')"
 
 # A bundle whose .gitignore predates the stamp gets no cache: an untracked stamp is a dirty tree.
 ignored() { ! git -C "$inst" rev-parse --git-dir >/dev/null 2>&1 \

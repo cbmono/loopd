@@ -695,6 +695,33 @@ run --against "$TMP/missing.txt"
 assert "--against a missing file => exit 2" "$([[ $RC -eq 2 ]] && echo 0 || echo 1)"
 run --baseline --against "$TMP/pre.txt"
 assert "--baseline with --against => exit 2" "$([[ $RC -eq 2 ]] && echo 0 || echo 1)"
+cp .loopd/validate-baseline.txt "$TMP/bl.keep"
+run --write-baseline "$TMP/a.txt" --write-baseline
+assert "a repeated --write-baseline => exit 2, writing nothing" \
+  "$([[ $RC -eq 2 && ! -e "$TMP/a.txt" ]] && cmp -s .loopd/validate-baseline.txt "$TMP/bl.keep" && echo 0 || echo 1)"
+cp projects/b/tasks/task-001-a.md "$TMP/doc.keep"
+run --write-baseline projects/b/tasks/task-001-a.md
+assert "--write-baseline over a file it did not write => exit 2, untouched" \
+  "$([[ $RC -eq 2 ]] && cmp -s projects/b/tasks/task-001-a.md "$TMP/doc.keep" && echo 0 || echo 1)"
+run --write-baseline .loopd
+assert "…and over a directory" "$([[ $RC -eq 2 ]] && echo 0 || echo 1)"
+: > "$TMP/empty.txt"; run --write-baseline "$TMP/empty.txt"
+assert "an empty file (mktemp's) is written" "$([[ $RC -eq 0 && -s "$TMP/empty.txt" ]] && echo 0 || echo 1)"
+for flag in --skip-worktree --assume-unchanged; do
+  BGIT Alice update-index "$flag" .loopd/validate-baseline.txt
+  run --write-baseline
+  assert "$flag: the fixture's edit reads clean" "$([[ -z "$(BGIT Alice status --porcelain -- .loopd)" ]] && echo 0 || echo 1)"
+  run --baseline
+  assert "…and the baseline is read raw" "$([[ $RC -eq 1 ]] && [[ "$(saw 'baseline not read')" == 0 ]] && echo 0 || echo 1)"
+  BGIT Alice update-index "${flag/--/--no-}" .loopd/validate-baseline.txt
+  BGIT Alice checkout -- .loopd/validate-baseline.txt
+done
+run --write-baseline; BGIT project-manager commit -qam "a role's baseline"
+FORGED="$(BGIT Alice cat-file commit HEAD | sed 's/^author project-manager/author Alice/' | BGIT Alice hash-object -t commit -w --stdin)"
+BGIT Alice replace HEAD "$FORGED"
+assert "the fixture's replace ref shows a human author" "$([[ "$(BGIT Alice log -1 --format=%an)" == Alice ]] && echo 0 || echo 1)"
+run --baseline
+assert "…and a replace ref does not launder a role's commit" "$([[ $RC -eq 1 ]] && [[ "$(saw 'by project-manager, not a human')" == 0 ]] && echo 0 || echo 1)"
 cd "$B"
 
 echo "== refusing to run outside an instance root =="

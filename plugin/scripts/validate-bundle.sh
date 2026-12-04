@@ -117,6 +117,7 @@ while [[ $# -gt 0 ]]; do
     --baseline) BASELINE=1 ;;
     --against) [[ $# -ge 2 ]] || usage; AGAINST="$2"; shift ;;
     --write-baseline)
+      [[ -z "$WRITE" ]] || usage
       WRITE="$AB_VALIDATE_BASELINE"
       if [[ $# -ge 2 && "$2" != -* ]]; then WRITE="$2"; shift; fi ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
@@ -130,6 +131,9 @@ if [[ -n "$WRITE" ]]; then
   [[ -z "$BASELINE$AGAINST" ]] || usage
   [[ $CHANGED -eq 0 && ${#NAMED[@]} -eq 0 ]] || {
     echo "validate-bundle: --write-baseline records a full run; it refuses --changed and paths." >&2; exit 2; }
+  if [[ -d "$WRITE" ]] || { [[ -s "$WRITE" ]] && [[ "$(head -1 "$WRITE")" != "$VB_HEAD" ]]; }; then
+    echo "validate-bundle: --write-baseline: $WRITE is not a baseline file; it overwrites only an empty file or its own." >&2; exit 2
+  fi
 fi
 
 ab_is_bundle . || {
@@ -692,7 +696,7 @@ if [[ -n "$WRITE" ]]; then
   mkdir -p "$(dirname "$WRITE")"
   kb_rows=""
   [[ ! -x "$kb_gen" ]] || kb_rows="$(bash "$kb_gen" --check 2>&1 | vb_rows_from_report || true)"
-  { echo "# validate-bundle baseline — written by validate-bundle.sh --write-baseline, never by hand."
+  { echo "$VB_HEAD"
     echo "# <section>	<path>	<message>; a repeated row is a repeated error (validate-baseline.sh)."
     printf '%s' "$ERR_ROWS" | sed 's/^/validate	/'
     [[ -z "$kb_rows" ]] || printf '%s\n' "$kb_rows" | sed 's/^/knowledge	/'

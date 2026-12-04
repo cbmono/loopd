@@ -5,9 +5,13 @@
 # section `validate` (validate-bundle.sh) or `knowledge` (build-kb-index.sh --check). A repeated
 # row is a repeated error; `#` lines are comments. Only `validate-bundle.sh --write-baseline` writes it.
 # A row's key is path plus message with any `one of:` / `known:` list dropped, so a release that
-# changes an enum neither adds nor fixes one. A file is trusted only when clean and last committed
-# by a human (no plugin agent's name); otherwise it is read as absent.
+# changes an enum neither adds nor fixes one. A file is trusted only when its content is HEAD's,
+# no index flag hides an edit, and the last commit to it (replace refs ignored) names no plugin
+# agent; otherwise it is read as absent. An agent committing under the clone's own identity is
+# indistinguishable here: deny-destructive.sh `baseline_write` is the layer that refuses it.
 # Verified by tests/validate-bundle.test.sh and tests/kb-sweep-trigger.test.sh.
+
+VB_HEAD='# validate-bundle baseline — written by validate-bundle.sh --write-baseline, never by hand.'
 
 VB_KEY='function vbkey(p, m) {
   gsub(/\(one of: [^)]*\)/, "(one of: ...)", m); gsub(/\(known: [^)]*\)/, "(known: ...)", m)
@@ -34,11 +38,16 @@ vb_compare() { # <current rows> <baseline rows> [<checked paths>] -> NEW\t<path>
 }
 
 vb_trusted() { # <bundle root> <file relative to it> -> 0, or 1 with the reason on stdout
-  local roles who d t f
+  local roles who d t f flag blob
   [ -f "$1/$2" ] || { echo "there is no $2"; return 1; }
   git -C "$1" rev-parse --is-inside-work-tree >/dev/null 2>&1 || { echo "$2 is not in a git work tree"; return 1; }
   [ -z "$(git -C "$1" status --porcelain -- "$2" 2>/dev/null)" ] || { echo "$2 has uncommitted changes"; return 1; }
-  who="$(git -C "$1" log -1 --format=%an -- "$2" 2>/dev/null)"
+  flag="$(git -C "$1" ls-files -v -- "$2" 2>/dev/null)"
+  [ "${flag%% *}" = H ] || { echo "$2 carries an index flag (skip-worktree or assume-unchanged) or is untracked"; return 1; }
+  blob="$(git -C "$1" rev-parse -q --verify "HEAD:$2" 2>/dev/null)" || blob=""
+  [ -n "$blob" ] && [ "$(git -C "$1" hash-object -- "$2" 2>/dev/null)" = "$blob" ] \
+    || { echo "$2 differs from its committed content"; return 1; }
+  who="$(git --no-replace-objects -C "$1" log -1 --format=%an -- "$2" 2>/dev/null)"
   [ -n "$who" ] || { echo "$2 was never committed"; return 1; }
   f="${BASH_SOURCE[0]:-$0}"
   if [ -L "$f" ]; then t="$(readlink "$f")"; case "$t" in /*) f="$t" ;; *) f="$(dirname "$f")/$t" ;; esac; fi
