@@ -3,8 +3,10 @@
 # rerender_awaiting_instance <inst> touches none and renders only when a merged PR drops a row. Both render on
 # tick_running 0 or 5 and print TICK_RUNNING_MSG as one stderr line on 1 or 2, checked again after the PR read.
 # The PR read: every in-review task's `pr:` URLs in one pr-states.sh call (10 s cap), at most once per 300 s per
-# clone ($AB_MERGED_READ/stamp), never with AWAITING_GH_READ=off; a task whose every URL reads MERGED is passed
-# --drop-merged, and any failure drops nothing. Never fails its caller.
+# clone ($AB_MERGED_READ/stamp), never with AWAITING_GH_READ=off; a task whose every URL is a github.com PR that
+# reads MERGED is passed --drop-merged once, an entry pr-states.sh cannot read keeps its task's rows, and any
+# failure of the read drops nothing. The instance render backdates SNAPSHOT.json to that stamp, as refresh-state.sh
+# does, so an edit made during it stays newer. Never fails its caller.
 # Reasoning: needs-you-prom-verb/task-002, session-friction/task-008.
 unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]}")/tick-running.sh"
@@ -30,7 +32,7 @@ rerender_awaiting_instance() {
   [ -f "$inst/instance.config.json" ] && [ -f "$inst/$AB_AWAITING" ] || return 0
   rr_free "$inst" && rr_read_merged "$inst" "$s" && [ "${#RR_DROP[@]}" -gt 0 ] && rr_free "$inst" || return 0
   rr_build "$inst" "$s"
-  ( cd "$inst" && bash "$s/write-snapshot.sh" --quiet >/dev/null ) || true
+  ( cd "$inst" && bash "$s/write-snapshot.sh" --quiet >/dev/null && touch -r "$AB_MERGED_READ/stamp" "$AB_SNAPSHOT" ) 2>/dev/null || true
 }
 rr_free() {
   tick_running "$1"
@@ -62,7 +64,13 @@ rr_read_merged() {
     [ "$st" = in-review ] || continue
     k="${f#"$inst"/}"
     while IFS= read -r u; do
-      case "$u" in https://*) urls+=("$u"); keys+=("$k"); all="$all$k " ;; esac
+      [ -n "$u" ] || continue
+      if [[ "$u" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+$ ]]; then
+        urls+=("$u"); keys+=("$k")
+        case "$all" in *" $k "*) ;; *) all="$all$k " ;; esac
+      else
+        bad="$bad$k "
+      fi
     done <<EOF
 $(bash "$s/fold-answers.sh" --list "$f" pr 2>/dev/null)
 EOF

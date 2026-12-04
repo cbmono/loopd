@@ -88,6 +88,19 @@ B="$(fix middle)"; stub ok "OPEN MERGED OPEN"; inst "$B"
 ok "the first and last keep their ids"                  "$(merges "$B")" "$I3:3 $I5:5"
 ok "…the middle id resolves stale"                       "$(bash "$S/row-ids.sh" resolve --instance "$B" "$I4"; echo "rc=$?")" "$(printf 'stale %s\nrc=1' "$I4")"
 
+echo "== an entry pr-states.sh cannot read keeps only its own task's rows =="
+B="$(fix unread)"
+sed -i.bak 's#^pr: .*#pr: [ "https://github.com/o/r/pull/3", "http://github.com/o/r/pull/9" ]#' "$B/$C/task-003.md"
+sed -i.bak 's#^pr: .*#pr: [ "https://github.com/o/r/pull/4", "https://github.com/o/r/pull/4/files", "git@github.com:o/r.git" ]#' "$B/$C/task-004.md"
+sed -i.bak 's#^pr: .*#pr: [ "https://github.com/o/r/pull/5", "https://github.com/o/r/pull/6" ]#' "$B/$C/task-005.md"
+stub ok "MERGED MERGED MERGED MERGED"
+ok "one --drop-merged for task-005's two MERGED PRs, none for the unreadable" \
+   "$(bash -c '. "$1/lib/rerender-awaiting.sh"; rr_read_merged "$2" "$1"; printf "%s " "${RR_DROP[@]}"' _ "$S" "$B")" "--drop-merged $C/task-005.md "
+rm -f "$B/$AB_MERGED_READ/stamp"; stub ok "MERGED MERGED MERGED MERGED"; inst "$B"
+ok "one call; task-003 (http) and task-004 (/files, git@) kept, task-005 dropped" "$(calls)|$(merges "$B")" "1|$I3:3 $I4:4"
+ok "the snapshot is backdated to the read's stamp" \
+   "$([ "$B/$AB_SNAPSHOT" -nt "$B/$AB_MERGED_READ/stamp" ] || [ "$B/$AB_MERGED_READ/stamp" -nt "$B/$AB_SNAPSHOT" ] && echo differs || echo same)" same
+
 echo "== any failure keeps every row =="
 for m in "ok:OPEN OPEN OPEN" "ok:CLOSED CLOSED CLOSED" "partial:MERGED MERGED MERGED" "fail:" "noauth:"; do
   B="$(fix "keep-${m%%:*}-${#m}")"; cp "$B/$AB_AWAITING" "$TMP/aw.before"; stub "${m%%:*}" "${m#*:}"; inst "$B"
@@ -105,6 +118,13 @@ AWAITING_GH_READ=off inst "$B"
 ok "AWAITING_GH_READ=off: no gh call"                    "$(calls)" 0
 bash "$S/refresh-merged.sh" "$B"; bash "$S/refresh-merged.sh" "$B"
 ok "two triggers of refresh-merged.sh inside 5 min: one gh call" "$(calls)" 1
+B="$(fix off)"; stub ok "MERGED MERGED MERGED"
+python3 - "$B/instance.config.json" <<'PY2'
+import json, sys
+c = json.load(open(sys.argv[1])); c["awaiting"] = False; json.dump(c, open(sys.argv[1], "w"))
+PY2
+bash "$S/refresh-merged.sh" "$B"
+ok "awaiting: false: refresh-merged.sh makes no gh call"  "$(calls)" 0
 B="$(fix answer)"; stub ok "MERGED MERGED MERGED"
 mkdir -p "$B/$AB_MERGED_READ"; date +%s > "$B/$AB_MERGED_READ/stamp"
 OUT="$(cd "$TMP" && bash "$S/answer.sh" "$B/projects/invoices/tasks/task-003.md" Q14 --text Monday 2>&1)"; RC=$?
