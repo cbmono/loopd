@@ -186,7 +186,8 @@ the next bare `/loopd:dispatch` starts it again.
 
 (a `wanted` fire adds `--extra`). **Run it with the Bash tool's longest timeout**, as for
 `--wait`: an idle pass commits and pushes the ledger. It runs the reaper as
-`tick-reap.sh --quiet`, mints, takes the lock `--as loop`, runs
+`tick-reap.sh --quiet`, mints, takes the lock with
+`tick-lock.sh acquire --as loop --agent project-manager --claimant <id>`, runs
 `tick-delta.sh check --gap <gap>`, then spawns the tick (`tick-spawn.sh`) on any check exit
 but 0, or runs the idle path in shell (`tick-idle.sh`, the tick's own step 0.9) and releases
 the lock — **an idle pass starts no `claude` session**. A trap releases the lock on every
@@ -206,8 +207,8 @@ exit between the acquire and the spawn. Print its output verbatim, then **act on
 | `stage: spawn rc=1` or `rc=3` | step 1's spawn codes: 1 already released the lock, 3 is a refusal; report it |
 
 Step 0's `deadline`, `tick-wanted` and `Needs you:` lines arrive in that output unchanged and
-get step 0's handling, one `PushNotification` per `deadline` line included. **Skip step 3**:
-the cron job *is* the cadence, so a wakeup as well gives the session two schedulers. Skip
+get step 0's handling, one `PushNotification` per `deadline` line included. **Skip step 3.**
+The cron job *is* the cadence, so a wakeup as well gives the session two schedulers. Skip
 step 2's wait too — the next fire's reaper reaps what this one spawned. `once`, `dry-run`
 and a dynamic `/loop` keep steps 0 and 1 as written below.
 
@@ -215,7 +216,7 @@ and a dynamic `/loop` keep steps 0 and 1 as written below.
 reaper's 24 extra fires a UTC day; the lock keeps one pass at a time per clone.
 `/loopd:dispatch stop` remains the explicit stop.
 
-**`stage: acquire rc=1` is a CLEAN SKIP, not an error.** It is the expected outcome of a
+**Exit 1 from that acquire is a CLEAN SKIP, not an error** (`stage: acquire rc=1`). It is the expected outcome of a
 firing that landed mid-tick. Print the one line it gave you, **end the pass successfully**,
 and let the next firing try again: no error, no `⚠️`, nothing put in front of the human,
 and nothing retried. A loop that reports a fault six times an hour for working correctly is
@@ -240,7 +241,7 @@ loop at all. The measurement is in `docs/operations.md` → "Running the loop on
 ## How the serial loop works
 
 Parse `$ARGUMENTS`: a trailing `wanted` marks the one-shot extra fire — drop it, and pass
-`--extra` to the pass (or to step 0's reaper under a dynamic `/loop`); when that reaper prints
+`--extra` to step 0's reaper — through the pass under the cron; when that reaper prints
 no `tick-wanted` line, the marker already cleared: **end the pass after step 0** — no
 acquire, no spawn (the pass prints `stage: reap rc=0` and does exactly that); `stop` ⇒ the stop form above, then step 5, and nothing else; `once`
 ⇒ a single tick (no cron, no wakeup, `--as launcher`); `dry-run` ⇒ the same single tick,

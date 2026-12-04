@@ -249,9 +249,10 @@ state, and act only on deltas.
      Run the idle path — **one script, the same one `/loopd:dispatch`'s pass runs**, so the
      two cannot drift:
      `${CLAUDE_PLUGIN_ROOT}/scripts/tick-idle.sh --tick-id <the tick id from your brief>`
-     (no id ⇒ drop the flag). It runs step 5's `session-sweep.sh` (an IDLE tick still stops
-     finished, stalled and idle sessions) and `prune-state.sh --apply --offline` (at most
-     daily), writes the one already-closed ledger line through `tick-delta.sh record --idle`
+     (no id ⇒ drop the flag). It runs step 5's sweep,
+     `${CLAUDE_PLUGIN_ROOT}/scripts/session-sweep.sh <bundle-root>` (an IDLE tick still stops
+     finished, stalled and idle sessions), and `${CLAUDE_PLUGIN_ROOT}/scripts/prune-state.sh <bundle-root> --apply --offline`
+     (at most daily; its stamp keeps the `prune:` line, which goes on no ledger line here), writes the one already-closed ledger line through `tick-delta.sh record --idle`
      (never append it yourself), commits that file by name, pushes when `origin` exists, and
      re-records the fingerprint. Exit **0**: report `noop: true`. Exit **1** (a conflicted path, a
      rebase in progress, or a `handed-off`, `stopped … stalled` or `escalated` sweep line —

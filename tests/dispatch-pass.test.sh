@@ -66,7 +66,7 @@ export TMP ID PATH="$TMP/bin:$PATH" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example
   GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 
 n=0
-fresh() { # a bundle B with a bare origin, empty call log
+fresh() {
   n=$((n+1)); B="$TMP/b$n"; O="$TMP/o$n.git"
   git init -q --bare "$O"; git init -q -b main "$B"; mkdir -p "$B/.loopd/log"
   printf '.tick-lock\n.tick-cost/\n' > "$B/.loopd/.gitignore"; : > "$B/.loopd/log/2026-12.md"

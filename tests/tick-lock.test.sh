@@ -1178,8 +1178,9 @@ ok "allowed-tools grants the script"     "$(grep -qx 'Bash(\${CLAUDE_PLUGIN_ROOT
 # 10: the eighth is bundle-paths.sh, which prints a layout constant for precondition 1; the
 # ninth is CronCreate, the one session job precondition 2 creates (2026-10-28); and since
 # tick-as-bg-session/task-002 `Agent` is gone and tick-reap.sh + tick-spawn.sh replace it;
-# 11: PushNotification, the deadline push (ticket-to-pr-latency task-005).
-ok "…and grants nothing else new"        "$(grants "$LAUNCHER" | wc -l | tr -d ' ')" 11
+# 11: PushNotification, the deadline push (ticket-to-pr-latency task-005);
+# 12: dispatch-pass.sh, the cron fire's one call (dispatcher-in-code D1).
+ok "…and grants nothing else new"        "$(grants "$LAUNCHER" | wc -l | tr -d ' ')" 12
 ok "step 1 runs the acquire"             "$(has "$LAUNCHER" 'scripts/tick-lock.sh acquire --agent project-manager')" yes
 ok "…and names release only as the human's answer" "$(has "$LAUNCHER" 'scripts/tick-lock.sh release')" yes
 ok "…releasing only on a committed close, nothing weaker" "$(has "$LAUNCHER" 'committed ledger close for that tick')" yes
