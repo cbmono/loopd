@@ -208,6 +208,43 @@ kb_vars() {
 # current directory, which for this mount is usually somewhere else entirely.
 kbg() { ( cd "$KB_WT" && git --git-dir="$KBGIT" "$@" ); }
 
+# Under `path: knowledge` a KB root file the bundle also has (README.md) is on disk, and git
+# clears its skip-worktree bit unless told to expect it there; merge and rebase then refuse.
+kb_keep_sparse() {
+  [ -n "$KB_SPARSE" ] && [ -d "$KBGIT" ] || return 0
+  kb_put_back || return 1
+  git --git-dir="$KBGIT" config sparse.expectFilesOutsideOfPatterns true || return 1
+  local list
+  list="$(kbg ls-files -v -z | tr '\0' '\n' | awk -v p="$KB_SPARSE/" \
+    'substr($0, 1, 1) !~ /[Ss]/ && index(substr($0, 3), p) != 1 { print substr($0, 3) }')" || return 1
+  [ -z "$list" ] || printf '%s\n' "$list" | tr '\n' '\0' | kbg update-index --skip-worktree -z --stdin
+}
+
+# Git still unlinks a skip-worktree file whose entry the incoming tree deletes, so a bundle
+# file at such a path is copied aside first and put back if it went.
+kb_set_aside() { # <commit>
+  [ -n "$KB_SPARSE" ] || return 0
+  local f
+  while IFS= read -r f; do
+    [ -n "$f" ] && [ -f "$KB_WT/$f" ] || continue
+    mkdir -p "$(dirname "$KBGIT/loopd-keep/$f")" && cp -p "$KB_WT/$f" "$KBGIT/loopd-keep/$f" || return 1
+  done <<EOF
+$(kbg diff --name-only --no-renames --diff-filter=D HEAD "$1" 2>/dev/null | grep -v "^$KB_SPARSE/")
+EOF
+}
+
+kb_put_back() {
+  [ -d "$KBGIT/loopd-keep" ] || return 0
+  local f
+  while IFS= read -r f; do
+    [ -n "$f" ] && [ ! -e "$KB_WT/$f" ] || continue
+    mkdir -p "$(dirname "$KB_WT/$f")" && mv "$KBGIT/loopd-keep/$f" "$KB_WT/$f" || return 1
+  done <<EOF
+$(cd "$KBGIT/loopd-keep" && find . -type f | sed 's|^\./||')
+EOF
+  rm -rf "$KBGIT/loopd-keep"
+}
+
 # Under `path: knowledge` the worktree is the bundle root, so the bundle's `/knowledge/`
 # ignore line hides every new file, and no excludes file can negate a parent directory.
 # New files are listed through a view rooted at knowledge/ — the ignore rules a `path: /`
@@ -267,6 +304,7 @@ clone_mount() { # <gitdir> <worktree> <url> <ref> <sparse> [empty]
   git --git-dir="$gd" remote add origin "$url" || return 1
   if [ -n "$sparse" ]; then
     git --git-dir="$gd" config core.sparseCheckout true || return 1
+    git --git-dir="$gd" config sparse.expectFilesOutsideOfPatterns true || return 1
     printf '/%s/\n' "$sparse" > "$gd/info/sparse-checkout" || return 1
   fi
   if [ "$empty" -eq 1 ]; then
@@ -380,13 +418,16 @@ pull_one() { # <gitdir> <ref> <label>
   fi
   wt="$(git --git-dir="$gd" config core.worktree 2>/dev/null)"
   [ -n "$wt" ] && [ -d "$wt" ] || { warn "$label is fetched but not checked out — run 'kb-sync.sh mount'"; return 0; }
+  [ "$gd" != "$KBGIT" ] || kb_set_aside FETCH_HEAD \
+    || { warn "could not set the bundle's own root files aside — $label left untouched (not fatal)"; return 0; }
   ( cd "$wt" && git --git-dir="$gd" merge --ff-only --quiet FETCH_HEAD ) 2>/dev/null \
     || warn "$label is not fast-forwardable — left untouched (not fatal)"
+  [ "$gd" != "$KBGIT" ] || kb_put_back || warn "could not put the bundle's own root files back from $KBGIT/loopd-keep"
 }
 
 # --- the write transaction ---------------------------------------------------
 rebase_in_progress() { [ -d "$KBGIT/rebase-merge" ] || [ -d "$KBGIT/rebase-apply" ]; }
-abort_rebase() { rebase_in_progress && kbg rebase --abort >/dev/null 2>&1; return 0; }
+abort_rebase() { rebase_in_progress && kbg rebase --abort >/dev/null 2>&1; kb_put_back; return 0; }
 
 regenerate_index() {
   bash "$HERE/build-kb-index.sh" >/dev/null 2>&1 || return 1
@@ -442,6 +483,7 @@ do_commit() {
   [ -d "$KBGIT" ] || die "no knowledge mount here — run 'kb-sync.sh mount' first."
   [ -n "$message" ] || die "commit wants --message" 2
   [ "${#paths[@]}" -gt 0 ] || die "commit wants '-- <path>...' (bundle-relative, under knowledge/)" 2
+  kb_keep_sparse || die "could not keep the bundle's own root files out of the KB index."
 
   local rel p
   for p in "${paths[@]}"; do
@@ -496,6 +538,8 @@ push_with_one_retry() {
     bounded git --git-dir="$KBGIT" fetch --quiet origin "$KB_REF"; rc=$?
     if [ "$rc" -ne 0 ]; then
       warn "could not fetch $KB_REPO on attempt $attempt: $(why_failed "$rc")"
+    elif ! kb_set_aside FETCH_HEAD; then
+      die "could not set the bundle's own root files aside — nothing was rebased or pushed."
     elif ! kbg rebase --quiet FETCH_HEAD >/dev/null 2>&1; then
       if ! resolve_conflicts; then
         abort_rebase
@@ -503,6 +547,7 @@ push_with_one_retry() {
        Your commit is local in $KB_MOUNT; resolve and re-run 'kb-sync.sh commit'."
       fi
     fi
+    kb_put_back
     bounded git --git-dir="$KBGIT" push --quiet origin "HEAD:refs/heads/$KB_REF"; rc=$?
     if [ "$rc" -eq 0 ]; then
       trap cleanup EXIT
@@ -528,7 +573,10 @@ case "$cmd" in
     [ "$has_sources" -eq 0 ] || { ignore_sources; mount_sources; }
     ;;
   pull)
-    if kb_configured; then kb_vars; pull_one "$KBGIT" "$KB_REF" "$KB_REPO"
+    if kb_configured; then
+      kb_vars
+      kb_keep_sparse || warn "could not keep the bundle's own root files out of the KB index (not fatal)"
+      pull_one "$KBGIT" "$KB_REF" "$KB_REPO"
     elif ! sources_configured; then exit 3
     fi
     seen=""
@@ -563,8 +611,10 @@ EOF
       exit 1; }
     # Tracked files under the KB path only: under `path: knowledge` the worktree is the
     # bundle root, where every bundle file is untracked and the bundle's README differs.
-    changed="$(kbg status --porcelain --untracked-files=no -- "${KB_PREFIX:-.}" 2>/dev/null)" \
+    changed="$(kbg status --porcelain -z --untracked-files=no -- "${KB_PREFIX:-.}" 2>/dev/null | tr '\0' '\n')" \
       || die "could not read the state of the KB mount in $KB_MOUNT — it is NOT known to be clean."
+    changed="$(printf '%s\n' "$changed" | awk -v k="${KB_SPARSE:+x}" \
+      'skip { skip = 0; next } /^[RC]/ { skip = 1 } length { print (k ? "" : "knowledge/") substr($0, 4) }')"
     dirty="$(printf '%s' "$changed" | grep -c .)"
     # New files too under `path: knowledge`: the bundle's ignore line hides every one, so a
     # new Finding read as clean and pushed. kb_stage's view rooted at knowledge/ sees them,
@@ -576,10 +626,12 @@ EOF
         || die "could not list new files in the KB mount in $KB_MOUNT — it is NOT known to be clean."
       fresh="$(printf '%s\n' "$view" | grep . | sort | comm -23 - <(printf '%s\n' "$known" | sort))"
     fi
+    fresh_names="$(printf '%s' "$fresh" | sed 's|^|knowledge/|')"
     fresh="$(printf '%s' "$fresh" | grep -c .)"; dirty=$((dirty + fresh))
     ahead="$(unpushed_count)"
-    [ "$fresh" -eq 0 ] || warn "$fresh new KB file(s) are not committed in $KB_MOUNT."
-    [ "$((dirty - fresh))" -eq 0 ] || warn "$((dirty - fresh)) tracked KB file(s) have UNCOMMITTED changes in $KB_MOUNT. Commit and push them with:"
+    name_each() { printf '%s\n' "$1" | sed '/./!d; s|^|         |' >&2; }
+    [ "$fresh" -eq 0 ] || { warn "$fresh new KB file(s) are not committed in $KB_MOUNT."; name_each "$fresh_names"; }
+    [ "$((dirty - fresh))" -eq 0 ] || { warn "$((dirty - fresh)) tracked KB file(s) have UNCOMMITTED changes in $KB_MOUNT. Commit and push them with:"; name_each "$changed"; }
     [ "$ahead" -eq 0 ] || warn "$ahead KB commit(s) are local and UNPUSHED in $KB_MOUNT. Push by hand, or run:"
     if [ "$dirty" -gt 0 ] || [ "$ahead" -gt 0 ]; then
       ab_say_run "kb-sync:  " kb-sync.sh commit --message '"<message>"' -- '<path>...' >&2

@@ -376,6 +376,93 @@ ok "a deleted file still commits as a deletion" "$rc$(git --git-dir="$BARE5" sho
 out="$(bash "$SYNC" --instance "$RK" commit --message "docs: none" -- knowledge/findings/nope.md 2>&1)"; rc=$?
 ok "a path that matches nothing is still refused" "$rc$(has "$out" 'could not stage')" 1yes
 
+echo "== a path: knowledge mount keeps the bundle's own root files out of the KB =="
+BARE6="$TMP/kb6.git"; git init --bare --quiet "$BARE6"
+UP6="$TMP/up6"; git init --quiet -b main "$UP6"
+finding "$UP6/knowledge/findings/mu.md" mu "a shared KB with a root README"
+printf '# the KB README\n' > "$UP6/README.md"; printf 'kb rules\n' > "$UP6/CLAUDE.md"
+( cd "$UP6" && git add -A >/dev/null && git commit -qm seed && git remote add origin "$BARE6" && git push -q origin main )
+up6() { ( cd "$UP6" && git pull -q origin main && "$@" >/dev/null && git add -A >/dev/null && git commit -qm up && git push -q origin main ); }
+kb_bundle() { # <dir> <README text>
+  mkdir -p "$1/$AB_DIR"; cp "$SEED/SCHEMA.md" "$1/$AB_SCHEMA"
+  printf '%s' "$2" > "$1/README.md"; printf 'bundle rules\n' > "$1/CLAUDE.md"
+  cp "$1/README.md" "$1/README.want"; cp "$1/CLAUDE.md" "$1/CLAUDE.want"
+  printf '{ "ownerGithubUser": "example-user-007", "people": { "example-user-007": "seven@example.com" }, "knowledge": { "repo": "%s", "path": "knowledge", "ref": "main" } }\n' "$BARE6" > "$1/instance.config.json"
+  bash "$SYNC" --instance "$1" mount >/dev/null 2>&1
+}
+bits() { git --git-dir="$1/$AB_DIR/kb.git" ls-files -v -- README.md CLAUDE.md | cut -c1 | tr -d '\n'; }
+same() { cmp -s "$1/README.md" "$1/README.want" && cmp -s "$1/CLAUDE.md" "$1/CLAUDE.want" && echo yes || echo no; }
+unheal() { git --git-dir="$1/$AB_DIR/kb.git" config --unset sparse.expectFilesOutsideOfPatterns
+  ( cd "$1" && git --git-dir="$AB_DIR/kb.git" ls-files -z -- README.md CLAUDE.md \
+    | git --git-dir="$AB_DIR/kb.git" update-index --no-skip-worktree -z --stdin ); }
+at_remote() { [ "$(git --git-dir="$1/$AB_DIR/kb.git" rev-parse HEAD)" = "$(git --git-dir="$BARE6" rev-parse main)" ] && echo yes || echo no; }
+
+KR="$TMP/kr"; kb_bundle "$KR" '# this bundle has its own README
+'
+ok "a differing bundle README stays skip-worktree at mount" "$(git --git-dir="$KR/$AB_DIR/kb.git" ls-files -v README.md)" "S README.md"
+ok "…as does a second colliding root file" "$(bits "$KR")" SS
+ok "…and both stay byte-identical" "$(same "$KR")" yes
+
+unheal "$KR"; ok "a pre-fix mount has the bits cleared" "$(bits "$KR")" HH
+up6 sh -c 'printf "# the KB README, edited\n" > README.md'
+out="$(bash "$SYNC" --instance "$KR" pull 2>&1)"
+ok "pull heals the bits on every colliding root file" "$(bits "$KR")" SS
+ok "…and fast-forwards past an upstream README change" "$(at_remote "$KR")$(has "$out" 'not fast-forwardable')" yesno
+ok "…leaving the bundle's files byte-identical" "$(same "$KR")" yes
+
+unheal "$KR"
+up6 sh -c 'printf "kb rules, edited\n" > CLAUDE.md'
+finding "$KR/knowledge/findings/nu.md" nu "committed while upstream moved ahead"
+out="$(bash "$SYNC" --instance "$KR" commit --message "docs: nu" -- knowledge/findings/nu.md 2>&1)"; rc=$?
+ok "commit heals the bits too" "$(bits "$KR")" SS
+ok "…and rebases over an upstream move, then pushes" "$rc$(has "$out" 'pushed')$(at_remote "$KR")" 0yesyes
+ok "…carrying the replayed upstream change" \
+  "$(git --git-dir="$BARE6" show main:CLAUDE.md)$(git --git-dir="$BARE6" show main:knowledge/findings/nu.md >/dev/null 2>&1; echo $?)" "kb rules, edited0"
+ok "…leaving the bundle's files byte-identical" "$(same "$KR")" yes
+out="$(bash "$SYNC" --instance "$KR" commit --message "docs: readme" -- README.md 2>&1)"; rc=$?
+ok "commit -- README.md is still refused" "$rc$(has "$out" 'outside knowledge/')" 1yes
+ok "…and the KB README is untouched" "$(git --git-dir="$BARE6" show main:README.md)" "# the KB README, edited"
+
+up6 git rm -q README.md
+bash "$SYNC" --instance "$KR" pull >/dev/null 2>&1
+ok "an upstream delete of README.md is pulled" "$(at_remote "$KR")$(git --git-dir="$KR/$AB_DIR/kb.git" ls-files README.md | grep -c . | tr -d ' ')" yes0
+ok "…and the bundle README stays, byte-identical" "$(same "$KR")" yes
+up6 git rm -q CLAUDE.md
+finding "$KR/knowledge/findings/pi.md" pi "committed over an upstream delete"
+bash "$SYNC" --instance "$KR" commit --message "docs: pi" -- knowledge/findings/pi.md >/dev/null 2>&1; rc=$?
+ok "a commit that rebases over an upstream delete keeps the bundle file" "$rc$(at_remote "$KR")$(same "$KR")" 0yesyes
+up6 sh -c 'printf "# the KB README\n" > README.md'
+bash "$SYNC" --instance "$KR" pull >/dev/null 2>&1
+ok "an upstream re-add of README.md is pulled skip-worktree, over the bundle's own" "$(at_remote "$KR")$(git --git-dir="$KR/$AB_DIR/kb.git" ls-files -v README.md)$(same "$KR")" "yesS README.mdyes"
+
+KI="$TMP/ki"; kb_bundle "$KI" "$(git --git-dir="$BARE6" show main:README.md)
+"
+ok "a README byte-identical to the KB's survives the mount" "$(same "$KI")" yes
+unheal "$KI"; ok "…whose bit is then cleared" "$(bits "$KI")" H
+bash "$SYNC" --instance "$KI" pull >/dev/null 2>&1
+ok "…and the healing pull" "$(same "$KI")$(bits "$KI")" yesS
+unheal "$KI"; ok "…cleared again" "$(bits "$KI")" H
+finding "$KI/knowledge/findings/xi.md" xi "an identical README"
+bash "$SYNC" --instance "$KI" commit --message "docs: xi" -- knowledge/findings/xi.md >/dev/null 2>&1; rc=$?
+ok "…and the healing commit" "$rc$(same "$KI")$(bits "$KI")" 0yesS
+
+echo "== status names every file it counts, pasteable into commit =="
+printf 'edited\n' >> "$KR/knowledge/findings/mu.md"
+finding "$KR/knowledge/findings/omicron.md" omicron "a new file status names"
+out="$(bash "$SYNC" --instance "$KR" status 2>&1)"; rc=$?
+ok "path: knowledge — the tracked file is named under its warning" \
+  "$rc$(has "$out" '1 tracked KB file(s) have UNCOMMITTED')$(grep -cxF '         knowledge/findings/mu.md' <<<"$out" | tr -d ' ')" 1yes1
+ok "…and the new file too, bundle-relative" "$(grep -cxF '         knowledge/findings/omicron.md' <<<"$out" | tr -d ' ')" 1
+ok "…and never a bundle root file" "$(has "$out" 'README')$(has "$out" 'CLAUDE.md')" nono
+names=(); while IFS= read -r n; do names+=("$n"); done < <(sed -n 's/^         \(knowledge\/.*\)$/\1/p' <<<"$out")
+bash "$SYNC" --instance "$KR" commit --message "docs: named" -- "${names[@]}" >/dev/null 2>&1; rc=$?
+ok "the named paths paste into commit, which leaves the mount clean" \
+  "$rc$(bash "$SYNC" --instance "$KR" status >/dev/null 2>&1; echo $?)" 00
+printf 'edited\n' >> "$A/knowledge/findings/beta.md"
+out="$(bash "$SYNC" --instance "$A" status 2>&1)"
+ok "path: / — the tracked file is named bundle-relative too" "$(grep -cxF '         knowledge/findings/beta.md' <<<"$out" | tr -d ' ')" 1
+( cd "$A/knowledge" && git --git-dir="../$AB_DIR/kb.git" checkout -q -- findings/beta.md )
+
 TOK="$TMP/res-tok"; mkdir -p "$TOK/knowledge"; : > "$TOK/knowledge/log.md"
 printf '{ "knowledge": { "repo": "https://u:s3cr3tt0ken@example.com/kb.git", "path": "/" } }\n' > "$TOK/instance.config.json"
 ( cd "$TOK" && git init --quiet -b main . && git add -A >/dev/null && git commit -qm seed )
