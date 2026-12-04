@@ -68,7 +68,7 @@ export TMP ID PATH="$TMP/bin:$PATH" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example
 n=0
 fresh() {
   n=$((n+1)); B="$TMP/b$n"; O="$TMP/o$n.git"
-  git init -q --bare "$O"; git init -q -b main "$B"; mkdir -p "$B/.loopd/log"
+  git init -q --bare -b main "$O"; git init -q -b main "$B"; mkdir -p "$B/.loopd/log"
   printf '.tick-lock\n.tick-cost/\n' > "$B/.loopd/.gitignore"; : > "$B/.loopd/log/2026-12.md"
   git -C "$B" add -A; git -C "$B" commit -qm init; git -C "$B" remote add origin "$O"; git -C "$B" push -q origin main
   : > "$TMP/calls"; rm -f "$TMP/claude" "$TMP/started" "$TMP/go"
@@ -162,7 +162,8 @@ fresh; CHECK_RC=0 COMMIT_RC=1 run
 ok "failing commit: idle rc 2, lock released, no spawn" "$RC|$(last_stage)|$(locked)|$(spawns)" "2|stage: idle rc=2|no|0"
 fresh; CHECK_RC=0 RECORD_RC=1 run
 ok "failing record: idle rc 2, lock released, no spawn" "$RC|$(last_stage)|$(locked)|$(spawns)" "2|stage: idle rc=2|no|0"
-fresh; git clone -q "$O" "$TMP/other$n"; git -C "$TMP/other$n" commit -q --allow-empty -m ahead; git -C "$TMP/other$n" push -q origin main
+fresh; git clone -q -b main "$O" "$TMP/other$n"; git -C "$TMP/other$n" commit -q --allow-empty -m ahead; git -C "$TMP/other$n" push -q origin HEAD:main
+ok "…the fixture: origin is ahead of the bundle" "$(git -C "$O" rev-parse main)" "$(git -C "$TMP/other$n" rev-parse HEAD)"
 CHECK_RC=0 run
 ok "rejected push: idle rc 2, lock released, no spawn" "$RC|$(last_stage)|$(locked)|$(spawns)" "2|stage: idle rc=2|no|0"
 ok "…and the fingerprint record is skipped" "$(grep -c '^tick-delta.sh record --instance [^ ]*$' "$TMP/calls" | tr -d ' ')" 0
