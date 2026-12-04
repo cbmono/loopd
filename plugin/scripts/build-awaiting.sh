@@ -302,7 +302,7 @@ grant_line() { # <file> -> the newest grant line under `# Notes`, or nothing
 }
 
 grant_status() { # <grant line> -> the status its `(at <status>)` recorded, or nothing
-  [[ "$1" =~ ^'- '[0-9TZ:-]+' by '[^\ ]+': grant — (at '([a-z][a-z-]*)') ' ]] && printf '%s' "${BASH_REMATCH[1]}"
+  [[ "$1" =~ ^'- '[0-9]{4}-[0-9]{2}-[0-9]{2}T[^\ ]*' by '[^\ ]*': grant — (at '([a-z][a-z-]*)') ' ]] && printf '%s' "${BASH_REMATCH[1]}"
 }
 
 grant_of() { # <grant line> -> " · grant: <text>", or nothing
