@@ -461,7 +461,14 @@ ok "the named paths paste into commit, which leaves the mount clean" \
 printf 'edited\n' >> "$A/knowledge/findings/beta.md"
 out="$(bash "$SYNC" --instance "$A" status 2>&1)"
 ok "path: / — the tracked file is named bundle-relative too" "$(grep -cxF '         knowledge/findings/beta.md' <<<"$out" | tr -d ' ')" 1
-( cd "$A/knowledge" && git --git-dir="../$AB_DIR/kb.git" checkout -q -- findings/beta.md )
+odd=$'findings/odd\nR  x.md'; printf 'odd\n' > "$A/knowledge/$odd"
+bash "$SYNC" --instance "$A" commit --message "docs: odd name" -- "knowledge/$odd" >/dev/null 2>&1
+printf 'edited\n' >> "$A/knowledge/$odd"
+out="$(bash "$SYNC" --instance "$A" status 2>&1)"
+ok "a name holding a newline and an R line is counted once, never hiding the next" \
+  "$(has "$out" '2 tracked KB file(s) have UNCOMMITTED')" yes
+ok "…and printed quoted, on one line" "$(grep -cF '"findings/odd\nR  x.md"' <<<"$out" | tr -d ' ')" 1
+( cd "$A/knowledge" && git --git-dir="../$AB_DIR/kb.git" checkout -q -- findings/beta.md "$odd" )
 
 TOK="$TMP/res-tok"; mkdir -p "$TOK/knowledge"; : > "$TOK/knowledge/log.md"
 printf '{ "knowledge": { "repo": "https://u:s3cr3tt0ken@example.com/kb.git", "path": "/" } }\n' > "$TOK/instance.config.json"

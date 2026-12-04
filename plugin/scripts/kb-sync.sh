@@ -214,34 +214,36 @@ kb_keep_sparse() {
   [ -n "$KB_SPARSE" ] && [ -d "$KBGIT" ] || return 0
   kb_put_back || return 1
   git --git-dir="$KBGIT" config sparse.expectFilesOutsideOfPatterns true || return 1
-  local list
-  list="$(kbg ls-files -v -z | tr '\0' '\n' | awk -v p="$KB_SPARSE/" \
-    'substr($0, 1, 1) !~ /[Ss]/ && index(substr($0, 3), p) != 1 { print substr($0, 3) }')" || return 1
-  [ -z "$list" ] || printf '%s\n' "$list" | tr '\n' '\0' | kbg update-index --skip-worktree -z --stdin
+  local e list=()
+  while IFS= read -r -d '' e; do
+    case "$e" in [Ss]\ *|?\ "$KB_SPARSE"/*) continue ;; esac
+    list+=("${e#??}")
+  done < <(kbg ls-files -v -z)
+  [ "${#list[@]}" -eq 0 ] || printf '%s\0' "${list[@]}" | kbg update-index --skip-worktree -z --stdin
 }
 
 # Git still unlinks a skip-worktree file whose entry the incoming tree deletes, so a bundle
 # file at such a path is copied aside first and put back if it went.
 kb_set_aside() { # <commit>
   [ -n "$KB_SPARSE" ] || return 0
-  local f
-  while IFS= read -r f; do
-    [ -n "$f" ] && [ -f "$KB_WT/$f" ] || continue
-    mkdir -p "$(dirname "$KBGIT/loopd-keep/$f")" && cp -p "$KB_WT/$f" "$KBGIT/loopd-keep/$f" || return 1
-  done <<EOF
-$(kbg diff --name-only --no-renames --diff-filter=D HEAD "$1" 2>/dev/null | grep -v "^$KB_SPARSE/")
-EOF
+  local f gone rc=0
+  gone="$(mktemp "${TMPDIR:-/tmp}/kb-sync-gone.XXXXXX")" || return 1
+  kbg diff --name-only -z --no-renames --diff-filter=D HEAD "$1" > "$gone" 2>/dev/null || rc=1
+  while [ "$rc" -eq 0 ] && IFS= read -r -d '' f; do
+    case "$f" in "$KB_SPARSE"/*) continue ;; esac
+    [ -f "$KB_WT/$f" ] || continue
+    mkdir -p "$(dirname "$KBGIT/loopd-keep/$f")" && cp -p "$KB_WT/$f" "$KBGIT/loopd-keep/$f" || rc=1
+  done < "$gone"
+  rm -f "$gone"; return $rc
 }
 
 kb_put_back() {
   [ -d "$KBGIT/loopd-keep" ] || return 0
   local f
-  while IFS= read -r f; do
-    [ -n "$f" ] && [ ! -e "$KB_WT/$f" ] || continue
+  while IFS= read -r -d '' f; do
+    f="${f#./}"; [ ! -e "$KB_WT/$f" ] || continue
     mkdir -p "$(dirname "$KB_WT/$f")" && mv "$KBGIT/loopd-keep/$f" "$KB_WT/$f" || return 1
-  done <<EOF
-$(cd "$KBGIT/loopd-keep" && find . -type f | sed 's|^\./||')
-EOF
+  done < <(cd "$KBGIT/loopd-keep" && find . -type f -print0)
   rm -rf "$KBGIT/loopd-keep"
 }
 
@@ -611,18 +613,18 @@ EOF
       exit 1; }
     # Tracked files under the KB path only: under `path: knowledge` the worktree is the
     # bundle root, where every bundle file is untracked and the bundle's README differs.
-    changed="$(kbg status --porcelain -z --untracked-files=no -- "${KB_PREFIX:-.}" 2>/dev/null | tr '\0' '\n')" \
+    changed="$(kbg -c core.quotePath=true status --porcelain --untracked-files=no -- "${KB_PREFIX:-.}" 2>/dev/null)" \
       || die "could not read the state of the KB mount in $KB_MOUNT — it is NOT known to be clean."
-    changed="$(printf '%s\n' "$changed" | awk -v k="${KB_SPARSE:+x}" \
-      'skip { skip = 0; next } /^[RC]/ { skip = 1 } length { print (k ? "" : "knowledge/") substr($0, 4) }')"
+    pre="knowledge/"; [ -z "$KB_SPARSE" ] || pre=""
+    changed="$(printf '%s\n' "$changed" | sed -e '/./!d' -e 's/^...//' -e 's/.* -> //' -e "s|^|$pre|")"
     dirty="$(printf '%s' "$changed" | grep -c .)"
     # New files too under `path: knowledge`: the bundle's ignore line hides every one, so a
     # new Finding read as clean and pushed. kb_stage's view rooted at knowledge/ sees them,
     # but its paths miss the index's `knowledge/` prefix, so the tracked files are taken out.
     fresh=""
     if [ -n "$KB_SPARSE" ]; then
-      view="$(cd "$KB_MOUNT" && git --git-dir="$KBGIT" --work-tree=. ls-files -o --exclude-standard -- . 2>/dev/null)" \
-        && known="$(cd "$KB_MOUNT" && git --git-dir="$KBGIT" ls-files -- . 2>/dev/null)" \
+      view="$(cd "$KB_MOUNT" && git --git-dir="$KBGIT" -c core.quotePath=true --work-tree=. ls-files -o --exclude-standard -- . 2>/dev/null)" \
+        && known="$(cd "$KB_MOUNT" && git --git-dir="$KBGIT" -c core.quotePath=true ls-files -- . 2>/dev/null)" \
         || die "could not list new files in the KB mount in $KB_MOUNT — it is NOT known to be clean."
       fresh="$(printf '%s\n' "$view" | grep . | sort | comm -23 - <(printf '%s\n' "$known" | sort))"
     fi
