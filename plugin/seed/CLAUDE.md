@@ -36,7 +36,7 @@ one command per call, by its absolute path** — no `VAR=` path, `$(…)`, `~` o
 
 ```sh
 ls -d ~/.claude/plugins/cache/*/loopd/*/scripts | sort -V | tail -1
-<scripts>/commit-as.sh human "<msg>" -- <path>...   # likewise validate-bundle.sh, pr-body-clearance.sh
+<scripts>/commit-as.sh human "<msg>" -- <path>...   # likewise validate-bundle.sh --baseline, pr-body-clearance.sh
 ```
 
 | To… | Run |

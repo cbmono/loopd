@@ -119,7 +119,8 @@ tick-spawn.sh writing starts a claude --bg session
 tick-wanted.sh writing writes the .tick-wanted marker under the tick-cost directory
 unblock.sh writing commits and pushes a task doc
 update-plugin.sh writing updates the installed plugin outside the bundle
-validate-bundle.sh writing reaches build-kb-index.sh, which regenerates knowledge/index.md
+validate-baseline.sh read-only
+validate-bundle.sh writing reaches build-kb-index.sh, which regenerates knowledge/index.md; --write-baseline writes the baseline
 verified-facts.sh writing fetches into the product clone outside the bundle
 watch-board.sh writing renders the board into a caller-chosen --out
 web-queue.sh writing append and consume write the answer queue

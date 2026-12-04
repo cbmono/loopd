@@ -1222,6 +1222,86 @@ ok "…and so is grepping the script for the flag" \
 ok "…nor a shell running something else that names the flag" \
    "$(verdict_agent "$INSTROOT" "bash -c 'grep -rn -- --human-docs plugin/skills'")" "allow"
 
+echo "== baseline_write — no dispatched agent rewrites the tracked baseline; the human and the tick may"
+# A detached `--bg` session carries `agent_type` and no `agent_id`: the tick and a role agent alike.
+payload_bg() { # <cwd> <agent_type> <command>
+  jq -n --arg d "$1" --arg a "$2" --arg c "$3" '{
+    session_id: "sess-1", transcript_path: "/tmp/t.jsonl", cwd: $d, agent_type: $a,
+    permission_mode: "auto", hook_event_name: "PreToolUse",
+    tool_name: "Bash", tool_use_id: "tu-1", tool_input: { command: $c }
+  }'
+}
+verdict_bg() { # <cwd> <agent_type> <command>
+  local out dec rule
+  out="$(payload_bg "$1" "$2" "$3" | HOME="$FIXHOME" CLAUDE_PROJECT_DIR="$INSTROOT" bash "$HOOK" 2>/dev/null)"
+  [ -n "$out" ] || { printf 'allow'; return 0; }
+  dec="$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecision // "none"' 2>/dev/null)"
+  [ "$dec" = deny ] || { printf 'bad:%s' "$dec"; return 0; }
+  rule="$(head -1 <<<"$(printf '%s' "$out" | jq -r '.hookSpecificOutput.permissionDecisionReason // ""' 2>/dev/null \
+          | sed -n 's/.*rule `\([a-z0-9_]*\)`.*/\1/p')")"
+  printf 'deny:%s' "${rule:-UNNAMED}"
+}
+VBS="bash /opt/loopd/plugin/scripts/validate-bundle.sh"
+K=deny:baseline_write
+ok "an agent's --write-baseline (the tracked default) is refused, the rule named" \
+   "$(verdict_agent "$INSTROOT" "$VBS --write-baseline")" "deny:baseline_write"
+ok "…naming the tracked file relatively"   "$(verdict_agent "$INSTROOT" "$VBS --write-baseline $AB_DIR/validate-baseline.txt")" "$K"
+ok "…or absolutely"                        "$(verdict_agent "$GITREPO" "$VBS --write-baseline $INSTROOT/$AB_DIR/validate-baseline.txt")" "$K"
+ok "…or through a path resolving to it"    "$(verdict_agent "$INSTROOT" "$VBS --write-baseline ./$AB_DIR/../$AB_DIR/validate-baseline.txt")" "$K"
+ok "…or followed by a flag"                "$(verdict_agent "$INSTROOT" "$VBS --write-baseline --strict")" "$K"
+ok "…or a file named by a variable"        "$(verdict_agent "$INSTROOT" "$VBS --write-baseline \$F")" "$K"
+ok "…the script run directly, after a cd"  "$(verdict_agent "$GITREPO" "cd $INSTROOT && validate-bundle.sh --write-baseline")" "$K"
+ok "…from a detached role session"         "$(verdict_bg "$GITREPO" "$PN:software-engineer" "$VBS --write-baseline")" "$K"
+ok "…and from a project-manager DISPATCHED as a subagent" \
+   "$(verdict_role "$INSTROOT" "$PN:project-manager" "$VBS --write-baseline")" "$K"
+ok "an agent's --write-baseline <tmpfile> is allowed" \
+   "$(verdict_agent "$INSTROOT" "$VBS --write-baseline $TMP/pre-run.txt")" "allow"
+ok "…and through a variable directory"     "$(verdict_agent "$INSTROOT" "$VBS --write-baseline \"\$TMPDIR/pre-run.txt\"")" "allow"
+ok "…and --against, --baseline and a plain run" \
+   "$(verdict_agent "$INSTROOT" "$VBS --against $TMP/pre-run.txt && $VBS --baseline && $VBS")" "allow"
+ok "the HUMAN's session writes the tracked baseline" \
+   "$(verdict "$INSTROOT" "$VBS --write-baseline")" "allow"
+ok "…and so does the top-level project-manager tick" \
+   "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$VBS --write-baseline")" "allow"
+ok "…but not a session merely NAMED project-manager" \
+   "$(verdict_bg "$INSTROOT" "project-manager" "$VBS --write-baseline")" "$K"
+ok "grepping for the flag is untouched" \
+   "$(verdict_agent "$INSTROOT" "grep -rn -- --write-baseline plugin/scripts")" "allow"
+ok "a redirection after the bare flag is no target"  "$(verdict_agent "$INSTROOT" "$VBS --write-baseline 2>&1")" "$K"
+ok "…nor is > a file"                      "$(verdict_agent "$INSTROOT" "$VBS --write-baseline > $TMP/o.txt")" "$K"
+ok "…nor >file with no space"              "$(verdict_agent "$INSTROOT" "$VBS --write-baseline >$TMP/o.txt")" "$K"
+ok "a repeated flag is judged at every use" "$(verdict_agent "$INSTROOT" "$VBS --write-baseline $TMP/a.txt --write-baseline")" "$K"
+ok "a path through a missing directory"    "$(verdict_agent "$INSTROOT" "$VBS --write-baseline nx/../$AB_DIR/./validate-baseline.txt")" "$K"
+ok "a partly quoted name"                  "$(verdict_agent "$INSTROOT" "$VBS --write-baseline $AB_DIR/validate-baseline.tx\"t\"")" "$K"
+ok "another letter case"                   "$(verdict_agent "$INSTROOT" "$VBS --write-baseline $AB_DIR/Validate-Baseline.TXT")" "$K"
+ok "a name outside plain ASCII"            "$(verdict_agent "$INSTROOT" "$VBS --write-baseline $AB_DIR/validate-baſeline.txt")" "$K"
+ok "behind timeout"                        "$(verdict_agent "$INSTROOT" "timeout 60 $VBS --write-baseline")" "$K"
+ok "in a brace group"                      "$(verdict_agent "$INSTROOT" "{ $VBS --write-baseline; }")" "$K"
+ok "negated"                               "$(verdict_agent "$INSTROOT" "! $VBS --write-baseline")" "$K"
+ok "inside bash -c"                        "$(verdict_agent "$INSTROOT" "bash -c '$VBS --write-baseline'")" "$K"
+ok "a quoted flag"                         "$(verdict_agent "$INSTROOT" "$VBS '--write-baseline'")" "$K"
+ok "an agent's snapshot followed by 2>&1 is allowed" \
+   "$(verdict_agent "$INSTROOT" "$VBS --write-baseline $TMP/pre-run.txt 2>&1")" "allow"
+ok "…and inside bash -c"                   "$(verdict_agent "$INSTROOT" "bash -c '$VBS --write-baseline $TMP/pre-run.txt'")" "allow"
+ok "…and behind timeout"                   "$(verdict_agent "$INSTROOT" "timeout 60 $VBS --write-baseline $TMP/pre-run.txt")" "allow"
+
+echo "== baseline_write — an agent's git commit in the bundle while the tracked baseline has changes"
+BLB="$WORK/blbundle"; mkdir -p "$BLB/$AB_DIR"
+git -C "$BLB" init -q >/dev/null 2>&1
+printf '{}\n' > "$BLB/instance.config.json"; printf 'row\n' > "$BLB/$AB_DIR/validate-baseline.txt"
+git -C "$BLB" add -A && git -C "$BLB" -c user.email=t@example.com -c user.name=t commit -qm init
+BLB="$(res "$BLB")"
+ok "an agent's commit in the bundle passes while the baseline is clean" \
+   "$(verdict_agent_in "$BLB" "$BLB" 'git commit -qam x')" "allow"
+printf 'row\nmine\n' > "$BLB/$AB_DIR/validate-baseline.txt"
+ok "…and is refused once the tracked baseline has changes" "$(verdict_agent_in "$BLB" "$BLB" 'git commit -qam x')" "$K"
+ok "…with -C from a product repo"          "$(verdict_agent_in "$BLB" "$GITREPO" "git -C $BLB commit -qam x")" "$K"
+ok "…after a cd"                           "$(verdict_agent_in "$BLB" "$GITREPO" "cd $BLB && git commit -qam x")" "$K"
+ok "…staged first, in one command"         "$(verdict_agent_in "$BLB" "$BLB" "git add -A && git commit -qm x")" "$K"
+ok "the same commit in a product repo passes" "$(verdict_agent_in "$BLB" "$GITREPO" 'git commit -qam x')" "allow"
+ok "…and commit-as.sh is not this rule's"  "$(verdict_agent_in "$BLB" "$BLB" "bash /opt/loopd/plugin/scripts/commit-as.sh software-engineer m --stage -- projects/x.md")" "allow"
+ok "the human commits the changed baseline" "$(verdict_from "$BLB" "$BLB" 'git commit -qam x')" "allow"
+
 # EVERY RULE MUST BE EXERCISED HERE. Without this, a rule added to `RULES` and never tested
 # is exactly the false comfort this baseline exists to avoid — it ships, it is documented,
 # and nobody has ever seen it fire.

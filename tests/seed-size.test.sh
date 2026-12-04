@@ -110,7 +110,9 @@ SEED="$REPO/plugin/seed/CLAUDE.md"
 # 16989 -> 17400 (needs-you-prom-verb/task-004, 2026-12-03). +411 bytes, 5 lines: the typed
 # all-at-once line takes each row's recommendation, `ans N` included (the owner's Q4 amends the
 # never-on-the-owner's-behalf rule), and its numbers map to paths first (Q10). Measured, not rounded.
-CEILING=17400
+# 17400 -> 17409 (session-friction/task-005, 2026-12-03). +11 bytes, 0 lines: the session's
+# validate command now passes `--baseline`, which the task's criterion 5 places in this file. Measured, not rounded.
+CEILING=17409
 
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-58s (%s)\n' "$1" "$2"; pass=$((pass+1))

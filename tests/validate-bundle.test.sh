@@ -617,6 +617,113 @@ set +e; BOUT="$(bash "$VALIDATOR" 2>&1)"; set -e
 assert "a large document's new question still errors" "$(rsaw ERROR big.md "$BOUT" "open question Q2 is new in this change")"
 cd "$B"
 
+echo "== a baseline of standing errors: opt-in, keyed on path plus message, counted as a multiset =="
+BL="$TMP/baseline"; mkdir -p "$BL/projects/b/tasks" && cd "$BL"
+echo '{}' > instance.config.json
+btask() { # <name> <status> [caveat...] — caveats make repeatable, identical errors
+  local n="$1" st="$2" c; shift 2
+  { printf -- '---\ntype: Task\ntitle: %s\nstatus: %s\ntimestamp: %s\nopen_caveats:\n' "$n" "$st" "$TS"
+    for c in "$@"; do printf '  - "%s"\n' "$c"; done; printf -- '---\nbody\n'; } > "projects/b/tasks/$n.md"
+}
+BGIT() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -c user.email=t@t -c "user.name=$1" -c commit.gpgsign=false "${@:2}"; }
+btask task-001-a activ; btask task-002-b done "c1"; btask task-003-c ready
+BGIT Alice init -q . && BGIT Alice add -A && BGIT Alice commit -qm init
+run() { set +e; OUT="$(bash "$VALIDATOR" "$@" 2>&1)"; RC=$?; set -e; }
+SUMMARY='validate-bundle: checked 3, skipped 0, 2 errors, 0 warnings.'
+run; RAW="$OUT"
+run --write-baseline --changed
+assert "--write-baseline refuses --changed (exit 2)" "$([[ $RC -eq 2 ]] && echo 0 || echo 1)"
+run --write-baseline .loopd/validate-baseline.txt projects/b/tasks/task-001-a.md
+assert "…and refuses paths (exit 2)" "$([[ $RC -eq 2 ]] && echo 0 || echo 1)"
+assert "…writing nothing" "$([[ ! -e .loopd/validate-baseline.txt ]] && echo 0 || echo 1)"
+run --write-baseline
+assert "--write-baseline writes the tracked file and exits 0" "$([[ $RC -eq 0 && -f .loopd/validate-baseline.txt ]] && echo 0 || echo 1)"
+assert "…one row per error, path plus message" \
+  "$([[ "$(grep -c '^validate	projects/b/tasks/task-00[12]-[ab].md	' .loopd/validate-baseline.txt)" -eq 2 ]] && echo 0 || echo 1)"
+run --baseline
+assert "an uncommitted baseline is read raw, with a warning" "$([[ $RC -eq 1 ]] && [[ "$(saw 'baseline not read — .loopd/validate-baseline.txt has uncommitted changes')" == 0 ]] && echo 0 || echo 1)"
+BGIT project-manager add -A && BGIT project-manager commit -qm baseline
+run --baseline
+assert "a baseline last committed by a role is read raw" "$([[ $RC -eq 1 ]] && [[ "$(saw 'last committed by project-manager, not a human')" == 0 ]] && echo 0 || echo 1)"
+LONE="$TMP/lone"; mkdir -p "$LONE/scripts" "$LONE/agents"; cp "$(dirname "$VALIDATOR")/validate-baseline.sh" "$LONE/scripts/"
+printf '# roster\n' > "$LONE/agents/index.md"
+LONE_RC=0; LONE_OUT="$(bash -c '. "$1"; vb_trusted . .loopd/validate-baseline.txt' _ "$LONE/scripts/validate-baseline.sh")" || LONE_RC=$?
+assert "outside the plugin tree no agent list is trusted, so a role's baseline stays unread" \
+  "$([[ $LONE_RC -eq 1 && "$LONE_OUT" == *"agent list is unreadable"* ]] && echo 0 || echo 1)"
+ln -s "$(dirname "$VALIDATOR")/validate-baseline.sh" "$LONE/linked.sh"
+assert "…while a link to the plugin's own copy still names the role" \
+  "$([[ "$(bash -c '. "$1"; vb_trusted . .loopd/validate-baseline.txt' _ "$LONE/linked.sh" || true)" == *"by project-manager, not a human"* ]] && echo 0 || echo 1)"
+BGIT Alice commit -q --allow-empty -m noop; echo >> .loopd/validate-baseline.txt; BGIT Alice commit -qam human
+run --baseline
+assert "every error baselined => exit 0" "$([[ $RC -eq 0 ]] && echo 0 || echo 1)"
+assert "…the summary line is byte-identical, N = all errors" "$(grep -qxF "$SUMMARY" <<<"$OUT" && grep -qxF "$SUMMARY" <<<"$RAW" && echo 0 || echo 1)"
+assert "…and the counts follow it on their own line" "$([[ "$(grep -A1 -xF "$SUMMARY" <<<"$OUT")" == "$SUMMARY"$'\n''validate-bundle: baselined 2, new 0, fixed 0.' ]] && echo 0 || echo 1)"
+assert "…naming no baselined error" "$(grep -q '  ERROR  ' <<<"$OUT" && echo 1 || echo 0)"
+run
+assert "without --baseline: today's raw output and exit code" "$([[ $RC -eq 1 && "$OUT" == "$RAW" ]] && echo 0 || echo 1)"
+btask task-001-a activ; printf -- '---\ntype: Task\ntitle: a\nstatus: activ\n---\n' > projects/b/tasks/task-001-a.md
+run --baseline
+assert "a second, different error in a baselined file => exit 1" "$([[ $RC -eq 1 ]] && echo 0 || echo 1)"
+assert "…naming only the new one" "$([[ "$(grep -c '  ERROR  ' <<<"$OUT")" -eq 1 ]] && [[ "$(saw 'missing required field: timestamp')" == 0 ]] && echo 0 || echo 1)"
+assert "…counted" "$(saw 'validate-bundle: baselined 2, new 1, fixed 0.')"
+btask task-001-a activ; btask task-002-b done "c1" "c1"
+run --baseline
+assert "the same error twice where the baseline has it once => new 1 (multiset)" "$([[ $RC -eq 1 ]] && [[ "$(saw 'baselined 2, new 1, fixed 0.')" == 0 ]] && echo 0 || echo 1)"
+btask task-002-b done
+run --baseline
+assert "a fixed error counts on a full run" "$([[ $RC -eq 0 ]] && [[ "$(saw 'validate-bundle: baselined 1, new 0, fixed 1.')" == 0 ]] && echo 0 || echo 1)"
+run --baseline projects/b/tasks/task-001-a.md
+assert "a scoped run compares only the rows of the paths it checked" "$(saw 'validate-bundle: baselined 1, new 0.')"
+assert "…and prints no fixed" "$(grep -q 'fixed' <<<"$OUT" && echo 1 || echo 0)"
+btask task-003-c activ
+run --baseline --changed
+assert "--changed sees the new error and not the other file's fixed row" "$([[ $RC -eq 1 ]] && [[ "$(saw 'validate-bundle: baselined 0, new 1.')" == 0 ]] && echo 0 || echo 1)"
+btask task-003-c ready; btask task-002-b done "c1"
+sed 's/(one of: [^)]*)/(one of: draft ready done)/' .loopd/validate-baseline.txt > "$TMP/bl.old" && mv "$TMP/bl.old" .loopd/validate-baseline.txt
+BGIT Alice commit -qam "an older release's list"
+assert "the fixture's list really differs from today's" "$(grep -q 'one of: draft ready done)' .loopd/validate-baseline.txt && echo 0 || echo 1)"
+run --baseline
+assert "a changed '(one of: …)' list neither adds nor fixes a row" "$([[ $RC -eq 0 ]] && [[ "$(saw 'baselined 2, new 0, fixed 0.')" == 0 ]] && echo 0 || echo 1)"
+run --write-baseline "$TMP/pre.txt"
+assert "--write-baseline <file> writes that file and leaves the tracked one" "$([[ $RC -eq 0 && -f "$TMP/pre.txt" && -z "$(BGIT Alice status --porcelain)" ]] && echo 0 || echo 1)"
+run --against "$TMP/pre.txt"
+assert "--against <file> => exit 0 when nothing is new" "$([[ $RC -eq 0 ]] && [[ "$(saw 'baselined 2, new 0, fixed 0.')" == 0 ]] && echo 0 || echo 1)"
+btask task-003-c activ
+run --against "$TMP/pre.txt"
+assert "--against <file> => exit 1 naming each new error" "$([[ $RC -eq 1 ]] && [[ "$(saw "status 'activ' is not valid")" == 0 ]] && [[ "$(grep -c '  ERROR  ' <<<"$OUT")" -eq 1 ]] && echo 0 || echo 1)"
+run --against "$TMP/missing.txt"
+assert "--against a missing file => exit 2" "$([[ $RC -eq 2 ]] && echo 0 || echo 1)"
+run --baseline --against "$TMP/pre.txt"
+assert "--baseline with --against => exit 2" "$([[ $RC -eq 2 ]] && echo 0 || echo 1)"
+cp .loopd/validate-baseline.txt "$TMP/bl.keep"
+run --write-baseline "$TMP/a.txt" --write-baseline
+assert "a repeated --write-baseline => exit 2, writing nothing" \
+  "$([[ $RC -eq 2 && ! -e "$TMP/a.txt" ]] && cmp -s .loopd/validate-baseline.txt "$TMP/bl.keep" && echo 0 || echo 1)"
+cp projects/b/tasks/task-001-a.md "$TMP/doc.keep"
+run --write-baseline projects/b/tasks/task-001-a.md
+assert "--write-baseline over a file it did not write => exit 2, untouched" \
+  "$([[ $RC -eq 2 ]] && cmp -s projects/b/tasks/task-001-a.md "$TMP/doc.keep" && echo 0 || echo 1)"
+run --write-baseline .loopd
+assert "…and over a directory" "$([[ $RC -eq 2 ]] && echo 0 || echo 1)"
+: > "$TMP/empty.txt"; run --write-baseline "$TMP/empty.txt"
+assert "an empty file (mktemp's) is written" "$([[ $RC -eq 0 && -s "$TMP/empty.txt" ]] && echo 0 || echo 1)"
+for flag in --skip-worktree --assume-unchanged; do
+  BGIT Alice update-index "$flag" .loopd/validate-baseline.txt
+  run --write-baseline
+  assert "$flag: the fixture's edit reads clean" "$([[ -z "$(BGIT Alice status --porcelain -- .loopd)" ]] && echo 0 || echo 1)"
+  run --baseline
+  assert "…and the baseline is read raw" "$([[ $RC -eq 1 ]] && [[ "$(saw 'baseline not read')" == 0 ]] && echo 0 || echo 1)"
+  BGIT Alice update-index "${flag/--/--no-}" .loopd/validate-baseline.txt
+  BGIT Alice checkout -- .loopd/validate-baseline.txt
+done
+run --write-baseline; BGIT project-manager commit -qam "a role's baseline"
+FORGED="$(BGIT Alice cat-file commit HEAD | sed 's/^author project-manager/author Alice/' | BGIT Alice hash-object -t commit -w --stdin)"
+BGIT Alice replace HEAD "$FORGED"
+assert "the fixture's replace ref shows a human author" "$([[ "$(BGIT Alice log -1 --format=%an)" == Alice ]] && echo 0 || echo 1)"
+run --baseline
+assert "…and a replace ref does not launder a role's commit" "$([[ $RC -eq 1 ]] && [[ "$(saw 'by project-manager, not a human')" == 0 ]] && echo 0 || echo 1)"
+cd "$B"
+
 echo "== refusing to run outside an instance root =="
 mkdir -p "$TMP/notabundle" && cd "$TMP/notabundle"
 set +e; bash "$VALIDATOR" >/dev/null 2>&1; OUTSIDE=$?; set -e

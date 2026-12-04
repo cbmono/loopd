@@ -4,9 +4,10 @@
 #   kb-sweep-due.sh --dispatched <n> [--in-flight <n>] [--cataloguer-in-flight] [--instance DIR] | --cached
 #
 # Due only when the tick dispatched nothing, no cataloguer is in flight, a slot is free
-# under maxAgentsInFlight, and `build-kb-index.sh --check` reports >=1 ERROR; on 0 it prints
-# the trigger line and the error list (the cataloguer's brief). Each walk is stamped in
-# $AB_KB_STAMP until knowledge/ or the checker changes; with errors, kbSweepIntervalHours (24) at most.
+# under maxAgentsInFlight, and `build-kb-index.sh --check` reports >=1 ERROR outside the `knowledge`
+# rows of a trusted $AB_VALIDATE_BASELINE; on 0 it prints the trigger line and those errors (the
+# cataloguer's brief). Each walk is stamped in $AB_KB_STAMP until knowledge/, the checker or the
+# baseline changes; with errors, kbSweepIntervalHours (24) at most.
 # Exit: 0 due · 1 not due (reason on stderr; `KB SWEEP CACHED:` on stdout) · 2 unknown.
 # `--cached` reads that stamp alone, no gate, no walk. Why: project-manager.md step 7, docs/pm-design.md#step-7.
 set -uo pipefail
@@ -43,6 +44,7 @@ here="$(cd "$(dirname "$self")" 2>/dev/null && pwd)" || here=""
 [ -n "$here" ] && { [ "$cached" = 1 ] || [ -f "$here/build-kb-index.sh" ]; } \
   || { echo "kb-sweep-due: build-kb-index.sh not found beside this script" >&2; exit 2; }
 . "$here/bundle-paths.sh" || exit 2
+[ "$cached" = 1 ] || . "$here/validate-baseline.sh" || exit 2
 
 iv="$(bash "$here/resolve-config.sh" --instance "$inst" kbSweepIntervalHours 2>/dev/null)" || iv=""
 case "$iv" in
@@ -66,6 +68,8 @@ fi
 [ "$cat_inflight" -eq 0 ] || not_due "a cataloguer is already in flight"
 cap="$(bash "$here/resolve-max-agents.sh" --instance "$inst" 2>/dev/null)" || cap=4
 [ "$inflight" -lt "$cap" ] || not_due "$inflight agent(s) in flight at the cap of $cap"
+bl_sig=none; fresh=0
+! vb_trusted "$inst" "$AB_VALIDATE_BASELINE" >/dev/null || bl_sig="$(cksum < "$inst/$AB_VALIDATE_BASELINE" | tr -d ' \t')"
 
 # A bundle whose .gitignore predates the stamp gets no cache: an untracked stamp is a dirty tree.
 ignored() { ! git -C "$inst" rev-parse --git-dir >/dev/null 2>&1 \
@@ -77,9 +81,13 @@ if [ -d "$inst/knowledge" ] && ignored && mkdir -p "$inst/$AB_DIR" 2>/dev/null \
   [ -f "$stamp" ] && [ "$stamp" -nt "$ref" ] && rm -f "$stamp"
   # find, not `-nt`: bash 3.2's `-nt` compares whole seconds. The scripts are the checker's own.
   if [ -f "$stamp" ] && newer="$(find -H "$inst/knowledge" "$here/build-kb-index.sh" "$here/bundle-paths.sh" \
-       "$here/plugin-name.sh" -newer "$stamp" -print -quit 2>/dev/null)" && [ -z "$newer" ]; then
+       "$here/plugin-name.sh" "$here/validate-baseline.sh" -newer "$stamp" -print -quit 2>/dev/null)" && [ -z "$newer" ]; then
     read -r st_at st_epoch < "$stamp"
     st_err="$(sed -n '2s/^errors=\([0-9]*\).*/\1/p' "$stamp")"
+    st_bl="$(sed -n '2s/.* baseline=\([^ ]*\).*/\1/p' "$stamp")"
+    [ "${st_bl:-none}" = "$bl_sig" ] && fresh=1
+  fi
+  if [ "$fresh" = 1 ]; then
     [ "${st_err:-0}" -gt 0 ] \
       || not_due "cached, stamp $st_at — nothing under knowledge/ changed since that clean check"
     # The interval runs on the epoch inside the stamp, not its mtime, which the -newer gate owns.
@@ -98,11 +106,16 @@ summary="$(printf '%s\n' "$out" | grep -E '^build-kb-index: [0-9]+ error' | tail
 errors="$(printf '%s' "$summary" | sed -n 's/^build-kb-index: \([0-9]*\) error.*/\1/p')"
 warns="$(printf '%s' "$summary" | sed -n 's/.*, \([0-9]*\) warning.*/\1/p')"
 case "$errors" in ""|*[!0-9]*) echo "kb-sweep-due: build-kb-index.sh printed no error count" >&2; exit 2 ;; esac
+if [ "$bl_sig" != none ]; then
+  cmp="$(vb_compare <(printf '%s\n' "$out" | vb_rows_from_report) <(vb_section "$inst/$AB_VALIDATE_BASELINE" knowledge))"
+  errors="$(tail -1 <<<"$cmp" | cut -f3)"
+  out="$(printf '%s\n' "$cmp" | awk -F'\t' '$1 == "NEW" { printf "  ERROR  %s\n         %s\n", $2, $3 }')"
+fi
 errlist() { printf '%s\n' "$out" | awk -v lim="$1" '
   /^  ERROR  / { n++; if (lim == 0 || n <= lim) { print; if ((getline nxt) > 0) print nxt } next }
   END { if (lim > 0 && n > lim) printf "  ... and %d more.\n", n - lim }'; }
 # touch -r keeps the pre-walk mtime, so a doc edited mid-walk stays newer than the stamp.
-if [ -n "$ref" ] && { head -1 "$ref"; printf 'errors=%s warnings=%s\n' "$errors" "${warns:-0}"; errlist 0; } \
+if [ -n "$ref" ] && { head -1 "$ref"; printf 'errors=%s warnings=%s baseline=%s\n' "$errors" "${warns:-0}" "$bl_sig"; errlist 0; } \
      > "$stamp.$$.w" && touch -r "$ref" "$stamp.$$.w"; then mv -f "$stamp.$$.w" "$stamp"; fi
 [ "$errors" -gt 0 ] || not_due "$errors error(s) — the index and the documents agree"
 
