@@ -327,7 +327,7 @@ toks() { # <page> -> one "<verb> <id>" per token of its all-at-once line, ranges
   sed -n 's/^All items at once, with the recommendations: `\(.*\)`$/\1/p' "$1" | tr ';' '\n' | awk '
     { v = $1; for (i = 2; i <= NF; i++) { n = split($i, r, "-"); for (j = r[1]; j <= r[n]; j++) print v, j } }'
 }
-has_tok() { toks "$1" | grep -qx "$2 $(rid "$1" "$3")" && echo in || echo out; }
+has_tok() { grep -qx "$2 $(rid "$1" "$3")" <<<"$(toks "$1")" && echo in || echo out; }
 ok "the ungranted drafts' prom tokens are in the line" "$(has_tok "$P1" prom 'Plain A')/$(has_tok "$P1" prom 'Plain D')" in/in
 ok "…a 'do not promote yet' grant's is not"           "$(has_tok "$P1" prom 'Held B')" out
 ok "…nor a grant with no deferring words (D1)"         "$(has_tok "$P1" prom 'Neutral C')" out
