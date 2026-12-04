@@ -3,7 +3,13 @@
 # tick-phases.test.sh — plugin/scripts/tick-phases.sh splits one tick's own tokens by phase.
 #
 # THE PROPERTIES:
-#   * A MESSAGE TAKES THE PHASE ITS CALLS NAME: one phase classifies it; none, or two, is UNKNOWN.
+#   * A MESSAGE TAKES THE PHASE ITS CALLS NAME: one phase classifies it; none is UNKNOWN.
+#   * A FILE CALL (Read, Edit, Write, a Bash argument) TAKES ITS FILE'S ROW: a step file its step, a
+#     project.md or design.md refine; SCHEMA.md or a task doc adds no phase and, alone, takes the nearest
+#     earlier single-phase message's, skipping mixed and UNKNOWN ones.
+#   * TWO OR MORE PHASES SPLIT EVENLY, remainder to the first in PHASE_NAMES order, so the sum holds;
+#     step-file reads only are entry; --no-split keeps a mixed message UNKNOWN.
+#   * A CHILD JOINS ITS OWN Agent CALL'S PHASE; moved.<rule> prints what each rule took out of UNKNOWN.
 #   * A HEREDOC BODY RUNS NOTHING, so a quoted `record --idle` neither classifies nor marks idle.
 #   * CHILDREN JOIN BY toolUseId: a grandchild sums into its child; unfinished or unmatched is
 #     children_unfound and summed nowhere.
@@ -78,12 +84,12 @@ ok "the tick id comes from the first user message"     "$(kv "$L" tick)" "$TICK"
 ok "the plugin version comes from the script paths"    "$(kv "$L" version)" 9.9.9
 ok "entry: wrapped, quoted lock acquire + digest, counted once" "$(kv "$L" entry.tokens)" 13
 ok "entry cached is the cache reads, apart"            "$(kv "$L" entry.cached)" 100
-ok "refine: a keyed row beats its bare one, plus a launch" "$(kv "$L" refine.tokens)" 25
+ok "refine: keyed row, launch, task-doc grep after it, half a split" "$(kv "$L" refine.tokens)" $((25 + 37 + 25))
 ok "dispatch-monitor: agent-sessions, escaped space"   "$(kv "$L" dispatch-monitor.tokens)" 61
-ok "reflect: bash -x session-sweep after a cd"                 "$(kv "$L" reflect.tokens)" 73
+ok "reflect: bash -x session-sweep after a cd, half a split"   "$(kv "$L" reflect.tokens)" $((73 + 24))
 ok "render: quoted record --close on a continued line"        "$(kv "$L" render.tokens)" 85
-ok "UNKNOWN: unclassified, mixed, heredoc, text only"  "$(kv "$L" UNKNOWN.tokens)" $((37 + 49 + 97 + 100))
-ok "UNKNOWN cached"                                    "$(kv "$L" UNKNOWN.cached)" 2400
+ok "UNKNOWN: heredoc, text only"                       "$(kv "$L" UNKNOWN.tokens)" $((97 + 100))
+ok "UNKNOWN cached"                                    "$(kv "$L" UNKNOWN.cached)" 1700
 ok "record --idle echoed, in a heredoc or for another id: not idle" "$(kv "$L" idle)" 0
 ok "child + grandchild join the launching phase"       "$(kv "$L" refine.children)" "$KIDS"
 ok "no child lands anywhere else"                      "$(kv "$L" UNKNOWN.children)" 0
@@ -116,6 +122,53 @@ RR_SID="0a1b2c3d-8888-2222-3333-444455556666"
 L="$(bash "$TP" "$D/$RR_SID.jsonl" --store-dir "$EMPTY")"
 ok "step 4's resolve-reviewer.sh is dispatch-monitor, never UNKNOWN" "$(kv "$L" dispatch-monitor.tokens)/$(kv "$L" UNKNOWN.tokens)" 13/0
 
+tool() { jq -nc --arg id "$1" --arg n "$2" --arg f "$3" '{type: "tool_use", id: $id, name: $n, input: {file_path: $f}}'; }
+calls() { jq -sc . ; }
+F_SID="0a1b2c3d-4444-2222-3333-444455556666"
+{
+  user "Tick id: \`tick-20260101T004000Z-fi01\`"
+  msg f1 0 0 1 0 "$(tool x1 Read /b/.loopd/SCHEMA.md | calls)"
+  msg f2 0 0 2 0 "$(bash_ x2 "sed -n 1,20p projects/p/design.md")"
+  msg f3 0 0 4 0 "$(tool x3 Edit /b/projects/p/tasks/task-001.md | calls)"
+  msg f4 0 0 8 0 "$(tool x4 Read "$S/../skills/tick-steps/step-3-dispatch.md" | calls)"
+  msg f5 0 0 16 0 "$(tool x5 Write /b/projects/p/tasks/task-002.md | calls)"
+  msg f6 0 0 32 0 "$(tool x6 Edit "$S/../skills/tick-steps/step-8-render.md" | calls)"
+  msg f7 0 0 64 0 "$(tool x7 Read /b/projects/p/tasks/task-003.md | calls)"
+  msg f8 0 0 128 0 "$(tool x8 Write /b/projects/p/project.md | calls)"
+  msg f9 0 0 256 0 "$( { tool x9 Read /b/.loopd/SCHEMA.md; bash_ x10 "$S/tick-lock.sh acquire" | jq -c '.[]'; } | calls)"
+  msg f10 0 0 512 0 "$(bash_ x11 "ls -la /b")"
+} > "$D/$F_SID.jsonl"
+L="$(bash "$TP" "$D/$F_SID.jsonl" --store-dir "$EMPTY")"
+ok "a lone SCHEMA read first and an unclassified command stay UNKNOWN" "$(kv "$L" UNKNOWN.tokens)" $((1 + 512))
+ok "refine: a sed of design.md, a Write of project.md, a task-doc Edit after" "$(kv "$L" refine.tokens)" $((2 + 4 + 128))
+ok "dispatch-monitor: a step-file Read, a task-doc Write after"  "$(kv "$L" dispatch-monitor.tokens)" $((8 + 16))
+ok "render: a step-file Edit, a task-doc Read after"     "$(kv "$L" render.tokens)" $((32 + 64))
+ok "a SCHEMA read beside a phased call changes nothing"  "$(kv "$L" entry.tokens)" 256
+ok "moved: file paths, and task docs by the nearest earlier" "$(kv "$L" moved.path)/$(kv "$L" moved.nearest)" $((2 + 32 + 128))/$((4 + 16 + 64))
+
+M_SID="0a1b2c3d-3333-2222-3333-444455556666"
+{
+  user "Tick id: \`tick-20260101T005000Z-mx01\`"
+  msg g1 0 0 1000 0 "$(bash_ y1 "$S/tick-delta.sh digest")"
+  msg g2 0 0 101 7 "$(bash_ y2 "$S/kb-usage.sh && $S/build-board.sh")"
+  msg g3 0 0 2000 0 "$(tool y3 Read /b/.loopd/SCHEMA.md | calls)"
+  msg g4 0 0 4000 0 "$( { tool y4 Read /p/tick-steps/step-2-refine-drafts.md; tool y5 Read /p/tick-steps/step-5-reflect-merges.md; } | calls)"
+  msg g5 0 0 10000 0 "$( { bash_ y6 "$S/check-dispatch.sh /b" | jq -c '.[]'; jq -nc '{type: "tool_use", id: "tu_cat", name: "Agent", input: {subagent_type: "loopd:cataloguer"}}'; } | calls)"
+} > "$D/$M_SID.jsonl"
+mkdir -p "$D/$M_SID/subagents"
+{ user "child"; msg c_m1 0 0 300 0 '[]'; } > "$D/$M_SID/subagents/agent-m1.jsonl"
+echo '{"toolUseId": "tu_cat", "finished": true, "spawnDepth": 1}' > "$D/$M_SID/subagents/agent-m1.meta.json"
+L="$(bash "$TP" "$D/$M_SID.jsonl" --store-dir "$EMPTY")"
+ok "split: odd 101 tokens and 7 cached, remainder to reflect" "$(kv "$L" reflect.tokens)/$(kv "$L" render.tokens)/$(kv "$L" reflect.cached)/$(kv "$L" render.cached)" "$((51 + 5000))/50/4/3"
+ok "a lone SCHEMA read skips the mixed message; step files only is entry" "$(kv "$L" entry.tokens)" $((1000 + 2000 + 4000))
+ok "the other half of an Agent message split"            "$(kv "$L" dispatch-monitor.tokens)/$(kv "$L" UNKNOWN.tokens)" 5000/0
+ok "a child of a mixed message joins its own Agent call" "$(kv "$L" reflect.children)/$(kv "$L" UNKNOWN.children)" 300/0
+ok "the split keeps the sum"                             "$(kv "$L" sum)/$(kv "$L" reconcile)" 17101/ok
+ok "moved: split, step files to entry, nearest, child"   "$(kv "$L" moved.split)/$(kv "$L" moved.entry)/$(kv "$L" moved.nearest)/$(kv "$L" moved.agent)" 10101/4000/2000/300
+L="$(bash "$TP" "$D/$M_SID.jsonl" --store-dir "$EMPTY" --no-split)"
+ok "--no-split keeps both mixed messages UNKNOWN"        "$(kv "$L" UNKNOWN.tokens)/$(kv "$L" UNKNOWN.cached)/$(kv "$L" moved.split)" 10101/7/0
+ok "--no-split: the child still joins its Agent call"    "$(kv "$L" reflect.children)/$(kv "$L" entry.tokens)" 300/7000
+
 user "no brief here" > "$D/0a1b2c3d-7777-2222-3333-444455556666.jsonl"
 ok "no Tick id is UNKNOWN, exit 1"                     "$(bash "$TP" "$D/0a1b2c3d-7777-2222-3333-444455556666.jsonl" >/dev/null; echo $?)" 1
 
@@ -135,6 +188,7 @@ ok "window: full and idle apart"                       "$(kv "$F" ticks)/$(kv "$
 ok "window: full sum and mean"                         "$(kv "$F" render.tokens)/$(kv "$F" render.tokens_mean)" 85/85
 ok "window: idle sum"                                  "$(kv "$I" entry.tokens)" 26
 ok "window: sources and mismatches counted"            "$(kv "$F" transcript)/$(kv "$F" mismatch)" 1/0
+ok "window: moved tokens summed"                       "$(kv "$F" moved.nearest)/$(kv "$F" moved.split)" 37/49
 W="$(bash "$TP" --window 2026-01-01T00:15Z 2026-01-01T00:25Z --bundle "$B" --projects-dir "$P" --store-dir "$EMPTY")"
 ok "window: minute bounds are whole minutes, [00:15, 00:25)" "$(kv "$(sed -n 1p <<<"$W")" ticks)/$(kv "$(sed -n 1p <<<"$W")" covered)" 1/1
 ok "window: a bad date is a usage error, exit 3"       "$(bash "$TP" --window yesterday 2026-01-02 --bundle "$B" >/dev/null 2>&1; echo $?)" 3

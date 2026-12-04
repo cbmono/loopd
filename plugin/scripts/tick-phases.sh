@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# tick-phases.sh — ONE PM tick's own tokens split by phase: each assistant message takes the phase
-# of the scripts, commands and step files its tool calls name (PHASES); none, or two, is UNKNOWN. Children
-# (<session>/subagents/agent-*.jsonl) join their launching message's phase by toolUseId, and the
-# tick-cost row (session-usage.sh) is reconciled: store = phases + children, transcript = phases.
+# tick-phases.sh — ONE PM tick's own tokens split by phase: each assistant message takes the phase of the
+# scripts, commands and files its calls name (PHASES); two or more split evenly, step files only is entry, a
+# nearest row only takes the last single-phase message's, none is UNKNOWN. Children join their Agent call's
+# phase by toolUseId; the tick-cost row is reconciled: store = phases + children, transcript = phases.
 #
-#   tick-phases.sh <transcript> [--store-dir <dir>]
-#   tick-phases.sh --window <from> <to> --bundle <root> [--projects-dir <dir>] [--store-dir <dir>]
+#   tick-phases.sh <transcript> [--store-dir <dir>] [--no-split]
+#   tick-phases.sh --window <from> <to> --bundle <root> [--projects-dir <dir>] [--store-dir <dir>] [--no-split]
 #
 # Exit: 0 printed · 1 UNKNOWN (no jq, unreadable, no Tick id) · 3 usage. Reasoning: tick-oversight-cost/task-001.
 set -uo pipefail
@@ -13,8 +13,10 @@ unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 3
 
-# <phase> <script, command, agent:<type> or read:<file>> [<argument it carries>] — keyed rows first, in order.
+# <phase or nearest> <script, command, agent:<type>, read:<file> or path:<glob>> [<argument it carries>] — keyed rows first, in order.
 PHASES='
+nearest          read:SCHEMA.md
+nearest          path:projects/*/tasks/*.md
 entry            tick-lock.sh     acquire
 entry            ledger-fold.sh   heal
 entry            tick-delta.sh    check
@@ -39,6 +41,8 @@ refine           resolve-effort.sh plan-architect
 refine           verified-facts.sh
 refine           agent:plan-architect
 refine           read:step-2-refine-drafts.md
+refine           path:projects/*/project.md
+refine           path:projects/*/design.md
 dispatch-monitor agent-sessions.sh
 dispatch-monitor check-dispatch.sh
 dispatch-monitor dispatch-brief.sh
@@ -119,12 +123,13 @@ cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
 store="$cfg/plugins/store"; pdir="$cfg/projects"
 command -v jq >/dev/null 2>&1 || unknown "no jq"
 TABLE="$(printf '%s\n' "$PHASES" | jq -Rnc '[inputs | [splits(" +")] | map(select(. != ""))
-  | select(length >= 2) | {p: .[0], s: .[1], a: .[2]}]')" || exit 3
+  | select(length >= 2) | {p: .[0], s: .[1], a: .[2]}
+  | if (.s | startswith("path:")) then .re = ("(^|/)" + (.s[5:] | gsub("\\."; "\\.") | gsub("\\*"; "[^/]*")) + "$") else . end]')" || exit 3
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/tickphases.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/none"
 
-# One file in, one object out: {tick, idle, versions, msgs: {id: {t, c, p, k: [tool ids]}}}.
+# One file in, one object out: {tick, idle, versions, msgs: {id: {t, c, k: [tool ids], ag: {id: phase}, ph: [phases], r: rule, old}}}.
 SCAN='
 def words: [scan("(?:\"[^\"]*\"|\u0027[^\u0027]*\u0027|\\\\.|[^\\s\"\u0027\\\\])+") | gsub("[\"\u0027]"; "") | gsub("\\\\(?<c>.)"; "\(.c)")];
 def unwrap: until(length == 0 or (.[0] | test("^(bash|sh|zsh|env|exec|command|nohup|time)$") | not);
@@ -134,10 +139,15 @@ def calls: [gsub("<<-?[ \t]*[\"\u0027]?(?<t>[A-Za-z_]+)[\"\u0027]?(?<r>[^\n]*)\n
   | select(length > 0) | {s: (.[0] | sub(".*/"; "")), a: .[1:]}];
 def phase($c): [$table[] | . as $r | select($r.s == $c.s and ($r.a == null or ($c.a | index($r.a)) != null))]
   | (map(select(.a != null)) + map(select(.a == null))) | .[0].p;
+def file($f; $rd): ($f | tostring) as $f
+  | ([$table[] | select(.re != null) | . as $r | select($f | test($r.re)) | .p][0]) as $pp
+  | if $pp != null then {p: $pp, o: false, s: false}
+    else phase({s: ("read:" + ($f | sub(".*/"; ""))), a: []}) as $rp | {p: $rp, o: ($rd and $rp != "nearest"), s: ($rd and $rp != "nearest")} end;
 def tool_phases: if .name == "Bash" then (.input.command // "" | tostring | calls
-    | map(phase(.), (.a[] | sub(".*/"; "") | phase({s: ("read:" + .), a: []}))))
-  elif .name == "Read" then [phase({s: ("read:" + (.input.file_path // "" | tostring | sub(".*/"; ""))), a: []})]
-  elif .name == "Agent" or .name == "Task" then [phase({s: ("agent:" + (.input.subagent_type // "" | tostring | sub("^[^:]*:"; ""))), a: []})]
+    | map({p: phase(.), o: true, s: false}, (.a[] | file(.; true))))
+  elif .name == "Read" then [file(.input.file_path // ""; true)]
+  elif .name == "Edit" or .name == "Write" then [file(.input.file_path // ""; false)]
+  elif .name == "Agent" or .name == "Task" then [{p: phase({s: ("agent:" + (.input.subagent_type // "" | tostring | sub("^[^:]*:"; ""))), a: []}), o: true, s: false}]
   else [] end;
 def usage_of: (.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.output_tokens // 0);
 reduce (inputs | fromjson? | select(type == "object")) as $l
@@ -149,11 +159,13 @@ reduce (inputs | fromjson? | select(type == "object")) as $l
     else . end)
    | if $l.type == "assistant" and ($l.message.id | type) == "string" then
        $l.message.id as $m
+       | (if .msgs[$m] == null then .msgs[$m].i = (.msgs | length) else . end)
        | (if ($l.message.usage | type) == "object" then
             .msgs[$m].t = ($l.message.usage | usage_of) | .msgs[$m].c = ($l.message.usage.cache_read_input_tokens // 0)
           else . end)
        | reduce ($l.message.content[]? | select(.type == "tool_use")) as $b (.;
-           .msgs[$m].k += [$b.id] | .msgs[$m].p += ($b | tool_phases)
+           .msgs[$m].k += [$b.id] | .msgs[$m].q += ($b | tool_phases)
+           | (if $b.name == "Agent" or $b.name == "Task" then .msgs[$m].ag[$b.id] = ($b | tool_phases[0].p) else . end)
            | if $b.name == "Bash" then
                ($b.input.command // "" | tostring) as $cmd
                | .versions += [$cmd | scan("/([0-9]+\\.[0-9]+\\.[0-9]+[^/ ]*)/scripts/")[0]]
@@ -162,11 +174,22 @@ reduce (inputs | fromjson? | select(type == "object")) as $l
              else . end)
      else . end)
   | .versions |= unique
-  | .msgs |= with_entries(.value |= {t: (.t // 0), c: (.c // 0), k: (.k // []),
-      p: ((.p // []) | map(select(. != null)) | unique | if length == 1 then .[0] else "UNKNOWN" end)})
+  | .msgs |= with_entries(.value |= {i: (.i // 0), t: (.t // 0), c: (.c // 0), k: (.k // []), ag: (.ag // {}),
+      q: ((.q // []) | map(select(.p != null)))})
+  | reduce (.msgs | to_entries | sort_by(.value.i)[]) as $e (.last = null;
+      ($e.value.q | map(select(.p != "nearest"))) as $q | ($q | map(.p) | unique) as $P
+      | ($q | map(select(.o) | .p) | unique) as $O
+      | (if ($P | length) == 1 then {ph: $P, r: (if $O == $P then null else "path" end)}
+         elif ($P | length) > 1 and all($q[]; .s) then {ph: ["entry"], r: "entry"}
+         elif ($P | length) > 1 then {ph: (if $split then $P else [] end), r: "split"}
+         elif .last != null and any($e.value.q[]; .p == "nearest") then {ph: [.last], r: "nearest"}
+         else {ph: [], r: null} end) as $res
+      | .msgs[$e.key] += $res + {old: (if ($O | length) == 1 then $O[0] else "UNKNOWN" end)} | del(.msgs[$e.key].q)
+      | if ($res.ph | length) == 1 then .last = $res.ph[0] else . end)
+  | del(.last, .seen_user)
 '
 
-scan() { jq -Rn --argjson table "$TABLE" "$SCAN" "$1" 2>/dev/null; }
+scan() { jq -Rn --argjson table "$TABLE" --argjson split "$split" "$SCAN" "$1" 2>/dev/null; }
 
 # <transcript> -> one key=value line for that tick, or exit 1
 one() {
@@ -191,7 +214,12 @@ one() {
   line="$(jq -rn --slurpfile p "$TMP/parent.json" --slurpfile k "$TMP/kids.jsonl" \
     --arg sid "$sid" --arg src "$src" --arg row "$row" --arg names "$PHASE_NAMES" '
     $p[0] as $p | ($names | split(" ")) as $names
-    | ([$p.msgs | to_entries[] | .value.p as $ph | .value.k[] | {key: ., value: $ph}] | from_entries) as $where
+    | def share($x; $n; $i): ($x - $x % $n) / $n + (if $i == 0 then $x % $n else 0 end);
+      def own($m): ($m.ph | sort_by(. as $x | $names | index($x))) as $P | ($P | length) as $n
+        | if $n == 0 then [{ph: "UNKNOWN", t: $m.t, c: $m.c}]
+          else [range($n) as $i | {ph: $P[$i], t: share($m.t; $n; $i), c: share($m.c; $n; $i)}] end;
+    ([$p.msgs[] | . as $m | (if ($m.ph | length) == 1 then $m.ph[0] else "UNKNOWN" end) as $mp
+       | $m.k[] | {key: ., value: {n: ($m.ag[.] // $mp), o: $m.old}}] | from_entries) as $where
     | ([$k[] | select(.s != null) | .a as $a | .s.msgs[].k[] | {key: ., value: $a}] | from_entries) as $inkid
     | def top($a; $n): ([$k[] | select(.a == $a)][0]) as $c
         | if $c == null or $n > 8 then null elif ($where[$c.id // ""]) != null then $c.a
@@ -199,21 +227,28 @@ one() {
       def total($c): [($c.s.msgs // {})[] | .t] | add // 0;
     ([$k[] | {a, ok: (.fin and .s != null), top: top(.a; 0), n: total(.)}]) as $kids
     | ($kids | map(select(.ok and .top != null))) as $found
-    | ([$found[] | .top as $t | {ph: $where[[$k[] | select(.a == $t)][0].id], n}]) as $byph
-    | ([$p.msgs[]]) as $ms
+    | ([$found[] | .top as $t | $where[[$k[] | select(.a == $t)][0].id] as $w | {ph: $w.n, o: $w.o, n}]) as $byph
+    | ([$p.msgs[] | own(.)[]]) as $ms
+    | ([$p.msgs[] | select(.old == "UNKNOWN" and (.ph | length) > 0)]) as $mv
     | ($names | map(. as $n | {key: $n, value: {
-        t: ([$ms[] | select(.p == $n) | .t] | add // 0),
-        c: ([$ms[] | select(.p == $n) | .c] | add // 0),
+        t: ([$ms[] | select(.ph == $n) | .t] | add // 0),
+        c: ([$ms[] | select(.ph == $n) | .c] | add // 0),
         ch: ([$byph[] | select(.ph == $n) | .n] | add // 0)}}) | from_entries) as $ph
     | ([$ph[] | .t] | add) as $own | ([$ph[] | .ch] | add) as $kidt
     | (if $src == "store" then $own + $kidt else $own end) as $sum
     | "tick=\($p.tick) session=\($sid) idle=\(if $p.idle then 1 else 0 end) version=\($p.versions | if length == 0 then "-" else join("+") end) "
       + ([$names[] as $n | "\($n).tokens=\($ph[$n].t) \($n).cached=\($ph[$n].c) \($n).children=\($ph[$n].ch)"] | join(" "))
+      + ([("path", "nearest", "split", "entry") as $r | " moved.\($r)=\([$mv[] | select(.r == $r) | .t] | add // 0)"] | join(""))
+      + " moved.agent=\([$byph[] | select(.o == "UNKNOWN" and .ph != "UNKNOWN") | .n] | add // 0)"
       + " children=\($found | length) children_unfound=\(($kids | length) - ($found | length))"
       + " source=\($src) row=\($row) sum=\($sum) reconcile=\(if $row == "UNKNOWN" then "UNKNOWN" elif ($row | tonumber) == $sum then "ok" else "mismatch" end)"
   ')" || unknown "cannot combine $t"
   printf '%s\n' "$line"
 }
+
+split=true; args=()
+for x in "$@"; do if [ "$x" = --no-split ]; then split=false; else args+=("$x"); fi; done
+set -- ${args[@]+"${args[@]}"}
 
 if [ "${1:-}" != "--window" ]; then
   t="${1:-}"; [ -n "$t" ] || usage; shift
@@ -263,7 +298,7 @@ done < "$TMP/ticks"
 awk -v from="$from" -v to="$to" -v cov="$covered" -v miss="$missed" -v names="$PHASE_NAMES" '
   { delete kv; for (i = 1; i <= NF; i++) { j = index($i, "="); kv[substr($i, 1, j - 1)] = substr($i, j + 1) }
     c = kv["idle"] == 1 ? "idle" : "full"; n[c]++; ver[kv["version"]]++
-    for (k in kv) if (k ~ /\.(tokens|cached|children)$/ || k == "children" || k == "children_unfound") s[c, k] += kv[k]
+    for (k in kv) if (k ~ /\.(tokens|cached|children)$/ || k ~ /^moved\./ || k == "children" || k == "children_unfound") s[c, k] += kv[k]
     src[c, kv["source"]]++; if (kv["reconcile"] == "mismatch") mis[c]++ }
   END {
     v = ""; for (x in ver) v = v (v == "" ? "" : ",") x ":" ver[x]
@@ -272,6 +307,7 @@ awk -v from="$from" -v to="$to" -v cov="$covered" -v miss="$missed" -v names="$P
     for (ci = 1; ci <= 2; ci++) { c = ci == 1 ? "full" : "idle"; t = n[c] + 0; out = c " ticks=" t
       for (p = 1; p <= np; p++) for (f = 1; f <= 3; f++) { m = f == 1 ? "tokens" : f == 2 ? "cached" : "children"; k = P[p] "." m
         out = out " " k "=" s[c, k] + 0 " " k "_mean=" (t ? int(s[c, k] / t + 0.5) : "-") }
+      nm = split("path nearest split entry agent", M, " "); for (i = 1; i <= nm; i++) out = out " moved." M[i] "=" s[c, "moved." M[i]] + 0
       printf "%s children=%d children_unfound=%d store=%d transcript=%d none=%d mismatch=%d\n", out,
         s[c, "children"], s[c, "children_unfound"], src[c, "store"], src[c, "transcript"], src[c, "none"], mis[c] }
   }' "$TMP/lines"
