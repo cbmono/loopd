@@ -231,7 +231,7 @@ One module side or the other, told apart by the session's working directory and 
 
 | Side | Where | When | Writes | Sends |
 |---|---|---|---|---|
-| **PM** | the cwd holds `instance.config.json` (a bundle root) and the session runs as no agent (`$.session.info().agentType` empty, so a tick `tick-spawn.sh` starts with `--agent` never repoints the key) | `session.start` | `loopd.pm.<bundle root>` = `{ sessionId, at }` | nothing |
+| **PM** | the cwd holds `instance.config.json` (a bundle root) and the session runs as no agent (`$.session.info().agentType` empty, so a tick `tick-spawn.sh` starts with `--agent` never repoints the key; a lookup that fails writes nothing) | `session.start` | `loopd.pm.<bundle root>` = `{ sessionId, at }` | nothing |
 | **role agent** | the cwd is a linked worktree of a repo `link-repos.sh` marked (`<repo>/.git/loopd-bundle` names the bundle) | every `turn.complete` of the **main loop** (a subagent's turn, `agentId` set, is skipped) | `loopd.signal.<session id>` = `{ bundle, cwd, at, turns, durationMs, reason, isAborted, delivered }` | **one** line to the session `loopd.pm.<bundle>` names |
 
 The line, exactly one per `turn.complete`, is the same delivery the `SendMessage` tool makes:

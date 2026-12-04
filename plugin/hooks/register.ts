@@ -1812,15 +1812,16 @@ function read_gitdir(line: string): string {
   return line.slice('gitdir:'.length).trim()
 }
 
+// Throws when the engine gives no usable record: an unknown session must not take the key.
 async function agentType($: any): Promise<string> {
-  let info: any = null
-  try { info = await $.session.info() } catch { info = null }
-  return info && typeof info === 'object' ? raw(info.agentType) : ''
+  const info = await $.session.info()
+  if (!info || typeof info !== 'object') throw new Error('session.info gave no record')
+  return raw(info.agentType)
 }
 
 // PM side, session.start: a session that starts in a bundle root, not as an agent, is that
-// bundle's PM for as long as it is the newest one written. Anywhere else this does nothing.
-// Fails open: a throw here is caught by the one session.start hook below and the event goes on.
+// bundle's PM for as long as it is the newest one written. Anywhere else, or when the agent
+// lookup fails, this does nothing. A throw is caught here and the event goes on.
 async function signalStart($: any): Promise<void> {
   try {
     const cwd = await cwdOf($)

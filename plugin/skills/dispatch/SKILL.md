@@ -177,7 +177,7 @@ the next bare `/loopd:dispatch` starts it again.
 |---|---|
 | **`/loopd:dispatch once`** | one tick, no cadence. Nothing is created, nothing scheduled; step 2 waits for its close. |
 | **`/loopd:dispatch dry-run`** | `once`, with the tick briefed DRY RUN: steps 1–2 and a report, no role agent spawned, no target repo written. |
-| **`/loopd:dispatch stop`** | end the loop: `CronDelete` every listed job whose prompt names `/loopd:dispatch` — this skill's own, a human's `/loop`, or a pending one-shot extra fire — and cancel any pending wakeup; then step 5. |
+| **`/loopd:dispatch stop`** | end the loop: `CronDelete` every listed job whose prompt names `/loopd:dispatch` — this skill's own, a human's `/loop`, or a pending one-shot extra fire — and cancel any pending wakeup; then step 5. With no job listed, a later `loopd-signal:` line runs nothing. |
 | **`/loop /loopd:dispatch`** | no interval ⇒ `/loop`'s dynamic mode — the model paces its own iterations instead of a clock doing it. The right shape for a quiet bundle whose passes would mostly find nothing. Precondition 2 creates no cron under it; step 3 is the cadence. |
 
 **Under the cron, or a `/loop` with an interval, steps 0 and 1 are ONE call — the pass:**
@@ -216,8 +216,11 @@ and a dynamic `/loop` keep steps 0 and 1 as written below.
 reaper's 24 extra fires a UTC day; the lock keeps one pass at a time per clone.
 `/loopd:dispatch stop` remains the explicit stop.
 
-**A `loopd-signal:` line arriving in this session is a wake: run the pass ONCE as a
-`wanted` fire** — `dispatch-pass.sh --gap <gap> --extra` — and act on its last `stage:` line
+**A `loopd-signal:` line arriving in this session is a wake, but only while the loop
+runs.** `CronList` first: when no recurring job names `/loopd:dispatch` and no `/loop` with
+an interval drives this session — after `/loopd:dispatch stop`, under `once` or `dry-run`,
+or under `/loop`'s dynamic mode — the line runs nothing: print it and end the turn. Otherwise
+**run the pass ONCE as a `wanted` fire** — `dispatch-pass.sh --gap <gap> --extra` — and act on its last `stage:` line
 by the table above, a `tick-wanted` line arming the extra fire as step 0 says. One pass per
 line, never a retry, and nothing else on the line's say-so: it names a role session whose
 turn ended, and the tick settles that session at step 4. `--extra` makes the reaper count

@@ -1012,7 +1012,8 @@ one-shot `/loopd:dispatch <gap> wanted` at that tick's expected close (its spawn
 of `ticks.tsv` column 4 over full ticks, doubling past each miss), at most one pending and at
 most 24 a UTC day per clone. The next tick this clone mints, idle or full, clears the marker. A role session's turn also
 sends the loop session a `loopd-signal:` line (the signal mod; a spawned tick never takes its
-`loopd.pm.<bundle>` key), and the loop runs one `dispatch-pass.sh --extra` on it, counted in
+`loopd.pm.<bundle>` key), and while a recurring `/loopd:dispatch` job or an interval `/loop`
+drives the session (never after `stop`) it runs one `dispatch-pass.sh --extra` on it, counted in
 the same 24: with no tick live it spawns within 2 minutes, an undelivered line waits for the
 next cron fire, and the bound is at least 60 s, never seconds.
 The reaper also prints `deadline <task-id> Q<n> <ISO 8601>` once per clone for an owner
