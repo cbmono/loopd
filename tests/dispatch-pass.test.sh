@@ -52,6 +52,7 @@ echo "spawned: stub"; exit "${SPAWN_RC:-0}"
 EOF
 stub session-sweep.sh <<'EOF'
 [ -z "${SWEEP_OUT:-}" ] || printf '%b\n' "$SWEEP_OUT"
+[ "${SWEEP_RC:-0}" -eq 0 ] || { echo "session-sweep: cannot read this bundle's sessions — nothing stopped" >&2; exit "$SWEEP_RC"; }
 EOF
 stub prune-state.sh <<'EOF'
 echo "prune: 0 files, 0 bytes"
@@ -160,6 +161,10 @@ ok "a plain stop stays idle and goes on --swept" "$(last_stage)|$(has "$(cat "$T
 echo "== the trap releases the lock on every exit before the spawn =="
 fresh; CHECK_RC=0 COMMIT_RC=1 run
 ok "failing commit: idle rc 2, lock released, no spawn" "$RC|$(last_stage)|$(locked)|$(spawns)" "2|stage: idle rc=2|no|0"
+fresh; CHECK_RC=0 SWEEP_RC=2 run
+ok "failing sweep: idle rc 2, nothing recorded, lock released, no spawn" \
+  "$RC|$(last_stage)|$(has "$(calls)" 'tick-delta.sh record')|$(locked)|$(spawns)" "2|stage: idle rc=2|no|no|0"
+ok "…its exit and stderr are reported" "$(has "$OUT" "session-sweep.sh exited 2 — session-sweep: cannot read this bundle's sessions")" yes
 fresh; CHECK_RC=0 RECORD_RC=1 run
 ok "failing record: idle rc 2, lock released, no spawn" "$RC|$(last_stage)|$(locked)|$(spawns)" "2|stage: idle rc=2|no|0"
 fresh; git clone -q -b main "$O" "$TMP/other$n"; git -C "$TMP/other$n" commit -q --allow-empty -m ahead; git -C "$TMP/other$n" push -q origin HEAD:main

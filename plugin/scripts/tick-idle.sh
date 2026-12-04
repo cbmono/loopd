@@ -5,8 +5,8 @@
 # tick) also gets an `idle` ticks.tsv row with tokens 0. Releases nothing: the lock is the caller's.
 #   tick-idle.sh [--instance DIR] [--tick-id ID]
 # Exit: 0 idle recorded · 1 a full tick is owed, nothing recorded (a `U` line, a rebase in progress, or a
-#       sweep line `handed-off`, `stopped … stalled`, `escalated`) · 2 a step failed (`record --idle`,
-#       the commit, the push, `record`) · 3 usage. Reasoning: dispatcher-in-code/task-001 (D7-D9).
+#       sweep line `handed-off`, `stopped … stalled`, `escalated`) · 2 a step failed, nothing recorded
+#       when it is the sweep (the sweep, `record --idle`, the commit, the push, `record`) · 3 usage. Reasoning: dispatcher-in-code/task-001 (D7-D9).
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -35,7 +35,9 @@ for d in rebase-merge rebase-apply; do
   [ -d "$(git -C "$inst" rev-parse --path-format=absolute --git-path "$d" 2>/dev/null)" ] && full "a rebase in progress"
 done
 
-swept="$(bash "$HERE/session-sweep.sh" "$inst" 2>/dev/null)"
+err="$(mktemp "${TMPDIR:-/tmp}/tick-idle.XXXXXX")" || fail "mktemp failed"
+trap 'rm -f "$err"' EXIT
+swept="$(bash "$HERE/session-sweep.sh" "$inst" 2>"$err")" || fail "session-sweep.sh exited $? — $(head -n1 "$err")"
 [ -z "$swept" ] || printf '%s\n' "$swept"
 grep -qE '^(handed-off |escalated |stopped .* stalled)' <<<"$swept" && full "the sweep edited a task"
 bash "$HERE/prune-state.sh" "$inst" --apply --offline >/dev/null 2>&1
