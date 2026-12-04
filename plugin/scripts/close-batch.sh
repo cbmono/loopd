@@ -6,11 +6,12 @@
 #          close-batch.sh preflight <slug>... [-- <path>...]
 #          close-batch.sh validate <slug>... [-- <path>...]
 #          close-batch.sh commit <slug>... [-- <path>...]
-#
+#   <path>: a dependent projects/*/tasks/*.md or projects/*/phases/*.md, nothing wider.
 # Exit: 0 go · 1 refused, named on stdout · 2 usage, or not a bundle root
 # Reasoning: session-friction/task-006; tests/close-project-launcher.test.sh drives it.
 set -uo pipefail
 unset CDPATH
+git() { GIT_LITERAL_PATHSPECS=1 command git "$@"; }
 here="$(dirname "${BASH_SOURCE[0]:-$0}")"
 . "$here/bundle-paths.sh" || exit 2
 
@@ -30,6 +31,9 @@ while [ "$#" -gt 0 ]; do
   SLUGS+=("$1"); shift
 done
 [ "${#SLUGS[@]}" -gt 0 ] || usage
+for p in ${EXTRA[@]+"${EXTRA[@]}"}; do
+  case "$p" in *..*|*[!A-Za-z0-9._/-]*) usage ;; projects/*/tasks/*.md|projects/*/phases/*.md) ;; *) usage ;; esac
+done
 [ "$cmd" != state ] || [ "${#SLUGS[@]}" -eq 1 ] || usage
 
 SHARED=("$AB_LEDGER" "$AB_LEDGER_DIR" "$AB_DIR/upstream-proposals.md" projects/CLOSED.md objectives knowledge)

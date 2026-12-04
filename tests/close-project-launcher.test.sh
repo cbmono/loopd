@@ -474,6 +474,10 @@ ok "…an untouched slug fresh"                      "$(bash "$BATCH" state keep
 ok "…and a slug that is only part of a marked one fresh" "$(bash "$BATCH" state epsi)" fresh
 rb state ../keep
 ok "a slug that is a path is refused"              "$RC" 2
+rb validate gamma -- .
+ok "…and a dependent wider than one task doc"      "$RC" 2
+rb validate gamma -- ':(glob)projects/**'
+ok "…or pathspec magic"                            "$RC" 2
 rb preflight epsilon keep
 ok "a batch mixing fresh with a re-run is refused" "$RC" 1
 rb preflight delta epsilon
