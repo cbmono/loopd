@@ -3,7 +3,7 @@
 # scripts, commands and files its calls name (PHASES); two or more split evenly, step files only is entry, a
 # nearest row only takes the last single-phase message's, none is UNKNOWN. Children join their Agent call's
 # phase by toolUseId; the tick-cost row is reconciled: store = phases + children, transcript = phases.
-# --window: an `idle` row with tokens 0 is a dispatch-pass.sh idle pass, no transcript: covered, idle, `passes=`.
+# --window: an `idle` row with tokens 0 is an idle pass (`passes=`); `launcher` sums the /loopd:dispatch sessions.
 #
 #   tick-phases.sh <transcript> [--store-dir <dir>] [--no-split]
 #   tick-phases.sh --window <from> <to> --bundle <root> [--projects-dir <dir>] [--store-dir <dir>] [--no-split]
@@ -313,3 +313,17 @@ awk -v from="$from" -v to="$to" -v cov="$covered" -v miss="$missed" -v names="$P
       printf "%s children=%d children_unfound=%d store=%d transcript=%d none=%d mismatch=%d passes=%d\n", out,
         s[c, "children"], s[c, "children_unfound"], src[c, "store"], src[c, "transcript"], src[c, "none"], mis[c], src[c, "pass"] }
   }' "$TMP/lines"
+
+lb="$(cd -P "$bundle" && pwd -P)"
+find -H "$pdir" -mindepth 2 -maxdepth 2 -name '*.jsonl' -type f -print0 2>/dev/null \
+  | xargs -0 grep -l -F '/loopd:dispatch' 2>/dev/null | grep -vxF -f <(cut -f2 "$TMP/index") > "$TMP/cands"
+while IFS= read -r f; do
+  jq -Rn --arg b "$lb" --arg a "$from" --arg z "$to" '[inputs | fromjson? | select(type == "object")] as $l
+    | select(any($l[]; .type == "user" and .cwd == $b and (.message.content | type) == "string"
+        and (.message.content | test("<command-name>/loopd:dispatch</command-name>|^/loopd:dispatch( |$)"))))
+    | [$l[] | select(.type == "assistant" and (.message.id | type) == "string" and (.message.usage | type) == "object")
+        | {id: .message.id, ts: (.timestamp // "" | tostring | sub("\\.[0-9]+Z$"; "Z")), u: .message.usage}]
+    | group_by(.id) | map(.[-1] | select(.ts >= $a and .ts < $z)) | select(length > 0)
+    | {t: (map(.u | (.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.output_tokens // 0)) | add),
+       c: (map(.u.cache_read_input_tokens // 0) | add)}' "$f" 2>/dev/null
+done < "$TMP/cands" | jq -rs '"launcher sessions=\(length) tokens=\(map(.t) | add // 0) cached=\(map(.c) | add // 0)"'

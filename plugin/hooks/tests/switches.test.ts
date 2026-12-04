@@ -17,6 +17,7 @@ function stubs(on: any, w: World) {
   on('session.start', () => ({ cwd: BUNDLE }))
   on('session.cwd', () => ({ value: BUNDLE }))
   on('session.id', () => ({ value: SID }))
+  on('session.info', () => ({ value: { transcriptPath: '' } }))
   on('ui.log', (_$: any, e: any) => { w.logged.push(e.text); return { value: undefined } })
   on('command.register', (_$: any, e: any) => { w.registered.push(e.name); return { value: undefined } })
   on('store.get', (_$: any, e: any) => ({ value: w.store.get(e.key) }))

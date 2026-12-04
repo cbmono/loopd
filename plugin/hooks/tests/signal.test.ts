@@ -40,10 +40,11 @@ function pmRecorded(w: World) { w.store.set('loopd.pm.' + BUNDLE, { sessionId: P
 
 // Every stub the mod's hooks can reach, registered before the first call on `$`.
 // `delivered` is what the engine answers each session.send with.
-function stubs(on: any, w: World, cwd: string, sid: string, delivered = true) {
+function stubs(on: any, w: World, cwd: string, sid: string, delivered = true, info: any = { value: { transcriptPath: '' } }) {
   on('session.start', () => ({ cwd }))
   on('session.cwd', () => ({ value: cwd }))
   on('session.id', () => ({ value: sid }))
+  on('session.info', () => info)
   on('store.get', (_$: any, e: any) => ({ value: w.store.get(e.key) }))
   on('store.set', (_$: any, e: any) => { w.store.set(e.key, e.value); return { value: undefined } })
   on('fs.exists', (_$: any, e: any) => ({ value: w.files.has(e.path) || w.dirs.has(e.path) }))
@@ -88,6 +89,26 @@ test('PM side: a session that starts in a bundle root records itself under loopd
   expect([...w.store.keys()]).toEqual(['loopd.pm.' + BUNDLE])   // no loopd.signal.* for the PM
   expect(w.sends).toEqual([])
   expect(w.reads).toEqual([])        // a bundle root never reads .git, commondir or the marker
+})
+
+test('PM side: a spawned bg tick (a session running as an agent) leaves the /loopd:dispatch session on loopd.pm.<root>', ONLY, async ($, on) => {
+  const w = world()
+  w.files.set(BUNDLE + '/instance.config.json', '{}')
+  pmRecorded(w)
+  stubs(on, w, BUNDLE, 'cccccccc-1111-2222-3333-444444444444', true, { value: { transcriptPath: '', agentType: 'loopd:project-manager' } })
+
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: BUNDLE })
+  expect((w.store.get('loopd.pm.' + BUNDLE) as any).sessionId).toBe(PM_SID)
+})
+
+test('PM side: a session whose agent lookup fails is unknown and leaves loopd.pm.<root> as it was', ONLY, async ($, on) => {
+  const w = world()
+  w.files.set(BUNDLE + '/instance.config.json', '{}')
+  pmRecorded(w)
+  stubs(on, w, BUNDLE, 'cccccccc-1111-2222-3333-444444444444', true, { deny: 'session.info unavailable' })
+
+  await $.session.start({ surface: 'terminal', isInteractive: true, cwd: BUNDLE })
+  expect((w.store.get('loopd.pm.' + BUNDLE) as any).sessionId).toBe(PM_SID)
 })
 
 test('role side: a turn in a marked worktree writes loopd.signal.<sid> and sends the PM exactly one line', ONLY, async ($, on) => {

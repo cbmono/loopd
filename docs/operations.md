@@ -1006,11 +1006,16 @@ changes nothing. **One loop per clone** still holds for the same reason two
 ticks, not loops. Inside one session, the skill's **never two recurring jobs** rule — it creates a
 recurring job only when none naming `/loopd:dispatch` is listed — is what keeps a second
 `/loopd:dispatch`, or a `/loop` typed over a running loop, from doubling the passes.
-The one exception is non-recurring: when an answer or an unblocking merge wrote
-`.loopd/.tick-cost/.tick-wanted` while a tick runs, the reaper's `tick-wanted` line arms one
+The one exception is non-recurring: when an answer, an unblocking merge or a recorded role
+session's finished turn wrote `.loopd/.tick-cost/.tick-wanted` while a tick runs, the reaper's `tick-wanted` line arms one
 one-shot `/loopd:dispatch <gap> wanted` at that tick's expected close (its spawn plus the p75
 of `ticks.tsv` column 4 over full ticks, doubling past each miss), at most one pending and at
-most 24 a UTC day per clone. The next tick this clone mints, idle or full, clears the marker.
+most 24 a UTC day per clone. The next tick this clone mints, idle or full, clears the marker. A role session's turn also
+sends the loop session a `loopd-signal:` line (the signal mod; a spawned tick never takes its
+`loopd.pm.<bundle>` key), and while a recurring `/loopd:dispatch` job or an interval `/loop`
+drives the session (never after `stop`) it runs one `dispatch-pass.sh --extra` on it, counted in
+the same 24: with no tick live it spawns within 2 minutes, an undelivered line waits for the
+next cron fire, and the bound is at least 60 s, never seconds.
 The reaper also prints `deadline <task-id> Q<n> <ISO 8601>` once per clone for an owner
 question whose `Deadline:` is under an hour away or past; the loop session sends one push
 notification per line with that fixed text, or lists it under Needs you when it has no push

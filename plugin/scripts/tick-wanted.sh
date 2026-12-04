@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tick-wanted.sh — write the per-clone `.tick-wanted` marker tick-reap.sh reports, so the loop
 # session can fire its next tick sooner. Never spawns anything: the launcher's fire is the one spawn.
-#   tick-wanted.sh touch  [--instance DIR] [--by <writer>]   (answer.sh, after it records an answer)
+#   tick-wanted.sh touch  [--instance DIR] [--by <writer>]   (answer.sh; hooks/agent-turn-wake.sh --by agent-turn)
 #   tick-wanted.sh merged [--instance DIR] <task-doc>...      (step 5, per task it moved to `done`)
 # `merged` touches only when a `ready` task that dispatchable-ready.sh lists names one of the
 # tasks in its depends_on (a bundle path, with or without its leading slash, or a bare id in the same project).

@@ -3,7 +3,7 @@
 # tick-lock.sh mint and acquire --as loop, then tick-delta.sh check. Check exit 0 runs tick-idle.sh and releases
 # the lock, so no claude session starts; any other exit, a missing script or tick-idle.sh exit 1 spawns the tick.
 # A trap releases the lock on every exit between the acquire and the spawn. --extra goes to the reaper, and a
-# fire whose reap then prints no `tick-wanted` line ends after the reap.
+# fire whose reap then prints no `tick-wanted … · cron` line (a `capped` one included) ends after the reap.
 #   dispatch-pass.sh [--gap <gap>] [--extra] [--instance DIR]
 # Prints the reaper's lines and `stage: <reap|acquire|check|idle|spawn> rc=<n>` lines; the LAST one is the
 # outcome, and the exit is its rc. Reasoning: dispatcher-in-code/task-001 (D1, D4-D6).
@@ -37,7 +37,7 @@ trap 'release; exit 130' INT
 out="$(bash "$HERE/tick-reap.sh" --instance "$inst" --quiet ${extra:+"$extra"} 2>&1)"; rc=$?
 say "$out"
 [ "$rc" -eq 0 ] || end reap "$rc"
-[ -z "$extra" ] || grep -q '^tick-wanted ' <<<"$out" || end reap 0
+[ -z "$extra" ] || grep -q '^tick-wanted .* · cron ' <<<"$out" || end reap 0
 
 id="$(bash "$HERE/tick-lock.sh" mint 2>&1)" || { say "$id"; end acquire 3; }
 out="$(bash "$HERE/tick-lock.sh" acquire --instance "$inst" --as loop --agent project-manager --claimant "$id" 2>&1)"; rc=$?

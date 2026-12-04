@@ -1725,8 +1725,11 @@ function registerPane(on: any) {
 //
 //   · the PM side runs in a bundle root (`<cwd>/instance.config.json` exists). At
 //     session.start it writes `loopd.pm.<bundle root>` = { sessionId, at } to the plugin
-//     store, so a role agent of that bundle can find the session to tell. Newest wins;
-//     a stale entry costs nothing, because a send to a gone session is `isDelivered: false`.
+//     store, so a role agent of that bundle can find the session to tell. Newest wins,
+//     except a session running as an agent (`$.session.info().agentType`, the tick
+//     tick-spawn.sh starts with `--agent`), which writes nothing: the /loopd:dispatch
+//     session keeps the key (dispatcher-in-code D12). A stale entry costs nothing, because
+//     a send to a gone session is `isDelivered: false`.
 //   · the role side runs in a linked worktree of a repo `link-repos.sh` marked. At every
 //     turn.complete of the MAIN loop it resolves the bundle the way the plugin's
 //     deny-destructive.sh guard does — `<cwd>/.git` is a FILE naming the gitdir, the gitdir's
@@ -1809,13 +1812,20 @@ function read_gitdir(line: string): string {
   return line.slice('gitdir:'.length).trim()
 }
 
-// PM side, session.start: a session that starts in a bundle root is that bundle's PM for as
-// long as it is the newest one written. Anywhere else this does nothing. Fails open: a
-// throw here is caught by the one session.start hook below and the event still goes on.
+// Throws when the engine gives no usable record: an unknown session must not take the key.
+async function agentType($: any): Promise<string> {
+  const info = await $.session.info()
+  if (!info || typeof info !== 'object') throw new Error('session.info gave no record')
+  return raw(info.agentType)
+}
+
+// PM side, session.start: a session that starts in a bundle root, not as an agent, is that
+// bundle's PM for as long as it is the newest one written. Anywhere else, or when the agent
+// lookup fails, this does nothing. A throw is caught here and the event goes on.
 async function signalStart($: any): Promise<void> {
   try {
     const cwd = await cwdOf($)
-    if (cwd && await exists($, cwd + '/' + CONFIG)) {
+    if (cwd && await exists($, cwd + '/' + CONFIG) && !(await agentType($))) {
       const sid = await sessionId($)
       if (sid) await $.store.set(PM_KEY + cwd, { sessionId: sid, at: new Date().toISOString() })
     }

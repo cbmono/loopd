@@ -179,6 +179,14 @@
             "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/task-doc-dirty.sh\""
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/agent-turn-wake.sh\""
+          }
+        ]
       }
     ]
   }
