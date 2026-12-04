@@ -1,0 +1,192 @@
+#!/usr/bin/env bash
+#
+# dispatch-pass.test.sh — dispatch-pass.sh and tick-idle.sh against stub scripts that record their calls:
+# the stage order, a spawn on every check exit but 0, the idle path in shell with a `claude` that fails the
+# test if called, the idle ticks.tsv row, the lock released on every exit before the spawn (SIGTERM
+# included), the `stage:` line per stage and exit, --extra, and the conflict and push-rejected refusals.
+# Real dispatch-pass.sh, tick-idle.sh, bundle-paths.sh and lib/tick-cost.sh; a real git bundle and origin.
+# Reasoning: dispatcher-in-code/task-001.
+set -uo pipefail
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+SC="$REPO/plugin/scripts"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/dispatchpass.XXXXXX")" || { echo "dispatch-pass.test: mktemp failed" >&2; exit 2; }
+TMP="$(cd "$TMP" && pwd -P)"
+trap 'rm -rf "$TMP"' EXIT
+pass=0; fail=0
+ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-66s (%s)\n' "$1" "$2"; pass=$((pass+1))
+       else printf '  FAIL  %-66s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi; }
+has() { grep -qF -- "$2" <<<"$1" && echo yes || echo no; }
+
+S="$TMP/scripts"; mkdir -p "$S/lib" "$TMP/bin"
+cp "$SC/dispatch-pass.sh" "$SC/tick-idle.sh" "$SC/bundle-paths.sh" "$S/"
+cp "$SC/lib/tick-cost.sh" "$S/lib/"
+ID=tick-20261204T120000Z-ab12
+stub() { { printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s $*" >> "$TMP/calls"\n' "$1"; cat; } > "$S/$1"; }
+stub tick-reap.sh <<'EOF'
+[ -z "${REAP_OUT:-}" ] || printf '%b\n' "$REAP_OUT"
+exit "${REAP_RC:-0}"
+EOF
+stub tick-lock.sh <<'EOF'
+inst=.; [ "${2:-}" = --instance ] && inst="$3"
+case "$1" in
+  mint) [ "${MINT_RC:-0}" -eq 0 ] || exit "$MINT_RC"; echo "$ID" ;;
+  acquire) [ "${ACQ_RC:-0}" -eq 0 ] || { echo "HELD: stub"; exit "$ACQ_RC"; }
+           printf 'claimant: %s\n%s' "$ID" "${LOCK_EXTRA:-}" > "$inst/.loopd/.tick-lock" ;;
+  release) rm -f "$inst/.loopd/.tick-lock" ;;
+esac
+EOF
+stub tick-delta.sh <<'EOF'
+inst="$3"
+case "$1" in
+  check) [ -z "${CHECK_WAIT:-}" ] || { touch "$TMP/started"; while [ ! -e "$TMP/go" ]; do sleep 0.1; done; }
+         echo "IDLE: fingerprint unchanged — next check in 10m"; exit "${CHECK_RC:-0}" ;;
+  record) case " $* " in
+    *" --idle "*) echo "* TICK idle $ID" >> "$inst/.loopd/log/2026-12.md"; echo "idle: 2026-12-04T12:00:00Z — commit .loopd/log/2026-12.md" ;;
+    *) exit "${RECORD_RC:-0}" ;;
+  esac ;;
+esac
+EOF
+stub tick-spawn.sh <<'EOF'
+echo "spawned: stub"; exit "${SPAWN_RC:-0}"
+EOF
+stub session-sweep.sh <<'EOF'
+[ -z "${SWEEP_OUT:-}" ] || printf '%b\n' "$SWEEP_OUT"
+EOF
+stub prune-state.sh <<'EOF'
+echo "prune: 0 files, 0 bytes"
+EOF
+stub commit-as.sh <<'EOF'
+[ "${COMMIT_RC:-0}" -eq 0 ] || exit "$COMMIT_RC"
+p="${!#}"; git add -- "$p" && git commit -qm "$2" -- "$p"
+EOF
+printf '#!/usr/bin/env bash\necho called >> "$TMP/claude"\nexit 1\n' > "$TMP/bin/claude"
+chmod +x "$S"/*.sh "$TMP/bin/claude"
+export TMP ID PATH="$TMP/bin:$PATH" GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com \
+  GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+
+n=0
+fresh() { # a bundle B with a bare origin, empty call log
+  n=$((n+1)); B="$TMP/b$n"; O="$TMP/o$n.git"
+  git init -q --bare "$O"; git init -q -b main "$B"; mkdir -p "$B/.loopd/log"
+  printf '.tick-lock\n.tick-cost/\n' > "$B/.loopd/.gitignore"; : > "$B/.loopd/log/2026-12.md"
+  git -C "$B" add -A; git -C "$B" commit -qm init; git -C "$B" remote add origin "$O"; git -C "$B" push -q origin main
+  : > "$TMP/calls"; rm -f "$TMP/claude" "$TMP/started" "$TMP/go"
+}
+run() { OUT="$(bash "$S/dispatch-pass.sh" --instance "$B" --gap 10m "$@" 2>&1)"; RC=$?; }
+calls() { cut -d' ' -f1-2 "$TMP/calls" | tr '\n' ',' | sed 's/,$//'; }
+last_stage() { grep '^stage: ' <<<"$OUT" | tail -n1; }
+locked() { [ -e "$B/.loopd/.tick-lock" ] && echo yes || echo no; }
+spawns() { grep -c '^tick-spawn.sh ' "$TMP/calls" | tr -d ' '; }
+
+echo "== order: reap, mint, acquire, check =="
+fresh; CHECK_RC=1 run
+ok "reap, mint, acquire, check, spawn in that order" "$(calls)" \
+  "tick-reap.sh --instance,tick-lock.sh mint,tick-lock.sh acquire,tick-delta.sh check,tick-spawn.sh --instance"
+ok "…reap runs --quiet" "$(has "$(cat "$TMP/calls")" "tick-reap.sh --instance $B --quiet")" yes
+ok "…acquire is --as loop with the minted claimant" \
+  "$(has "$(cat "$TMP/calls")" "tick-lock.sh acquire --instance $B --as loop --agent project-manager --claimant $ID")" yes
+ok "…check carries the gap" "$(has "$(cat "$TMP/calls")" "tick-delta.sh check --instance $B --gap 10m")" yes
+ok "…spawn carries the id and the gap" "$(has "$(cat "$TMP/calls")" "tick-spawn.sh --instance $B --tick $ID --gap 10m")" yes
+
+echo "== a non-0 reap or acquire ends the pass =="
+for r in 1 2 4; do
+  fresh; REAP_OUT="tick x in progress" REAP_RC=$r run
+  ok "reap $r: exit $r, its output, stage line, nothing after" "$RC|$(has "$OUT" 'tick x in progress')|$(last_stage)|$(calls)" \
+    "$r|yes|stage: reap rc=$r|tick-reap.sh --instance"
+done
+for r in 1 2 3; do
+  fresh; ACQ_RC=$r run
+  ok "acquire $r: exit $r, stage line, no check, no spawn" "$RC|$(last_stage)|$(spawns)|$(has "$(calls)" 'tick-delta.sh')" \
+    "$r|stage: acquire rc=$r|0|no"
+done
+fresh; MINT_RC=3 run
+ok "a failed mint is acquire rc 3, nothing acquired" "$RC|$(last_stage)|$(has "$(calls)" 'acquire')" "3|stage: acquire rc=3|no"
+
+echo "== every check exit but 0 spawns exactly once =="
+for r in 1 2 5; do
+  fresh; CHECK_RC=$r run
+  ok "check $r: one spawn, stage spawn rc=0, no idle path" "$(spawns)|$(last_stage)|$(has "$(calls)" 'session-sweep.sh')" "1|stage: spawn rc=0|no"
+done
+fresh; mv "$S/tick-delta.sh" "$S/tick-delta.sh.off"; run; mv "$S/tick-delta.sh.off" "$S/tick-delta.sh"
+ok "a missing tick-delta.sh spawns once (check rc 127)" "$(spawns)|$(has "$OUT" 'stage: check rc=127')" "1|yes"
+for r in 1 3; do
+  fresh; CHECK_RC=1 SPAWN_RC=$r run
+  ok "spawn $r: exit $r, stage spawn rc=$r" "$RC|$(last_stage)" "$r|stage: spawn rc=$r"
+done
+ok "…spawn 3 (refused) releases the lock" "$(locked)" no
+fresh; CHECK_RC=1 SPAWN_RC=1 run
+ok "…spawn 1 (already released) gets no second release" "$(has "$(calls)" 'tick-lock.sh release')" no
+fresh; CHECK_RC=1 run
+ok "…spawn 0 keeps the lock for the tick" "$(locked)" yes
+
+echo "== check 0: the idle path, no claude =="
+fresh; CHECK_RC=0 run
+ok "idle: exit 0, stage idle rc=0" "$RC|$(last_stage)" "0|stage: idle rc=0"
+ok "…sweep, prune, record --idle, commit, record, release in order" \
+  "$(calls | sed 's/^.*tick-delta.sh check,//')" \
+  "session-sweep.sh $B,prune-state.sh $B,tick-delta.sh record,commit-as.sh project-manager,tick-delta.sh record,tick-lock.sh release"
+ok "…prune is --apply --offline" "$(has "$(cat "$TMP/calls")" "prune-state.sh $B --apply --offline")" yes
+ok "…record --idle carries the tick id" "$(has "$(cat "$TMP/calls")" "--idle --tick-id $ID")" yes
+ok "…the ledger file it named is committed" "$(git -C "$B" status --porcelain -- .loopd/log | wc -l | tr -d ' ')" 0
+ok "…and pushed" "$(git -C "$B" rev-parse HEAD)" "$(git -C "$O" rev-parse main)"
+ok "…no claude process started" "$([ -e "$TMP/claude" ] && echo called || echo none)" none
+ok "…no spawn, lock released" "$(spawns)|$(locked)" "0|no"
+ok "…the IDLE line is printed" "$(has "$OUT" 'IDLE: fingerprint unchanged')" yes
+row="$(grep "^$ID	" "$B/.loopd/.tick-cost/ticks.tsv")"
+ok "…a ticks.tsv row for its id: tokens 0, kind idle" "$(cut -f2,7 <<<"$row" | tr '\t' ' ')" "0 idle"
+fresh; git -C "$B" remote remove origin; CHECK_RC=0 run
+ok "no origin: no push, idle rc 0" "$RC|$(last_stage)" "0|stage: idle rc=0"
+
+echo "== wanted.pending is consumed once =="
+fresh; mkdir -p "$B/.loopd/.tick-cost"; echo 3 > "$B/.loopd/.tick-cost/wanted.pending"; CHECK_RC=0 run
+ok "first idle row carries the 3 pending fires, file gone" \
+  "$(tail -n1 "$B/.loopd/.tick-cost/ticks.tsv" | cut -f6)|$([ -e "$B/.loopd/.tick-cost/wanted.pending" ] && echo kept || echo gone)" "3|gone"
+: > "$TMP/calls"; CHECK_RC=0 run
+ok "…the next idle row carries 0" "$(tail -n1 "$B/.loopd/.tick-cost/ticks.tsv" | cut -f6)" 0
+fresh; mkdir -p "$B/.loopd/.tick-cost"; CHECK_RC=0 LOCK_EXTRA=$'session: s-1\n' bash "$S/tick-lock.sh" acquire --instance "$B" >/dev/null
+bash "$S/tick-idle.sh" --instance "$B" --tick-id "$ID" >/dev/null 2>&1
+ok "a lock with session: (a tick's step 0.9) writes no row: the reaper does" \
+  "$(grep -c . "$B/.loopd/.tick-cost/ticks.tsv" 2>/dev/null || echo 0)" 0
+
+echo "== a sweep that edited a task spawns =="
+for l in 'handed-off 1234abcd (3h) busy' 'stopped 1234abcd (3h) stalled' 'escalated 1234abcd (3h) stalled'; do
+  fresh; CHECK_RC=0 SWEEP_OUT="$l" run
+  ok "sweep '${l%% *}': spawn, no record --idle" "$(spawns)|$(has "$(calls)" 'tick-delta.sh record')|$(last_stage)" "1|no|stage: spawn rc=0"
+done
+fresh; CHECK_RC=0 SWEEP_OUT='stopped 1234abcd (3h) finished' run
+ok "a plain stop stays idle and goes on --swept" "$(last_stage)|$(has "$(cat "$TMP/calls")" '--swept stopped 1234abcd (3h) finished')" "stage: idle rc=0|yes"
+
+echo "== the trap releases the lock on every exit before the spawn =="
+fresh; CHECK_RC=0 COMMIT_RC=1 run
+ok "failing commit: idle rc 2, lock released, no spawn" "$RC|$(last_stage)|$(locked)|$(spawns)" "2|stage: idle rc=2|no|0"
+fresh; CHECK_RC=0 RECORD_RC=1 run
+ok "failing record: idle rc 2, lock released, no spawn" "$RC|$(last_stage)|$(locked)|$(spawns)" "2|stage: idle rc=2|no|0"
+fresh; git clone -q "$O" "$TMP/other$n"; git -C "$TMP/other$n" commit -q --allow-empty -m ahead; git -C "$TMP/other$n" push -q origin main
+CHECK_RC=0 run
+ok "rejected push: idle rc 2, lock released, no spawn" "$RC|$(last_stage)|$(locked)|$(spawns)" "2|stage: idle rc=2|no|0"
+ok "…and the fingerprint record is skipped" "$(grep -c '^tick-delta.sh record --instance [^ ]*$' "$TMP/calls" | tr -d ' ')" 0
+fresh; CHECK_WAIT=1 bash "$S/dispatch-pass.sh" --instance "$B" --gap 10m >/dev/null 2>&1 & pid=$!
+i=0; while [ ! -e "$TMP/started" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
+ok "…the pass holds the lock while check runs" "$(locked)" yes
+kill -TERM "$pid"; touch "$TMP/go"; wait "$pid"; RC=$?
+ok "SIGTERM: exit 143, lock released, no spawn" "$RC|$(locked)|$(spawns)" "143|no|0"
+
+echo "== conflicts spawn instead of committing =="
+fresh; git -C "$B" checkout -qb side; echo a > "$B/f"; git -C "$B" add f; git -C "$B" commit -qm a
+git -C "$B" checkout -q main; echo b > "$B/f"; git -C "$B" add f; git -C "$B" commit -qm b
+git -C "$B" merge -q side >/dev/null 2>&1; : > "$TMP/calls"; CHECK_RC=0 run
+ok "a U line: spawn, no commit" "$(spawns)|$(has "$(calls)" 'commit-as.sh')" "1|no"
+fresh; mkdir -p "$B/.git/rebase-merge"; CHECK_RC=0 run
+ok "a rebase in progress: spawn, no commit" "$(spawns)|$(has "$(calls)" 'commit-as.sh')" "1|no"
+
+echo "== --extra =="
+fresh; CHECK_RC=1 REAP_OUT='reaped: x · idle' run --extra
+ok "--extra goes to the reaper" "$(has "$(cat "$TMP/calls")" "tick-reap.sh --instance $B --quiet --extra")" yes
+ok "…no tick-wanted line: stop after the reap" "$RC|$(last_stage)|$(calls)" "0|stage: reap rc=0|tick-reap.sh --instance"
+fresh; CHECK_RC=1 REAP_OUT='tick-wanted 2m · cron 5 12 4 12 * · in 60s · extra 1/24 today' run --extra
+ok "…a tick-wanted line: the pass goes on to spawn" "$(spawns)|$(last_stage)" "1|stage: spawn rc=0"
+
+echo
+echo "dispatch-pass.test: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

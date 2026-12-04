@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# tick-idle.sh — the IDLE path after `tick-delta.sh check` exit 0, for dispatch-pass.sh and the tick's step 0.9:
+# session-sweep.sh, prune-state.sh --apply --offline, `tick-delta.sh record --idle`, a commit of the ledger file
+# it names, a push when `origin` exists, then `tick-delta.sh record`. A lock with no `session:` (a pass, no
+# tick) also gets an `idle` ticks.tsv row with tokens 0. Releases nothing: the lock is the caller's.
+#   tick-idle.sh [--instance DIR] [--tick-id ID]
+# Exit: 0 idle recorded · 1 a full tick is owed, nothing recorded (a `U` line, a rebase in progress, or a
+#       sweep line `handed-off`, `stopped … stalled`, `escalated`) · 2 a step failed (`record --idle`,
+#       the commit, the push, `record`) · 3 usage. Reasoning: dispatcher-in-code/task-001 (D7-D9).
+set -uo pipefail
+unset CDPATH
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+. "$HERE/bundle-paths.sh" || exit 3
+. "$HERE/lib/tick-cost.sh" || exit 3
+
+inst="."; id=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --instance|--tick-id) [ $# -ge 2 ] || { echo "tick-idle: $1 needs a value" >&2; exit 3; } ;;
+  esac
+  case "$1" in
+    --instance) inst="$2"; shift 2 ;;
+    --tick-id) id="$2"; shift 2 ;;
+    *) echo "Usage: $(basename "$0") [--instance DIR] [--tick-id ID]" >&2; exit 3 ;;
+  esac
+done
+[ -d "$inst" ] || { echo "tick-idle: no such instance directory: $inst" >&2; exit 3; }
+inst="$(cd "$inst" && pwd -P)"
+fail() { echo "tick-idle: $1" >&2; exit 2; }
+full() { echo "full tick owed: $1"; exit 1; }
+
+st="$(git -C "$inst" status --porcelain --untracked-files=no 2>/dev/null)" || full "git status unreadable"
+grep -qE '^(U.|.U|AA|DD) ' <<<"$st" && full "a conflicted path in the bundle"
+for d in rebase-merge rebase-apply; do
+  [ -d "$(git -C "$inst" rev-parse --path-format=absolute --git-path "$d" 2>/dev/null)" ] && full "a rebase in progress"
+done
+
+swept="$(bash "$HERE/session-sweep.sh" "$inst" 2>/dev/null)"
+[ -z "$swept" ] || printf '%s\n' "$swept"
+grep -qE '^(handed-off |escalated |stopped .* stalled)' <<<"$swept" && full "the sweep edited a task"
+bash "$HERE/prune-state.sh" "$inst" --apply --offline >/dev/null 2>&1
+
+args=(record --instance "$inst" --idle)
+[ -n "$id" ] && args+=(--tick-id "$id")
+idle() {
+  local a=("${args[@]}"); [ -z "$1" ] || a+=(--swept "$1")
+  out="$(bash "$HERE/tick-delta.sh" "${a[@]}" 2>&1)"
+}
+joined() { paste -sd ';' - | sed 's/;/; /g'; }
+idle "$(printf '%s' "$swept" | joined)"; rc=$?
+if [ "$rc" -eq 1 ] && [ -n "$swept" ]; then
+  idle "$(sed -nE 's/^(stopped [^ ]+ \([^)]*\) [a-z]+).*/\1/p' <<<"$swept" | joined)"; rc=$?
+fi
+[ "$rc" -eq 0 ] || fail "record --idle exited $rc: $out"
+file="${out##* — commit }"
+[ "$file" != "$out" ] && [ -n "$file" ] || fail "record --idle named no ledger file: $out"
+grep -q '^session:' "$inst/$AB_LOCK" 2>/dev/null || [ -z "$id" ] || record_cost "$inst" "$id" 0 0 0 idle
+
+( cd "$inst" && bash "$HERE/commit-as.sh" project-manager "chore: idle tick${id:+ $id} (tick-idle)" --stage -- "$file" ) >/dev/null 2>&1 \
+  || fail "could not commit $file — commit it by name"
+if git -C "$inst" remote get-url origin >/dev/null 2>&1; then
+  git -C "$inst" push --quiet origin HEAD >/dev/null 2>&1 || fail "the push of $file was rejected — the fingerprint is not recorded"
+fi
+bash "$HERE/tick-delta.sh" record --instance "$inst" >/dev/null 2>&1 || fail "tick-delta.sh record failed"
+echo "$out"
+exit 0
