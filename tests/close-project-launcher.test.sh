@@ -28,8 +28,8 @@
 # WHAT IT DOES NOT ASSERT: the frontmatter. `allowed-tools` is documentation, not
 # enforcement (measured twice, 2026-08-23 and 2026-09-08), and the closeout's own grants
 # are unchanged by the split — so what is pinned is that the set grows only on purpose.
-# It has grown twice: `AskUserQuestion` for the no-slug picker, and `resolve-model.sh`, which
-# the launcher always ran ungranted. The equality below
+# It has grown three times: `AskUserQuestion` for the no-slug picker, `resolve-model.sh`, which
+# the launcher always ran ungranted, and the batch's `close-batch.sh` and one `git push` (task-006). The equality below
 # is the whole mechanism — a grant nobody wrote into it is still a failure.
 #
 # ok() follows this directory's convention: it compares actual to expected.
@@ -88,14 +88,17 @@ ok "…slug-plus-flag resolves to the slug" \
 ok "…flags-only carries no slug at all"  "$(in_launcher 'carries no slug at all')" yes
 ok "…routing flags-only to the ask-which branch" \
   "$(in_launcher "precondition 1's \"none was given\" branch")" yes
-ok "…two non-flag tokens are refused"    "$(in_launcher 'two or more non-flag tokens')" yes
+# Replaced by task-006 (D13): "…two non-flag tokens are refused" — several slugs are a batch.
+ok "…several non-flag tokens are several slugs" "$(in_launcher '`alpha beta` is two slugs')" yes
+ok "…a slug named twice is refused"      "$(in_launcher 'a slug named twice')" yes
+ok "…and the old refusal is gone"        "$(in_launcher 'two or more non-flag tokens')" no
 ok "…an unknown flag is refused"         "$(in_launcher 'any `--` token that is neither')" yes
-ok "…and precondition 1 takes the token, not all of the arguments" \
-  "$(in_launcher 'Take the one non-flag token of')" yes
+ok "…and precondition 1 takes the tokens, not all of the arguments" \
+  "$(in_launcher 'Take the non-flag tokens of')" yes
 # NON-VACUITY: the pre-change wording — "Take it from $ARGUMENTS" with no parse — fails it.
 printf -- '## Inputs\n`$ARGUMENTS` = the project slug, plus flags.\n\n## Preconditions\n\n1. **A slug.** Take it from `$ARGUMENTS`.\n2. **The folder exists.**\n\n## The closeout agent'"'"'s brief\n' > "$TMP/preparse.md"
 ok "…while the pre-change wording does not" \
-  "$(has "$TMP/preparse.md" 'Take the one non-flag token of')" no
+  "$(has "$TMP/preparse.md" 'Take the non-flag tokens of')" no
 
 # --- the no-slug path is an INTERACTIVE PICKER ------------------------------------
 # What stood here was a prose list: "offer them, and ask which to close" — one project,
@@ -128,15 +131,25 @@ ok "…before the human picks it, not after" \
   "$(in_launcher 'it is destructive, and the human picks it')" yes
 ok "…and the selection is confirmed before any dispatch" \
   "$(in_launcher 'Confirm before anything is dispatched')" yes
-# SEQUENTIAL, and this is the correctness half: two closeouts in one working tree write
-# the same documents and each commits, which is the collision the tick warning names.
-ok "several closeouts run one at a time"   "$(in_launcher 'Several projects close ONE AT A TIME')" yes
+# ONE BATCH (task-006, D9/D13), still never parallel: two closeouts in one working tree
+# write the same documents and each commits. Replaced here: "several closeouts run one at
+# a time", "…one fresh agent per project, after the previous reports", "…and a stop ends
+# the run rather than continuing", "…handing the rest back to the human".
+ok "several closeouts are one batch"       "$(in_launcher 'Several projects close in ONE batch')" yes
 ok "…never fanned out"                     "$(in_launcher 'Never fan closeouts out in parallel')" yes
-ok "…one fresh agent per project, after the previous reports" \
-  "$(in_launcher 'per project, the next dispatched only after')" yes
-ok "…and a stop ends the run rather than continuing" \
-  "$(in_launcher '**If one stops, the run stops.**')" yes
-ok "…handing the rest back to the human"   "$(in_launcher 'let the human re-invoke for the rest')" yes
+ok "…one agent carrying the list"          "$(in_launcher 'one fresh `'"${PN}:"'project-manager` carrying the list')" yes
+ok "…one knowledge pass, index rebuild, validation and push" \
+  "$(in_launcher 'one knowledge pass, one index rebuild, one validation and one push')" yes
+ok "…keeping one commit per project"       "$(in_launcher 'one commit per project')" yes
+ok "…and a pre-flight escalation on any slug stops it before its first write" \
+  "$(in_launcher 'A pre-flight escalation on ANY slug stops the whole batch before its first write.')" yes
+ok "…the serial rule is gone"              "$(in_launcher 'per project, the next dispatched only after')" no
+ok "the brief stops the whole batch on any slug's escalation" \
+  "$(in_brief 'stop the whole batch')" yes
+ok "…the cataloguer pass runs once for the batch" "$(in_brief '**one** final pass over every slug')" yes
+ok "…and the index rebuild once"           "$(in_brief '**Once for the batch**')" yes
+ok "a single slug is a batch of one, on the same path (D21)" \
+  "$(in_brief 'a single slug is a batch of one, on the same')" yes
 # THE EXPLICIT-SLUG PATH IS UNCHANGED: the picker is the no-slug branch and nothing else.
 ok "a slug on the line skips the picker"   "$(in_launcher 'skip every step here and go straight to precondition 2')" yes
 
@@ -151,6 +164,7 @@ grants() { # <file> -> one grant per line
 EXPECTED_GRANTS='Bash(date:*)
 Bash(${CLAUDE_PLUGIN_ROOT}/scripts/commit-as.sh:*)
 Bash(${CLAUDE_PLUGIN_ROOT}/scripts/close-project-folder.sh:*)
+Bash(${CLAUDE_PLUGIN_ROOT}/scripts/close-batch.sh:*)
 Bash(${CLAUDE_PLUGIN_ROOT}/scripts/decision-stamp.sh:*)
 Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh:*)
 Bash(${CLAUDE_PLUGIN_ROOT}/scripts/prune-worktrees.sh:*)
@@ -165,6 +179,7 @@ Bash(grep:*)
 Bash(git rm:*)
 Bash(git add:*)
 Bash(git log:*)
+Bash(git push:*)
 Bash(ls:*)
 Read
 Write
@@ -317,7 +332,7 @@ ok "brief points back at the launcher's rule" \
 # none of the launcher. Matching the RUNNABLE form (`${CLAUDE_PLUGIN_ROOT}/scripts/...`)
 # and not the bare name is deliberate: the measurement above names `prune-worktrees.sh`
 # as prose, which is a citation and not a step.
-for s in close-project-folder prune-worktrees validate-bundle build-kb-index papercuts commit-as decision-stamp build-awaiting; do
+for s in close-project-folder close-batch prune-worktrees validate-bundle build-kb-index papercuts commit-as decision-stamp build-awaiting; do
   ok "the brief runs $s.sh" \
     "$(grep -qF "\${CLAUDE_PLUGIN_ROOT}/scripts/$s.sh" <<<"$(brief)" && echo yes || echo no)" yes
   ok "…and the launcher does not" \
@@ -342,6 +357,130 @@ printf -- '## Launcher\n\nrun ${CLAUDE_PLUGIN_ROOT}/scripts/validate-bundle.sh -
 ok "the split checker sees a leaked command" \
   "$(awk '/^## The closeout agent.s brief/{exit} {print}' "$TMP/leaky.md" \
      | grep -cF '${CLAUDE_PLUGIN_ROOT}/scripts/validate-bundle.sh' | tr -d ' ')" 1
+
+# --- THE BATCH, DRIVEN: close-batch.sh and the brief's push line in a fixture bundle -----
+BATCH="$REPO/plugin/scripts/close-batch.sh"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+export CONTROL_PLANE_AUTHOR_EMAIL=t@example.com
+G() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -c commit.gpgsign=false "$@"; }
+FX="$TMP/fx"; mkdir -p "$FX" && G init -q --bare -b main "$FX/remote.git"
+B="$FX/b"; mkdir -p "$B" && cd "$B" || exit 2
+mk() { mkdir -p "$(dirname "$1")"; printf -- '---\ntype: %s\ntitle: x\nstatus: %s\ntimestamp: 2026-01-01T00:00:00Z\n%s---\nbody\n' "$2" "$3" "${4:-}" > "$1"; }
+proj() { mk "projects/$1/project.md" Project active; mk "projects/$1/tasks/task-001-a.md" Task done; }
+echo '{}' > instance.config.json; printf 'tmp/\n' > .gitignore
+for p in alpha beta gamma delta epsilon solo; do proj "$p"; done
+mk projects/keep/project.md Project active
+mk projects/keep/tasks/task-001-k.md Task ready 'depends_on: [ /projects/gamma/tasks/task-001-a.md ]
+'
+mk projects/keep/tasks/task-002-old.md Task activ
+mk knowledge/findings/f.md Finding current
+mk objectives/o.md Objective active
+mkdir -p .loopd/log && echo '# ledger' > .loopd/log/2026-12.md && echo '# closed' > projects/CLOSED.md
+G init -q -b main . && G add -A && G commit -qm init && G remote add origin "$FX/remote.git" && G push -q -u origin main
+LEDGER=.loopd/log/2026-12.md
+rb() { OUT="$(bash "$BATCH" "$@" 2>&1)"; RC=$?; }
+close() { # <slug>... — what steps 3 and 7's folder step write, minus the cataloguer
+  local s; for s in "$@"; do G rm -rq "projects/$s"; echo "* Project closed $s" >> "$LEDGER"; echo "## $s" >> projects/CLOSED.md; done
+  echo "closed: $*" >> knowledge/findings/f.md
+}
+remote_head() { G --git-dir="$FX/remote.git" rev-parse main; }
+
+# Q12: a dirty shared path refuses the run before its first write.
+echo '* a tick line nobody committed' >> "$LEDGER"
+rb preflight alpha beta
+ok "pre-flight refuses while the ledger is dirty" "$RC" 1
+ok "…naming it"                                   "$(grep -cxF "  $LEDGER" <<<"$OUT" | tr -d ' ')" 1
+ok "…writing nothing: no pre-run error set"       "$([ -e tmp/close-project/pre-run.txt ] && echo yes || echo no)" no
+ok "…and the dirty line survives"                 "$(grep -c 'nobody committed' "$LEDGER" | tr -d ' ')" 1
+G checkout -q -- "$LEDGER"
+echo x >> knowledge/findings/f.md; rb preflight alpha
+ok "…and while knowledge/ is dirty"               "$RC" 1
+G checkout -q -- knowledge
+rb preflight alpha beta
+ok "a clean tree passes the pre-flight"           "$RC" 0
+ok "…recording the pre-run error set"             "$(head -1 tmp/close-project/pre-run.txt | grep -c 'validate-bundle baseline' | tr -d ' ')" 1
+ok "…which holds the error standing before the run" \
+  "$(grep -c 'task-002-old.md' tmp/close-project/pre-run.txt | tr -d ' ')" 1
+
+# The batch: N commits of only projects/<slug>, then one kb: closeout, then one push.
+base="$(G rev-parse HEAD)"; close alpha beta
+rb validate alpha beta
+ok "a batch with no new error passes, the standing one included" "$RC" 0
+ok "…compared against the pre-run set"            "$(grep -c "baselined 2, new 0, fixed 0" <<<"$OUT" | tr -d ' ')" 1
+rb commit alpha beta
+ok "commit exits 0"                                "$RC" 0
+ok "…N + 1 commits"                                "$(G rev-list --count "$base..HEAD")" 3
+ok "…the slug commits hold only their folder" \
+  "$(for c in HEAD~2 HEAD~1; do G show --name-only --format= "$c" | grep -vc '^projects/\(alpha\|beta\)/' ; done | tr -d ' ' | tr '\n' ' ')" "0 0 "
+ok "…one per slug, in order"                       "$(G log -2 --skip=1 --format=%s | tr '\n' '|')" "chore: close beta project|chore: close alpha project|"
+ok "…then kb: closeout with the shared files" \
+  "$(G log -1 --format=%s)|$(G show --name-only --format= HEAD | sort | tr '\n' ' ')" \
+  "kb: closeout alpha beta|.loopd/log/2026-12.md knowledge/findings/f.md knowledge/index.md projects/CLOSED.md "
+ok "git log -- projects/<slug>/ still finds it"    "$(G log -1 --format=%s -- projects/alpha/)" "chore: close alpha project"
+ok "the tree is clean after the batch"             "$(G status --porcelain | wc -l | tr -d ' ')" 0
+ok "the marker reads committed, against HEAD"      "$(bash "$BATCH" state alpha)" committed
+PUSH="$(grep -m1 -E '^   git push ' "$SKILL" | sed 's/^ *//')"
+ok "the brief's push is plain and never forced"    "$PUSH" "git push origin HEAD"
+read -r -a push_argv <<<"$PUSH"
+G "${push_argv[@]:1}" -q 2>/dev/null
+ok "…and one push lands the batch"                 "$(remote_head)" "$(G rev-parse HEAD)"
+
+other="$FX/other"; G clone -q -b main "$FX/remote.git" "$other" && (cd "$other" && G commit -q --allow-empty -m elsewhere && G push -q origin main)
+moved="$(remote_head)"
+rb preflight solo; close solo; rb validate solo; rb commit solo
+G "${push_argv[@]:1}" -q 2>/dev/null; prc=$?
+ok "the push refuses a non-fast-forward"           "$([ "$prc" -ne 0 ] && echo yes || echo no)" yes
+ok "…leaving the remote where it was"              "$(remote_head)" "$moved"
+G pull -q --rebase origin main 2>/dev/null; G push -q origin HEAD 2>/dev/null
+
+# D21: one slug runs the same pre-run comparison.
+ok "a single slug ran the same comparison" \
+  "$(G log -2 --format=%s | tr '\n' '|')" "kb: closeout solo|chore: close solo project|"
+
+# Q10: a refused validation restores every path it touched, commits and pushes nothing.
+rb preflight gamma; close gamma
+head_before="$(G rev-parse HEAD)"; remote_before="$(remote_head)"
+rb validate gamma
+ok "a new error refuses the batch"                 "$RC" 1
+ok "…naming the slug it points at"                 "$(grep -c 'refused: a new error names gamma' <<<"$OUT" | tr -d ' ')" 1
+ok "…the folder is back in the index and the tree" \
+  "$(G ls-files projects/gamma | wc -l | tr -d ' ')/$([ -f projects/gamma/project.md ] && echo tree)" "2/tree"
+ok "…every touched path restored"                  "$(G status --porcelain | wc -l | tr -d ' ')" 0
+ok "…no commit"                                    "$(G rev-parse HEAD)" "$head_before"
+ok "…and no push"                                  "$(remote_head)" "$remote_before"
+echo rerun > tmp/close-project/mode; close gamma; rb validate gamma
+ok "…while a re-run's refusal restores nothing"    "$([ -f projects/gamma/project.md ] && echo yes || echo no)" no
+G reset -q --hard HEAD
+
+# D14: if commit k fails, stop with no push, name what committed, and re-run per slug.
+rb preflight delta epsilon
+G rm -rq projects/delta; printf '* Project closed delta\n* Project closed epsilon\n' >> "$LEDGER"
+head_before="$(G rev-parse HEAD)"
+rb commit delta epsilon
+ok "a failed commit k stops the batch"             "$RC" 1
+ok "…naming what committed and what did not" \
+  "$(grep -c 'commit of epsilon failed; committed: delta; not committed: epsilon; nothing pushed' <<<"$OUT" | tr -d ' ')" 1
+ok "…with no kb: closeout commit"                  "$(G rev-list --count "$head_before..HEAD")" 1
+ok "the marker: delta committed"                   "$(bash "$BATCH" state delta)" committed
+ok "…epsilon marked"                               "$(bash "$BATCH" state epsilon)" marked
+ok "…an untouched slug fresh"                      "$(bash "$BATCH" state keep)" fresh
+ok "…and a slug that is only part of a marked one fresh" "$(bash "$BATCH" state epsi)" fresh
+rb state ../keep
+ok "a slug that is a path is refused"              "$RC" 2
+rb validate gamma -- .
+ok "…and a dependent wider than one task doc"      "$RC" 2
+rb validate gamma -- ':(glob)projects/**'
+ok "…or pathspec magic"                            "$RC" 2
+ok "a re-run still runs the pre-flight, recording the re-run" \
+  "$(in_brief "still run the pre-flight's \`close-batch.sh preflight\` line")" yes
+NOGIT="$FX/nogit"; mkdir -p "$NOGIT" && echo '{}' > "$NOGIT/instance.config.json"
+OUT="$(cd "$NOGIT" && bash "$BATCH" preflight alpha 2>&1)"; RC=$?
+ok "a failed git status refuses the pre-flight, never reads as clean" "$RC" 2
+rb preflight epsilon keep
+ok "a batch mixing fresh with a re-run is refused" "$RC" 1
+rb preflight delta epsilon
+ok "the re-run of the same batch passes, keeping the dirty ledger" "$RC/$(grep -c 'Project closed epsilon' "$LEDGER" | tr -d ' ')" "0/1"
+cd "$REPO" || exit 2
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

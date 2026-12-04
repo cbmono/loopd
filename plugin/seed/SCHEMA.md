@@ -1627,8 +1627,11 @@ is deliberately reused rather than joined by a "closed-unfinished" sibling: a st
 enum that grows a value per closing mode teaches nothing the reason line does not
 already say.
 
-On the human's OK (in-session, or via `/close-project <slug>`), **closeout** runs
-in this order:
+On the human's OK (in-session, or via `/close-project <slug>...`), **closeout** runs
+in this order — for several slugs as one batch: one `cataloguer` pass, one validation
+against the error set taken before the run, one commit per `projects/<slug>`, then one
+`kb: closeout` commit for the shared files (`close-batch.sh`), then one plain push by the
+closeout agent:
 
 1. **Consolidate knowledge.** A final `cataloguer` pass ensures every durable,
    reusable learning from the project is captured in `knowledge/` (Finding /
@@ -1651,7 +1654,8 @@ in this order:
    fixed, tested scope instead of being improvised from prose.
 
    **Without `retain:`** — `git rm -r projects/<slug>/`, and the same command appends
-   the project's entry to **`projects/CLOSED.md`**, in that same commit. **Git history +
+   the project's entry to **`projects/CLOSED.md`**, committed in the batch's
+   `kb: closeout` commit right after the closing one. **Git history +
    the KB are the record — there is still no `archive/`; what replaces it is an INDEX,
    not a copy.** The full task→PR→Finding trail stays recoverable via `git`. Reversible
    with `git revert`, but treated as final.

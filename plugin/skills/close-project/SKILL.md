@@ -1,9 +1,9 @@
 ---
 name: close-project
 disable-model-invocation: true
-description: Close a completed project — final KB consolidation, log the closeout, roll up status, then remove the project folder (git history + KB are the record; no archive) — or, with `retain: true`, freeze and keep it. With no slug it opens a multi-select picker of the projects and asks whether to run `--force` or `--dry-run`. Human-gated; run once a project's tasks are all done/cancelled.
-argument-hint: [<project-slug>]  [--dry-run] [--force]  — no slug opens the picker
-allowed-tools: Bash(date:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/commit-as.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/close-project-folder.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/decision-stamp.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/prune-worktrees.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/validate-bundle.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/build-kb-index.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/build-awaiting.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/write-snapshot.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/papercuts.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/resolve-model.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/resolve-effort.sh:*), Bash(grep:*), Bash(git rm:*), Bash(git add:*), Bash(git log:*), Bash(ls:*), Read, Write, Edit, Glob, Agent, AskUserQuestion
+description: Close one or more completed projects in one batch — final KB consolidation, log the closeout, roll up status, then remove the project folder (git history + KB are the record; no archive) — or, with `retain: true`, freeze and keep it. With no slug it opens a multi-select picker of the projects and asks whether to run `--force` or `--dry-run`. Human-gated; run once a project's tasks are all done/cancelled.
+argument-hint: [<project-slug>...]  [--dry-run] [--force]  — no slug opens the picker
+allowed-tools: Bash(date:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/commit-as.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/close-project-folder.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/close-batch.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/decision-stamp.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/prune-worktrees.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/validate-bundle.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/build-kb-index.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/build-awaiting.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/write-snapshot.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/papercuts.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/resolve-model.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/resolve-effort.sh:*), Bash(grep:*), Bash(git rm:*), Bash(git add:*), Bash(git log:*), Bash(git push:*), Bash(ls:*), Read, Write, Edit, Glob, Agent, AskUserQuestion
 ---
 
 **Close a completed Project.** This is the human-triggered form of the closeout the
@@ -29,18 +29,18 @@ thrown away. Two decisions never leave this thread, and they are named below.
 > `instance.config.json` — never hardcode org/repo/path literals here.
 
 ## Inputs
-`$ARGUMENTS` = the project slug (the `projects/<slug>/` directory name), plus:
+`$ARGUMENTS` = one or more project slugs (each a `projects/<slug>/` directory name), plus:
 - `--dry-run` — report what closeout *would* do; change nothing.
 - `--force` — proceed even if some tasks are **not** terminal (records which). Use
   sparingly — normally every task should be `done`/`cancelled` first.
 
 **Split the flags off BEFORE the slug is anything.** `$ARGUMENTS` is whitespace-separated
-tokens: every token starting with `--` is a flag, and the one token that is left is the
-slug. So `alpha --dry-run` is the slug `alpha` plus `--dry-run`, and `--dry-run` alone
-carries no slug at all — that is precondition 1's "none was given" branch, not a project
-named `--dry-run`. **Refuse the rest rather than guessing**: two or more non-flag tokens
-(say which you saw and ask which is the slug), and any `--` token that is neither
-`--dry-run` nor `--force` (name it and stop).
+tokens: every token starting with `--` is a flag, and every token that is left is a
+slug. So `alpha --dry-run` is the slug `alpha` plus `--dry-run`, `alpha beta` is two slugs
+closed in one batch, and `--dry-run` alone carries no slug at all — that is
+precondition 1's "none was given" branch, not a project named `--dry-run`. **Refuse the
+rest rather than guessing**: a slug named twice (name it and stop), and
+any `--` token that is neither `--dry-run` nor `--force` (name it and stop).
 
 **No slug at all is the PICKER, not an error** — `/loopd:close-project` with nothing
 (or with flags only) runs "The no-slug path" below. A slug on the line skips it entirely.
@@ -53,13 +53,14 @@ Pass both flags on to the agent verbatim; neither changes what you may look at.
 reads nothing else"; anything not on it belongs to the closeout agent. Both checks below
 are on it.
 
-1. **A slug.** Take the one non-flag token of `$ARGUMENTS` (→ "Inputs" — the flags come
+1. **A slug.** Take the non-flag tokens of `$ARGUMENTS` (→ "Inputs" — the flags come
    off first, so no `--flag` ever reaches the folder probe as part of a path). If none
    was given, `ls projects/` for the **directory names** and run "The no-slug path" below —
    never open one to judge whether it is closeable. That judgement is the agent's
    step 1, which refuses a project whose tasks are still live.
-2. **The folder exists.** Confirm `projects/<slug>/` is there; if it is not, dispatch the
-   agent anyway with `folder absent` in its brief: it finishes a step 7 an earlier
+2. **The folder exists.** Confirm `projects/<slug>/` is there, once per slug — N slugs are
+   N folder probes and nothing more; if one is not, dispatch the
+   agent anyway with `folder absent` for that slug in its brief: it finishes a step 7 an earlier
    closeout handed to the human, or stops and reports. Nothing inside it is read here.
 
 ### The launcher reads nothing else — an ALLOWLIST of two, and everything else is the closeout agent
@@ -67,10 +68,10 @@ are on it.
 **Everything the launcher may look at — this bundle, git, the GitHub API, the network,
 the machine — is exactly these operations:**
 
-1. **The slug** — the non-flag token of `$ARGUMENTS`, or `ls projects/` for the directory
+1. **The slug** — the non-flag tokens of `$ARGUMENTS`, or `ls projects/` for the directory
    names when there is none: precondition 1 above, and nothing wider.
-2. **The folder probe** — that `projects/<slug>/` exists, which is precondition 2 and
-   the whole of it.
+2. **The folder probe** — that `projects/<slug>/` exists, once per slug, which is
+   precondition 2 and the whole of it.
 
 **Anything that is not one of those is the CLOSEOUT AGENT or a SUBAGENT.** That is the
 whole rule, and it is a **category**: a launcher may establish that the thing it is about
@@ -151,29 +152,32 @@ nothing to the explicit-slug path and never runs on it.
 5. **Confirm before anything is dispatched.** Repeat the selection back as one line — the
    projects in the order they will run, the flag, and what `--force` will do if it was
    chosen — and get a yes. Then precondition 2 (the folder probe) for each slug, in that
-   order.
+   order. The selection is then one batch, exactly as if it had been typed as slugs.
 
-### Several projects close ONE AT A TIME
+### Several projects close in ONE batch
 
 **Never fan closeouts out in parallel.** Each one writes the root log, the KB, task
 documents and a project folder in **one working tree**, and each one commits — two at once
 collide exactly as a closeout and a tick do (below), and race each other's index on top.
-So: **one fresh `loopd:project-manager` per project, the next dispatched only after
-the previous has reported.**
+So several slugs are **one fresh `loopd:project-manager` carrying the list**, and that one
+agent runs **one knowledge pass, one index rebuild, one validation and one push** for all
+of them, keeping **one commit per project** (steps 2 and 7 of the brief). This replaced
+"one agent per project, in series": each of those paid its own knowledge pass, index
+rebuild and validation.
 
-**If one stops, the run stops.** A failure, a refusal at step 1, or either escalation ends
-the invocation there: report which projects closed, which one stopped and why, and which
-were **never started**, then let the human re-invoke for the rest. Never continue to the
-next project — an escalation is unanswered until a human answers it, and the projects
-behind it would be closed on an assumption nobody made.
+**A pre-flight escalation on ANY slug stops the whole batch before its first write.** The
+brief's pre-flight tests every slug before anything is written; a refusal at step 1, either
+escalation, or a dirty shared path ends the invocation there with nothing written, and the
+report names the slug that stopped it and why. Answer it, then re-invoke with every slug —
+an escalation is unanswered until a human answers it, and the projects beside it would be
+closed on an assumption nobody made.
 
 ## Dispatch the closeout — one background agent for steps 1–7
 
 Spawn **one fresh `loopd:project-manager`**, in the background, briefed with "The
-closeout agent's brief" below verbatim, the slug, and any `--dry-run`/`--force` flag.
-Namespace it — a bare agent name does not resolve. **Several projects from the picker are
-several dispatches, in series** (→ "Several projects close ONE AT A TIME"), never one agent
-carrying a list. Resolve its model with
+closeout agent's brief" below verbatim, the slugs, and any `--dry-run`/`--force` flag.
+Namespace it — a bare agent name does not resolve. **Several projects are one dispatch
+carrying the list** (→ "Several projects close in ONE batch"), never several agents. Resolve its model with
 `${CLAUDE_PLUGIN_ROOT}/scripts/resolve-model.sh project-manager` and its `effort:` with
 `${CLAUDE_PLUGIN_ROOT}/scripts/resolve-effort.sh project-manager` (nothing printed ⇒ none). **Never wake a completed
 closeout agent with a message** — dispatch a fresh one.
@@ -210,33 +214,58 @@ is, while the log entry still names the human who decided.
 > you did the two checks in "The launcher reads nothing else" above and nothing else, so
 > read what you need from disk rather than from your brief.
 
+> **One batch, every slug in your brief — a single slug is a batch of one, on the same
+> path.** Steps 0, 1, 3, 4 and 6 run per slug; step 2's cataloguer pass and index rebuild
+> run **once** for the batch; step 7 runs the folder step per slug, then **one** validation,
+> the commits and **one** push.
+
 > **`--dry-run` short-circuits every mutation.** Do step 1 (read-only checks),
 > then for steps 2–7 *report exactly what you would do* — do **not** dispatch the
 > cataloguer, run `build-kb-index.sh` without `--check`, edit
 > `log.md`/`index.md`/`project.md`/objective, prune worktrees, rebuild `AWAITING.md`, or
-> commit/remove anything.
+> commit/remove/push anything.
 > Only a run without the flag actually changes state. Step 7's
 > `${CLAUDE_PLUGIN_ROOT}/scripts/close-project-folder.sh <slug>` **without `--apply`** is the one thing you
 > may run: it is report-only by design and prints the exact removal or prune it would
 > perform, which is a better dry-run report than a description of one.
 
-> **A re-run after a handed-over `--apply` finishes step 7 and nothing else.** The marker
-> is step 3's entry: when `git diff -- .loopd/log.md .loopd/log/` adds a **Project closed** entry
-> naming `<slug>`, an earlier closeout ran steps 1–6 and stopped at step 7. Skip steps 0–6
-> and run step 7 — its `--apply` too, unless `projects/<slug>/` is already gone with its
-> deletion staged (`git status --porcelain -- projects/<slug>`); a second `--apply` on a
-> retained folder only re-confirms the stamp and the stanza. Then commit every path that
-> closeout left uncommitted, by explicit path, after `validate-bundle.sh`, then
-> `build-awaiting.sh` and the snapshot. No such entry and no folder ⇒ stop and report.
+> **A re-run finishes step 7 and nothing else.** The marker is per slug, against HEAD:
+> `${CLAUDE_PLUGIN_ROOT}/scripts/close-batch.sh state <slug>` prints `committed` (HEAD's last
+> commit on `projects/<slug>` is its closing commit), `marked` (the ledger's diff against
+> HEAD adds a **Project closed** entry naming it — an earlier run did steps 1–6 and
+> stopped at step 7, or at a failed commit) or `fresh`. When no slug is `fresh`, skip steps
+> 1–6 and the escalation checks, but still run the pre-flight's `close-batch.sh preflight` line —
+> it records the re-run, so a refused `validate` keeps the earlier run's edits — then step
+> 7: `--apply` only for a `marked` slug whose folder is not already gone
+> with its deletion staged (`git status --porcelain -- projects/<slug>`); a second `--apply`
+> on a retained folder only re-confirms the stamp and the stanza. `commit` skips each
+> `committed` slug. A batch mixing `fresh` with the rest is refused by the pre-flight: say
+> so, and name the slugs to re-run alone. No marker and no folder ⇒ stop and report.
 
 0. **Both escalations, before any write — the pre-flight.** This step is the split's, and steps 1–7 below
    are the closeout as it always was. Read `project.md` and every `tasks/*.md`, the
    project's objective, and — unless the project is `retain: true`, which skips step 6
    entirely — the inbound refs step 6 lists. Then answer two questions: would step 4 ask
    about the objective, and does step 6 find a ref whose source task is not `done`?
-   **If either fires and your brief carries no answer to it, write nothing — report the
-   question and stop.** The human answers in the main thread and dispatches a fresh
-   closeout carrying the answer. Neither is ever yours to decide.
+   **If either fires for ANY slug and your brief carries no answer to it, write nothing —
+   report the question, the slug, and stop the whole batch.** The human answers in the
+   main thread and dispatches a fresh closeout carrying the answer.
+   Neither is ever yours to decide.
+
+   **Last, still before any write**, run the batch pre-flight, naming every slug and, after
+   `--`, every dependent task step 6 will edit:
+
+   ```bash
+   ${CLAUDE_PLUGIN_ROOT}/scripts/close-batch.sh preflight <slug>... -- <dependent task>...
+   ```
+
+   It refuses (exit 1) while any path the run writes — the ledger, `projects/CLOSED.md`,
+   `objectives/`, `knowledge/`, `.loopd/upstream-proposals.md`, a `projects/<slug>` or a
+   named dependent — is dirty, because step 7's restore resets them to HEAD and would
+   discard work this run did not write: report its lines and stop. Otherwise it records the
+   **pre-run error set** with `validate-bundle.sh --write-baseline` into
+   `tmp/close-project/pre-run.txt`, which step 7 compares against — never the tracked
+   baseline alone. Skip it under `--dry-run`.
 
 1. **Resolve & check.** Confirm `projects/<slug>/` exists (else stop and report).
    Read its `project.md` — including whether it carries `retain: true`, which decides
@@ -252,8 +281,8 @@ is, while the log entry still names the human who decided.
    record, and both are lies if a task still reads `in-progress`.
 
 2. **Consolidate knowledge — including the supersede pass.** Dispatch the `cataloguer`
-   (subagent) for a final pass: capture/link any remaining durable `Finding`s from this
-   project, refresh the `Service`/`Runbook` docs it touched, and cross-link them. For a
+   (subagent) for **one** final pass over every slug in the batch: capture/link any
+   remaining durable `Finding`s from these projects, refresh the `Service`/`Runbook` docs it touched, and cross-link them. For a
    **research** project, decide with the user which `deliverables` graduate into
    `knowledge/` and have the cataloguer fold them in. Skip only if the project produced
    nothing durable (trivial/superseded) — say so.
@@ -296,12 +325,12 @@ is, while the log entry still names the human who decided.
    ${CLAUDE_PLUGIN_ROOT}/scripts/build-kb-index.sh --check
    ```
 
-   Zero errors before step 7 commits, and `knowledge/index.md` goes in that commit by
-   explicit path.
+   **Once for the batch**, after the one cataloguer pass. Zero errors before step 7
+   commits; `knowledge/index.md` goes in the `kb: closeout` commit.
 
 3. **Record the closeout.** Get a timestamp (`date -u +%Y-%m-%dT%H:%M:%SZ`) and the
    login closing it (`${CLAUDE_PLUGIN_ROOT}/scripts/decision-stamp.sh --self`). Prepend
-   a dated **Project closed** entry at the head of `<ledger>`, the file
+   a dated **Project closed** entry per slug at the head of `<ledger>`, the file
    `${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh ledger-target` prints (newest-first), stamped
    `by <login>`, naming the
    project, its merged PR(s) as `[<repo>#<n>](url)`, the `Finding`(s) it produced
@@ -379,7 +408,8 @@ is, while the log entry still names the human who decided.
      `blocked` with the reason in `# Notes`, or record the explicit replacement
      dependency it names. Never drop it silently, and never decide it yourself.
 
-7. **Remove — or retain — then validate, then commit.** Unless `--dry-run`, run
+7. **Remove — or retain — then validate, commit and push.** Unless `--dry-run`, run, for
+   each slug in turn,
 
    ```bash
    ${CLAUDE_PLUGIN_ROOT}/scripts/close-project-folder.sh <slug> --apply
@@ -412,32 +442,54 @@ is, while the log entry still names the human who decided.
    exact removal or prune and changes nothing. Keep its `log.md fragment` line for
    step 3's entry.
 
-   Then stage and commit:
-
-   * **removed** — the `git rm` already staged the deletion; add `<ledger>` /
-     objective / KB edits by explicit path.
-   * **retained** — `git add -A -- projects/<slug>` (explicit path), and commit it with
-     `projects/CLOSED.md` beside it when the script wrote or refreshed the stanza (it
-     staged that file already), so the prune's deletions, `status: done`, the
-     `deliverable_paths:` stamp, the stanza and the refreshed `projects/<slug>/index.md`
-     all land in the one commit. If `git` refuses the index
-     because a stale `/projects/*/index.md` line is still in this instance's
-     `.gitignore`, force it (`git add -f -- projects/<slug>/index.md`) and tell the
-     user to re-stamp: an index the tick will never regenerate and git will never
-     carry exists on exactly one machine.
-
-   Commit via `${CLAUDE_PLUGIN_ROOT}/scripts/commit-as.sh project-manager "chore: close <slug> project" --stage -- <path>...`,
-   naming every path — including `projects/<slug>`, `<ledger>`, `projects/CLOSED.md` and, when step 2
-   wrote it, `.loopd/upstream-proposals.md`. **Author it
-   as `project-manager`, never as `human`**: `human` is the one role every guard trusts
-   (it skips the promotion-authority check and the explicit-path requirement), and an
-   agent must not commit under it. Step 3's entry still names the human who decided.
-   **Run `${CLAUDE_PLUGIN_ROOT}/scripts/validate-bundle.sh` after the folder step and before committing** —
+   **Then validate once, after every slug's folder step and before any commit** —
    validating beforehand cannot see a reference that only dangles once the folder is
-   gone, which is the whole failure class step 6 exists to prevent. Zero errors is the
-   gate. Print the closing commit SHA and the `<ledger>` entry. For a removal, remind the
-   user the full record stays recoverable via `git log -- projects/<slug>/`; for a
-   retention, that the folder is deliberately partial and the log entry says how.
+   gone, which is the whole failure class step 6 exists to prevent:
+
+   ```bash
+   ${CLAUDE_PLUGIN_ROOT}/scripts/close-batch.sh validate <slug>... -- <dependent task>...
+   ```
+
+   It runs `${CLAUDE_PLUGIN_ROOT}/scripts/validate-bundle.sh --against tmp/close-project/pre-run.txt`:
+   **no error outside the pre-run set is the gate** — the same comparison for one slug as
+   for ten. Refused (exit 1), it names the slug each new error points at and, on a fresh
+   run, restores every path it touched with `git restore --staged --worktree`, so no
+   project folder stays removed in the index or the working tree; commit nothing, push
+   nothing, and report its lines.
+
+   Then commit, one commit per project and one for the shared files:
+
+   ```bash
+   ${CLAUDE_PLUGIN_ROOT}/scripts/close-batch.sh commit <slug>... -- <dependent task>...
+   ```
+
+   Each slug gets `${CLAUDE_PLUGIN_ROOT}/scripts/commit-as.sh project-manager "chore: close <slug> project" --stage -- projects/<slug>`
+   — that folder only, so `git log -- projects/<slug>/` still finds it — then one
+   `kb: closeout <slugs>` commit takes every dirty shared path: `<ledger>`,
+   `projects/CLOSED.md`, `objectives/`, `knowledge/`, `.loopd/upstream-proposals.md` and
+   the dependents you named. If commit k fails it stops, names the slugs committed and the
+   rest, and nothing is pushed: report it — the re-run marker above finishes the rest.
+   **Authored `project-manager`, never `human`**: `human` is the one role
+   every guard trusts (it skips the promotion-authority check and the explicit-path requirement), and
+   an agent must not commit under it. Step 3's entry still names the human who decided.
+   For a **retained** folder, if `git` refuses `projects/<slug>/index.md` because a stale
+   `/projects/*/index.md` line is still in this instance's `.gitignore`, force it
+   (`git add -f -- projects/<slug>/index.md`) before `commit`, and tell the user to
+   re-stamp: an index the tick will never regenerate and git will never carry exists on
+   exactly one machine.
+
+   **Then push once** — plain, to the bundle's remote, never forced:
+
+   ```bash
+   git push origin HEAD
+   ```
+
+   Git refuses a non-fast-forward, and that refusal is the answer: never add `--force`,
+   never pull or rebase to get past it — the commits stay local and validated against the
+   tree they were made on. Report the refusal and stop. Print each closing commit SHA and
+   the `<ledger>` entries. For a removal, remind the user the full record stays
+   recoverable via `git log -- projects/<slug>/`; for a retention, that the folder is
+   deliberately partial and the log entry says how.
 
    **Then rebuild the queue — after the folder step, every time:**
 
@@ -466,8 +518,8 @@ is, while the log entry still names the human who decided.
    where `SNAPSHOT.json` is absent (the board's off switch), and a non-zero exit never
    fails the closeout: name it in your report and carry on.
 
-**Report back** — one tight summary: what the cataloguer folded in, the `<ledger>` entry,
-the closing commit SHA, this project's worktree lines, and anything you skipped. You never
+**Report back** — one tight summary: what the cataloguer folded in, the `<ledger>` entries,
+the closing commit SHAs, the push, these projects' worktree lines, and anything you skipped. You never
 promoted a task and you never merged a pull request; say so if either was ever in
 question.
 
