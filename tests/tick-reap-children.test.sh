@@ -157,7 +157,13 @@ printf '{"loopd.usage.%s":{"input":100,"cacheWrite":20,"output":3,"cacheRead":9,
   > "$CLAUDE_CONFIG_DIR/plugins/store/loopd_t.json"
 listing blocked; job blocked; reap
 ok "a measured reap writes its own tokens, tools and ms" "$RC:$(cut -f1-4 "$B/.loopd/.tick-cost/ticks.tsv")" "0:$ID	123	2	4000"
-ok "…and still prints COST:" "$(has "$OUT" 'COST: ')" yes
+costs() { grep -o 'COST: ' <<<"$OUT" | wc -l | tr -d ' '; }
+ok "…and prints exactly one COST:" "$(costs)" 1
+spawned; closed; SID="$(awk '/^session:/ { print $2 }' "$B/.loopd/.tick-lock")"
+printf '{"loopd.usage.%s":{"input":100,"cacheWrite":20,"output":3,"cacheRead":9,"ms":4000,"toolErrors":0,"tools":{"Bash":2}}}\n' "$SID" \
+  > "$CLAUDE_CONFIG_DIR/plugins/store/loopd_t.json"
+listing blocked; job blocked; reap --quiet
+ok "…and --quiet prints exactly one COST:, inline" "$RC:$(costs):$(grep -c "^reaped: $ID · .* · COST: " <<<"$OUT")" "0:1:1"
 rm -f "$CLAUDE_CONFIG_DIR/plugins/store/loopd_t.json"
 spawned; closed; listing blocked; job blocked
 mkdir -p "$B/.loopd/.tick-cost"; printf 'old\tunknown\tunknown\tunknown\tx\n%.0s' 1 2 3 > "$B/.loopd/.tick-cost/ticks.tsv"
