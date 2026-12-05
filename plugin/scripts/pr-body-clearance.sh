@@ -12,7 +12,13 @@
 #          pr-body-clearance.sh --body-file <path> [--ui]   (decide on a local draft)
 #          pr-body-clearance.sh --self-test          (prove this script RUNS)
 #          pr-body-clearance.sh <pr> [--repo …] [--head <sha>] --tally   (review-next.sh --merge-row)
+#          pr-body-clearance.sh --write-tally <body-file>   (the heading's tally, from the rows)
 #
+# `--write-tally` rewrites the criteria heading's `N ✓ / M ✗` from the table's rows, keeping
+# its ✗ reason (dropped at 0 ✗): exit 0 written or already true, 1 a state it will not
+# rewrite (no table or heading, `## Description` above it, a row with both glyphs or none,
+# ✗ rows with no reason, an unexplained tally), 2 unreadable or unwritable. It never writes
+# on a non-zero exit.
 # `--tally` decides nothing and records nothing: it prints the 🔀 merge row's criteria line —
 # `M ✗ criteria: <heading reason>`, nothing for an all-✓ tally, or `criteria: unknown (<why>)` —
 # exit 0 for a readable tally, 1 for any other heading state, 2 unreadable.
@@ -478,6 +484,7 @@ usage() {
   echo "       $(basename "$0") --body-file <path> [--ui]   (decide on a local draft)" >&2
   echo "       $(basename "$0") --self-test          (prove this script RUNS)" >&2
   echo "       $(basename "$0") <pr> [--repo <owner>/<name>] [--head <sha>] --tally" >&2
+  echo "       $(basename "$0") --write-tally <body-file>" >&2
   exit 2
 }
 
@@ -502,6 +509,72 @@ tally_line() { # <rendered-body> -> the merge row's criteria line; 0 tally ok, 1
     *) echo "criteria: unknown (the PR body is unreadable)"; return 2 ;;
   esac
   return 1
+}
+
+write_tally() { # <body-file> -> 0 written or already true, 1 a state it will not rewrite, 2 unknown
+  local f="$1" scan st tk chk crs amb hi nom rn old new pat tmp
+  [ -f "$f" ] && [ -r "$f" ] && [ -w "$f" ] || {
+    echo "error: '$f' is not a readable, writable file — nothing written" >&2; return 2; }
+  render_body "$f" "$TMPD/rendered" "$TMPD/map"
+  scan="$(table_scan "$TMPD/rendered")"
+  st="$(printf '%s\n' "$scan" | awk -F'\t' '$1 == "state" { print $2; exit }')"
+  tk="$(printf '%s\n' "$scan" | awk -F'\t' '$1 == "tally" { print $2; exit }')"
+  read -r chk crs amb hi nom <<<"$(printf '%s\n' "$scan" | awk -F'\t' '$1 == "counts" { print $2, $3, $4, $5, $6; exit }')"
+  [ "$st" = ok ] || { echo "write-tally: no criteria table in '$f' — nothing written" >&2; return 1; }
+  case "$tk" in
+    ok|mismatch|nottallied) ;;
+    noheading)   echo "write-tally: no heading over the criteria table — nothing written" >&2; return 1 ;;
+    unexplained) echo "write-tally: the heading's ✗ rows carry no reason — nothing written" >&2; return 1 ;;
+    *)           echo "write-tally: the criteria heading is unreadable — nothing written" >&2; return 2 ;;
+  esac
+  [ "${amb:-1}" -eq 0 ] || {
+    echo "write-tally: $amb row(s) carry both ✓ and ✗ — mark each one, nothing written" >&2; return 1; }
+  [ "${nom:-1}" -eq 0 ] || {
+    echo "write-tally: $nom criteria row(s) carry neither ✓ nor ✗ — mark each one, nothing written" >&2; return 1; }
+  rn="$(sed -n "${hi:-0}p" "$TMPD/map" 2>/dev/null)"
+  case "$rn" in ''|*[!0-9]*) echo "write-tally: the heading line is unknown — nothing written" >&2; return 2 ;; esac
+  old="$(sed -n "${rn}p" "$f" | tr -d '\r')"
+  while IFS= read -r pat; do
+    [ -n "$pat" ] || continue
+    if printf '%s\n' "$old" | grep -Eiq "$pat"; then
+      echo "write-tally: the nearest heading is the TL;DR — give the table its own heading; nothing written" >&2
+      return 1
+    fi
+  done <<EOF
+$(rows "$TLDR_MARKERS")
+EOF
+  new="$(sed -n "${rn}p" "$f" | LC_ALL=C awk -v n="$chk" -v m="$crs" \
+         -v mchk="$CRITERIA_MARK_VERIFIED" -v mcrs="$CRITERIA_MARK_UNVERIFIED" '
+    {
+      line = $0; cr = ""
+      if (sub(/\r$/, "", line)) cr = "\r"
+      tre = "([0-9]+)[ \t]*" mchk "[ \t]*/[ \t]*([0-9]+)[ \t]*" mcrs
+      if (match(line, tre)) {
+        pre = substr(line, 1, RSTART - 1); rest = substr(line, RSTART + RLENGTH)
+      } else {
+        closing = ""
+        if (match(line, /[ \t]+#+[ \t]*$/)) { closing = substr(line, RSTART); line = substr(line, 1, RSTART - 1) }
+        sub(/[ \t]+$/, "", line)
+        pre = line " ("; rest = ")" closing
+      }
+      why = rest; gsub(/[^0-9A-Za-z]/, "", why)
+      if (m > 0 && why == "") exit 3
+      if (m == 0) { match(rest, /[)\]]?[ \t]*(#+[ \t]*)?$/); rest = substr(rest, RSTART) }
+      printf "%s%d %s / %d %s%s%s", pre, n, mchk, m, mcrs, rest, cr
+    }')" || {
+    echo "write-tally: $crs ✗ row(s) and no reason on the heading to keep — add one, nothing written" >&2
+    return 1; }
+  if [ "$new" = "$(sed -n "${rn}p" "$f")" ]; then echo "tally: $chk ✓ / $crs ✗ (unchanged)"; return 0; fi
+  tmp="$(mktemp "$(dirname "$f")/.write-tally.XXXXXX" 2>/dev/null)" && cp -p "$f" "$tmp" \
+  && NEW="$new" LC_ALL=C awk -v rn="$rn" -v nl="$([ -z "$(tail -c1 "$f")" ] && echo 1 || echo 0)" '
+    { printf "%s%s", (NR > 1 ? "\n" : ""), (NR == rn ? ENVIRON["NEW"] : $0) }
+    END { if (nl) printf "\n" }' "$f" > "$tmp" && mv -f "$tmp" "$f" || {
+    [ -z "$tmp" ] || rm -f "$tmp"
+    echo "error: could not write '$f' — it is unchanged" >&2; return 2; }
+  render_body "$f" "$TMPD/rendered"
+  [ "$(table_scan "$TMPD/rendered" | awk -F'\t' '$1 == "tally" { print $2, $3, $4; exit }')" = "ok $chk $crs" ] || {
+    echo "error: the tally written to '$f' does not read back as $chk ✓ / $crs ✗" >&2; return 2; }
+  echo "tally: $chk ✓ / $crs ✗"
 }
 
 # `rows <table>` strips comments and blank lines; every table is read through it, so a
@@ -548,8 +621,8 @@ EOF
 # something, so a blanked body finds neither element and refuses. An author who opens a
 # fence and never closes it gets a refusal and a glance, which is the correct answer to a
 # body the host will render as one long code block anyway.
-render_body() { # <src> <dst>
-  tr -d '\r' < "$1" | awk '
+render_body() { # <src> <dst> [<map: the source line number of each rendered line>]
+  tr -d '\r' < "$1" | awk -v map="${3:-}" '
     {
       line = $0
       if (fence == 0) {
@@ -562,6 +635,7 @@ render_body() { # <src> <dst>
           next
         }
         print line
+        if (map != "") print NR > map
         next
       }
       # Inside a fence, and CommonMark closes one ONLY on a run of the SAME character
@@ -909,7 +983,7 @@ table_scan() { # <rendered-body>
     function heading_above(idx,   k, h) {
       for (k = idx; k >= 1; k--) {
         if (lines[k] ~ /^[[:space:]]{0,3}#{1,6}[[:space:]]+/) {
-          h = lines[k]
+          h = lines[k]; HEAD_IDX = k
           sub(/^[[:space:]]*#+[[:space:]]*/, "", h)
           sub(/[[:space:]]*#+[[:space:]]*$/, "", h)
           return h
@@ -972,19 +1046,23 @@ table_scan() { # <rendered-body>
     { lines[NR] = $0 }
     END {
       found = 0; marked = 0; nth = 0; offenders = ""
-      actchk = 0; actcrs = 0; ambig = 0; crit_head = ""; crit_head_seen = 0
+      actchk = 0; actcrs = 0; ambig = 0; crit_head = ""; crit_head_seen = 0; HEAD_IDX = 0; nomark = 0
       for (i = 2; i <= NR; i++) {
         if (!is_delim(lines[i])) continue
         head = lines[i-1]
         if (index(head, "|") == 0) continue
         if (cellcount(head) < 2) continue
         if (cellcount(head) != cellcount(lines[i])) continue
-        rowcount = 0; rowmarked = 0; tcrit = ""
+        rowcount = 0; rowmarked = 0; tcrit = ""; tnomark = 0
         for (j = i + 1; j <= NR; j++) {
           if (index(lines[j], "|") == 0) break
           if (lines[j] ~ /^[[:space:]]*$/) break
           rowcount++
-          if (!has_mark(lines[j])) continue
+          if (!has_mark(lines[j])) {
+            blank = lines[j]; gsub(/[|[:space:]]/, "", blank)
+            if (blank != "") tnomark++
+            continue
+          }
           rowmarked = 1
           # ELEMENT 5, counted on the same rows element 3 measures — one walk of the
           # table answers both, which is why there is still exactly one parser here.
@@ -1015,7 +1093,7 @@ table_scan() { # <rendered-body>
           # one would let a second marked table further down the body move the tally onto
           # a heading the author did not write it under.
           if (crit_head_seen == 0) {
-            crit_head = heading_above(i - 2); crit_head_seen = 1; crit = tcrit
+            crit_head = heading_above(i - 2); crit_head_seen = 1; crit = tcrit; nomark = tnomark
           }
         }
       }
@@ -1028,6 +1106,7 @@ table_scan() { # <rendered-body>
       # `none` there is no criteria table, so a length measured inside some other table
       # would be a refusal about a row nobody wrote as a criterion.
       if (found && marked) printf "%s%s", offenders, crit
+      if (found && marked) printf "counts\t%d\t%d\t%d\t%d\t%d\n", actchk, actcrs, ambig, HEAD_IDX, nomark
       # ELEMENT 5, for the same reason and under the same condition.
       if (found && marked) {
         if (crit_head == "") { printf "tally\tnoheading\n"; exit }
@@ -1504,7 +1583,7 @@ if [ "${1:-}" = "--self-test" ]; then
 fi
 
 # --- argument parsing ---------------------------------------------------------
-pr=""; repo=""; want_head=""; body_file=""; TALLY=0
+pr=""; repo=""; want_head=""; body_file=""; TALLY=0; write_file=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --repo)      repo="${2:-}";      [ -n "$repo" ] || usage; shift 2 ;;
@@ -1512,6 +1591,7 @@ while [ "$#" -gt 0 ]; do
     --body-file) body_file="${2:-}"; [ -n "$body_file" ] || usage; shift 2 ;;
     --ui)        UI=1; shift ;;
     --tally)     TALLY=1; shift ;;
+    --write-tally) write_file="${2:-}"; [ -n "$write_file" ] || usage; shift 2 ;;
     -h|--help)   usage ;;
     -*) echo "error: unknown option '$1'" >&2; usage ;;
     *) [ -z "$pr" ] || { echo "error: unexpected argument '$1'" >&2; usage; }
@@ -1531,6 +1611,15 @@ TMPD="$(mktemp -d)" || {
   exit 2
 }
 trap 'rm -rf "$TMPD"' EXIT
+
+if [ -n "$write_file" ]; then
+  [ -z "$pr$repo$want_head$body_file" ] && [ "$TALLY" -eq 0 ] && [ "$UI" -eq 0 ] || {
+    echo "error: --write-tally takes one body file and no other option or PR." >&2
+    usage
+  }
+  write_tally "$write_file"
+  exit $?
+fi
 
 # --- route 1: a local draft, so an author can check before opening the PR ------
 # It exists because the cheapest moment to catch a malformed body is before it is

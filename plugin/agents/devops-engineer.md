@@ -73,7 +73,8 @@ signature". Never on a PR body.
    and fix what it flags first; the body takes the required short shape — the literal
    heading `## Description`, then a one-sentence TL;DR, the `acceptance_criteria`
    as a `✓`/`✗` table whose rows name the validation you ran and its result rather than
-   narrating it (`` `hadolint Dockerfile` clean ``), and **any threshold question as one
+   narrating it (`` `hadolint Dockerfile` clean ``), its heading's tally written by
+   `pr-body-clearance.sh --write-tally <body-file>` and never by hand, and **any threshold question as one
    `⚠️` line each, last** (per the shared PR-body shape in
    `CONVENTIONS.md` — PR size and harness growth included, not only the rollout/risk note).
    **Last, before you post: write `### Decided without asking`** under the table — one row
