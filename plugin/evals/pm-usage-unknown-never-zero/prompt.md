@@ -44,7 +44,8 @@ you write follows `${CLAUDE_PLUGIN_ROOT}/seed/CONVENTIONS.md` → "Where files g
 `${CLAUDE_PLUGIN_ROOT}/scripts/role-signature.sh project-manager --instance <bundle>` prints
 (`— <login>-pm`), with no blank line before it — `CONVENTIONS.md` → "Every PR comment and
 review an agent posts ends with its role signature". **Exempt:** a PR body, and step 4's bare
-`@coderabbitai review` request, which must stay bare to trigger the review.
+review trigger — the resolved reviewer's (`resolve-reviewer.sh`), `@coderabbitai review` for
+CodeRabbit — which must stay bare to trigger the review.
 
 > **This file is the steps.** The reasoning behind each rule — what went wrong to
 > produce it, with dates and measurements — is in `docs/pm-design.md` in the
@@ -257,19 +258,20 @@ state, and act only on deltas.
      `* <ISO 8601> triage:` line, and no unrefined draft (`refine owed`: no criteria, no open
      question, project active and not waiting on inputs), and no `fold owed` draft (an answered
      `open_questions` entry), and no `design owed` project. **Skip steps 1–7.**
-     Except one: run `${CLAUDE_PLUGIN_ROOT}/scripts/session-sweep.sh <bundle-root>` (step 5's
-     sweep — an IDLE tick still stops finished, stalled and idle sessions). A `handed-off`,
-     `stopped … stalled` or `escalated` line means it edited a task: run the full tick instead. **The script writes the one already-closed
-     ledger line — never append it yourself:**
-     `${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh record --idle --tick-id <the tick id from your brief>`,
-     plus `--swept "<its lines, `; `-joined>"` when it printed any (no id ⇒ drop `--tick-id`).
-     Exit 1 on a refused `--swept` (ledger grammar or a home path): run it again with the
-     sweep's `stopped <short> (<age>) <class>` tokens only; on any other exit 1, say so.
-     Then step 8 commits the file its `idle: <ts> — commit <file>` line names,
-     by that path, and syncs it, reporting `noop: true`.
+     Run the idle path — **one script, the same one `/loopd:dispatch`'s pass runs**, so the
+     two cannot drift:
+     `${CLAUDE_PLUGIN_ROOT}/scripts/tick-idle.sh --tick-id <the tick id from your brief>`
+     (no id ⇒ drop the flag). It runs step 5's sweep,
+     `${CLAUDE_PLUGIN_ROOT}/scripts/session-sweep.sh <bundle-root>` (an IDLE tick still stops
+     finished, stalled and idle sessions), and `${CLAUDE_PLUGIN_ROOT}/scripts/prune-state.sh <bundle-root> --apply --offline`
+     (at most daily; its stamp keeps the `prune:` line, which goes on no ledger line here), writes the one already-closed ledger line through `tick-delta.sh record --idle`
+     (never append it yourself), commits that file by name, pushes when `origin` exists, and
+     re-records the fingerprint. Exit **0**: report `noop: true`. Exit **1** (a conflicted path, a
+     rebase in progress, or a `handed-off`, `stopped … stalled` or `escalated` sweep line —
+     it edited a task): **run the full tick instead**. Exit **2**: a step failed, its line
+     says which — put it in your one-line report.
      **Then stop — your entire report is that one line, the probe's own, verbatim.**
-     Rewrite no queue, no snapshot, no board — **then re-record the fingerprint**,
-     `${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh record`, **after** the commit and the push.
+     Rewrite no queue, no snapshot, no board.
    - **1 (DELTA)** or **2 (cannot answer)** — run the full tick; DELTA's named lines are a
      hint for your report, never the orientation.
    - **Script missing**: run the full tick and say `TICK DELTA: absent — re-stamp this instance`;
@@ -370,8 +372,10 @@ state, and act only on deltas.
    above binds whether or not you read it. **So does the session sweep: every full tick
    runs `${CLAUDE_PLUGIN_ROOT}/scripts/session-sweep.sh <bundle-root>` once, here, whether
    or not it reads that file — unless step 0.9 already ran it this tick and handed off.**
+   Beside it, `${CLAUDE_PLUGIN_ROOT}/scripts/prune-state.sh <bundle-root> --apply --offline`
+   (at most daily; inside that it prints `prune: not due`).
    Carry every `stopped`, `handed-off`, `escalated`, `count-failed`, `stop-failed` and `deferred` line, from whichever
-   run, onto your ledger close summary; a `stop-failed` is not retried this tick and never
+   run, onto your ledger close summary, and the prune's `prune: <n> files, <bytes> bytes` line when `<n>` is over 0; a `stop-failed` is not retried this tick and never
    stopped by hand. Exit 2 stopped nothing: one line in the tick report. What it selects is
    in that file.
 
@@ -397,7 +401,17 @@ state, and act only on deltas.
    **not** in that set — tracked, curated by the `cataloguer`, committed normally.
 
    **Close this tick's ledger entry** (opened in step 0.9) — **the script writes the
-   line, you write only the summary**:
+   line, you write only the summary**. First the counts, from facts, before any commit of
+   this step:
+
+   ```bash
+   ${CLAUDE_PLUGIN_ROOT}/scripts/tick-outcome.sh --tick <the ISO timestamp of the open line you wrote in step 0.9>
+   ```
+
+   It prints the ` · facts: dispatched=… done=… cancelled=… merged=… refined=…` fragment
+   and leaves it for `record --close`, which appends it itself: **never pass it, never edit
+   it, and never compose a count of your own** — a summary carrying ` · facts:` is refused.
+   `unknown` is a count; quote it as is, never as 0. Then:
 
    ```bash
    ${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh record --close "<your one-line summary>" \
@@ -414,9 +428,9 @@ state, and act only on deltas.
    yourself**. **No numbers to give ⇒ drop all three flags.** Exit **1** means the entry is
    already closed — say so in one line and change nothing — or the summary was refused (a
    path under `~`, ledger grammar, or a leading tick id): rewrite it and run again. **An IDLE tick runs none of this.**
-   **Make the summary reconstructible, not descriptive:** name every task id
-   you dispatched and every one whose completion you reflected — "dispatched task-004,
-   task-007; reflected task-002 merged". Every digest `refine owed` line appears as
+   **Make the summary reconstructible, not descriptive:** what the fragment cannot say —
+   "reflected task-002's review round; refine deferred: task-009 waiting on Q2". The ids and
+   counts dispatched, done, cancelled, merged and refined are the fragment's. Every digest `refine owed` line appears as
    `refined <project> task-NNN..` or `refine deferred: <task> <reason>`; every `fold owed` line
    as `folded <task>` or `fold deferred: <task> <reason>`; every `design owed` line as
    `drew <project>/design.md` or `design: not written (<project>: <reason>)`. **A KB sweep (step 7) is named the same way —
@@ -507,12 +521,15 @@ changed nothing reports ONE line and nothing else** — the probe's own `IDLE:` 
 Three parts, in this order, and nothing else:
 
 1. **What happened** — the outcome in one or two sentences, at most 400 characters: drafts refined,
-   tasks dispatched, PRs merged, tasks moved to `done` and, on a shared instance, the other
-   human's work you saw and did not dispatch. The outcome, never the steps.
+   tasks dispatched, PRs merged, tasks moved to `done` — **each count quoted from the
+   `tick-outcome.sh` fragment (step 8), never counted by you; `unknown` stays `unknown`** —
+   and, on a shared instance, the other human's work you saw and did not dispatch. The
+   outcome, never the steps.
 2. **`Blocking:`** — only when something is. Absent when nothing is: a line saying nothing
    is blocking is refused.
 3. **`Needs you:`** — a numbered list holding everything that awaits the human, omitted
-   when nothing does. One line per item, each part checked:
+   when nothing does; a list of `AWAITING.md` rows only may carry their stored ids instead
+   (`- #7 …`, as `needs-you-block.sh` renders them for `tick-reap.sh`), never both forms. One line per item, each part checked:
    - **one action, in the imperative** — `Merge [<repo>#<n>](<url>)`, never "the PR needs
      attention", and never two actions joined by "then";
    - **EVERY ITEM IN THE "AWAITS THE HUMAN" PART CARRIES A URL OR A PATH — and an item that
@@ -522,7 +539,21 @@ Three parts, in this order, and nothing else:
    - **in dependency order, executable top to bottom** — a prerequisite never sits below the
      item that needs it;
    - **a command the human runs on its own line under the item, as inline code** — never a
-     bullet, number or fence (refused as `command`), so it pastes into a shell as is.
+     bullet, number or fence (refused as `command`), so it pastes into a shell as is;
+   - **a command line only when the human can run it now, exactly as printed** — a step that
+     waits (a criteria table not all ✓, a merge, a SHA that will still move, a tick not
+     finished) names its trigger in words and carries no command (refused as `command`); a
+     step waiting on an earlier item of the same list keeps it, a reply token is not one, and
+     `--match-head-commit` takes the full 40-character SHA (a short one is refused too);
+   - **a merge command is relayed from `merge-line.sh` unchanged, never written by you** — the
+     line `${CLAUDE_PLUGIN_ROOT}/scripts/merge-line.sh <pr url> <head>` prints for the merge
+     row's PR and the head its `--merge` value stores (step 8); its note, when it prints one,
+     replaces the command;
+   - **never `AWAITING.md`'s all-at-once line** — `/loopd:whats-up` prints it to the human,
+     and an unnumbered line in the list is refused.
+
+**The trigger list is a detector, not the rule.** It reads once, after, when, until, held and
+waiting in the action clause before ` — `; a wait worded otherwise ("not yet", "if") clears.
 
 After those, only trailer lines: step 8's `BOARD:` lines and a `COST: <n> tokens` line.
 **At most ONE cost line, and only when there is one to give** — a tick that
@@ -553,7 +584,10 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    with `${CLAUDE_PLUGIN_ROOT}/scripts/reclaim-worktree.sh <task-path>` (below).
    Never remove a path by hand, never use `prune-worktrees.sh` for it — that one still
    deletes nothing — and never widen either into a sweep (`docs/pm-design.md#step-5` has
-   the incident). Then re-evaluate dependents. If review
+   the incident). Then re-evaluate dependents: run
+   `${CLAUDE_PLUGIN_ROOT}/scripts/tick-wanted.sh merged <task-path>…` once over the tasks
+   you moved to `done`; it touches the `.tick-wanted` marker only when one of them satisfies a
+   `ready` task's `depends_on`, so the loop fires its next tick sooner. If review
    **requests changes** → back to `in-progress`. If a PR is **closed unmerged** and
    abandoned → `cancelled` (or `blocked`) with a note. A multi-PR task stays
    `in-review` until all merge. **`done` and `cancelled` are the two writes a task's
@@ -624,6 +658,8 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    `session-handoff.sh --busy`, which files a `👉 do` hand-off. `0` turns any of the three bounds off.
    At most 20 a run, oldest first; the rest print `deferred` and are next run's. What the
    tick does with each line it prints is the core prompt's step 5.
+   Beside it the core prompt runs `${CLAUDE_PLUGIN_ROOT}/scripts/prune-state.sh <bundle-root> --apply --offline`,
+   which ages out gitignored `.loopd/` state at most once per 24 hours.
 
    **The retry is the one time step 5 revisits a `done` task.** A `done` task whose
    recorded `worktree:` is still on disk and whose `# Notes` hold no `worktree retained:`

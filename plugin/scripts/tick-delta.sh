@@ -154,7 +154,9 @@
 #
 # Every `digest` stderr line also lands in a gitignored reason file under AB_TICK_START,
 # truncated at digest start; `record --close` appends it to the close line (`; `-joined,
-# instance-relative, 300 characters).
+# instance-relative, 300 characters). `digest` also writes AB_TICK_START/outcome-base (HEAD's sha and
+# the task docs dirty at tick open) for tick-outcome.sh, whose AB_TICK_START/facts fragment
+# `record --close` appends before the usage suffix when its `tick` line names the entry closed.
 #
 # `record` writes `.tick-state` (gitignored, per clone — the same class as
 # `.tick-lock`) and refuses (exit 2, file untouched) when it cannot compute the full
@@ -173,6 +175,7 @@ unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/critique-receipt.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/tick-ledger.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/rebake-owed.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/task-dirt.sh" || exit 2
 
 STATE_NAME="$AB_STATE_DIR"
 
@@ -239,6 +242,8 @@ STATE="$inst/$STATE_NAME"
 REASON="$inst/$AB_TICK_START/digest-stderr"
 SKIPPED="$inst/$AB_TICK_START/unparseable"
 HEADS="$inst/$AB_TICK_START/heads"
+FACTS="$inst/$AB_TICK_START/facts"
+OBASE="$inst/$AB_TICK_START/outcome-base"
 [ "$cmd" = record ] || rm -f "$HEADS" 2>/dev/null
 note() {
   printf '%s\n' "$1" >&2
@@ -304,7 +309,7 @@ if [ "$close_set" -eq 1 ]; then
     '') echo "tick-delta: --close needs a summary" >&2; exit 3 ;;
     *"~/"*) echo "REFUSED: a ledger line carries no path under \`~\` — rewrite the summary." >&2; exit 1 ;;
     # tick-reap.sh reads a close's first token as a tick id, so a summary never forges one.
-    *"* TICK"*|*"open:"*|*"close:"*|*"idle — fingerprint"*|tick-[0-9]*)
+    *"* TICK"*|*"open:"*|*"close:"*|*"idle — fingerprint"*|*" · facts:"*|tick-[0-9]*)
       echo "REFUSED: the summary carries ledger grammar or opens with a tick id — rewrite the summary." >&2; exit 1 ;;
   esac
   # Whichever marker comes FIRST decides the line. A summary is free prose and may quote
@@ -357,6 +362,12 @@ if [ "$close_set" -eq 1 ]; then
        exit($s[9] >= timegm($6, $5, $4, $3, $2 - 1, $1) ? 0 : 1)' "$inst/$AB_AWAITING" "$prev" 2>/dev/null; then
     line="$line; awaiting not rendered by $prev"
   fi
+  if [ "$(sed -n 1p "$FACTS" 2>/dev/null)" = "tick $ts" ]; then
+    fx="$(sed -n 2p "$FACTS")"
+    n_ids='(=[0-9]+( \[[A-Za-z0-9._/,-]+\])?|=unknown)'
+    grep -qE "^ · facts: dispatched$n_ids done$n_ids cancelled=([0-9]+|unknown) merged=([0-9]+|unknown) refined$n_ids\$" <<<"$fx" \
+      && line="$line$fx"
+  fi
   [ "$suffix" = "usage UNKNOWN" ] || line="$line · $suffix"
   # After the usage suffix, so agent-usage.sh's first `tokens=` match is still the real one.
   # Only a reason file written since this tick's open line is this tick's.
@@ -381,12 +392,18 @@ if [ "$close_set" -eq 1 ]; then
   [ -s "$tmp" ] || { rm -f "$tmp"; fail2 "refusing to replace $LOG with an empty file"; }
   grep -qxF -- "$line" "$tmp" || { rm -f "$tmp"; fail2 "line $at of $LOG moved — nothing written"; }
   mv "$tmp" "$LOG" || { rm -f "$tmp"; fail2 "cannot replace $LOG"; }
+  [ "$(sed -n 1p "$FACTS" 2>/dev/null)" = "tick $ts" ] && rm -f "$FACTS"
   echo "closed: $ts — commit ${LOG#"$inst/"}"
   exit 0
 fi
 
 command -v git >/dev/null 2>&1 || fail2 "git not found"
 git -C "$inst" rev-parse --verify -q HEAD >/dev/null 2>&1 || fail2 "not a git repo (or no commits)"
+if [ "$cmd" = digest ]; then
+  rm -f "$OBASE"
+  { td="$(task_dirt "$inst")" && { printf 'head %s\n' "$(git -C "$inst" rev-parse --verify -q HEAD)"
+      [ -z "$td" ] || sed 's/^/dirty /' <<<"$td"; } > "$OBASE.$$" && mv "$OBASE.$$" "$OBASE"; } 2>/dev/null || rm -f "$OBASE.$$"
+fi
 
 LISTING="$(mktemp "${TMPDIR:-/tmp}/tick-delta-sessions.XXXXXX")" || fail2 "mktemp failed"
 PERR="$(mktemp "${TMPDIR:-/tmp}/tick-delta-stderr.XXXXXX")" || { rm -f "$LISTING"; fail2 "mktemp failed"; }

@@ -389,7 +389,17 @@ state, and act only on deltas.
    **not** in that set — tracked, curated by the `cataloguer`, committed normally.
 
    **Close this tick's ledger entry** (opened in step 0.9) — **the script writes the
-   line, you write only the summary**:
+   line, you write only the summary**. First the counts, from facts, before any commit of
+   this step:
+
+   ```bash
+   ${CLAUDE_PLUGIN_ROOT}/scripts/tick-outcome.sh --tick <the ISO timestamp of the open line you wrote in step 0.9>
+   ```
+
+   It prints the ` · facts: dispatched=… done=… cancelled=… merged=… refined=…` fragment
+   and leaves it for `record --close`, which appends it itself: **never pass it, never edit
+   it, and never compose a count of your own** — a summary carrying ` · facts:` is refused.
+   `unknown` is a count; quote it as is, never as 0. Then:
 
    ```bash
    ${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh record --close "<your one-line summary>" \
@@ -406,9 +416,9 @@ state, and act only on deltas.
    yourself**. **No numbers to give ⇒ drop all three flags.** Exit **1** means the entry is
    already closed — say so in one line and change nothing — or the summary was refused (a
    path under `~`, ledger grammar, or a leading tick id): rewrite it and run again. **An IDLE tick runs none of this.**
-   **Make the summary reconstructible, not descriptive:** name every task id
-   you dispatched and every one whose completion you reflected — "dispatched task-004,
-   task-007; reflected task-002 merged". Every digest `refine owed` line appears as
+   **Make the summary reconstructible, not descriptive:** what the fragment cannot say —
+   "reflected task-002's review round; refine deferred: task-009 waiting on Q2". The ids and
+   counts dispatched, done, cancelled, merged and refined are the fragment's. Every digest `refine owed` line appears as
    `refined <project> task-NNN..` or `refine deferred: <task> <reason>`; every `fold owed` line
    as `folded <task>` or `fold deferred: <task> <reason>`; every `design owed` line as
    `drew <project>/design.md` or `design: not written (<project>: <reason>)`. **A KB sweep (step 7) is named the same way —
@@ -499,8 +509,10 @@ changed nothing reports ONE line and nothing else** — the probe's own `IDLE:` 
 Three parts, in this order, and nothing else:
 
 1. **What happened** — the outcome in one or two sentences, at most 400 characters: drafts refined,
-   tasks dispatched, PRs merged, tasks moved to `done` and, on a shared instance, the other
-   human's work you saw and did not dispatch. The outcome, never the steps.
+   tasks dispatched, PRs merged, tasks moved to `done` — **each count quoted from the
+   `tick-outcome.sh` fragment (step 8), never counted by you; `unknown` stays `unknown`** —
+   and, on a shared instance, the other human's work you saw and did not dispatch. The
+   outcome, never the steps.
 2. **`Blocking:`** — only when something is. Absent when nothing is: a line saying nothing
    is blocking is refused.
 3. **`Needs you:`** — a numbered list holding everything that awaits the human, omitted

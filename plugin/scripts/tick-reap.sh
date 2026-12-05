@@ -5,7 +5,8 @@
 # ended without one; then prints that close line, needs-you-block.sh's block unchanged
 # and a COST: line, appends the tick's usage (`unknown` when UNKNOWN), its extra fires and idle|full to AB_TICK_COST/ticks.tsv and the
 # hash of needs-you-block.sh --rows-only to AB_TICK_COST/needs-you.cksum. --quiet (cron, interval /loop): one
-# `reaped: <id> · idle|full[ · outcome][ · COST: …]` line, the block only when that hash changed (no gh read when not).
+# `reaped: <id> · idle|full[ · outcome][ · facts: …][ · COST: …]` line, the block only when that hash changed (no gh read when not);
+# `facts: …` is the close line's tick-outcome.sh fragment, which a dead tick's close never carries.
 # A `.tick-wanted` marker newer than every tick id this clone minted (the lock's claimant, the
 # ticks.tsv rows) adds a last line on every exit but 3; a later id deletes it, idle ticks included:
 # `tick-wanted <age>m · cron <M H D Mo *> · in <s>s · extra <n>/24 today`, aimed at the running
@@ -170,6 +171,7 @@ release() { # <verdict> <close line>
   if [ "$quiet" = yes ]; then
     v=$rkind
     [ "$1" = closed ] || v="$v · $1"
+    fx="${2#* · facts: }"; [ "$fx" = "$2" ] || v="$v · facts: ${fx%% · *}"
     echo "reaped: $tick · $v${usage:+ · $usage}"
     needs_you
     exit 0
@@ -272,6 +274,7 @@ assess() {
     closed\ *) release "closed, uncommitted" "${disk#closed }" ;;
     open\ *)
       ts="${disk#open }"
+      rm -f "$inst/$AB_TICK_START/facts"
       wrote="$(bash "$HERE/tick-delta.sh" record --instance "$inst" --tick "$ts" \
         --close "dead — $tick session $short $state with its entry open (tick-reap)")" \
         && [ "${wrote#closed: * — commit }" != "$wrote" ] \
