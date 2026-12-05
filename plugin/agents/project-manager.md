@@ -521,6 +521,10 @@ Three parts, in this order, and nothing else:
      finished) names its trigger in words and carries no command (refused as `command`); a
      step waiting on an earlier item of the same list keeps it, a reply token is not one, and
      `--match-head-commit` takes the full 40-character SHA (a short one is refused too);
+   - **a merge command is relayed from `merge-line.sh` unchanged, never written by you** — the
+     line `${CLAUDE_PLUGIN_ROOT}/scripts/merge-line.sh <pr url> <head>` prints for the merge
+     row's PR and the head its `--merge` value stores (step 8); its note, when it prints one,
+     replaces the command;
    - **never `AWAITING.md`'s all-at-once line** — `/loopd:whats-up` prints it to the human,
      and an unnumbered line in the list is refused.
 

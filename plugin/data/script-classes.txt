@@ -50,6 +50,7 @@ link-repos.sh writing links repos/ and marks each repo's git dir outside the bun
 memory-stale.sh read-only
 merge-hold.sh writing --record writes a clearance receipt
 merge-permit.sh writing reaches clearance-receipt.sh and merge-hold.sh, which write gate state
+merge-line.sh read-only
 merge-queue.sh read-only
 metrics-report.sh read-only
 metrics.sh writing writes METRICS.json, and reaches agent-usage.sh

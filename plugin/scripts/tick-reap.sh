@@ -2,7 +2,8 @@
 # tick-reap.sh — the launcher's one read: has the bg tick tick-spawn.sh recorded on the lock
 # finished? Run before every `tick-lock.sh acquire`. Releases the lock only on a COMMITTED
 # ledger close for the lock's minted id, or after closing the entry itself when the session
-# ended without one; then prints that close line, Needs-you from AWAITING.md (`- #<id>` rows)
+# ended without one; then prints that close line, Needs-you from AWAITING.md (`- #<id>` rows,
+# each 🔀 merge row's command or note from merge-line.sh, one bounded gh read per row)
 # and a COST: line, appends the tick's usage (`unknown` when UNKNOWN), its extra fires and idle|full to AB_TICK_COST/ticks.tsv and the printed
 # Needs-you rows' hash to AB_TICK_COST/needs-you.cksum. --quiet (cron, interval /loop): one
 # `reaped: <id> · idle|full[ · outcome][ · COST: …]` line, Needs-you only when its rows changed.
@@ -53,14 +54,23 @@ state_dir() { tick_cost_dir "$inst"; }
 needs_you() {
   local rows h f="$inst/$AB_TICK_COST/needs-you.cksum"
   [ -r "$inst/$AB_AWAITING" ] || return 0
-  rows="$(awk "$(cat "$HERE/lib/row-id.awk")"'
+  rows="$(awk "$(cat "$HERE/lib/row-id.awk" "$HERE/lib/merge-row.awk")"'
+    function flush(   mk) {
+      if (raw == "") return
+      print "- #" rowid(raw) " " unhead(substr(unid(raw), 3))
+      if ((mk = mergemark(raw, nt)) != "") print mk
+      if (nt != "") print nt
+      raw = nt = ""
+    }
     /^## 🔴 Awaiting you/ { p = 1; next } p && /^## / { exit }
-    p && /^\* / && (id = rowid($0)) != "" { print "- #" id " " substr(unid($0), 3); next }
-    p && NF' "$inst/$AB_AWAITING")" || { echo "Needs you: UNKNOWN"; return 0; }
+    p && /^\* / && rowid($0) != "" { flush(); raw = $0; next }
+    p && /^\* / { flush(); print; next }
+    p && NF { if (raw == "") print; else nt = nt (nt == "" ? "" : "\n") $0 }
+    END { flush() }' "$inst/$AB_AWAITING")" || { echo "Needs you: UNKNOWN"; return 0; }
   h="$(printf '%s\n' "$rows" | cksum)"
   [ "$quiet" = yes ] && [ "$h" = "$(cat "$f" 2>/dev/null)" ] && return 0
   if [ "$quiet" = yes ] && [ -z "$rows" ]; then echo "Needs you: nothing awaits."
-  else echo "Needs you:"; [ -z "$rows" ] || printf '%s\n' "$rows"; fi
+  else echo "Needs you:"; [ -z "$rows" ] || printf '%s\n' "$rows" | bash "$HERE/merge-line.sh" --filter; fi
   { state_dir && printf '%s\n' "$h" > "$f"; } 2>/dev/null
   return 0
 }

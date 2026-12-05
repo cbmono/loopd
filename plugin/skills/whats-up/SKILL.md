@@ -17,8 +17,12 @@ A question's row carries its recommendation beside it — `(recommended: …)` o
 recommendation)`, rendered by `build-awaiting.sh` — so relaying the row shows it; option `1`
 of `/loopd:answer` takes it.
 
-**A command you ask the human to run goes on its own line as inline code** — never a bullet,
-number or fenced block, so it pastes into a shell as is. The relayed rows stay unchanged.
+**A merge command is the script's, never yours.** Under each 🔀 merge row with a reply token
+the script prints the line `merge-line.sh` built — the command as inline code, pinned to the
+live head, or one `  > head moved`, `not open` or `head unknown` note and no command. Relay that
+line unchanged and never write a merge command yourself. Any other command you ask the human
+to run goes on its own line as inline code — never a bullet, number or fenced block, so it
+pastes into a shell as is. The relayed rows stay unchanged.
 
 The numbers are the ones the human's next reply addresses — each row's stored id (`- #7 …`),
 which does not shift when the queue changes, or its position on a page rendered before ids —
