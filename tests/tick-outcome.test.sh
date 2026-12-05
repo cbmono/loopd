@@ -35,7 +35,7 @@ printf '}}\n'
 STUB
 chmod +x "$TMP/bin/gh"
 export TMP PATH="$TMP/bin:$PATH" CLAUDE_CONFIG_DIR="$TMP/cfg"
-export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com CONTROL_PLANE_AUTHOR_EMAIL=t@example.com
 TS=2026-12-01T10:00:00Z
 
 doc() { # <path> <status> [pr] [notes line]
@@ -147,7 +147,7 @@ spawned() { bundle; ID="$(bash "$SC/tick-lock.sh" mint)"; sess working
   sed -i.bak "s/open: x/open: $ID · x/" "$B/.loopd/log.md"; printf '/.loopd/.tick-lock\n/.loopd/.tick-lock.claim\n/.loopd/.tick-cost/\n' >> "$B/.gitignore"; commit open
   bash "$SC/tick-lock.sh" acquire --instance "$B" --agent project-manager --claimant "$ID" >/dev/null 2>&1 \
     && bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --gap 10m >/dev/null 2>&1; }
-reap() { ALL="$(bash "$SC/tick-reap.sh" --instance "$B" "$@" 2>&1)"; RC=$?; OUT="$(head -n1 <<<"$ALL")"; }
+reap() { ALL="$(bash "$SC/tick-reap.sh" --instance "$B" "$@" 2>&1)"; RC=$?; OUT="$(grep -m1 '^reaped: ' <<<"$ALL")"; }
 FX="dispatched=1 [p/task-001] done=0 cancelled=0 merged=0 refined=0"
 spawned; digest; set_status "$T/task-001-a.md" in-progress; outcome
 bash "$SC/tick-delta.sh" record --instance "$B" --close "s" --tick "$TS" >/dev/null 2>&1; commit close; sess done; reap
