@@ -20,7 +20,7 @@ for a in "$@"; do shift; case "$a" in --preview) preview=1 ;; *) set -- "$@" "$a
 
 notes="$(awk 'NR == 1 && $0 == "---" { fm = 1; next } fm { if ($0 == "---") fm = 0; next }
               /^# / { on = ($0 == "# Notes"); next } on' "$doc")"
-has_note() { # <text> — a # Notes line ending in it, or holding it before a space
+has_note() {
   awk -v t="$1" '{ i = index($0, t); c = substr($0, i + length(t), 1) }
                  i && (c == "" || c == " ") { f = 1 } END { exit !f }' <<<"$notes"
 }

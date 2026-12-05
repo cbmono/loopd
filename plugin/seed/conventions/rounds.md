@@ -196,6 +196,12 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
   until evidence clears it** — never your own conclusion that the caveat no longer applies
   (`SCHEMA.md` → the field; the bundle validator errors on that write while the list is
   non-empty). It is not a promotion gate and never blocks your round.
+- **Every `in-review` write runs `scripts/pr-state-check.sh <task-doc> <pr-url>...` first**,
+  on the URLs about to go into `pr:` — `--preview` for a draft the task's `# Notes` records as
+  `preview: <url>`. Exit 0 (every PR OPEN or MERGED): write both. **Exit 1 (CLOSED-unmerged,
+  or a draft) or 2 (unknown): write neither `status:` nor `pr:`**, and add each line it prints
+  as one `# Notes` line, `in-review not written: <pr> <state>`. It prints only the lines
+  `# Notes` lacks, so a later round adds none for the same pair.
 
 ### A round's final message is a report, not an ask
 

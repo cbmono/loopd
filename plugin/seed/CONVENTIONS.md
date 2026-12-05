@@ -419,14 +419,10 @@ do_not_repeat" — when the script refuses.
 
 - **A task's `open_caveats:` outranks what you were told, and it holds `done`/`cancelled`
   until evidence clears it.** Detail: `conventions/rounds.md` → "Write back the result" —
-  when the task carries `open_caveats:`.
-- Write the PR URL and a `# Result` summary back into the task document, and set
-  the task `status: in-review` (or `blocked`, with why, if you can't proceed).
-- **Every `in-review` write runs `scripts/pr-state-check.sh <task-doc> <pr-url>...` first**,
-  on the URLs about to go into `pr:` (`--preview` for a draft the task's `# Notes` records as
-  `preview: <url>`). Exit 0: write both. **Exit 1 or 2: write neither `status:` nor `pr:`**,
-  and add each line it prints as one `# Notes` line, `in-review not written: <pr> <state>`;
-  it prints only lines `# Notes` lacks, so a later round adds none for the same pair.
+  when the task carries `open_caveats:` or `pr-state-check.sh` refuses.
+- Write a `# Result`. **Run `scripts/pr-state-check.sh <task-doc> <pr-url>...` first**:
+  exit 0 writes `pr:` and `status: in-review`, **1 or 2 neither**. Stuck? `status: blocked`,
+  with why.
 
 ### Commit your task-doc edit immediately after each write
 

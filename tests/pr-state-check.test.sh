@@ -2,7 +2,7 @@
 #
 # pr-state-check.test.sh — plugin/scripts/pr-state-check.sh reads the PRs about to go into a
 # task's `pr:` through one stubbed `gh api graphql` call (plugin/scripts/pr-states.sh --draft)
-# and exits 0/1/2; plugin/seed/CONVENTIONS.md, plugin/tick-steps/step-4-advance.md and
+# and exits 0/1/2; plugin/seed/CONVENTIONS.md (detail: conventions/rounds.md), plugin/tick-steps/step-4-advance.md and
 # plugin/agents/software-engineer.md run it before every `in-review` write.
 #
 # ok() compares actual to expected, in that argument order — this directory's convention.
@@ -114,14 +114,19 @@ ok "the script has no gh call of its own" "$(grep -cE '(^|[^-])gh ' "$CHK")" 0
 echo
 echo "== the check runs before every in-review write, and names exit 1/2 =="
 flat() { tr '\n' ' ' | tr -s ' '; }
-CONV="$(awk '/^### Write back the result$/{on=1;next} /^### /{on=0} on' "$REPO/plugin/seed/CONVENTIONS.md" | flat)"
+wbr() { awk '/^### Write back the result$/{on=1;next} /^### /{on=0} on' "$1" | flat; }
+CORE="$(wbr "$REPO/plugin/seed/CONVENTIONS.md")"; CONV="$(wbr "$REPO/plugin/seed/conventions/rounds.md")"
 S4="$(awk 'index($0, "4. **Advance") == 1 {on=1} on' "$REPO/plugin/tick-steps/step-4-advance.md" | sed -n '1,12p' | flat)"
 STEP5="$(awk '/^5\. /{on=1} /^6\. /{on=0} on' "$REPO/plugin/agents/software-engineer.md" | flat)"
-ok "the three sections were extractable" "$([ -n "$CONV" ] && [ -n "$S4" ] && [ -n "$STEP5" ] && echo yes)" yes
+for want in '**Run `scripts/pr-state-check.sh <task-doc> <pr-url>...` first**: exit 0 writes `pr:` and `status: in-review`, **1 or 2 neither**' \
+            'when the task carries `open_caveats:` or `pr-state-check.sh` refuses'; do
+  ok "CONVENTIONS.md core says: $want" "$(grep -qF -- "$want" <<<"$CORE" && echo yes || echo no)" yes
+done
+ok "the four sections were extractable" "$([ -n "$CORE" ] && [ -n "$CONV" ] && [ -n "$S4" ] && [ -n "$STEP5" ] && echo yes)" yes
 for want in '**Every `in-review` write runs `scripts/pr-state-check.sh <task-doc> <pr-url>...` first**' \
-            '**Exit 1 or 2: write neither `status:` nor `pr:`**' '`in-review not written: <pr> <state>`' \
+            'or 2 (unknown): write neither `status:` nor `pr:`**' '`in-review not written: <pr> <state>`' \
             'preview: <url>'; do
-  ok "CONVENTIONS.md says: $want" "$(grep -qF -- "$want" <<<"$CONV" && echo yes || echo no)" yes
+  ok "conventions/rounds.md says: $want" "$(grep -qF -- "$want" <<<"$CONV" && echo yes || echo no)" yes
 done
 ok "step 4: the check, then the write" \
    "$(grep -qF 'pr-state-check.sh <task-doc> <url>...` on them first, and only on exit 0 append them to the `pr` list and set `status: in-review`' <<<"$S4" && echo yes || echo no)" yes
@@ -131,6 +136,6 @@ ok "software-engineer: the check before pr: at gh pr ready" \
    "$(grep -qF '**Run `gh pr ready` only once install/build/lint/test are green** (check `package.json`, `Makefile`, CI config), **and only then, once `pr-state-check.sh <task-doc> <url>` exits 0, write the URL to `pr:`** (exit 1 or 2: neither `pr:` nor `status:`' <<<"$STEP5" && echo yes || echo no)" yes
 
 echo
-ok "exactly 38 assertions ran" "$((pass+fail))" 38
+ok "exactly 40 assertions ran" "$((pass+fail))" 40
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
