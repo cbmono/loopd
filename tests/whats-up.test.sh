@@ -25,7 +25,6 @@ has() { grep -qF -- "$2" <<<"$1" && echo yes || echo no; }
 
 mkdir -p "$TMP/stub"
 printf '#!/bin/sh\necho called >> "%s/git.called"\nexit 1\n' "$TMP" > "$TMP/stub/git"
-# gh answers `pr view <n> …` from $GH_OUT's `<n> <head> <state>` lines; GH_MODE fail or hang.
 export GH_LOG="$TMP/gh.called" GH_OUT="$TMP/gh.out"; : > "$GH_OUT"
 cat > "$TMP/stub/gh" <<'STUB'
 #!/bin/sh
