@@ -474,7 +474,9 @@ moves nothing else here; contexts and threads are paged 100 at a time up to ten 
 a read that stops short is unreadable with its count and cause named, never a truncated
 count), review count with the latest review's id and
 state (a COMMENTED review moves no decision), the latest issue comment's id and author
-(a reviewer's rate-limit reply is one; a review-thread reply already mints a review),
+(a reviewer's rate-limit reply is one; a review-thread reply already mints a review; of the
+last 20, the newest that is not the repo's configured trigger posted verbatim by an author
+neither its reviewer nor a Bot, so the tick's own trigger moves nothing),
 every `statusCheckRollup` check run and status context (a status's description too: a
 rate-limited reviewer still reports SUCCESS), the state and status of each role session
 recorded on an `in-progress`, `in-review` or `blocked` task and the `stop-ids` due set as
