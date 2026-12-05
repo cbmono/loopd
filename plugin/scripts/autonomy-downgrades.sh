@@ -45,6 +45,7 @@ for proj in "$bundle"/projects/*/project.md; do
     reason="mode undefined"
   fi
   slug="${proj%/project.md}"; slug="${slug##*/}"
+  case "$slug" in ''|*[!A-Za-z0-9._-]*) continue ;; esac
   printf 'autonomy downgraded: %s asks %s, gated in force (%s)\n' "$slug" "$mode" "$reason"
 done
 exit 0

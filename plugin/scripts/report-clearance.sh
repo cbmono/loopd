@@ -148,9 +148,9 @@ END {
     refuse("reasoning", "Blocking: runs past 2 sentences / 400 chars")
   if (tolower(block) ~ narr) refuse("reasoning", "Blocking: narrates steps or alternatives")
   if (ENVIRON["OUTCOME_ON"] == "1") {
-    if (nout == 0) refuse("outcome", "no OUTCOME: line — quote tick-outcome.sh's fragment unchanged as a trailer line")
-    else if (nout > 1) refuse("outcome", nout " OUTCOME: lines — quote tick-outcome.sh's fragment once")
-    else if (quote != ENVIRON["OUTCOME_REF"]) refuse("outcome", "OUTCOME: is not tick-outcome.sh's fragment — quote it unchanged: " ENVIRON["OUTCOME_REF"])
+    if (nout == 0) refuse("outcome", "no OUTCOME: line — quote the tick-outcome.sh fragment unchanged as a trailer line")
+    else if (nout > 1) refuse("outcome", nout " OUTCOME: lines — quote the tick-outcome.sh fragment once")
+    else if (quote != ENVIRON["OUTCOME_REF"]) refuse("outcome", "OUTCOME: is not the tick-outcome.sh fragment — quote it unchanged: " ENVIRON["OUTCOME_REF"])
   }
   if (sec == "needs" && items == 0) refuse("shape", "Needs you: with no numbered item — omit it when nothing is needed")
   for (n = 1; n <= items; n++) {

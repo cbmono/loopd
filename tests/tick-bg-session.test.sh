@@ -230,6 +230,27 @@ again; closes "y"; reap
 ok "a merge row: the stored head off the row, merge-line.sh's command under it, then its note" \
    "$(has "$OUT" $'ℹ️ **Needs you:**\n- #7 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) `mrg 7`\n`gh pr merge 3 --repo o/r --match-head-commit '"$MH"$'`\n  > criteria: 1 ✗')" yes
 
+echo "== autonomy downgrades after reaped: (facts-from-code task-006) =="
+DGL="autonomy downgraded: p asks yolo, gated in force (AUTONOMY.md absent)"
+proj() { mkdir -p "$B/projects/p"; printf -- '---\ntype: Project\nstatus: active\nautonomy: %s\n---\n' "$1" > "$B/projects/p/project.md"; }
+proj yolo; again; closes "downgraded"; reap
+ok "full: reaped:, then the downgrade, then the close line" \
+   "$(sed -n 1p <<<"$OUT" | cut -c1-8)|$(sed -n 2p <<<"$OUT")|$(sed -n 3p <<<"$OUT" | grep -c 'close: downgraded')" "reaped: |$DGL|1"
+again; closes "y"; reap
+ok "…printed on every full reap" "$(has "$OUT" "$DGL")" yes
+again; closes "y"; reap --quiet
+ok "--quiet, the same set ⇒ one line" "$RC:$(lines)" "0:1"
+proj gated; again; closes "y"; reap --quiet
+ok "--quiet, set now empty ⇒ one line" "$(lines)" 1
+proj yolo; again; closes "y"; reap --quiet
+ok "--quiet, the same set again after empty ⇒ printed after reaped:" "$(sed -n 2p <<<"$OUT")" "$DGL"
+again; closes "y"; reap --quiet
+ok "…and silent on the next fire" "$(lines)" 1
+SC2="$TMP/sc2"; cp -R "$SC" "$SC2"; printf '#!/bin/sh\necho partial\nexit 1\n' > "$SC2/autonomy-downgrades.sh"
+again; closes "y"; OUT="$(bash "$SC2/tick-reap.sh" --instance "$B" 2>&1)"; RC=$?
+ok "a failing autonomy-downgrades.sh: exit 0, lock released, nothing printed" "$RC:$(locked):$(has "$OUT" partial)" "0:no:no"
+rm -rf "$B/projects" "$SC2"; commit "$B"
+
 echo "== the block is needs-you-block.sh's stdout, as contiguous lines (facts-from-code task-001) =="
 NYB="$REPO/tests/fixtures/needs-you-block"
 contig() { case $'\n'"$1"$'\n' in *$'\n'"$2"$'\n'*) echo yes ;; *) echo no ;; esac; }
