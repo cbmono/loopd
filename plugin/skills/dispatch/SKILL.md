@@ -276,7 +276,8 @@ spawned with `--dry-run`; anything else is the inter-tick
    - **0** — nothing held, or it reaped one: print what it printed verbatim, then go to
      step 1. In full: the tick's close line, `Needs you:` from `AWAITING.md`, a `COST:` line.
      Under `--quiet` (the cron form): one `reaped: <id> · idle|full · COST: …` line (`dead`
-     or `ended` after the verdict when the reaper closed the tick), then `Needs you:` only
+     or `ended` after the verdict when the reaper closed the tick; `facts: …`, the close line's
+     `tick-outcome.sh` counts, before `COST:` when the close carries them), then `Needs you:` only
      when its rows differ from the last block printed — the full close line stays in the
      ledger.
    - **1** — the tick is still running. Print its one line and **end the pass**: the fire
