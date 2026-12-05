@@ -40,7 +40,7 @@ for want in 'right after the first push' 'pr-body-from-criteria.sh <task-doc>' \
             '**Flip each row to `✓`** with its command and result' \
             '**rewrite both generator placeholders**' '`none — nothing decided yet`' \
             '**Run `gh pr ready` only once install/build/lint/test are green**' \
-            '**and only then write the URL to `pr:`**' 'never opens a second'; do
+            '**and only then, once `pr-state-check.sh <task-doc> <url>` exits 0, write the URL to `pr:`**' 'never opens a second'; do
   ok "step 5 says: $want" "$(grep -qF -- "$want" <<<"$STEP5" && echo yes || echo no)" yes
 done
 ok "step 5 no longer opens only after everything is green" \

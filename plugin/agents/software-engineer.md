@@ -104,7 +104,7 @@ blocked session. This is for background sessions only: interactive ones keep the
    both generator placeholders** — the heading's `not yet verified` reason and
    `none — nothing decided yet` — before `gh pr ready`; neither may survive to it.
    **Run `gh pr ready` only once install/build/lint/test are green** (check
-   `package.json`, `Makefile`, CI config), **and only then write the URL to `pr:`**. If
+   `package.json`, `Makefile`, CI config), **and only then, once `pr-state-check.sh <task-doc> <url>` exits 0, write the URL to `pr:`** (exit 1 or 2: neither `pr:` nor `status:`, per the shared conventions → "Write back the result"). If
    you can't get them green, report the failure and leave the PR a draft. **Where the repo ships a runner
    that selects on the diff — `tests/run.sh --changed` in `cbmono/loopd` — that is
    the default; the full suite is CI's, so run `--all` only when the human asks.** **Self-review your diff and fix

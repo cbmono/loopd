@@ -5,7 +5,10 @@ it on its `steps:` line (`project-manager.md` → "Step files"). Every rule in t
 prompt still binds here — both authority gates, the ownership gate, the UNKNOWN rule.
 
 4. **Advance in-flight work.** For **build** `in-progress` tasks: if the role agent
-   opened PR(s), append them to the `pr` list and set `status: in-review`. If it
+   opened PR(s), run `${CLAUDE_PLUGIN_ROOT}/scripts/pr-state-check.sh <task-doc> <url>...`
+   on them first, and only on exit 0 append them to the `pr` list and set `status: in-review`.
+   On exit 1 or 2 write neither: add each line it prints as a `# Notes` line,
+   `in-review not written: <pr> <state>` (`CONVENTIONS.md` → "Write back the result"). If it
    reported a blocker or died, set `status: blocked` with a `# Notes` reason.
    **Research tasks have no PRs and no agent** — leave their human-set status alone;
    don't mark them `blocked` for lacking a PR.
