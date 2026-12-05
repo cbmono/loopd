@@ -75,7 +75,8 @@ echo "== a list by position never carries the stored-id form =="
 P="$TMP/p"; mkdir -p "$P/$AB_DIR"; printf '{}\n' > "$P/instance.config.json"
 printf '## 🔴 Awaiting you (2)\n* ✅ **prom** — [A](/x) · a\n* ✅ **prom** — [B](/y) · b\n' > "$P/$AB_AWAITING"
 out="$(cd "$P" && bash "$REPO/plugin/scripts/whats-up.sh" 2>/dev/null)"
-ok "a page without ids prints positions, no '- #'" "$(grep -cE '^[0-9]+\. ' <<<"$out")/$(grep -c '^- #' <<<"$out")" 2/0
+ok "a page without ids prints its rows with no position, no '- #' and no reply" \
+   "$(grep -c '^- ✅' <<<"$out")/$(grep -cE '^[0-9]+\. ' <<<"$out")/$(grep -c '^- #' <<<"$out")/$(grep -c '`prom ' <<<"$out")" 2/0/0/0
 out="$(cd "$B" && bash "$REPO/plugin/scripts/whats-up.sh" 2>/dev/null)"
 ok "a page with ids prints '- #<id>', no positions" "$(grep -c '^- #[0-9]* ' <<<"$out")/$(grep -cE '^[0-9]+\. ' <<<"$out")" 3/0
 RC="$REPO/plugin/scripts/report-clearance.sh"
