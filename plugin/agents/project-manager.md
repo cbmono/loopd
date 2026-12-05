@@ -505,7 +505,7 @@ Three parts, in this order, and nothing else:
    is blocking is refused.
 3. **`Needs you:`** — a numbered list holding everything that awaits the human, omitted
    when nothing does; a list of `AWAITING.md` rows only may carry their stored ids instead
-   (`- #7 …`, as `tick-reap.sh` prints them), never both forms. One line per item, each part checked:
+   (`- #7 …`, as `needs-you-block.sh` renders them for `tick-reap.sh`), never both forms. One line per item, each part checked:
    - **one action, in the imperative** — `Merge [<repo>#<n>](<url>)`, never "the PR needs
      attention", and never two actions joined by "then";
    - **EVERY ITEM IN THE "AWAITS THE HUMAN" PART CARRIES A URL OR A PATH — and an item that
