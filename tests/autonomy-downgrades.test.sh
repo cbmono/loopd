@@ -87,7 +87,7 @@ mp_mode() { # <cfg> <slug> -> downgrade | passes-mode
     --head 0123456789abcdef0123456789abcdef01234567 --role "$PN:project-manager" 2>&1)"
   case "$out" in *"no AUTONOMY.md"*|*"does not define that mode"*) echo downgrade ;; *) echo passes-mode ;; esac
 }
-dg_mode() { CLAUDE_CONFIG_DIR="$1" bash "$DG" --bundle "$B" 2>/dev/null | grep -q "downgraded: $2 " && echo downgrade || echo passes-mode; }
+dg_mode() { local o; o="$(CLAUDE_CONFIG_DIR="$1" bash "$DG" --bundle "$B" 2>/dev/null)"; grep -q "downgraded: $2 " <<<"$o" && echo downgrade || echo passes-mode; }
 for cfg in "$EMPTY" "$CFG"; do
   for a in 'autonomy: yolo' 'autonomy: "yolo"' 'autonomy: YOLO' 'autonomy: turbo' 'autonomy: half' "$(printf 'autonomy: yo\033lo')"; do
     reset; project px active "$a"
