@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # tick-outcome.sh — the tick's outcome counts from facts: this tick's uncommitted task-doc edits
 # (working tree vs HEAD, minus the paths `tick-delta.sh digest` saw dirty at tick open) and, for
-# the tasks moved to `done`, their PRs' states in ONE pr-states.sh call (none when that set is empty).
+# the tasks moved to `done`, their PRs' states in ONE pr-states.sh call (none when that set is empty)
+# and, for the MERGED ones, ONE merge-marker.sh read: a marker naming this tick's claimant counts as its own.
 #   tick-outcome.sh --tick <ISO of the open line> [--instance DIR]
-# Prints ` · facts: dispatched=<n> [<ids>] done=<n> [<ids>] cancelled=<n> merged=<n|unknown> refined=<n> [<ids>]`
+# Prints ` · facts: dispatched=<n> [<ids>] done=<n> [<ids>] cancelled=<n> merged=<n|unknown> refined=<n> [<ids>]`,
+# a merged=<n> above 0 adding ` (tick <n>, attribution unknown <n>)` (no marker is never human),
 # and writes it to AB_TICK_START/facts, which `tick-delta.sh record --close` appends itself, and its
 # body to AB_TICK_START/outcome.<the lock's claimant>, report-clearance.sh's --outcome-file reference.
 # Every count is `unknown` with no digest base from this tick, or when HEAD moved past a task doc.
 # Exit 0 written · 2 cannot write the fragment file · 3 usage.
-# Reasoning: facts-from-code/task-002. Verified by tests/tick-outcome.test.sh.
+# Reasoning: facts-from-code/task-002, task-007. Verified by tests/tick-outcome.test.sh.
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -110,5 +112,13 @@ if [ "${#urls[@]}" -gt 0 ]; then
     && [ "$(grep -c . <<<"$rows")" = "${#urls[@]}" ] \
     && merged="$(awk '$2 == "MERGED"' <<<"$rows" | grep -c . || true)" || merged=unknown
 fi
+attr=""
+if [ "$merged" != unknown ] && [ "$merged" -gt 0 ]; then
+  mine=0; c="$(claimant)"
+  if [ -n "$c" ] && marks="$(bash "$HERE/merge-marker.sh" read $(awk '$2 == "MERGED" { print $1 }' <<<"$rows") 2>/dev/null)"; then
+    mine="$(awk -v c="$c" '$4 == c' <<<"$marks" | grep -c . || true)"
+  fi
+  attr=" (tick $mine, attribution unknown $((merged - mine)))"
+fi
 
-emit "dispatched=${#disp[@]}$(ids ${disp[@]+"${disp[@]}"}) done=${#done_[@]}$(ids ${done_[@]+"${done_[@]}"}) cancelled=$canc merged=$merged refined=${#refd[@]}$(ids ${refd[@]+"${refd[@]}"})"
+emit "dispatched=${#disp[@]}$(ids ${disp[@]+"${disp[@]}"}) done=${#done_[@]}$(ids ${done_[@]+"${done_[@]}"}) cancelled=$canc merged=$merged$attr refined=${#refd[@]}$(ids ${refd[@]+"${refd[@]}"})"

@@ -372,7 +372,7 @@ if [ "$close_set" -eq 1 ]; then
   if [ "$(sed -n 1p "$FACTS" 2>/dev/null)" = "tick $ts" ]; then
     fx="$(sed -n 2p "$FACTS")"
     n_ids='(=[0-9]+( \[[A-Za-z0-9._/,-]+\])?|=unknown)'
-    grep -qE "^ · facts: dispatched$n_ids done$n_ids cancelled=([0-9]+|unknown) merged=([0-9]+|unknown) refined$n_ids\$" <<<"$fx" \
+    grep -qE "^ · facts: dispatched$n_ids done$n_ids cancelled=([0-9]+|unknown) merged=([0-9]+( \(tick [0-9]+, attribution unknown [0-9]+\))?|unknown) refined$n_ids\$" <<<"$fx" \
       && line="$line$fx"
   fi
   [ "$suffix" = "usage UNKNOWN" ] || line="$line · $suffix"
