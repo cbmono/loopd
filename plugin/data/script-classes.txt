@@ -66,6 +66,7 @@ pr-body-clearance.sh writing records a clearance receipt for the PR it reads
 pr-body-from-criteria.sh read-only
 pr-comment-clearance.sh read-only
 pr-quality.sh read-only
+pr-state-check.sh read-only
 pr-states.sh read-only
 pr-size.sh read-only
 pr-verdict-clearance.sh writing records a clearance receipt for the PR it reads
