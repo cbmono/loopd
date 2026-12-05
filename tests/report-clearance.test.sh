@@ -119,7 +119,8 @@ echo "-- a COST: line has one producer, tick-reap.sh"
 ok "a COST: trailer is refused"                  "$(verdict c10-cost-line.md)" "1 cost"
 ok "…and anywhere else in the report"            "$(printf 'COST: 1 tokens\nTick 1 merged nothing.\n' | "$SCRIPT" --body-file - | grep -c '^REFUSED cost:')" 1
 ok "…and in bold or as a list item"              "$(printf 'Tick 1 merged nothing.\n**COST:** 1 tokens\n- COST: 2 tokens\n' | "$SCRIPT" --body-file - | grep -c '^REFUSED cost:')" 2
-ok "…the shipped text allows BOARD: lines only"  "$(has "$PM" 'only trailer lines: step 8'"'"'s `BOARD:` lines. **No cost line**')" yes
+ok "…the shipped text allows BOARD: and OUTCOME: lines only, no cost line" \
+   "$(has "$PM" 'only trailer lines: step 8'"'"'s `BOARD:` lines and, when step 8 ran `tick-outcome.sh`,'):$(has "$PM" 'refused (`outcome`). **No cost line**')" yes:yes
 
 echo "-- criterion 1: the binding point is SubagentStop, and it acts"
 ok "hooks.json registers report-shape.sh on SubagentStop" \
@@ -174,6 +175,78 @@ ok "…naming a project that is not there ⇒ checked"   "$(scaffold 'SCAFFOLD: 
 ok "…a slug with a path in it ⇒ checked"             "$(scaffold 'SCAFFOLD: projects/../sc-1' s3 | hook "$INST")" "2|silent|rewrite-with-reasons"
 ok "…the line anywhere but first ⇒ checked"          "$(scaffold $'Scaffold done.\nSCAFFOLD: projects/sc-1' s4 | hook "$INST")" "2|silent|rewrite-with-reasons"
 ok "…and new-project's report spec names the line"   "$(grep -c 'Its first line is `SCAFFOLD: projects/<slug>`' "$REPO/plugin/skills/new-project/SKILL.md")" 1
+
+echo "-- facts-from-code task-006: the OUTCOME: quote of tick-outcome.sh's fragment"
+FRAG="dispatched=1 [p/task-001] done=1 [p/task-002] cancelled=0 merged=1 refined=0"
+REF="$TMP/outcome.ref"; printf '%s\n' "$FRAG" > "$REF"
+body() { { cat "$FIX/clean.md"; [ -z "$1" ] || printf 'OUTCOME: %s\n' "$1"; } > "$TMP/body.md"; }
+gate() { # <outcome-file> -> "<exit> <rules>|<stderr UNKNOWN?>"
+  local out rc; out="$("$SCRIPT" --body-file "$TMP/body.md" --outcome-file "$1" 2>"$TMP/gerr")"; rc=$?
+  printf '%s %s|%s' "$rc" "$(sed -n 's/^REFUSED \([a-z]*\):.*/\1/p' <<<"$out" | sort -u | tr '\n' ' ' | sed 's/ $//')" \
+    "$(grep -q '^UNKNOWN outcome:' "$TMP/gerr" && echo unknown || echo -)"
+}
+body "$FRAG";                       ok "an unchanged fragment clears"            "$(gate "$REF")" "0 |-"
+body "${FRAG/merged=1/merged=2}";   ok "an edited fragment is refused (outcome)" "$(gate "$REF")" "1 outcome|-"
+body "";                            ok "a missing OUTCOME: line is refused"      "$(gate "$REF")" "1 outcome|-"
+{ cat "$FIX/clean.md"; printf 'OUTCOME: %s\nOUTCOME: %s\n' "$FRAG" "$FRAG"; } > "$TMP/body.md"
+ok "…and two OUTCOME: lines"                 "$(gate "$REF")" "1 outcome|-"
+U="${FRAG/merged=1/merged=unknown}"; printf '%s\n' "$U" > "$TMP/u.ref"; body "$U"
+ok "merged unknown passes, marked UNKNOWN"   "$(gate "$TMP/u.ref")" "0 |unknown"
+body "$FRAG"; : > "$TMP/empty.ref";          ok "an empty reference passes as UNKNOWN"    "$(gate "$TMP/empty.ref")" "0 |unknown"
+cp "$REF" "$TMP/locked.ref"; chmod 000 "$TMP/locked.ref"
+if [ -r "$TMP/locked.ref" ]; then echo "  SKIP  an unreadable --outcome-file (running as a user that reads mode 000)"
+else body ""; ok "an unreadable --outcome-file passes as UNKNOWN" "$(gate "$TMP/locked.ref")" "0 |unknown"; fi
+chmod 600 "$TMP/locked.ref"
+body ""; ok "no reference, prose naming a merge: passes unchecked" "$(gate "$TMP/no-such-file")" "0 |-"
+for f in clean.md clean-linked-pr-ref.md; do
+  ok "$f still clears with no reference" "$("$SCRIPT" --body-file "$FIX/$f" --outcome-file "$TMP/no-such-file" >/dev/null 2>&1; echo $?)" 0
+done
+{ cat "$FIX/clean.md" | sed '$d'; printf 'OUTCOME: %s\nBOARD: rendered /tmp/board.html\n' "$FRAG"; } > "$TMP/body.md"
+ok "OUTCOME: beside BOARD: in either order"  "$(gate "$REF")" "0 |-"
+ok "a line after the trailer is still refused" "$(printf 'Did x.\nOUTCOME: %s\nmore\n' "$FRAG" > "$TMP/body.md"; gate "$REF")" "1 outside|-"
+ok "the gate makes no network read"           "$(grep -cE '(^|[^a-z-])(gh|curl) ' "$SCRIPT" | tr -d ' ')" 0
+
+echo "-- the chain: stubbed gh -> tick-outcome.sh -> report-shape.sh refuses an edited quote (project SC2)"
+. "$REPO/plugin/scripts/bundle-paths.sh"
+mkdir -p "$TMP/bin"
+cat > "$TMP/bin/gh" <<'STUB'
+#!/usr/bin/env bash
+[ "${1:-} ${2:-}" = "api graphql" ] || exit 1
+n="$(grep -o 'p[0-9]*: repository' <<<"$*" | wc -l | tr -d ' ')"
+printf '{"data":{'
+for ((i = 0; i < n; i++)); do
+  [ "$i" -gt 0 ] && printf ','
+  printf '"p%d":{"pullRequest":{"state":"MERGED","headRefOid":"0123456789abcdef0123456789abcdef01234567","mergeCommit":null}}' "$i"
+done
+printf '}}\n'
+STUB
+chmod +x "$TMP/bin/gh"
+CB="$TMP/chain"; mkdir -p "$CB/.loopd" "$CB/projects/p/tasks"; echo '{}' > "$CB/instance.config.json"
+printf '/.loopd/.tick-start/\n/.loopd/.tick-lock\n/.loopd/.tick-lock.claim\n' > "$CB/.gitignore"
+printf -- '---\ntype: Project\ntitle: "p"\nstatus: active\n---\n' > "$CB/projects/p/project.md"
+printf -- '---\ntype: Task\ntitle: "t"\nstatus: in-review\npr: https://github.com/o/r/pull/2\n---\n# Notes\n' > "$CB/projects/p/tasks/task-002-b.md"
+TTS=2026-12-01T10:00:00Z; printf '# Log\n\n* TICK %s by me open: x\n' "$TTS" > "$CB/.loopd/log.md"
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+{ git -C "$CB" init -q && git -C "$CB" add -A && git -C "$CB" commit -qm init; } >/dev/null 2>&1
+CID="$(bash "$REPO/plugin/scripts/tick-lock.sh" mint)"
+bash "$REPO/plugin/scripts/tick-lock.sh" acquire --instance "$CB" --claimant "$CID" >/dev/null 2>&1
+bash "$REPO/plugin/scripts/tick-delta.sh" digest --instance "$CB" >/dev/null 2>&1
+sed -i.bak 's/^status: .*/status: done/' "$CB/projects/p/tasks/task-002-b.md" && rm -f "$CB/projects/p/tasks/task-002-b.md.bak"
+CF="$(PATH="$TMP/bin:$PATH" bash "$REPO/plugin/scripts/tick-outcome.sh" --instance "$CB" --tick "$TTS" 2>&1)"
+CREF="$CB/$AB_TICK_START/outcome.$CID"
+ok "tick-outcome.sh writes the claimant's reference: its fragment body" "$(cat "$CREF" 2>/dev/null)" "${CF# · facts: }"
+ok "…which reads merged=1 off the stubbed gh" "$(grep -c ' merged=1 ' "$CREF" 2>/dev/null | tr -d ' ')" 1
+ok "…in the self-ignoring .tick-start" "$(git -C "$CB" status --porcelain --untracked-files=all | grep -c tick-start | tr -d ' ')" 0
+chain() { # <quote|""> <agent id> -> hook verdict
+  { printf 'Tick moved [task-002](/abs/projects/p/tasks/task-002-b.md) to done.\n'; [ -z "$1" ] || printf 'OUTCOME: %s\n' "$1"; } > "$TMP/chain.md"
+  jq -cn --rawfile m "$TMP/chain.md" --arg i "$2" \
+    '{hook_event_name:"SubagentStop",agent_id:$i,agent_type:"loopd:project-manager",stop_hook_active:false,last_assistant_message:$m}' | hook "$CB"
+}
+ok "the unchanged quote ⇒ the hook is silent"      "$(chain "$(cat "$CREF")" c1)" "0|silent|silent"
+ok "an edited quote (merged=2) ⇒ sent back"        "$(chain "$(sed 's/merged=1/merged=2/' "$CREF")" c2)" "2|silent|rewrite-with-reasons"
+ok "a missing quote ⇒ sent back"                   "$(chain "" c3)" "2|silent|rewrite-with-reasons"
+bash "$REPO/plugin/scripts/tick-lock.sh" release --instance "$CB" >/dev/null 2>&1
+ok "no lock (no reference for this tick) ⇒ a missing quote is not checked" "$(chain "" c4)" "0|silent|silent"
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

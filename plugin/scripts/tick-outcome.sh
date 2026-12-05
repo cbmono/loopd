@@ -4,7 +4,8 @@
 # the tasks moved to `done`, their PRs' states in ONE pr-states.sh call (none when that set is empty).
 #   tick-outcome.sh --tick <ISO of the open line> [--instance DIR]
 # Prints ` · facts: dispatched=<n> [<ids>] done=<n> [<ids>] cancelled=<n> merged=<n|unknown> refined=<n> [<ids>]`
-# and writes it to AB_TICK_START/facts, which `tick-delta.sh record --close` appends itself.
+# and writes it to AB_TICK_START/facts, which `tick-delta.sh record --close` appends itself, and its
+# body to AB_TICK_START/outcome.<the lock's claimant>, report-clearance.sh's --outcome-file reference.
 # Every count is `unknown` with no digest base from this tick, or when HEAD moved past a task doc.
 # Exit 0 written · 2 cannot write the fragment file · 3 usage.
 # Reasoning: facts-from-code/task-002. Verified by tests/tick-outcome.test.sh.
@@ -27,10 +28,18 @@ done
 [ -d "$inst" ] || { echo "tick-outcome: no such instance directory: $inst" >&2; exit 3; }
 BASE="$inst/$AB_TICK_START/outcome-base"; OUT="$inst/$AB_TICK_START/facts"
 
+claimant() {
+  awk '!/^#/ && index($0, "claimant:") == 1 { sub(/^claimant:[[:space:]]*/, ""); print; exit }' "$inst/$AB_LOCK" 2>/dev/null \
+    | grep -xE 'tick-[0-9]{8}T[0-9]{6}Z-[0-9a-z]+' || true
+}
 emit() { # <fragment body>
-  local line=" · facts: $1"
-  { mkdir -p "${OUT%/*}" && printf 'tick %s\n%s\n' "$tick" "$line" > "$OUT.$$" && mv "$OUT.$$" "$OUT"; } 2>/dev/null \
-    || { rm -f "$OUT.$$"; echo "tick-outcome: cannot write $OUT" >&2; exit 2; }
+  local line=" · facts: $1" c ref=""
+  c="$(claimant)"; [ -z "$c" ] || ref="${OUT%/*}/outcome.$c"
+  { mkdir -p "${OUT%/*}" && { [ -e "${OUT%/*}/.gitignore" ] || printf '*\n' > "${OUT%/*}/.gitignore"; } \
+      && printf 'tick %s\n%s\n' "$tick" "$line" > "$OUT.$$" && mv "$OUT.$$" "$OUT" \
+      && rm -f "${OUT%/*}"/outcome.tick-* \
+      && { [ -z "$ref" ] || { printf '%s\n' "$1" > "$ref.$$" && mv "$ref.$$" "$ref"; }; }; } 2>/dev/null \
+    || { rm -f "$OUT.$$" "$ref.$$"; echo "tick-outcome: cannot write $OUT" >&2; exit 2; }
   printf '%s\n' "$line"; exit 0
 }
 unknown() { emit "dispatched=unknown done=unknown cancelled=unknown merged=unknown refined=unknown"; }
