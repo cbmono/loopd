@@ -83,6 +83,13 @@
 #                           `digest` save as `<url> <state> <head> <committed> <required pending>`
 #                           under AB_TICK_START/heads: removed before any read and by `record`, so a
 #                           tick that fails anywhere leaves none.
+#   wait-expired <url> <comment id>
+#                           an OPEN PR on an `in-review` task whose repo has a `configured`
+#                           reviewer (resolve-reviewer.sh --configured, exit 2 ⇒ exit 2), whose
+#                           newest comment is reviewerWaitMinutes old with no later review by that
+#                           login: a wait ending with time alone is a DELTA once per crossing.
+#                           Read from the `pr` request; `record` keeps the first read's lines.
+#                           TICK_DELTA_NOW (epoch) overrides the clock. Step 4's review-next.sh decides.
 #   web queue               not a line: an unconsumed web-board entry (web-queue.sh pending)
 #                           is an immediate DELTA, because the queue is gitignored and moves
 #                           nothing above — and the tick's step 0.95 is what consumes it.
@@ -589,6 +596,8 @@ draft_owes() { # <task> <project dir/> -> 0 owes
   [ ! -f "${2}design.md" ]
 }
 SESS="$(dirname "${BASH_SOURCE[0]}")/agent-sessions.sh"
+RESOLVE_REVIEWER="$(dirname "${BASH_SOURCE[0]}")/resolve-reviewer.sh"
+REVIEW_CONFIG="$(dirname "${BASH_SOURCE[0]}")/resolve-review-config.sh"
 MHOLD="$(dirname "${BASH_SOURCE[0]}")/merge-hold.sh"
 # Only the parser's exit 3 (a list it refused) is 3 here — skip-and-name; anything else is 2.
 # No cheap ` --- ` grep first: an answered entry in a list the parser refuses must be named.
@@ -618,16 +627,17 @@ CTX_NODES='totalCount pageInfo{hasNextPage endCursor} nodes{__typename
     ... on CheckRun{name status conclusion isRequired(pullRequestNumber:$n)}
     ... on StatusContext{context state description isRequired(pullRequestNumber:$n)}}'
 PR_QUERY='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){
-  state headRefOid reviewDecision mergeable mergeStateStatus reviews(last:1){totalCount nodes{id state}}
+  state headRefOid reviewDecision mergeable mergeStateStatus reviews(last:1){totalCount nodes{id state submittedAt author{login}}}
   reviewThreads(first:100){totalCount pageInfo{hasNextPage endCursor} nodes{isResolved}}
-  comments(last:1){nodes{id author{login}}}
+  comments(last:1){nodes{id author{login} createdAt}}
   commits(last:1){nodes{commit{committedDate statusCheckRollup{contexts(first:100){'"$CTX_NODES"'}}}}}}}}'
 CTX_PAGE='query($o:String!,$r:String!,$n:Int!,$c:String!){repository(owner:$o,name:$r){pullRequest(number:$n){
   headRefOid commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100,after:$c){'"$CTX_NODES"'}}}}}}}}'
 THR_PAGE='query($o:String!,$r:String!,$n:Int!,$c:String!){repository(owner:$o,name:$r){pullRequest(number:$n){
   headRefOid reviewThreads(first:100,after:$c){totalCount pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}'
 PR_PAGES=10
-PR_JQ='.data.repository.pullRequest as $p
+PR_JQ='def ep: if type == "string" then (try fromdateiso8601 catch "-") else "-" end;
+.data.repository.pullRequest as $p
 | ($p.reviews.nodes // [] | last) as $r
 | ($p.commits.nodes // [] | last) as $c
 | ($p.comments.nodes // [] | last) as $k
@@ -667,6 +677,7 @@ PR_JQ='.data.repository.pullRequest as $p
                           else [.context, .state, .description] end] | sort | tojson)"] | join(" ")
        + "\t\($c.commit.committedDate // "-") \([$s[] | select(.isRequired == true and
            (if .__typename == "CheckRun" then .status != "COMPLETED" else .state == "PENDING" or .state == "EXPECTED" end))] | length)"
+       + "\t\($k.id // "-") \($k.createdAt | ep) \($r.author.login // "-" | ascii_downcase | sub("\\[bot\\]$"; "")) \($r.submittedAt | ep)"
   end'
 
 pr_pages() { # <PAGED JSON> -> the PR_JQ line over every page, or why the read stopped (exit 1)
@@ -695,6 +706,36 @@ pr_pages() { # <PAGED JSON> -> the PR_JQ line over every page, or why the read s
 
 PR_RE='[A-Z]+ [0-9a-f]+ [A-Z_]+ merge=[A-Z_]+/[A-Z_]+ threads=[0-9]+ reviews=[0-9]+:[^ ]+:([A-Z_]+|-) comments=[^ :]+:[^ :]+ status=\[.*\]'
 START="$inst/$AB_TICK_START/pr"
+WCACHE="|"; WAITM=""
+wait_login() { # <owner>/<repo> -> sets WLOGIN: the configured reviewer's login, `-` for none or `qa`; 1 unreadable
+  local k l rc
+  k="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
+  case "$WCACHE" in *"|$k="*) l="${WCACHE#*|"$k"=}"; WLOGIN="${l%%|*}"; return 0 ;; esac
+  l=-
+  if grep -qs '"reviewers"' "$inst/instance.config.json"; then
+    l="$(bash "$RESOLVE_REVIEWER" --instance "$inst" --configured "$1" 2>"$PERR")"; rc=$?
+    case $rc in
+      0) case "$l" in configured$'\t'*) l="${l#*$'\t'}"; l="${l%%$'\t'*}" ;; *) l=- ;; esac ;;
+      1) l=- ;;
+      *) cause "resolve-reviewer.sh exit $rc for $1: $(head -n1 "$PERR")"; return 1 ;;
+    esac
+  fi
+  WCACHE="$WCACHE$k=$l|"; WLOGIN="$l"
+}
+wait_expired() { # <url> <login> "<comment id> <comment epoch> <review login> <review epoch>" -> appends to $wout
+  local cid cat rl rat now
+  read -r cid cat rl rat <<<"$3"
+  case "$cat" in ''|*[!0-9]*) return 0 ;; esac
+  case "$rat" in ''|*[!0-9]*) ;; *) [ "$rl" = "$2" ] && [ "$rat" -gt "$cat" ] && return 0 ;; esac
+  if [ -z "$WAITM" ]; then
+    WAITM="$(bash "$REVIEW_CONFIG" --instance "$inst" reviewerWaitMinutes 2>"$PERR")" \
+      || { cause "resolve-review-config.sh could not read reviewerWaitMinutes: $(head -n1 "$PERR")"; return 1; }
+  fi
+  now="${TICK_DELTA_NOW:-$(date +%s)}"
+  case "$now" in ''|*[!0-9]*) cause "TICK_DELTA_NOW is not an epoch: $now"; return 1 ;; esac
+  [ $((now - cat)) -ge $((WAITM * 60)) ] && wout="${wout}wait-expired $1 $cid"$'\n'
+  return 0
+}
 
 fingerprint() { # <probe|digest>
   local mode="$1"
@@ -703,7 +744,7 @@ fingerprint() { # <probe|digest>
   [ -f "$inst/$AB_AWAITING" ]   && printf 'queue present\n'    || printf 'queue absent\n'
   [ -f "$inst/$AB_SNAPSHOT" ] && printf 'snapshot present\n' || printf 'snapshot absent\n'
 
-  local p d pst f st prs urls="" ntask nterm closable="" cdue="" cdv wtp sid sids="" ipsids="" dl redraw mapped b inw rc r rel bad="" held prel ao nref unref why
+  local p d pst f st prs urls="" rvurls=" " ntask nterm closable="" cdue="" cdv wtp sid sids="" ipsids="" dl redraw mapped b inw rc r rel bad="" held prel ao nref unref why
   skip() { # <instance-relative path> <reason>
     case "$bad" in *"|$1|"*) return 0 ;; esac
     bad="$bad|$1|"; step2=1
@@ -822,6 +863,7 @@ fingerprint() { # <probe|digest>
         prs="$(fmprs "$f")"
         [ -n "$prs" ] && urls="$urls
 $prs"
+        [ -n "$prs" ] && [ "$st" = in-review ] && rvurls="$rvurls $(printf '%s' "$prs" | tr '\n' ' ') "
       fi
     done
     [ "$ntask" -gt 0 ] && [ "$ntask" = "$nterm" ] && closable="$closable $(basename "$d")"
@@ -885,12 +927,13 @@ $prs"
   # failure on any one PR poisons the whole fingerprint — better no answer than a match
   # built on a hole.
   # Read before the sessions: `stop-ids` takes its PR heads from this read (the `stalled` class).
-  local u line host owner repo num hst hsha prout="" heads=""
+  local u line host owner repo num hst hsha prout="" heads="" rest wout=""
   for u in $(printf '%s\n' "$urls" | grep . | sort -u); do
     if [ "$cmd" = record ]; then
       line="$(U="$u" awk '$1 == "pr" && $2 == ENVIRON["U"] { print; exit }' "$START" 2>/dev/null)"
       printf '%s\n' "${line#pr "$u" }" | grep -Eqx -- "$PR_RE" || line="pr $u unread"
       prout="$prout$line"$'\n'
+      case "$rvurls" in *" $u "*) wout="$wout$(U="$u" awk '$1 == "wait-expired" && $2 == ENVIRON["U"] { print }' "$START" 2>/dev/null)"$'\n' ;; esac
       continue
     fi
     command -v gh >/dev/null 2>&1 || { cause "gh not found, and $u is open"; return 1; }
@@ -906,8 +949,13 @@ $prs"
     case "$line" in UNREADABLE$'\t'*) cause "gh PR query for $u: ${line#UNREADABLE$'\t'}"; return 1 ;; esac
     printf '%s\n' "${line%%$'\t'*}" | grep -Eqx -- "$PR_RE" || { cause "gh PR query for $u answered an unreadable shape"; return 1; }
     read -r hst hsha _ <<<"$line"
-    heads="$heads$u $hst $hsha ${line#*$'\t'}"$'\n'
+    rest="${line#*$'\t'}"
+    heads="$heads$u $hst $hsha ${rest%%$'\t'*}"$'\n'
     prout="${prout}pr $u ${line%%$'\t'*}"$'\n'
+    case "$hst $rvurls" in "OPEN "*" $u "*)
+      wait_login "$owner/$repo" || return 1
+      [ "$WLOGIN" = - ] || { wait_expired "$u" "$WLOGIN" "${rest#*$'\t'}" || return 1; } ;;
+    esac
   done
   if [ "$cmd" != record ] && mkdir -p "$(dirname "$HEADS")" 2>/dev/null; then
     { [ -e "$(dirname "$HEADS")/.gitignore" ] || printf '*\n' > "$(dirname "$HEADS")/.gitignore"; } 2>/dev/null
@@ -934,6 +982,7 @@ $prs"
   fi
 
   printf '%s' "$prout"
+  printf '%s' "$wout" | grep . || true
 
   # Emitted from INSIDE the walk: the caller reads this function through a command
   # substitution, so a flag set here never survives to the caller's scope.
@@ -1094,7 +1143,7 @@ fi
 if [ "$cmd" != record ] && [ ! -e "$START" ]; then
   sd="$(dirname "$START")"
   mkdir -p "$sd" 2>/dev/null && { [ -e "$sd/.gitignore" ] || printf '*\n' > "$sd/.gitignore"; } 2>/dev/null \
-    && { { printf '%s\n' "$FP" | grep '^pr '; printf '%s\n' "$UNTRACKED" | grep '^untracked '; } > "$START.$$"; mv "$START.$$" "$START"; } 2>/dev/null
+    && { { printf '%s\n' "$FP" | grep -E '^(pr|wait-expired) '; printf '%s\n' "$UNTRACKED" | grep '^untracked '; } > "$START.$$"; mv "$START.$$" "$START"; } 2>/dev/null
 fi
 
 case "$cmd" in
