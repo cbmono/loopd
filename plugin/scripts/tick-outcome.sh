@@ -116,7 +116,7 @@ attr=""
 if [ "$merged" != unknown ] && [ "$merged" -gt 0 ]; then
   mine=0; c="$(claimant)"
   if [ -n "$c" ] && marks="$(bash "$HERE/merge-marker.sh" read $(awk '$2 == "MERGED" { print $1 }' <<<"$rows") 2>/dev/null)"; then
-    mine="$(awk -v c="$c" '$3 == c' <<<"$marks" | grep -c . || true)"
+    mine="$(awk -v c="$c" '$4 == c' <<<"$marks" | grep -c . || true)"
   fi
   attr=" (tick $mine, attribution unknown $((merged - mine)))"
 fi

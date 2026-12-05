@@ -78,7 +78,7 @@ reset; ok "a merge in another session (the human's): exit 0" "$(run "$MERGE" 999
 ok "…no read, no post" "$(reads):$(posts)" "0:0"
 reset; rm -f "$B/$AB_LOCK"; ok "no tick lock: no read, no post" "$(run "$MERGE"):$(reads):$(posts)" "0:0:0"
 reset; lock "" "$SID"; ok "no tick id on the lock: no marker" "$(run "$MERGE"):$(reads):$(posts)" "0:0:0"
-reset; lock "$TICK" "${SID:0:8}"; ok "a lock recording the short session id still matches" "$(run "$MERGE"):$(posts)" "0:1"
+reset; lock "$TICK" "${SID:0:8}"; ok "a lock recording only a short session id: no marker" "$(run "$MERGE"):$(reads)" "0:0"
 reset; ok "not the delegated shape (no --match-head-commit): nothing" "$(run "gh pr merge --squash $URL"):$(reads)" "0:0"
 reset; ok "a PR view naming merge: nothing" "$(run "gh pr view $URL --json mergeable"):$(reads)" "0:0"
 reset; printf '{"body":"%s"}' "$LINE" > "$TMP/comments.keep"
@@ -88,8 +88,8 @@ ok "outside a bundle: silent, exit 0" "$out" "rc=0"
 
 echo "== the operand forms =="
 reset; git -C "$B" init -q 2>/dev/null; git -C "$B" remote add origin git@github.com:o/r.git 2>/dev/null
-ok "a bare number takes the repo from origin" "$(run "cd /tmp && gh pr merge 7 --squash --match-head-commit 0123abc"):$(grep -c "^pr comment $URL " "$TMP/gh.calls")" "0:1"
-reset; ok "--repo names the repo" "$(run "gh pr merge 7 --repo o/r --squash --body 'a b; c' --match-head-commit 0123abc"):$(grep -c "^pr comment $URL " "$TMP/gh.calls")" "0:1"
+ok "a bare number takes the repo from origin" "$(run "cd /tmp && gh pr merge 7 --squash --match-head-commit 0123456"):$(grep -c "^pr comment $URL " "$TMP/gh.calls")" "0:1"
+reset; ok "--repo names the repo" "$(run "gh pr merge 7 --repo o/r --squash --body 'a b; c' --match-head-commit 0123456"):$(grep -c "^pr comment $URL " "$TMP/gh.calls")" "0:1"
 
 echo "== no next-tick retry: the hook retries once itself =="
 reset; ok "a first post fails, the retry lands: exit 0" "$(GHPOSTFAIL=1 run "$MERGE")" 0
@@ -103,12 +103,14 @@ ok "…the failure line instead of a marker" "$(fails)" 1
 reset; ok "a post-merge read not yet MERGED: exit 1, no post" "$(GHSTATE=OPEN run "$MERGE"):$(posts)" "1:0"
 ok "…the failure line" "$(fails)" 1
 reset; ok "a failed post-merge read: exit 1, the failure line" "$(GHREAD=fail run "$MERGE"):$(posts):$(fails)" "1:0:1"
+reset; ok "MERGED at another head than the pinned one: exit 1, no post" "$(run "${MERGE/0123456789abcdef/fedcba9876543210}"):$(posts):$(fails)" "1:0:1"
+reset; rm -f "$T"; ok "a PR no task names: exit 1, no read, no post" "$(run "$MERGE"):$(reads):$(posts)" "1:0:0"
 
 echo "== merge-marker.sh read =="
 printf '{"body":"%s"}' "$LINE" > "$TMP/comments"
-ok "a marker comment reads as its tick id" "$(bash "$SC/merge-marker.sh" read "$URL" 2>/dev/null)" "$URL MERGED $TICK"
+ok "a marker comment reads as its tick id" "$(bash "$SC/merge-marker.sh" read "$URL" 2>/dev/null)" "$URL MERGED 0123456789abcdef0123456789abcdef01234567 $TICK"
 printf '{"body":"quoting: %s"}' "$LINE" > "$TMP/comments"
-ok "a comment that only quotes the marker is none" "$(bash "$SC/merge-marker.sh" read "$URL" 2>/dev/null)" "$URL MERGED -"
+ok "a comment that only quotes the marker is none" "$(bash "$SC/merge-marker.sh" read "$URL" 2>/dev/null)" "$URL MERGED 0123456789abcdef0123456789abcdef01234567 -"
 ok "a URL off github.com is unknown (exit 2)" "$(bash "$SC/merge-marker.sh" read https://example.com/o/r/pull/7 >/dev/null 2>&1; echo $?)" 2
 
 echo "== tick-outcome.sh: the merge is the tick's only with its marker =="

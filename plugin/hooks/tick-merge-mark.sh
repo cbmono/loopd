@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # tick-merge-mark.sh — PostToolUse (Bash). After a delegated `gh pr merge --squash
 # --match-head-commit <sha>` in the session `.tick-lock` records, posts the one marker comment
-# `scripts/merge-marker.sh line <claimant>` once its read says MERGED, retrying a failed post once.
-# `--auto`, a read not MERGED or failed, or a second failed post appends `merge marker failed
-# <pr> <tick-id>` to the `# Notes` of each task whose `pr:` names the PR, and exits 1. A marker
-# already there, another session, no tick id, no bundle: nothing, exit 0. Reads the merge
-# command only; never decides or blocks it. Reasoning: facts-from-code/task-007.
+# `merge-marker.sh line <claimant>` once its read says MERGED at the pinned head, retrying a failed
+# post once; only for a PR a task's `pr:` names. `--auto`, a read not MERGED, failed or at another
+# head, or a second failed post appends `merge marker failed <pr> <tick-id>` to the `# Notes` of
+# each task naming the PR, and exits 1. A marker already there, another session, no tick id, no
+# bundle: nothing, exit 0. Reads the merge command only; never decides or blocks it.
+# Reasoning: facts-from-code/task-007.
 # Verified by tests/tick-merge-mark.test.sh.
 set -uo pipefail
 unset CDPATH
@@ -22,7 +23,7 @@ lock_field() { awk -v k="$1:" '!/^#/ && index($0, k) == 1 { sub(/^[^:]*:[[:space
 sid="$(jq -r '.session_id // ""' <<<"$payload" 2>/dev/null)"
 held="$(lock_field session)"
 [ -n "$sid" ] && [ -n "$held" ] || exit 0
-[ "$sid" = "$held" ] || { [ "${#held}" = 8 ] && [ "${sid:0:8}" = "$held" ]; } || exit 0
+[ "$sid" = "$held" ] || exit 0
 tick="$(lock_field claimant | grep -xE 'tick-[0-9]{8}T[0-9]{6}Z-[0-9a-z]+')" || exit 0
 
 cmd="$(jq -r '.tool_input.command // ""' <<<"$payload" 2>/dev/null)"
@@ -75,7 +76,7 @@ origin_nwo() {
   local u o n
   u="$(git -C "${cwd:-.}" remote get-url origin 2>/dev/null)" || return 0
   u="${u%.git}"; u="${u%/}"; o="${u%/*}"; o="${o##*/}"; o="${o##*:}"; n="${u##*/}"
-  [ -n "$o" ] && [ -n "$n" ] && [ "$o" != "$u" ] && printf '%s/%s' "$o" "$n"
+  [ "$o" != "$u" ] && [[ "$o/$n" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] && printf '%s/%s' "$o" "$n"
 }
 names_pr() { # <task doc> <owner/repo> <number> — 0 when its frontmatter `pr:` names that PR (merge-permit.sh's lookup)
   local re; re="$(printf '%s' "$2" | sed 's/[.+*?^$|]/\\&/g')"
@@ -91,7 +92,8 @@ failed() { # <url> <owner/repo> <number> <why>
     [ -f "$t" ] && names_pr "$t" "$2" "$3" || continue
     n=$((n + 1))
     grep -qF -- "$line" "$t" && continue
-    awk -v l="* $(date -u +%Y-%m-%dT%H:%M:%SZ) $line" '
+    NOTE="* $(date -u +%Y-%m-%dT%H:%M:%SZ) $line" awk '
+      BEGIN { l = ENVIRON["NOTE"] }
       { L[NR] = $0 }
       END {
         s = 0; for (i = 1; i <= NR; i++) if (L[i] ~ /^# Notes[[:space:]]*$/) s = i
@@ -116,10 +118,14 @@ while read -r squash auto sha repo op; do
   esac
   [ -n "$repo" ] && [ "$repo" != - ] || { echo "tick-merge-mark: cannot resolve the repository of PR $num ($tick)" >&2; rc=1; continue; }
   url="https://github.com/$repo/pull/$num"
+  owned=""; for t in "$root"/projects/*/tasks/*.md; do [ -f "$t" ] && names_pr "$t" "$repo" "$num" && { owned=1; break; }; done
+  [ -n "$owned" ] || { echo "tick-merge-mark: no task names $url ($tick) — no marker" >&2; rc=1; continue; }
   [ "$auto" = 0 ] || { failed "$url" "$repo" "$num" "an --auto merge is queued, not merged"; continue; }
   row="$(bash "$SC/merge-marker.sh" read "$url" 2>/dev/null)" || { failed "$url" "$repo" "$num" "the post-merge read failed"; continue; }
-  read -r _ state mark <<<"$row"
+  read -r _ state head mark <<<"$row"
   [ "$state" = MERGED ] || { failed "$url" "$repo" "$num" "the post-merge read says $state"; continue; }
+  sha="$(tr 'A-F' 'a-f' <<<"$sha")"
+  [ "${head#"$sha"}" != "$head" ] || { failed "$url" "$repo" "$num" "the merged head $head is not the pinned $sha"; continue; }
   [ "$mark" = - ] || continue
   text="$(bash "$SC/merge-marker.sh" line "$tick")" || { failed "$url" "$repo" "$num" "no marker text"; continue; }
   gh pr comment "$url" --body "$text" >/dev/null 2>&1 </dev/null \
