@@ -57,9 +57,10 @@ run; ok "one row: exit 0, heading then the row" "$RC:$OUT" $'0:ℹ️ **Needs yo
 OUT="$(cd "$TMP" && bash "$R" 2>&1)"; RC=$?
 ok "not an instance root: exit 2" "$RC:$(has "$OUT" 'is not an instance root')" "2:yes"
 bash "$R" --bogus >/dev/null 2>&1; ok "an unknown flag: exit 5" "$?" 5
+HDR="$(sed -n '2,12p' "$R")"
 ok "every state is in the header with its exit code" \
    "$(for s in '0 `ℹ️ \*\*Needs you:\*\*`' '1 `Nothing needs you.`' '2 `… not an' '3 `… is not a regular file`' '4 `… queue is off' '`awaiting: false`' '(no file)' 'not yet filled' '5 usage' '`--quiet`' '`_None._`'; do
-        sed -n '2,12p' "$R" | grep -q -- "$s" && printf y || printf "[$s]"; done)" yyyyyyyyyyy
+        grep -q -- "$s" <<<"$HDR" && printf y || printf "[$s]"; done)" yyyyyyyyyyy
 
 echo "== --rows-only: rows and notes, no heading, no reply or all-at-once line, no gh read =="
 cp "$NYB/merge.md" "$B/.loopd/AWAITING.md"; : > "$TMP/gh.calls"
