@@ -85,6 +85,8 @@ GHMODE=OPEN outcome; ok "an OPEN PR ⇒ merged=0" "$(has "$OUT" ' merged=0 ')" y
 GHMODE=fail outcome; ok "a failing gh ⇒ merged=unknown, never 0" "$(has "$OUT" ' merged=unknown ')" yes
 sed -i.bak 's|^pr: https://github.com/o/r/pull/3|pr: [https://github.com/o/r/pull/3, https://gitlab.example.com/o/r/-/merge_requests/4]|' "$T/task-003-c.md"
 outcome; ok "a non-github.com URL ⇒ merged=unknown for the whole set" "$(has "$OUT" ' merged=unknown ')" yes
+sed -i.bak 's|^pr: .*|pr: [https://github.com/o/r/pull/3, https://github.com/o/r/pull/5]|' "$T/task-003-c.md"; : > "$TMP/gh.calls"
+outcome; ok "two PRs ⇒ one call naming both, merged counts PRs" "$(has "$OUT" ' merged=2 '):$(calls):$(grep -o 'pullRequest(number: [0-9]*)' "$TMP/gh.calls" | grep -c .)" "yes:1:2"
 set_status "$T/task-003-c.md" in-progress; : > "$TMP/gh.calls"; outcome
 ok "only a research done (empty pr:) ⇒ merged=0 with no read" "$(has "$OUT" ' done=1 [p/task-007] cancelled=1 merged=0 '):$(calls)" "yes:0"
 set_status "$T/task-007-g.md" in-progress; outcome
