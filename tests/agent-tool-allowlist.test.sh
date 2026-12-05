@@ -213,7 +213,9 @@ MENTION_RE="\`($VOCAB)\`"
 # `SubagentStart` joined them in ai-bridge-v3/task-039 on the same precedent again: the
 # wall-clock cap needs an exact start time, so `agent-control.sh` is registered on that
 # event too and `plugin/README.md` names it.
-NOT_A_TOOL='SessionStart|SessionEnd|PreToolUse|PostToolUseFailure|UserPromptSubmit|SubagentStart|SubagentStop|WorktreeCreate|WorktreeRemove|Makefile|Explore'
+# `PostToolUse` joined them in facts-from-code/task-007: `tick-merge-mark.sh` is registered on
+# it and `plugin/README.md` names it.
+NOT_A_TOOL='SessionStart|SessionEnd|PreToolUse|PostToolUse|PostToolUseFailure|UserPromptSubmit|SubagentStart|SubagentStop|WorktreeCreate|WorktreeRemove|Makefile|Explore'
 
 # Rule 2, DERIVED: OKF's document types, from the schema that defines them. `seed/SCHEMA.md`
 # writes each as a `## type: <Name>` heading, so the registry is machine-readable and a new
@@ -999,8 +1001,9 @@ ok "a declared non-tool stays quiet"         "$v" 0
 # still-unregistered `PermissionRequest` takes its place.
 # `SubagentStop` was the fourth name here until ai-bridge-v3/task-003 earned its entry, the
 # same way `PreToolUse` did before it. `SubagentStart` replaced it and earned its own entry
-# in ai-bridge-v3/task-039; `PostToolUse` replaces that one, and is still un-earned.
-for hallucinated in Notification PermissionRequest PreCompact PostToolUse; do
+# in ai-bridge-v3/task-039; `PostToolUse` replaced that one and earned its own entry in
+# facts-from-code/task-007; the still-unregistered `TeammateIdle` takes its place.
+for hallucinated in Notification PermissionRequest PreCompact TeammateIdle; do
   body="Use the \`${hallucinated}\` tool to alert the team."
   fixture "hallucinated_${hallucinated}" 'Read, Grep' "$body"
   read -r v d s r <<<"$(run_fx "hallucinated_${hallucinated}")"
@@ -1063,7 +1066,7 @@ NOT_A_TOOL_TREE=("${SAVED_NOT_A_TOOL_TREE[@]}")
 # `push-state.sh` became a plugin hook, so `plugin/README.md` now names its event. The
 # other seven still have zero mentions, and the pair of changes is the check working as
 # designed rather than an exception to it.
-for unearned in PermissionRequest PostToolUse PreCompact InstructionsLoaded Notification; do
+for unearned in PermissionRequest PreCompact InstructionsLoaded Notification; do
   ok "removed entry \`$unearned\` had zero real mentions" "$(not_a_tool_uses "$unearned")" 0
 done
 

@@ -399,7 +399,8 @@ state, and act only on deltas.
    It prints the ` · facts: dispatched=… done=… cancelled=… merged=… refined=…` fragment
    and leaves it for `record --close`, which appends it itself: **never pass it, never edit
    it, and never compose a count of your own** — a summary carrying ` · facts:` is refused.
-   `unknown` is a count; quote it as is, never as 0. Then:
+   `unknown` is a count; quote it as is, never as 0, and a merge with no marker is
+   `attribution unknown`, never the human's. Then:
 
    ```bash
    ${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh record --close "<your one-line summary>" \

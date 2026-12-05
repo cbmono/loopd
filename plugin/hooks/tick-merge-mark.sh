@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# tick-merge-mark.sh — PostToolUse (Bash). After a delegated `gh pr merge --squash
+# --match-head-commit <sha>` in the session `.tick-lock` records, posts the one marker comment
+# `scripts/merge-marker.sh line <claimant>` once its read says MERGED, retrying a failed post once.
+# `--auto`, a read not MERGED or failed, or a second failed post appends `merge marker failed
+# <pr> <tick-id>` to the `# Notes` of each task whose `pr:` names the PR, and exits 1. A marker
+# already there, another session, no tick id, no bundle: nothing, exit 0. Reads the merge
+# command only; never decides or blocks it. Reasoning: facts-from-code/task-007.
+# Verified by tests/tick-merge-mark.test.sh.
+set -uo pipefail
+unset CDPATH
+
+payload="$(cat 2>/dev/null)" || exit 0
+case "$payload" in *merge*) ;; *) exit 0 ;; esac
+root="$(cd -P -- "${CLAUDE_PROJECT_DIR:-$PWD}" 2>/dev/null && pwd -P)" || exit 0
+[ -f "$root/instance.config.json" ] || exit 0
+command -v jq >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 || exit 0
+SC="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../scripts" 2>/dev/null && pwd)" || exit 0
+. "$SC/bundle-paths.sh" 2>/dev/null || exit 0
+
+lock_field() { awk -v k="$1:" '!/^#/ && index($0, k) == 1 { sub(/^[^:]*:[[:space:]]*/, ""); print; exit }' "$root/$AB_LOCK" 2>/dev/null; }
+sid="$(jq -r '.session_id // ""' <<<"$payload" 2>/dev/null)"
+held="$(lock_field session)"
+[ -n "$sid" ] && [ -n "$held" ] || exit 0
+[ "$sid" = "$held" ] || { [ "${#held}" = 8 ] && [ "${sid:0:8}" = "$held" ]; } || exit 0
+tick="$(lock_field claimant | grep -xE 'tick-[0-9]{8}T[0-9]{6}Z-[0-9a-z]+')" || exit 0
+
+cmd="$(jq -r '.tool_input.command // ""' <<<"$payload" 2>/dev/null)"
+cwd="$(jq -r '.cwd // ""' <<<"$payload" 2>/dev/null)"
+merges="$(python3 - "$cmd" <<'PY' 2>/dev/null
+import re, shlex, sys
+VALUE = {"--match-head-commit", "--body", "--body-file", "--subject", "--author-email", "-R", "--repo"}
+lex = shlex.shlex(sys.argv[1], posix=True, punctuation_chars=";&|()\n")
+lex.whitespace = " \t\r"
+lex.whitespace_split = True
+try:
+    toks = list(lex)
+except ValueError:
+    sys.exit(0)
+segs, cur = [], []
+for t in toks:
+    if t and set(t) <= set(";&|()\n"):
+        segs.append(cur); cur = []
+    else:
+        cur.append(t)
+segs.append(cur)
+for s in segs:
+    for i in range(len(s) - 2):
+        if s[i].rsplit("/", 1)[-1] != "gh" or s[i + 1:i + 3] != ["pr", "merge"]:
+            continue
+        f = {"--squash": "0", "--auto": "0", "--match-head-commit": "-", "--repo": "-"}
+        op, rest, j = "-", s[i + 3:], 0
+        while j < len(rest):
+            w = rest[j]; j += 1
+            k, eq, v = w.partition("=")
+            if w in ("--squash", "--auto"):
+                f[w] = "1"
+            elif k in VALUE and eq:
+                f["--repo" if k == "-R" else k] = v
+            elif w in VALUE:
+                v = rest[j] if j < len(rest) else ""; j += 1
+                f["--repo" if w == "-R" else w] = v
+            elif not w.startswith("-"):
+                op = w
+        if not re.fullmatch(r"\d+|https://github\.com/[\w.-]+/[\w.-]+/pull/\d+", op):
+            continue
+        if not re.fullmatch(r"[\w.-]+/[\w.-]+|-", f["--repo"] or "-"):
+            continue
+        print(f["--squash"], f["--auto"], f["--match-head-commit"] or "-", f["--repo"] or "-", op)
+PY
+)" || exit 0
+[ -n "$merges" ] || exit 0
+
+origin_nwo() {
+  local u o n
+  u="$(git -C "${cwd:-.}" remote get-url origin 2>/dev/null)" || return 0
+  u="${u%.git}"; u="${u%/}"; o="${u%/*}"; o="${o##*/}"; o="${o##*:}"; n="${u##*/}"
+  [ -n "$o" ] && [ -n "$n" ] && [ "$o" != "$u" ] && printf '%s/%s' "$o" "$n"
+}
+names_pr() { # <task doc> <owner/repo> <number> — 0 when its frontmatter `pr:` names that PR (merge-permit.sh's lookup)
+  local re; re="$(printf '%s' "$2" | sed 's/[.+*?^$|]/\\&/g')"
+  awk '/^---[[:space:]]*$/ { fm++; if (fm == 2) exit; next }
+       fm == 1 && /^[A-Za-z_][A-Za-z0-9_-]*:/ { inpr = ($0 ~ /^pr:/) }
+       fm == 1 && inpr { print }' "$1" 2>/dev/null \
+    | grep -Eq "/$re/pull/$3([^0-9]|$)"
+}
+rc=0
+failed() { # <url> <owner/repo> <number> <why>
+  local line="merge marker failed $1 $tick" t n=0
+  for t in "$root"/projects/*/tasks/*.md; do
+    [ -f "$t" ] && names_pr "$t" "$2" "$3" || continue
+    n=$((n + 1))
+    grep -qF -- "$line" "$t" && continue
+    awk -v l="* $(date -u +%Y-%m-%dT%H:%M:%SZ) $line" '
+      { L[NR] = $0 }
+      END {
+        s = 0; for (i = 1; i <= NR; i++) if (L[i] ~ /^# Notes[[:space:]]*$/) s = i
+        if (!s) { for (i = 1; i <= NR; i++) print L[i]; print ""; print "# Notes"; print ""; print l; exit }
+        e = NR; for (i = s + 1; i <= NR; i++) if (L[i] ~ /^# /) { e = i - 1; break }
+        while (e > s && L[e] ~ /^[[:space:]]*$/) e--
+        for (i = 1; i <= e; i++) print L[i]
+        if (e == s) print ""
+        print l
+        for (i = e + 1; i <= NR; i++) print L[i]
+      }' "$t" > "$t.$$" && mv "$t.$$" "$t" || rm -f "$t.$$"
+  done
+  echo "tick-merge-mark: $line — $4 (task docs: $n)" >&2
+  rc=1
+}
+
+while read -r squash auto sha repo op; do
+  [ "$squash" = 1 ] && [[ "$sha" =~ ^[0-9a-fA-F]{7,}$ ]] || continue
+  case "$op" in
+    https://*) num="${op##*/}"; repo="${op#https://github.com/}"; repo="${repo%/pull/*}" ;;
+    *) num="$op"; [ "$repo" != - ] || repo="$(origin_nwo)" ;;
+  esac
+  [ -n "$repo" ] && [ "$repo" != - ] || { echo "tick-merge-mark: cannot resolve the repository of PR $num ($tick)" >&2; rc=1; continue; }
+  url="https://github.com/$repo/pull/$num"
+  [ "$auto" = 0 ] || { failed "$url" "$repo" "$num" "an --auto merge is queued, not merged"; continue; }
+  row="$(bash "$SC/merge-marker.sh" read "$url" 2>/dev/null)" || { failed "$url" "$repo" "$num" "the post-merge read failed"; continue; }
+  read -r _ state mark <<<"$row"
+  [ "$state" = MERGED ] || { failed "$url" "$repo" "$num" "the post-merge read says $state"; continue; }
+  [ "$mark" = - ] || continue
+  text="$(bash "$SC/merge-marker.sh" line "$tick")" || { failed "$url" "$repo" "$num" "no marker text"; continue; }
+  gh pr comment "$url" --body "$text" >/dev/null 2>&1 </dev/null \
+    || gh pr comment "$url" --body "$text" >/dev/null 2>&1 </dev/null \
+    || failed "$url" "$repo" "$num" "posting the marker failed twice"
+done <<<"$merges"
+exit "$rc"

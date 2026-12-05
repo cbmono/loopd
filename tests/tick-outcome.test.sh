@@ -76,7 +76,7 @@ set_status "$T/task-007-g.md" done
 set_status "$T/task-008-h.md" in-progress; set_status "$T/task-008-h.md" ready
 doc "$T/task-009-new.md" draft "" '* 2026-12-01T10:02:00Z refine: first criteria'
 outcome
-WANT=" · facts: dispatched=1 [p/task-001] done=2 [p/task-003,p/task-007] cancelled=1 merged=1 refined=2 [p/task-005,p/task-009]"
+WANT=" · facts: dispatched=1 [p/task-001] done=2 [p/task-003,p/task-007] cancelled=1 merged=1 (tick 0, attribution unknown 1) refined=2 [p/task-005,p/task-009]"
 ok "exit 0" "$RC" 0
 ok "the fragment: in-review→in-progress, rollback and triage count nothing" "$OUT" "$WANT"
 ok "…the merged set read in ONE gh call, the research done adding no URL" "$(calls):$(grep -c 'pull' "$TMP/gh.calls" | tr -d ' ')" "1:1"
