@@ -76,8 +76,9 @@ BEGIN {
 {
   raw = $0; line = trim(raw); b = bare(line)
   if (line == "") next
-  if (line ~ /^(BOARD|COST):[ \t]/) { trail = 1; next }
-  if (trail) { refuse("outside", "line after the BOARD:/COST: trailer: " substr(line, 1, 60)); next }
+  if (b ~ /^cost[ \t]*:/) { refuse("cost", "a COST: line — tick-reap.sh prints the tick cost, the report carries none"); next }
+  if (line ~ /^BOARD:[ \t]/) { trail = 1; next }
+  if (trail) { refuse("outside", "line after the BOARD: trailer: " substr(line, 1, 60)); next }
   if (line ~ /^```/) { refuse("outside", "a code fence — a report carries no code or logs"); next }
   if (match(line, /--match-head-commit(=|[ \t]+)["\047]?[0-9A-Fa-f]+/)) {
     r = substr(line, RSTART, RLENGTH); sub(/^--match-head-commit(=|[ \t]+)["\047]?/, "", r)

@@ -1264,7 +1264,7 @@ a tick created its own lock — creating one is exactly what Step 0.5 refuses.
 
 Relocated from the prompt on 2026-11-08. The first refusal sends the tick back with the
 reasons to rewrite. A path the human has to go and find is a step before the step. No
-tick prints two cost lines; tokens, never money, because there is no price table anywhere
+tick prints two cost lines: `tick-reap.sh` is the one producer and `report-clearance.sh` refuses one in the report (`cost`); tokens, never money, because there is no price table anywhere
 in this loop and converting is the reader's business. The steps taken and the
 alternatives rejected go in the task document, the commit message or a `Finding`.
 

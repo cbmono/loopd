@@ -273,8 +273,8 @@ ok "the numbers are the notification's"           "$(has "$PM" '`subagent_tokens
 # and the Output section stayed in the core.
 ok "a dispatch is recorded per role dispatch"     "$(has "$REPO/plugin/tick-steps/step-3-dispatch.md" 'agent-usage.sh dispatch <task-path>')" yes
 ok "reflect sums against the merged PR"           "$(has "$REPO/plugin/tick-steps/step-5-reflect-merges.md" 'agent-usage.sh total <task-path> --pr <merged-pr-url>')" yes
-ok "the report gains at most one cost line"       "$(has "$PM" 'At most ONE cost line')" yes
-ok "…and none at all on an empty tick"          "$(has "$PM" 'dispatched nothing and merged nothing prints no')" yes
+ok "the report carries no cost line"            "$(has "$PM" '**No cost line** — `tick-reap.sh`')" yes
+ok "…which the reaper prints"                   "$(has "$PM" 'prints the tick'"'"'s one cost line')" yes
 
 # THE TICK REPORT'S FOOTER (ai-bridge-v3/task-025) — the launcher's instruction, and the
 # only thing about it a harness CAN fail: its caller is a model, so nothing here can go red

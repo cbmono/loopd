@@ -543,10 +543,9 @@ Three parts, in this order, and nothing else:
 **The trigger list is a detector, not the rule.** It reads once, after, when, until, held and
 waiting in the action clause before ` — `; a wait worded otherwise ("not yet", "if") clears.
 
-After those, only trailer lines: step 8's `BOARD:` lines and a `COST: <n> tokens` line.
-**At most ONE cost line, and only when there is one to give** — a tick that
-dispatched nothing and merged nothing prints no cost line at all. **In tokens, never in
-money.**
+After those, only trailer lines: step 8's `BOARD:` lines. **No cost line** — `tick-reap.sh`
+prints the tick's one cost line, and a report carrying one is refused (`cost`). Any usage you
+write elsewhere, a `* TOTAL` line included: **In tokens, never in money.**
 
 **Reasoning is kept out by the check, not by this request.** A list, heading, table or code
 fence outside `Needs you:`, a what-happened past two sentences, and narration ("I tried",
