@@ -4,9 +4,10 @@
 # (`- #7`; a page without ids by position), each ending with its reply as inline code
 # (`prom 7`; a reply two rows share gets one combined line), then AWAITING.md's all-at-once
 # line, from the instance root, and end every output with one `working:` line. Reads that file,
-# `tick-lock.sh status` and `agent-sessions.sh working` (the owner's ask, 2026-11-02: which
-# agents are working, on which task), nothing else: no task document of its own, no `gh`, no
-# `git`, so it never becomes a second status view (docs/conventions.md #3).
+# `tick-lock.sh status`, `agent-sessions.sh working` (the owner's ask, 2026-11-02: which agents
+# are working, on which task) and, under each 🔀 merge row with a token, `merge-line.sh`'s one
+# bounded `gh pr view` of that row's PR, nothing else: no task document, no `git`, so it never
+# becomes a second status view (docs/conventions.md #3).
 #
 # Exit: 0 printed (`awaiting: false` or an absent file is off; never created here) · 2 not an
 # instance root · 3 AWAITING.md unreadable or not a file. Backs /<plugin>:whats-up; verified by
@@ -52,7 +53,9 @@ fi
 # The banner's extraction, so the two cannot disagree about which lines are rows.
 items="$(awk '/^##[[:space:]].*Awaiting you/ { inblk=1; next }
               inblk && /^##[[:space:]]/       { exit }
-              inblk && /^[[:space:]]*\* /     { sub(/^[[:space:]]*\* /, ""); print }' "$f")"
+              inblk && /^[[:space:]]*\* /     { if (r != "") print r; r = $0; sub(/^[[:space:]]*\* /, "", r); next }
+              inblk && r != "" && /^[[:space:]]+[^[:space:]]/ { r = r "\036" $0 }
+              END { if (r != "") print r }' "$f")"
 deferred="$(awk '/^##[[:space:]].*Awaiting you/ { inblk=1; next }
                  inblk && /^##[[:space:]]/       { exit }
                  inblk && /^[[:space:]]*\* /     { r++ }
@@ -109,7 +112,7 @@ echo "ℹ️ **Needs you:**"
 # Each row under its stored id (`- #7 …`, never an ordered-list number a renderer renumbers)
 # when every row has one, else under its position; its reply token, one line per shared
 # token (a `deferred by grant` row keeps its own and joins none), then AWAITING.md's all-at-once line.
-printf '%s\n' "$items" | awk -v deferred="$deferred" "$(cat "$here/lib/reply-ranges.awk" "$here/lib/row-id.awk")"'
+printf '%s\n' "$items" | awk -v deferred="$deferred" "$(cat "$here/lib/reply-ranges.awk" "$here/lib/row-id.awk" "$here/lib/merge-row.awk")"'
   function tok(v) {
     if (v == "prom" || v == "approve") return "prom"
     if (v == "merge") return "mrg"
@@ -118,14 +121,17 @@ printf '%s\n' "$items" | awk -v deferred="$deferred" "$(cat "$here/lib/reply-ran
     if (v == "review") return "ok"
     return ""
   }
-  { line[NR] = $0; id[NR] = rowid("* " $0); if (id[NR] == "") noid = 1 }
+  { c = index($0, "\036"); note[NR] = c ? substr($0, c + 1) : ""; gsub(/\036/, "\n", note[NR])
+    if (c) $0 = substr($0, 1, c - 1)
+    line[NR] = $0; id[NR] = rowid("* " $0); if (id[NR] == "") noid = 1 }
   END {
     for (r = 1; r <= NR; r++) {
       $0 = line[r]; t = ""; m = noid ? r : id[r]
       if ($2 ~ /^\*\*[a-z]+\*\*$/) t = tok(substr($2, 3, length($2) - 4))
-      head = noid ? r "." : "- #" m; row = noid ? $0 : substr(unid("* " $0), 3)
+      head = noid ? r "." : "- #" m; row = unhead(noid ? $0 : substr(unid("* " $0), 3))
       if (t == "") { printf "%s %s\n", head, row; continue }
       printf "%s %s `%s %d`\n", head, row, t, m
+      if ((mk = mergemark("* " line[r], note[r])) != "") print mk
       if (index(deferred, " " r " ")) continue
       if (!(t in n)) order[++k] = t
       nums[t, ++n[t]] = m
@@ -134,7 +140,7 @@ printf '%s\n' "$items" | awk -v deferred="$deferred" "$(cat "$here/lib/reply-ran
       t = order[i]; if (n[t] < 2) continue
       printf "`%s`\n", ranged(t)
     }
-  }'
+  }' | bash "$here/merge-line.sh" --filter
 all="$(ab_all_at_once .)"
 [ -z "$all" ] || echo "$AB_ALL_AT_ONCE\`$all\`"
 echo

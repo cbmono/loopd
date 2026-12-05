@@ -53,7 +53,12 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
    `##mq1 …`/`##mq2 …` token `merge-queue.sh` prints as a `--note`, then the criteria line
    `pr-body-clearance.sh --tally` prints (`M ✗ criteria: <reason>`, none for an all-`✓` tally,
    `criteria: unknown (…)` when unreadable) as another, then one per line `dependent-prs.sh` prints — `dependent PR <link> will be retargeted on merge` for each open PR based on the head branch where the repo auto-deletes merged heads, `dependent PRs: unknown (…)` when either read fails; the renderer turns that into one
-   `> warning:` line under the row (every `--note` is one `  > ` line, in order), and itself never calls `gh`. Under `yolo` pass it only
+   `> warning:` line under the row (every `--note` is one `  > ` line, in order), and itself never calls `gh`.
+   The `--merge` value ends ` · head <sha>`, the head review-next.sh judged; the human's merge
+   command is built from it at print time, never by you: `whats-up.sh` and `tick-reap.sh` print
+   `merge-line.sh`'s line under each merge row, and where your report names a merge row it
+   relays the line `${CLAUDE_PLUGIN_ROOT}/scripts/merge-line.sh <pr url> <head>` printed for it,
+   unchanged — the command, or its note and no command. Under `yolo` pass it only
    where step 4 left the merge to the owner. A QA disagreement needs no flag: step 4's
    `qa-disagreement.sh` wrote it as a `Q<n>` entry, which renders as any `answer` row.
 

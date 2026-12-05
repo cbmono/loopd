@@ -242,6 +242,13 @@ saw() { case "$1" in *"$2"*) echo yes ;; *) echo no ;; esac; }
 ok "the merge row still links the PR"   "$(saw "$mrow" '[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7)')" yes
 ok "…and carries the trailer after it"  "$(saw "$mrow" '/pull/7) · 7/7 checks green at a069721')" yes
 ok "…as one row"                        "$(grep -c '^\* 🔀' "$M/$AB_AWAITING" | tr -d ' ')" 1
+MH=0123456789abcdef0123456789abcdef01234567
+bash "$SH" --instance "$M" \
+  --merge "$M/projects/demo/tasks/task-004-d.md=[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH" \
+  --trailer "$M/projects/demo/tasks/task-004-d.md=7/7 checks green" >/dev/null 2>&1
+bash "$SH" --instance "$M" --carry --touched "$M/projects/demo/tasks/task-004-d.md" >/dev/null 2>&1
+ok "--carry --touched keeps the link and its stored head, drops the trailer" \
+   "$(grep '^\* 🔀' "$M/$AB_AWAITING" | sed 's/^.* — \[Green\]([^)]*) · //')" "[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH"
 
 # =====================================================================================
 # A QA DISAGREEMENT IS A Q<n> ENTRY ON DISK (qa-disagreement.sh), so the render needs no

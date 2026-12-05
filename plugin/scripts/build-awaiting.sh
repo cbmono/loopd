@@ -428,6 +428,7 @@ carried_merge() { # <link> <title>
     if [ "${touched#* "${1#/}" }" = "$touched" ]; then add "$g" "$v" "" "$2" "$1" ""; return; fi
     o_used[$OLD]=1; t="${o_text[$OLD]% · grant: *}"; t="${t%"$DEFER"}"; first="${t%%$'\n'*}"; t="${t#"$first"}"
     case "$v|$first" in
+      merge\|*') · head '*) g="${first#*) · head }"; first="${first%%) · *}) · head ${g%% *}"; g="🔀" ;;
       merge\|*') · '*) first="${first%%) · *})" ;;
       held\|*' merge held: '*' · '*) g="${first#* merge held: }"; first="${first%% merge held: *} merge held: ${g%% · *}"; g="⏸" ;;
     esac

@@ -223,6 +223,13 @@ printf '# Awaiting you\n\n## 🔴 Awaiting you (2)\n* ✅ **prom** #12 — [T](/
 again; closes "y"; reap
 ok "rows with stored ids print under them (- #<id>), the token moved off the row" \
    "$(has "$OUT" $'Needs you:\n- #12 ✅ **prom** — [T](/projects/p/tasks/t.md) · refined\n- #4 👀 **review** — [P](/projects/p/project.md) · D1: x')" yes
+MH=0123456789abcdef0123456789abcdef01234567
+printf '#!/bin/sh\necho "%s OPEN"\n' "$MH" > "$TMP/bin/gh"; chmod +x "$TMP/bin/gh"
+printf '# Awaiting you\n\n## 🔴 Awaiting you (1)\n* 🔀 **merge** #7 — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · head %s\n  > criteria: 1 ✗\n' "$MH" > "$B/.loopd/AWAITING.md"
+again; closes "y"; reap
+ok "a merge row: the stored head off the row, merge-line.sh's command under it, then its note" \
+   "$(has "$OUT" $'Needs you:\n- #7 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3)\n`gh pr merge 3 --repo o/r --match-head-commit '"$MH"$'`\n  > criteria: 1 ✗')" yes
+rm -f "$TMP/bin/gh"
 ok "the hash file sits in the self-ignoring .tick-cost" "$([ -s "$B/.loopd/.tick-cost/needs-you.cksum" ] && echo yes || echo no):$(git -C "$B" status --porcelain --untracked-files=all | grep -c tick-cost | tr -d ' ')" "yes:0"
 again; printf '* TICK 2026-10-29T11:00:00Z by me open: %s · x\n' "$ID" >> "$B/.loopd/log.md"; commit "$B"; state done; reap --quiet
 ok "a dead tick ⇒ the reaper outcome follows the verdict" "$RC:$OUT" "0:reaped: $ID · full · dead · $COST"
