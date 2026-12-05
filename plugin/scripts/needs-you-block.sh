@@ -42,7 +42,6 @@ if ! grep -qE '^##[[:space:]].*Awaiting you' "$f"; then
   exit 4
 fi
 
-# The banner's extraction, so the two cannot disagree about which lines are rows.
 items="$(awk '/^##[[:space:]].*Awaiting you/ { inblk=1; next }
               inblk && /^##[[:space:]]/       { exit }
               inblk && /^[[:space:]]*\* /     { if (r != "") print r; r = $0; sub(/^[[:space:]]*\* /, "", r); next }
@@ -55,8 +54,6 @@ deferred="$(awk '/^##[[:space:]].*Awaiting you/ { inblk=1; next }
                  inblk && r && index($0, " · deferred by grant · grant: ") { d[r] = 1 }
                  END { printf " "; for (i = 1; i <= r; i++) if (i in d) printf "%d ", i }' "$f")"
 
-# Bundle-root-relative targets (`[t](/projects/…)`) open nothing in a terminal: one naming a file
-# here becomes its absolute path; URLs and targets that resolve to nothing are left as they are.
 items="$(printf '%s\n' "$items" | awk -v inst="$(pwd -P)" '
   { line = $0; out = ""
     while (match(line, /\]\(\/[^)]*\)/)) {
