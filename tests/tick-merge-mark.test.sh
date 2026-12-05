@@ -53,9 +53,9 @@ lock() { printf 'acquired: 1\n%s' "${1:+claimant: $1
 task() { printf -- '---\ntype: Task\ntitle: "t"\nstatus: in-review\npr: %s\n---\n# Context\n\nx\n\n# Notes\n\n* earlier note\n' "$URL" > "$T"; }
 reset() { : > "$TMP/gh.calls"; rm -f "$TMP/post.count" "$TMP/comments"; task; lock "$TICK" "$SID"; }
 MERGE="gh pr merge --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567 $URL"
-run() { # <command> [session] — the hook's exit status; stderr in $TMP/err
-  jq -nc --arg s "${2:-$SID}" --arg c "$1" --arg d "$B" \
-    '{hook_event_name:"PostToolUse",session_id:$s,tool_name:"Bash",tool_input:{command:$c},cwd:$d}' \
+run() { # <command> [session] [gh's stderr] — the hook's exit status; stderr in $TMP/err
+  jq -nc --arg s "${2:-$SID}" --arg c "$1" --arg d "$B" --arg e "${3:-}" \
+    '{hook_event_name:"PostToolUse",session_id:$s,tool_name:"Bash",tool_input:{command:$c},tool_response:{stdout:"",stderr:$e,interrupted:false},cwd:$d}' \
     | CLAUDE_PROJECT_DIR="$B" bash "$HOOK" >/dev/null 2>"$TMP/err"; echo $?
 }
 posts() { grep -c '^pr comment' "$TMP/gh.calls" | tr -d ' '; }
@@ -76,6 +76,9 @@ ok "…the post is the marker naming this tick's id" "$(grep -c -- "^pr comment 
 ok "…and no failure line" "$(fails)" 0
 reset; ok "a merge in another session (the human's): exit 0" "$(run "$MERGE" 99999999-2222-3333-4444-555555555555)" 0
 ok "…no read, no post" "$(reads):$(posts)" "0:0"
+reset; ok "the tick's command after a human's merge (gh: already merged): exit 0" "$(run "$MERGE" "" "! Pull request o/r#7 was already merged")" 0
+ok "…no marker, no failure line" "$(posts):$(fails)" "0:0"
+reset; ok "…while gh's ordinary merge output still marks" "$(run "$MERGE" "" "✓ Squashed and merged pull request o/r#7"):$(posts)" "0:1"
 reset; rm -f "$B/$AB_LOCK"; ok "no tick lock: no read, no post" "$(run "$MERGE"):$(reads):$(posts)" "0:0:0"
 reset; lock "" "$SID"; ok "no tick id on the lock: no marker" "$(run "$MERGE"):$(reads):$(posts)" "0:0:0"
 reset; lock "$TICK" "${SID:0:8}"; ok "a lock recording only a short session id: no marker" "$(run "$MERGE"):$(reads)" "0:0"

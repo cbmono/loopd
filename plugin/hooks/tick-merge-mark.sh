@@ -5,7 +5,8 @@
 # post once; only for a PR a task's `pr:` names. `--auto`, a read not MERGED, failed or at another
 # head, or a second failed post appends `merge marker failed <pr> <tick-id>` to the `# Notes` of
 # each task naming the PR, and exits 1. A marker already there, another session, no tick id, no
-# bundle: nothing, exit 0. Reads the merge command only; never decides or blocks it.
+# bundle, or gh saying `was already merged` (a merge before the tick's): nothing, exit 0. Reads
+# the merge command and its output only; never decides or blocks it.
 # Reasoning: facts-from-code/task-007.
 # Verified by tests/tick-merge-mark.test.sh.
 set -uo pipefail
@@ -28,6 +29,7 @@ tick="$(lock_field claimant | grep -xE 'tick-[0-9]{8}T[0-9]{6}Z-[0-9a-z]+')" || 
 
 cmd="$(jq -r '.tool_input.command // ""' <<<"$payload" 2>/dev/null)"
 cwd="$(jq -r '.cwd // ""' <<<"$payload" 2>/dev/null)"
+earlier="$(jq -r '.tool_response // "" | tostring | test("was already merged")' <<<"$payload" 2>/dev/null)"
 merges="$(python3 - "$cmd" <<'PY' 2>/dev/null
 import re, shlex, sys
 VALUE = {"--match-head-commit", "--body", "--body-file", "--subject", "--author-email", "-R", "--repo"}
@@ -120,6 +122,7 @@ while read -r squash auto sha repo op; do
   url="https://github.com/$repo/pull/$num"
   owned=""; for t in "$root"/projects/*/tasks/*.md; do [ -f "$t" ] && names_pr "$t" "$repo" "$num" && { owned=1; break; }; done
   [ -n "$owned" ] || { echo "tick-merge-mark: no task names $url ($tick) — no marker" >&2; rc=1; continue; }
+  [ "$earlier" != true ] || { echo "tick-merge-mark: $url was already merged before this command ($tick) — no marker" >&2; continue; }
   [ "$auto" = 0 ] || { failed "$url" "$repo" "$num" "an --auto merge is queued, not merged"; continue; }
   row="$(bash "$SC/merge-marker.sh" read "$url" 2>/dev/null)" || { failed "$url" "$repo" "$num" "the post-merge read failed"; continue; }
   read -r _ state head mark <<<"$row"
