@@ -170,7 +170,7 @@ ok "committed close, session done ⇒ exit 0" "$RC" 0
 ok "…the lock is released" "$(locked)" no
 ok "…the report names the minted tick" "$(has "$OUT" "reaped: $ID · closed")" yes
 ok "…prints that entry's close line verbatim" "$(has "$OUT" "* TICK $TS by me close: y")" yes
-ok "…Needs-you from AWAITING.md" "$(has "$OUT" $'Needs you:\n* answer task-007\n* merge #12')" yes
+ok "…Needs-you from AWAITING.md" "$(has "$OUT" $'ℹ️ **Needs you:**\n- answer task-007\n- merge #12')" yes
 ok "…stopping at the next heading" "$(has "$OUT" 'not this')" no
 ok "…the COST: footer from the ended session's transcript" "$(printf '%s\n' "$OUT" | tail -1)" "COST: usage tokens=66 tools=1 ms=60000"
 ok "…and nothing of the transcript itself" "$(has "$OUT" 'TRANSCRIPT-SENTINEL')" no
@@ -206,30 +206,50 @@ again; bash "$SC/tick-delta.sh" record --idle --instance "$B" --tick-id "$ID" >/
 ok "an idle close ⇒ the verdict reads idle" "$OUT" "reaped: $ID · idle · $COST"
 printf '# Awaiting you\n\n## 🔴 Awaiting you (1)\n* merge #13\n' > "$B/.loopd/AWAITING.md"
 again; closes "y"; reap --quiet
-ok "changed rows ⇒ the block prints in full" "$OUT" "reaped: $ID · full · $COST"$'\nNeeds you:\n* merge #13'
+ok "changed rows ⇒ the block prints in full" "$OUT" "reaped: $ID · full · $COST"$'\nℹ️ **Needs you:**\n- merge #13'
 again; closes "y"; reap --quiet
 ok "…and the next fire, rows unchanged, prints one line" "$(lines)" 1
 printf '# Awaiting you\n\n## 🔴 Awaiting you (0)\n\n## Later\n* not this\n' > "$B/.loopd/AWAITING.md"
 again; closes "y"; reap --quiet
-ok "rows going to none ⇒ one line saying nothing awaits" "$(printf '%s\n' "$OUT" | sed 1d)" "Needs you: nothing awaits."
+ok "rows going to none ⇒ one line saying nothing needs you" "$(printf '%s\n' "$OUT" | sed 1d)" "Nothing needs you."
 again; closes "y"; reap --quiet
 ok "…said once, not every fire" "$(lines)" 1
 printf '# Awaiting you\n\n## 🔴 Awaiting you (1)\n* answer task-011\n' > "$B/.loopd/AWAITING.md"
 again; closes "y"; reap
-ok "a full print (once) shows the new rows" "$(has "$OUT" $'Needs you:\n* answer task-011')" yes
+ok "a full print (once) shows the new rows" "$(has "$OUT" $'ℹ️ **Needs you:**\n- answer task-011')" yes
 again; closes "y"; reap --quiet
 ok "…and updates the hash: the next quiet fire prints one line" "$(lines)" 1
 printf '# Awaiting you\n\n## 🔴 Awaiting you (2)\n* ✅ **prom** #12 — [T](/projects/p/tasks/t.md) · refined\n* 👀 **review** #4 — [P](/projects/p/project.md) · D1: x\n' > "$B/.loopd/AWAITING.md"
 again; closes "y"; reap
-ok "rows with stored ids print under them (- #<id>), the token moved off the row" \
-   "$(has "$OUT" $'Needs you:\n- #12 ✅ **prom** — [T](/projects/p/tasks/t.md) · refined\n- #4 👀 **review** — [P](/projects/p/project.md) · D1: x')" yes
+ok "rows with stored ids print under them (- #<id>), each with its reply" \
+   "$(has "$OUT" $'ℹ️ **Needs you:**\n- #12 ✅ **prom** — [T](/projects/p/tasks/t.md) · refined `prom 12`\n- #4 👀 **review** — [P](/projects/p/project.md) · D1: x `ok 4`')" yes
 MH=0123456789abcdef0123456789abcdef01234567
 printf '#!/bin/sh\necho "%s OPEN"\n' "$MH" > "$TMP/bin/gh"; chmod +x "$TMP/bin/gh"
 printf '# Awaiting you\n\n## 🔴 Awaiting you (1)\n* 🔀 **merge** #7 — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · head %s\n  > criteria: 1 ✗\n' "$MH" > "$B/.loopd/AWAITING.md"
 again; closes "y"; reap
 ok "a merge row: the stored head off the row, merge-line.sh's command under it, then its note" \
-   "$(has "$OUT" $'Needs you:\n- #7 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3)\n`gh pr merge 3 --repo o/r --match-head-commit '"$MH"$'`\n  > criteria: 1 ✗')" yes
-rm -f "$TMP/bin/gh"
+   "$(has "$OUT" $'ℹ️ **Needs you:**\n- #7 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) `mrg 7`\n`gh pr merge 3 --repo o/r --match-head-commit '"$MH"$'`\n  > criteria: 1 ✗')" yes
+
+echo "== the block is needs-you-block.sh's stdout, as contiguous lines (facts-from-code task-001) =="
+NYB="$REPO/tests/fixtures/needs-you-block"
+contig() { case $'\n'"$1"$'\n' in *$'\n'"$2"$'\n'*) echo yes ;; *) echo no ;; esac; }
+printf '#!/bin/sh\necho "$*" >> "%s/gh.calls"\necho "%s OPEN"\n' "$TMP" "$MH" > "$TMP/bin/gh"; chmod +x "$TMP/bin/gh"
+for page in zero-rows one-row id-less note deferred stray-all merge; do
+  cp "$NYB/$page.md" "$B/.loopd/AWAITING.md"
+  BLK="$(bash "$SC/needs-you-block.sh" --instance "$B" 2>&1)"; : > "$TMP/gh.calls"
+  again; closes "y"; reap
+  ok "$page: tick-reap prints the renderer's block whole" "$([ -n "$BLK" ] && contig "$OUT" "$BLK")" yes
+  case "$page" in
+    id-less) ok "…and no positional reply token" "$(grep -cE '`(prom|ans|ok|mrg) [0-9]' <<<"$OUT" | tr -d ' ')" 0 ;;
+    stray-all) ok "…and no all-at-once line naming an id no row has" "$(has "$OUT" 'All items at once')" no ;;
+  esac
+done
+ok "merge: a full print reads gh once, for the command" "$(has "$OUT" "gh pr merge 3 --repo o/r --match-head-commit $MH"):$(grep -c . "$TMP/gh.calls")" "yes:1"
+: > "$TMP/gh.calls"; again; closes y; reap --quiet
+ok "--quiet, rows unchanged: one line and 0 gh calls" "$(lines):$(grep -c . "$TMP/gh.calls")" "1:0"
+sed -i.bak 's/· refined$/· refined again/' "$B/.loopd/AWAITING.md"; again; closes y; reap --quiet
+ok "…rows changed: the block prints, gh read once (non-vacuity)" "$(has "$OUT" 'ℹ️ **Needs you:**'):$(grep -c . "$TMP/gh.calls")" "yes:1"
+rm -f "$TMP/bin/gh" "$TMP/gh.calls"
 ok "the hash file sits in the self-ignoring .tick-cost" "$([ -s "$B/.loopd/.tick-cost/needs-you.cksum" ] && echo yes || echo no):$(git -C "$B" status --porcelain --untracked-files=all | grep -c tick-cost | tr -d ' ')" "yes:0"
 again; printf '* TICK 2026-10-29T11:00:00Z by me open: %s · x\n' "$ID" >> "$B/.loopd/log.md"; commit "$B"; state done; reap --quiet
 ok "a dead tick ⇒ the reaper outcome follows the verdict" "$RC:$OUT" "0:reaped: $ID · full · dead · $COST"

@@ -3147,6 +3147,27 @@ test('DECISIONS: gaps are a list, runs apart stay apart, a label-less item break
   await ui.unmount()
 })
 
+// tests/needs-you-block.test.sh reads NEEDS_PARITY (keep it one JSON line): write-snapshot.sh's items for
+// tests/fixtures/needs-you-block/parity.md, and needs-you-block.sh's reply tokens and all-at-once line for it.
+const NEEDS_PARITY = {"awaiting_items": [{"verb": "review", "slug": "alpha", "task": "", "decision": "D1", "id": 4}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D2", "id": 5}, {"verb": "approve", "slug": "alpha", "task": "task-001", "decision": "", "id": 12}, {"verb": "answer", "slug": "alpha", "task": "task-002", "decision": "", "id": 7}, {"verb": "merge", "slug": "alpha", "task": "task-003", "decision": "", "id": 9}], "awaiting_all": "ok 4 5; prom 12; ans 7; mrg 9", "tokens": ["ok 4", "ok 5", "prom 12", "ans 7", "mrg 9"], "all": "All items at once, with the recommendations: ok 4 5; prom 12; ans 7; mrg 9"}
+const REPLY: Record<string, string> = { prom: 'prom', review: 'ok', answer: 'ans', unblock: 'ans', merge: 'mrg', close: 'cls' }
+
+test('NEEDS YOU parity with needs-you-block.sh: the same row ids, reply tokens and all-at-once line', ONLY, async ($, on) => {
+  const w = world({ ...SNAP, awaiting_items: NEEDS_PARITY.awaiting_items, awaiting_all: NEEDS_PARITY.awaiting_all }, true, { ...FIXTURE_COUNTS, need_you: 4 })
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const rows = await rowsOf(ui)
+  const tokens = verbRows(rows).flatMap(r => {
+    const m = r.trim().match(/^([0-9]+(?: [0-9]+)*)\s+(\S+)/)
+    return m ? m[1]!.split(' ').map(n => REPLY[m[2]!] + ' ' + n) : []
+  })
+  expect(tokens).toEqual(NEEDS_PARITY.tokens)
+  expect(rows.map(r => r.trim()).join(' ')).toContain(NEEDS_PARITY.all)
+  await ui.unmount()
+})
+
 test('DECISIONS: an older snapshot with no decision key keeps one row per item', ONLY, async ($, on) => {
   const w = world({ ...SNAP, awaiting_items: ten.map(({ decision, ...rest }) => rest) }, true, { ...FIXTURE_COUNTS, need_you: 10 })
   stubs(on, w)

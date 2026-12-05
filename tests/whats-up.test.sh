@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# whats-up.test.sh — plugin/scripts/whats-up.sh reprints AWAITING.md's rows numbered and
+# whats-up.test.sh — plugin/scripts/whats-up.sh prints needs-you-block.sh's rows under their ids,
 # verbatim, each ending with its reply token (one combined line per shared token, then
 # AWAITING.md's all-at-once line, which build-awaiting.sh renders here), reads
 # nothing else (git stubbed to fail, task docs that disagree; gh stubbed, read only through
@@ -76,13 +76,13 @@ ok "…says the queue is on"                   "$(has "$out" 'queue is on')" yes
 
 printf '# Awaiting you\n\nLast refreshed: %s.\n\n## 🔴 Awaiting you (0)\n_None._\n' "$(iso "$NOW")" > "$B/.loopd/AWAITING.md"
 out="$(run)"
-ok "empty section: one line, then working"   "$(grep -c . <<<"$(body "$out")")/$(tail -1 <<<"$out")" "1/$WN"
-ok "…says nothing needs you"                 "$(has "$out" 'Nothing needs you')" yes
+ok "empty section: the renderer's line, the refresh line, then working" "$(grep -c . <<<"$(body "$out")")/$(tail -1 <<<"$out")" "2/$WN"
+ok "…says nothing needs you"                 "$(head -1 <<<"$out")" 'Nothing needs you.'
 
 echo "== the seeded file reads as never refreshed =="
 printf '# Awaiting you\n\nDerived. Set "awaiting": false in instance.config.json\nto turn the queue off. Last refreshed: never (no tick has run yet).\n\n## 🔴 Awaiting you (0)\n_None._\n' > "$B/.loopd/AWAITING.md"
 out="$(run)"
-ok "seeded: one line, then working"          "$(grep -c . <<<"$(body "$out")")/$(tail -1 <<<"$out")" "1/$WN"
+ok "seeded: two lines, then working"         "$(grep -c . <<<"$(body "$out")")/$(tail -1 <<<"$out")" "2/$WN"
 ok "…says never refreshed"                   "$(has "$out" 'Never refreshed')" yes
 ok "…not an unknown time"                    "$(grep -cE 'unknown time|age unknown|changed something;' <<<"$out")" 0
 
@@ -106,7 +106,7 @@ else
 fi
 chmod 644 "$B/.loopd/AWAITING.md"; rm -f "$B/.loopd/AWAITING.md"
 
-echo "== numbered, same order, verbatim, one source =="
+echo "== an id-less page: same order, verbatim, no reply token, one source =="
 cat > "$B/projects/p/tasks/task-001.md" <<'EOF'
 ---
 type: Task
@@ -126,11 +126,12 @@ R3="${R3D/pull\/7)/pull/7) · head $H7}"
 out="$(run)"; rc=$?
 ok "rows: exits 0"                           "$rc" 0
 ok "heads a Needs you: block"                "$(has "$out" 'Needs you:')" yes
-ok "three numbered items"                    "$(grep -cE '^[0-9]+\. ' <<<"$out")" 3
-ok "1 is the file's first row, verbatim, plus its reply" "$(grep '^1\. ' <<<"$out")" "1. ${R1#\* } \`ans 1\`"
-ok "2 is the second, backticks and \$() literal" "$(grep '^2\. ' <<<"$out")" "2. ${R2#\* } \`ans 2\`"
-ok "3 is the third, link intact, stored head off" "$(grep '^3\. ' <<<"$out")" "3. ${R3D#\* } \`mrg 3\`"
-ok "…then its merge command, from merge-line.sh" "$(grep -A1 '^3\. ' <<<"$out" | sed -n 2p)" \
+ok "three unnumbered items, no positional number" "$(grep -c '^- ' <<<"$out")/$(grep -cE '^[0-9]+\. ' <<<"$out")" 3/0
+ok "the file's first row, verbatim, no reply token" "$(grep -n '^- ' <<<"$out" | sed -n 1p | cut -d: -f2-)" "- ${R1#\* }"
+ok "the second, backticks and \$() literal"  "$(grep '^- ' <<<"$out" | sed -n 2p)" "- ${R2#\* }"
+ok "the third, link intact, stored head off" "$(grep '^- ' <<<"$out" | sed -n 3p)" "- ${R3D#\* }"
+ok "no reply line and no all-at-once line"   "$(grep -cE '^`(ans|mrg|prom|ok|cls) |All items at once' <<<"$out")" 0
+ok "…but the merge row's command, from merge-line.sh" "$(grep -A1 -F -- "- ${R3D#\* }" <<<"$out" | sed -n 2p)" \
    "\`gh pr merge 7 --repo acme/repo --match-head-commit $H7\`"
 ok "nothing in an item ran"                  "$( { [ -e "$B/PWNED" ] || [ -e "$TMP/PWNED" ]; } && echo yes || echo no)" no
 ok "no fence markers"                        "$(grep -c 'BEGIN AWAITING\|END AWAITING' <<<"$out")" 0
@@ -194,7 +195,7 @@ ok "an existing doc links by its absolute path"  "$(has "$out" "](${BP}/projects
 ok "…and the relative target is gone"           "$(has "$out" '](/projects/p/tasks/task-001-x.md)')" no
 ok "a target that names no file is left alone"  "$(has "$out" '](/projects/p/design.md)')" yes
 ok "a URL is untouched"                         "$(has "$out" '](https://github.com/o/ab/pull/7)')" yes
-ok "the row is still one numbered line"         "$(grep -c '^1\. ✅' <<<"$out")" 1
+ok "the row is still one line"                  "$(grep -c '^- ✅' <<<"$out")" 1
 
 echo "== the working line: agent-sessions.sh working, matched to open tasks =="
 ( exit 0 ) & DEAD=$!; wait "$DEAD"
@@ -241,23 +242,25 @@ ok "…and option 1, labelled (Recommended), takes it" \
 
 echo "== every row ends with its exact reply; a shared reply adds one combined line =="
 T="$TMP/tok"; mkdir -p "$T/.loopd"; echo '{}' > "$T/instance.config.json"
-{ printf '## 🔴 Awaiting you (17)\n'
-  printf '* %s **%s** — [T](/projects/p/tasks/t.md) · x\n' \
-    🧰 grant ⛔ unblock 👉 do ❓ answer 👀 review ✅ prom ✅ prom ✅ prom ✅ approve 🔀 merge ⏸ held ✅ prom 🏁 close ⏳ continue 📥 inputs ✅ prom
-  printf '* a row with no verb, naming **merge** later\n'; } > "$T/.loopd/AWAITING.md"
+{ printf '## 🔴 Awaiting you (16)\n'
+  i=0; for v in 🧰:grant ⛔:unblock 👉:do ❓:answer 👀:review ✅:prom ✅:prom ✅:prom ✅:approve 🔀:merge ⏸:held ✅:prom 🏁:close ⏳:continue 📥:inputs ✅:prom; do
+    i=$((i + 1)); printf '* %s **%s** #%d — [T](/projects/p/tasks/t.md) · x\n' "${v%%:*}" "${v#*:}" "$i"; done; } > "$T/.loopd/AWAITING.md"
 out="$(cd "$T" && PATH="$TMP/stub:$PATH" bash "$S" 2>&1)"
-tail_of() { sed -n "s/^$1\\. .* · x//p" <<<"$out"; }
+tail_of() { sed -n "s/^- #$1 .* · x//p" <<<"$out"; }
 ok "grant, unblock and answer rows end with ans" "$(tail_of 1)|$(tail_of 2)|$(tail_of 4)" ' `ans 1`| `ans 2`| `ans 4`'
 ok "a review row ends with ok"               "$(tail_of 5)" ' `ok 5`'
 ok "a prom row ends with prom"               "$(tail_of 6)" ' `prom 6`'
 ok "a legacy approve row ends with prom too" "$(tail_of 9)" ' `prom 9`'
 ok "merge ends with mrg, close with cls"     "$(tail_of 10)|$(tail_of 13)" ' `mrg 10`| `cls 13`'
 ok "do, held, continue and inputs rows get none" "$(tail_of 3)|$(tail_of 11)|$(tail_of 14)|$(tail_of 15)" '|||'
-ok "a row with no leading verb gets none"    "$(grep -c '^17\. a row with no verb, naming \*\*merge\*\* later$' <<<"$out")" 1
 ok "one combined line per shared reply, first use first" "$(grep '^`' <<<"$out" | tr '\n' '|')" '`ans 1 2 4`|`prom 6-9 12 16`|'
-ok "…after the last row, before the blank line" "$(grep -n -A1 '^17\. ' <<<"$out" | sed -n '2s/^[0-9]*-//p')" '`ans 1 2 4`'
+ok "…after the last row, before the blank line" "$(grep -n -A1 '^- #16 ' <<<"$out" | sed -n '2s/^[0-9]*-//p')" '`ans 1 2 4`'
 ok "a reply one row has adds no line"        "$(grep -cE '^`(mrg|cls|ok) ' <<<"$out")" 0
-ok "the rows are still seventeen numbered lines" "$(grep -cE '^[0-9]+\. ' <<<"$out")" 17
+ok "the rows are still sixteen lines under their ids" "$(grep -cE '^- #[0-9]+ ' <<<"$out")" 16
+printf '* a row with no verb, naming **merge** later\n' >> "$T/.loopd/AWAITING.md"
+out="$(cd "$T" && PATH="$TMP/stub:$PATH" bash "$S" 2>&1)"
+ok "a row with no leading verb: the page goes id-less, no token anywhere" \
+   "$(grep -c '^- a row with no verb, naming \*\*merge\*\* later$' <<<"$out")/$(grep -cE '`(ans|ok|prom|mrg|cls) [0-9]' <<<"$out")" 1/0
 
 echo "== a list of two or more ends with one unnumbered all-at-once line (needs-you-prom-verb D7-D11) =="
 SHA="$(printf 'a%.0s' $(seq 40))"
@@ -355,8 +358,8 @@ ok "the row itself drops the stored head"    "$(grep -c "^- #1 .*(https://github
 ok "a moved head: one head moved note, no command" "$(after 2)" "  > head moved — reviewed aaaaaaa, now bbbbbbb; no merge command until a tick reviews it"
 ok "a MERGED PR: one not open note"          "$(after 3)" "  > not open — the PR is merged; no merge command"
 ok "a CLOSED PR: one not open note"          "$(after 4)" "  > not open — the PR is closed; no merge command"
-ok "held, wait, answer, prom, warned and deferred rows: no line under them" \
-   "$(for i in 5 6 7 8 9 10; do after "$i" | cut -c1-3; done | tr '\n' '|')" '- #|- #|- #|- #|- #|`mr|'
+ok "held, wait, answer, prom, warned and deferred rows: no command; the warned row's note under it" \
+   "$(for i in 5 6 7 8 9 10; do after "$i" | cut -c1-3; done | tr '\n' '|')" '- #|- #|- #|- #|  >|`mr|'
 ok "…the wait row keeps its reply token"     "$(grep -c '^- #6 .* `mrg 6`$' <<<"$out")" 1
 ok "one command line in all, never --squash" "$(grep -c '^`gh pr merge ' <<<"$out")/$(grep -c -- '--squash' <<<"$out")" 1/0
 ok "gh read once per merge row with a token, never for held, wait, answer, prom, warned, deferred" "$(calls)" "1 2 3 4 "

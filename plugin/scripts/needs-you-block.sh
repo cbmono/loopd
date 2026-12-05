@@ -4,10 +4,11 @@
 # AWAITING.md's rows under their stored ids (`- #7 … `prom 7``), each 🔀 merge row's merge-line.sh
 # line and its `  > ` notes, one line per shared reply, then ab_all_at_once's line. A page where a
 # row has no id prints `- <row>` with no reply token, ranged line or all-at-once line. --rows-only:
-# rows and notes alone, no gh read (tick-reap.sh --quiet hashes it and prints nothing when equal).
+# rows and notes alone (a state line otherwise), no gh read, for tick-reap.sh's hash.
 # Exit and text: 0 `ℹ️ **Needs you:**` · 1 `Nothing needs you.` (no row, `_None._`) · 2 `… not an
 # instance root` · 3 `… is not a regular file` / `… cannot be read` · 4 `… queue is off: …`
-# (`awaiting: false`), `… off until the next stamp …` (no file), `… not yet filled …` · 5 usage.
+# (`awaiting: false`), `… off until the next stamp …` (no file), `… not yet filled …` · 5 usage
+# · `--quiet` with unchanged rows: tick-reap.sh prints nothing (exit 0), with 0 gh reads.
 #   needs-you-block.sh [--instance DIR] [--rows-only]   Verified by tests/needs-you-block.test.sh.
 set -uo pipefail
 unset CDPATH
@@ -18,9 +19,9 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 inst=.; rows_only=no
 while [ $# -gt 0 ]; do
   case "$1" in
-    --instance) [ $# -ge 2 ] || { sed -n '11p' "$0" >&2; exit 5; }; inst="$2"; shift 2 ;;
+    --instance) [ $# -ge 2 ] || { sed -n '12p' "$0" >&2; exit 5; }; inst="$2"; shift 2 ;;
     --rows-only) rows_only=yes; shift ;;
-    *) sed -n '11p' "$0" >&2; exit 5 ;;
+    *) sed -n '12p' "$0" >&2; exit 5 ;;
   esac
 done
 cd "$inst" 2>/dev/null && ab_is_bundle . || { echo "needs-you-block: $inst is not an instance root (instance.config.json)."; exit 2; }
