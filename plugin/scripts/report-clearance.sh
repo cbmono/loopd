@@ -76,7 +76,7 @@ BEGIN {
 {
   raw = $0; line = trim(raw); b = bare(line)
   if (line == "") next
-  if (line ~ /^COST:/) { refuse("cost", "a COST: line — tick-reap.sh prints the tick cost, the report carries none"); next }
+  if (b ~ /^cost[ \t]*:/) { refuse("cost", "a COST: line — tick-reap.sh prints the tick cost, the report carries none"); next }
   if (line ~ /^BOARD:[ \t]/) { trail = 1; next }
   if (trail) { refuse("outside", "line after the BOARD: trailer: " substr(line, 1, 60)); next }
   if (line ~ /^```/) { refuse("outside", "a code fence — a report carries no code or logs"); next }
