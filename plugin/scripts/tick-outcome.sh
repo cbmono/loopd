@@ -63,8 +63,10 @@ id_of() { # projects/<slug>/tasks/<file>.md -> <slug>/task-NNN
 }
 ids() { [ $# -gt 0 ] && { local IFS=,; printf ' [%s]' "$*"; }; return 0; }
 
-command -v git >/dev/null 2>&1 && now="$(git -C "$inst" rev-parse -q --verify HEAD 2>/dev/null)" || unknown
-[ -f "$BASE" ] && fresh "$BASE" || unknown
+command -v git >/dev/null 2>&1 || unknown
+now="$(git -C "$inst" rev-parse -q --verify HEAD 2>/dev/null)" || unknown
+[ -f "$BASE" ] || unknown
+fresh "$BASE" || unknown
 was="$(sed -n 's/^head //p' "$BASE" | head -n1)"
 [ -n "$was" ] || unknown
 if [ "$was" != "$now" ]; then
@@ -91,12 +93,12 @@ while IFS= read -r p; do
   comm -13 <(refines <<<"$head" | sort) <(refines < "$inst/$p" | sort) | grep -q . && refd+=("$(id_of "$p")")
 done <<<"$changed"
 
-urls="$(for p in ${dpaths[@]+"${dpaths[@]}"}; do prs_of "$inst/$p"; done | sort -u)"
+urls=()
+while IFS= read -r u; do [ -n "$u" ] && urls+=("$u"); done < <(for p in ${dpaths[@]+"${dpaths[@]}"}; do prs_of "$inst/$p"; done | sort -u)
 merged=0
-if [ -n "$urls" ]; then
-  # shellcheck disable=SC2086
-  rows="$(bash "$HERE/pr-states.sh" $urls 2>/dev/null)" \
-    && [ "$(grep -c . <<<"$rows")" = "$(grep -c . <<<"$urls")" ] \
+if [ "${#urls[@]}" -gt 0 ]; then
+  rows="$(bash "$HERE/pr-states.sh" "${urls[@]}" 2>/dev/null)" \
+    && [ "$(grep -c . <<<"$rows")" = "${#urls[@]}" ] \
     && merged="$(awk '$2 == "MERGED"' <<<"$rows" | grep -c . || true)" || merged=unknown
 fi
 
