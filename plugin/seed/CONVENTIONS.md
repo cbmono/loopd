@@ -36,7 +36,7 @@ others do instead. `tests/agent-tool-allowlist.test.sh` in `cbmono/loopd` enforc
 | a **checker's criteria table** | **the table IS the table** — one row per criterion, `PASS`/`FAIL`, one command or artifact. No narration around it, ever. |
 
 **Nothing here licenses dropping evidence, a criterion or a caveat** — the floor in "The
-criteria table is the merge gate" binds exactly as hard. What the ceilings cut is
+criteria table is the merge gate" binds as hard. What the ceilings cut is
 **narration**: the history behind the line, what you tried first, the code said again in
 English. **That reasoning is relocated, never deleted** — it goes in the **task document**,
 which is the one surface with no length limit, and the short form links to it.
@@ -181,8 +181,9 @@ Verified: `foo.test.sh` 40/0 locally, 10/10 checks green on [run 1234](https://�
 2. **A `Verified:` line that cites something a reader can open** — a URL, never "all
    green"; a local run only through one. On a non-default base the parent's run, labelled
    `(parent)`, counts; CI-dependent criteria stay `✗` until rebased.
-3. **The criteria table** under a heading carrying **the tally, and the reason for any
-   `✗`**; the gate counts rows and refuses a tally that disagrees.
+3. **The criteria table** under a heading carrying **the tally only
+   `pr-body-clearance.sh --write-tally` writes, and any `✗`'s reason**; the gate counts
+   rows and refuses a tally that disagrees.
 4. **`### Decided without asking`**, required — one row per technical choice no criterion,
    `answered_questions` or `acknowledged_decisions:` entry named, shaped
    `<decision> — alternatives: …; why: …; reversible: …`; a departure from a `D<n>` is
@@ -190,7 +191,7 @@ Verified: `foo.test.sh` 40/0 locally, 10/10 checks green on [run 1234](https://�
 5. **One `⚠️` line per threshold question**, last — the figure and the call you need.
 
 A `### Notes` section is optional, **at most three one-line notes, each leading with its
-claim in bold**. **Reasoning goes in the commit message and the task doc**, never the
+claim in bold**. **Reasoning goes in the commit message and task doc**, never the
 body. Detail:
 `conventions/pr-body.md` → "The PR body shape" — when `pr-body-clearance.sh`
 refuses your draft at exit 1 or 4.
