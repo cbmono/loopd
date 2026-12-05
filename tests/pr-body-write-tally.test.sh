@@ -52,8 +52,17 @@ body "$TMP/nt.md" '### Criteria' "$Y" "$Y"
 ok "no tally, all ✓ -> exit 0" "$(wt "$TMP/nt.md")" 0
 ok "…the tally is appended" "$(sed -n 5p "$TMP/nt.md")" '### Criteria (2 ✓ / 0 ✗)'
 body "$TMP/drop.md" '### Criteria (0 ✓ / 2 ✗ — not yet verified)' "$Y" "$Y"
+ino="$(ls -i "$TMP/drop.md" | awk '{ print $1 }')"
 ok "M ✗ to 0 ✗ -> exit 0" "$(wt "$TMP/drop.md")" 0
+ok "…written to a temp file and renamed over it, never in place" \
+   "$([ "$(ls -i "$TMP/drop.md" | awk '{ print $1 }')" != "$ino" ] && echo renamed || echo in-place)" renamed
 ok "…the reason is dropped at 0 ✗" "$(sed -n 5p "$TMP/drop.md")" '### Criteria (2 ✓ / 0 ✗)'
+body "$TMP/cjk.md" '### Criteria (0 ✓ / 1 ✗ — 検証待ち)' "$Y"
+ok "a non-ASCII-only reason is dropped at 0 ✗" "$(wt "$TMP/cjk.md"; sed -n 5p "$TMP/cjk.md")" "0
+### Criteria (1 ✓ / 0 ✗)"
+body "$TMP/cjk0.md" '### Criteria (1 ✓ / 0 ✗ — 検証待ち)' "$Y"
+ok "…and when the counts already matched" "$(wt "$TMP/cjk0.md"; sed -n 5p "$TMP/cjk0.md")" "0
+### Criteria (1 ✓ / 0 ✗)"
 body "$TMP/close.md" '### Criteria (0 ✓ / 1 ✗ — later) ###' "$Y"
 ok "a closing ATX sequence survives" "$(wt "$TMP/close.md"; sed -n 5p "$TMP/close.md")" "0
 ### Criteria (1 ✓ / 0 ✗) ###"
@@ -71,6 +80,10 @@ body "$TMP/ntx.md" '### Criteria' "$Y" "$N"; refused "no tally over ✗ rows (no
 body "$TMP/zero.md" '### Criteria (2 ✓ / 0 ✗)' "$Y" "$N"; refused "0 ✗ to 1 ✗ with no reason" "$TMP/zero.md" 1
 body "$TMP/amb.md" '### Criteria (1 ✓ / 0 ✗)' "$Y" '| ✓ or ✗ | fine ✓ ✗ | `a.test.sh` 40/0 |'
 refused "a row carrying both glyphs" "$TMP/amb.md" 1
+body "$TMP/blank.md" '### Criteria (2 ✓ / 0 ✗)' "$Y" '| it ships |  | `b.test.sh` 12/0 |'
+refused "a criteria row with a blank status cell" "$TMP/blank.md" 1
+ok "…which the body gate would clear once tallied by hand" \
+   "$(sed -i.bak '5s/2 ✓/1 ✓/' "$TMP/blank.md"; bash "$CLEAR" --body-file "$TMP/blank.md" >/dev/null 2>&1; echo $?)" 1
 printf '| Criterion | ✓ | Verified by |\n|---|---|---|\n%s\n' "$Y" > "$TMP/nohead.md"; refused "no heading above the table" "$TMP/nohead.md" 1
 body "$TMP/unex.md" '### Criteria (1 ✓ / 1 ✗)' "$Y" "$N"; refused "an unexplained tally" "$TMP/unex.md" 1
 printf '## Description\n\nIt does the thing.\n' > "$TMP/notable.md"; refused "no criteria table" "$TMP/notable.md" 1
@@ -78,6 +91,11 @@ printf '## Description\n\nIt does.\n\n| Criterion | ✓ | Verified by |\n|---|--
 refused "## Description is the nearest heading" "$TMP/desc.md" 1
 body "$TMP/ro.md" '### Criteria (9 ✓ / 0 ✗)' "$Y"; chmod 444 "$TMP/ro.md"
 refused "an unwritable file" "$TMP/ro.md" 2
+mkdir "$TMP/ro-dir"; body "$TMP/ro-dir/b.md" '### Criteria (9 ✓ / 0 ✗)' "$Y"; cp "$TMP/ro-dir/b.md" "$TMP/ro.before"
+chmod 555 "$TMP/ro-dir"
+ok "a file whose directory takes no temp file -> exit 2" "$(wt "$TMP/ro-dir/b.md")" 2
+ok "…the file is untouched, not truncated" "$(same "$TMP/ro-dir/b.md" "$TMP/ro.before")" same
+ok "…and nothing is left beside it" "$(ls -A "$TMP/ro-dir")" b.md
 ok "a missing file -> exit 2" "$(wt "$TMP/absent.md")" 2
 
 echo "== --write-tally takes one body file and nothing else =="
@@ -105,6 +123,6 @@ for f in plugin/seed/CONVENTIONS.md plugin/agents/software-engineer.md plugin/ag
 done
 
 echo
-ok "exactly 39 assertions ran" "$((pass+fail))" 39
+ok "exactly 48 assertions ran" "$((pass+fail))" 48
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
