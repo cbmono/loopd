@@ -82,6 +82,8 @@ ok "…only the item's exact reply may follow the recommendation" "$(has "$STYLE
 ok "…and a reply several rows share is one more line" "$(has "$STYLE" 'a reply several rows share is one more inline-code line after the list (`prom 3-19 21 22`).')" yes
 ok "…a list of two or more ends with one unnumbered all-at-once line" "$(has "$STYLE" '**A `Needs you` list of two or more items ends with one unnumbered line**, after those reply lines: `All items at once, with the recommendations:` then one inline-code span')" yes
 ok "…verb groups split by '; ', one item has none, the unrecommended left out" "$(has "$STYLE" 'verb groups separated by `; ` (`prom 1 2; ok 3`). A list of one item has none; an unblock, a close, a warned item and an answer with any unrecommended question are left out')" yes
+ok "…which the project-manager's tick report never carries" "$(has "$STYLE" 'keeps its own line as written; the project-manager'"'"'s tick report never carries one.')" yes
+ok "…while a list with no stored ids keeps it by item number" "$(has "$STYLE" 'whose recommendation is known and unwarned, by item number')" yes
 ok "…and the Done-so-far heading"        "$(has "$STYLE" '🚀 **Done so far:**')" yes
 ok "…and never invents state"            "$(has "$STYLE" 'Report only what you verified')" yes
 
@@ -191,7 +193,7 @@ ok "…and its Output style section is one pointer line" "$(awk '/^### Output st
 
 echo
 total=$((pass + fail))
-ok "exactly 80 assertions ran"            "$total" 80
+ok "exactly 82 assertions ran"            "$total" 82
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"

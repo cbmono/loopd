@@ -55,6 +55,7 @@ merge-queue.sh read-only
 metrics-report.sh read-only
 metrics.sh writing writes METRICS.json, and reaches agent-usage.sh
 migrate-bundle.sh writing --apply rewrites bundle documents
+needs-you-block.sh writing sources counts.sh, which writes counts.json
 new-project-file.sh writing creates and commits a project
 new-project-form.sh writing keeps and removes the new-project form file
 normalise-config.sh writing --apply rewrites and stages the tracked config

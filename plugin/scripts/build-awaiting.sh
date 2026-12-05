@@ -58,7 +58,7 @@
 # facts or design mark, a review, a merge), end the section with one unnumbered all-at-once
 # line of their reply tokens by stored row id (by position where a --out preview has none).
 # A warned row, unblock, close and an answer or grant with any unrecommended question are
-# left out (needs-you-prom-verb D7, D9).
+# left out (needs-you-prom-verb D7, D9). needs-you-block.sh prints it through ab_all_at_once.
 #
 # A task's newest `# Notes` grant (`answer.sh --grant`) trails each of its rows; it never adds,
 # drops or reorders a row. A grant is conditional, so it marks the `prom` row `deferred by grant`

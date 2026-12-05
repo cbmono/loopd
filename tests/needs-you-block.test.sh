@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+#
+# needs-you-block.test.sh — plugin/scripts/needs-you-block.sh is the one Needs-you renderer: every
+# empty and failure state with its text and exit code, --rows-only with no gh read, whats-up.sh's
+# stdout carrying its stdout as contiguous lines over tests/fixtures/needs-you-block/ (tick-reap.sh's
+# half is in tick-bg-session.test.sh), the all-at-once line only from ab_all_at_once, and the bash
+# half of the pane parity fixture NEEDS_PARITY in plugin/hooks/tests/pane.test.ts. ok() compares
+# actual to expected.
+set -uo pipefail
+unset TICK_LOCK_STALE_MINUTES TICK_CLAIMANT
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+SC="$REPO/plugin/scripts"
+R="$SC/needs-you-block.sh"
+NYB="$REPO/tests/fixtures/needs-you-block"
+[ -f "$R" ] || { echo "needs-you-block.test: missing $R" >&2; exit 2; }
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/nyb.XXXXXX")" || exit 2
+TMP="$(cd "$TMP" && pwd -P)"
+trap 'rm -rf "$TMP"' EXIT
+
+pass=0; fail=0
+ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-64s (%s)\n' "$1" "$2"; pass=$((pass+1))
+       else printf '  FAIL  %-64s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi; }
+has() { grep -qF -- "$2" <<<"$1" && echo yes || echo no; }
+contig() { case $'\n'"$1"$'\n' in *$'\n'"$2"$'\n'*) echo yes ;; *) echo no ;; esac; }
+
+mkdir -p "$TMP/stub"
+MH=0123456789abcdef0123456789abcdef01234567
+printf '#!/bin/sh\necho "$*" >> "%s/gh.calls"\necho "%s OPEN"\n' "$TMP" "$MH" > "$TMP/stub/gh"
+printf '#!/bin/sh\n[ "$*" = "agents --json --all" ] && echo "[]" && exit 0\nexit 1\n' > "$TMP/stub/claude"
+chmod +x "$TMP/stub/"*
+export PATH="$TMP/stub:$PATH"
+calls() { if [ -s "$TMP/gh.calls" ]; then grep -c . "$TMP/gh.calls"; else echo 0; fi; }
+
+B="$TMP/b"; mkdir -p "$B/.loopd"; echo '{}' > "$B/instance.config.json"
+run() { OUT="$(bash "$R" --instance "$B" "$@" 2>&1)"; RC=$?; }
+
+echo "== every empty and failure state: its text and exit code =="
+run; ok "no AWAITING.md: exit 4, off until the next stamp" "$RC:$(has "$OUT" 'The Needs-you queue is off until the next stamp')" "4:yes"
+printf '{"awaiting":\n false}\n' > "$B/instance.config.json"; cp "$NYB/one-row.md" "$B/.loopd/AWAITING.md"
+run; ok "awaiting: false: exit 4, the key named, no row" "$RC:$(has "$OUT" '"awaiting": false in instance.config.json'):$(has "$OUT" 'prom')" "4:yes:no"
+echo '{}' > "$B/instance.config.json"; rm "$B/.loopd/AWAITING.md"; mkdir "$B/.loopd/AWAITING.md"
+run; ok "a directory at AWAITING.md: exit 3, not a regular file" "$RC:$(has "$OUT" 'is not a regular file')" "3:yes"
+rmdir "$B/.loopd/AWAITING.md"; cp "$NYB/one-row.md" "$B/.loopd/AWAITING.md"; chmod 000 "$B/.loopd/AWAITING.md"
+if [ ! -r "$B/.loopd/AWAITING.md" ]; then
+  run; ok "an unreadable AWAITING.md: exit 3, cannot be read" "$RC:$(has "$OUT" 'cannot be read')" "3:yes"
+else echo "  SKIP  an unreadable AWAITING.md (running as root)"; fi
+chmod 644 "$B/.loopd/AWAITING.md"
+printf '# Awaiting you\n\nnothing yet\n' > "$B/.loopd/AWAITING.md"
+run; ok "no Awaiting you heading: exit 4, not yet filled" "$RC:$(has "$OUT" 'not yet filled')" "4:yes"
+cp "$NYB/zero-rows.md" "$B/.loopd/AWAITING.md"
+run; ok "_None._: exit 1, one line" "$RC:$OUT" "1:Nothing needs you."
+printf '## 🔴 Awaiting you (0)\n\n## Later\n* not this\n' > "$B/.loopd/AWAITING.md"
+run; ok "a section with no row: exit 1, the next heading not read" "$RC:$OUT" "1:Nothing needs you."
+cp "$NYB/one-row.md" "$B/.loopd/AWAITING.md"
+run; ok "one row: exit 0, heading then the row" "$RC:$OUT" $'0:ℹ️ **Needs you:**\n- #3 ✅ **prom** — [T](/projects/p/tasks/t.md) · refined `prom 3`'
+OUT="$(cd "$TMP" && bash "$R" 2>&1)"; RC=$?
+ok "not an instance root: exit 2" "$RC:$(has "$OUT" 'is not an instance root')" "2:yes"
+bash "$R" --bogus >/dev/null 2>&1; ok "an unknown flag: exit 5" "$?" 5
+HDR="$(sed -n '2,12p' "$R")"
+ok "every state is in the header with its exit code" \
+   "$(for s in '0 `ℹ️ \*\*Needs you:\*\*`' '1 `Nothing needs you.`' '2 `… not an' '3 `… is not a regular file`' '4 `… queue is off' '`awaiting: false`' '(no file)' 'not yet filled' '5 usage' '`--quiet`' '`_None._`'; do
+        grep -q -- "$s" <<<"$HDR" && printf y || printf "[$s]"; done)" yyyyyyyyyyy
+
+echo "== --rows-only: rows and notes, no heading, no reply or all-at-once line, no gh read =="
+cp "$NYB/merge.md" "$B/.loopd/AWAITING.md"; : > "$TMP/gh.calls"
+run --rows-only
+ok "the rows, the merge row without its command" "$OUT" $'- #7 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) `mrg 7`\n- #8 ✅ **prom** — [P](/projects/p/tasks/p.md) · refined `prom 8`'
+ok "…and 0 gh calls" "$(calls)" 0
+run; ok "the full block reads gh once, for the merge command (non-vacuity)" "$(has "$OUT" "--match-head-commit $MH"):$(calls)" "yes:1"
+cp "$NYB/note.md" "$B/.loopd/AWAITING.md"; run --rows-only
+ok "a note prints under its row" "$OUT" $'- #5 ❓ **answer** — [T](/projects/p/tasks/t.md) · Q1: x (recommended: y) `ans 5`\n  > criteria: 1 ✗'
+cp "$NYB/zero-rows.md" "$B/.loopd/AWAITING.md"; run --rows-only
+ok "a state with no row prints its state line" "$RC:$OUT" "1:Nothing needs you."
+
+echo "== whats-up.sh prints the renderer's stdout as contiguous lines =="
+for page in zero-rows one-row id-less note deferred stray-all merge; do
+  cp "$NYB/$page.md" "$B/.loopd/AWAITING.md"
+  BLK="$(bash "$R" --instance "$B" 2>&1)"
+  W="$(cd "$B" && bash "$SC/whats-up.sh" 2>&1)"
+  ok "$page: whats-up carries the block whole" "$([ -n "$BLK" ] && contig "$W" "$BLK")" yes
+  case "$page" in
+    id-less) ok "…no reply token, ranged or all-at-once line" "$(grep -cE '`(prom|ans|ok|mrg|cls) [0-9]|All items at once' <<<"$BLK" | tr -d ' ')" 0
+             ok "…each row unnumbered, verbatim" "$(grep -c '^- ✅ \*\*prom\*\* — ' <<<"$BLK")" 2 ;;
+    deferred) ok "…the deferred row keeps its token, joins neither line" \
+                "$(grep -c '^- #2 .* · deferred by grant · grant: not yet `prom 2`$' <<<"$BLK"):$(grep '^`prom' <<<"$BLK"):$(grep -o 'recommendations: .*' <<<"$BLK")" \
+                '1:`prom 1 3`:recommendations: `prom 1 3`' ;;
+    stray-all) ok "…an all-at-once line naming an id no row has: not printed" "$(has "$BLK" 'All items at once')" no ;;
+    merge) ok "…the merge command from merge-line.sh under its row" "$(grep -A1 '^- #7 ' <<<"$BLK" | sed -n 2p)" "\`gh pr merge 3 --repo o/r --match-head-commit $MH\`" ;;
+  esac
+done
+ok "the all-at-once line is ab_all_at_once's, verbatim" "$(grep -o 'recommendations: .*' <<<"$BLK")" "recommendations: \`$(. "$SC/bundle-paths.sh"; . "$SC/counts.sh"; ab_all_at_once "$B")\`"
+ok "neither caller keeps a row loop or section regex" "$(grep -c 'Awaiting you\|rowid(\|tok(' "$SC/whats-up.sh" "$SC/tick-reap.sh" | awk -F: '{ n += $2 } END { print n }')" 0
+ok "both callers name needs-you-block.sh" "$(grep -l 'needs-you-block.sh' "$SC/whats-up.sh" "$SC/tick-reap.sh" | wc -l | tr -d ' ')" 2
+ok "the renderer runs no command it prints" "$(grep -v '^[[:space:]]*#' "$R" | grep -cE '(^|[;&|(][[:space:]]*)gh pr merge|promote\.sh|merge-permit\.sh')" 0
+
+echo "== the pane parity fixture: write-snapshot.sh and needs-you-block.sh on one AWAITING.md =="
+NP="$(sed -n 's/^const NEEDS_PARITY = //p' "$REPO/plugin/hooks/tests/pane.test.ts")"
+P="$TMP/par"; mkdir -p "$P/.loopd" "$P/projects/alpha/tasks"; echo '{}' > "$P/instance.config.json"; echo '{}' > "$P/.loopd/SNAPSHOT.json"
+printf -- '---\ntype: Project\ntitle: Alpha\nstatus: active\n---\n' > "$P/projects/alpha/project.md"
+for t in 1 2 3; do printf -- '---\ntype: Task\ntitle: T%s\nstatus: draft\n---\n' "$t" > "$P/projects/alpha/tasks/task-00$t.md"; done
+cp "$NYB/parity.md" "$P/.loopd/AWAITING.md"
+( cd "$P" && bash "$SC/write-snapshot.sh" --quiet )
+ok "the snapshot's items and all-at-once tokens are NEEDS_PARITY's" "$(python3 -c '
+import json,sys; s=json.load(open(sys.argv[1])); p=json.loads(sys.argv[2])
+print("yes" if s["awaiting_items"] == p["awaiting_items"] and s["awaiting_all"] == p["awaiting_all"] else "no")' "$P/.loopd/SNAPSHOT.json" "$NP")" yes
+BLK="$(bash "$R" --instance "$P" 2>&1)"
+ok "the renderer's row ids and reply tokens are NEEDS_PARITY's" \
+   "$(sed -n 's/^- #\([0-9]*\) .* `\([a-z]*\) \1`$/\2 \1/p' <<<"$BLK" | tr '\n' '|')" \
+   "$(python3 -c 'import json,sys; print("|".join(json.loads(sys.argv[1])["tokens"]) + "|")' "$NP")"
+ok "…and its all-at-once line, backticks off" "$(sed -n 's/^\(All items at once.*\)$/\1/p' <<<"$BLK" | tr -d '`')" \
+   "$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["all"])' "$NP")"
+
+printf '\npass=%d fail=%d\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]

@@ -2,11 +2,10 @@
 # tick-reap.sh — the launcher's one read: has the bg tick tick-spawn.sh recorded on the lock
 # finished? Run before every `tick-lock.sh acquire`. Releases the lock only on a COMMITTED
 # ledger close for the lock's minted id, or after closing the entry itself when the session
-# ended without one; then prints that close line, Needs-you from AWAITING.md (`- #<id>` rows,
-# each 🔀 merge row's command or note from merge-line.sh, one bounded gh read per row)
-# and a COST: line, appends the tick's usage (`unknown` when UNKNOWN), its extra fires and idle|full to AB_TICK_COST/ticks.tsv and the printed
-# Needs-you rows' hash to AB_TICK_COST/needs-you.cksum. --quiet (cron, interval /loop): one
-# `reaped: <id> · idle|full[ · outcome][ · COST: …]` line, Needs-you only when its rows changed.
+# ended without one; then prints that close line, needs-you-block.sh's block unchanged
+# and a COST: line, appends the tick's usage (`unknown` when UNKNOWN), its extra fires and idle|full to AB_TICK_COST/ticks.tsv and the
+# hash of needs-you-block.sh --rows-only to AB_TICK_COST/needs-you.cksum. --quiet (cron, interval /loop): one
+# `reaped: <id> · idle|full[ · outcome][ · COST: …]` line, the block only when that hash changed (no gh read when not).
 # A `.tick-wanted` marker newer than every tick id this clone minted (the lock's claimant, the
 # ticks.tsv rows) adds a last line on every exit but 3; a later id deletes it, idle ticks included:
 # `tick-wanted <age>m · cron <M H D Mo *> · in <s>s · extra <n>/24 today`, aimed at the running
@@ -52,25 +51,10 @@ field() { awk -v k="$1" '!/^#/ && index($0, k ":") == 1 { sub(/^[^:]*:[[:space:]
 state_dir() { tick_cost_dir "$inst"; }
 
 needs_you() {
-  local rows h f="$inst/$AB_TICK_COST/needs-you.cksum"
-  [ -r "$inst/$AB_AWAITING" ] || return 0
-  rows="$(awk "$(cat "$HERE/lib/row-id.awk" "$HERE/lib/merge-row.awk")"'
-    function flush(   mk) {
-      if (raw == "") return
-      print "- #" rowid(raw) " " unhead(substr(unid(raw), 3))
-      if ((mk = mergemark(raw, nt)) != "") print mk
-      if (nt != "") print nt
-      raw = nt = ""
-    }
-    /^## 🔴 Awaiting you/ { p = 1; next } p && /^## / { exit }
-    p && /^\* / && rowid($0) != "" { flush(); raw = $0; next }
-    p && /^\* / { flush(); print; next }
-    p && NF { if (raw == "") print; else nt = nt (nt == "" ? "" : "\n") $0 }
-    END { flush() }' "$inst/$AB_AWAITING")" || { echo "Needs you: UNKNOWN"; return 0; }
-  h="$(printf '%s\n' "$rows" | cksum)"
+  local h f="$inst/$AB_TICK_COST/needs-you.cksum"
+  h="$(bash "$HERE/needs-you-block.sh" --instance "$inst" --rows-only 2>&1 | cksum)"
   [ "$quiet" = yes ] && [ "$h" = "$(cat "$f" 2>/dev/null)" ] && return 0
-  if [ "$quiet" = yes ] && [ -z "$rows" ]; then echo "Needs you: nothing awaits."
-  else echo "Needs you:"; [ -z "$rows" ] || printf '%s\n' "$rows" | bash "$HERE/merge-line.sh" --filter; fi
+  bash "$HERE/needs-you-block.sh" --instance "$inst" 2>&1
   { state_dir && printf '%s\n' "$h" > "$f"; } 2>/dev/null
   return 0
 }
