@@ -6,6 +6,7 @@
 # again ⇒ it goes out as written with a systemMessage naming what failed, so a detector's
 # false positive costs one rewrite and can never loop a tick. Every other agent type: exit 0.
 # A scaffold report (`SCAFFOLD: projects/<slug>` first, that project.md present) is skipped.
+# The `.tick-lock` claimant's tick-outcome.sh fragment, when one was written, is the --outcome-file.
 # Silent (no output, no state) outside an instance — a plugin hook fires in every session.
 # Reasoning: dispatch-reporting-defects/task-006.
 set -uo pipefail
@@ -33,7 +34,13 @@ case "$first" in
 esac
 
 mark="${TMPDIR:-/tmp}/loopd-report-shape.$(field '.agent_id // ""' | tr -cd 'A-Za-z0-9_-')"
-verdict="$(field '.last_assistant_message' | "$(dirname "${BASH_SOURCE[0]}")/../scripts/report-clearance.sh" --body-file -)"
+SC="$(dirname "${BASH_SOURCE[0]}")/../scripts"
+ref=()
+if . "$SC/bundle-paths.sh" 2>/dev/null; then
+  c="$(awk '!/^#/ && index($0, "claimant:") == 1 { sub(/^claimant:[[:space:]]*/, ""); print; exit }' "$root/$AB_LOCK" 2>/dev/null \
+    | grep -xE 'tick-[0-9]{8}T[0-9]{6}Z-[0-9a-z]+')" && ref=(--outcome-file "$root/$AB_TICK_START/outcome.$c")
+fi
+verdict="$(field '.last_assistant_message' | "$SC/report-clearance.sh" --body-file - ${ref[@]+"${ref[@]}"})"
 case $? in
   0) rm -f "$mark"; exit 0 ;;
   1) if [ "$(field '.stop_hook_active')" != true ] && [ ! -e "$mark" ]; then

@@ -7,6 +7,8 @@
 # hash of needs-you-block.sh --rows-only to AB_TICK_COST/needs-you.cksum. --quiet (cron, interval /loop): one
 # `reaped: <id> · idle|full[ · outcome][ · facts: …][ · COST: …]` line, the block only when that hash changed (no gh read when not);
 # `facts: …` is the close line's tick-outcome.sh fragment, which a dead tick's close never carries.
+# After `reaped:`, autonomy-downgrades.sh's lines; under --quiet only when their hash differs from
+# AB_TICK_COST/downgrades.cksum, which every reap writes, the empty set included.
 # A `.tick-wanted` marker newer than every tick id this clone minted (the lock's claimant, the
 # ticks.tsv rows) adds a last line on every exit but 3; a later id deletes it, idle ticks included:
 # `tick-wanted <age>m · cron <M H D Mo *> · in <s>s · extra <n>/24 today`, aimed at the running
@@ -56,6 +58,15 @@ needs_you() {
   h="$(bash "$HERE/needs-you-block.sh" --instance "$inst" --rows-only 2>&1 | cksum)"
   [ "$quiet" = yes ] && [ "$h" = "$(cat "$f" 2>/dev/null)" ] && return 0
   bash "$HERE/needs-you-block.sh" --instance "$inst" 2>&1
+  { state_dir && printf '%s\n' "$h" > "$f"; } 2>/dev/null
+  return 0
+}
+
+downgrades() {
+  local s h f="$inst/$AB_TICK_COST/downgrades.cksum"
+  s="$(bash "$HERE/autonomy-downgrades.sh" --bundle "$inst" 2>/dev/null)" || return 0
+  h="$(printf '%s' "$s" | cksum)"
+  { [ "$quiet" = yes ] && [ "$h" = "$(cat "$f" 2>/dev/null)" ]; } || { [ -z "$s" ] || printf '%s\n' "$s"; }
   { state_dir && printf '%s\n' "$h" > "$f"; } 2>/dev/null
   return 0
 }
@@ -173,10 +184,12 @@ release() { # <verdict> <close line>
     [ "$1" = closed ] || v="$v · $1"
     fx="${2#* · facts: }"; [ "$fx" = "$2" ] || v="$v · facts: ${fx%% · *}"
     echo "reaped: $tick · $v${usage:+ · $usage}"
+    downgrades
     needs_you
     exit 0
   fi
   echo "reaped: $tick · $1 · session $short $state"
+  downgrades
   printf '%s\n' "$2"
   needs_you
   [ -z "$usage" ] || echo "$usage"

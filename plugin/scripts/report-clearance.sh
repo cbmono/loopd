@@ -5,9 +5,10 @@
 # for AWAITING.md rows, by stored id (`- #7 …`, tick-reap.sh's form), never both. The spec,
 # and what each detector does NOT catch: agents/project-manager.md → "Output".
 #
-#   Usage: report-clearance.sh --body-file <path|->
+#   Usage: report-clearance.sh --body-file <path|-> [--outcome-file <path>]
 #          report-clearance.sh --self-test
-#
+# --outcome-file: tick-outcome.sh's fragment for this tick; when it exists the report's one
+# `OUTCOME:` trailer must quote it unchanged. Unreadable, or `merged=unknown`: UNKNOWN on stderr.
 #   0 clear · 1 refused (one `REFUSED <rule>: …` line each, on stdout) · 2 usage or IO
 # Caller: hooks/report-shape.sh, on SubagentStop. Reasoning: dispatch-reporting-defects/task-006.
 set -uo pipefail
@@ -78,7 +79,8 @@ BEGIN {
   if (line == "") next
   if (b ~ /^cost[ \t]*:/) { refuse("cost", "a COST: line — tick-reap.sh prints the tick cost, the report carries none"); next }
   if (line ~ /^BOARD:[ \t]/) { trail = 1; next }
-  if (trail) { refuse("outside", "line after the BOARD: trailer: " substr(line, 1, 60)); next }
+  if (line ~ /^OUTCOME:[ \t]/) { trail = 1; nout++; quote = line; sub(/^OUTCOME:[ \t]+/, "", quote); next }
+  if (trail) { refuse("outside", "line after the BOARD: or OUTCOME: trailer: " substr(line, 1, 60)); next }
   if (line ~ /^```/) { refuse("outside", "a code fence — a report carries no code or logs"); next }
   if (match(line, /--match-head-commit(=|[ \t]+)["\047]?[0-9A-Fa-f]+/)) {
     r = substr(line, RSTART, RLENGTH); sub(/^--match-head-commit(=|[ \t]+)["\047]?/, "", r)
@@ -145,6 +147,11 @@ END {
   if (block != "" && (sentences(block) > 2 || length(shown(block)) > 400))
     refuse("reasoning", "Blocking: runs past 2 sentences / 400 chars")
   if (tolower(block) ~ narr) refuse("reasoning", "Blocking: narrates steps or alternatives")
+  if (ENVIRON["OUTCOME_ON"] == "1") {
+    if (nout == 0) refuse("outcome", "no OUTCOME: line — quote tick-outcome.sh's fragment unchanged as a trailer line")
+    else if (nout > 1) refuse("outcome", nout " OUTCOME: lines — quote tick-outcome.sh's fragment once")
+    else if (quote != ENVIRON["OUTCOME_REF"]) refuse("outcome", "OUTCOME: is not tick-outcome.sh's fragment — quote it unchanged: " ENVIRON["OUTCOME_REF"])
+  }
   if (sec == "needs" && items == 0) refuse("shape", "Needs you: with no numbered item — omit it when nothing is needed")
   for (n = 1; n <= items; n++) {
     if (n in cmdonly) continue
@@ -200,13 +207,29 @@ if [ "${1:-}" = "--self-test" ]; then
   echo "$SELFTEST_OK"; exit 0
 fi
 
-[ "${1:-}" = "--body-file" ] && [ $# -eq 2 ] || usage
-if [ "$2" = "-" ]; then body="$(cat)"; else
-  [ -r "$2" ] || { echo "report-clearance: cannot read '$2'" >&2; exit 2; }
-  body="$(cat "$2")"
+bf=""; of=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --body-file) [ $# -ge 2 ] && [ -z "$bf" ] || usage; bf="$2"; shift 2 ;;
+    --outcome-file) [ $# -ge 2 ] && [ -z "$of" ] || usage; of="$2"; shift 2 ;;
+    *) usage ;;
+  esac
+done
+[ -n "$bf" ] || usage
+if [ "$bf" = "-" ]; then body="$(cat)"; else
+  [ -r "$bf" ] || { echo "report-clearance: cannot read '$bf'" >&2; exit 2; }
+  body="$(cat "$bf")"
 fi
-printf '%s\n' "$body" | check
+ref=""; on=0
+if [ -n "$of" ] && [ -e "$of" ]; then
+  ref="$(sed -n '/[^[:space:]]/{s/^[[:space:]]*//;s/[[:space:]]*$//;p;q;}' "$of" 2>/dev/null)"
+  if [ -n "$ref" ]; then on=1
+  else echo "UNKNOWN outcome: cannot read '$of' — the OUTCOME: quote went unchecked" >&2; fi
+fi
+printf '%s\n' "$body" | OUTCOME_ON="$on" OUTCOME_REF="$ref" check
 rc=$?
+[ "$rc" -eq 0 ] && [ "$on" = 1 ] && case " $ref " in *" merged=unknown "*)
+  echo "UNKNOWN outcome: merged unknown — no PR state read verified a merge" >&2 ;; esac
 printf '%s\n' "$body" | "$(dirname "$0")/wording-notes.sh" - >&2 || true
 [ "$rc" -le 1 ] || { echo "report-clearance: the checker itself failed (awk exit $rc)" >&2; exit 2; }
 [ "$rc" -eq 0 ] && echo "CLEAR"
