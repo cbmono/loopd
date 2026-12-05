@@ -119,6 +119,7 @@ task-owner.sh read-only
 tick-delta.sh writing record appends to the ledger and the fingerprint
 tick-idle.sh writing appends, commits and pushes the idle ledger line and records the fingerprint
 tick-lock.sh writing acquire and release write the tick lock
+tick-outcome.sh writing writes its facts fragment under AB_TICK_START
 tick-phases.sh writing reaches session-usage.sh, whose --settle writes
 tick-reap.sh writing runs claude stop and releases the tick lock
 tick-spawn.sh writing starts a claude --bg session
