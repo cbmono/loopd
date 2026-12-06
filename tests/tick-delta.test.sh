@@ -1053,7 +1053,7 @@ E0="$(jq -n '"2026-12-05T10:00:00Z" | fromdateiso8601')"; GNOW="$E0"
 gpr() { GHDIR="$GG" prj 3 OPEN "${1:-abc1234}" NONE "" "" '{"nodes":[{"id":"C1","author":{"login":"alice","__typename":"User"},"body":"x","createdAt":"2026-12-05T10:00:00Z"}]}'; }
 gpr
 GW() { PATH="$BIN:$PATH" GHDIR="$GG" CLDIR="$GC" TICK_DELTA_NOW="$GNOW" "$SRC" "$@" --instance "$G"; }
-gc() { GIT -C "$G" add -A && GIT -C "$G" commit -qm "$1"; }
+gc() { GIT -C "$G" add -A && GIT -C "$G" commit -qm "$1" >/dev/null; }
 gdig() { rm -rf "$G/$AB_TICK_START"; GW digest 2>/dev/null; }
 gtick() { gdig >/dev/null; GW record >/dev/null 2>&1; }
 gs() { gdig | grep '^steps:' | grep -c "step-$1"; }

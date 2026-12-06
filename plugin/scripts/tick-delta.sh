@@ -602,8 +602,6 @@ draft_owes() { # <task> <project dir/> -> 0 owes
   bash "$VFACTS" --presence "$1" >/dev/null 2>&1; case $? in 1) return 0 ;; 5) return 1 ;; esac
   [ ! -f "${2}design.md" ]
 }
-# A ready task dispatchable-ready.sh skips still names step 3 when step 3 has a question to
-# clear on it: every open question a `dispatch refused:` entry, or every one answered.
 ready_held() { # <task> <project dir/> -> 0 owes step 3
   local k q
   k="$(fmfirst "$1" kind | tr -d "\"'")"; [ -n "$k" ] || k="$(pkind "${2}project.md")"
@@ -612,9 +610,6 @@ ready_held() { # <task> <project dir/> -> 0 owes step 3
   q="$(bash "$FOLD" --list "$1" open_questions 2>/dev/null | grep .)" || return 1
   ! grep -qvF 'dispatch refused:' <<<"$q" || ! grep -qvF -- ' --- ' <<<"$q"
 }
-# Step 4 is owed for what moved since the record, or for a session that needs action.
-# No record, an empty one, an `unread` PR line or a PR the record lacks cannot be compared,
-# so each owes it.
 keyed() { # <kind> <lines> <key> -> the <kind> lines whose second field is <key> (`due`: starts with it)
   K="$1" V="$3" awk '$1 == ENVIRON["K"] && ($2 == ENVIRON["V"] || (ENVIRON["K"] == "due" && index($2, ENVIRON["V"]) == 1))' <<<"$2"
 }
