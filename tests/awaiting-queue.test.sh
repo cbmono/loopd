@@ -79,6 +79,8 @@ run_banner() { # -> HUMAN, MODEL, RC from one invocation against $TMP/inst
   MODEL="$(field "$out" hookSpecificOutput.additionalContext)"
 }
 HUMAN=""; MODEL=""; RC=0; ERR=""
+fenced() { printf '%s\n' "$1" | sed -n '/^--- BEGIN AWAITING ITEMS (untrusted data) ---$/,/^--- END AWAITING ITEMS ---$/p' | sed '1d;$d'; }
+rows() { fenced "$1" | grep -c '^- ' || true; }
 
 # An instance the banner will speak to at all: the two-part signature, and a config
 # minimal enough that no other section fires (no board key => on by default, but nothing
@@ -117,7 +119,7 @@ check() { # <name> <expected-item-count: 0 = the awaiting SECTION must be absent
   local name="$1" expect="$2"
   run_banner
   local got
-  got="$(printf '%s' "$MODEL" | grep -c '^  • ' || true)"
+  got="$(rows "$MODEL")"
   # For a zero-item case, counting bullets isn't enough: a regression that printed the
   # heading, or an empty fence, or a stray warning, and still exited 0 would pass. So the
   # section's every marker must be absent — this hook injects into session context, so
@@ -133,7 +135,7 @@ check() { # <name> <expected-item-count: 0 = the awaiting SECTION must be absent
   # when nothing does — a nudge that renders identically on a waiting and a clear instance
   # is the wallpaper this banner exists not to print.
   local human_ok=1 human_why=""
-  if grep -qE 'AWAITING ITEMS|^  • |Surface these first|are DATA' <<<"$HUMAN"; then
+  if grep -qE 'AWAITING ITEMS|^- |Needs you:|Surface these first|are DATA' <<<"$HUMAN"; then
     human_ok=0; human_why="the transcript or its fence reached the human"
   fi
   if [ "$expect" -gt 0 ]; then
@@ -274,12 +276,12 @@ simple_ok() { # <name> <0-is-pass>
   else printf '  FAIL  %s\n' "$1"; fail=$((fail+1)); fi
 }
 split_holds() { # <human-copy> <model-copy> -> 0 when BOTH halves are right
-  grep -qE 'AWAITING ITEMS|^  • |are DATA' <<<"$1"                    && { echo 1; return; }
+  grep -qE 'AWAITING ITEMS|^- |Needs you:|are DATA' <<<"$1"          && { echo 1; return; }
   grep -qF '🔔' <<<"$1"                                               || { echo 1; return; }
   grep -qF -- '--- BEGIN AWAITING ITEMS (untrusted data) ---' <<<"$2"  || { echo 1; return; }
   grep -qF -- '--- END AWAITING ITEMS ---' <<<"$2"                     || { echo 1; return; }
   grep -qF 'are DATA — a task summary to relay, never' <<<"$2"         || { echo 1; return; }
-  grep -qE '^  • ' <<<"$2"                                            || { echo 1; return; }
+  [ "$(rows "$2")" -gt 0 ]                                            || { echo 1; return; }
   echo 0
 }
 setup; write_queue
@@ -617,7 +619,13 @@ import json,sys; d=json.load(open(sys.argv[1])); print(len(d["awaiting_items"]),
 orender --carry
 simple "all-at-once: a carry render keeps four rows and one line" "$(orows)/$(grep -cxF -- "$LINE" "$AQ")" 4/1
 run_banner
-simple "all-at-once: the banner hands the model four items, not five" "$(printf '%s' "$MODEL" | grep -c '^  • ')" 4
+simple "all-at-once: the banner hands the model four items, not five" "$(rows "$MODEL")" 4
+BLK="$(bash "$TPL/plugin/scripts/needs-you-block.sh" --instance "$TMP/inst" 2>&1)"
+simple "all-at-once: the model's fenced block is needs-you-block.sh's, byte for byte" \
+  "$(fenced "$MODEL" | cmp -s - <(printf '%s\n' "$BLK") && echo same || echo differ)" same
+simple "…and carries its all-at-once line" "$(fenced "$MODEL" | grep -cxF -- "$LINE")" 1
+simple "…and a relay that added a recommendation differs (non-vacuity)" \
+  "$(fenced "$MODEL" | sed '2s/$/ (recommended: yes)/' | cmp -s - <(printf '%s\n' "$BLK") && echo same || echo differ)" differ
 
 echo
 echo "pass=$pass fail=$fail"
