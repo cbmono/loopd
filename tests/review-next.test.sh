@@ -399,8 +399,32 @@ else
   ok "…naming qa-dispatch.sh's own line" "$(cat "$TMP/staged.err")" "review-next: qa-dispatch: $QD/records is unreadable — holding"
 fi
 chmod 644 "$QD/records"
+rm -rf "$B/.loopd/.step4-holds"
 ok "a silent qa-dispatch.sh exit 3 -> hold" "$(QA_EXIT=3 staged --head "$H" | tr '\n' ' ')" "hold rc=2 "
 ok "…naming its exit" "$(cat "$TMP/staged.err")" "review-next: qa-dispatch.sh exit 3 — holding"
+
+echo "== step4-hold.sh marks the unread holds, and only in the default mode =="
+HD="$B/.loopd/.step4-holds"; M="$HD/unread_acme_widgets_42"; S4="$REPO/plugin/scripts/step4-hold.sh"
+rm -rf "$HD"
+QA_EXIT=3 STEP4_HOLD_NOW=1000 staged --head "$H" >/dev/null
+ok "unread input -> an unread mark, due now, live" "$(tr '\t' ' ' < "$M" 2>/dev/null)" "unread acme/widgets#42 1000 1 live"
+ok "…in a directory that ignores itself" "$(cat "$HD/.gitignore" 2>/dev/null)" "*"
+QA_EXIT=3 staged --head "$H" >/dev/null
+ok "the 2nd in a row -> the human's, the bound named on stderr" \
+  "$(cut -f4,5 "$M" | tr '\t' ' ')/$(grep -c '^review-next: bound: unread 2 time(s) in a row on acme/widgets#42' "$TMP/staged.err")" "2 human/1"
+"$S4" set quota 'acme/widgets#42' --instance "$B"
+ok "any other answer clears the unread and the quota mark" "$(staged --head "$H" >/dev/null; ls "$HD" | wc -l | tr -d ' ')" 0
+QA_EXIT=3 staged --head "$H" --merge-row projects/p/tasks/task-001-x.md >/dev/null
+ok "--merge-row on unread input marks nothing" "$(ls "$HD" | wc -l | tr -d ' ')" 0
+cp "$FIX/pr_json" "$TMP/pr_saved"
+"$REAL_JQ" '.mergeable = "UNKNOWN" | .mergeStateStatus = "UNKNOWN"' "$TMP/pr_saved" > "$FIX/pr_json"
+ok "unreadable reviewer state -> hold, cause reviewer-unread, marked" \
+  "$(staged --head "$H" | sed -n 1p)/$(grep -c '^review-next: cause: reviewer-unread$' "$TMP/staged.err")/$(cut -f1 "$M" 2>/dev/null)" "hold/1/unread"
+cp "$TMP/pr_saved" "$FIX/pr_json"; rm -rf "$HD"
+ok "--decide: unread threads on a merge path -> cause threads-unread, no mark" \
+  "$("$SCRIPT" --decide rc=0 thr=unknown crr=1 qar=1 crd=0 qad=0 2>&1 >/dev/null | grep -c '^review-next: cause: threads-unread$')/$(ls "$HD" 2>/dev/null | wc -l | tr -d ' ')" "1/0"
+ok "an unmarked hold cause names no cause" \
+  "$("$SCRIPT" --decide rc=1 class=placeholder thr=0 crr=1 qar=1 crd=0 qad=0 2>&1 >/dev/null | grep -c 'cause:')" 0
 : > "$FIX/no_branch"
 ok "…merge-queue.sh's merge-row token as a --note when it has one" "$(mrow | tr '\n' ' ')" \
    "--merge projects/p/tasks/task-001-x.md=[widgets#42](https://github.com/acme/widgets/pull/42) · head $H --note projects/p/tasks/task-001-x.md=##mq2 branch main not found in acme/widgets rc=0 "

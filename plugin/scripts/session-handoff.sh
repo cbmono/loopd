@@ -29,6 +29,9 @@
 #                                evidence: <urls>`, no `by`), `open <id> <why>` (nothing
 #                                written) or `deferred <id>` (past 20 per call; next tick)
 #
+# `--evidence` marks `deferred`, `unknown`, `pr-not-merged` and a run why with step4-hold.sh; clears the rest,
+# and a named task's mark whose hand-off printed no line (answered, so no longer open).
+#
 # A CHORE (every `needs` line `chore:`: a step before the merge its next round does not
 # need) is filed as `Q<n>: do: chore hand-off <id> …`, holds the merge as a hand-off does and
 # owes no round (`not-owed chore`). Never on `--busy` or a done task.
@@ -67,15 +70,38 @@ while [ $# -gt 0 ]; do
     --owed)     owed=1; shift ;;
     --busy)     busy=1; shift ;;
     --evidence) evidence=1; shift ;;
-    -h|--help)  sed -n '3,54p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '3,57p' "$0"; exit 0 ;;
     -*) usage ;;
     *) tasks+=("$1"); shift ;;
   esac
 done
 if [ "$evidence" = 1 ]; then
   [ -n "${tasks[*]+x}" ] && [ "$owed$busy" = 00 ] || usage
-  PYTHONPATH="$HERE" python3 "$HERE/handoff-evidence.py" "$HERE" "$AB_HANDOFFS" "${tasks[@]}"
-  exit $?
+  out="$(PYTHONPATH="$HERE" python3 "$HERE/handoff-evidence.py" "$HERE" "$AB_HANDOFFS" "${tasks[@]}")"; rc=$?
+  [ -z "$out" ] || printf '%s\n' "$out"
+  while read -r v hid why; do
+    case "$v" in closed|open|deferred) ;; *) continue ;; esac
+    for t in "${tasks[@]}"; do grep -qF "hand-off $hid" "$t" 2>/dev/null && break; t=""; done
+    [ -n "$t" ] || continue
+    k="projects/$(basename "$(dirname "$(dirname "$t")")")/tasks/$(basename "$t")@$hid"
+    case "$v:$why" in
+      deferred:|open:unknown|open:pr-not-merged|open:no-commit|open:no-run|open:run-not-success) op=set ;;
+      *) op=clear ;;
+    esac
+    td="$(dirname "$t")"
+    bash "$HERE/step4-hold.sh" "$op" evidence "$k" --instance "$(cd "$td/../../.." && pwd)" >&2
+  done <<<"$out"
+  seen=" $(awk '{ print $2 }' <<<"$out" | tr '\n' ' ') "
+  for t in "${tasks[@]}"; do
+    td="$(dirname "$t")"; r="$(cd "$td/../../.." && pwd)" || continue
+    rel="projects/$(basename "$(dirname "$td")")/tasks/$(basename "$t")"
+    for m in "$r/$AB_STEP4_HOLDS"/evidence_*; do
+      [ -f "$m" ] && IFS=$'\t' read -r _ k _ < "$m" || continue
+      [ "${k%@*}" = "$rel" ] && [ "${seen#* "${k##*@}" }" = "$seen" ] \
+        && bash "$HERE/step4-hold.sh" clear evidence "$k" --instance "$r" >&2
+    done
+  done
+  exit "$rc"
 fi
 [ -n "${tasks[*]+x}" ] && [ "${#tasks[@]}" = 1 ] || usage
 task="${tasks[0]}"
