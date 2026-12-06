@@ -120,10 +120,14 @@ fresh; CHECK_RC=1 SPAWN_RC=1 run
 ok "…spawn 1 (already released) gets no second release" "$(has "$(calls)" 'tick-lock.sh release')" no
 fresh; CHECK_RC=1 run
 ok "…spawn 0 keeps the lock for the tick" "$(locked)" yes
+ok "…and records why on it: check's rc and first line" "$(grep '^check: ' "$B/.loopd/.tick-lock")" \
+  "check: rc=1 · IDLE: fingerprint unchanged — next check in 10m"
+fresh; mv "$S/tick-delta.sh" "$S/tick-delta.sh.off"; run; mv "$S/tick-delta.sh.off" "$S/tick-delta.sh"
+ok "…a missing tick-delta.sh records rc 127" "$(grep '^check: ' "$B/.loopd/.tick-lock")" "check: rc=127"
 
 echo "== check 0: the idle path, no claude =="
 fresh; CHECK_RC=0 run
-ok "idle: exit 0, stage idle rc=0" "$RC|$(last_stage)" "0|stage: idle rc=0"
+ok "idle: exit 0, stage check rc=0 then idle rc=0" "$RC|$(has "$OUT" 'stage: check rc=0')|$(last_stage)" "0|yes|stage: idle rc=0"
 ok "…sweep, prune, record --idle, commit, record, release in order" \
   "$(calls | sed 's/^.*tick-delta.sh check,//')" \
   "session-sweep.sh $B,prune-state.sh $B,tick-delta.sh record,commit-as.sh project-manager,tick-delta.sh record,tick-lock.sh release"
@@ -135,7 +139,7 @@ ok "…no claude process started" "$([ -e "$TMP/claude" ] && echo called || echo
 ok "…no spawn, lock released" "$(spawns)|$(locked)" "0|no"
 ok "…the IDLE line is printed" "$(has "$OUT" 'IDLE: fingerprint unchanged')" yes
 row="$(grep "^$ID	" "$B/.loopd/.tick-cost/ticks.tsv")"
-ok "…a ticks.tsv row for its id: tokens 0, kind idle" "$(cut -f2,7 <<<"$row" | tr '\t' ' ')" "0 idle"
+ok "…a ticks.tsv row for its id: tokens 0, kind idle, no why" "$(cut -f2,7 <<<"$row" | tr '\t' ' ')|$(awk -F'\t' '{ print NF }' <<<"$row")" "0 idle|7"
 fresh; git -C "$B" remote remove origin; CHECK_RC=0 run
 ok "no origin: no push, idle rc 0" "$RC|$(last_stage)" "0|stage: idle rc=0"
 
@@ -154,6 +158,8 @@ echo "== a sweep that edited a task spawns =="
 for l in 'handed-off 1234abcd (3h) busy' 'stopped 1234abcd (3h) stalled' 'escalated 1234abcd (3h) stalled'; do
   fresh; CHECK_RC=0 SWEEP_OUT="$l" run
   ok "sweep '${l%% *}': spawn, no record --idle" "$(spawns)|$(has "$(calls)" 'tick-delta.sh record')|$(last_stage)" "1|no|stage: spawn rc=0"
+  ok "…the lock says check 0 and why the idle path refused" "$(grep '^check: ' "$B/.loopd/.tick-lock")" \
+    "check: rc=0 · IDLE: fingerprint unchanged — next check in 10m · full tick owed: the sweep edited a task"
 done
 fresh; CHECK_RC=0 SWEEP_OUT='stopped 1234abcd (3h) finished' run
 ok "a plain stop stays idle and goes on --swept" "$(last_stage)|$(has "$(cat "$TMP/calls")" '--swept stopped 1234abcd (3h) finished')" "stage: idle rc=0|yes"

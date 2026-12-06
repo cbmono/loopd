@@ -80,7 +80,7 @@ cost() {
     u="$(bash "$HERE/agent-usage.sh" fmt --tokens "$t" --tools "$n" --duration-ms "$m")" || u="usage UNKNOWN"
   else u="usage UNKNOWN"; fi
   [ "$u" = "usage UNKNOWN" ] && t=unknown n=unknown m=unknown
-  record_cost "$inst" "$tick" "$t" "$n" "$m" "${rkind:-full}"
+  record_cost "$inst" "$tick" "$t" "$n" "$m" "${rkind:-full}" "${spawned_why:-}"
   usage=""; [ "$u" = "usage UNKNOWN" ] || usage="COST: $u"
 }
 
@@ -228,7 +228,7 @@ past_grace() {
 # -> exits on every outcome but "live" (returns 1) and "finishing" (returns 2)
 assess() {
   [ -e "$LOCK" ] || exit 0
-  session="$(field session)"; tick="$(field claimant)"
+  session="$(field session)"; tick="$(field claimant)"; spawned_why="$(field check)"
   [ -n "$session" ] || exit 0
   [ -n "$tick" ] || { echo "tick-reap: $LOCK records a session and no claimant — leaving it for a human" >&2; exit 2; }
   short="${session%%-*}"
