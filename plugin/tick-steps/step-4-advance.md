@@ -129,7 +129,7 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    **`deferred <id>`** (past 20 needing reads; next tick) write nothing to the task: the row
    waits for the human as before. `deferred`, `open … unknown`, `pr-not-merged` and a run why
    (`no-commit`, `no-run`, `run-not-success`) leave a `step4-hold.sh` evidence mark, which
-   `tick-delta.sh check` retries after 60 minutes; `closed` and every other why clear it. **Exit 2** (a close not written) or any other non-zero: no hand-off
+   `tick-delta.sh check` retries after 60 minutes; `closed`, every other why and a hand-off answered since clear it. **Exit 2** (a close not written) or any other non-zero: no hand-off
    is closed by what failed, and `--owed` below still runs.
 
    **A hand-off's round is RESUMED once the human has answered it** — same task, same PR

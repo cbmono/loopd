@@ -569,6 +569,14 @@ evs "$ET" "$ET2" >/dev/null
 ok "two tasks' PRs: one batched graphql read" "$(grep -c '^api graphql' "$TMP/ghcalls")" 1
 ok "step 4 runs --evidence before --owed" \
    "$(grep -n 'session-handoff.sh --evidence <task-path>\|session-handoff.sh --owed <task-path>' "$S4" | cut -d: -f2- | sed 's/.*\(--[a-z]*\).*/\1/' | paste -sd' ' -)" "--evidence --owed"
+printf '%s OPEN %s -\n' "$P41" "$H1" > "$TMP/prs"; rm -rf "$B/.loopd/.step4-holds"
+fab "$ET" "$EV" "$NE" "$FL"; evs "$ET" >/dev/null
+bash "$REPO/plugin/scripts/step4-hold.sh" set evidence "projects/demo/tasks/task-081-evidence.md@e9e9e9e9-0000000f" --instance "$B"
+EQ="$(bash "$FOLD" --list "$ET" open_questions | sed -n 1p)"
+( cd "$B" && bash "$FOLD" --clear "$EQ" done "$ET" >/dev/null 2>&1 )
+ok "an answered hand-off: marked before, no line and its mark cleared after" \
+  "$(bash "$FOLD" --list "$ET" open_questions | grep -c .)/$(evs "$ET")/$([ -e "$EM" ] && echo kept || echo gone)" "0/rc=0/gone"
+ok "…a task not named keeps its evidence mark" "$(ls "$B/.loopd/.step4-holds" | grep -c 'task-081-evidence.md_e9e9e9e9-0000000f$')" 1
 rm -f "$ET" "$ET.bak" "$ET2" "$ET2.bak"; all_blocked
 
 echo "== not its case, and unknown =="

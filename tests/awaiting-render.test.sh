@@ -667,6 +667,9 @@ bash "$SH" --instance "$N" --merge "$NT=$NL ##mq2 x" >/dev/null 2>&1
 ok "a token on the --merge value is no longer parsed" "$(grep -c '^  > ' "$N/$AB_AWAITING" | tr -d ' ')" 0
 ok "--held with an unknown reason is a usage error" \
    "$(bash "$SH" --instance "$N" --held "$NT=busy $NL" >/dev/null 2>&1; echo $?)" 2
+bash "$SH" --instance "$N" --held "$NT=review-unread $NL" >/dev/null 2>&1
+ok "--held review-unread: one held row naming the step4-hold.sh bound, no merge row" \
+   "$(grep -cF "⏸ **held**" "$N/$AB_AWAITING" | tr -d ' ')/$(grep -cF "$NL merge held: review state unread twice in a row (step4-hold.sh bound)" "$N/$AB_AWAITING" | tr -d ' ')/$(grep -cF '🔀' "$N/$AB_AWAITING" | tr -d ' ')" 1/1/0
 
 ok "step 8 passes the value through: the tick judges no eligibility" \
    "$(grep -c 'merge-eligibility is this tick.s judgement' "$REPO/plugin/tick-steps/step-8-render.md" | tr -d ' ')/$(grep -c 'review-next.sh <pr> --repo <org>/<repo> --head <sha> --merge-row <task-path>' "$REPO/plugin/tick-steps/step-8-render.md" | tr -d ' ')" 0/1

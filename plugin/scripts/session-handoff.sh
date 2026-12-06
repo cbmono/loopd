@@ -29,7 +29,8 @@
 #                                evidence: <urls>`, no `by`), `open <id> <why>` (nothing
 #                                written) or `deferred <id>` (past 20 per call; next tick)
 #
-# `--evidence` marks `deferred`, `unknown`, `pr-not-merged` and a run why with step4-hold.sh; clears the rest.
+# `--evidence` marks `deferred`, `unknown`, `pr-not-merged` and a run why with step4-hold.sh; clears the rest,
+# and a named task's mark whose hand-off printed no line (answered, so no longer open).
 #
 # A CHORE (every `needs` line `chore:`: a step before the merge its next round does not
 # need) is filed as `Q<n>: do: chore hand-off <id> …`, holds the merge as a hand-off does and
@@ -69,7 +70,7 @@ while [ $# -gt 0 ]; do
     --owed)     owed=1; shift ;;
     --busy)     busy=1; shift ;;
     --evidence) evidence=1; shift ;;
-    -h|--help)  sed -n '3,56p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '3,57p' "$0"; exit 0 ;;
     -*) usage ;;
     *) tasks+=("$1"); shift ;;
   esac
@@ -90,6 +91,16 @@ if [ "$evidence" = 1 ]; then
     td="$(dirname "$t")"
     bash "$HERE/step4-hold.sh" "$op" evidence "$k" --instance "$(cd "$td/../../.." && pwd)" >&2
   done <<<"$out"
+  seen=" $(awk '{ print $2 }' <<<"$out" | tr '\n' ' ') "
+  for t in "${tasks[@]}"; do
+    td="$(dirname "$t")"; r="$(cd "$td/../../.." && pwd)" || continue
+    rel="projects/$(basename "$(dirname "$td")")/tasks/$(basename "$t")"
+    for m in "$r/$AB_STEP4_HOLDS"/evidence_*; do
+      [ -f "$m" ] && IFS=$'\t' read -r _ k _ < "$m" || continue
+      [ "${k%@*}" = "$rel" ] && [ "${seen#* "${k##*@}" }" = "$seen" ] \
+        && bash "$HERE/step4-hold.sh" clear evidence "$k" --instance "$r" >&2
+    done
+  done
   exit "$rc"
 fi
 [ -n "${tasks[*]+x}" ] && [ "${#tasks[@]}" = 1 ] || usage
