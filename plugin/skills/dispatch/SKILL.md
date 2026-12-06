@@ -76,7 +76,7 @@ the pass and its stage table, not this file.
 | **`/loopd:dispatch stop`** | `CronDelete` every listed job whose prompt names `/loopd:dispatch` — any of them, or a pending one-shot extra fire — and cancel any pending wakeup; then step 5. |
 | **`/loop /loopd:dispatch`** | no interval ⇒ dynamic mode — the model paces its own iterations. Precondition 2 creates no cron under it; step 3 is the cadence. |
 
-**Under a `/loop` with an interval, steps 0 and 1 are ONE call — the pass**, run with the
+**Under the cron (the bare pass that made it, or an older `/loopd:dispatch <gap>` job), or a `/loop` with an interval, steps 0 and 1 are ONE call — the pass**, run with the
 Bash tool's longest timeout (a `wanted` fire adds `--extra`):
 
     ${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --gap <gap>
@@ -154,7 +154,7 @@ form, then step 5; `once` ⇒ a single tick (`--as launcher`); `dry-run` ⇒ the
 3. **On completion**, end the pass; under a cron or interval `/loop` schedule **nothing**.
    **Only under `/loop`'s dynamic mode**: `ScheduleWakeup`, `delaySeconds` = the gap,
    `prompt` = `/dispatch <gap>`, always `noop` and `reason` — `noop: true` when nothing was
-   reaped or nothing changed. A board refresh or a render is not a change (`docs/pm-design.md#launcher-noop`).
+   reaped or nothing changed; `reason` names what it waits on. A board refresh or a render is not a change (`docs/pm-design.md#launcher-noop`).
 
 4. **When `/dispatch` re-fires**, go to step 0. Query nothing else here.
 

@@ -21,6 +21,7 @@ ok "…which calls the pass"                        "$(has "$PASS" 'scripts/disp
 ok "…granted in its allowed-tools"                "$(has "$PASS" 'allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh:*)')" yes
 ok "…and in the launcher's, for an interval /loop" "$(has "$SKILL" 'Bash(${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh:*)')" yes
 ok "…the launcher runs it as ONE call there"      "$(has "$SKILL" 'steps 0 and 1 are ONE call')" yes
+ok "…under the cron too: first bare pass, old job" "$(has "$SKILL" 'Under the cron (the bare pass that made it, or an older `/loopd:dispatch <gap>` job)')" yes
 ok "…a wanted fire adds --extra"                  "$(has "$PASS" 'drop that and add `--extra`')" yes
 ok "…prints its output"                           "$(has "$PASS" 'Print its output verbatim')" yes
 ok "…with the Bash tool's longest timeout"        "$(has "$PASS" "with the Bash tool's longest timeout")" yes

@@ -236,6 +236,15 @@ ledger, `AWAITING.md` or the transcript itself. The decisions it carries:
 | none | ended or gone | append a `close: … ended with no ledger entry` line, then release |
 | any | unreadable | `UNKNOWN`, lock kept |
 
+**What a reap prints on exit 0.** In full: the tick's close line, `Needs you:` from
+`AWAITING.md`, a `COST:` line, with any `autonomy downgraded: …` lines between `reaped:` and
+the close line. Under `--quiet` (the cron form): one `reaped: <id> · idle|full · COST: …` line
+(`dead` or `ended` after the verdict when the reaper closed the tick; `facts: …`, the close
+line's `tick-outcome.sh` counts, before `COST:` when the close carries them), then the
+`autonomy downgraded: …` lines only when that set differs from the last reap's, then
+`Needs you:` only when its rows differ from the last block printed — the full close line
+stays in the ledger.
+
 **A `working` session can be finished.** A `claude --bg` session does not exit after its
 turn; the daemon retires it after about 60 minutes idle, and its row reads `state: working`,
 `status: idle` that whole time. Measured 2026-10-31: a tick that committed its close at
@@ -307,6 +316,9 @@ board, so counting it would pin `noop` to `false` forever, retire the streak lin
 hand the human back the scrolling idle loop the streak exists to prevent — consecutive
 `noop: true` ticks collapse into one streak line in the terminal, which is the whole
 difference between a loop you leave running and one you turn off because it scrolls.
+
+`reason` is one specific sentence about what this tick is waiting on ("holding for
+qa-reviewer on #214"), not "waiting".
 
 ---
 
