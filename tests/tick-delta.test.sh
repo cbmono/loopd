@@ -1137,6 +1137,9 @@ mv "$TMP/own-away" "$OWND"; chmod 000 "$OWND/901"
 ok "an unreadable own set filters nothing: DELTA"            "$(gck)" "rc:1 DELTA: the f"
 chmod 644 "$OWND/901"
 ok "…and readable again it is IDLE"                          "$(gck)" "rc:0 IDLE: finger"
+sed -i.bak '2s|pull/3|pull/4|' "$OWND/901"
+ok "an id recorded on another PR filters nothing: DELTA"     "$(gck)" "rc:1 DELTA: the f"
+sed -i.bak '2s|pull/4|pull/3|' "$OWND/901"; rm -f "$OWND"/*.bak
 gcm "$H0" "$OW" C3:902:example-user-007:10:00
 ok "the owner's login on a comment the loop did not post: DELTA" "$(gck)" "rc:1 DELTA: the f"
 gcm "$H0" "$OW" C3:803:bob-human:10:00
@@ -1145,18 +1148,19 @@ REVS='{"totalCount":1,"nodes":[{"id":"R1","state":"COMMENTED","submittedAt":"202
 ok "a reviewer review: DELTA"                                "$(gck)" "rc:1 DELTA: the f"
 gcm "$H0"; gtick; rm -f "$OWND"/9*
 gdig >/dev/null; gcm "$H0" C4:804:bob-human:09:52 C5:905:example-user-007:09:55
-GW own projects/g/tasks/t.md 905 >/dev/null; GW record >/dev/null 2>&1
+GW own projects/g/tasks/t.md "${GURL}905" >/dev/null; GW record >/dev/null 2>&1
 ok "a human comment before the own one in the same tick: DELTA" "$(gck)" "rc:1 DELTA: the f"
 gcm "$H0"; gtick; rm -f "$OWND"/9*
 gdig >/dev/null; gcm "$H0" C6:906:example-user-007:09:55
-GW own projects/g/tasks/t.md 906 >/dev/null; gcm "$H0" C6:906:example-user-007:09:55 C7:807:bob-human:09:58
+GW own projects/g/tasks/t.md "${GURL}906" >/dev/null; gcm "$H0" C6:906:example-user-007:09:55 C7:807:bob-human:09:58
 GW record >/dev/null 2>&1
 ok "a human comment after the own one and before record: DELTA" "$(gck)" "rc:1 DELTA: the f"
-all=(); for i in $(seq 1 20); do GW own projects/g/tasks/t.md "$((950 + i))" >/dev/null; all+=("A$i:$((950 + i)):example-user-007:09:$((10 + i))"); done
+rm -f "$OWND"/9*; all=(); for i in $(seq 1 20); do GW own projects/g/tasks/t.md "${GURL}$((950 + i))" >/dev/null; all+=("A$i:$((950 + i)):example-user-007:09:$((10 + i))"); done
 gcm "${all[@]}"; gtick
 ok "all 20 own in the window keys the oldest id"             "$(grep -c " comments=A1:example-user-007 " "$G/$AB_STATE_DIR")" 1
+ok "own refuses a bare id with no PR URL"                    "$(GW own projects/g/tasks/t.md 1 >/dev/null 2>&1; echo $?)" 3
 ok "own refuses an id that is not a number"                  "$(GW own projects/g/tasks/t.md "${GURL}x1" >/dev/null 2>&1; echo $?)" 3
-ok "own refuses a task the bundle does not hold"             "$(GW own projects/g/tasks/nope.md 1 >/dev/null 2>&1; echo $?)" 2
+ok "own refuses a task the bundle does not hold"             "$(GW own projects/g/tasks/nope.md "${GURL}1" >/dev/null 2>&1; echo $?)" 2
 ok "the own set is not tracked"                              "$(GIT -C "$G" status --porcelain -- "$AB_OWN_COMMENTS" | wc -l | tr -d ' ')" 0
 ok "record keeps an entry while its task is in-review"       "$(ls "$OWND" | grep -c '^9')" 20
 gtask t in-progress "kind: build\n" "$GU"; gc own-left; gtick

@@ -8,11 +8,11 @@
 #          tick-delta.sh record --idle [--tick-id ID] [--swept TEXT]
 #          tick-delta.sh digest [--instance DIR]
 #          tick-delta.sh ledger-target [--instance DIR]
-#          tick-delta.sh own <task-doc> <comment-url|id> [--instance DIR]
+#          tick-delta.sh own <task-doc> <comment-url> [--instance DIR]
 #
 # `own` records a PR comment the tick itself posted (step 4's agreement comment), keyed by the
-# id the POST returned, never by login: one file per id under AB_OWN_COMMENTS naming its task.
-# The `pr` read leaves those ids out of `comments=` and the wait start; `record` drops an entry
+# id the POST returned, never by login: one file per id under AB_OWN_COMMENTS naming its task
+# and PR. That PR's read leaves those ids out of `comments=` and the wait start; `record` drops an entry
 # whose task is no longer `in-review`. A missing or unreadable set filters nothing: a DELTA.
 # `ledger-target` prints, bundle-relative, the file a ledger line is appended to: the flat
 # ledger while it exists, else the current UTC month's shard, created bare when missing.
@@ -204,7 +204,7 @@ usage() {
   echo "       $(basename "$0") record --close TEXT [--tick ISO] [--tokens N] [--tools N] [--duration-ms N]" >&2
   echo "       $(basename "$0") record --idle [--tick-id ID] [--swept TEXT]" >&2
   echo "       $(basename "$0") ledger-target [--instance DIR]" >&2
-  echo "       $(basename "$0") own <task-doc> <comment-url|id> [--instance DIR]" >&2
+  echo "       $(basename "$0") own <task-doc> <comment-url> [--instance DIR]" >&2
   exit 3
 }
 
@@ -263,14 +263,15 @@ if [ "$cmd" = ledger-target ]; then
   exit 0
 fi
 if [ "$cmd" = own ]; then
-  case "$own_id" in *'#issuecomment-'*) own_id="${own_id##*#issuecomment-}" ;; esac
-  case "$own_id" in ''|*[!0-9]*) echo "tick-delta: own takes a comment URL (#issuecomment-<id>) or its numeric id" >&2; exit 3 ;; esac
-  case "$own_task" in "$inst"/*) own_task="${own_task#"$inst"/}" ;; esac
-  own_task="${own_task#/}"
-  [ -f "$inst/$own_task" ] || { echo "tick-delta: no such task document under $inst: $own_task" >&2; exit 2; }
+  own_pr="$(printf '%s' "${own_id%%#*}" | tr 'A-Z' 'a-z')"; own_id="${own_id##*#issuecomment-}"
+  case "$own_pr" in https://*/*/*/pull/*) ;; *) own_id="" ;; esac
+  case "$own_id" in ''|*[!0-9]*) echo "tick-delta: own takes the comment URL gh printed (<pr-url>#issuecomment-<id>)" >&2; exit 3 ;; esac
+  k="$(ab_task_key "$own_task")" && [ -f "$inst/$k" ] \
+    || { echo "tick-delta: not a task document under $inst: $own_task" >&2; exit 2; }
+  own_task="$k"
   od="$inst/$AB_OWN_COMMENTS"
   mkdir -p "$od" 2>/dev/null && { [ -e "$od/.gitignore" ] || printf '*\n' > "$od/.gitignore"; } 2>/dev/null \
-    && printf '%s\n' "$own_task" > "$od/$own_id" 2>/dev/null \
+    && printf '%s\n%s\n' "$own_task" "$own_pr" > "$od/$own_id" 2>/dev/null \
     || { echo "tick-delta: cannot write $od/$own_id" >&2; exit 2; }
   printf '%s\n' "$AB_OWN_COMMENTS/$own_id"
   exit 0
@@ -801,15 +802,16 @@ pr_pages() { # <PAGED JSON> -> the PR_JQ line over every page, or why the read s
 
 PR_RE='[A-Z]+ [0-9a-f]+ [A-Z_]+ merge=[A-Z_]+/[A-Z_]+ threads=[0-9]+ reviews=[0-9]+:[^ ]+:([A-Z_]+|-) comments=[^ :]+:[^ :]+ status=\[.*\]'
 START="$inst/$AB_TICK_START/pr"
-own_ids() { # -> the ids `own` recorded, space-separated; nothing at all when any of the set is unreadable
-  local d="$inst/$AB_OWN_COMMENTS" f ids=""
+own_ids() { # <pr url> -> the ids `own` recorded on it, space-separated; nothing at all when any of the set is unreadable
+  local d="$inst/$AB_OWN_COMMENTS" u f ids=""
+  u="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
   [ -d "$d" ] || return 0
   [ -r "$d" ] && [ -x "$d" ] || return 0
   for f in "$d"/*; do
     [ -e "$f" ] || continue
     [ -f "$f" ] && [ -r "$f" ] || return 0
     case "${f##*/}" in *[!0-9]*) continue ;; esac
-    ids="$ids ${f##*/}"
+    [ "$(sed -n 2p "$f" 2>/dev/null)" = "$u" ] && ids="$ids ${f##*/}"
   done
   printf '%s' "${ids# }"
 }
@@ -1038,7 +1040,6 @@ $prs"
   # built on a hole.
   # Read before the sessions: `stop-ids` takes its PR heads from this read (the `stalled` class).
   local u line host owner repo num hst hsha prout="" heads="" rest wout=""
-  TICK_DELTA_OWN="$(own_ids)"; export TICK_DELTA_OWN
   for u in $(printf '%s\n' "$urls" | grep . | sort -u); do
     if [ "$cmd" = record ]; then
       line="$(U="$u" awk '$1 == "pr" && $2 == ENVIRON["U"] { print; exit }' "$START" 2>/dev/null)"
@@ -1052,7 +1053,8 @@ $prs"
     case "$num" in ''|*[!0-9]*) cause "bad PR URL $u"; return 1 ;; esac
     TICK_DELTA_REVIEWER=-; TICK_DELTA_TRIGGER=
     wait_login "$owner/$repo" >/dev/null && { TICK_DELTA_REVIEWER="$WLOGIN"; TICK_DELTA_TRIGGER="$WTRIG"; }
-    export TICK_DELTA_REVIEWER TICK_DELTA_TRIGGER
+    TICK_DELTA_OWN="$(own_ids "$u")"
+    export TICK_DELTA_REVIEWER TICK_DELTA_TRIGGER TICK_DELTA_OWN
     # GraphQL, not `gh pr view`: its statusCheckRollup drops a commit status's description,
     # the only field that tells a rate-limited reviewer's SUCCESS from a completed review.
     line="$(gh api graphql --hostname "$host" -f o="$owner" -f r="$repo" -F n="$num" \
@@ -1299,7 +1301,7 @@ case "$cmd" in
     for f in "$inst/$AB_OWN_COMMENTS"/*; do
       [ -f "$f" ] || continue
       t="$(head -n1 "$f" 2>/dev/null)"
-      [ -n "$t" ] && [ -f "$inst/$t" ] && [ "$(fmfirst "$inst/$t" status | tr -d "\"'")" = in-review ] || rm -f "$f"
+      ab_task_suffix "$t" >/dev/null && [ -f "$inst/$t" ] && [ "$(fmfirst "$inst/$t" status | tr -d "\"'")" = in-review ] || rm -f "$f"
     done
     exit 0
     ;;
