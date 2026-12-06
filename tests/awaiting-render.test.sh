@@ -801,5 +801,44 @@ printf '# Awaiting you\n\nDerived. Set "awaiting": false in instance.config.json
 bash "$SH" --instance "$K" --carry >/dev/null 2>&1
 ok "--carry over the seed page keeps never"            "$(grep '^Last refreshed:' "$K/$AB_AWAITING")|$(grep -c '^Updated:' "$K/$AB_AWAITING")" "Last refreshed: never.|1"
 
+echo
+echo "== a clean yolo build draft's promote row is marked yolo-clean, never promoted =="
+. "$REPO/tests/tools/plugin-name.sh"
+CO="$TMP/yolo-companion"; mkdir -p "$CO/companion" "$TMP/yolo-cfg/plugins" "$TMP/yolo-none"
+printf '# fixture capability file\n' > "$CO/companion/AUTONOMY.md"
+printf '{\n  "version": 2,\n  "plugins": {\n    "loopd-yolo@%s": [\n      { "scope": "user",\n        "installPath": "%s" }\n    ]\n  }\n}\n' \
+  "$PMK" "$CO" > "$TMP/yolo-cfg/plugins/installed_plugins.json"
+RAN='"2026-12-01T10:00:00Z · advisor: approach critique — no concerns"'
+NOTRUN='"2026-12-01T10:00:00Z · advisor: approach critique — not run (error)"'
+yfx() { # <dir> <autonomy> <facts: yes|no> <advisor_notes item>
+  inst "$1"; : > "$1/$AB_AWAITING"
+  printf -- '---\ntype: Project\ntitle: "Demo"\nkind: build\nautonomy: %s\ntarget_repo: o/r\nstatus: active\n---\n' "$2" \
+    > "$1/projects/demo/project.md"
+  { printf -- '---\ntype: Task\ntitle: "Yolo draft"\nkind: build\ntarget_repo: o/r\nstatus: draft\n'
+    printf 'acceptance_criteria: [ "x" ]\nopen_questions: [ ]\nadvisor_notes: [ %s ]\n---\n\n# Context\n' "$4"
+    [ "$3" = no ] || printf '\n## Verified facts (as of o/r@%s)\n\n- a.sh · exists\n' "$(printf 'a%.0s' $(seq 40))"
+    printf '\n# Notes\n\n* 2026-12-01T09:00:00Z refine: drafted · trigger: none\n'; } > "$1/projects/demo/tasks/task-001-a.md"
+  yhash "$1"
+}
+yhash() { printf -- '---\ntype: Design\ninputs_hash: %s\n---\n' "$(bash "$REPO/plugin/scripts/design-inputs.sh" "$1/projects/demo")" \
+    > "$1/projects/demo/design.md"; }
+yrow() { # <dir> <config dir>
+  CLAUDE_CONFIG_DIR="$2" bash "$SH" --instance "$1" >/dev/null 2>&1
+  grep '\*\*prom\*\*.*\[Yolo draft\]' "$1/$AB_AWAITING" | sed 's/.*) · //'; }
+Y="$TMP/y1"; yfx "$Y" yolo yes "$RAN"; sed 's/"Yolo draft"/"Other draft"/' "$Y/projects/demo/tasks/task-001-a.md" > "$Y/projects/demo/tasks/task-002-b.md"; yhash "$Y"
+ok "yolo + companion: the prom row is marked yolo-clean" "$(yrow "$Y" "$TMP/yolo-cfg")" "yolo-clean · refined & clean · [design](/projects/demo/design.md)"
+ok "…its prom token stays in the all-at-once line"        "$(has_tok "$TMP/y1/$AB_AWAITING" prom 'Yolo draft')" in
+ok "…and the task stays draft"                            "$(grep -c '^status: draft$' "$Y/projects/demo/tasks/task-001-a.md")" 1
+Y="$TMP/y2"; yfx "$Y" yolo yes "$RAN"
+ok "yolo without the companion: a plain row"              "$(yrow "$Y" "$TMP/yolo-none")" "refined & clean · [design](/projects/demo/design.md)"
+Y="$TMP/y3"; yfx "$Y" gated yes "$RAN"
+ok "gated, companion installed: a plain row"              "$(yrow "$Y" "$TMP/yolo-cfg")" "refined & clean · [design](/projects/demo/design.md)"
+Y="$TMP/y4"; yfx "$Y" yolo no "$RAN"
+ok "yolo with unverified facts: unverified, not yolo-clean" "$(yrow "$Y" "$TMP/yolo-cfg")" "unverified · refined & clean · [design](/projects/demo/design.md)"
+Y="$TMP/y5"; yfx "$Y" yolo yes "$NOTRUN"
+ok "yolo with only a not-run receipt: a plain row"         "$(yrow "$Y" "$TMP/yolo-cfg")" "refined & clean · [design](/projects/demo/design.md)"
+Y="$TMP/y6"; yfx "$Y" yolo yes "$RAN"; printf '* 2026-12-01T11:00:00Z refine: more · trigger: heavily-inferred\n' >> "$Y/projects/demo/tasks/task-001-a.md"
+ok "yolo with well-specified.sh exit 1: a plain row"       "$(yrow "$Y" "$TMP/yolo-cfg")" "refined & clean · [design](/projects/demo/design.md)"
+
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
