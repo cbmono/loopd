@@ -18,7 +18,8 @@
 // decides a permission, starts a process, reaches the network or the environment, writes a
 // file, or walks up from the cwd — tests/mods.test.sh in cbmono/loopd asserts each absence on
 // this source, so none of those is spelled here even as a call. The pane's one outward action
-// is a clipboard write in copyRef(), on a press, of a slug or a task path and nothing else.
+// is a clipboard write in copyRef(), on a press, of a slug, a task path or the all-at-once
+// line, and nothing else.
 // What it reads, exactly, is hooks/MODS.md → "What it reads", and that harness asserts every
 // path literal below is in it.
 //
@@ -1026,12 +1027,12 @@ function draw($: any, e: any, now: number): any {
       })
       if (b.items && b.all && (need.length === b.items.length || b.items.every(i => i.id !== null))) {
         const pre = 'All items at once, with the recommendations:', room = Math.max(1, W - 3)
-        const cmd = (s: string) => seg(s, chip({ ...HINT, bold: true }))
+        const cmd = (s: string, i: number) => copyButton('copy-all-' + i, s, chip({ ...HINT, bold: true }), b.all)
         rows.push(line(' '))
-        if (cols(pre + ' ' + b.all) <= room) rows.push(row(seg('   ' + pre + ' ', TEXT), cmd(b.all)))
+        if (cols(pre + ' ' + b.all) <= room) rows.push(pressRow(seg('   ' + pre + ' ', TEXT), cmd(b.all, 0)))
         else {
           for (const l of wrap(pre, room, Infinity)) rows.push(line('   ' + l, TEXT))
-          for (const l of wrap(b.all, room, Infinity)) rows.push(row(seg('   '), cmd(l)))
+          wrap(b.all, room, Infinity).forEach((l, i) => rows.push(pressRow(seg('   '), cmd(l, i))))
         }
       }
     }

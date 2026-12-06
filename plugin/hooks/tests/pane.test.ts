@@ -1112,6 +1112,65 @@ test('NEEDS YOU draws each item under its stored row id, a decision run\'s ids a
   await ui2.unmount()
 })
 
+test('COPY THE ALL-AT-ONCE LINE: a press on it, or on any wrapped piece, copies the whole line and replies nothing', ONLY, async ($, on) => {
+  const t = (id: string, awaiting: string) => ({ id, title: 'T ' + id, status: 'draft', in_flight: false, awaiting, prs: [] })
+  const all = 'prom 1 2; ans 3'
+  const snap = {
+    ...SNAP, counts: { projects: 1, tasks: 3, awaiting: 3 },
+    projects: [{ slug: 'ship', title: 'Ship', status: 'active', awaiting_close: false, phase_progress: { done: 0, total: 0 }, tasks: [t('task-001', 'approve'), t('task-002', 'approve'), t('task-003', 'answer')] }],
+    awaiting_items: [{ verb: 'approve', slug: 'ship', task: 'task-001' }, { verb: 'approve', slug: 'ship', task: 'task-002' }, { verb: 'answer', slug: 'ship', task: 'task-003' }],
+    awaiting_all: all,
+  }
+  const w = world(snap)
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED + 60000 })
+  const got = copies(on)
+  await open($)
+  const allKeys = async (ui: any) => (await ui.findAll({ type: 'Button' })).map((b: any) => b.key).filter((k: string) => k.startsWith('copy-all-'))
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await allKeys(ui)).toEqual(['copy-all-0'])
+  expect((await rowsOf(ui)).filter(r => r.includes('All items at once'))).toEqual(['   All items at once, with the recommendations: ' + all])
+  await ui.press({ key: 'copy-all-0' })
+  expect(got).toEqual([{ text: all, surface: 'terminal' }])
+  expect(got.length).toBe(1)
+  expect(w.submitted).toEqual([])
+  await ui.unmount()
+
+  const long = 'prom 1 2; ans 3; ok 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29'
+  const wrapped = { ...snap, awaiting_all: long }
+  w.files.set(SNAPSHOT, { text: JSON.stringify(wrapped), mtimeMs: 2000 })
+  w.files.set(COUNTS, { text: JSON.stringify(countsOf(wrapped)), mtimeMs: 2000 })
+  const ui2 = await $.ui.mount({ ...NARROW, surface: 'terminal' })
+  await ui2.press({ key: 'refresh' })
+  const keys = await allKeys(ui2)
+  expect(keys.length).toBeGreaterThan(1)
+  expect(keys).toEqual(keys.map((_: string, i: number) => 'copy-all-' + i))
+  for (const key of keys) {
+    got.length = 0
+    await ui2.press({ key })
+    expect(got).toEqual([{ text: long, surface: 'terminal' }])
+  }
+  expect(w.submitted).toEqual([])
+  await ui2.unmount()
+
+  // No line, a line of the wrong shape, and a line whose numbers are positions: no button, nothing copied.
+  got.length = 0
+  const none = { ...snap, awaiting_all: undefined }
+  const bad = { ...snap, awaiting_all: 'prom 1; see the title' }
+  const runs = { ...snap, awaiting_items: [{ verb: 'review', slug: 'ship', task: '', decision: 'D1' }, { verb: 'review', slug: 'ship', task: '', decision: 'D2' }, ...snap.awaiting_items.slice(0, 2)], awaiting_all: 'ok 1 2; prom 3 4' }
+  for (const [k, s] of [none, bad, runs].entries()) {
+    w.files.set(SNAPSHOT, { text: JSON.stringify(s), mtimeMs: 3000 + k })
+    w.files.set(COUNTS, { text: JSON.stringify(countsOf(s)), mtimeMs: 3000 + k })
+    const u = await $.ui.mount({ ...NARROW, surface: 'terminal' })
+    await u.press({ key: 'refresh' })
+    expect(await allKeys(u)).toEqual([])
+    await expect(u.press({ key: 'copy-all-0' })).rejects.toThrow('no Button')
+    expect(got).toEqual([])
+    await u.unmount()
+  }
+})
+
 function section(rows: string[], h: string): string[] {
   const at = rows.findIndex(r => r.startsWith(h)) + 2
   const rest = rows.slice(at)

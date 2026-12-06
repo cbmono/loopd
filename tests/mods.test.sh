@@ -65,7 +65,8 @@ CHECK="tool\.check"
 REACH='\$\.(process|http|env)\.'
 FSWRITE='\$\.fs\.(write|ancestors)'
 FSREAD='\$\.fs\.(read|stat|exists|list)'
-# The pane's one outward action, a clipboard write on a press, is admitted in copyRef() only.
+# The pane's one outward action, a clipboard write on a press of a slug, a task path or the
+# all-at-once line, is admitted in copyRef() only.
 COPY='\$\.ui\.copy\('
 # The same three on a `claude plugin validate` calls: line, where the `$.` prefix may or may
 # not be printed — prefix-optional, so an absent prefix cannot turn the check vacuous.
