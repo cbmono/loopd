@@ -27,8 +27,9 @@
 #   session-handoff.sh --evidence <task-doc>...
 #                             -> per open hand-off: `closed <id> Q<n>` (answered `closed on
 #                                evidence: <urls>`, no `by`), `open <id> <why>` (nothing
-#                                written) or `deferred <id>` (past 20 per call; next tick); step4-hold.sh
-#                                marks `deferred`, `unknown`, `pr-not-merged` and a run why, and clears the rest
+#                                written) or `deferred <id>` (past 20 per call; next tick)
+#
+# `--evidence` marks `deferred`, `unknown`, `pr-not-merged` and a run why with step4-hold.sh; clears the rest.
 #
 # A CHORE (every `needs` line `chore:`: a step before the merge its next round does not
 # need) is filed as `Q<n>: do: chore hand-off <id> …`, holds the merge as a hand-off does and
@@ -58,7 +59,7 @@ unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
-usage() { sed -n '7,31p' "$0" >&2; exit 2; }
+usage() { sed -n '7,30p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "session-handoff: python3 is required" >&2; exit 2; }
 
 task=""; tasks=(); jobs="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs"; owed=0; busy=0; evidence=0
@@ -68,7 +69,7 @@ while [ $# -gt 0 ]; do
     --owed)     owed=1; shift ;;
     --busy)     busy=1; shift ;;
     --evidence) evidence=1; shift ;;
-    -h|--help)  sed -n '3,55p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '3,56p' "$0"; exit 0 ;;
     -*) usage ;;
     *) tasks+=("$1"); shift ;;
   esac

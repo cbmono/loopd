@@ -126,8 +126,10 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    `success` after the hand-off whose head contains the commit it waited on: the entry is
    answered `closed on evidence: <urls>` with no `by`, and `--owed` below owes its round as
    for a human answer. It writes no status and no merge receipt. **`open <id> <why>`** and
-   **`deferred <id>`** (past 20 needing reads; next tick) write nothing: the row waits for
-   the human as before. **Exit 2** (a close not written) or any other non-zero: no hand-off
+   **`deferred <id>`** (past 20 needing reads; next tick) write nothing to the task: the row
+   waits for the human as before. `deferred`, `open … unknown`, `pr-not-merged` and a run why
+   (`no-commit`, `no-run`, `run-not-success`) leave a `step4-hold.sh` evidence mark, which
+   `tick-delta.sh check` retries after 60 minutes; `closed` and every other why clear it. **Exit 2** (a close not written) or any other non-zero: no hand-off
    is closed by what failed, and `--owed` below still runs.
 
    **A hand-off's round is RESUMED once the human has answered it** — same task, same PR
@@ -287,7 +289,7 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    whatever the log holds: an agent that looped is one item, not fifty. An `agent_id` you
    cannot map is reported unmapped, never guessed onto a task. **Never re-dispatch on a
    breach** — a looping agent is the stall rule's case, and this line must not contradict
-   it.
+   it. Accepted loss: a `repeat-loop` line leaves no `step4-hold.sh` mark, so it waits for the next full tick.
 
    **A wall-clock cap is reflected the same way, and it is COUNTED.** The same log carries
    `agent-cap <agent_id> <agent_type> <tool> elapsed=…m budget=…m` when an agent ran past
@@ -296,7 +298,7 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    budget that is wrong, not agents that are slow**, and nothing else in the bundle records
    how long an agent ran. A capped agent has been told to commit, push and report, so its
    PR is normally already open — treat it like any other reported task, never as a failure
-   to re-dispatch.
+   to re-dispatch. Accepted loss: an `agent-cap` line leaves no `step4-hold.sh` mark, so it waits for the next full tick.
 
    **Independent verification (the verifier edge).** A PR must be checked by an
    **independent** reviewer — fresh context, judged on real signals — before it is
@@ -398,7 +400,7 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
      | `implementer-round` | exit 6 (CodeRabbit's threads open at the head), the QA verdict at this head is not a pass, or a `merge-path` held back by unresolved review threads not authored by the PR author (`review-clearance.sh --threads` exit 6, any account) | Dispatch the task's own agent with the open threads or the checker's FAIL rows: address them, then merge. Never a merge while one stays unresolved; a thread answered and resolved with no new commit clears at the same head, as clause 9 always has. |
      | `rebase-round` | exit 7 | The EXIT 7 bullet above. |
      | `merge-path` | exit 0; QA passed or reached `qaRounds`; past CodeRabbit's last round (exit 4, 8, a real refusal); `qaRounds` `0` with a real refusal; `coderabbitRounds` and `qaRounds` both `0` — **each only when a live read shows 0 unresolved review threads not authored by the PR author** | Run `AUTONOMY.md` → "Merge under `yolo`" — its precondition 6, `merge-hold.sh … --record`, runs after the saved listing below; with no review at the head, `required-checks.sh` asks `review-next.sh --clear` ("Merge after the last round"). Its precondition 5 runs `merge-queue.sh` once per PR per tick: the first unknown at a head holds with no row and is retried next tick; the second unknown at that head is exit 3, and the merge is the owner's: pass its merge-row token (`##mq2 <reason>`) to `build-awaiting.sh --note` beside the PR's `--merge` value on that tick (step 8), and again on each later tick it stays exit 3 at that head, so the 🔀 merge row survives the rewrite; and the tick's close summary quotes the script's `unknown: <reason>` line verbatim, never the bare `merge-queue exit 2`. Its precondition 3 is the hook's too: a criteria `✗` holds the `yolo` self-merge (`criteria=M` on the body's receipt line, re-written by this tick's `required-checks.sh` run, which comes before any merge), so the merge is the owner's and step 8 passes the `--merge-row` lines, whose `--note` prints the count. Its precondition 7 holds it the same way on an open PR based on the head branch, or an unread one (`dependent-prs.sh … --record`), and the `--note` names it. Under `gated` surface the PR with the lines `review-next.sh … --merge-row <task-path>` prints (step 8), which carry `merge-queue.sh`'s `merge-row:` token and, while the task's role session is live or a hand-off is open at the head, a `⏸ held` row instead of the merge row; never compose a `--merge` value by hand. A refusal there is surfaced with its reason, never worked around. |
-     | `hold` | the "currently processing" placeholder (exit 1, `class: placeholder`), exit 2 or 3, a configured reviewer asked at this head less than `reviewerWaitMinutes` ago, a `qa` repo with `qaRounds` `0`, a QA round in flight at this head, a `merge-path` whose thread read failed, was truncated (over 100 threads) or saw the head move, or any input the script could not read (its exit 2) | Nothing this tick. |
+     | `hold` | the "currently processing" placeholder (exit 1, `class: placeholder`), exit 2 or 3, a configured reviewer asked at this head less than `reviewerWaitMinutes` ago, a `qa` repo with `qaRounds` `0`, a QA round in flight at this head, a `merge-path` whose thread read failed, was truncated (over 100 threads) or saw the head move, or any input the script could not read (its exit 2) | Nothing this tick. The script marks three causes through `step4-hold.sh`, retried on `check`'s next fire: `cause: reviewer-unread` (exit 2), `cause: threads-unread` and unread input (its exit 2). The second in a row prints `bound: …`: pass `--held <task-path>=review-unread <pr link>` to `build-awaiting.sh` (step 8) on that tick and each later one it repeats. Every other cause stays unmarked on its existing wake: the placeholder, exit 3, an inconclusive or in-flight QA round on the `pr` line's `reviews=`/`comments=`; a configured reviewer's wait on `wait-expired`; a `qa` repo with `qaRounds` `0`, or a wait past `reviewerWaitMinutes` with `qaRounds` `0`, is the human's. |
 
      **The placeholder is not unavailable**: it is on nearly every PR, and a QA round on it
      would run QA everywhere. A real refusal outranks a placeholder at the same head whatever
@@ -406,7 +408,9 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
      defers it**, and every outcome the table does not name holds.
      **Where several PRs answer `request-review` and the quota is one review per window,
      spend it on the PR whose criteria table carries no `✗`** — only that one can become
-     merge-eligible.
+     merge-eligible. Mark each PR you defer with
+     `${CLAUDE_PLUGIN_ROOT}/scripts/step4-hold.sh set quota <org>/<repo>#<n>`, which
+     `tick-delta.sh check` retries after 60 minutes; any `review-next.sh` answer but an unread hold clears it.
    - **Dispatching the QA round: the record comes first.** Run
      `${CLAUDE_PLUGIN_ROOT}/scripts/qa-dispatch.sh mint --repo <org>/<repo> --pr <n> --head <sha>`.
      It records the dispatch (PR, head, `loopd:qa-reviewer`, the nonce's sha256 only) under
