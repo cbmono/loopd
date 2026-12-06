@@ -87,7 +87,8 @@ if [ "$evidence" = 1 ]; then
       deferred:|open:unknown|open:pr-not-merged|open:no-commit|open:no-run|open:run-not-success) op=set ;;
       *) op=clear ;;
     esac
-    bash "$HERE/step4-hold.sh" "$op" evidence "$k" --instance "$(cd "$(dirname "$t")/../../.." && pwd)" >&2
+    td="$(dirname "$t")"
+    bash "$HERE/step4-hold.sh" "$op" evidence "$k" --instance "$(cd "$td/../../.." && pwd)" >&2
   done <<<"$out"
   exit "$rc"
 fi
