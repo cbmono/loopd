@@ -40,7 +40,7 @@ tools() { sed -n 's/^allowed-tools: //p' "$1" | tr ',' '\n' | sed 's/^ *//' | gr
 ALLLINE='**The all-at-once line takes each named row'"'"'s recommendation.** A reply that is its span as printed (`prom 1 2; ok 3`) acts on every row it names, an `ans N` in it included'
 TYPED='`prom` and `mrg` act from it only because the reply types them.'
 MAPFIRST='**Map every number to its document path before acting.**'
-RELAYALL='Relay `needs-you-block.sh`'"'"'s all-at-once line unchanged, and never compose one for a relayed queue: a queue printed with none relays none.'
+RELAYALL='Copy `needs-you-block.sh`'"'"'s all-at-once line unchanged; never compose one for a relayed queue.'
 ANSEXC='**never answered on the owner'"'"'s behalf** but by the typed all-at-once line.'
 EXEMPT='A lone merge or close whose verb is the advice carries none; a choice, or advice other than the verb (wait), keeps it.'
 

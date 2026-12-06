@@ -112,7 +112,9 @@ SEED="$REPO/plugin/seed/CLAUDE.md"
 # never-on-the-owner's-behalf rule), and its numbers map to paths first (Q10). Measured, not rounded.
 # 17400 -> 17409 (session-friction/task-005, 2026-12-03). +11 bytes, 0 lines: the session's
 # validate command now passes `--baseline`, which the task's criterion 5 places in this file. Measured, not rounded.
-CEILING=17409
+# 17409 -> 17506 (pane-and-terminal-same-needs-you/task-002, 2026-12-06). +97 bytes, 1 line: copy
+# needs-you-block.sh's all-at-once line unchanged, never compose one; criterion 5 places it here. Measured.
+CEILING=17506
 
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-58s (%s)\n' "$1" "$2"; pass=$((pass+1))
