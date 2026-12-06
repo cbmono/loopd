@@ -1059,7 +1059,6 @@ echo "== the tick's own ledger still exists — it moved to step 0.9, it was not
 # file both loops append to, so a line that does not say whose tick it was cannot be attributed.
 # step05only stops at 0.9; the step05() defined below deliberately runs on to step 1, so it
 # would report 0.9's line as 0.5's and this pair would not be able to fail.
-# Since loopd-orchestration-cost-and-consistency/task-006 tick-begin.sh writes the line, after the check.
 BEGIN_SH="$(dirname "$TICK")/../scripts/tick-begin.sh"
 step05only() { awk '/^0\.5\. \*\*Re-derive the in-flight set/{p=1;next} p&&/^0\.9\. /{p=0} p' "$TICK"; }
 step0() { awk '/^0\.\ \*\*Begin/{p=1;next} p&&/^0\.5\. /{p=0} p' "$TICK"; }
