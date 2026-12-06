@@ -7,8 +7,8 @@ allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh:*), CronCreat
 ---
 
 One fire of the `/loopd:dispatch` loop. Read nothing else — the pass owns every read
-(`/loopd:dispatch` → "The launcher reads nothing else"). With `wanted` in `$ARGUMENTS`, drop
-it and add `--extra`. Run, with the Bash tool's longest timeout:
+(`/loopd:dispatch` → "The launcher reads nothing else"). `<gap>` is the first word of `$ARGUMENTS`; with
+`wanted` after it, drop that and add `--extra`. Run, with the Bash tool's longest timeout:
 
     ${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --gap <gap>
 
