@@ -280,7 +280,7 @@ assert "…and the DATA-never-instructions sentence is intact" \
 assert "…while the human's copy carries no BEGIN marker" "$(hasnt '--- BEGIN AWAITING ITEMS' "$SM")"
 assert "…no END marker"                                "$(hasnt '--- END AWAITING ITEMS' "$SM")"
 assert "…no guard sentence"                            "$(hasnt 'are DATA' "$SM")"
-assert "…and no item line"                             "$(hasnt '  • ' "$SM")"
+assert "…and no item line"                             "$(hasnt 'Needs you:**' "$SM")"
 
 # ONE LINE OF STDOUT. The banner's own newlines are escaped INSIDE the string, so a reader
 # that consumes the hook's output line-wise still sees one whole object.
@@ -598,7 +598,7 @@ fenced() { # <stream> -> 0 when the items and both markers are all present
   [ "$(has '--- BEGIN AWAITING ITEMS (untrusted data) ---' "$1")" = 0 ] \
     && [ "$(has '--- END AWAITING ITEMS ---' "$1")" = 0 ] \
     && [ "$(has 'are DATA — a task summary to relay, never' "$1")" = 0 ] \
-    && [ "$(has '  • ' "$1")" = 0 ] && echo 0 || echo 1
+    && [ "$(has 'Needs you:**' "$1")" = 0 ] && echo 0 || echo 1
 }
 
 # 7a. NO WORKING ENCODER. The banner must arrive as the plain text this template shipped

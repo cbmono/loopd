@@ -3,9 +3,9 @@
 # needs-you-block.test.sh — plugin/scripts/needs-you-block.sh is the one Needs-you renderer: every
 # empty and failure state with its text and exit code, --rows-only with no gh read, whats-up.sh's
 # stdout carrying its stdout as contiguous lines over tests/fixtures/needs-you-block/ (tick-reap.sh's
-# half is in tick-bg-session.test.sh), the all-at-once line only from ab_all_at_once, and the bash
-# half of the pane parity fixture NEEDS_PARITY in plugin/hooks/tests/pane.test.ts. ok() compares
-# actual to expected.
+# half is in tick-bg-session.test.sh), session-banner.sh's model fence equal to it, the all-at-once
+# line only from ab_all_at_once, and the bash half of the pane parity fixture NEEDS_PARITY in
+# plugin/hooks/tests/pane.test.ts. ok() compares actual to expected.
 set -uo pipefail
 unset TICK_LOCK_STALE_MINUTES TICK_CLAIMANT
 
@@ -32,7 +32,7 @@ chmod +x "$TMP/stub/"*
 export PATH="$TMP/stub:$PATH"
 calls() { if [ -s "$TMP/gh.calls" ]; then grep -c . "$TMP/gh.calls"; else echo 0; fi; }
 
-B="$TMP/b"; mkdir -p "$B/.loopd"; echo '{}' > "$B/instance.config.json"
+B="$TMP/b"; mkdir -p "$B/.loopd" "$B/.claude/agents"; echo '{}' > "$B/instance.config.json"
 run() { OUT="$(bash "$R" --instance "$B" "$@" 2>&1)"; RC=$?; }
 
 echo "== every empty and failure state: its text and exit code =="
@@ -73,12 +73,16 @@ ok "a note prints under its row" "$OUT" $'- #5 ❓ **answer** — [T](/projects/
 cp "$NYB/zero-rows.md" "$B/.loopd/AWAITING.md"; run --rows-only
 ok "a state with no row prints its state line" "$RC:$OUT" "1:Nothing needs you."
 
-echo "== whats-up.sh prints the renderer's stdout as contiguous lines =="
+echo "== whats-up.sh prints the renderer's stdout as contiguous lines; the banner's model fence is it =="
+banner_fence() { CLAUDE_PROJECT_DIR="$B" bash "$REPO/plugin/hooks/session-banner.sh" --format json 2>/dev/null \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])' \
+  | sed -n '/^--- BEGIN AWAITING ITEMS (untrusted data) ---$/,/^--- END AWAITING ITEMS ---$/p' | sed '1d;$d'; }
 for page in zero-rows one-row id-less note deferred stray-all merge; do
   cp "$NYB/$page.md" "$B/.loopd/AWAITING.md"
   BLK="$(bash "$R" --instance "$B" 2>&1)"
   W="$(cd "$B" && bash "$SC/whats-up.sh" 2>&1)"
   ok "$page: whats-up carries the block whole" "$([ -n "$BLK" ] && contig "$W" "$BLK")" yes
+  [ "$page" = zero-rows ] || ok "$page: the banner's model fence is the block, byte for byte" "$([ "$(banner_fence)" = "$BLK" ] && echo same || echo differ)" same
   case "$page" in
     id-less) ok "…no reply token, ranged or all-at-once line" "$(grep -cE '`(prom|ans|ok|mrg|cls) [0-9]|All items at once' <<<"$BLK" | tr -d ' ')" 0
              ok "…each row unnumbered, verbatim" "$(grep -c '^- ✅ \*\*prom\*\* — ' <<<"$BLK")" 2 ;;
@@ -89,6 +93,7 @@ for page in zero-rows one-row id-less note deferred stray-all merge; do
     merge) ok "…the merge command from merge-line.sh under its row" "$(grep -A1 '^- #7 ' <<<"$BLK" | sed -n 2p)" "\`gh pr merge 3 --repo o/r --match-head-commit $MH\`" ;;
   esac
 done
+ok "a banner fence missing the all-at-once line differs (non-vacuity)" "$([ "$(banner_fence | grep -v 'All items at once')" = "$BLK" ] && echo same || echo differ)" differ
 ok "the all-at-once line is ab_all_at_once's, verbatim" "$(grep -o 'recommendations: .*' <<<"$BLK")" "recommendations: \`$(. "$SC/bundle-paths.sh"; . "$SC/counts.sh"; ab_all_at_once "$B")\`"
 ok "neither caller keeps a row loop or section regex" "$(grep -c 'Awaiting you\|rowid(\|tok(' "$SC/whats-up.sh" "$SC/tick-reap.sh" | awk -F: '{ n += $2 } END { print n }')" 0
 ok "both callers name needs-you-block.sh" "$(grep -l 'needs-you-block.sh' "$SC/whats-up.sh" "$SC/tick-reap.sh" | wc -l | tr -d ' ')" 2

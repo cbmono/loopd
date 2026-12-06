@@ -138,6 +138,7 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
   as printed (`prom 1 2; ok 3`) acts on every row it names, an `ans N` in it included (each
   `### Q<n>` recommendation; a bare `ans N` still opens them). `prom` and `mrg` act from it
   only because the reply types them. **Map every number to its document path before acting.**
+  Copy `needs-you-block.sh`'s all-at-once line unchanged; never compose one for a relayed queue.
 - **A range acts only on rows of the typed verb**: any other row in it, or a list replaced
   since printing, gets a one-line confirmation and no action.
 - **Run a `- #7` list's ids through `scripts/row-ids.sh resolve` first; confirm each
