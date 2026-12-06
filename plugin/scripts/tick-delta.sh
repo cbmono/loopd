@@ -8,7 +8,12 @@
 #          tick-delta.sh record --idle [--tick-id ID] [--swept TEXT]
 #          tick-delta.sh digest [--instance DIR]
 #          tick-delta.sh ledger-target [--instance DIR]
+#          tick-delta.sh own <task-doc> <comment-url> [--instance DIR]
 #
+# `own` records a PR comment the tick itself posted (step 4's agreement comment), keyed by the
+# id the POST returned, never by login: one file per id under AB_OWN_COMMENTS naming its task
+# and PR. That PR's read leaves those ids out of `comments=` and the wait start; `record` drops an entry
+# whose task is no longer `in-review`. A missing or unreadable set filters nothing: a DELTA.
 # `ledger-target` prints, bundle-relative, the file a ledger line is appended to: the flat
 # ledger while it exists, else the current UTC month's shard, created bare when missing.
 # `record --close TEXT` IS THE LEDGER HALF, AND IT TOUCHES NO FINGERPRINT. It appends
@@ -71,7 +76,8 @@
 #                           review (a COMMENTED one moves no decision), a
 #                           new issue comment (a reviewer's rate-limit reply is one; of the
 #                           last 20 the newest that is not the repo's configured trigger,
-#                           posted verbatim by an author neither its reviewer nor a Bot), or a
+#                           posted verbatim by an author neither its reviewer nor a Bot, nor an
+#                           id `own` recorded), or a
 #                           check run's or status context's state (a status's description too:
 #                           a rate-limited reviewer still says SUCCESS).
 #   session <id> <state> [<status>]  each `session:` on an `in-progress`/`in-review`/`blocked`
@@ -198,11 +204,17 @@ usage() {
   echo "       $(basename "$0") record --close TEXT [--tick ISO] [--tokens N] [--tools N] [--duration-ms N]" >&2
   echo "       $(basename "$0") record --idle [--tick-id ID] [--swept TEXT]" >&2
   echo "       $(basename "$0") ledger-target [--instance DIR]" >&2
+  echo "       $(basename "$0") own <task-doc> <comment-url> [--instance DIR]" >&2
   exit 3
 }
 
 cmd="${1:-}"; [ "$#" -gt 0 ] && shift
-case "$cmd" in check|record|digest|ledger-target) ;; *) usage ;; esac
+case "$cmd" in check|record|digest|ledger-target|own) ;; *) usage ;; esac
+own_task=""; own_id=""
+if [ "$cmd" = own ]; then
+  [ $# -ge 2 ] || usage
+  own_task="$1"; own_id="$2"; shift 2
+fi
 
 inst="."
 gap=""
@@ -248,6 +260,20 @@ if [ "$cmd" = ledger-target ]; then
   target="$(tick_ledger_target "$inst")" && tick_ledger_ensure "$inst" "$target" \
     || { echo "CANNOT ANSWER: no tick ledger to write under $inst ($AB_LEDGER, $AB_LEDGER_DIR/)." >&2; exit 2; }
   printf '%s\n' "$target"
+  exit 0
+fi
+if [ "$cmd" = own ]; then
+  own_pr="$(printf '%s' "${own_id%%#*}" | tr 'A-Z' 'a-z')"; own_id="${own_id##*#issuecomment-}"
+  case "$own_pr" in https://*/*/*/pull/*) ;; *) own_id="" ;; esac
+  case "$own_id" in ''|*[!0-9]*) echo "tick-delta: own takes the comment URL gh printed (<pr-url>#issuecomment-<id>)" >&2; exit 3 ;; esac
+  k="$(ab_task_key "$own_task")" && [ -f "$inst/$k" ] \
+    || { echo "tick-delta: not a task document under $inst: $own_task" >&2; exit 2; }
+  own_task="$k"
+  od="$inst/$AB_OWN_COMMENTS"
+  mkdir -p "$od" 2>/dev/null && { [ -e "$od/.gitignore" ] || printf '*\n' > "$od/.gitignore"; } 2>/dev/null \
+    && printf '%s\n%s\n' "$own_task" "$own_pr" > "$od/$own_id" 2>/dev/null \
+    || { echo "tick-delta: cannot write $od/$own_id" >&2; exit 2; }
+  printf '%s\n' "$AB_OWN_COMMENTS/$own_id"
   exit 0
 fi
 [ "$idle" -eq 1 ] || [ "$close_set" -eq 1 ] || ab_ensure_dir "$inst"
@@ -689,7 +715,7 @@ CTX_NODES='totalCount pageInfo{hasNextPage endCursor} nodes{__typename
 PR_QUERY='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){
   state headRefOid reviewDecision mergeable mergeStateStatus reviews(last:1){totalCount nodes{id state submittedAt author{login}}}
   reviewThreads(first:100){totalCount pageInfo{hasNextPage endCursor} nodes{isResolved}}
-  comments(last:20){nodes{id author{login __typename} body createdAt}}
+  comments(last:20){nodes{id databaseId author{login __typename} body createdAt}}
   commits(last:1){nodes{commit{committedDate statusCheckRollup{contexts(first:100){'"$CTX_NODES"'}}}}}}}}'
 CTX_PAGE='query($o:String!,$r:String!,$n:Int!,$c:String!){repository(owner:$o,name:$r){pullRequest(number:$n){
   headRefOid commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100,after:$c){'"$CTX_NODES"'}}}}}}}}'
@@ -698,15 +724,18 @@ THR_PAGE='query($o:String!,$r:String!,$n:Int!,$c:String!){repository(owner:$o,na
 PR_PAGES=10
 PR_JQ='def ep: if type == "string" then (try fromdateiso8601 catch "-") else "-" end;
 def trim: sub("^\\s+"; "") | sub("\\s+$"; "");
+def mine($ids): ((.databaseId // "") | tostring) as $d | $d != "" and any($ids[]; . == $d);
 def own($tg; $rl): $tg != "" and type == "object" and (.body | type) == "string" and (.body | trim) == $tg
   and .author.__typename != "Bot" and ((.author.login // "") | ascii_downcase | sub("\\[bot\\]$"; "")) != $rl;
 .data.repository.pullRequest as $p
 | ($p.reviews.nodes // [] | last) as $r
 | ($p.commits.nodes // [] | last) as $c
 | ($p.comments.nodes | if type == "array" then . else [] end) as $ks
-| ($ks | last) as $l
+| ($ENV.TICK_DELTA_OWN // "" | split(" ") | map(select(. != ""))) as $ids
+| ([$ks[] | select(mine($ids) | not)] | last) as $ln
+| (if $ln != null then $ln elif ($ks | length) >= 20 then $ks[0] else null end) as $l
 | ($ENV.TICK_DELTA_TRIGGER // "" | trim) as $tg
-| ([$ks[] | select(own($tg; $ENV.TICK_DELTA_REVIEWER // "-") | not)] | last) as $kn
+| ([$ks[] | select(own($tg; $ENV.TICK_DELTA_REVIEWER // "-") or mine($ids) | not)] | last) as $kn
 | (if $kn != null then $kn elif ($ks | length) >= 20 then $ks[0] else null end) as $k
 | ($c.commit.statusCheckRollup.contexts // {totalCount: 0, nodes: []}) as $x
 | ($x.nodes // []) as $s
@@ -773,6 +802,19 @@ pr_pages() { # <PAGED JSON> -> the PR_JQ line over every page, or why the read s
 
 PR_RE='[A-Z]+ [0-9a-f]+ [A-Z_]+ merge=[A-Z_]+/[A-Z_]+ threads=[0-9]+ reviews=[0-9]+:[^ ]+:([A-Z_]+|-) comments=[^ :]+:[^ :]+ status=\[.*\]'
 START="$inst/$AB_TICK_START/pr"
+own_ids() { # <pr url> -> the ids `own` recorded on it, space-separated; nothing at all when any of the set is unreadable
+  local d="$inst/$AB_OWN_COMMENTS" u f ids=""
+  u="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
+  [ -d "$d" ] || return 0
+  [ -r "$d" ] && [ -x "$d" ] || return 0
+  for f in "$d"/*; do
+    [ -e "$f" ] || continue
+    [ -f "$f" ] && [ -r "$f" ] || return 0
+    case "${f##*/}" in *[!0-9]*) continue ;; esac
+    [ "$(sed -n 2p "$f" 2>/dev/null)" = "$u" ] && ids="$ids ${f##*/}"
+  done
+  printf '%s' "${ids# }"
+}
 WCACHE=$'\n'; WAITM=""
 wait_login() { # <owner>/<repo> -> sets WLOGIN (configured reviewer's login, `-` for none or `qa`) and WTRIG (its trigger); 1 unreadable
   local k l rc
@@ -1011,7 +1053,8 @@ $prs"
     case "$num" in ''|*[!0-9]*) cause "bad PR URL $u"; return 1 ;; esac
     TICK_DELTA_REVIEWER=-; TICK_DELTA_TRIGGER=
     wait_login "$owner/$repo" >/dev/null && { TICK_DELTA_REVIEWER="$WLOGIN"; TICK_DELTA_TRIGGER="$WTRIG"; }
-    export TICK_DELTA_REVIEWER TICK_DELTA_TRIGGER
+    TICK_DELTA_OWN="$(own_ids "$u")"
+    export TICK_DELTA_REVIEWER TICK_DELTA_TRIGGER TICK_DELTA_OWN
     # GraphQL, not `gh pr view`: its statusCheckRollup drops a commit status's description,
     # the only field that tells a rate-limited reviewer's SUCCESS from a completed review.
     line="$(gh api graphql --hostname "$host" -f o="$owner" -f r="$repo" -F n="$num" \
@@ -1255,6 +1298,11 @@ case "$cmd" in
     } > "$tmp" || { rm -f "$tmp" 2>/dev/null; fail2 "cannot write $STATE"; }
     mv "$tmp" "$STATE" || { rm -f "$tmp" 2>/dev/null; fail2 "cannot write $STATE"; }
     rm -f "$START" "$SKIPPED" "$HEADS"
+    for f in "$inst/$AB_OWN_COMMENTS"/*; do
+      [ -f "$f" ] || continue
+      t="$(head -n1 "$f" 2>/dev/null)"
+      ab_task_suffix "$t" >/dev/null && [ -f "$inst/$t" ] && [ "$(fmfirst "$inst/$t" status | tr -d "\"'")" = in-review ] || rm -f "$f"
+    done
     exit 0
     ;;
   check)

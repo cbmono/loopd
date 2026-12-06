@@ -119,7 +119,7 @@ spawn-preflight.sh read-only
 stall-counter.sh writing writes stall_count on a task doc
 status-line.sh writing writes counts.json through counts.sh
 task-owner.sh read-only
-tick-delta.sh writing record appends to the ledger and the fingerprint
+tick-delta.sh writing record appends to the ledger and the fingerprint; own records a posted comment id
 tick-idle.sh writing appends, commits and pushes the idle ledger line and records the fingerprint
 tick-lock.sh writing acquire and release write the tick lock
 tick-outcome.sh writing writes its facts fragment under AB_TICK_START

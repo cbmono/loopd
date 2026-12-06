@@ -1109,6 +1109,64 @@ ok "an in-progress task's working session does not"         "$(gs4 working in-pr
 ok "…its blocked session does"                              "$(gs4 blocked in-progress)" 1
 ok "…and so does its done one"                              "$(gs4 done in-progress)" 1
 
+echo "== the tick's own comment: keyed by the id its POST returned, never by login =="
+gtask t in-review "kind: build\n" "$GU"; gc own-reset; : > "$GC/states"; GNOW="$E0"
+OWND="$G/$AB_OWN_COMMENTS"; GURL="$GU#issuecomment-"
+gcm() { # <id:databaseId:login:HH:MM>... -> PR 3's comments
+  local n out="" i d l t
+  for n in "$@"; do IFS=: read -r i d l t <<<"$n"
+    out="$out${out:+,}{\"id\":\"$i\",\"databaseId\":$d,\"author\":{\"login\":\"$l\",\"__typename\":\"User\"},\"body\":\"x\",\"createdAt\":\"2026-12-05T$t:00Z\"}"
+  done
+  GHDIR="$GG" prj 3 OPEN abc1234 NONE "${REVS:-}" "" "{\"nodes\":[$out]}"
+}
+gck() { local o; o="$(GW check 2>&1)"; printf 'rc:%s %s' "$?" "$(head -1 <<<"$o" | cut -c1-12)"; }
+H0=C1:801:alice:09:50; OW=C2:901:example-user-007:09:55
+gcm "$H0"; gtick
+ok "baseline: an unchanged PR is IDLE"                       "$(gck)" "rc:0 IDLE: finger"
+gdig >/dev/null; gcm "$H0" "$OW"
+ok "own records the id from the URL the POST printed"        "$(GW own projects/g/tasks/t.md "${GURL}901")" "$AB_OWN_COMMENTS/901"
+GW record >/dev/null 2>&1
+ok "the agreement comment the tick posted stays IDLE"        "$(gck)" "rc:0 IDLE: finger"
+ok "…and moves no step-4 line in the digest"                 "$(gs 4)" 0
+printf 'abc1234\t2\thold\texample-org/example-repo\t3\tits run is pending\n' > "$G/$AB_MERGE_HOLDS/example-org_example-repo_3"
+ok "an own write that owes step 4 a follow-up still names it" "$(gs 4)" 1
+rm -f "$G/$AB_MERGE_HOLDS/example-org_example-repo_3"
+mv "$OWND" "$TMP/own-away"
+ok "a missing own set filters nothing: DELTA"                "$(gck)" "rc:1 DELTA: the f"
+mv "$TMP/own-away" "$OWND"; chmod 000 "$OWND/901"
+ok "an unreadable own set filters nothing: DELTA"            "$(gck)" "rc:1 DELTA: the f"
+chmod 644 "$OWND/901"
+ok "…and readable again it is IDLE"                          "$(gck)" "rc:0 IDLE: finger"
+sed -i.bak '2s|pull/3|pull/4|' "$OWND/901"
+ok "an id recorded on another PR filters nothing: DELTA"     "$(gck)" "rc:1 DELTA: the f"
+sed -i.bak '2s|pull/4|pull/3|' "$OWND/901"; rm -f "$OWND"/*.bak
+gcm "$H0" "$OW" C3:902:example-user-007:10:00
+ok "the owner's login on a comment the loop did not post: DELTA" "$(gck)" "rc:1 DELTA: the f"
+gcm "$H0" "$OW" C3:803:bob-human:10:00
+ok "a human comment after record: DELTA"                     "$(gck)" "rc:1 DELTA: the f"
+REVS='{"totalCount":1,"nodes":[{"id":"R1","state":"COMMENTED","submittedAt":"2026-12-05T10:00:00Z","author":{"login":"dave-bot"}}]}' gcm "$H0" "$OW"
+ok "a reviewer review: DELTA"                                "$(gck)" "rc:1 DELTA: the f"
+gcm "$H0"; gtick; rm -f "$OWND"/9*
+gdig >/dev/null; gcm "$H0" C4:804:bob-human:09:52 C5:905:example-user-007:09:55
+GW own projects/g/tasks/t.md "${GURL}905" >/dev/null; GW record >/dev/null 2>&1
+ok "a human comment before the own one in the same tick: DELTA" "$(gck)" "rc:1 DELTA: the f"
+gcm "$H0"; gtick; rm -f "$OWND"/9*
+gdig >/dev/null; gcm "$H0" C6:906:example-user-007:09:55
+GW own projects/g/tasks/t.md "${GURL}906" >/dev/null; gcm "$H0" C6:906:example-user-007:09:55 C7:807:bob-human:09:58
+GW record >/dev/null 2>&1
+ok "a human comment after the own one and before record: DELTA" "$(gck)" "rc:1 DELTA: the f"
+rm -f "$OWND"/9*; all=(); for i in $(seq 1 20); do GW own projects/g/tasks/t.md "${GURL}$((950 + i))" >/dev/null; all+=("A$i:$((950 + i)):example-user-007:09:$((10 + i))"); done
+gcm "${all[@]}"; gtick
+ok "all 20 own in the window keys the oldest id"             "$(grep -c " comments=A1:example-user-007 " "$G/$AB_STATE_DIR")" 1
+ok "own refuses a bare id with no PR URL"                    "$(GW own projects/g/tasks/t.md 1 >/dev/null 2>&1; echo $?)" 3
+ok "own refuses an id that is not a number"                  "$(GW own projects/g/tasks/t.md "${GURL}x1" >/dev/null 2>&1; echo $?)" 3
+ok "own refuses a task the bundle does not hold"             "$(GW own projects/g/tasks/nope.md "${GURL}1" >/dev/null 2>&1; echo $?)" 2
+ok "the own set is not tracked"                              "$(GIT -C "$G" status --porcelain -- "$AB_OWN_COMMENTS" | wc -l | tr -d ' ')" 0
+ok "record keeps an entry while its task is in-review"       "$(ls "$OWND" | grep -c '^9')" 20
+gtask t in-progress "kind: build\n" "$GU"; gc own-left; gtick
+ok "…and drops it once the task leaves in-review"            "$(ls "$OWND" | grep -c '^9')" 0
+gtask t in-review "kind: build\n" "$GU"; gc own-back
+
 echo "== plumbing =="
 ok "not a git repo is exit 2"    "$(mkdir -p "$TMP/plain"; "$SH" check --instance "$TMP/plain" >/dev/null 2>&1; echo $?)" 2
 ok "a bad mode is usage (3)"     "$("$SH" frobnicate >/dev/null 2>&1; echo $?)" 3
