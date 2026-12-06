@@ -27,7 +27,8 @@
 #   session-handoff.sh --evidence <task-doc>...
 #                             -> per open hand-off: `closed <id> Q<n>` (answered `closed on
 #                                evidence: <urls>`, no `by`), `open <id> <why>` (nothing
-#                                written) or `deferred <id>` (past 20 per call; next tick)
+#                                written) or `deferred <id>` (past 20 per call; next tick); step4-hold.sh
+#                                marks `deferred`, `unknown`, `pr-not-merged` and a run why, and clears the rest
 #
 # A CHORE (every `needs` line `chore:`: a step before the merge its next round does not
 # need) is filed as `Q<n>: do: chore hand-off <id> …`, holds the merge as a hand-off does and
@@ -57,7 +58,7 @@ unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
-usage() { sed -n '7,30p' "$0" >&2; exit 2; }
+usage() { sed -n '7,31p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "session-handoff: python3 is required" >&2; exit 2; }
 
 task=""; tasks=(); jobs="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs"; owed=0; busy=0; evidence=0
@@ -67,15 +68,27 @@ while [ $# -gt 0 ]; do
     --owed)     owed=1; shift ;;
     --busy)     busy=1; shift ;;
     --evidence) evidence=1; shift ;;
-    -h|--help)  sed -n '3,54p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '3,55p' "$0"; exit 0 ;;
     -*) usage ;;
     *) tasks+=("$1"); shift ;;
   esac
 done
 if [ "$evidence" = 1 ]; then
   [ -n "${tasks[*]+x}" ] && [ "$owed$busy" = 00 ] || usage
-  PYTHONPATH="$HERE" python3 "$HERE/handoff-evidence.py" "$HERE" "$AB_HANDOFFS" "${tasks[@]}"
-  exit $?
+  out="$(PYTHONPATH="$HERE" python3 "$HERE/handoff-evidence.py" "$HERE" "$AB_HANDOFFS" "${tasks[@]}")"; rc=$?
+  [ -z "$out" ] || printf '%s\n' "$out"
+  while read -r v hid why; do
+    case "$v" in closed|open|deferred) ;; *) continue ;; esac
+    for t in "${tasks[@]}"; do grep -qF "hand-off $hid" "$t" 2>/dev/null && break; t=""; done
+    [ -n "$t" ] || continue
+    k="projects/$(basename "$(dirname "$(dirname "$t")")")/tasks/$(basename "$t")@$hid"
+    case "$v:$why" in
+      deferred:|open:unknown|open:pr-not-merged|open:no-commit|open:no-run|open:run-not-success) op=set ;;
+      *) op=clear ;;
+    esac
+    bash "$HERE/step4-hold.sh" "$op" evidence "$k" --instance "$(cd "$(dirname "$t")/../../.." && pwd)" >&2
+  done <<<"$out"
+  exit "$rc"
 fi
 [ -n "${tasks[*]+x}" ] && [ "${#tasks[@]}" = 1 ] || usage
 task="${tasks[0]}"
