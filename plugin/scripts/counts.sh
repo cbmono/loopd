@@ -191,7 +191,7 @@ ab_write_counts() {
   # Read .gitignore rather than ask git: the status line never runs git.
   if [ -e "$1/.git" ] && ! grep -qxE "/?${AB_COUNTS//./\\.}" "$1/.gitignore" 2>/dev/null; then return 0; fi
   mkdir -p "$t" 2>/dev/null && [ ! -L "$t" ] || return 0
-  [ -e "$t/.gitignore" ] || printf '*\n' > "$t/.gitignore" 2>/dev/null
+  [ -e "$t/.gitignore" ] || [ -L "$t/.gitignore" ] || printf '*\n' > "$t/.gitignore" 2>/dev/null
   tf="$(mktemp "$t/counts.json.XXXXXX" 2>/dev/null)" || return 0
   _ab_jnum p "$CNT_IN_PROGRESS"; _ab_jnum r "$CNT_IN_REVIEW"; _ab_jnum n "$CNT_NEED_YOU"
   _ab_jnum w "$CNT_WORKING"; _ab_jnum i "$CNT_IDLE"; _ab_jnum d "$CNT_DEAD"; _ab_jnum k "$CNT_TICK"
