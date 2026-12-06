@@ -124,6 +124,9 @@
 #   merge hold              not a line: a `hold`/`unknown` mark merge-queue.sh keeps under
 #                           AB_MERGE_HOLDS for a PR still on an in-flight task is an immediate
 #                           DELTA, because a default-branch run finishing moves nothing above.
+#   step-4 hold             not a line: a `live` step4-hold.sh mark under AB_STEP4_HOLDS past its
+#                           not-before time, its PR open or its hand-off's task in flight, is an
+#                           immediate DELTA and owes step 4 (step4_due); one on no in-flight task is deleted.
 #   close-due <project.md>...  the all-terminal projects whose closeAfterDays has passed
 #                           (close-delay.sh), printed even when empty: a close coming due with
 #                           time alone is a DELTA once per crossing.
@@ -643,8 +646,32 @@ sline() { # <lines> <sid>
   grep -qx 'sessions unavailable' <<<"$1" && { echo 'sessions unavailable'; return; }
   keyed session "$1" "$2"
 }
+step4_due() { # <pr lines>; stdin `<status> <task> <sid|-> <url>…` -> `<kind> <key>` per live, due step4-hold.sh mark; 1 bad clock
+  local prl="$1" lv now m kind key nb st u
+  lv="$(cat)"; now="${TICK_DELTA_NOW:-$(date +%s)}"
+  case "$now" in ''|*[!0-9]*) return 1 ;; esac
+  for m in "$inst/$AB_STEP4_HOLDS"/*; do
+    [ -f "$m" ] || continue
+    IFS=$'\t' read -r kind key nb _ st < "$m" || continue
+    case "$kind" in
+      unread|quota)
+        u="$(K="/${key%#*}/pull/${key##*#}" awk '{ for (i = 4; i <= NF; i++) if (index(tolower($i) " ", tolower(ENVIRON["K"]) " ")) { print $i; exit } }' <<<"$lv")"
+        [ -n "$u" ] || { rm -f "$m"; continue; }
+        case "$(keyed pr "$prl" "$u" | awk '{ print $3 }')" in MERGED|CLOSED) continue ;; esac ;;
+      evidence) T="${key%@*}" awk '$2 == ENVIRON["T"] { f = 1 } END { exit !f }' <<<"$lv" || { rm -f "$m"; continue; } ;;
+      *) continue ;;
+    esac
+    [ "$st" = live ] || continue
+    case "$nb" in ''|*[!0-9]*) ;; *) [ "$now" -ge "$nb" ] || continue ;; esac
+    printf '%s %s\n' "$kind" "$key"
+  done
+  return 0
+}
 owes4() { # <the walk's pr, wait-expired, session and due lines>; stdin `<status> <task> <sid|-> <url>…` -> 0 owed
-  local now="$1" rec="" st t sid urls u o n m mst mrepo mpr
+  local now="$1" rec="" st t sid urls u o n m mst mrepo mpr lv
+  lv="$(cat)"
+  n="$(step4_due "$now" <<<"$lv")" || return 0
+  [ -z "$n" ] || return 0
   [ -f "$STATE" ] && rec="$(grep -v '^#' "$STATE" | grep -Ev '^(recorded|self):')"
   while read -r st t sid urls; do
     [ -n "$st" ] || continue
@@ -678,7 +705,7 @@ owes4() { # <the walk's pr, wait-expired, session and due lines>; stdin `<status
         printf '%s \n' "$u" | grep -qiF "/$mrepo/pull/$mpr " && return 0
       done
     done
-  done
+  done <<<"$lv"
   return 1
 }
 SESS="$(dirname "${BASH_SOURCE[0]}")/agent-sessions.sh"
@@ -1343,6 +1370,14 @@ case "$cmd" in
         exit 1
       fi
     done
+    sd="$(printf '%s\n' "$FP" | awk '$1 == "task" && ($3 == "in-progress" || $3 == "in-review" || $3 == "blocked") { print $3, $2 }' \
+          | while read -r ts t; do
+              printf '%s %s - %s\n' "$ts" "$t" "$([ "$ts" = blocked ] || fmprs "$inst/$t" | tr '\n' ' ')"
+            done | step4_due "$(grep '^pr ' <<<"$FP")")" || fail2 "TICK_DELTA_NOW is not an epoch"
+    if [ -n "$sd" ]; then
+      echo "DELTA: step4-hold.sh marks a ${sd%% *} hold on $(head -n1 <<<"${sd#* }") — step 4 retries it."
+      exit 1
+    fi
     fo="$(printf '%s\n' "$FP" | sed -n 's/^fold owed //p')"
     if [ -n "$fo" ]; then
       n="$(printf '%s\n' "$fo" | wc -l | tr -d ' ')"

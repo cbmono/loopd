@@ -18,8 +18,8 @@
 # then each `dependent-prs.sh` line (`dependent PR <link> will be retargeted on merge`, `dependent PRs: unknown`).
 # `--clear` (required-checks.sh): may this head merge with no review at it? 0 yes — prints and
 # records last-round|qa-head|qa-zero|zero-zero — · 1 hold, the reason on stderr · 2 unknown.
-# A hold from unread threads, reviewer state or input says `cause: <token>` on stderr; the default mode marks
-# it with step4-hold.sh (`bound: …` on stderr at its bound) and clears the PR's marks on any other answer.
+# A hold from unread threads or reviewer state says `cause: threads-unread|reviewer-unread` on stderr; the default
+# mode marks those and unread input with step4-hold.sh (`bound: …` on stderr at its bound), clearing on any other answer.
 # Reasoning and the table: step-4-advance.md → "What next on a PR" and its merge-path row.
 set -uo pipefail
 unset CDPATH
@@ -154,12 +154,12 @@ mark() { # <cause|""> — the default mode only
 }
 decided() {
   NEXT_CAUSE=""; decide "$@"; local r=$?
-  [ "$r" = 0 ] || { NEXT_CAUSE=input-unread; echo "review-next: cause: input-unread" >&2; }
+  [ "$r" = 0 ] || NEXT_CAUSE=input-unread
   mark "$NEXT_CAUSE"; exit "$r"
 }
 unknown() {
   echo "review-next: $1 — holding" >&2
-  [ -n "$mrow" ] || { echo hold; echo "review-next: cause: input-unread" >&2; mark input-unread; }
+  [ -n "$mrow" ] || { echo hold; mark input-unread; }
   exit 2
 }
 hold() { echo "review-next: hold for the human: $1" >&2; exit 1; }
