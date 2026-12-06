@@ -146,6 +146,7 @@ its label (owner, 2026-11-11: no hints), so each is pressed, never keyed.
 | **Close Pane** | `$.ui.close({ id: 'loopd-board' })`, the path `/pane close` takes; the poll stops. |
 | **Projects**, **Metrics** | switch the view; it runs nothing and reads only what the view draws. `simple` mode has neither |
 | a PROJECTS name, a NEEDS YOU verb | `$.ui.copy({ text, surface })` — the pane's **one outward action**: the slug or task path, built from the snapshot's `slug` and `id`, onto the clipboard of the surface the press came from, so you can paste it into the session with your reply. A slug or id that is not a folder-name shape (empty, `/`, `..`, whitespace) is never copied. |
+| NEEDS YOU's all-at-once line | `$.ui.copy({ text, surface })` — the same action, the one addition to a slug or a task path: the snapshot's `awaiting_all` whole, every wrapped piece copying the same line. A line that is not the reply-verb shape `counts.sh`'s `ab_all_at_once` writes is never drawn, so never copied. It only fills the clipboard; nothing is replied. |
 
 Where no surface places the pane (a terminal under the width floor, a `claude -p` run),
 `/pane` prints one dim `● loopd:` line with the header counts instead.
@@ -311,7 +312,7 @@ source and on what `claude plugin validate` reads out of it:
 - **No model call** — nothing here spends the plan.
 - **No permission decision** — it never hooks `tool.check`; every event it sees is handed on.
 - **No process, no network, no environment** — `$.process`, `$.http` and `$.env` are never called.
-- **No write** — `$.fs.write` is never called, and `$.fs.ancestors` (which walks UP from the cwd) is never called either. The reads above are the whole file-system footprint; the plugin store is the only thing it writes, save the clipboard: `$.ui.copy`, on your press, of a slug or a task path and nothing else, in one function `tests/mods.test.sh` pins.
+- **No write** — `$.fs.write` is never called, and `$.fs.ancestors` (which walks UP from the cwd) is never called either. The reads above are the whole file-system footprint; the plugin store is the only thing it writes, save the clipboard: `$.ui.copy`, on your press, of a slug, a task path or the all-at-once line and nothing else, in one function `tests/mods.test.sh` pins.
 - **No decision about a task** — it reads no task document to decide anything, decides no status, re-dispatches nothing. `check-dispatch.sh` is report-only because a checker that acted on its own reading would automate the loop's most expensive failure (`seed/CONVENTIONS.md`); a signal that advanced a task would be that checker.
 - **No prompt, no consumption** — `session.receive` passes every message through unchanged: a `loopd-signal:` line reaches Claude in the PM session as plain text, the tick decides what it is worth, and `$.prompt.submit` is never called. Nothing here starts a tick; every button that runs anything is a `$.command.run` the human pressed, and a copy button only copies.
 - **No timer-driven run** — the pane's poll reads files; only a press runs a command.
