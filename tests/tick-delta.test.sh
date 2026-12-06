@@ -1040,6 +1040,75 @@ ok "…and un-paused its re-dispatch is owed"         "$(hrun)" "rc:1 DELTA: $HP
 hp paused "advisor_notes:\n  - \"2026-11-17T10:00:00Z · do 001 and 002 conflict? · saw: task-001 task-002\"\n"; hcommit untriaged
 ok "a paused project's untriaged critique stays a DELTA" "$(hrun)" "rc:1 DELTA: $HP has an untriaged project critique — step 2 owes it a triage."
 
+echo "== the steps line: step 3 for what it can act on, step 4 for what moved since the record =="
+G="$TMP/gate"; GG="$TMP/gategh"; GC="$TMP/gatecl"; GT="$G/projects/g/tasks"; GU=https://github.com/example-org/example-repo/pull/3
+mkdir -p "$GT" "$G/$AB_MERGE_HOLDS" "$GG" "$GC"; : > "$GC/states"
+printf 'stub\n' > "$G/$AB_SCHEMA"; printf '/%s/\n/%s\n/%s\n' "$AB_DIR" "$AB_STATE_DIR" "$AB_SCHEMA" > "$G/.gitignore"
+printf '{ "reviewers": { "example-org/example-repo": { "login": "dave-bot", "trigger": "@dave-bot review" } } }\n' > "$G/instance.config.json"
+printf -- '---\ntype: Project\nkind: build\nstatus: active\n---\n' > "$G/projects/g/project.md"
+gtask() { printf -- '---\ntype: Task\n%bstatus: %s\npr: [%s]\n---\n%b' "$3" "$2" "${4:+\"$4\"}" "${5:-}" > "$GT/$1.md"; }
+gtask t in-review "kind: build\n" "$GU"
+GIT -C "$G" init -q && GIT -C "$G" add -A && GIT -C "$G" commit -qm init
+E0="$(jq -n '"2026-12-05T10:00:00Z" | fromdateiso8601')"; GNOW="$E0"
+gpr() { GHDIR="$GG" prj 3 OPEN "${1:-abc1234}" NONE "" "" '{"nodes":[{"id":"C1","author":{"login":"alice","__typename":"User"},"body":"x","createdAt":"2026-12-05T10:00:00Z"}]}'; }
+gpr
+GW() { PATH="$BIN:$PATH" GHDIR="$GG" CLDIR="$GC" TICK_DELTA_NOW="$GNOW" "$SRC" "$@" --instance "$G"; }
+gc() { GIT -C "$G" add -A && GIT -C "$G" commit -qm "$1" >/dev/null; }
+gdig() { rm -rf "$G/$AB_TICK_START"; GW digest 2>/dev/null; }
+gtick() { gdig >/dev/null; GW record >/dev/null 2>&1; }
+gs() { gdig | grep '^steps:' | grep -c "step-$1"; }
+
+gr() { gtask r ready "$1"; gc "$2"; gs 3; }
+ok "step 3: a research ready task does not name it"         "$(gr 'kind: research\n' research)" 0
+ok "…nor a dependency-blocked one"                          "$(gr 'kind: build\ndepends_on: [ t ]\n' dep)" 0
+ok "…a dispatchable one does"                               "$(gr 'kind: build\n' dispatchable)" 1
+REF='Q1: dispatch refused: the classifier. The host denied this tick permission to spawn an agent. Remedy: x. Cleared by the next spawn that succeeds.'
+ok "…and one held only by a dispatch refused: entry"        "$(gr "kind: build\nopen_questions: [ \"$REF\" ]\n" refused)" 1
+ok "…and one whose open questions are all answered"         "$(gr 'kind: build\nopen_questions: [ "Q1: which? --- this one" ]\n' answered)" 1
+ok "…but not one with an unanswered question beside them"   "$(gr "kind: build\nopen_questions: [ \"$REF\", \"Q2: which?\" ]\n" mixed)" 0
+ok "…nor a research task held by a dispatch refused: entry" "$(gr "kind: research\nopen_questions: [ \"$REF\" ]\n" research-refused)" 0
+gtask r ready 'kind: build\n'; gc dispatchable-again
+mkdir -p "$TMP/gbroken"; cp -R "$REPO/plugin/scripts/." "$TMP/gbroken/"; cp -R "$REPO/plugin/tick-steps" "$TMP/tick-steps" 2>/dev/null
+printf '#!/usr/bin/env bash\nexit 2\n' > "$TMP/gbroken/dispatchable-ready.sh"
+rm -rf "$G/$AB_TICK_START"
+gbr="$(PATH="$BIN:$PATH" GHDIR="$GG" CLDIR="$GC" bash "$TMP/gbroken/tick-delta.sh" digest --instance "$G" 2>/dev/null)"; rc=$?
+ok "dispatchable-ready.sh exit 2 fails the digest, never an empty step 3" "$rc:$(grep -c '^steps:' <<<"$gbr")" 2:0
+rm -f "$GT/r.md"; gc no-ready
+
+rm -f "$G/$AB_STATE_DIR"
+ok "step 4: no record owes it"                              "$(gs 4)" 1
+gtick
+ok "…an unchanged PR does not"                              "$(gs 4)" 0
+gpr def5678
+ok "…a moved PR does"                                       "$(gs 4)" 1
+gpr; sed -i.bak "s|^pr $GU .*|pr $GU unread|" "$G/$AB_STATE_DIR"
+ok "…a pr unread line in the record does"                   "$(gs 4)" 1
+sed -i.bak "/^pr /d" "$G/$AB_STATE_DIR"
+ok "…a PR URL the record lacks does"                        "$(gs 4)" 1
+: > "$G/$AB_STATE_DIR"
+ok "…an empty record does"                                  "$(gs 4)" 1
+gtick; GNOW=$((E0 + 61 * 60))
+ok "…a wait-expired crossing since the record does"         "$(gs 4)" 1
+gtick
+ok "…and once recorded, the same wait-expired line does not" "$(gdig | grep -c '^wait-expired '):$(gs 4)" 1:0
+printf 'abc1234\t2\thold\texample-org/example-repo\t3\tits run is pending\n' > "$G/$AB_MERGE_HOLDS/example-org_example-repo_3"
+ok "…a non-human merge hold on its PR does"                 "$(gs 4)" 1
+printf 'abc1234\t2\thuman\texample-org/example-repo\t3\tits run is pending\n' > "$G/$AB_MERGE_HOLDS/example-org_example-repo_3"
+ok "…a human one does not"                                  "$(gs 4)" 0
+rm -f "$G/$AB_MERGE_HOLDS/example-org_example-repo_3"
+
+SG=44444444-aaaa-bbbb-cccc-000000000004
+gs4() { printf '%s %s\n' "$SG" "$1" > "$GC/states"; gtask t "$2" "kind: build\nsession: $SG\n" "$GU" "${3:-}"; gc "$1-$2"; gtick; gs 4; }
+ok "…an in-review task's working session, unchanged, does not" "$(gs4 working in-review)" 0
+ok "…its blocked session does, even once recorded"          "$(gs4 blocked in-review)" 1
+ok "…and so on a blocked task"                              "$(gs4 blocked blocked)" 1
+ok "…a blocked task's stopped session, unchanged, does not"  "$(gs4 stopped blocked)" 0
+ok "…unless its newest note is a stalled stop"              "$(gs4 stopped blocked "\n# Notes\n\n* 2026-12-05T10:00:00Z stalled stop $SG · pr head still abc1234\n")" 1
+ok "…or a woke naming its session"                          "$(gs4 stopped in-review "\n# Notes\n\n* 2026-12-05T10:00:00Z stalled stop $SG · x\n* 2026-12-05T11:00:00Z woke $SG\n")" 1
+ok "an in-progress task's working session does not"         "$(gs4 working in-progress)" 0
+ok "…its blocked session does"                              "$(gs4 blocked in-progress)" 1
+ok "…and so does its done one"                              "$(gs4 done in-progress)" 1
+
 echo "== plumbing =="
 ok "not a git repo is exit 2"    "$(mkdir -p "$TMP/plain"; "$SH" check --instance "$TMP/plain" >/dev/null 2>&1; echo $?)" 2
 ok "a bad mode is usage (3)"     "$("$SH" frobnicate >/dev/null 2>&1; echo $?)" 3
