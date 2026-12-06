@@ -144,6 +144,26 @@ window that let two ticks overlap), and it returns an exit code rather than cont
 Nor did `allowed-tools` grow a reader: it grew by exactly
 `Bash(scripts/tick-lock.sh:*)`, one script that touches one gitignored file.
 
+**The other three entries, and why the list closes over a category.** Precondition 1 never
+hardcodes a path and never probes `.claude/agents`: the role agents ship in the plugin, so a
+bundle has none. The cron step reads and writes the **scheduler**, never this bundle's
+state, so it is inside the category rather than an exception to it. The reaper is the one
+entry added since, by decision (dispatcher-in-code D1) and not by analogy: a detached tick
+notifies nobody, so "has it finished?" moved into one script. What stood here before was an
+enumeration of forbidden sources that said it was closed, and it was, and it rotted anyway
+the day the expensive reads were a category it had never named — so a further entry is the
+regression, not an exception, and the launcher's harness counts the operations.
+
+**The launcher may not clear a caveat it did not raise.** A task's `open_caveats:` comes out
+only on evidence about this bundle's state, which is exactly what the category puts out of
+the launcher's reach; the tick or subagent that raised it clears it.
+
+**And what the four establish is bounded.** `CONVENTIONS.md` → "A read that could not have
+established the answer returns UNKNOWN" is a launcher rule first: the four failures it
+records were all made in this context, from reads that returned something. A cwd probe and
+an exit code answer their own two questions and nothing about a rollout, a check run, a
+region or a workflow.
+
 <a id="launcher-no-publish"></a>
 ### Why there is no publish grant, and no publish step
 
@@ -163,7 +183,9 @@ The board is now a local file, rendered by the tick with `scripts/build-board.sh
 report and printed again at every session start by `session-banner.sh`. Rendering needs
 `Bash`, which the tick already holds and the launcher deliberately does not, so there
 is nothing left for the launcher to do about the board at all: no grant, no step, and
-no page body landing in the main session's context.
+no page body landing in the main session's context. A headless `claude -p` session holds no
+artifact tool at all either — measured 2026-09-05 on Claude Code 2.1.261, inventory and tool
+search both — so the tick prints `run /loopd:board publish to refresh` and stops there.
 
 <a id="launcher-step-1"></a>
 ### Step 1 — why the acquire closes a window the tick's own check cannot
@@ -183,7 +205,8 @@ and the same task-id notifies again (2026-09-09: a mid-flight notification relea
 live tick's lock and two ticks overlapped for 26 minutes). A session state alone is not
 one either: `blocked` is a finished turn or a live prompt, and `done` with the entry open
 is a death. Releasing on anything weaker hands the next tick a dispatch the running one
-has not finished.
+has not finished. So `/loopd:dispatch stop` releases nothing: a live sibling's lock is never
+that session's to delete, and a tick that dies meanwhile is closed as dead by the next reap.
 
 <a id="launcher-reaper"></a>
 ### Step 0 — the reaper, and why it is the one reader added

@@ -11,7 +11,7 @@ board. Procedures here; the reasoning behind each one is linked.
 
 | Half | What it carries | Scope | Installed / refreshed by |
 |---|---|---|---|
-| the **plugin** (`loopd`) | every slash command — `/loopd:dispatch`, `:new-project`, `:add-task`, `:close-project`, `:answer`, `:board`, `:fanout`, `:handoff`, `:init`, `:update`, `:prune-wt`, `:welcome`, `:whats-up`, `:metrics` — the two `PreToolUse` enforcement hooks (`deny-destructive.sh`, `agent-control.sh`), and the role agents | **per machine**, once, for every bundle on it | `/plugin marketplace add cbmono/loopd`, then `/plugin install loopd@loopd` at **user scope** — core with its three mods; `loopd-yolo` is a separate, deliberate install; `/loopd:update` to update it later |
+| the **plugin** (`loopd`) | every slash command — `/loopd:dispatch`, `:dispatch-pass`, `:new-project`, `:add-task`, `:close-project`, `:answer`, `:board`, `:fanout`, `:handoff`, `:init`, `:update`, `:prune-wt`, `:welcome`, `:whats-up`, `:metrics` — the two `PreToolUse` enforcement hooks (`deny-destructive.sh`, `agent-control.sh`), and the role agents | **per machine**, once, for every bundle on it | `/plugin marketplace add cbmono/loopd`, then `/plugin install loopd@loopd` at **user scope** — core with its three mods; `loopd-yolo` is a separate, deliberate install; `/loopd:update` to update it later |
 | the **bundle** (`plugin/seed/` content + your data) | `projects/`, `knowledge/`, `objectives/`, `instance.config*.json`, the seed docs (`CLAUDE.md`, `README.md`, `SCHEMA.md`, `CONVENTIONS.md`, `agents/index.md`, `.claude/settings.json`), the managed `.gitignore` lines, and the `repos/` links | **per bundle** | `/loopd:init <dir>` |
 
 **THE SECOND HALF NO LONGER CARRIES MACHINERY, AND THAT IS THE CHANGE.** A bundle used to
@@ -956,7 +956,11 @@ update restores it; a `roleTiers` row alone is not a reliable dial for them.
 
 **`/loopd:dispatch`.** That is the whole answer, and the primitive under it is
 first-party: the skill creates **one session-scoped cron job** (`CronCreate`, prompt
-`/loopd:dispatch <gap>`) on its first pass, and that job re-fires the skill on the clock.
+`/loopd:dispatch-pass <gap>`) on its first pass, and that job fires the pass on the clock.
+`/loopd:dispatch-pass` is a mini-prompt skill holding only the pass and its stage table, so a
+fire injects about 2 KB instead of the whole `/loopd:dispatch` skill (36,079 bytes before
+loopd-orchestration-cost-and-consistency/task-005 cut it); a job an older version created with prompt
+`/loopd:dispatch <gap>` still works and is left alone.
 It is the same job `/loop [interval] <prompt>` creates — `/loop` ships with Claude Code
 (measured on **2.1.261**, whose own help string is `/loop 5m /foo`) and is a `CronCreate`
 over the prompt you give it — so `/loop 10m /loopd:dispatch` still works and is the same
@@ -988,14 +992,17 @@ after it happens. Below ~5m the extra passes find the state the last one found; 
 the loop stops being the thing that notices.
 
 **Each fire is one script call, and an idle fire starts no `claude` session.** Under the cron
-or an interval `/loop`, the skill runs `scripts/dispatch-pass.sh --gap <gap>`: the reaper, the
+(`/loopd:dispatch-pass`) or an interval `/loop`, the skill runs `scripts/dispatch-pass.sh --gap <gap>`: the reaper, the
 mint, `acquire --as loop`, then `tick-delta.sh check`. Any check exit but 0 spawns the tick as
 before, and first appends `check: rc=<n> · <check's first line>` to the lock, which the reaper
 copies into that tick's `ticks.tsv` row so a spawned-then-idle tick names why it spawned. Exit 0 runs the tick's idle path in shell (`scripts/tick-idle.sh`: the session sweep,
 the daily prune, the idle ledger line, its commit and push, the fingerprint), writes a
 `ticks.tsv` row with tokens 0 and kind `idle`, and releases the lock. The pass prints
 `stage: <reap|acquire|check|idle|spawn> rc=<n>` lines, and the skill acts on the last one.
-`once` and `dry-run` still spawn a tick every time.
+`once` and `dry-run` still spawn a tick every time. Under the cron the skill schedules no
+wakeup of its own (its step 3) and skips step 2's wait: the cron is the cadence, a wakeup as
+well would give the session two schedulers and double the passes, and the next fire's reaper
+reaps what this one spawned.
 
 **A clock never spawns a second orchestrator, and the lock is the proof.** Firing into a
 running tick is not an edge case here — it is what a clock does, several times per tick. In
@@ -1009,7 +1016,7 @@ recurring job only when none naming `/loopd:dispatch` is listed — is what keep
 `/loopd:dispatch`, or a `/loop` typed over a running loop, from doubling the passes.
 The one exception is non-recurring: when an answer, an unblocking merge or a recorded role
 session's finished turn wrote `.loopd/.tick-cost/.tick-wanted` while a tick runs, the reaper's `tick-wanted` line arms one
-one-shot `/loopd:dispatch <gap> wanted` at that tick's expected close (its spawn plus the p75
+one-shot `/loopd:dispatch-pass <gap> wanted` at that tick's expected close (its spawn plus the p75
 of `ticks.tsv` column 4 over full ticks, doubling past each miss), at most one pending and at
 most 24 a UTC day per clone. The next tick this clone mints, idle or full, clears the marker. A role session's turn also
 sends the loop session a `loopd-signal:` line (the signal mod; a spawned tick never takes its
@@ -1037,6 +1044,34 @@ sometimes meant "do not dispatch" would leave the caller telling the two apart b
 what was printed — a second, weaker reader of a signal the exit code already carries. What
 makes the *pass* clean is the skill: it defines exit 1 as an expected, non-escalating skip
 and ends the pass on it.
+
+#### What a pass prints, and what each tick refreshes
+
+- **Starting the loop prints a handful of lines, not a screen**: a failed precondition, one
+  line naming the gap and the job's next run (first pass only), and that the tick is
+  dispatched. A start that scrolls the terminal did work that belongs in the tick — move it
+  there rather than quieting it.
+- **An idle pass's whole report is one line naming the next check** (the tick's idle
+  path, `tick-idle.sh`); the gap reaches `tick-delta.sh check --gap <gap>` so that line can say when you
+  next hear from the loop.
+- **`AWAITING.md` is refreshed by each full tick only when the file already exists**,
+  `noop: true` ticks included, so an answered row leaves on the tick its commit triggers; an
+  idle tick leaves it alone rather than restamping `Last refreshed:`. The loop never creates
+  it — `/loopd:init` does, unless `"awaiting": false`.
+- **`SNAPSHOT.json`** (`write-snapshot.sh --quiet`, end of tick) follows the same rule:
+  `rm SNAPSHOT.json` takes this instance off the board, `touch SNAPSHOT.json` puts it back;
+  `boardInstances` absent or empty ⇒ just this instance.
+- **The board page is re-rendered by the tick to a local file** with
+  `build-board.sh --standalone`, which resolves `AB_BOARD_DIR` itself (today
+  `.loopd/.board-live/board.html`), so never pass `--out`. `board: false` ⇒ no render and no
+  mention. **No tick commits a board page**: the tracked `/board.html` made the path
+  contended on every tick. `/loopd:board serve` serves the local file.
+- **The `COST:` footer is one form, `agent-usage.sh fmt`**, which owns it; it carries no
+  model name because the transcript's numbers carry none. A role agent's numbers are on its
+  task document as a `* DISPATCH` line instead (`project-manager.md` step 3).
+- **The tick's standing guardrails are its brief**, `skills/dispatch/tick-brief.md`, which
+  `tick-spawn.sh` fills; `tests/tick-bg-session.test.sh` asserts each line reaches the
+  session verbatim. To change the gap: `/loopd:dispatch stop`, then `/loopd:dispatch <gap>`.
 
 #### Why not a scheduled cloud routine
 

@@ -1,41 +1,51 @@
 #!/usr/bin/env bash
 #
-# dispatch-skill-pass.test.sh — /loopd:dispatch runs dispatch-pass.sh as its one call per cron or interval
-# /loop fire, keeps the tick-wanted, deadline and Needs-you handling, acts on the pass's stage lines, states
-# the spawn bound and the long Bash timeout, and keeps `once` and `dry-run` on the launcher steps; the
-# tick's step 0.9 calls the same tick-idle.sh. Reasoning: dispatcher-in-code/task-001 (D1, D4, D5, D9).
+# dispatch-skill-pass.test.sh — the cron fires /loopd:dispatch-pass, which runs dispatch-pass.sh as its
+# one call per fire (an interval /loop of /loopd:dispatch runs the same call), keeps the tick-wanted,
+# deadline and Needs-you handling, acts on the pass's stage lines, states the spawn bound and the long
+# Bash timeout, and keeps `once` and `dry-run` on the launcher steps; the tick's step 0.9 calls the same
+# tick-idle.sh. Reasoning: dispatcher-in-code/task-001 (D1, D4, D5, D9); the mini-prompt: task-005 Q1.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 SKILL="$REPO/plugin/skills/dispatch/SKILL.md"
+PASS="$REPO/plugin/skills/dispatch-pass/SKILL.md"
 PM="$REPO/plugin/agents/project-manager.md"
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-66s (%s)\n' "$1" "$2"; pass=$((pass+1))
        else printf '  FAIL  %-66s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi; }
 has() { grep -qF -- "$2" "$1" && echo yes || echo no; }
 
-ok "the cron form calls the pass"                 "$(has "$SKILL" 'scripts/dispatch-pass.sh --gap <gap>')" yes
-ok "…as ONE call in place of steps 0 and 1"       "$(has "$SKILL" 'steps 0 and 1 are ONE call')" yes
-ok "…granted in allowed-tools"                    "$(has "$SKILL" 'Bash(${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh:*)')" yes
-ok "…a wanted fire adds --extra"                  "$(has "$SKILL" 'a `wanted` fire adds `--extra`')" yes
-ok "…prints its output"                           "$(has "$SKILL" 'Print its output verbatim')" yes
-ok "…with the Bash tool's longest timeout"        "$(has "$SKILL" "Run it with the Bash tool's longest timeout")" yes
-ok "…acts on the last stage line"                 "$(has "$SKILL" 'act on its LAST')" yes
+ok "the cron fires the mini-prompt skill"          "$(has "$SKILL" '`prompt` = `/loopd:dispatch-pass <gap>`')" yes
+ok "…which calls the pass"                        "$(has "$PASS" 'scripts/dispatch-pass.sh --gap <gap>')" yes
+ok "…granted in its allowed-tools"                "$(has "$PASS" 'allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh:*)')" yes
+ok "…and in the launcher's, for an interval /loop" "$(has "$SKILL" 'Bash(${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh:*)')" yes
+ok "…the launcher runs it as ONE call there"      "$(has "$SKILL" 'steps 0 and 1 are ONE call')" yes
+ok "…a wanted fire adds --extra"                  "$(has "$PASS" 'it and add `--extra`')" yes
+ok "…prints its output"                           "$(has "$PASS" 'Print its output verbatim')" yes
+ok "…with the Bash tool's longest timeout"        "$(has "$PASS" "with the Bash tool's longest timeout")" yes
+ok "…acts on the last stage line"                 "$(has "$PASS" 'act on its LAST')" yes
+ok "…and so does the launcher"                    "$(has "$SKILL" 'act on its LAST `stage:` line')" yes
 for row in 'stage: reap rc=0' 'stage: reap rc=1' 'stage: reap rc=2' 'stage: acquire rc=1' 'stage: acquire rc=2' \
            'stage: idle rc=0' 'stage: idle rc=2' 'stage: spawn rc=0' 'stage: spawn rc=1'; do
-  ok "…an action row for \`$row\`" "$(grep -c "^| \`$row" "$SKILL" | tr -d ' ')" 1
+  ok "…an action row for \`$row\`" "$(grep -c "^| \`$row" "$PASS" | tr -d ' ')" 1
 done
-ok "reap 1 arms the extra fire"                   "$(has "$SKILL" 'a `tick-wanted` line arms the extra fire')" yes
-ok "acquire 2 goes to the human"                  "$(has "$SKILL" "step 1's 2 and 3: to the human")" yes
-ok "spawn 1 already released"                     "$(has "$SKILL" '1 already released the lock')" yes
-ok "the deadline push is kept"                    "$(has "$SKILL" 'one `PushNotification` per `deadline` line included')" yes
+ok "reap 1 arms the extra fire"                   "$(has "$PASS" 'a `tick-wanted` line arms the extra fire')" yes
+ok "…as a dispatch-pass wanted one-shot"          "$(has "$PASS" '`prompt` = `/loopd:dispatch-pass <gap> wanted`, not recurring')" yes
+ok "acquire 2 goes to the human"                  "$(has "$PASS" "to the human, and stop")" yes
+ok "spawn 1 already released"                     "$(has "$PASS" '1 already released the lock')" yes
+ok "the deadline push is kept"                    "$(has "$PASS" 'send one `PushNotification` per line')" yes
+ok "…never with the question text"                "$(has "$PASS" 'never the question text')" yes
 ok "…and step 0's deadline rule itself"           "$(has "$SKILL" 'send one `PushNotification` per `deadline` line')" yes
-ok "tick-wanted and Needs-you are kept"           "$(has "$SKILL" '`tick-wanted` and `Needs you:` lines arrive in that output unchanged')" yes
-ok "the spawn bound is stated"                    "$(has "$SKILL" 'at most one tick per cron fire, plus at most the')" yes
-ok "…with the 24 extra fires a day"               "$(has "$SKILL" "reaper's 24 extra fires a UTC day")" yes
-ok "…one pass at a time per clone"                "$(has "$SKILL" 'one pass at a time per clone')" yes
-ok "…and stop stays the explicit stop"            "$(has "$SKILL" '`/loopd:dispatch stop` remains the explicit stop')" yes
-ok "once and dry-run keep the launcher steps"     "$(has "$SKILL" 'and a dynamic `/loop` keep steps 0 and 1 as written below')" yes
+ok "Needs-you lines are kept"                     "$(has "$PASS" '`Needs you:` lines are printed as they came')" yes
+ok "the spawn bound is stated"                    "$(has "$SKILL" 'A pass spawns at most one tick per fire')" yes
+ok "…with the 24 extra fires a day"               "$(has "$REPO/docs/operations.md" 'most 24 a UTC day per clone')" yes
+ok "…one loop per clone"                          "$(has "$REPO/docs/operations.md" '**One loop per clone** still holds')" yes
+ok "…and stop stays the explicit stop"            "$(has "$PASS" '`/loopd:dispatch stop` ends it')" yes
+ok "the mini-prompt reads nothing else"           "$(has "$PASS" 'Read nothing else')" yes
+ok "…and grants no reader"                        "$(sed -n 's/^allowed-tools: //p' "$PASS" | tr ',' '\n' | sed 's/^ *//' | grep -vcxE 'Bash\(\$\{CLAUDE_PLUGIN_ROOT\}/scripts/dispatch-pass\.sh:\*\)|CronCreate|CronList|PushNotification' | tr -d ' ')" 0
+ok "…and a human cannot model-invoke it"          "$(has "$PASS" 'disable-model-invocation: true')" yes
+ok "once and dry-run keep the launcher steps"     "$(has "$SKILL" '`once` ⇒ a single tick (`--as launcher`)')" yes
 ok "…whose mint, acquire and spawn stay"          "$(has "$SKILL" '`tick-spawn.sh --tick <id> --gap <gap> --dry-run`')" yes
 ok "step 0.9 calls the one idle script"           "$(has "$PM" 'scripts/tick-idle.sh --tick-id <the tick id from your brief>')" yes
 ok "…and no longer appends the idle line by hand" "$(has "$PM" 'tick-delta.sh record --idle --tick-id <the tick id')" no
