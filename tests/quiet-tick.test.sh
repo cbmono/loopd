@@ -114,7 +114,7 @@ echo "== the prose the model reads says the same thing =="
 ok "step 0.9 makes the idle report the probe's one line" \
    "$(grep -c 'your entire report is that one line' "$PM")" 1
 ok "…and passes the gap so the line can name the next check" \
-   "$(grep -c 'tick-delta.sh check --gap' "$PM")" 1
+   "$(grep -c 'tick-begin.sh --tick-id <the tick id from your brief> --gap' "$PM")|$(grep -c 'tick-delta.sh" check --instance "$inst" ${gap:+--gap "$gap"}' "$REPO/plugin/scripts/tick-begin.sh")" "1|1"
 # ONE subject, not two: the tracked board.html the other gate covered is gone with
 # ai-bridge-next/task-021 — the board is served locally now and never committed.
 # Step 8's render half is its own file since ai-bridge-v3/task-024; the commit-and-sync

@@ -124,90 +124,70 @@ both. **An IDLE tick (step 0.9) reads none of these files, step 7's included.**
 Each tick must be safe to repeat — derive everything from the bundle + live `gh`
 state, and act only on deltas.
 
-0. **Sync the bundle first — pull before you read anything.**
-
-   **Only when this bundle has a remote.** `git remote get-url origin` failing means a
-   local-only instance: skip this silently and skip the push in step 8 too. Absence is
-   never an error.
-
-   **A dirty tree DEFERS the pull — it never blocks the tick.** Check tracked files
-   only:
+0. **Begin — one call runs steps 0 to 0.9 in their order, and its exit decides the tick.**
 
    ```bash
-   git status --porcelain --untracked-files=no   # non-empty => defer the pull to step 8
-   ${CLAUDE_PLUGIN_ROOT}/scripts/ledger-fold.sh pull <bundle-root> origin <default-branch>   # only when the line above is empty
+   ${CLAUDE_PLUGIN_ROOT}/scripts/tick-begin.sh --tick-id <the tick id from your brief> --gap <the gap from your brief>
    ```
 
-   It runs `git pull --rebase` and exits **0** synced · **4** refused before rebasing (treat
-   exactly like a dirty tree, below) · **1** a conflict, its rebase already aborted · **3** a
-   rebase it did not start — both the stop path.
+   Run it ONCE, before you read anything. **The id is your brief's, not yours to invent**,
+   passed verbatim; no id in your brief ⇒ drop the flag entirely; a gap of `once` ⇒ drop
+   `--gap`; DRY RUN ⇒ add `--dry-run` (an IDLE check then walks steps 1–2 instead of taking the
+   idle path). Nothing else is carried between calls. In order it: refuses a conflicted tree
+   or a rebase in progress; pulls `--rebase` through `ledger-fold.sh pull` when there is an
+   `origin` (none ⇒ no pull here and no push at step 8, silently — absence is never an error)
+   and the tracked tree is clean (a dirty tree, or a pull refused before rebasing — such as an
+   untracked file that would be overwritten — **defers** it to step 8: a `pull: deferred` line,
+   one line in your report); takes the tick lock (`tick-lock.sh acquire --as tick`); folds a
+   straggler flat ledger (`ledger-fold.sh heal`); holds on an earlier open ledger entry; runs
+   `tick-delta.sh check` and, on IDLE, `tick-idle.sh`; and only then appends your `open:` line,
+   so the probe never reads a tree that append dirtied. Its header holds the exit table; what
+   each exit means for you:
 
-   **Read that first status for CONFLICT before you read it for DIRT — an inherited `U`
-   is not an ordinary dirty tree.** **Any `U` line, or a rebase in progress (a
-   `rebase-merge`/`rebase-apply` directory under `.git`), on entry ⇒ take the stop path
-   immediately** — change nothing, dispatch nothing, take no lock, open no ledger entry,
-   report the conflicting paths, end the tick. Do not resolve it, and do not abort a rebase
-   you did not start.
-
-   Empty ⇒ pull and carry on. **The pull can still refuse** — an incoming tracked path
-   may collide with a local *untracked* file (*"untracked working tree file would be
-   overwritten"*). Treat that refusal exactly like a dirty tree: defer to step 8, report
-   the path, carry on. **Never `git clean`, never delete the untracked file** — it is
-   usually a sibling agent's half-written work.
-
-   Non-empty ⇒ **skip the pull this tick, say so in one line, and keep going**; sync at
-   step 8 once your own commit has landed (`docs/pm-design.md#step-0`).
-
-   **Never `--autostash`**: when the rebase succeeds but the stash re-apply conflicts, it
-   exits 0 with `HEAD` moved and the tree left `UU`-conflicted.
-
-   **A conflict STOPS the tick. Do not resolve it.** `git rebase --abort`, change nothing,
-   and report the conflicting paths. The one exception is the script's, never yours: a
-   modify/delete on `.loopd/log.md` alone (the flat ledger the migration deleted) has its late
-   lines folded into their month's shard, and the rebase continues; it prints a `folded` line.
-
-   **Why before step 0.5 and not after it**: `docs/pm-design.md#step-0`.
-
-   **Do not trust the pull's exit code — verify the tree.** Run
-   `git status --porcelain` again and treat **any** `U` line as a conflict even if the
-   pull exited 0. If a rebase is still in progress, abort it; if none is, leave the tree
-   untouched and report. Either way: **change nothing, dispatch nothing, report.**
-
-0.5. **Take the tick lock, re-derive the in-flight set from disk, then open the tick
-   ledger entry — before dispatching anything.**
-
-   **The lock comes first — before you re-derive anything, and whatever woke you:**
-
-   ```bash
-   ${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh acquire --as tick --agent project-manager --claimant <the tick id from your brief>
-   ```
-
-   - **0** — the lock is yours; carry on (`adopted:` is the launcher's lock, released by
-     its reaper — step 8). A `re-entered:` line changes nothing; a `note:` line (your
-     brief's id differs from the lock's) is one line in the report.
-   - **1** — the claim is **not yours**; read it as somebody else. **Report and hold**:
-     dispatch nothing, adopt nothing as your in-flight set, open no ledger entry, release
-     nothing, end the tick.
-   - **2** — stale, future-dated, unreadable, or **claimed by an identity that equals yours
-     without proving to be yours**. Put the output in front of the human verbatim and stop;
-     `${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh release` is their answer, not yours.
-   - **3** — it could not be written at all. Report and stop; never run unguarded.
-   - **4** — REFUSED: no lock exists, so **no launcher dispatched you** — you were
-     resumed or hand-started, and **a tick is never resumed** (`CONVENTIONS.md` → "A
-     subagent works ONE task"). End the tick: dispatch nothing, adopt nothing, open no
-     ledger entry, take no lock of your own; a fresh tick comes from `/loopd:dispatch`.
-   - **Script missing** — carry on, and say `TICK LOCK: absent — re-stamp this instance`.
+   - **0** — a full tick is owed and your entry is open: `opened: <ts> — <file>` (also when the
+     idle path met a `handed-off`, `stopped … stalled` or `escalated` sweep line: it edited a
+     task). **Keep `<ts>`** — step 8 closes your entry by it. Check's first line (a DELTA's
+     named lines) is a hint for your report, never the orientation. A `re-entered:` line
+     changes nothing; a `note:` line (your brief's id differs from the lock's) or a `heal:` line
+     is one line in the report, and so is `TICK LOCK: absent — re-stamp this instance`.
      Never silently.
+   - **1** — the lock is **not yours**; read it as somebody else. **Report and hold**: dispatch
+     nothing, adopt nothing as your in-flight set, open no ledger entry (the script wrote
+     none), release nothing, end the tick.
+   - **2** — the lock is stale, future-dated, unreadable, or **claimed by an identity that equals
+     yours without proving to be yours**. Put the output in front of the human verbatim and stop;
+     `${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh release` is their answer, not yours.
+   - **3** — the lock could not be written at all. Report and stop; never run unguarded.
+   - **4** — REFUSED: no lock exists, so **no launcher dispatched you** — you were resumed or
+     hand-started, and **a tick is never resumed** (`CONVENTIONS.md` → "A subagent works ONE
+     task"). End the tick: dispatch nothing, adopt nothing, take no lock of your own; a fresh
+     tick comes from `/loopd:dispatch`.
+   - **5** — a conflict (`conflict:` lines) or a rebase in progress, on entry or after the pull.
+     **A conflict STOPS the tick. Do not resolve it.** The script aborted only a rebase it
+     started, took no lock and wrote nothing — report the paths and end the tick.
+     The one exception is the script's, never yours: a modify/delete on `.loopd/log.md` alone
+     has its late lines folded into their month's shard and the pull continues (a `folded` line).
+     **Never `git clean`, never delete an untracked file a refused pull names** — it is usually
+     a sibling agent's half-written work.
+   - **6** — an earlier entry is still open (`open entry:` lines). **Orient first, then report,
+     then hold** — task statuses, `worktree:`/`branch:` keys, PR state, so the report says
+     *which* tasks claim in-flight; then dispatch nothing, adopt nothing, end the tick. An open
+     entry does **not** prove its agents alive.
+   - **7** — IDLE, recorded by `tick-idle.sh` (step 5's session sweep, the idle ledger line
+     through `tick-delta.sh record --idle`, its commit, the push, the fingerprint).
+     **Skip steps 1–7.** **Then stop — your entire report is that one line, the probe's own, verbatim.**
+     It is the `idle:` line. Rewrite no queue, no snapshot, no board, and read no step file.
+   - **8** — a step failed; its `tick-begin:` line says which. Put it in a one-line report and
+     end the tick.
+   - **Script missing** — say `TICK BEGIN: absent — re-stamp this instance` and end the tick.
 
-   **Run that command ONCE per tick, and never guess about the answer.** **The id is
-   your brief's, not yours to invent**, passed verbatim.
-   **No id in your brief** ⇒ drop the flag entirely and run the rest unchanged.
-   Nothing else is carried between calls. Why the tick runs the
-   acquire too — a resume never passes through the launcher: `docs/pm-design.md#step-0-5`.
+   Why the pull comes before the lock, why the tick takes the lock as well as the launcher
+   (a resume never passes through it), and what the IDLE fingerprint covers:
+   `docs/pm-design.md#step-0`, `#step-0-5`, `#step-0-9`. **Never `--autostash`** (it can exit 0
+   with the tree left conflicted). **Never force-push a shared bundle.**
 
-   **Then fold a straggler flat ledger** — a `.loopd/log.md` an older plugin wrote beside the
-   shards — before anything writes: `${CLAUDE_PLUGIN_ROOT}/scripts/ledger-fold.sh heal <bundle-root>`.
-   It commits by name; exit 0 is silence or a `folded` line, exit 1 is one report line, carry on.
+0.5. **Re-derive the in-flight set from disk — before dispatching anything.**
+   **The lock came first: step 0 took it before you re-derive anything, whatever woke you.**
 
    **Read the in-flight set from disk, never from your brief and never from anyone's
    memory.** In this order, each outranking anything you were told: the **tick ledger** — the
@@ -225,64 +205,14 @@ state, and act only on deltas.
    `<ISO 8601> · <the conclusion, and the evidence against it>`. **A caveat is cleared only
    by evidence**. A non-empty list holds `done`/`cancelled` (`validate-bundle.sh` errors on that write).
 
-   **Do NOT open the tick ledger entry here — step 0.9 does, on the paths that own one**:
-   the append dirties the ledger file, which `tick-delta.sh check` would read as a `DELTA`.
-
-   **On finding an open entry: orient first, then report, then hold** — task statuses,
-   `worktree:`/`branch:` keys, PR state, so the report says *which* tasks claim in-flight;
-   then dispatch nothing, adopt nothing, end the tick. An open entry does **not** prove its agents alive.
-
-0.9. **Probe the idle fast-path — one command decides whether the full walk is owed.**
-
-   ```bash
-   ${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh check --gap <the gap from your brief>
-   ```
-
-   `--gap` lets the IDLE line name the next check.
-
-   - **0 (IDLE)** — the recorded fingerprint matches (`docs/pm-design.md#step-0-9` lists
-     what it covers), and nothing the last tick queued for this one: no `ready` task
-     `dispatchable-ready.sh` clears while in-flight is under the `maxAgentsInFlight` cap
-     (absent ⇒ 4), no `draft` whose newest `advisor_notes` concern postdates its newest
-     `* <ISO 8601> triage:` line, and no unrefined draft (`refine owed`: no criteria, no open
-     question, project active and not waiting on inputs), and no `fold owed` draft (an answered
-     `open_questions` entry), and no `design owed` project. **Skip steps 1–7.**
-     Run the idle path — **one script, the same one `/loopd:dispatch`'s pass runs**, so the
-     two cannot drift:
-     `${CLAUDE_PLUGIN_ROOT}/scripts/tick-idle.sh --tick-id <the tick id from your brief>`
-     (no id ⇒ drop the flag). It runs step 5's sweep,
-     `${CLAUDE_PLUGIN_ROOT}/scripts/session-sweep.sh <bundle-root>` (an IDLE tick still stops
-     finished, stalled and idle sessions), and `${CLAUDE_PLUGIN_ROOT}/scripts/prune-state.sh <bundle-root> --apply --offline`
-     (at most daily; its stamp keeps the `prune:` line, which goes on no ledger line here), writes the one already-closed ledger line through `tick-delta.sh record --idle`
-     (never append it yourself), commits that file by name, pushes when `origin` exists, and
-     re-records the fingerprint. Exit **0**: report `noop: true`. Exit **1** (a conflicted path, a
-     rebase in progress, or a `handed-off`, `stopped … stalled` or `escalated` sweep line —
-     it edited a task): **run the full tick instead**. Exit **2**: a step failed, its line
-     says which — put it in your one-line report.
-     **Then stop — your entire report is that one line, the probe's own, verbatim.**
-     Rewrite no queue, no snapshot, no board.
-   - **1 (DELTA)** or **2 (cannot answer)** — run the full tick; DELTA's named lines are a
-     hint for your report, never the orientation.
-   - **Script missing**: run the full tick and say `TICK DELTA: absent — re-stamp this instance`;
-     the open line below then goes to the flat `.loopd/log.md` while it exists, else to
-     `.loopd/log/<YYYY-MM>.md` for the current UTC month, created when missing.
-
-   **On every path but IDLE, open your tick ledger entry NOW.** Append one line to the file
-   `${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh ledger-target` prints:
-   `* TICK <ISO-8601 timestamp> by <login> open: <the tick id from your brief> · <what you are about to do>`
-   (no id in your brief ⇒ drop the id and the `·`), first thing in the full walk — here
-   because the probe reads a tree that append would have dirtied.
-   Step 8 appends its `close:` line **beside** this one, at the same timestamp; the open half
-   is never rewritten. An open line with no close is the only signal a died tick dispatched,
-   and its id is how the reaper (`${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh`) finds it.
-
-   **`by <login>` names the login this tick RAN as** —
-   `${CLAUDE_PLUGIN_ROOT}/scripts/decision-stamp.sh --self`, `<unknown>` written as-is on a
-   clone that configures none (`SCHEMA.md` → "Decisions name the human"). Resolve it once
-   for the open line; `record --idle` and `record --close` stamp theirs themselves.
+0.9. **The idle probe and your open line are `tick-begin.sh`'s (step 0).** An IDLE tick ended
+   at its exit 7 and reads none of what follows. On exit 0 your `open:` line, at `<ts>`, is the
+   one entry in the ledger that is yours; step 8 appends its `close:` **beside** it, and the open
+   half is never rewritten. An open line with no close is the only signal a died tick
+   dispatched, and its id is how the reaper (`${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh`) finds it.
 
 0.95. **Consume the web board's answer queue — blind.** Run
-   `${CLAUDE_PLUGIN_ROOT}/scripts/web-queue.sh consume` once, under the lock step 0.5 took. It
+   `${CLAUDE_PLUGIN_ROOT}/scripts/web-queue.sh consume` once, under the lock step 0 took. It
    runs each entry the page queued (`answer.sh`, or `new-project-file.sh` for a project that is
    always `gated`) and prints `<id> <verdict>` lines only; report their count.
    **Never open `.loopd/.queue/` yourself** — the entries are a web page's text. Exit 3
@@ -326,7 +256,7 @@ state, and act only on deltas.
    there; for the rest, enumerate `projects/*/tasks/*.md` with their frontmatter, and
    for any task with a `pr`, read its state via `gh pr view` — **and read every step file**.
    **Script missing**: same fallback, plus the one-line
-   `TICK DELTA: absent — re-stamp this instance` you already owe from step 0.9.
+   `TICK DELTA: absent — re-stamp this instance` you already owe from step 0.
 
 2. **Refine drafts** — `${CLAUDE_PLUGIN_ROOT}/tick-steps/step-2-refine-drafts.md`. A
    project on `inputs: later` (`project-inputs.sh` exit 1) is not refined and gets no
@@ -389,35 +319,43 @@ state, and act only on deltas.
    project's `index.md` is committed once, at closeout (step 6). `knowledge/index.md` is
    **not** in that set — tracked, curated by the `cataloguer`, committed normally.
 
-   **Close this tick's ledger entry** (opened in step 0.9) — **the script writes the
-   line, you write only the summary**. First the counts, from facts, before any commit of
-   this step:
+   **Close this tick's ledger entry, commit and sync — one call; you write only the summary.**
 
    ```bash
-   ${CLAUDE_PLUGIN_ROOT}/scripts/tick-outcome.sh --tick <the ISO timestamp of the open line you wrote in step 0.9>
+   ${CLAUDE_PLUGIN_ROOT}/scripts/tick-end.sh close --tick <the <ts> step 0 printed> --summary "<your one-line summary>" \
+     --message "<conventional message>" --tokens <subagent_tokens> --tools <tool_uses> --duration-ms <duration_ms> \
+     -- <every path this tick changed>...
    ```
 
-   It prints the ` · facts: dispatched=… done=… cancelled=… merged=… refined=…` fragment
-   and leaves it for `record --close`, which appends it itself: **never pass it, never edit
-   it, and never compose a count of your own** — a summary carrying ` · facts:` is refused.
-   `unknown` is a count; quote it as is, never as 0, and a merge with no marker is
-   `attribution unknown`, never the human's. Then:
+   DRY RUN ⇒ add `--dry-run`: it closes and commits, and never pulls, pushes or records. In order
+   it runs `tick-outcome.sh` (the counts from facts, printed as one `OUTCOME:` line for your
+   report — **never compose a count of your own**; `unknown` stays `unknown`, and a merge with no
+   marker is `attribution unknown`, never the human's), appends the `close:` line **beside** your
+   open line through `tick-delta.sh record --close` (it copies the timestamp and `by <login>`, and
+   appends the facts and usage fragments itself), commits the ledger file and your paths by name
+   under `project-manager` (`commit-as.sh`; a path under a **mounted** `knowledge/` goes through
+   `kb-sync.sh commit` instead — you are the only KB writer, so a `Finding` an agent returned is
+   committed here), then — when there is an `origin`, the same condition as step 0: no remote ⇒
+   no push, silently — re-checks the tracked tree (a commit names only the paths you pass),
+   pulls when it is clean (step 0's deferred pull; still dirty ⇒ a one-way sync, said in one
+   line), pushes, and on a rejected push re-pulls and pushes **once** more. **Never force-push a
+   shared bundle.** Its header holds the exit table:
 
-   ```bash
-   ${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh record --close "<your one-line summary>" \
-     --tick <the ISO timestamp of the open line you wrote in step 0.9> \
-     --tokens <subagent_tokens> --tools <tool_uses> --duration-ms <duration_ms>
-   ```
+   - **0** — closed, committed, pushed (or no remote, or DRY RUN's `sync: skipped`).
+   - **1** — refused, nothing written: the entry is already closed (say so in one line) or the
+     summary was refused (a path under `~`, ledger grammar, a leading tick id) — rewrite, run again.
+   - **2** — no close line written; **3** — the close line is written but the commit failed. Report
+     the line; the reaper closes nothing that is already closed.
+   - **4** — a pull conflict: the rebase is aborted, nothing pushed — **stop and report the
+     `conflict:` paths exactly as step 0's exit 5**, never resolve them.
+   - **5** — the push was rejected twice: committed locally, nothing pushed — one line in the report.
+   - **6** — the rest landed, but a `partial:` line names a step that did not — **report every
+     `partial:` line; never drop one.**
 
-   **`--tick` names WHICH entry you are closing** — your own timestamp, matched exactly;
-   pass it always. The script copies its timestamp and its `by <login>`, and appends the
-   `close:` line **beside** it. It prints `closed: <ts> — commit <file>`: commit that
-   file, by that path, with this step's changes. **The three numbers are the ones the completion
-   notifications handed you** (`subagent_tokens`, `tool_uses`, `duration_ms`, summed over
-   this tick's dispatches); **never reformat them and never compose the `usage …` fragment
-   yourself**. **No numbers to give ⇒ drop all three flags.** Exit **1** means the entry is
-   already closed — say so in one line and change nothing — or the summary was refused (a
-   path under `~`, ledger grammar, or a leading tick id): rewrite it and run again. **An IDLE tick runs none of this.**
+   **The three numbers are the ones the completion notifications handed you**
+   (`subagent_tokens`, `tool_uses`, `duration_ms`, summed over this tick's dispatches); never
+   reformat them. **No numbers to give ⇒ drop all three flags.** Never pass the derived,
+   gitignored files (`index.md`, `AWAITING.md`, `SNAPSHOT.json`). **An IDLE tick runs none of this.**
    **Make the summary reconstructible, not descriptive:** what the fragment cannot say —
    "reflected task-002's review round; refine deferred: task-009 waiting on Q2". The ids and
    counts dispatched, done, cancelled, merged and refined are the fragment's. Every digest `refine owed` line appears as
@@ -427,53 +365,22 @@ state, and act only on deltas.
    its trigger and its result, both as numbers**:
    "idle + 35 KB errors → cataloguer; errors 35 → 0"; a sweep that ended above 0 is reported
    with the number it reached.
-   **It puts nothing in `AWAITING.md`.** Commit your changes under your own author identity:
-   `${CLAUDE_PLUGIN_ROOT}/scripts/commit-as.sh project-manager "<conventional message>" -- <path>...`
-   (stage by explicit path, then name those same paths). Never use the helper in
-   target product repos.
+   **It puts nothing in `AWAITING.md`.** Never use `commit-as.sh` in target product repos.
 
-   **A path under a MOUNTED `knowledge/` goes to `kb-sync.sh`, not to `commit-as.sh`** —
-   which refuses it by name (`SCHEMA.md` → "A mounted knowledge base"). You are the only
-   KB writer: a `Finding` an agent returned in its result is committed by you, here.
-
-   ```bash
-   ${CLAUDE_PLUGIN_ROOT}/scripts/kb-sync.sh commit --role project-manager \
-     --message "<conventional message>" -- knowledge/<path>...
-   ```
-
-   Absent the `knowledge` key it exits 3 — `knowledgeSources` alone mount no writable KB —
-   and `commit-as.sh` is the route as before.
-
-   **Then sync, if this bundle has a remote.** If step 0 deferred its pull, do it now —
-   but **re-check the tree first, do not assume your commit cleaned it** —
-   `commit-as.sh` commits only the paths you **name**:
-
-   ```bash
-   git status --porcelain --untracked-files=no
-   ```
-
-   Empty ⇒ `${CLAUDE_PLUGIN_ROOT}/scripts/ledger-fold.sh pull <bundle-root> origin <default-branch>`,
-   applying step 0's exit codes and conflict rule. Still non-empty ⇒ **skip the pull, still push**, and say the sync was one-way
-   this tick. Then `git push origin <default-branch>`. Same condition as step 0: no
-   remote ⇒ no push, silently.
-   If the push is rejected because the remote moved, run that `ledger-fold.sh pull` again
-   (it never uses `--autostash`) and push once more; if THAT conflicts, stop and report exactly as in
-   step 0 — including re-checking `git status --porcelain` rather than trusting the
-   exit code. **Never force-push a shared bundle.**
    **Refresh the awaiting-you queue, the snapshot and the board — only where this instance
    has them.** `.loopd/AWAITING.md` or `.loopd/SNAPSHOT.json` present ⇒ read
-   `${CLAUDE_PLUGIN_ROOT}/tick-steps/step-8-render.md` and follow it, after the commit and
-   the sync above. Neither present ⇒ this half of step 8 is not owed: skip it in silence.
+   `${CLAUDE_PLUGIN_ROOT}/tick-steps/step-8-render.md` and follow it, after the close call
+   above. Neither present ⇒ this half of step 8 is not owed: skip it in silence.
 
    **Record the fingerprint for the next tick's probe** — the last derived write of a
-   FULL tick, after the commit, the sync, the queue and the board:
+   FULL tick, after the close, the sync, the queue and the board:
 
    ```bash
-   ${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh record
+   ${CLAUDE_PLUGIN_ROOT}/scripts/tick-end.sh record
    ```
 
-   On exit 2 say so in one line and carry on — a missing record costs the next tick a
-   full walk, never correctness.
+   DRY RUN ⇒ add `--dry-run`, which records nothing. On exit 2 say so in one line and carry on —
+   a missing record costs the next tick a full walk, never correctness.
 
    **Finally, release the tick lock — which means: do not.**
 
@@ -481,7 +388,7 @@ state, and act only on deltas.
    # nothing to run: a tick releases no lock, ever
    ```
 
-   The launcher's reaper releases the lock printed `adopted:` at step 0.5, once your close
+   The launcher's reaper releases the lock printed `adopted:` at step 0, once your close
    line is committed (`${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh`). A tick that held
    (exit 1), one handed a claim it could not attribute (exit 2), and one refused as a resume
    (exit 4) all release nothing too. `${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh release` is **the
@@ -497,6 +404,8 @@ state, and act only on deltas.
 - **DRY RUN** (when asked, or for a first look): do steps 1–2 and *report* the
   dispatch/monitor actions you *would* take — do not spawn agents or modify any
   target repo. You may still refine task docs in this bundle (kept at `draft`).
+  Steps 0 and 8 run with `--dry-run`: the entry is opened, closed and committed, and nothing
+  is pushed or recorded.
   **Never merge, whatever a project's `autonomy` says.**
 - **LIVE** (default in the loop): perform all steps.
 

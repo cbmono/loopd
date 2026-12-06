@@ -4,7 +4,7 @@
 # nearest row only takes the last single-phase message's, none is UNKNOWN. A message's cache write moves to the
 # one before it, the first's to first_write=; <phase>.cost = tokens + cached / CACHE_READ_DIV. Children join their
 # Agent call's phase by toolUseId; store = phases + first_write + children, transcript = phases + first_write.
-# --window: an `idle` row with tokens 0 is an idle pass (`passes=`); `launcher` sums the /loopd:dispatch sessions.
+# --window: an `idle` row with tokens 0 is an idle pass (`passes=`); `launcher` sums the /loopd:dispatch sessions. turns= is distinct message.id.
 #   tick-phases.sh <transcript> [--store-dir <dir>] [--no-split]
 #   tick-phases.sh --window <from> <to> --bundle <root> [--projects-dir <dir>] [--store-dir <dir>] [--no-split]
 # Every line carries format=FORMAT, so a pre-format window reads as format-less.
@@ -40,6 +40,7 @@ entry            fold-terminal-answers.sh
 entry            decision-stamp.sh --self
 entry            git              remote
 entry            tick-idle.sh
+entry            tick-begin.sh
 refine           design-inputs.sh
 refine           project-inputs.sh
 refine           fold-answers.sh
@@ -83,6 +84,7 @@ dispatch-monitor review-rounds.sh
 dispatch-monitor resolve-reviewer.sh
 dispatch-monitor required-checks.sh
 dispatch-monitor merge-hold.sh
+dispatch-monitor step4-hold.sh
 dispatch-monitor merge-queue.sh
 dispatch-monitor dependent-prs.sh
 dispatch-monitor session-handoff.sh --owed
@@ -115,6 +117,7 @@ reflect          agent:cataloguer
 reflect          read:step-5-reflect-merges.md
 reflect          read:step-6-close-projects.md
 reflect          read:step-7-knowledge-base.md
+render           tick-end.sh
 render           tick-delta.sh    --close
 render           tick-delta.sh    record
 render           commit-as.sh
@@ -262,7 +265,7 @@ one() {
         ch: ([$byph[] | select(.ph == $n) | .n] | add // 0)}}) | from_entries) as $ph
     | ([$ph[] | .t] | add) as $own | ([$ph[] | .ch] | add) as $kidt
     | (if $src == "store" then $own + $first + $kidt else $own + $first end) as $sum
-    | "tick=\($p.tick) session=\($sid) idle=\(if $p.idle then 1 else 0 end) version=\($p.versions | if length == 0 then "-" else join("+") end) "
+    | "tick=\($p.tick) session=\($sid) idle=\(if $p.idle then 1 else 0 end) turns=\($seq | length) version=\($p.versions | if length == 0 then "-" else join("+") end) "
       + ([$names[] as $n | "\($n).tokens=\($ph[$n].t) \($n).cached=\($ph[$n].c) \($n).cost=\($ph[$n].t + ($ph[$n].c - $ph[$n].c % $div) / $div) \($n).children=\($ph[$n].ch)"] | join(" "))
       + ([("path", "nearest", "split", "entry") as $r | " moved.\($r)=\([$mv[] | select(.r == $r) | .t] | add // 0)"] | join(""))
       + " moved.write=\($unshifted - $ph.UNKNOWN.t) first_write=\($first)"
@@ -327,6 +330,7 @@ awk -v from="$from" -v to="$to" -v cov="$covered" -v miss="$missed" -v names="$P
   { delete kv; for (i = 1; i <= NF; i++) { j = index($i, "="); kv[substr($i, 1, j - 1)] = substr($i, j + 1) }
     c = kv["idle"] == 1 ? "idle" : "full"; n[c]++; if (kv["source"] != "pass") ver[kv["version"]]++
     for (k in kv) if (k ~ /\.(tokens|cached|cost|children)$/ || k ~ /^moved\./ || k == "children" || k == "children_unfound" || k == "first_write") s[c, k] += kv[k]
+    if ("turns" in kv) { s[c, "turns"] += kv["turns"]; nt[c]++ }
     src[c, kv["source"]]++; if (kv["reconcile"] == "mismatch") mis[c]++ }
   END {
     v = ""; for (x in ver) v = v (v == "" ? "" : ",") x ":" ver[x]
@@ -335,6 +339,7 @@ awk -v from="$from" -v to="$to" -v cov="$covered" -v miss="$missed" -v names="$P
     for (ci = 1; ci <= 2; ci++) { c = ci == 1 ? "full" : "idle"; t = n[c] + 0; out = c " ticks=" t
       tc = 0; for (p = 1; p <= np; p++) { tc += s[c, P[p] ".cost"]; for (f = 1; f <= 4; f++) { m = f == 1 ? "tokens" : f == 2 ? "cached" : f == 3 ? "cost" : "children"; k = P[p] "." m
         out = out " " k "=" s[c, k] + 0 " " k "_mean=" (t ? int(s[c, k] / t + 0.5) : "-") } }
+      out = out " turns=" s[c, "turns"] + 0 " turns_mean=" (nt[c] ? sprintf("%.1f", s[c, "turns"] / nt[c]) : "-")
       out = out " unknown_share=" (tc ? sprintf("%.1f", 100 * s[c, "UNKNOWN.cost"] / tc) : "-") " first_write=" s[c, "first_write"] + 0
       nm = split("path nearest split entry write agent", M, " "); for (i = 1; i <= nm; i++) out = out " moved." M[i] "=" s[c, "moved." M[i]] + 0
       printf "%s children=%d children_unfound=%d store=%d transcript=%d none=%d mismatch=%d passes=%d format=%s\n", out,

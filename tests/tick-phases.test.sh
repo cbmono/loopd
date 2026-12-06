@@ -96,6 +96,7 @@ ok "UNKNOWN: heredoc, text only"                       "$(kv "$L" UNKNOWN.tokens
 ok "moved.write: what the shift took out of UNKNOWN"   "$(kv "$L" moved.write)" $((197 - 117))
 ok "cost: tokens + cached / 10"                        "$(kv "$L" entry.cost)/$(kv "$L" UNKNOWN.cost)" $((23 + 10))/$((117 + 170))
 ok "the tick line carries format=2"                    "$(kv "$L" format)" 2
+ok "turns: distinct message ids, m1 spanning two entries" "$(kv "$L" turns)" 11
 ok "UNKNOWN cached"                                    "$(kv "$L" UNKNOWN.cached)" 1700
 ok "record --idle echoed, in a heredoc or for another id: not idle" "$(kv "$L" idle)" 0
 ok "child + grandchild join the launching phase"       "$(kv "$L" refine.children)" "$KIDS"
@@ -196,6 +197,8 @@ ok "window: versions per transcript"                   "$(kv "$H" versions)" 9.9
 ok "window: full and idle apart"                       "$(kv "$F" ticks)/$(kv "$I" ticks)" 1/2
 ok "window: an idle pass (tokens 0) is idle, not missed" "$(kv "$I" passes)/$(kv "$F" passes)" 1/0
 ok "window: full sum and mean"                         "$(kv "$F" render.tokens)/$(kv "$F" render.tokens_mean)" 95/95
+IT="$(kv "$(bash "$TP" "$D/$IDLE_SID.jsonl" --store-dir "$EMPTY")" turns)"
+ok "window: turns summed, mean over the ticks that carry it" "$(kv "$F" turns)/$(kv "$F" turns_mean)/$(kv "$I" turns_mean)" "11/11.0/$IT.0"
 ok "window: cost, first_write and moved.write summed"  "$(kv "$F" UNKNOWN.cost)/$(kv "$F" first_write)/$(kv "$F" moved.write)" 287/10/80
 ok "window: idle sum, the pass adding 0"                "$(kv "$I" entry.tokens)" 16
 ok "window: sources and mismatches counted"            "$(kv "$F" transcript)/$(kv "$F" mismatch)" 1/0
