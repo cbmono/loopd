@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # tick-phases.sh — ONE PM tick's own tokens split by phase: each assistant message takes the phase of the
 # scripts, commands and files its calls name (PHASES); two or more split evenly, step files only is entry, a
-# nearest row only takes the last single-phase message's, none is UNKNOWN. Children join their Agent call's
-# phase by toolUseId; the tick-cost row is reconciled: store = phases + children, transcript = phases.
+# nearest row only takes the last single-phase message's, none is UNKNOWN. A message's cache write moves to the
+# one before it, the first's to first_write=; <phase>.cost = tokens + cached / CACHE_READ_DIV. Children join their
+# Agent call's phase by toolUseId; store = phases + first_write + children, transcript = phases + first_write.
 # --window: an `idle` row with tokens 0 is an idle pass (`passes=`); `launcher` sums the /loopd:dispatch sessions.
-#
 #   tick-phases.sh <transcript> [--store-dir <dir>] [--no-split]
 #   tick-phases.sh --window <from> <to> --bundle <root> [--projects-dir <dir>] [--store-dir <dir>] [--no-split]
-#
+# Every line carries format=FORMAT, so a pre-format window reads as format-less.
 # Exit: 0 printed · 1 UNKNOWN (no jq, unreadable, no Tick id) · 3 usage. Reasoning: tick-oversight-cost/task-001.
 set -uo pipefail
 unset CDPATH
@@ -18,6 +18,16 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 PHASES='
 nearest          read:SCHEMA.md
 nearest          path:projects/*/tasks/*.md
+nearest          ledger-fold.sh   pull
+nearest          resolve-autonomy.sh
+nearest          validate-bundle.sh
+nearest          role-signature.sh
+nearest          sed
+nearest          cat
+nearest          ls
+nearest          grep
+nearest          git              show
+nearest          git              log
 entry            tick-lock.sh     acquire
 entry            ledger-fold.sh   heal
 entry            tick-delta.sh    check
@@ -29,6 +39,7 @@ entry            kb-sync.sh       pull
 entry            fold-terminal-answers.sh
 entry            decision-stamp.sh --self
 entry            git              remote
+entry            tick-idle.sh
 refine           design-inputs.sh
 refine           project-inputs.sh
 refine           fold-answers.sh
@@ -40,6 +51,9 @@ refine           kb-select.sh
 refine           resolve-model.sh  plan-architect
 refine           resolve-effort.sh plan-architect
 refine           verified-facts.sh
+refine           question-dedupe.sh
+refine           well-specified.sh
+refine           refactor-backlog.sh plan-architect
 refine           agent:plan-architect
 refine           read:step-2-refine-drafts.md
 refine           path:projects/*/project.md
@@ -75,6 +89,8 @@ dispatch-monitor session-handoff.sh --owed
 dispatch-monitor session-usage.sh
 dispatch-monitor stall-counter.sh
 dispatch-monitor worktree-create.sh
+dispatch-monitor pr-state-check.sh
+dispatch-monitor refactor-backlog.sh code-architect
 dispatch-monitor claude           --bg
 dispatch-monitor git              worktree
 dispatch-monitor gh               pr
@@ -109,6 +125,8 @@ render           write-snapshot.sh
 render           watch-board.sh
 render           metrics.sh
 render           report-clearance.sh
+render           merge-line.sh
+render           tick-outcome.sh
 render           resolve-config.sh --source
 render           review-next.sh   --merge-row
 render           tick-lock.sh     release
@@ -116,8 +134,10 @@ render           git              push
 render           read:step-8-render.md
 '
 PHASE_NAMES="entry refine dispatch-monitor reflect render UNKNOWN"
+CACHE_READ_DIV=10
+FORMAT=2
 
-usage() { sed -n '7,8p' "$0" >&2; exit 3; }
+usage() { sed -n '8,9p' "$0" >&2; exit 3; }
 unknown() { printf 'tick-phases UNKNOWN%s\n' "${1:+ ($1)}"; exit 1; }
 
 cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
@@ -130,7 +150,7 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/tickphases.XXXXXX")" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/none"
 
-# One file in, one object out: {tick, idle, versions, msgs: {id: {t, c, k: [tool ids], ag: {id: phase}, ph: [phases], r: rule, old}}}.
+# One file in, one object out: {tick, idle, versions, msgs: {id: {i, t, c, w, k: [tool ids], ag: {id: phase}, ph: [phases], r: rule, old}}}.
 SCAN='
 def words: [scan("(?:\"[^\"]*\"|\u0027[^\u0027]*\u0027|\\\\.|[^\\s\"\u0027\\\\])+") | gsub("[\"\u0027]"; "") | gsub("\\\\(?<c>.)"; "\(.c)")];
 def unwrap: until(length == 0 or (.[0] | test("^(bash|sh|zsh|env|exec|command|nohup|time)$") | not);
@@ -163,6 +183,7 @@ reduce (inputs | fromjson? | select(type == "object")) as $l
        | (if .msgs[$m] == null then .msgs[$m].i = (.msgs | length) else . end)
        | (if ($l.message.usage | type) == "object" then
             .msgs[$m].t = ($l.message.usage | usage_of) | .msgs[$m].c = ($l.message.usage.cache_read_input_tokens // 0)
+            | .msgs[$m].w = ($l.message.usage.cache_creation_input_tokens // 0)
           else . end)
        | reduce ($l.message.content[]? | select(.type == "tool_use")) as $b (.;
            .msgs[$m].k += [$b.id] | .msgs[$m].q += ($b | tool_phases)
@@ -175,7 +196,7 @@ reduce (inputs | fromjson? | select(type == "object")) as $l
              else . end)
      else . end)
   | .versions |= unique
-  | .msgs |= with_entries(.value |= {i: (.i // 0), t: (.t // 0), c: (.c // 0), k: (.k // []), ag: (.ag // {}),
+  | .msgs |= with_entries(.value |= {i: (.i // 0), t: (.t // 0), c: (.c // 0), w: (.w // 0), k: (.k // []), ag: (.ag // {}),
       q: ((.q // []) | map(select(.p != null)))})
   | reduce (.msgs | to_entries | sort_by(.value.i)[]) as $e (.last = null;
       ($e.value.q | map(select(.p != "nearest"))) as $q | ($q | map(.p) | unique) as $P
@@ -213,12 +234,13 @@ one() {
   elif bash "$HERE/session-usage.sh" "$sid" --store-dir "$store" --projects-dir "$TMP/none" >/dev/null 2>&1; then src=store
   else src=transcript; fi
   line="$(jq -rn --slurpfile p "$TMP/parent.json" --slurpfile k "$TMP/kids.jsonl" \
-    --arg sid "$sid" --arg src "$src" --arg row "$row" --arg names "$PHASE_NAMES" '
+    --arg sid "$sid" --arg src "$src" --arg row "$row" --arg names "$PHASE_NAMES" \
+    --argjson div "$CACHE_READ_DIV" --arg fmt "$FORMAT" '
     $p[0] as $p | ($names | split(" ")) as $names
     | def share($x; $n; $i): ($x - $x % $n) / $n + (if $i == 0 then $x % $n else 0 end);
-      def own($m): ($m.ph | sort_by(. as $x | $names | index($x))) as $P | ($P | length) as $n
-        | if $n == 0 then [{ph: "UNKNOWN", t: $m.t, c: $m.c}]
-          else [range($n) as $i | {ph: $P[$i], t: share($m.t; $n; $i), c: share($m.c; $n; $i)}] end;
+      def own($m; $t): ($m.ph | sort_by(. as $x | $names | index($x))) as $P | ($P | length) as $n
+        | if $n == 0 then [{ph: "UNKNOWN", t: $t, c: $m.c}]
+          else [range($n) as $i | {ph: $P[$i], t: share($t; $n; $i), c: share($m.c; $n; $i)}] end;
     ([$p.msgs[] | . as $m | (if ($m.ph | length) == 1 then $m.ph[0] else "UNKNOWN" end) as $mp
        | $m.k[] | {key: ., value: {n: ($m.ag[.] // $mp), o: $m.old}}] | from_entries) as $where
     | ([$k[] | select(.s != null) | .a as $a | .s.msgs[].k[] | {key: ., value: $a}] | from_entries) as $inkid
@@ -229,20 +251,24 @@ one() {
     ([$k[] | {a, ok: (.fin and .s != null), top: top(.a; 0), n: total(.)}]) as $kids
     | ($kids | map(select(.ok and .top != null))) as $found
     | ([$found[] | .top as $t | $where[[$k[] | select(.a == $t)][0].id] as $w | {ph: $w.n, o: $w.o, n}]) as $byph
-    | ([$p.msgs[] | own(.)[]]) as $ms
+    | ($p.msgs | to_entries | sort_by(.value.i) | map(.value)) as $seq
+    | ($seq[0].w // 0) as $first
+    | ([range($seq | length) as $j | $seq[$j] as $m | own($m; $m.t - $m.w + ($seq[$j + 1].w // 0))[]]) as $ms
+    | ([$seq[] | own(.; .t)[] | select(.ph == "UNKNOWN") | .t] | add // 0) as $unshifted
     | ([$p.msgs[] | select(.old == "UNKNOWN" and (.ph | length) > 0)]) as $mv
     | ($names | map(. as $n | {key: $n, value: {
         t: ([$ms[] | select(.ph == $n) | .t] | add // 0),
         c: ([$ms[] | select(.ph == $n) | .c] | add // 0),
         ch: ([$byph[] | select(.ph == $n) | .n] | add // 0)}}) | from_entries) as $ph
     | ([$ph[] | .t] | add) as $own | ([$ph[] | .ch] | add) as $kidt
-    | (if $src == "store" then $own + $kidt else $own end) as $sum
+    | (if $src == "store" then $own + $first + $kidt else $own + $first end) as $sum
     | "tick=\($p.tick) session=\($sid) idle=\(if $p.idle then 1 else 0 end) version=\($p.versions | if length == 0 then "-" else join("+") end) "
-      + ([$names[] as $n | "\($n).tokens=\($ph[$n].t) \($n).cached=\($ph[$n].c) \($n).children=\($ph[$n].ch)"] | join(" "))
+      + ([$names[] as $n | "\($n).tokens=\($ph[$n].t) \($n).cached=\($ph[$n].c) \($n).cost=\($ph[$n].t + ($ph[$n].c - $ph[$n].c % $div) / $div) \($n).children=\($ph[$n].ch)"] | join(" "))
       + ([("path", "nearest", "split", "entry") as $r | " moved.\($r)=\([$mv[] | select(.r == $r) | .t] | add // 0)"] | join(""))
+      + " moved.write=\($unshifted - $ph.UNKNOWN.t) first_write=\($first)"
       + " moved.agent=\([$byph[] | select(.o == "UNKNOWN" and .ph != "UNKNOWN") | .n] | add // 0)"
       + " children=\($found | length) children_unfound=\(($kids | length) - ($found | length))"
-      + " source=\($src) row=\($row) sum=\($sum) reconcile=\(if $row == "UNKNOWN" then "UNKNOWN" elif ($row | tonumber) == $sum then "ok" else "mismatch" end)"
+      + " source=\($src) row=\($row) sum=\($sum) reconcile=\(if $row == "UNKNOWN" then "UNKNOWN" elif ($row | tonumber) == $sum then "ok" else "mismatch" end) format=\($fmt)"
   ')" || unknown "cannot combine $t"
   printf '%s\n' "$line"
 }
@@ -297,21 +323,22 @@ while read -r id kind; do
   else missed=$((missed + 1)); fi
 done < "$TMP/ticks"
 
-awk -v from="$from" -v to="$to" -v cov="$covered" -v miss="$missed" -v names="$PHASE_NAMES" '
+awk -v from="$from" -v to="$to" -v cov="$covered" -v miss="$missed" -v names="$PHASE_NAMES" -v fmt="$FORMAT" '
   { delete kv; for (i = 1; i <= NF; i++) { j = index($i, "="); kv[substr($i, 1, j - 1)] = substr($i, j + 1) }
     c = kv["idle"] == 1 ? "idle" : "full"; n[c]++; if (kv["source"] != "pass") ver[kv["version"]]++
-    for (k in kv) if (k ~ /\.(tokens|cached|children)$/ || k ~ /^moved\./ || k == "children" || k == "children_unfound") s[c, k] += kv[k]
+    for (k in kv) if (k ~ /\.(tokens|cached|cost|children)$/ || k ~ /^moved\./ || k == "children" || k == "children_unfound" || k == "first_write") s[c, k] += kv[k]
     src[c, kv["source"]]++; if (kv["reconcile"] == "mismatch") mis[c]++ }
   END {
     v = ""; for (x in ver) v = v (v == "" ? "" : ",") x ":" ver[x]
-    printf "window from=%s to=%s ticks=%d covered=%d not_covered=%d versions=%s\n", from, to, cov + miss, cov, miss, (v == "" ? "-" : v)
+    printf "window from=%s to=%s ticks=%d covered=%d not_covered=%d versions=%s format=%s\n", from, to, cov + miss, cov, miss, (v == "" ? "-" : v), fmt
     np = split(names, P, " ")
     for (ci = 1; ci <= 2; ci++) { c = ci == 1 ? "full" : "idle"; t = n[c] + 0; out = c " ticks=" t
-      for (p = 1; p <= np; p++) for (f = 1; f <= 3; f++) { m = f == 1 ? "tokens" : f == 2 ? "cached" : "children"; k = P[p] "." m
-        out = out " " k "=" s[c, k] + 0 " " k "_mean=" (t ? int(s[c, k] / t + 0.5) : "-") }
-      nm = split("path nearest split entry agent", M, " "); for (i = 1; i <= nm; i++) out = out " moved." M[i] "=" s[c, "moved." M[i]] + 0
-      printf "%s children=%d children_unfound=%d store=%d transcript=%d none=%d mismatch=%d passes=%d\n", out,
-        s[c, "children"], s[c, "children_unfound"], src[c, "store"], src[c, "transcript"], src[c, "none"], mis[c], src[c, "pass"] }
+      tc = 0; for (p = 1; p <= np; p++) { tc += s[c, P[p] ".cost"]; for (f = 1; f <= 4; f++) { m = f == 1 ? "tokens" : f == 2 ? "cached" : f == 3 ? "cost" : "children"; k = P[p] "." m
+        out = out " " k "=" s[c, k] + 0 " " k "_mean=" (t ? int(s[c, k] / t + 0.5) : "-") } }
+      out = out " unknown_share=" (tc ? sprintf("%.1f", 100 * s[c, "UNKNOWN.cost"] / tc) : "-") " first_write=" s[c, "first_write"] + 0
+      nm = split("path nearest split entry write agent", M, " "); for (i = 1; i <= nm; i++) out = out " moved." M[i] "=" s[c, "moved." M[i]] + 0
+      printf "%s children=%d children_unfound=%d store=%d transcript=%d none=%d mismatch=%d passes=%d format=%s\n", out,
+        s[c, "children"], s[c, "children_unfound"], src[c, "store"], src[c, "transcript"], src[c, "none"], mis[c], src[c, "pass"], fmt }
   }' "$TMP/lines"
 
 lb="$(cd -P "$bundle" && pwd -P)"
@@ -326,4 +353,5 @@ while IFS= read -r f; do
     | group_by(.id) | map(.[-1] | select(.ts >= $a and .ts < $z)) | select(length > 0)
     | {t: (map(.u | (.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.output_tokens // 0)) | add),
        c: (map(.u.cache_read_input_tokens // 0) | add)}' "$f" 2>/dev/null
-done < "$TMP/cands" | jq -rs '"launcher sessions=\(length) tokens=\(map(.t) | add // 0) cached=\(map(.c) | add // 0)"'
+done < "$TMP/cands" | jq -rs --argjson div "$CACHE_READ_DIV" --arg fmt "$FORMAT" '(map(.t) | add // 0) as $t | (map(.c) | add // 0) as $c
+  | "launcher sessions=\(length) tokens=\($t) cached=\($c) cost=\($t + ($c - $c % $div) / $div) format=\($fmt)"'
