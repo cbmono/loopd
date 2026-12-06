@@ -789,7 +789,7 @@ echo "== 9d. state-prune — the .loopd size and the next prune, dry, and only u
 # =======================================================================================
 INSTP="$TMP/instp"; mkinstance "$INSTP"
 mb() { mkdir -p "$INSTP/$AB_DIR/$1" && head -c 1100000 /dev/zero > "$INSTP/$AB_DIR/$1/blob"; }
-for d in tracked .mystery "${AB_MERGE_HOLDS#"$AB_DIR"/}" "$(dirname "${AB_NEW_PROJECT_FORM#"$AB_DIR"/}")" \
+for d in tracked .mystery "${AB_MERGE_HOLDS#"$AB_DIR"/}" "${AB_STEP4_HOLDS#"$AB_DIR"/}" "$(dirname "${AB_NEW_PROJECT_FORM#"$AB_DIR"/}")" \
          "${AB_LEDGER_DIR#"$AB_DIR"/}" "${AB_MERGE_HOLDS#"$AB_DIR"/}-old" small; do mb "$d"; done
 : > "$INSTP/$AB_DIR/small/blob"
 GIT -C "$INSTP" add "$AB_DIR/tracked" && GIT -C "$INSTP" commit -qm tracked
@@ -804,7 +804,7 @@ ok "an unowned directory over 1 MB is named, and an exact-key lookalike too" \
   "$(printf '%s\n' "$OUTP" | grep -cE "^    $AB_DIR/(\.mystery|${AB_MERGE_HOLDS#"$AB_DIR"/}-old) [0-9]+ bytes$" | tr -d ' ')" 2
 ok "…under one warning"                                    "$(printf '%s\n' "$OUTP" | grep -cE '^⚠ .{0,4}2 unowned director' | tr -d ' ')" 1
 ok "no tracked, AB_KEYS, file-key parent, log/ or small directory is named" \
-  "$(printf '%s\n' "$OUTP" | grep -cE "^    $AB_DIR/(tracked|${AB_MERGE_HOLDS#"$AB_DIR"/}|$(dirname "${AB_NEW_PROJECT_FORM#"$AB_DIR"/}")|${AB_LEDGER_DIR#"$AB_DIR"/}|small) " | tr -d ' ')" 0
+  "$(printf '%s\n' "$OUTP" | grep -cE "^    $AB_DIR/(tracked|${AB_MERGE_HOLDS#"$AB_DIR"/}|${AB_STEP4_HOLDS#"$AB_DIR"/}|$(dirname "${AB_NEW_PROJECT_FORM#"$AB_DIR"/}")|${AB_LEDGER_DIR#"$AB_DIR"/}|small) " | tr -d ' ')" 0
 ok "check runs the prune dry: the aged file stays, no stamp" \
   "$(yn test -f "$INSTP/$AB_DIR/.scratch/aged.txt")$(yn test -e "$INSTP/$AB_PRUNE_STAMP")" yesno
 printf '%s 1\nprune: 4 files, 99 bytes\n' 2026-01-02T03:04:05Z > "$INSTP/$AB_PRUNE_STAMP"
