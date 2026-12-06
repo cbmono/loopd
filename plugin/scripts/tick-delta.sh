@@ -69,7 +69,9 @@
 #                           with no new head; paged 100 at a time, PR_PAGES at most, and a read
 #                           that stops short is unreadable, never a truncated count), a new
 #                           review (a COMMENTED one moves no decision), a
-#                           new issue comment (a reviewer's rate-limit reply is one), or a
+#                           new issue comment (a reviewer's rate-limit reply is one; of the
+#                           last 20 the newest that is not the repo's configured trigger,
+#                           posted verbatim by an author neither its reviewer nor a Bot), or a
 #                           check run's or status context's state (a status's description too:
 #                           a rate-limited reviewer still says SUCCESS).
 #   session <id> <state> [<status>]  each `session:` on an `in-progress`/`in-review`/`blocked`
@@ -629,7 +631,7 @@ CTX_NODES='totalCount pageInfo{hasNextPage endCursor} nodes{__typename
 PR_QUERY='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){
   state headRefOid reviewDecision mergeable mergeStateStatus reviews(last:1){totalCount nodes{id state submittedAt author{login}}}
   reviewThreads(first:100){totalCount pageInfo{hasNextPage endCursor} nodes{isResolved}}
-  comments(last:1){nodes{id author{login} createdAt}}
+  comments(last:20){nodes{id author{login __typename} body createdAt}}
   commits(last:1){nodes{commit{committedDate statusCheckRollup{contexts(first:100){'"$CTX_NODES"'}}}}}}}}'
 CTX_PAGE='query($o:String!,$r:String!,$n:Int!,$c:String!){repository(owner:$o,name:$r){pullRequest(number:$n){
   headRefOid commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100,after:$c){'"$CTX_NODES"'}}}}}}}}'
@@ -637,10 +639,17 @@ THR_PAGE='query($o:String!,$r:String!,$n:Int!,$c:String!){repository(owner:$o,na
   headRefOid reviewThreads(first:100,after:$c){totalCount pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}'
 PR_PAGES=10
 PR_JQ='def ep: if type == "string" then (try fromdateiso8601 catch "-") else "-" end;
+def trim: sub("^\\s+"; "") | sub("\\s+$"; "");
+def own($tg; $rl): $tg != "" and type == "object" and (.body | type) == "string" and (.body | trim) == $tg
+  and .author.__typename != "Bot" and ((.author.login // "") | ascii_downcase | sub("\\[bot\\]$"; "")) != $rl;
 .data.repository.pullRequest as $p
 | ($p.reviews.nodes // [] | last) as $r
 | ($p.commits.nodes // [] | last) as $c
-| ($p.comments.nodes // [] | last) as $k
+| ($p.comments.nodes | if type == "array" then . else [] end) as $ks
+| ($ks | last) as $l
+| ($ENV.TICK_DELTA_TRIGGER // "" | trim) as $tg
+| ([$ks[] | select(own($tg; $ENV.TICK_DELTA_REVIEWER // "-") | not)] | last) as $kn
+| (if $kn != null then $kn elif ($ks | length) >= 20 then $ks[0] else null end) as $k
 | ($c.commit.statusCheckRollup.contexts // {totalCount: 0, nodes: []}) as $x
 | ($x.nodes // []) as $s
 | $p.reviewThreads as $t
@@ -659,7 +668,7 @@ PR_JQ='def ep: if type == "string" then (try fromdateiso8601 catch "-") else "-"
                   elif .__typename == "StatusContext" then (.state | type) != "string" else true end)
      then "a status context with no name or state"
    elif ($p.comments.nodes | type) != "array" then "comments not a list"
-   elif $k != null and ($k.id // "") == "" then "a comment with no id"
+   elif any($ks[]; type != "object" or (.id // "") == "") then "a comment with no id"
    elif ($t.totalCount | type) != "number" then "no review thread count"
    elif ($t.nodes | type) != "array" then "review threads not a list"
    elif $t.totalCount > ($t.nodes | length) then
@@ -677,7 +686,7 @@ PR_JQ='def ep: if type == "string" then (try fromdateiso8601 catch "-") else "-"
                           else [.context, .state, .description] end] | sort | tojson)"] | join(" ")
        + "\t\($c.commit.committedDate // "-") \([$s[] | select(.isRequired == true and
            (if .__typename == "CheckRun" then .status != "COMPLETED" else .state == "PENDING" or .state == "EXPECTED" end))] | length)"
-       + "\t\($k.id // "-") \($k.createdAt | ep) \($r.author.login // "-" | ascii_downcase | sub("\\[bot\\]$"; "")) \($r.submittedAt | ep)"
+       + "\t\($l.id // "-") \($l.createdAt | ep) \($r.author.login // "-" | ascii_downcase | sub("\\[bot\\]$"; "")) \($r.submittedAt | ep)"
   end'
 
 pr_pages() { # <PAGED JSON> -> the PR_JQ line over every page, or why the read stopped (exit 1)
@@ -706,21 +715,21 @@ pr_pages() { # <PAGED JSON> -> the PR_JQ line over every page, or why the read s
 
 PR_RE='[A-Z]+ [0-9a-f]+ [A-Z_]+ merge=[A-Z_]+/[A-Z_]+ threads=[0-9]+ reviews=[0-9]+:[^ ]+:([A-Z_]+|-) comments=[^ :]+:[^ :]+ status=\[.*\]'
 START="$inst/$AB_TICK_START/pr"
-WCACHE="|"; WAITM=""
-wait_login() { # <owner>/<repo> -> sets WLOGIN: the configured reviewer's login, `-` for none or `qa`; 1 unreadable
+WCACHE=$'\n'; WAITM=""
+wait_login() { # <owner>/<repo> -> sets WLOGIN (configured reviewer's login, `-` for none or `qa`) and WTRIG (its trigger); 1 unreadable
   local k l rc
   k="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
-  case "$WCACHE" in *"|$k="*) l="${WCACHE#*|"$k"=}"; WLOGIN="${l%%|*}"; return 0 ;; esac
-  l=-
+  case "$WCACHE" in *$'\n'"$k"$'\t'*) l="${WCACHE#*$'\n'"$k"$'\t'}"; l="${l%%$'\n'*}"; WLOGIN="${l%%$'\t'*}"; WTRIG="${l#*$'\t'}"; return 0 ;; esac
+  l=-$'\t'
   if grep -qs '"reviewers"' "$inst/instance.config.json"; then
     l="$(bash "$RESOLVE_REVIEWER" --instance "$inst" --configured "$1" 2>"$PERR")"; rc=$?
     case $rc in
-      0) case "$l" in configured$'\t'*) l="${l#*$'\t'}"; l="${l%%$'\t'*}" ;; *) l=- ;; esac ;;
-      1) l=- ;;
+      0) case "$l" in configured$'\t'*$'\t'*) l="${l#*$'\t'}" ;; *) l=-$'\t' ;; esac ;;
+      1) l=-$'\t' ;;
       *) cause "resolve-reviewer.sh exit $rc for $1: $(head -n1 "$PERR")"; return 1 ;;
     esac
   fi
-  WCACHE="$WCACHE$k=$l|"; WLOGIN="$l"
+  WCACHE="$WCACHE$k"$'\t'"$l"$'\n'; WLOGIN="${l%%$'\t'*}"; WTRIG="${l#*$'\t'}"
 }
 wait_expired() { # <url> <login> "<comment id> <comment epoch> <review login> <review epoch>" -> appends to $wout
   local cid cat rl rat now
@@ -939,6 +948,9 @@ $prs"
     command -v gh >/dev/null 2>&1 || { cause "gh not found, and $u is open"; return 1; }
     IFS=/ read -r host owner repo _ num <<<"${u#https://}"
     case "$num" in ''|*[!0-9]*) cause "bad PR URL $u"; return 1 ;; esac
+    TICK_DELTA_REVIEWER=-; TICK_DELTA_TRIGGER=
+    wait_login "$owner/$repo" >/dev/null && { TICK_DELTA_REVIEWER="$WLOGIN"; TICK_DELTA_TRIGGER="$WTRIG"; }
+    export TICK_DELTA_REVIEWER TICK_DELTA_TRIGGER
     # GraphQL, not `gh pr view`: its statusCheckRollup drops a commit status's description,
     # the only field that tells a rate-limited reviewer's SUCCESS from a completed review.
     line="$(gh api graphql --hostname "$host" -f o="$owner" -f r="$repo" -F n="$num" \

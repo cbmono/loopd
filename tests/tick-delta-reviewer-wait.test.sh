@@ -35,6 +35,7 @@ GHDIR="$TMP/gh"; BIN="$TMP/bin"; mkdir -p "$GHDIR" "$BIN"
 cat > "$BIN/gh" <<'EOS'
 #!/usr/bin/env bash
 printf '%s\n' "$*" | cut -c1-30 >> "$GHDIR/calls"
+printf '%s\n' "$*" | grep -o 'comments([^)]*)' >> "$GHDIR/window"
 f="."; while [ $# -gt 0 ]; do case "$1" in --jq) f="$2"; shift 2 ;; *) shift ;; esac; done
 jq -r "$f" "$GHDIR/pr"
 EOS
@@ -47,6 +48,14 @@ pr() { # <state> <comment id> <comment minutes after E0> [review login] [review 
   [ -n "${4:-}" ] && rev="{\"totalCount\":1,\"nodes\":[{\"id\":\"R1\",\"state\":\"COMMENTED\",\"submittedAt\":$at,\"author\":{\"login\":\"$4\"}}]}"
   printf '{"data":{"repository":{"pullRequest":{"state":"%s","headRefOid":"abc1234","reviewDecision":null,"mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","reviewThreads":{"totalCount":0,"nodes":[]},"reviews":%s,"comments":{"nodes":[{"id":"%s","author":{"login":"alice"},"createdAt":"%s"}]},"commits":{"nodes":[{"commit":{"committedDate":"%s","statusCheckRollup":null}}]}}}}}\n' \
     "$1" "$rev" "$2" "$(iso "$3")" "$(iso -5)" > "$GHDIR/pr"
+}
+cm() { # <id> <login> <minutes after E0> <body> [typename] -> one comment node
+  jq -cn --arg i "$1" --arg l "$2" --arg at "$(iso "$3")" --arg b "$4" --arg t "${5:-User}" \
+    '{id: $i, author: {login: $l, __typename: $t}, body: $b, createdAt: $at}'
+}
+prk() { # <comment node>... -> an OPEN PR with exactly these comments, oldest first
+  local ks; ks="$(printf '%s\n' "$@" | jq -cs .)"; pr OPEN X 0
+  jq -c --argjson k "$ks" '.data.repository.pullRequest.comments.nodes = $k' "$GHDIR/pr" > "$GHDIR/pr.t" && mv "$GHDIR/pr.t" "$GHDIR/pr"
 }
 at() { NOW=$((E0 + $1 * 60)); }
 run() { PATH="$BIN:$PATH" GHDIR="$GHDIR" TICK_DELTA_NOW="$NOW" bash "$TD" "$@" --instance "$B" 2>&1; }
@@ -106,6 +115,57 @@ fresh; ok "…so the next check is a DELTA" "$(rc check)" 1
 fresh; ok "digest prints the same wait-expired line" "$(run digest | grep -c "^wait-expired $URL C3\$")" 1
 run record >/dev/null
 ok "record from a first read past the wait keeps its line" "$(grep -c "^wait-expired $URL C3\$" "$B/$AB_STATE_DIR")" 1
+
+TRIG='@dave-bot review'
+H1="$(cm H1 alice 0 'please look')"; T1="$(cm T1 owner 10 "$TRIG")"
+base() { prk "$@"; at 20; fresh; run digest >/dev/null; run record >/dev/null; }
+cmts() { fresh; run digest >/dev/null; grep '^pr ' "$B/$AB_TICK_START/pr" | grep -oE 'comments=[^ ]+'; }
+
+echo "== trigger-only: check stays IDLE inside the wait =="
+prk "$H1"; at 20; fresh; run digest >/dev/null; prk "$H1" "$T1"; run record >/dev/null; fresh
+ok "read, trigger, record, check is IDLE" "$(rc check)" 0
+prk; fresh; run digest >/dev/null; prk "$T1"; run record >/dev/null; fresh
+ok "…with no comment before the trigger" "$(rc check)" 0
+base "$H1"; prk "$H1" "$T1"; fresh; ok "record, then trigger, check is IDLE" "$(rc check)" 0
+prk "$H1" "$(cm T1 owner 10 "  $TRIG"$'\n')"; fresh; ok "…a trigger with surrounding whitespace" "$(rc check)" 0
+QT='@dave-bot review "now" \(x)'
+cfg "$(jq -cn --arg t "$QT" '{login: "dave-bot", trigger: $t}')"
+base "$H1"; prk "$H1" "$(cm T1 owner 10 "$QT")"; fresh
+ok "a trigger text containing a quote is IDLE" "$(rc check)" 0
+prk "$H1" "$(cm T1 owner 10 'other')"; fresh; ok "…and another comment there is a DELTA" "$(rc check)" 1
+cfg '{ "login": "dave-bot", "trigger": "@dave-bot review" }'
+
+echo "== guards: check is a DELTA =="
+for g in "a reviewer reply|$(cm C2 dave-bot 10 'LGTM')" \
+         "a non-trigger comment by the owner's login|$(cm C2 owner 10 'thanks')" \
+         "a comment quoting the trigger|$(cm C2 owner 10 "> $TRIG"$'\n''why?')" \
+         "a comment extending the trigger|$(cm C2 owner 10 "$TRIG please")" \
+         "the trigger text by a Bot author|$(cm C2 coderabbitai 10 "$TRIG" Bot)" \
+         "the trigger text by the reviewer login|$(cm C2 Dave-Bot 10 "$TRIG")"; do
+  base "$H1"; prk "$H1" "${g#*|}"; fresh; ok "${g%%|*}" "$(rc check)" 1
+done
+base "$H1"; prk "$H1" "$(cm H2 alice 5 'one more')" "$T1"; fresh
+ok "a human comment followed by the trigger" "$(rc check)" 1
+ok "…which the comments field names" "$(cmts)" "comments=H2:alice"
+
+echo "== wait crossing on a trigger-only PR =="
+prk "$(cm H0 alice -100 'old')" "$(cm T1 owner 0 "$TRIG")"; at 30; fresh; run digest >/dev/null; run record >/dev/null
+at 61; fresh; ok "past the wait, check is a DELTA" "$(rc check)" 1
+fresh; ok "…with exactly one wait-expired line, the trigger's id" "$(run check | grep -c 'wait-expired')/$(run check | grep -cE "wait-expired $URL T1\$")" "1/1"
+fresh; run digest >/dev/null; run record >/dev/null; fresh; ok "…then record, and check is IDLE" "$(rc check)" 0
+
+echo "== match rule, window, baseline =="
+prk "$H1" "$T1"; ok "the fingerprint records id and login only" "$(cmts)" "comments=H1:alice"
+ok "…never a body" "$(grep -c -e 'please look' -e 'dave-bot review' "$B/$AB_TICK_START/pr" "$B/$AB_STATE_DIR" | awk -F: '{s+=$2} END{print s}')" 0
+cfg '"qa"'; ok "a repo with a qa entry fingerprints the newest comment" "$(cmts)" "comments=T1:owner"
+printf '{}\n' > "$B/instance.config.json"; ok "…and so does one with no reviewers key" "$(cmts)" "comments=T1:owner"
+cfg '{ "login": "dave-bot", "trigger": "@dave-bot review" }'
+: > "$GHDIR/window"; cmts >/dev/null; ok "the query reads the last 20 comments" "$(sort -u "$GHDIR/window")" "comments(last:20)"
+ts=(); for i in $(seq 1 19); do ts+=("$(cm "T$i" owner "$i" "$TRIG")"); done
+prk "$H1" "${ts[@]}"; ok "the newest non-trigger behind 19 triggers" "$(cmts)" "comments=H1:alice"
+prk "${ts[@]}" "$(cm T20 owner 20 "$TRIG")"; ok "all 20 triggers: the oldest trigger's id" "$(cmts)" "comments=T1:owner"
+prk "$H1" '{"author":{"login":"x","__typename":"User"},"body":"b","createdAt":"2026-12-05T10:00:00Z"}' "$T1"; fresh
+ok "a comment with no id anywhere in the window is exit 2" "$(rc check)" 2
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
