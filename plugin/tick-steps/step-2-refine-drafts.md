@@ -89,7 +89,7 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    **Never promote a draft, in any mode — whatever a project's `autonomy` says.** A clean
    draft stays `draft` for the human, who promotes it from its AWAITING promote row with
    `prom`. Under `yolo`, step 8's render marks that row `yolo-clean` when the build draft
-   clears what the loop used to promote on — facts verified, a design drawn, a ran critique
+   clears what the loop used to promote on — facts not `unverified` or `stale`, a design drawn, a ran critique
    receipt and `${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh <task-doc>` exit 0 (design.md's
    `inputs_hash:` current, the project's `decisions:` empty, no `heavily-inferred` trigger).
    The mark is a hint: the main session never promotes on it unprompted. A task whose notes

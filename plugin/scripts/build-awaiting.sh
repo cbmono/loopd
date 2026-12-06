@@ -545,8 +545,8 @@ DEF_CLOSE='all tasks terminal → `/close-project '
 # The `continue` row's sentence is the script's, not the model's: it carries the one line the
 # human pastes to answer, and a per-tick rewording would lose it.
 due="$(bash "$HERE/continue-checkpoint.sh" --instance "$inst" 2>/dev/null)" || due=""
-# Only an answered `held` holds the close row: a helper that fails shows it, as before the delay.
 yolo_on=0; bash "$HERE/resolve-autonomy.sh" --bundle "$inst" >/dev/null 2>&1 && yolo_on=1
+# Only an answered `held` holds the close row: a helper that fails shows it, as before the delay.
 close_held() { [ "$(bash "$HERE/close-delay.sh" --instance "$inst" "$1" 2>/dev/null | cut -f3)" = held ]; }
 
 for pm in "$inst"/projects/*/project.md; do
