@@ -18,6 +18,8 @@
 # then each `dependent-prs.sh` line (`dependent PR <link> will be retargeted on merge`, `dependent PRs: unknown`).
 # `--clear` (required-checks.sh): may this head merge with no review at it? 0 yes — prints and
 # records last-round|qa-head|qa-zero|zero-zero — · 1 hold, the reason on stderr · 2 unknown.
+# A hold from unread threads, reviewer state or input says `cause: <token>` on stderr; the default mode marks
+# it with step4-hold.sh (`bound: …` on stderr at its bound) and clears the PR's marks on any other answer.
 # Reasoning and the table: step-4-advance.md → "What next on a PR" and its merge-path row.
 set -uo pipefail
 unset CDPATH
@@ -48,18 +50,19 @@ decide() {
   # NEXT_KIND is the merge-path kind --clear acts on: review (at the head), qa-head (a QA pass at
   # the head), last-round-coderabbit, last-round-qa, qa-zero or zero-zero.
   say() {
-    local a="$1" why="$2" k="${3:-}"
+    local a="$1" why="$2" k="${3:-}" c="${4:-}"
     if [ "$a" = merge-path ]; then
       case "$thr" in
         0) ;;
-        unknown) a=hold; k=""; why="$why, but the review threads are unread (unknown)" ;;
+        unknown) a=hold; k=""; c=threads-unread; why="$why, but the review threads are unread (unknown)" ;;
         *) a=implementer-round; k=""; why="$why, but $thr unresolved review thread(s) not by the PR author are open: fix or answer, then resolve each" ;;
       esac
     fi
-    echo "review-next: $why" >&2; echo "$a"; NEXT_ANSWER="$a"; NEXT_KIND="$k"
+    echo "review-next: $why" >&2; [ -z "$c" ] || echo "review-next: cause: $c" >&2
+    echo "$a"; NEXT_ANSWER="$a"; NEXT_KIND="$k"; NEXT_CAUSE="$c"
   }
   [ "$rc" = 7 ] && { say rebase-round "the PR conflicts (exit 7)"; return 0; }
-  [ "$rc" = 2 ] && { say hold "reviewer state unreadable (exit 2)"; return 0; }
+  [ "$rc" = 2 ] && { say hold "reviewer state unreadable (exit 2)" "" reviewer-unread; return 0; }
   [ "$rc" = 6 ] && { say implementer-round "$rn's threads are open at the head (exit 6): address them, then merge"; return 0; }
   if [ "$rk" = qa ]; then
     [ "$qar" -eq 0 ] && { say hold "the repo resolves to qa-reviewer and qaRounds is 0: hold for the human"; return 0; }
@@ -128,7 +131,37 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$pr" ] && { [ -z "$clear" ] || [ -z "$mrow" ]; } || { sed -n '6,9p' "$0" >&2; exit 2; }
-unknown() { echo "review-next: $1 — holding" >&2; [ -n "$mrow" ] || echo hold; exit 2; }
+hold_key() {
+  local o="${nwo:-}" n="${num:-}"
+  if [ -z "$n" ] || [ "$o" = "${url:-}" ]; then
+    case "$pr" in
+      http*/pull/*) o="$(printf '%s' "$pr" | sed -E 's#^https?://[^/]+/([^/]+/[^/]+)/pull/.*#\1#')"; n="${pr##*/pull/}"; n="${n%%[!0-9]*}" ;;
+      *) o="$repo"; n="$pr" ;;
+    esac
+  fi
+  printf '%s#%s' "$o" "$n" | grep -Eqx '[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[0-9]+' && printf '%s#%s' "$o" "$n"
+}
+mark() { # <cause|""> — the default mode only
+  local k o
+  [ -z "$clear$mrow" ] && [ -n "${D:-}" ] && k="$(hold_key)" || return 0
+  if [ -n "$1" ]; then
+    o="$("$D/step4-hold.sh" set unread "$k" --instance "$inst" 2>&1)"; [ -z "$o" ] || echo "review-next: $o" >&2
+  else
+    "$D/step4-hold.sh" clear unread "$k" --instance "$inst" 2>/dev/null
+    "$D/step4-hold.sh" clear quota "$k" --instance "$inst" 2>/dev/null
+  fi
+  return 0
+}
+decided() {
+  NEXT_CAUSE=""; decide "$@"; local r=$?
+  [ "$r" = 0 ] || { NEXT_CAUSE=input-unread; echo "review-next: cause: input-unread" >&2; }
+  mark "$NEXT_CAUSE"; exit "$r"
+}
+unknown() {
+  echo "review-next: $1 — holding" >&2
+  [ -n "$mrow" ] || { echo hold; echo "review-next: cause: input-unread" >&2; mark input-unread; }
+  exit 2
+}
 hold() { echo "review-next: hold for the human: $1" >&2; exit 1; }
 [ -z "$head" ] || [[ "$head" =~ ^[0-9a-f]{7,40}$ ]] \
   || unknown "--head $(printf '%s' "$head" | tr -d '[:cntrl:]') is not 7-40 lowercase hex"
@@ -168,7 +201,7 @@ fi
 class="$(printf '%s\n' "$out" | sed -n 's/^class: //p' | head -n 1)"
 case "$rc" in 7|2) [ -z "$mrow" ] || [ "$rc" = 7 ] || unknown "review-clearance.sh exit 2 at the head"
   [ -z "$clear$mrow" ] || hold "review-clearance.sh exit $rc at the head"
-  decide rc="$rc" crr="$crr" qar="$qar" crd=0 qad=0 rk="$rk" rl="$rl"; exit $? ;; esac
+  decided rc="$rc" crr="$crr" qar="$qar" crd=0 qad=0 rk="$rk" rl="$rl" ;; esac
 
 crd="$("$D/review-rounds.sh" "$num" --for coderabbit --repo "$nwo" --instance "$inst" 2>/dev/null)"
 [ $? -le 1 ] || unknown "${rl:-CodeRabbit} round count unreadable"
@@ -216,7 +249,7 @@ case "$thr" in ''|*[!0-9]*) thr=unknown ;; esac
 
 facts=(rc="$rc" class="${class:--}" crr="$crr" qar="$qar" crd="$crd" qad="$qad" \
        qlast="$qlast" qhead="$qhead" qrec="$qrec" thr="$thr" rk="$rk" rl="$rl" req="$req")
-[ -n "$clear$mrow" ] || { decide "${facts[@]}"; exit $?; }
+[ -n "$clear$mrow" ] || decided "${facts[@]}"
 
 # --- --merge-row: the 🔀 row's whole --merge value, or nothing --------------------------------
 if [ -n "$mrow" ]; then
