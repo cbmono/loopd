@@ -502,6 +502,27 @@ GIT -C "$INST" checkout -q HEAD~1 -- projects; rm -f "$INST/projects/proj-a/task
 GIT -C "$INST" add -A && GIT -C "$INST" commit -qm unsessions
 WITH record
 
+echo "== a task step 4 parks is set blocked, and blocked is quiet =="
+SG=77777777-aaaa-bbbb-cccc-000000000007; T7="$INST/projects/proj-a/tasks/t7.md"
+t7() { printf -- '---\ntype: Task\nkind: build\nstatus: %s\n%spr: []\n---\n' "$1" "${2:+session: $2
+}" > "$T7"; GIT -C "$INST" add -A && GIT -C "$INST" commit -qm "t7 $1"; }
+why7() { "$@" 2>&1 | sed -n 's#^DELTA: projects/proj-a/tasks/t7.md is in-progress with no live session to watch (\(.*\)).*#\1#p'; }
+printf '%s working\n' "$S1" > "$CLDIR/states"
+t7 in-progress "$SG"; CLW record
+ok "an in-progress task whose session is gone is a DELTA" "$(crun check)" "rc:1 DELTA: proje"
+ok "…naming the gone session"                   "$(why7 CLW check)" gone
+t7 blocked "$SG"; CLW record
+ok "…set blocked and re-recorded, check is IDLE" "$(crun check)" "rc:0 IDLE: finger"
+t7 in-progress; CLW record
+ok "no-session still gives exit 1"              "$(why7 CLW check; echo "rc:${PIPESTATUS[0]}")" "no-session
+rc:1"
+t7 in-progress "$SG"
+rm -rf "$INST/$AB_TICK_START"; PATH="$NOCL" GHDIR="$GHDIR" "$SH" record --instance "$INST" >/dev/null 2>&1
+ok "sessions-unavailable still gives exit 1"    "$(why7 env PATH="$NOCL" GHDIR="$GHDIR" "$SH" check --instance "$INST"; echo "rc:${PIPESTATUS[0]}")" "sessions-unavailable
+rc:1"
+rm -f "$T7"; GIT -C "$INST" add -A && GIT -C "$INST" commit -qm unt7
+WITH record
+
 echo "== an unreadable new value is no answer: exit 2, and the record is never a match =="
 T100="$(jq -nc '{totalCount: 100, nodes: [range(100) | {isResolved: true}]}')"
 prj 7 OPEN abc1234 NONE "" "" "" "" "$T100"
