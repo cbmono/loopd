@@ -36,7 +36,8 @@
 # the MODEL. What the human got was a machine's scaffolding around a list that `/<plugin>:dispatch`
 # and the board both render better, at the moment they are deciding where to look. So the
 # human's copy keeps ONE COUNT LINE and the model's copy keeps the transcript (needs-you-block.sh's
-# block, unchanged), the fence and the closing instruction, in place and unweakened (`model_only` below, and §6).
+# block, unchanged), the fence and the closing instruction, in place and unweakened
+# (`model_only` below, and §6).
 #
 # THE SECOND DIVERGENCE IS §7'S `Ready to dispatch` LINE, AND IT IS THE SAME ARGUMENT READ
 # FROM THE OTHER END. That line is an input to a rule the SESSION executes, and it was

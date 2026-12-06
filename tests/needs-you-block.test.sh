@@ -3,9 +3,9 @@
 # needs-you-block.test.sh — plugin/scripts/needs-you-block.sh is the one Needs-you renderer: every
 # empty and failure state with its text and exit code, --rows-only with no gh read, whats-up.sh's
 # stdout carrying its stdout as contiguous lines over tests/fixtures/needs-you-block/ (tick-reap.sh's
-# half is in tick-bg-session.test.sh), session-banner.sh's model fence equal to it, the all-at-once line only from ab_all_at_once, and the bash
-# half of the pane parity fixture NEEDS_PARITY in plugin/hooks/tests/pane.test.ts. ok() compares
-# actual to expected.
+# half is in tick-bg-session.test.sh), session-banner.sh's model fence equal to it, the all-at-once
+# line only from ab_all_at_once, and the bash half of the pane parity fixture NEEDS_PARITY in
+# plugin/hooks/tests/pane.test.ts. ok() compares actual to expected.
 set -uo pipefail
 unset TICK_LOCK_STALE_MINUTES TICK_CLAIMANT
 
