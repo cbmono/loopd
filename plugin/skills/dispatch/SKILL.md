@@ -148,7 +148,8 @@ form, then step 5; `once` ⇒ a single tick (`--as launcher`); `dry-run` ⇒ the
 
    Exit **5**: run it again; **1**: budget spent, the next `/loopd:dispatch` reaps it; **4**,
    **2**: step 0's. The `COST:` footer is `agent-usage.sh fmt` over the numbers `session-usage.sh` reads from the ended tick session's transcript. There is no model name in it; `usage UNKNOWN` ⇒ print no footer at all. The tick report ONLY. After a compaction, step 0 and `.tick-lock` answer what is in flight
-   (`project-manager.md` step 0.5). There is no step 2b.
+   (`project-manager.md` step 0.5, `docs/pm-design.md#launcher-step-2`). There is no step 2b
+   (`docs/pm-design.md#launcher-advisor`).
 
 3. **On completion**, end the pass; under a cron or interval `/loop` schedule **nothing**.
    **Only under `/loop`'s dynamic mode**: `ScheduleWakeup`, `delaySeconds` = the gap,
