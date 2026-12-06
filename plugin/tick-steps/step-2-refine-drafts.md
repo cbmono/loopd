@@ -86,18 +86,15 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    added beside. **Never rewrite one that reads `verified` or `stale`**: a `stale` one stays until a human deletes it, and a draft that is not a build draft gets
    no section. `unknown` (no clone, a failed fetch) writes nothing and is reported.
 
-   **Promotion follows the owning project's `autonomy`** (see Authority boundaries):
-   leave it `draft` for the human unless that project delegates promotion and
-   `AUTONOMY.md` defines the mode. A delegated promotion of a build draft runs
-   `verified-facts.sh <task-doc>` immediately before it and promotes only on exit 0.
-   **Under `yolo` only, a build draft may be promoted while its approach and project
-   critiques still run** — a `gated` project keeps them before the human's promote — when
-   `${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh <task-doc>` exits 0 after this tick's
-   redraw: design.md's `inputs_hash:` is current, the project's `decisions:` is empty and the
-   newest refine line's `trigger:` names no `heavily-inferred`. Write
-   `* <ISO 8601> early promote: critiques running` under `# Notes` with the status write, and
-   launch a critique it has no receipt for in the same message. Exit 1 names the failing
-   check: the draft waits for its critiques as before. **Every refine line of a build draft
+   **Never promote a draft, in any mode — whatever a project's `autonomy` says.** A clean
+   draft stays `draft` for the human, who promotes it from its AWAITING promote row with
+   `prom`. Under `yolo`, step 8's render marks that row `yolo-clean` when the build draft
+   clears what the loop used to promote on — facts verified, a design drawn, a ran critique
+   receipt and `${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh <task-doc>` exit 0 (design.md's
+   `inputs_hash:` current, the project's `decisions:` empty, no `heavily-inferred` trigger).
+   The mark is a hint: the main session never promotes on it unprompted. A task whose notes
+   already carry `* <ISO 8601> early promote: critiques running` (written by an older loop)
+   is still read by `merge-hold.sh` and `tick-delta.sh`. **Every refine line of a build draft
    ends `· trigger: <none|multi-file|heavily-inferred>`** (both, comma-separated, when both
    hold) — the approach critique's trigger as you judged it.
 
@@ -274,8 +271,8 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    its `acceptance_criteria` had to be heavily inferred — you **must** dispatch the
    `loopd:plan-architect` agent on the task's `# Context` + `acceptance_criteria`, plus
    its project's `need:`, `success_criteria` and its sibling tasks' titles,
-   **before the human is asked to promote** — under `yolo`, beside the early promote
-   `well-specified.sh` allows (Promotion, above). It ships in the `loopd` plugin beside you
+   **before the human is asked to promote** — under `yolo` too, where its ran receipt is
+   what lets the promote row read `yolo-clean` (Promotion, above). It ships in the `loopd` plugin beside you
    and resolves only under that namespace — a bare `plan-architect` does NOT resolve;
    skip silently if absent (an older plugin that does not ship it): mandatory on its
    trigger is not mandatory to exist, and a missing critic never parks a task. On that trigger it runs: not a judgement call, not a budget call.

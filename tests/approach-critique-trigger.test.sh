@@ -140,7 +140,7 @@ ok "…only there"                         "$(in_block 'only there: never `open_
 ok "…in the field's defined shape"       "$(in_block '<ISO 8601> · <the concern, as a question>')" yes
 ok "…triaged in the tick it returns in"  "$(in_block 'triage the list in the tick it returns in, before step 8')" yes
 ok "…the old later-tick triage is gone"  "$(in_block 'triage the list on a later tick')" no
-ok "…under yolo beside an early promote" "$(in_block 'under `yolo`, beside the early promote')" yes
+ok "…under yolo too, for the yolo-clean mark" "$(in_block 'under `yolo` too, where its ran receipt')" yes
 ok "…never blocking promotion"           "$(in_block 'does not block promotion')" yes
 ok "…never a row in AWAITING.md"         "$(in_block 'puts no row in `AWAITING.md`')" yes
 ok "…and no validator reads it"          "$(in_block 'no validator reads it')" yes

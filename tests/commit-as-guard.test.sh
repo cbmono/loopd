@@ -89,6 +89,25 @@ check "ready -> in-progress (not an added ready line)" allow project-manager pro
 setup; task "projects/delegated-proj/tasks/task with spaces.md" build ready
 check "path with spaces, yolo+build -> blocked" block project-manager "projects/delegated-proj/tasks/task with spaces.md"
 
+refused() { # <name> <path> — the guard itself refuses, not some later step
+  git add -- "$2" >/dev/null
+  local out; out="$("$SCRIPT" project-manager "test: $1" -- "$2" 2>&1)"
+  if grep -q "may not promote these tasks" <<<"$out"; then
+    printf '  PASS  %-52s (refused)\n' "$1"; pass=$((pass+1))
+  else
+    printf '  FAIL  %-52s not refused by the guard: %s\n' "$1" "$(head -2 <<<"$out" | tr '\n' '|')"; fail=$((fail+1))
+  fi
+  git reset -q --hard HEAD >/dev/null 2>&1 || true
+}
+setup; task "projects/delegated-proj/tasks/t$(printf '\303\251').md" build ready
+refused "a non-ASCII path (git quotes it)" "projects/delegated-proj/tasks/t$(printf '\303\251').md"
+setup; task "projects/delegated-proj/tasks/t[1].md" build ready
+refused "a glob-character path is read literally" "projects/delegated-proj/tasks/t[1].md"
+setup; printf 'type: Task\nkind: build\nstatus: "ready"\n' > projects/delegated-proj/tasks/t1.md
+refused "a quoted ready" projects/delegated-proj/tasks/t1.md
+setup; printf 'type: Task\nkind: build\nstatus: ready # go\n' > projects/delegated-proj/tasks/t1.md
+refused "a ready with a trailing comment" projects/delegated-proj/tasks/t1.md
+
 setup; task "projects/gated-proj/tasks/task with spaces.md" build ready
 check "path with spaces, gated -> blocked" block project-manager "projects/gated-proj/tasks/task with spaces.md"
 

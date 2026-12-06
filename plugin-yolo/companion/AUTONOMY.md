@@ -38,11 +38,11 @@ Most ticks never need it.
 
 # Mode: `yolo`
 
-One mode, deliberately. `yolo` runs a project **all-out** — it delegates *both* gates,
-browser writes, and a critique concern that carries a recommendation.
-There is no partial variant, and adding ask-first carve-outs
-on top of it is a mistake we already made and reverted: a loop that self-promotes and
-self-merges but stops to ask about a form submit is inconsistent without being safer. The
+One mode, deliberately. `yolo` runs a project **all-out** — it delegates the merge gate,
+browser writes, and a critique concern that carries a recommendation, and it marks a clean
+draft for the owner's promote. There is no partial variant, and adding ask-first carve-outs
+on top of it is a mistake we already made and reverted: a loop that self-merges but stops
+to ask about a form submit is inconsistent without being safer. The
 questions that still reach the human ("Questions under `yolo`") are not such a carve-out:
 each is a decision this mode never held.
 
@@ -50,7 +50,7 @@ What it delegates, and to what anchor:
 
 | Gate | Under `gated` | Under `yolo` | Anchor that replaces the human |
 |---|---|---|---|
-| Promote `draft → ready` | Human only | The loop may promote | The draft is fully refined (`acceptance_criteria` filled) with an **empty** `open_questions` |
+| Promote `draft → ready` | Human only | Human only — the tick marks a clean draft `yolo-clean` on its promote row | None: the owner promotes with `prom` |
 | Merge the PR | Human only | The loop may merge | Independent clearance + required checks green at the exact verified SHA (below) |
 | Browser writes | Ask first | Permitted without asking | The task itself — a write nobody asked for is still out of scope |
 | A critique concern carrying a recommendation | Human answers | The loop takes the recommendation | The critic's class tag `none`, read by core's `yolo-default.sh`, and a `D<n>` the owner can overturn |
@@ -67,17 +67,20 @@ every mode" below.
 
 ## Promotion under `yolo`
 
-The loop may set `ready` on a **`kind: build`** draft that is fully refined
-(`acceptance_criteria` filled) and whose `open_questions` is **empty**. Anything with an
-open question stays `draft`: the loop empties that list only by the rule in "Questions under
-`yolo`", and every question that rule escalates waits for the human — that is not
-negotiable, because no amount of autonomy substitutes for an answer only the human has.
+**The tick never writes `ready`.** It leaves a clean **`kind: build`** draft as an
+AWAITING promote row marked `yolo-clean`, and the owner promotes it by typing `prom` —
+through the same promotion script as any other row. The main session never promotes a
+`yolo-clean` row unprompted: promote is never inferred.
 
-**The loop may promote while its approach and project critiques still run** only when
-core's `${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh <task-doc>` exits 0 — design.md
-current, every project `D<n>` acknowledged, no heavily-inferred trigger; otherwise the
-critiques come first, as under `gated`. A concern that lands later holds the merge, never
-the working round (core's step 2, "A concern that lands after promotion").
+Core's `build-awaiting.sh` marks the row `yolo-clean` only when all of these hold:
+`acceptance_criteria` filled, `open_questions` **empty**, facts not `unverified` or
+`stale`, a design drawn, a ran critique receipt in `advisor_notes`, and core's
+`${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh <task-doc>` exits 0 — design.md current,
+every project `D<n>` acknowledged, no heavily-inferred trigger. Anything with an open
+question gets no promote row: the loop empties that list only by the rule in "Questions
+under `yolo`", and every question that rule escalates waits for the human. A task an older
+loop promoted early still has its merge held until a ran receipt lands (core's step 2,
+"A concern that lands after promotion").
 
 ## Questions under `yolo`
 
@@ -115,12 +118,11 @@ an answer the human gave**: until the owner acknowledges it, it settles no later
 and re-asking it is not an overturn. A taken default is written only while the tick lock
 is held: outside a tick the script prints `escalate no-tick-lock` and writes nothing.
 
-**Nor without verified facts.** Immediately before promoting, run
-`${CLAUDE_PLUGIN_ROOT}/scripts/verified-facts.sh <task-doc>` and promote only on **exit 0**: `missing`, `stale`
-and `unknown` all leave the draft for the human, whose promote row AWAITING.md marks
-`unverified` or `stale`. Under `gated` nothing here blocks the human; the row is only marked.
+**Nor without verified facts.** `${CLAUDE_PLUGIN_ROOT}/scripts/verified-facts.sh <task-doc>`
+`missing`, `stale` and `unknown` mark the promote row `unverified` or `stale` instead of
+`yolo-clean`. Under `gated` nothing here blocks the human; the row is only marked.
 
-**`kind: research` tasks are never auto-promoted.** They are human-driven by definition
+**`kind: research` rows are never marked `yolo-clean`.** They are human-driven by definition
 (`SCHEMA.md`), so `yolo` is near-inert on a research project — expected, not a bug.
 
 ## Merge under `yolo`

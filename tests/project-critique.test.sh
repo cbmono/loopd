@@ -40,8 +40,8 @@ ok "the DELTA is stated whatever the statuses"     "$(in_block 'whatever its tas
 ok "…a pause defers the dispatch"                  "$(in_block 'A paused project defers the dispatch** (`project-paused.sh` exit 1)')" yes
 ok "…never the triage"                             "$(in_block 'Triage of concerns already recorded is your own write and is not deferred')" yes
 ok "…it gates no promotion"                        "$(in_block 'It gates no promotion')" yes
-ok "…a yolo draft may be promoted while it still runs" \
-   "$(grep -c 'critiques still run' "$PM" | awk '$1>0{print "yes"}')" yes
+ok "…no yolo draft is promoted while it still runs" \
+   "$(grep -c 'critiques still run' "$PM")" 0
 ok "…and counts against maxAgentsInFlight"         "$(in_block 'counts against `maxAgentsInFlight`')" yes
 ok "the task critique's brief sees the project" \
    "$([ "$(grep -cF 'its project'"'"'s `need:`, `success_criteria` and its sibling tasks'"'"' titles' "$PM")" -gt 0 ] && echo yes || echo no)" yes

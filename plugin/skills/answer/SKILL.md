@@ -127,8 +127,8 @@ committed as you. Exit 3 and 4 read as above. It never dispatches: the next tick
    to `<bundle root>/tmp/answer.txt` and `… answer.sh <project.md> D<n> --text-file <that path>`
    — never by hand. The entry stays in `decisions:`; the next tick folds it. Exits read as step 3.
 5. **Report** which tasks became clean (empty `open_questions`). Under `gated` they're
-   now promotable by the human; where the project delegates promotion (`AUTONOMY.md`), a later `/loopd:dispatch` tick re-bakes
-   the answers, then may auto-promote the clean **build** tasks (research stays human-driven). This command
+   now promotable by the human; under `yolo` (`AUTONOMY.md`), a later `/loopd:dispatch` tick re-bakes
+   the answers and marks a clean **build** task's promote row `yolo-clean` — the human still promotes it. This command
    **only answers questions** — it never promotes,
    dispatches, or merges.
    Name every question left to the loop and every decision acknowledged or overturned.

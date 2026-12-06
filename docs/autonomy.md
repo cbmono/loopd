@@ -2,7 +2,7 @@
 
 By default loopd keeps two gates for the human: **promote** a `draft` to `ready`,
 and **merge** the PR (build) or **approve** the deliverable (research). Delegating
-either one is optional, and off unless you install it.
+the merge is optional, and off unless you install it; promotion stays yours in every mode.
 
 **Normative source:** [`plugin-yolo/companion/AUTONOMY.md`](../plugin-yolo/companion/AUTONOMY.md)
 defines the modes; [`plugin/seed/SCHEMA.md`](../plugin/seed/SCHEMA.md) → "Independent verification gate"
@@ -31,8 +31,9 @@ for such a bundle it is the whole of turning it off. A bundle with its own root
 `AUTONOMY.md` keeps delegating regardless (root wins, below); delete that file to turn
 it off there. **Disabling it in
 `/plugin` is not**: `resolve-autonomy.sh` reads `installed_plugins.json`, what is
-installed, so a disabled companion still delegates. `commit-as.sh` gates
-its promotion guard on the same lookup, fail-closed. Full reasoning, including the one
+installed, so a disabled companion still delegates. `build-awaiting.sh` marks a promote
+row `yolo-clean` on the same lookup, fail-closed; `commit-as.sh` refuses every agent-role
+promotion whatever it says. Full reasoning, including the one
 hazard the pattern does not cover:
 [conventions.md invariant 4](conventions.md#4-a-capability-some-deployments-must-not-have-should-be-one-deletable-file).
 
@@ -61,7 +62,7 @@ that it may ADD behaviour but never remove a core gate) is in
 | Mode | Promotion | Merge | Browser writes |
 |---|---|---|---|
 | `gated` (default, and the only mode when `AUTONOMY.md` is absent) | you | you | ask first |
-| `yolo` | auto-promotes fully-refined build drafts with no open questions; research stays human-driven | merges on an independent clearance + fully green CI, at the exact verified commit | permitted |
+| `yolo` | you, by `prom` on a promote row marked `yolo-clean` (a clean build draft: no open questions, facts verified, a ran critique, `well-specified.sh` exit 0); research is never marked | merges on an independent clearance + fully green CI, at the exact verified commit | permitted |
 
 There is **no partial variant, on purpose.** `yolo` is all-out. Don't reintroduce an
 ask-first carve-out on top of it — carving out the browser while the loop self-merges is
@@ -420,7 +421,7 @@ artifact's text says.
 
 A project can let its role agents drive a real browser via Claude for Chrome
 (`browser: claude-for-chrome`). Where a mode delegates them, browser **writes** are
-permitted (forms included) — the loop already self-promotes and self-merges, so carving
+permitted (forms included) — the loop already self-merges, so carving
 out the browser would be inconsistent. Under `gated`, ask first. Read-only navigation and
 screenshots need no permission either way.
 

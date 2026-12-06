@@ -82,6 +82,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/counts.sh" || exit 2
 . "$HERE/lib/rebake-owed.sh" || exit 2
+. "$HERE/lib/critique-receipt.sh" || exit 2
 usage() { echo "Usage: $(basename "$0") [--instance DIR] [--out FILE] [--trailer PATH=TEXT]... [--merge PATH=LINK]... [--held PATH=WHY LINK]... [--note PATH=TEXT]... [--facts PATH=VERDICT]... [--carry [--touched PATH]... [--drop-merged PATH]...]" >&2; exit 2; }
 fail3() { echo "build-awaiting: $1" >&2; exit 3; }
 
@@ -455,6 +456,16 @@ design_mark() { # <task> <project.md> -> "no design yet · " or nothing
     || printf 'no design yet · '
 }
 
+# A yolo build draft that clears every precondition the loop used to promote on: the owner
+# still promotes it with `prom` (AUTONOMY.md → "Promotion under `yolo`").
+yolo_mark() { # <task> -> "yolo-clean · " or nothing
+  [ "$yolo_on" = 1 ] && [ "$cur_yolo" = 1 ] || return 0
+  [ "$(fmfirst "$1" kind | tr -d "\"'" | sed 's/[[:space:]]*$//')" = build ] || return 0
+  entries "$1" advisor_notes 2>/dev/null | grep . | grep -qvE "$CRITIQUE_NOT_RUN" || return 0
+  bash "$HERE/well-specified.sh" "$1" >/dev/null 2>&1 || return 0
+  printf 'yolo-clean · '
+}
+
 # A row is `* <glyph> **<verb>** #<id> — [<title>](<link>) · <trailer>` and nothing else
 # (the id's one place: lib/row-id.awk). One writer for every row, so a new verb cannot arrive
 # with a new marker: session-banner.sh greps the `* ` literally.
@@ -535,6 +546,7 @@ DEF_CLOSE='all tasks terminal → `/close-project '
 # human pastes to answer, and a per-tick rewording would lose it.
 due="$(bash "$HERE/continue-checkpoint.sh" --instance "$inst" 2>/dev/null)" || due=""
 # Only an answered `held` holds the close row: a helper that fails shows it, as before the delay.
+yolo_on=0; bash "$HERE/resolve-autonomy.sh" --bundle "$inst" >/dev/null 2>&1 && yolo_on=1
 close_held() { [ "$(bash "$HERE/close-delay.sh" --instance "$inst" "$1" 2>/dev/null | cut -f3)" = held ]; }
 
 for pm in "$inst"/projects/*/project.md; do
@@ -549,6 +561,7 @@ for pm in "$inst"/projects/*/project.md; do
     add "📥" inputs "" "$(title_of "$pm")" "${pm#"$inst"}" \
       "add your files to \`projects/$slug/sources/\` — the next tick releases it and refines from them · no files after all ⇒ set \`inputs: now\` in project.md"
   fi
+  cur_yolo=0; [ "$(fmfirst "$pm" autonomy | tr -d "\"'" | sed 's/[[:space:]]*$//')" = yolo ] && cur_yolo=1
   cur_design=""; [ -f "$(dirname "$pm")/design.md" ] && cur_design="${pm%project.md}design.md" && cur_design="${cur_design#"$inst"}"
 
   for f in "$(dirname "$pm")"/tasks/*.md; do
@@ -615,7 +628,8 @@ EOF
         crit="$(entries "$f" acceptance_criteria)" || fail3 "cannot read acceptance_criteria in $rel"
         rb=1; [ "$carry" = 0 ] || { rebake_owed "$f"; rb=$?; }
         if [ "$qn" = 0 ] && [ -n "$crit" ] && [ "$rb" = 1 ]; then
-          add "✅" prom "" "$t" "$rel" "$(facts_mark "$f" "$rel")$(design_mark "$f" "$pm")${trail:-$DEF_PROM}"
+          pm_mark="$(facts_mark "$f" "$rel")$(design_mark "$f" "$pm")"; [ -n "$pm_mark" ] || pm_mark="$(yolo_mark "$f")"
+          add "✅" prom "" "$t" "$rel" "$pm_mark${trail:-$DEF_PROM}"
         fi ;;
       blocked)
         add "⛔" unblock "" "$t" "$rel" "${trail:-$DEF_UNBLOCK}" ;;

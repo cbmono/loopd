@@ -455,15 +455,20 @@ if [ "$role" != "human" ]; then
   violations=""
   # Fail CLOSED if git errors: an empty list would let a promotion through unchecked.
   # Read through the selected index, so a sibling agent's staged promotion is not judged here.
-  if ! staged_list="$(gitx diff --cached --name-only -- projects)"; then
+  if ! staged_list="$(gitx diff --cached --name-only -z -- projects | tr '\0' '\n')"; then
     echo "error: could not list staged files (git diff failed) — refusing to commit as" >&2
     echo "       role '$role' (fail closed). Fix the repo state and retry." >&2
     exit 3
   fi
   while IFS= read -r staged_file; do
     [ -n "$staged_file" ] || continue
-    gitx diff --cached -U0 -- "$staged_file" \
-      | grep -qiE '^\+status:[[:space:]]*ready[[:space:]]*$' || continue
+    if ! staged_diff="$(gitx diff --cached -U0 -- ":(literal)$staged_file")" || [ -z "$staged_diff" ]; then
+      violations="${violations}  - ${staged_file} (its staged diff could not be read)
+"
+      continue
+    fi
+    printf '%s\n' "$staged_diff" \
+      | grep -qiE "^\+status:[[:space:]]*[\"']?ready[\"']?[[:space:]]*(#.*)?\$" || continue
     violations="${violations}  - ${staged_file}
 "
   done <<EOF2
