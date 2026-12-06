@@ -6,10 +6,12 @@
 # fire whose reap then prints no `tick-wanted … · cron` line (a `capped` one included) ends after the reap.
 #   dispatch-pass.sh [--gap <gap>] [--extra] [--instance DIR]
 # Prints the reaper's lines and `stage: <reap|acquire|check|idle|spawn> rc=<n>` lines; the LAST one is the
-# outcome, and the exit is its rc. Reasoning: dispatcher-in-code/task-001 (D1, D4-D6).
+# outcome, and the exit is its rc. A spawn first appends `check: rc=<n> · <check's first line>` to the lock.
+# Reasoning: dispatcher-in-code/task-001 (D1, D4-D6), loopd-orchestration-cost-and-consistency/task-004.
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+. "$HERE/bundle-paths.sh" || exit 3
 
 inst="."; gap="10m"; extra=""
 while [ $# -gt 0 ]; do
@@ -49,13 +51,16 @@ if [ -f "$HERE/tick-delta.sh" ]; then
   out="$(bash "$HERE/tick-delta.sh" check --instance "$inst" --gap "$gap" 2>&1)"; rc=$?
 else out=""; rc=127; fi
 echo "stage: check rc=$rc"
+first="$(head -n1 <<<"$out")"; why="rc=$rc${first:+ · $first}"
 if [ "$rc" -eq 0 ]; then
   say "$out"
   out="$(bash "$HERE/tick-idle.sh" --instance "$inst" --tick-id "$id" 2>&1)"; rc=$?
   say "$out"
   [ "$rc" -eq 1 ] || { release; end idle "$rc"; }
   echo "stage: idle rc=1"
+  owed="$(grep -m1 '^full tick owed:' <<<"$out")"; why="$why${owed:+ · $owed}"
 fi
+printf 'check: %s\n' "$why" >> "$inst/$AB_LOCK" 2>/dev/null
 
 held=0
 out="$(bash "$HERE/tick-spawn.sh" --instance "$inst" --tick "$id" --gap "$gap" 2>&1)"; rc=$?

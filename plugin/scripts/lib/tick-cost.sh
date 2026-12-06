@@ -1,6 +1,7 @@
 # tick-cost.sh — sourced, never run: the ONE writer of AB_TICK_COST/ticks.tsv rows, for tick-reap.sh
 # (a reaped tick session) and tick-idle.sh (an idle pass with no session, tokens 0). Needs bundle-paths.sh.
-# Row: id, tokens, tools, ms, reaped at, wanted (extra fires this row consumes), idle|full.
+# Row: id, tokens, tools, ms, reaped at, wanted (extra fires this row consumes), idle|full[, why spawned —
+# the lock's `check:` line, which dispatch-pass.sh writes before a spawn].
 
 # <instance> — the state dir, created with its self-ignoring .gitignore
 tick_cost_dir() {
@@ -15,13 +16,13 @@ tick_cost_pending() {
   echo "$n"
 }
 
-# <instance> <tick id> <tokens> <tools> <ms> <idle|full> — appends one row, consumes wanted.pending,
+# <instance> <tick id> <tokens> <tools> <ms> <idle|full> [<why>] — appends one row, consumes wanted.pending,
 # keeps the newest TICK_COST_ROWS (4320); never fails its caller
 record_cost() {
-  local d="$1/$AB_TICK_COST" f tmp="" w
-  f="$d/ticks.tsv"; w="$(tick_cost_pending "$1")"
+  local d="$1/$AB_TICK_COST" f tmp="" w why="${7:-}" fmt='%s\t%s\t%s\t%s\t%s\t%s\t%s'
+  f="$d/ticks.tsv"; w="$(tick_cost_pending "$1")"; why="${why//$'\t'/ }"; [ -z "$why" ] || fmt="$fmt\t%s"
   { tick_cost_dir "$1" \
-    && printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$2" "$3" "$4" "$5" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$w" "$6" >> "$f" \
+    && printf "$fmt\n" "$2" "$3" "$4" "$5" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$w" "$6" ${why:+"$why"} >> "$f" \
     && rm -f "$d/wanted.pending" \
     && [ "$(wc -l < "$f")" -gt "${TICK_COST_ROWS:-4320}" ] && tmp="$(mktemp "$f.XXXXXX")" \
     && tail -n "${TICK_COST_ROWS:-4320}" "$f" > "$tmp" && mv "$tmp" "$f"; } 2>/dev/null

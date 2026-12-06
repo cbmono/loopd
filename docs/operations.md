@@ -990,7 +990,8 @@ the loop stops being the thing that notices.
 **Each fire is one script call, and an idle fire starts no `claude` session.** Under the cron
 or an interval `/loop`, the skill runs `scripts/dispatch-pass.sh --gap <gap>`: the reaper, the
 mint, `acquire --as loop`, then `tick-delta.sh check`. Any check exit but 0 spawns the tick as
-before. Exit 0 runs the tick's idle path in shell (`scripts/tick-idle.sh`: the session sweep,
+before, and first appends `check: rc=<n> · <check's first line>` to the lock, which the reaper
+copies into that tick's `ticks.tsv` row so a spawned-then-idle tick names why it spawned. Exit 0 runs the tick's idle path in shell (`scripts/tick-idle.sh`: the session sweep,
 the daily prune, the idle ledger line, its commit and push, the fingerprint), writes a
 `ticks.tsv` row with tokens 0 and kind `idle`, and releases the lock. The pass prints
 `stage: <reap|acquire|check|idle|spawn> rc=<n>` lines, and the skill acts on the last one.

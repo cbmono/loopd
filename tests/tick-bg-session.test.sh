@@ -202,6 +202,9 @@ ok "…the close line not printed" "$(has "$OUT" 'dispatched task-010')" no
 ok "…but in the ledger exactly as written" "$(grep -c "^\* TICK $TS by me close: dispatched task-010\$" "$B/.loopd/log.md" | tr -d ' ')" 1
 ok "…the lock released as without --quiet" "$(locked)" no
 ok "…and its ticks.tsv row appended" "$(grep -c "^$ID	66	1	60000	" "$B/.loopd/.tick-cost/ticks.tsv" | tr -d ' ')" 1
+ok "…with no why column when the lock carried no check: line" "$(grep "^$ID	" "$B/.loopd/.tick-cost/ticks.tsv" | awk -F'\t' '{ print NF }')" 7
+again; printf 'check: rc=1 · DELTA:\tx\n' >> "$B/.loopd/.tick-lock"; closes "y"; reap --quiet
+ok "a lock check: line ⇒ the row's eighth column, tabs flattened" "$(grep "^$ID	" "$B/.loopd/.tick-cost/ticks.tsv" | cut -f8)" "rc=1 · DELTA: x"
 again; bash "$SC/tick-delta.sh" record --idle --instance "$B" --tick-id "$ID" >/dev/null; commit "$B"; state done; reap --quiet
 ok "an idle close ⇒ the verdict reads idle" "$OUT" "reaped: $ID · idle · $COST"
 printf '# Awaiting you\n\n## 🔴 Awaiting you (1)\n* merge #13\n' > "$B/.loopd/AWAITING.md"
