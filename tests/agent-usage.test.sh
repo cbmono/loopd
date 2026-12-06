@@ -265,8 +265,7 @@ ok "…and the close path calls none either"      "$(sed -n '/--- the ledger hal
 
 echo "== the instructions that drive it say the same thing =="
 PM="$REPO/plugin/agents/project-manager.md"
-ok "step 8 appends beside, never rewrites"        "$(has "$PM" 'appends the `close:` line **beside** your
-   open line')" yes
+ok "step 8 appends beside, never rewrites"        "$(has "$PM" 'appends the `close:` line **beside** your')" yes
 ok "step 8 closes via the script"                 "$(has "$PM" 'tick-delta.sh record --close')" yes
 ok "…naming the entry it closes, not guessing"   "$(has "$PM" '--tick <the <ts> step 0 printed>')" yes
 ok "the numbers are the notification's"           "$(has "$PM" '`subagent_tokens`, `tool_uses`, `duration_ms`')" yes

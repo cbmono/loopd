@@ -1063,15 +1063,16 @@ echo "== the tick's own ledger still exists — it moved to step 0.9, it was not
 BEGIN_SH="$(dirname "$TICK")/../scripts/tick-begin.sh"
 step05only() { awk '/^0\.5\. \*\*Re-derive the in-flight set/{p=1;next} p&&/^0\.9\. /{p=0} p' "$TICK"; }
 step0() { awk '/^0\.\ \*\*Begin/{p=1;next} p&&/^0\.5\. /{p=0} p' "$TICK"; }
-open_ln="$(grep -n 'open:${id:+ $id ·}' "$BEGIN_SH" | head -1 | cut -d: -f1)"
-check_ln="$(grep -n 'tick-delta.sh" check' "$BEGIN_SH" | head -1 | cut -d: -f1)"
+first_ln() { awk -v s="$1" 'index($0, s) && !n { n = NR } END { print n }' "$BEGIN_SH"; }
+open_ln="$(first_ln 'open:${id:+ $id ·}')"
+check_ln="$(first_ln 'tick-delta.sh" check')"
 ok "the tick still opens a ledger entry" "$(has "$BEGIN_SH" '* TICK $ts by ${by:-<unknown>} open:')" yes
 ok "…and tick-begin.sh writes it after the probe" \
   "$([ -n "$open_ln" ] && [ -n "$check_ln" ] && [ "$check_ln" -lt "$open_ln" ] && echo yes || echo no)" yes
 ok "…step 0.5 no longer does" \
   "$(grep -qF '* TICK' <<<"$(step05only)" && echo yes || echo no)" no
 ok "…and the probe's reason for the move is stated" \
-  "$(step0 | tr '\n' ' ' | tr -s ' ' | grep -qF 'so the probe never reads a tree that append dirtied' && echo yes || echo no)" yes
+  "$(grep -qF 'so the probe never reads a tree that append dirtied' <<<"$(step0 | tr '\n' ' ' | tr -s ' ')" && echo yes || echo no)" yes
 ok "…still re-deriving from disk first"  "$(has "$TICK" 'Re-derive the in-flight set from disk')" yes
 
 echo
