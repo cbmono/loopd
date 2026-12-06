@@ -152,7 +152,12 @@
 # `steps: <path>…`, the tick-step files this tick has work for (2-6 only; step 7's trigger
 # is not on disk before the tick runs, so naming it would be a claim this walk cannot
 # make). Empty means none; no line at all means an instance that predates the split, and
-# the tick then reads every step file.
+# the tick then reads every step file. Step 3 is named when dispatchable-ready.sh clears a
+# task (no in-flight cap; its exit 2 fails the digest), or a ready build task's open
+# questions are all `dispatch refused:` or all answered. Step 4 is named when an in-flight
+# task's `pr`, `wait-expired`, `session` or `due` lines differ from the record, a non-human
+# merge hold names its PR, or its session needs action; no record, an empty one, an
+# `unread` PR or a PR the record lacks owe it too. The digest READS the record for this.
 #
 # Exit codes — only 0 permits the fast path, and it is never the default:
 #   0  IDLE — matches the record; prints ONE `IDLE:` line, which IS the quiet tick's
@@ -597,6 +602,64 @@ draft_owes() { # <task> <project dir/> -> 0 owes
   bash "$VFACTS" --presence "$1" >/dev/null 2>&1; case $? in 1) return 0 ;; 5) return 1 ;; esac
   [ ! -f "${2}design.md" ]
 }
+# A ready task dispatchable-ready.sh skips still names step 3 when step 3 has a question to
+# clear on it: every open question a `dispatch refused:` entry, or every one answered.
+ready_held() { # <task> <project dir/> -> 0 owes step 3
+  local k q
+  k="$(fmfirst "$1" kind | tr -d "\"'")"; [ -n "$k" ] || k="$(pkind "${2}project.md")"
+  case "${k%% *}" in ''|build) ;; *) return 1 ;; esac
+  [ "$(fmcount "$1" open_questions)" -gt 0 ] || return 1
+  q="$(bash "$FOLD" --list "$1" open_questions 2>/dev/null | grep .)" || return 1
+  ! grep -qvF 'dispatch refused:' <<<"$q" || ! grep -qvF -- ' --- ' <<<"$q"
+}
+# Step 4 is owed for what moved since the record, or for a session that needs action.
+# No record, an empty one, an `unread` PR line or a PR the record lacks cannot be compared,
+# so each owes it.
+keyed() { # <kind> <lines> <key> -> the <kind> lines whose second field is <key> (`due`: starts with it)
+  K="$1" V="$3" awk '$1 == ENVIRON["K"] && ($2 == ENVIRON["V"] || (ENVIRON["K"] == "due" && index($2, ENVIRON["V"]) == 1))' <<<"$2"
+}
+sline() { # <lines> <sid>
+  grep -qx 'sessions unavailable' <<<"$1" && { echo 'sessions unavailable'; return; }
+  keyed session "$1" "$2"
+}
+owes4() { # <the walk's pr, wait-expired, session and due lines>; stdin `<status> <task> <sid|-> <url>…` -> 0 owed
+  local now="$1" rec="" st t sid urls u o n m mst mrepo mpr
+  [ -f "$STATE" ] && rec="$(grep -v '^#' "$STATE" | grep -Ev '^(recorded|self):')"
+  while read -r st t sid urls; do
+    [ -n "$st" ] || continue
+    if [ -z "$rec" ]; then
+      [ "$st" != blocked ] || [ "$sid" != - ] && return 0
+      continue
+    fi
+    if [ "$sid" = - ]; then
+      [ "$st" = in-progress ] && return 0
+    else
+      n="$(sline "$now" "$sid")"
+      if [ "$st" = in-progress ]; then
+        case "$n" in "session $sid working"|"session $sid working "*) ;; *) return 0 ;; esac
+      else
+        [ "$n" = "$(sline "$rec" "$sid")" ] || return 0
+        case "$n" in "session $sid blocked"|"session $sid blocked "*) return 0 ;; esac
+        o="$(grep -oE '(stalled stop|woke|resumed) [0-9a-f-]{8,}' "$inst/$t" 2>/dev/null | tail -n1)"
+        case "$o" in "stalled stop "*) return 0 ;; ?*) case "${o##* }" in "$sid"*) return 0 ;; esac
+                                                        case "$sid" in "${o##* }"*) return 0 ;; esac ;; esac
+      fi
+      [ "$(keyed due "$now" "$sid")" = "$(keyed due "$rec" "$sid")" ] || return 0
+    fi
+    for u in $urls; do
+      o="$(keyed pr "$rec" "$u")"
+      [ -n "$o" ] && [ "$o" != "pr $u unread" ] && [ "$o" = "$(keyed pr "$now" "$u")" ] || return 0
+      [ "$(keyed wait-expired "$now" "$u")" = "$(keyed wait-expired "$rec" "$u")" ] || return 0
+      for m in "$inst/$AB_MERGE_HOLDS"/*; do
+        [ -f "$m" ] || continue
+        IFS=$'\t' read -r _ _ mst mrepo mpr _ < "$m" || continue
+        [ "$mst" = human ] && continue
+        printf '%s \n' "$u" | grep -qiF "/$mrepo/pull/$mpr " && return 0
+      done
+    done
+  done
+  return 1
+}
 SESS="$(dirname "${BASH_SOURCE[0]}")/agent-sessions.sh"
 RESOLVE_REVIEWER="$(dirname "${BASH_SOURCE[0]}")/resolve-reviewer.sh"
 REVIEW_CONFIG="$(dirname "${BASH_SOURCE[0]}")/resolve-review-config.sh"
@@ -753,7 +816,7 @@ fingerprint() { # <probe|digest>
   [ -f "$inst/$AB_AWAITING" ]   && printf 'queue present\n'    || printf 'queue absent\n'
   [ -f "$inst/$AB_SNAPSHOT" ] && printf 'snapshot present\n' || printf 'snapshot absent\n'
 
-  local p d pst f st prs urls="" rvurls=" " ntask nterm closable="" cdue="" cdv wtp sid sids="" ipsids="" dl redraw mapped b inw rc r rel bad="" held prel ao nref unref why
+  local p d pst f st prs live="" nready=0 urls="" rvurls=" " ntask nterm closable="" cdue="" cdv wtp sid sids="" ipsids="" dl redraw mapped b inw rc r rel bad="" held prel ao nref unref why
   skip() { # <instance-relative path> <reason>
     case "$bad" in *"|$1|"*) return 0 ;; esac
     bad="$bad|$1|"; step2=1
@@ -854,9 +917,8 @@ fingerprint() { # <probe|digest>
       case "${st:-unset}" in done|cancelled) nterm=$((nterm + 1)) ;; esac
       if [ "$mode" = digest ]; then
         case "${st:-unset}" in
-          ready)       step3=1 ;;
-          in-progress) step4=1 ;;
-          in-review)   step4=1; step5=1 ;;
+          ready)     nready=1; ready_held "$f" "$d" && step3=1 ;;
+          in-review) step5=1 ;;
         esac
         # An answered hand-off owes its task a resume (step 4), whatever the status.
         [ "$ao" = 0 ] && { step2=1; grep -qF 'needs handed off' "$f" && step4=1; }
@@ -874,6 +936,10 @@ fingerprint() { # <probe|digest>
 $prs"
         [ -n "$prs" ] && [ "$st" = in-review ] && rvurls="$rvurls $(printf '%s' "$prs" | tr '\n' ' ') "
       fi
+      case "$st" in in-progress|in-review|blocked)
+        [ "$st" = blocked ] && prs=""
+        live="$live$st ${f#"$inst"/} ${sid:--} $(printf '%s' "$prs" | tr '\n' ' ')"$'\n' ;;
+      esac
     done
     [ "$ntask" -gt 0 ] && [ "$ntask" = "$nterm" ] && closable="$closable $(basename "$d")"
     [ "$redraw" = 1 ] && { printf 'redraw owed %s\n' "${d#"$inst"/}design.md"; step2=1; }
@@ -974,27 +1040,40 @@ $prs"
     { printf '%s' "$heads" > "$HEADS.$$" && mv "$HEADS.$$" "$HEADS"; } 2>/dev/null
   fi
 
+  local sess="" dues=""
   if [ -n "$sids" ]; then
     if command -v claude >/dev/null 2>&1; then
       local states e ss
       bash "$SESS" listing > "$LISTING" 2>/dev/null || { cause "\`claude agents\` listing failed (agent-sessions.sh listing)"; return 1; }
       # shellcheck disable=SC2086
       states="$(AB_SESSIONS_LISTING="$LISTING" bash "$SESS" states $sids 2>/dev/null)" || { cause "agent-sessions.sh states could not read the listing"; return 1; }
-      printf '%s\n' "$states" | sed 's/^/session /'
+      sess="$(printf '%s\n' "$states" | sed 's/^/session /')"
+      printf '%s\n' "$sess"
       for e in $ipsids; do
         ss="$(printf '%s\n' "$states" | awk -v s="${e%%=*}" '$1 == s { print $2; exit }')"
         case "$ss" in working|blocked) ;; *) printf 'unmonitored %s %s\n' "${e#*=}" "${ss:-gone}" ;; esac
       done
-      AB_SESSIONS_LISTING="$LISTING" bash "$SESS" stop-ids "$inst" 2>/dev/null | awk '{ print "due", $1, $4 }' | sort
-      [ "${PIPESTATUS[0]}" = 0 ] || { cause "agent-sessions.sh stop-ids failed"; return 1; }
+      dues="$(AB_SESSIONS_LISTING="$LISTING" bash "$SESS" stop-ids "$inst" 2>/dev/null | awk '{ print "due", $1, $4 }' | sort
+              exit "${PIPESTATUS[0]}")" || { cause "agent-sessions.sh stop-ids failed"; return 1; }
+      [ -n "$dues" ] && printf '%s\n' "$dues"
     else
-      printf 'sessions unavailable\n'
+      sess="sessions unavailable"
+      printf '%s\n' "$sess"
       for e in $ipsids; do printf 'unmonitored %s sessions-unavailable\n' "${e#*=}"; done
     fi
   fi
 
   printf '%s' "$prout"
   printf '%s' "$wout" | grep . || true
+
+  if [ "$mode" = digest ]; then
+    if [ "$nready" = 1 ]; then
+      r="$(bash "$DREADY" --instance "$inst" --first 2>"$PERR")" \
+        || { cause "dispatchable-ready.sh could not read the tasks: $(head -n1 "$PERR")"; return 1; }
+      [ -n "$r" ] && step3=1
+    fi
+    owes4 "$prout$wout$sess"$'\n'"$dues" <<<"$live" && step4=1
+  fi
 
   # Emitted from INSIDE the walk: the caller reads this function through a command
   # substitution, so a flag set here never survives to the caller's scope.
@@ -1160,8 +1239,9 @@ fi
 
 case "$cmd" in
   digest)
-    # The enumeration for an orienting tick, nothing more: no record is read or written,
-    # and printing it grants nothing — the tick still opens every document it acts on.
+    # The enumeration for an orienting tick, nothing more: the record is read only to gate
+    # step 4 (no record owes it) and never written, and printing it grants nothing — the
+    # tick still opens every document it acts on.
     printf '%s\n' "$FP"
     exit 0
     ;;
