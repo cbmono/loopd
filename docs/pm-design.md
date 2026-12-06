@@ -478,7 +478,9 @@ count), review count with the latest review's id and
 state (a COMMENTED review moves no decision), the latest issue comment's id and author
 (a reviewer's rate-limit reply is one; a review-thread reply already mints a review; of the
 last 20, the newest that is not the repo's configured trigger posted verbatim by an author
-neither its reviewer nor a Bot, so the tick's own trigger moves nothing),
+neither its reviewer nor a Bot, nor an id step 4 recorded with `tick-delta.sh own` for
+its agreement comment, so the tick's own trigger and agreement move nothing; a missing or
+unreadable id set filters nothing),
 every `statusCheckRollup` check run and status context (a status's description too: a
 rate-limited reviewer still reports SUCCESS), the state and status of each role session
 recorded on an `in-progress`, `in-review` or `blocked` task and the `stop-ids` due set as
