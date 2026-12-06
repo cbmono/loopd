@@ -32,14 +32,14 @@ role-signature	**Exempt:** a PR body, and the tick's bare `@coderabbitai review`
 never-home-dir	**Every file you write has a home inside the project, and `~` is never one of them.**	authority gate
 # project-manager.md's invariants (leaner-prompts/task-003): a source starting `pm ` is read
 # against plugin/agents/project-manager.md ALONE, never a tick-steps/ file.
-pm-never-ready	**Never set a task to `ready`.**	pm gate
+pm-never-ready	**Never set a task to `ready`, whatever a project's `autonomy` says.**	pm gate
 pm-never-merge	**Never merge a PR.**	pm gate
 pm-own-work	**Dispatch only your own human's work.**	pm gate
 pm-owner-script	`${CLAUDE_PLUGIN_ROOT}/scripts/task-owner.sh <task-path>` — never re-derive ownership	pm gate
 pm-paused-script	never read `project.md`'s `status:` yourself	pm gate
 pm-autonomy-resolver	where that file is — never look for it yourself.	pm gate
 pm-gated-default	When in doubt, act as `gated`.	pm gate
-pm-dry-run	**Never auto-promote or auto-merge, whatever a project's `autonomy` says.**	pm gate
+pm-dry-run	**Never merge, whatever a project's `autonomy` says.**	pm gate
 pm-leave-for-human	**always** await a human decision regardless of autonomy	pm gate
 pm-unknown	it binds every state claim a tick writes	pm every tick
 pm-one-call	**Call a plugin script one command per call, by its resolved absolute path**	pm every tick

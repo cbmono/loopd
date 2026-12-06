@@ -1,9 +1,7 @@
 #!/usr/bin/env bash
-# Exercises the autonomy-aware draft->ready guard in commit-as.sh.
-#
-# Delegation requires AUTONOMY.md at the repo root (the capability file). setup()
-# creates it; the "capability absent" cases delete it to prove the guard gates on
-# presence, not just on the autonomy field.
+# Exercises the draft->ready guard in commit-as.sh: no agent role commits `ready`, in
+# any mode. setup() creates AUTONOMY.md and a `yolo` project anyway, so the refusal is
+# proven where delegation used to clear it (task-009: a yolo promotion is an AWAITING row).
 set -uo pipefail
 
 SCRIPT="$(cd "$(dirname "$0")/.." && pwd)/plugin/scripts/commit-as.sh"
@@ -59,10 +57,10 @@ check() { # <name> <expected: allow|block> <role> <files-to-stage...>
   git reset -q --hard HEAD >/dev/null 2>&1 || true
 }
 
-echo "== autonomy-aware draft->ready guard =="
+echo "== draft->ready guard: the human only, in every mode =="
 
 setup; task projects/delegated-proj/tasks/t1.md build ready
-check "delegated + build -> loop may promote" allow project-manager projects/delegated-proj/tasks/t1.md
+check "yolo + build + AUTONOMY.md -> blocked (no tick promotes)" block project-manager projects/delegated-proj/tasks/t1.md
 
 setup; task projects/gated-proj/tasks/t1.md build ready
 check "gated + build -> blocked" block project-manager projects/gated-proj/tasks/t1.md
@@ -89,7 +87,26 @@ printf 'type: Task\nkind: build\nstatus: in-progress\n' > projects/delegated-pro
 check "ready -> in-progress (not an added ready line)" allow project-manager projects/delegated-proj/tasks/t1.md
 
 setup; task "projects/delegated-proj/tasks/task with spaces.md" build ready
-check "path with spaces, delegated+build" allow project-manager "projects/delegated-proj/tasks/task with spaces.md"
+check "path with spaces, yolo+build -> blocked" block project-manager "projects/delegated-proj/tasks/task with spaces.md"
+
+refused() { # <name> <path> — the guard itself refuses, not some later step
+  git add -- "$2" >/dev/null
+  local out; out="$("$SCRIPT" project-manager "test: $1" -- "$2" 2>&1)"
+  if grep -q "may not promote these tasks" <<<"$out"; then
+    printf '  PASS  %-52s (refused)\n' "$1"; pass=$((pass+1))
+  else
+    printf '  FAIL  %-52s not refused by the guard: %s\n' "$1" "$(head -2 <<<"$out" | tr '\n' '|')"; fail=$((fail+1))
+  fi
+  git reset -q --hard HEAD >/dev/null 2>&1 || true
+}
+setup; task "projects/delegated-proj/tasks/t$(printf '\303\251').md" build ready
+refused "a non-ASCII path (git quotes it)" "projects/delegated-proj/tasks/t$(printf '\303\251').md"
+setup; task "projects/delegated-proj/tasks/t[1].md" build ready
+refused "a glob-character path is read literally" "projects/delegated-proj/tasks/t[1].md"
+setup; printf 'type: Task\nkind: build\nstatus: "ready"\n' > projects/delegated-proj/tasks/t1.md
+refused "a quoted ready" projects/delegated-proj/tasks/t1.md
+setup; printf 'type: Task\nkind: build\nstatus: ready # go\n' > projects/delegated-proj/tasks/t1.md
+refused "a ready with a trailing comment" projects/delegated-proj/tasks/t1.md
 
 setup; task "projects/gated-proj/tasks/task with spaces.md" build ready
 check "path with spaces, gated -> blocked" block project-manager "projects/gated-proj/tasks/task with spaces.md"
@@ -104,16 +121,13 @@ git add projects/delegated-proj/project.md >/dev/null; git commit -qm "malformed
 task projects/delegated-proj/tasks/t1.md build ready
 check "malformed autonomy value -> blocked (fail closed)" block project-manager projects/delegated-proj/tasks/t1.md
 
-# --- the capability file is the on/off switch -------------------------------
+# --- AUTONOMY.md absent: refused the same way -------------------------------
 setup; rm -f AUTONOMY.md; task projects/delegated-proj/tasks/t1.md build ready
 check "no AUTONOMY.md -> delegated project still blocked" block project-manager projects/delegated-proj/tasks/t1.md
 
 setup; rm -f AUTONOMY.md; task projects/gated-proj/tasks/t1.md build draft
 check "no AUTONOMY.md, no promotion staged -> untouched" allow project-manager projects/gated-proj/tasks/t1.md
 
-# The mode set is CLOSED: AUTONOMY.md defines exactly one mode ('yolo'), so a token
-# nothing defines must fail closed — an earlier version cleared any non-gated value,
-# which delegated the human's gate to a typo (audit 2026-08-31, S2).
 setup; task projects/other-proj/tasks/t1.md build ready
 check "AUTONOMY.md + undefined mode -> blocked (closed set)" block project-manager projects/other-proj/tasks/t1.md
 
@@ -121,17 +135,14 @@ setup; rm -f AUTONOMY.md; task projects/other-proj/tasks/t1.md build ready
 check "undefined mode and no AUTONOMY.md -> blocked" block project-manager projects/other-proj/tasks/t1.md
 
 echo
-echo "== the delegation must PRE-DATE the commit that uses it =="
+echo "== an autonomy edit beside the promotion changes nothing =="
 
-# The self-escalation shape: one commit flips autonomy AND promotes on the strength
-# of the flip. AUTONOMY.md's "no agent raises autonomy" gets its reader here.
 setup
 printf 'type: Project\nautonomy: yolo\nstatus: active\n' > projects/gated-proj/project.md
 task projects/gated-proj/tasks/t1.md build ready
 check "same-commit autonomy flip + promotion -> blocked" block project-manager \
   projects/gated-proj/project.md projects/gated-proj/tasks/t1.md
 
-# A project BORN in the promoting commit is the same shape: its autonomy line is new.
 setup
 mkdir -p projects/new-proj/tasks
 printf 'type: Project\nautonomy: yolo\nstatus: active\n' > projects/new-proj/project.md
@@ -139,17 +150,12 @@ task projects/new-proj/tasks/t1.md build ready
 check "new project.md + promotion in one commit -> blocked" block project-manager \
   projects/new-proj/project.md projects/new-proj/tasks/t1.md
 
-# The allow half (load-bearing): a project.md edit that does NOT touch autonomy must
-# not poison the promotion — the refusal is about the autonomy line, not the file.
 setup
 printf 'type: Project\nautonomy: yolo\nstatus: paused\n' > projects/delegated-proj/project.md
 task projects/delegated-proj/tasks/t1.md build ready
-check "project.md edited (not autonomy) + promotion -> allowed" allow project-manager \
+check "project.md edited (not autonomy) + promotion -> blocked" block project-manager \
   projects/delegated-proj/project.md projects/delegated-proj/tasks/t1.md
 
-# And the sanctioned two-step: the autonomy change lands FIRST (the human's edit),
-# the promotion rides the next commit — the first check() above already proves the
-# second half; this proves the first half commits cleanly as human.
 setup
 printf 'type: Project\nautonomy: yolo\nstatus: active\n' > projects/gated-proj/project.md
 check "the autonomy flip alone, as human -> allowed" allow human projects/gated-proj/project.md

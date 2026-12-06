@@ -182,7 +182,7 @@ and leave the rest alone. A history that cannot name that commit (a shallow clon
 
 | Companion | Ships | Read by |
 |---|---|---|
-| [`loopd-yolo`](../plugin-yolo/README.md) | `companion/AUTONOMY.md` — the delegated-autonomy capability and the `yolo` preflight | `scripts/resolve-autonomy.sh`, and through it `scripts/commit-as.sh`'s promotion guard |
+| [`loopd-yolo`](../plugin-yolo/README.md) | `companion/AUTONOMY.md` — the delegated-autonomy capability and the `yolo` preflight | `scripts/resolve-autonomy.sh`, and through it `scripts/build-awaiting.sh`'s `yolo-clean` promote-row mark |
 
 That is the whole list, on purpose. Retired 2026-10-28 (`MIGRATION.md` names the uninstall
 for each): the three mods, folded into core as `hooks/register.ts`; `loopd-all`, the
@@ -195,7 +195,7 @@ carries no code path for them at all.
 `scripts/resolve-autonomy.sh` is the **one** reader of "does delegated autonomy exist
 here": the **bundle root wins outright** (a v1-era bundle carrying its own real
 `AUTONOMY.md` keeps working, installed companion or not), then an installed companion,
-then exit 1 — which is `gated`. One lookup with one reader, so the promotion guard and
+then exit 1 — which is `gated`. One lookup with one reader, so the promote-row mark and
 the loop cannot come to disagree about whether delegation exists at all.
 
 ## During the transition — what stays an instance command, and why

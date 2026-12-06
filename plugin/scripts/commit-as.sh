@@ -447,133 +447,40 @@ gitx() {
   fi
 }
 
-# Two-human-authority guard (SCHEMA.md): draft→ready is the human's gate.
-#
-# A project may DELEGATE that gate to the loop via `autonomy:` in its project.md —
-# but only where the capability exists at all, which is what AUTONOMY.md is (see
-# "Delegated authority" in SCHEMA.md). No AUTONOMY.md means no
-# modes exist, so every `autonomy` value is inert and every agent-role promotion
-# is a violation. Delegation also applies ONLY to `kind: build` tasks, because
-# SCHEMA.md keeps research human-driven in every mode. So this guard is decided
-# PER TASK from three inputs: the capability file's presence, the owning
-# project's autonomy, and the task's own kind — rather than blocking every
-# agent-role `status: ready` unconditionally, which contradicted the autonomy
-# field and left fully-refined build drafts stranded at `draft`.
-#
-# Fails CLOSED: anything not clearly (capability present AND autonomy delegated
-# AND kind build) is refused; an absent or unparseable field reads as `gated` /
-# `unset`.
-#
-# THE MODE SET IS CLOSED, AND THIS GUARD MIRRORS IT. An earlier version cleared on
-# any value that was not `gated`, reasoning that which mode delegates what is
-# AUTONOMY.md's distinction — but AUTONOMY.md defines exactly ONE mode ("One mode,
-# deliberately": `yolo`), so every other token is a typo or an invention, and
-# clearing on it meant `autonomy: delegatedmode` delegated the human's gate to a
-# word nothing defines (audit 2026-08-31, finding S2). Only `yolo` clears; adding a
-# mode to AUTONOMY.md means adding it here in the same commit, the way a
-# deny-baseline rule and its tests move together.
-#
-# AND THE DELEGATION MUST PRE-DATE THE COMMIT THAT USES IT. AUTONOMY.md: "No agent
-# raises `autonomy`" — a rule that had no reader, so a commit could stage the
-# `autonomy:` flip on project.md AND the `status: ready` on a task and clear the
-# guard on the strength of its own escalation. So any staged change to the owning
-# project.md's `autonomy:` line — a project.md born in this commit included —
-# refuses the promotion: land the autonomy change first (that edit is the human's),
-# promote in the next commit.
-#
-# WHERE THE CAPABILITY FILE IS LOOKED FOR is `resolve-autonomy.sh`'s question, not this
-# script's: the bundle root first (a v1-era bundle's own file always wins), else an
-# installed companion plugin from core's own marketplace. That is one lookup with one
-# reader, so this guard and the loop cannot come to disagree about whether delegation
-# exists. DEGRADE TOWARDS THE OLD BEHAVIOUR, NEVER PAST IT: a missing or unrunnable
-# resolver falls back to the root-only check this line used to be, which is strictly
-# narrower than the resolver — it can only ever refuse a promotion the resolver would
-# have allowed, and never allow one it would have refused.
+# Two-human-authority guard (SCHEMA.md): draft→ready is the human's gate, in every mode.
+# No agent role may commit an added `status: ready`, whatever a project's `autonomy`
+# says: under `yolo` the tick marks a clean draft on its AWAITING promote row and the
+# owner promotes it (AUTONOMY.md → "Promotion under `yolo`").
 if [ "$role" != "human" ]; then
-  delegation_possible=0
-  # `|| true`: with `set -e`, a command substitution that fails takes the ASSIGNMENT's
-  # status with it, so an unreadable script directory would abort the commit instead of
-  # falling through to the root-only check below.
-  autonomy_resolver="$(cd "$(dirname "$0")" 2>/dev/null && pwd || true)/resolve-autonomy.sh"
-  if [ -x "$autonomy_resolver" ]; then
-    "$autonomy_resolver" --bundle "$repo_root" >/dev/null 2>&1 && delegation_possible=1
-  else
-    [ -f "$repo_root/AUTONOMY.md" ] && delegation_possible=1
-  fi
   violations=""
-  # Enumerate staged files under projects/ ONCE. Fail CLOSED if git itself errors
-  # (corrupt index, disk error): refuse rather than proceed with an empty list, which
-  # would let a promotion through unchecked — the one spot that would otherwise fail open.
-  # Read through the selected index (when one was built), so this judges exactly
-  # what the commit will contain and nothing else: a sibling agent's staged
-  # promotion is not this role's to answer for, and its own commit gets checked
-  # when it runs. A promotion inside this role's own paths is still refused.
-  if ! staged_list="$(gitx diff --cached --name-only -- projects)"; then
+  # Fail CLOSED if git errors: an empty list would let a promotion through unchecked.
+  # Read through the selected index, so a sibling agent's staged promotion is not judged here.
+  if ! staged_list="$(gitx diff --cached --name-only -z -- projects | tr '\0' '\n')"; then
     echo "error: could not list staged files (git diff failed) — refusing to commit as" >&2
     echo "       role '$role' (fail closed). Fix the repo state and retry." >&2
     exit 3
   fi
-  # Here-doc (not a pipe) so the loop body runs in THIS shell and $violations survives.
   while IFS= read -r staged_file; do
     [ -n "$staged_file" ] || continue
-
-    # Only files whose staged diff ADDS a `status: ready` line.
-    if ! gitx diff --cached -U0 -- "$staged_file" \
-         | grep -qiE '^\+status:[[:space:]]*ready[[:space:]]*$'; then
-      continue
-    fi
-
-    # Owning project slug from projects/<slug>/...
-    slug="$(printf '%s\n' "$staged_file" | sed -n 's#^projects/\([^/][^/]*\)/.*#\1#p')"
-
-    # Read autonomy from the blob the commit will contain, not the working tree —
-    # same source as `kind` below, so the check is consistent with exactly what's
-    # being committed (no working-tree/staged TOCTOU). Missing/unparseable → stays
-    # `gated` (fail closed).
-    autonomy="gated"
-    if [ -n "$slug" ]; then
-      parsed="$(gitx show ":projects/$slug/project.md" 2>/dev/null \
-                | sed -n 's/^autonomy:[[:space:]]*\([A-Za-z][A-Za-z-]*\)[[:space:]]*$/\1/p' | head -n1)"
-      [ -n "$parsed" ] && autonomy="$parsed"
-    fi
-
-    # Task kind read from the same blob — what is actually being committed.
-    kind="$(gitx show ":$staged_file" 2>/dev/null \
-            | sed -n 's/^kind:[[:space:]]*\([A-Za-z][A-Za-z-]*\)[[:space:]]*$/\1/p' | head -n1)"
-    [ -n "$kind" ] || kind="unset"
-
-    # Does THIS commit move the owning project's `autonomy:` line? Diff header lines
-    # start `---`/`+++`, never `[+-]autonomy:`, so the grep cannot match them; a
-    # brand-new project.md is all `+` lines and correctly reads as a move.
-    autonomy_flip=0
-    if [ -n "$slug" ] && gitx diff --cached -U0 -- "projects/$slug/project.md" 2>/dev/null \
-         | grep -qiE '^[+-]autonomy:'; then
-      autonomy_flip=1
-    fi
-
-    if [ "$delegation_possible" -eq 1 ] && [ "$autonomy" = "yolo" ] \
-       && [ "$kind" = "build" ] && [ "$autonomy_flip" -eq 0 ]; then
-      continue
-    fi
-
-    violations="${violations}  - ${staged_file} (project '${slug:-?}': autonomy=${autonomy}, kind=${kind}$([ "$delegation_possible" -eq 1 ] || printf ', no AUTONOMY.md')$([ "$autonomy_flip" -eq 0 ] || printf ', autonomy edited in this same commit'))
+    if ! staged_diff="$(gitx diff --cached -U0 -- ":(literal)$staged_file")" || [ -z "$staged_diff" ]; then
+      violations="${violations}  - ${staged_file} (its staged diff could not be read)
 "
-  done <<EOF
+      continue
+    fi
+    printf '%s\n' "$staged_diff" \
+      | grep -qiE "^\+status:[[:space:]]*[\"']?ready[\"']?[[:space:]]*(#.*)?\$" || continue
+    violations="${violations}  - ${staged_file}
+"
+  done <<EOF2
 $staged_list
-EOF
+EOF2
 
   if [ -n "$violations" ]; then
     echo "error: role '$role' may not promote these tasks to 'ready':" >&2
     printf '%s' "$violations" >&2
-    echo "       draft→ready is the human's authority ($AB_SCHEMA). The loop may promote a task" >&2
-    echo "       only where AUTONOMY.md exists (no file = no delegated modes) — at this" >&2
-    echo "       bundle's root, or from the yolo companion plugin — the owning" >&2
-    echo "       project's 'autonomy' is exactly 'yolo' — the one mode AUTONOMY.md defines;" >&2
-    echo "       any other value fails closed — the task is 'kind: build' (research stays" >&2
-    echo "       human-driven), AND this commit does not itself edit that 'autonomy:' line:" >&2
-    echo "       a promotion may not ride on an escalation it carries. Land the autonomy" >&2
-    echo "       change first, promote in the next commit. If the human approved it," >&2
-    echo "       commit as 'human'." >&2
+    echo "       draft→ready is the human's authority ($AB_SCHEMA) in every mode. Under" >&2
+    echo "       'yolo' the tick leaves a clean draft as a yolo-clean AWAITING promote row;" >&2
+    echo "       the owner promotes it with 'prom'. If the human approved it, commit as 'human'." >&2
     exit 3
   fi
 fi

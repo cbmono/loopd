@@ -25,7 +25,8 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
    word `${CLAUDE_PLUGIN_ROOT}/scripts/verified-facts.sh <task-path>` printed this tick. It
    is the only point staleness is computed, and only for the paths the section names; the
    script marks the row `unverified` or `stale` and never runs git itself. Without
-   `--facts` it marks a missing section only.
+   `--facts` it marks a missing section only. An unmarked `yolo` build draft's row it marks
+   `yolo-clean` itself; the human still promotes it.
 
    The script owns the structure — the heading and its count, the `* ` marker, the glyph,
    the verb, the link and the ` · ` separator — and reads the task documents, never

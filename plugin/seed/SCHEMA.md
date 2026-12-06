@@ -121,7 +121,7 @@ acknowledged_decisions: [ "<ISO 8601> by <login> · <entry verbatim>", ... ]   #
 advisor_notes: [ "<ISO 8601> · <the concern, as a question> · saw: <task ids>", ... ]   # optional, PM-managed, BUILD only: the `plan-architect` PROJECT critique's receipts (tick step 2), each ending ` · saw: <task ids>` — one entry per concern, or `<ISO 8601> · advisor: project critique — no concerns · saw: …`, or `<ISO 8601> · advisor: project critique — not run (<reason>) · saw: …`. NOT A GATE, as on a Task. Unlike a Task's, entries STAY after triage: the newest one's `saw:` list is what the rerun rule reads. Triage is one `* <ISO 8601> triage: …` line under the project's `# Notes`; a concern dated after the newest such line is untriaged, which `tick-delta.sh check` reports. Escalation goes to the named tasks' `open_questions`, never to `decisions:`.
 target_repo: <org>/<repo>             # BUILD only: default repo for this project's tasks (<org> from instance.config.json). Omit for research.
 deliverables: [ "<artifact>", ... ]   # RESEARCH only: what this project produces, e.g. "tech landscape per domain (md)", "exec summary deck (marp)"
-autonomy: gated | <mode>              # optional (default gated). gated = the human promotes `ready` AND merges — both gates absolute. Any other value names a delegated-authority mode defined in `AUTONOMY.md`, and is INERT unless that file exists (absent ⇒ gated). See "Delegated authority" below.
+autonomy: gated | <mode>              # optional (default gated). gated = the human promotes `ready` AND merges — both gates absolute. The human promotes in every mode. Any other value names a delegated-authority mode defined in `AUTONOMY.md`, and is INERT unless that file exists (absent ⇒ gated). See "Delegated authority" below.
 clis: [ <name>, ... ]                 # optional: external CLIs/integrations this project's agents may use (e.g. render, supabase). A declaration — agents still verify a CLI works before relying on it. `/new-project` never asks for it — an explicit clis= flag is recorded, on either kind.
 browser: off | claude-for-chrome      # optional (default off). claude-for-chrome = agents may drive the browser via the claude-in-chrome tools when present — background role agents included, each with its OWN tab group (not the human's tabs), so navigate explicitly. GRANTING IT GIVES AGENTS READ ACCESS TO EVERY SITE THIS HUMAN IS LOGGED INTO in that browser; browser WRITES ask first unless the project's autonomy delegates them, which is what makes granting it defensible. Absent tools = degrade, don't fail. Writes follow the project's autonomy (AUTONOMY.md). See "Browser access" below.
 inputs: later | now                   # optional (default now). later = the human will add input files to `sources/` before work should start: refine skips the project's drafts and AWAITING.md shows one `📥 inputs` row, until `sources/` holds a file other than README.md — then the next tick sets `inputs: now` and refines from them — or the human sets `now`. Gates REFINEMENT only. Read and written only by project-inputs.sh, which checks file PRESENCE, never contents.
@@ -885,8 +885,8 @@ No `provenance:` and no `status:` — each line carries who found it and whether
 draft ──│ HUMAN promotes │──► ready ──► in-progress ⇄ in-review ──► done
                                             └─ changes requested ─┘
 
-  · `HUMAN promotes` is the default — and the only behaviour unless `AUTONOMY.md`
-    delegates a gate to the loop (see "Delegated authority")
+  · `HUMAN promotes` in every mode; `yolo` only marks a clean draft's promote row
+    `yolo-clean` (see "Delegated authority")
   · a `draft` with non-empty open_questions is blocked on a human answer
   · any active state ⇄ blocked     (returns to its prior status when cleared)
   · any state ──► cancelled        (terminal: abandoned / superseded / decided-against)
@@ -1089,8 +1089,8 @@ paragraph) — there is no third way for the loop to acquire either:
 2. **Merge the PR(s)** — by default the PM never merges; it only *reflects* a merge by setting `done`.
 
 **Delegated authority (optional, and off by default).** A project's `autonomy` field
-(default `gated`) can hand one or both of these gates to the loop — replacing the human
-with a **machine** anchor, never a self-report. The available modes, their anchors, and
+(default `gated`) can hand the merge gate to the loop — replacing the human with a
+**machine** anchor, never a self-report. Promotion stays the human's in every mode. The available modes, their anchors, and
 their preconditions live in **`AUTONOMY.md`**, which is also the capability's on/off
 switch: **if no such file is found, there are no other modes and every project is `gated`
 no matter what its `autonomy` field says.** Read it only when a project's `autonomy` is
@@ -1111,7 +1111,7 @@ distinction is the whole of "uninstall turns it off".** The cache keeps every ve
 fetched, uninstalled ones included — measured: 11 stale version directories on a machine
 with the companion uninstalled, its `companion/AUTONOMY.md` still sitting on disk in each
 one. A resolver that answered from the cache would therefore keep answering *installed*
-forever, and the human's promotion and merge gates would stay delegated after the human
+forever, and the human's merge gate would stay delegated after the human
 removed the thing that delegated them, with nothing anywhere saying so. So: **the registry
 is the only authority for location 2**, a registry entry naming a directory that is gone
 is not a companion (the answer is not "find another cached version"), and **every unknown

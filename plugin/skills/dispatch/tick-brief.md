@@ -24,7 +24,7 @@ Three rules this spawn adds, each because the launcher reads nothing but your le
 
 ## Standing guardrails for each tick dispatch
 
-  never promote `draft → ready` and never merge. A project may delegate a gate **only**
+  never promote `draft → ready`, in any mode, and never merge. A project may delegate the merge **only**
   where `AUTONOMY.md` exists and defines the mode — resolved by
   `${CLAUDE_PLUGIN_ROOT}/scripts/resolve-autonomy.sh --bundle <bundle>`, which reads the
   **bundle root first** and then an installed **companion plugin**

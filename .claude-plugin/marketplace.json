@@ -23,7 +23,7 @@
     {
       "name": "loopd-yolo",
       "source": "./plugin-yolo",
-      "description": "COMPANION to loopd. Ships AUTONOMY.md, the capability file that defines the `yolo` mode — the loop may promote fully-refined build drafts and merge on an independent clearance. Not installed = every project is gated. A companion ADDS behaviour and never removes a core gate.",
+      "description": "COMPANION to loopd. Ships AUTONOMY.md, the capability file that defines the `yolo` mode — the loop marks clean build drafts for the owner's promote and merges on an independent clearance. Not installed = every project is gated. A companion ADDS behaviour and never removes a core gate.",
       "version": "4.7.0",
       "author": {
         "name": "cbmono"

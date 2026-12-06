@@ -74,9 +74,10 @@ bash "$WS" >/dev/null 2>&1; ok "no argument: exit 2" "$?" 2
 bash "$WS" "$TMP/nope.md" >/dev/null 2>&1; ok "a missing file: exit 2" "$?" 2
 
 echo "== wiring =="
-ok "step 2 runs it for a yolo early promote" "$(grep -c 'well-specified.sh <task-doc>' "$S2" | awk '$1>0{print "yes"}')" yes
-ok "…under yolo only" "$(grep -c 'Under `yolo` only, a build draft may be promoted while its approach and project' "$S2")" 1
-ok "…writing the early promote note" "$(grep -c 'early promote: critiques running' "$S2")" 1
+ok "step 2 names it for a yolo-clean promote row" "$(grep -c 'well-specified.sh <task-doc>' "$S2" | awk '$1>0{print "yes"}')" yes
+ok "…and never promotes, in any mode" "$(grep -c 'Never promote a draft, in any mode' "$S2")" 1
+ok "…the early promote note is only read, for older tasks" "$(grep -c 'early promote: critiques running` (written by an older loop)' "$S2")" 1
+ok "build-awaiting.sh runs it for the yolo-clean mark" "$(grep -c 'well-specified.sh' "$REPO/plugin/scripts/build-awaiting.sh")" 1
 ok "AUTONOMY.md Promotion under yolo names it" \
    "$(sed -n '/^## Promotion under `yolo`/,/^## Questions under/p' "$AUT" | grep -c 'well-specified.sh')" 1
 

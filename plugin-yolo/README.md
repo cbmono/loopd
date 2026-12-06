@@ -1,7 +1,8 @@
 # loopd-yolo — the delegated-autonomy companion
 
 `loopd` core is **gated-only**: the human promotes `draft → ready`, and the human
-merges. This companion is the *only* thing that makes any other mode exist.
+merges. This companion is the *only* thing that makes any other mode exist; even under
+it, the human still promotes.
 
 ```
 /plugin marketplace add cbmono/loopd     # already added? skip

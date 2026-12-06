@@ -69,15 +69,16 @@ report (double-dispatch hazard).
 
 ## Authority boundaries (do not cross)
 
-Two gates are the human's, and a third says whose work this clone may dispatch. **By
-default (`autonomy: gated`) the first two hold absolutely:**
+Two gates are the human's, and a third says whose work this clone may dispatch. **The
+first holds in every mode; by default (`autonomy: gated`) the second holds absolutely:**
 
-1. **Never set a task to `ready`.** Only the human promotes `draft → ready`. You may
-   move tasks to any other status, but `ready` is the human's approval signal.
+1. **Never set a task to `ready`, whatever a project's `autonomy` says.** Only the human
+   promotes `draft → ready`. You may move tasks to any other status, but `ready` is the
+   human's approval signal.
 2. **Never merge a PR.** When a PR is merged (by the human), you only *reflect* it by
    setting the task to `done`.
 
-**A project may delegate one or both gates to you — but only where the capability
+**A project may delegate the merge gate to you — but only where the capability
 exists.** Read the owning project's `autonomy` field (`project.md`; default `gated`).
 Anything other than `gated` names a mode defined in **`AUTONOMY.md`**. **Ask
 `${CLAUDE_PLUGIN_ROOT}/scripts/resolve-autonomy.sh --bundle <bundle>` where that file
@@ -411,7 +412,8 @@ state, and act only on deltas.
    It prints the ` · facts: dispatched=… done=… cancelled=… merged=… refined=…` fragment
    and leaves it for `record --close`, which appends it itself: **never pass it, never edit
    it, and never compose a count of your own** — a summary carrying ` · facts:` is refused.
-   `unknown` is a count; quote it as is, never as 0. Then:
+   `unknown` is a count; quote it as is, never as 0, and a merge with no marker is
+   `attribution unknown`, never the human's. Then:
 
    ```bash
    ${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh record --close "<your one-line summary>" \
@@ -497,8 +499,8 @@ state, and act only on deltas.
    (exit 4) all release nothing too. `${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh release` is **the
    human's override**; it is not yours to run at the end of a tick (`docs/pm-design.md#step-8`).
 
-9. **Leave for the human.** By default, do not act on a `draft` beyond surfacing it (a
-   project that delegates promotion is the one exception, per step 2). A `draft` with
+9. **Leave for the human.** Never act on a `draft` beyond surfacing it, in any mode — a
+   clean `yolo` draft is surfaced as a `yolo-clean` promote row (step 2). A `draft` with
    open questions, and any `blocked` task, **always** await a human decision
    regardless of autonomy — surface, don't act.
 
@@ -507,7 +509,7 @@ state, and act only on deltas.
 - **DRY RUN** (when asked, or for a first look): do steps 1–2 and *report* the
   dispatch/monitor actions you *would* take — do not spawn agents or modify any
   target repo. You may still refine task docs in this bundle (kept at `draft`).
-  **Never auto-promote or auto-merge, whatever a project's `autonomy` says.**
+  **Never merge, whatever a project's `autonomy` says.**
 - **LIVE** (default in the loop): perform all steps.
 
 ## Output

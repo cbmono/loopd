@@ -149,14 +149,13 @@ ok "…and the companion's file is still there (so this proves the registry deci
    "$(yn test -f "$COMPANION/companion/AUTONOMY.md")" yes
 
 echo
-echo "== 5. commit-as.sh's promotion guard reads the same lookup =="
-# The guard is where the extension point has teeth: it decides whether an agent-role
-# commit may carry `status: ready`. One reader, so the guard and the loop cannot come to
-# disagree about whether delegation exists at all.
-ok "commit-as.sh calls resolve-autonomy.sh" \
-   "$(grep -c 'resolve-autonomy.sh' "$REPO/plugin/scripts/commit-as.sh" | tr -d ' ')" 2
-ok "…and still falls back to the root-only check it used to be" \
-   "$(grep -c '\[ -f "\$repo_root/AUTONOMY.md" \] && delegation_possible=1' "$REPO/plugin/scripts/commit-as.sh" | tr -d ' ')" 1
+echo "== 5. the yolo-clean promote-row mark reads the same lookup; the promotion guard reads none =="
+# No agent role commits `ready` in any mode (task-009), so the guard has no lookup to make;
+# build-awaiting.sh asks the one reader whether to mark a clean yolo draft's row.
+ok "build-awaiting.sh calls resolve-autonomy.sh" \
+   "$(grep -c 'resolve-autonomy.sh' "$REPO/plugin/scripts/build-awaiting.sh" | tr -d ' ')" 1
+ok "…and commit-as.sh no longer does" \
+   "$(grep -c 'resolve-autonomy.sh' "$REPO/plugin/scripts/commit-as.sh" | tr -d ' ')" 0
 
 echo
 echo "== 6. loopd-yolo is a real, installable marketplace entry =="
