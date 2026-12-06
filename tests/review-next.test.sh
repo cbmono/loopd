@@ -419,7 +419,7 @@ ok "--merge-row on unread input marks nothing" "$(ls "$HD" | wc -l | tr -d ' ')"
 cp "$FIX/pr_json" "$TMP/pr_saved"
 "$REAL_JQ" '.mergeable = "UNKNOWN" | .mergeStateStatus = "UNKNOWN"' "$TMP/pr_saved" > "$FIX/pr_json"
 ok "unreadable reviewer state -> hold, cause reviewer-unread, marked" \
-  "$(staged --head "$H" | head -n1)/$(grep -c '^review-next: cause: reviewer-unread$' "$TMP/staged.err")/$(cut -f1 "$M" 2>/dev/null)" "hold/1/unread"
+  "$(staged --head "$H" | sed -n 1p)/$(grep -c '^review-next: cause: reviewer-unread$' "$TMP/staged.err")/$(cut -f1 "$M" 2>/dev/null)" "hold/1/unread"
 cp "$TMP/pr_saved" "$FIX/pr_json"; rm -rf "$HD"
 ok "--decide: unread threads on a merge path -> cause threads-unread, no mark" \
   "$("$SCRIPT" --decide rc=0 thr=unknown crr=1 qar=1 crd=0 qad=0 2>&1 >/dev/null | grep -c '^review-next: cause: threads-unread$')/$(ls "$HD" 2>/dev/null | wc -l | tr -d ' ')" "1/0"
