@@ -43,7 +43,7 @@ bytes() { find -P "$1" -type f -exec wc -c {} \; 2>/dev/null | awk '{ s += $1 } 
 ids_of() { printf '%s\n' "$1" | tr -c '0-9A-Za-z' '\n' | grep -xE '[0-9a-f]{8}'; }
 age_of() { local r; for r in $AGES; do [ "${r%%:*}" = "$1" ] && { echo "${r##*:}"; return 0; }; done; return 1; }
 
-for p in $(bash "$HERE/bundle-paths.sh" | sed -n "s#^AB_[A-Z_]*=$AB_DIR/\([^/]*\).*#\1#p"); do KEPT="$KEPT $p"; done
+for p in $(bash "$HERE/bundle-paths.sh" | sed -n "s#^AB_[A-Z0-9_]*=$AB_DIR/\([^/]*\).*#\1#p"); do KEPT="$KEPT $p"; done
 known() { local k r=1; set -f; for k in $KEPT; do case "$1" in $k) r=0; break ;; esac; done; set +f; return $r; }
 
 : > "$work/cand"

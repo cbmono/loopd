@@ -1097,6 +1097,35 @@ printf 'abc1234\t2\thuman\texample-org/example-repo\t3\tits run is pending\n' > 
 ok "…a human one does not"                                  "$(gs 4)" 0
 rm -f "$G/$AB_MERGE_HOLDS/example-org_example-repo_3"
 
+echo "== step4-hold.sh marks: check wakes on a live, due one, and owes4 owes step 4 for it =="
+S4D="$G/$AB_STEP4_HOLDS"; mkdir -p "$S4D"; GE="projects/g/tasks/t.md@0a1b2c3d-4e5f6a7b"
+s4() { printf '%s\t%s\t%s\t1\t%s\n' "$1" "$2" "$3" "${4:-live}" > "$S4D/$1_$(printf '%s' "$2" | tr -c 'A-Za-z0-9._-' '_')"; }
+s4n() { GW check 2>&1 | grep -c "^DELTA: step4-hold.sh marks a $1 hold on $2 — step 4 retries it.$"; }
+gtick
+for k in unread quota evidence; do
+  key='example-org/example-repo#3'; [ "$k" = evidence ] && key="$GE"
+  rm -f "$S4D"/*; s4 "$k" "$key" $((GNOW - 1))
+  ok "$k: a live, due mark -> its DELTA"                    "$(s4n "$k" "$key")" 1
+  ok "…and owes4 owes step 4"                              "$(gs 4)" 1
+  s4 "$k" "$key" $((GNOW + 60))
+  ok "$k: before its not-before time -> no DELTA"           "$(s4n "$k" "$key")" 0
+  ok "…and no step 4"                                      "$(gs 4)" 0
+  s4 "$k" "$key" $((GNOW - 1)) human
+  ok "$k: at the bound (human) -> no DELTA"                 "$(s4n "$k" "$key")" 0
+  s4 "$k" "$key" $((GNOW - 1)); bash "$REPO/plugin/scripts/step4-hold.sh" clear "$k" "$key" --instance "$G"
+  ok "$k: a cleared hold -> no DELTA"                       "$(s4n "$k" "$key")" 0
+done
+s4 quota 'example-org/example-repo#3' $((GNOW - 1))
+GHDIR="$GG" prj 3 MERGED abc1234 NONE "" "" '{"nodes":[]}'
+ok "a mark for a merged PR -> no DELTA"                    "$(s4n quota 'example-org/example-repo#3')" 0
+gpr; rm -f "$S4D"/*
+s4 quota 'example-org/other-repo#9' $((GNOW - 1)); s4 evidence "projects/g/tasks/gone.md@0a1b2c3d-4e5f6a7b" $((GNOW - 1))
+ok "marks on no in-flight task: no DELTA"                  "$(GW check 2>&1 | grep -c '^DELTA: step4-hold.sh')" 0
+ok "…and check deletes them"                               "$(ls "$S4D" | wc -l | tr -d ' ')" 0
+s4 unread 'example-org/example-repo#3' $((GNOW - 1))
+ok "a bad TICK_DELTA_NOW with a mark -> exit 2"            "$(TICK_DELTA_NOW=x PATH="$BIN:$PATH" GHDIR="$GG" CLDIR="$GC" "$SRC" check --instance "$G" >/dev/null 2>&1; echo $?)" 2
+rm -f "$S4D"/*
+
 SG=44444444-aaaa-bbbb-cccc-000000000004
 gs4() { printf '%s %s\n' "$SG" "$1" > "$GC/states"; gtask t "$2" "kind: build\nsession: $SG\n" "$GU" "${3:-}"; gc "$1-$2"; gtick; gs 4; }
 ok "…an in-review task's working session, unchanged, does not" "$(gs4 working in-review)" 0

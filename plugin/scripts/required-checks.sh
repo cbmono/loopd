@@ -103,6 +103,7 @@ plugin/data/banned-words.txt
 plugin/scripts/pr-verdict-clearance.sh
 plugin/scripts/review-rounds.sh
 plugin/scripts/review-next.sh
+plugin/scripts/step4-hold.sh
 plugin/scripts/qa-dispatch.sh
 plugin/scripts/resolve-config.sh
 plugin/scripts/resolve-review-config.sh

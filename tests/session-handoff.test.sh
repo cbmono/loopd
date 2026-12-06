@@ -490,6 +490,7 @@ EV=e9e9e9e9-0000000e; FL="filed pr $P41 OPEN $H1 -"
 fab "$ET" "$EV" "$NE" "$FL"; B0="$(sum "$ET")"
 rest "$(wfruns "$HS" success 2026-12-01T11:00:00Z)"
 ok "a named PR still open (or ready for review): open, nothing written" "$(evs "$ET"):$([ "$(sum "$ET")" = "$B0" ] && echo same)" "open $EV pr-not-merged rc=0:same"
+ok "…marked for check's retry" "$(ls "$B/.loopd/.step4-holds" 2>/dev/null | grep -c "^evidence_.*task-080-evidence.md_$EV\$")" 1
 printf '%s MERGED %s %s\n' "$P41" "$H1" "$MC" > "$TMP/prs"
 rest "$(wfruns "$HS" failure 2026-12-01T11:00:00Z)"
 ok "a named run that is not success: open, nothing written" "$(evs "$ET"):$([ "$(sum "$ET")" = "$B0" ] && echo same)" "open $EV run-not-success rc=0:same"
@@ -503,6 +504,9 @@ rest "$(wfruns "$HS" success 2026-12-01T11:00:00Z | sed 's#"push"#"pull_request"
 ok "a green pull_request run on the default branch: open" "$(evs "$ET")" "open $EV no-run rc=0"
 : > "$TMP/rest"
 ok "a failed run read is unknown: open, nothing written" "$(evs "$ET"):$([ "$(sum "$ET")" = "$B0" ] && echo same)" "open $EV unknown rc=0:same"
+EM="$B/.loopd/.step4-holds/evidence_projects_demo_tasks_task-080-evidence.md_$EV"
+ok "…marked: an evidence mark keyed by task and hand-off, due in 60 minutes" \
+  "$(STEP4_HOLD_NOW=1000 evs "$ET" >/dev/null; cut -f1-3,5 "$EM" 2>/dev/null | tr '\t' ' ')" "evidence projects/demo/tasks/task-080-evidence.md@$EV 4600 live"
 cp "$TMP/prs" "$TMP/prs.ok"; : > "$TMP/prs"
 ok "a failed PR read is unknown: open" "$(evs "$ET")" "open $EV unknown rc=0"
 cp "$TMP/prs.ok" "$TMP/prs"; : > "$TMP/ghcalls"
@@ -516,6 +520,7 @@ ok "…killed at the cap, not waited out" "$([ $(( $(date +%s) - T0 )) -lt 10 ] 
 rest "$(wfruns "$HX" success 2026-12-01T12:00:00Z "$HS" success 2026-12-01T11:00:00Z)"
 RC0="$(ls -A "$B/.loopd" | grep -c receipt)"
 ok "merged since filing, and a later green run contains its merge: closed" "$(evs "$ET")" "closed $EV Q1 rc=0"
+ok "…its evidence mark cleared" "$([ -e "$EM" ] && echo kept || echo gone)" gone
 ok "…answered closed on evidence, no by" "$(bash "$FOLD" --list "$ET" answered_questions | grep -cE "^[0-9T:-]+Z · Q1: do: finish the agent's hand-off $EV .* --- closed on evidence: $P41 $RUN\$")" 1
 ok "…the status is unchanged" "$(grep -c '^status: in-review$' "$ET")" 1
 ok "…and no merge receipt is written" "$(ls -A "$B/.loopd" | grep -c receipt)" "$RC0"
@@ -524,7 +529,9 @@ ok "a hand-off closed on evidence is owed its resume" "$(run --owed "$ET" | sed 
 ok "…and is never closed twice" "$(evs "$ET")" "rc=0"
 
 fab "$ET" "$EV" "$NE" "filed pr $P41 MERGED $H1 $MC"
+bash "$REPO/plugin/scripts/step4-hold.sh" set evidence "projects/demo/tasks/task-080-evidence.md@$EV" --instance "$B"
 ok "a PR already merged at filing is not evidence" "$(evs "$ET")" "open $EV not-open-at-filing rc=0"
+ok "…a structural why clears the evidence mark" "$([ -e "$EM" ] && echo kept || echo gone)" gone
 fab "$ET" "$EV" "$NE" ""
 ok "a PR with no filing record (filed before this) is not evidence" "$(evs "$ET")" "open $EV unrecorded rc=0"
 fab "$ET" "$EV" "merge https://evil.example.com/octo/demo/pull/41" ""
@@ -554,12 +561,22 @@ for i in $(seq 1 22); do
 done
 printf 'chase the vendor\nfiled job chase the vendor\n' > "$HO/e9e9e9e9-00000001.txt"
 ok "21 needing reads (and one that needs none): 20 read, the rest deferred to the next tick" "$(ev "$ET" | cut -d' ' -f1 | sort | uniq -c | awk '{ print $2 "=" $1 }' | paste -sd' ' -)" "deferred=1 open=21 rc=0=1"
+ok "…the deferred one and the 20 pr-not-merged are marked, the no-url one is not" \
+  "$(ls "$B/.loopd/.step4-holds" | grep -c '^evidence_.*task-080-evidence.md_e9e9e9e9-000000')/$(ls "$B/.loopd/.step4-holds" | grep -c '_e9e9e9e9-00000001$')" 21/0
 fab "$ET" "$EV" "$NE" "$FL"; ET2="$T/task-081-evidence.md"; fab "$ET2" e9e9e9e9-0000000f "merge https://github.com/octo/demo/pull/42" "filed pr https://github.com/octo/demo/pull/42 OPEN $H1 -"
 printf '%s MERGED %s %s\nhttps://github.com/octo/demo/pull/42 OPEN %s -\n' "$P41" "$H1" "$MC" "$H1" > "$TMP/prs"; : > "$TMP/ghcalls"
 evs "$ET" "$ET2" >/dev/null
 ok "two tasks' PRs: one batched graphql read" "$(grep -c '^api graphql' "$TMP/ghcalls")" 1
 ok "step 4 runs --evidence before --owed" \
    "$(grep -n 'session-handoff.sh --evidence <task-path>\|session-handoff.sh --owed <task-path>' "$S4" | cut -d: -f2- | sed 's/.*\(--[a-z]*\).*/\1/' | paste -sd' ' -)" "--evidence --owed"
+printf '%s OPEN %s -\n' "$P41" "$H1" > "$TMP/prs"; rm -rf "$B/.loopd/.step4-holds"
+fab "$ET" "$EV" "$NE" "$FL"; evs "$ET" >/dev/null
+bash "$REPO/plugin/scripts/step4-hold.sh" set evidence "projects/demo/tasks/task-081-evidence.md@e9e9e9e9-0000000f" --instance "$B"
+EQ="$(bash "$FOLD" --list "$ET" open_questions | sed -n 1p)"
+( cd "$B" && bash "$FOLD" --clear "$EQ" done "$ET" >/dev/null 2>&1 )
+ok "an answered hand-off: marked before, no line and its mark cleared after" \
+  "$(bash "$FOLD" --list "$ET" open_questions | grep -c .)/$(evs "$ET")/$([ -e "$EM" ] && echo kept || echo gone)" "0/rc=0/gone"
+ok "…a task not named keeps its evidence mark" "$(ls "$B/.loopd/.step4-holds" | grep -c 'task-081-evidence.md_e9e9e9e9-0000000f$')" 1
 rm -f "$ET" "$ET.bak" "$ET2" "$ET2.bak"; all_blocked
 
 echo "== not its case, and unknown =="
