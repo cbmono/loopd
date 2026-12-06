@@ -64,6 +64,7 @@ ok "  and nothing written through the link" "$(ls -A "$TMP/elsewhere" | wc -l | 
 G="$TMP/g"; bundle "$G" || exit 2; mkdir -p "$G/$AB_DIR/tmp"; ln -s "$TMP/elsewhere/target" "$G/$AB_DIR/tmp/.gitignore"
 in_shell "$G" 'ab_write_counts "$PWD"'
 ok "a dangling .gitignore link in .loopd/tmp is not written through" "$([ -e "$TMP/elsewhere/target" ] && echo yes || echo no)" no
+ok "  and no counts.json is written" "$([ -e "$G/$AB_COUNTS" ] && echo yes || echo no)" no
 
 echo "== (a) a committed .loopd/counts.json.\$\$ is untouched by ab_write_counts in the same shell =="
 A="$TMP/a"; bundle "$A" || exit 2
