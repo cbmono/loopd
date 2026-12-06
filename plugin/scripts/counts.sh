@@ -16,7 +16,7 @@
 #   ab_all_at_once <root>   prints AWAITING.md's all-at-once tokens (`prom 1 2; ok 3`), or
 #                           nothing unless every number names one of two or more rows: its
 #                           stored id (lib/row-id.awk), or its position on a page without ids
-#   ab_write_counts <root>  writes them to AB_COUNTS (temp + mv), `?` as null, no free text
+#   ab_write_counts <root>  writes them to AB_COUNTS (mktemp in .loopd/tmp/ + mv), `?` as null, no free text
 #                           but the in-session agents' one-line descriptions,
 #                           plus plugin_version (this plugin's VERSION; omitted unless x.y.z)
 #                           and latest_version (check-template-version.sh's last marketplace
@@ -76,10 +76,10 @@ ab_counts() {
     while IFS= read -r l; do
       [ -n "$l" ] && agents="${agents}in-session"$'\t'"$l"$'\n'
     done <<<"$(bash "$here/agent-sessions.sh" in-session "$root" </dev/null 2>/dev/null)"
-    if mkdir -p "${a_cache%/*}" 2>/dev/null; then
-      printf '%s %s\n%s' "$CNT_EPOCH" "$a_rest" "$agents" > "$a_cache.$$" 2>/dev/null \
-        && mv -f "$a_cache.$$" "$a_cache" 2>/dev/null
-      rm -f "$a_cache.$$" 2>/dev/null
+    if mkdir -p "${a_cache%/*}" 2>/dev/null && t="$(mktemp "$a_cache.XXXXXX" 2>/dev/null)"; then
+      printf '%s %s\n%s' "$CNT_EPOCH" "$a_rest" "$agents" > "$t" 2>/dev/null \
+        && mv -f "$t" "$a_cache" 2>/dev/null
+      rm -f "$t" 2>/dev/null
     fi
   fi
   case "$a_rest" in
@@ -185,11 +185,14 @@ _ab_jagents() {
 }
 
 ab_write_counts() {
-  local f="$1/$AB_COUNTS" tasks status agents p r w i d k n s v="" ver="" pr pd mk ca pl
+  local f="$1/$AB_COUNTS" tasks status agents p r w i d k n s v="" ver="" pr pd mk ca pl t="$1/$AB_DIR/tmp" tf
   [ -d "${f%/*}" ] || return 0
   # Until /loopd:init adds the ignore line, a broad `git add` would commit this per-clone file.
   # Read .gitignore rather than ask git: the status line never runs git.
   if [ -e "$1/.git" ] && ! grep -qxE "/?${AB_COUNTS//./\\.}" "$1/.gitignore" 2>/dev/null; then return 0; fi
+  mkdir -p "$t" 2>/dev/null && [ ! -L "$t" ] && [ ! -L "$t/.gitignore" ] || return 0
+  [ -e "$t/.gitignore" ] || printf '*\n' > "$t/.gitignore" 2>/dev/null || return 0
+  tf="$(mktemp "$t/counts.json.XXXXXX" 2>/dev/null)" || return 0
   _ab_jnum p "$CNT_IN_PROGRESS"; _ab_jnum r "$CNT_IN_REVIEW"; _ab_jnum n "$CNT_NEED_YOU"
   _ab_jnum w "$CNT_WORKING"; _ab_jnum i "$CNT_IDLE"; _ab_jnum d "$CNT_DEAD"; _ab_jnum k "$CNT_TICK"
   _ab_jmap tasks "$CNT_TASKS"; _ab_jmap status "$CNT_STATUS"
@@ -203,7 +206,7 @@ ab_write_counts() {
     [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && ver="$ver\"latest_version\":\"$v\","
   fi
   printf '{"in_progress":%s,"in_review":%s,"sessions":{"working":%s,"idle":%s,"dead":%s,"tick_working":%s,"in_session":%s},"need_you":%s,"queue":"%s","task_sessions":%s,"task_status":%s,"in_session_agents":%s,%s"written_at":"%s"}\n' \
-    "$p" "$r" "$w" "$i" "$d" "$k" "$s" "$n" "$CNT_QUEUE" "$tasks" "$status" "$agents" "$ver" "$CNT_AT" > "$f.$$" 2>/dev/null && mv -f "$f.$$" "$f" 2>/dev/null
-  rm -f "$f.$$" 2>/dev/null
+    "$p" "$r" "$w" "$i" "$d" "$k" "$s" "$n" "$CNT_QUEUE" "$tasks" "$status" "$agents" "$ver" "$CNT_AT" > "$tf" 2>/dev/null && mv -f "$tf" "$f" 2>/dev/null
+  rm -f "$tf" 2>/dev/null
   return 0
 }

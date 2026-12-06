@@ -18,8 +18,10 @@ node_modules/
 /.loopd/SNAPSHOT.json
 
 # The status line's numbers (scripts/counts.sh), rewritten on every redraw and read by the
-# pane. Per clone and derived; delete freely. /loopd:init appends this line too.
+# pane. Per clone and derived; delete freely. /loopd:init appends these lines too; the
+# second covers the counts.json.<pid> temp files counts.sh wrote before it used .loopd/tmp/.
 /.loopd/counts.json
+/.loopd/counts.json*
 
 # Usage and efficiency metrics (scripts/metrics.sh), rewritten by each full tick beside the
 # board snapshot and, when absent or older than the last one, by the session hook

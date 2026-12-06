@@ -1337,6 +1337,13 @@ if ! grep -qE "^/?${AB_COUNTS//./\\.}$" "$gi"; then
 /__AB_COUNTS__
 GI
 fi
+if ! grep -qxF "/$AB_COUNTS*" "$gi"; then
+  gi_add <<'GI'
+
+# The counts.json.<pid> temp files counts.sh wrote before it used .loopd/tmp/.
+/__AB_COUNTS__*
+GI
+fi
 
 # The metrics file (metrics.sh), derived each full tick beside SNAPSHOT.json.
 if ! grep -qE "^/?${AB_METRICS//./\\.}$" "$gi"; then
@@ -1510,6 +1517,19 @@ if [ -e "$TARGET/board.html" ] && git -C "$TARGET" ls-files --error-unmatch boar
     rm -f "$TARGET/board.html"
     echo "  drop  board.html — removed and STAGED; commit it. The board is served"
     echo "        locally now: /${PLUGIN_NAME}:board serve."
+  fi
+fi
+
+# Untrack the counts.json.<pid> temp files a broad add committed. Index only; the files stay.
+if [ -e "$TARGET/.git" ]; then
+  cj_n="$(git -C "$TARGET" ls-files -- "$AB_COUNTS.*" 2>/dev/null | grep -c . || true)"
+  if [ "${cj_n:-0}" -gt 0 ]; then
+    if git -C "$TARGET" rm --cached --quiet -- "$AB_COUNTS.*" >/dev/null 2>&1; then
+      echo "  untrack $cj_n $AB_COUNTS.* — STAGED, the files stay; commit it:"
+      ab_say_run "         " commit-as.sh human "\"chore: untrack $AB_COUNTS temp files\"" -- "'$AB_COUNTS.*'"
+    else
+      echo "  note  could not untrack $cj_n $AB_COUNTS.* (git rm --cached failed; index.lock held?) — re-run /${PLUGIN_NAME}:init"
+    fi
   fi
 fi
 
@@ -2806,7 +2826,7 @@ if [ "$FIRST_STAMP" = no ] && [ -z "${LOOPD_INIT_PASS:-}${AI_BRIDGE_INIT_PASS:-}
   # its trailing copy must outrank an older `!/board.html`, so dropping it would un-ignore.
   if [ -f "$gi" ]; then
     gi_managed="/$AB_LOCK /$AB_LOCK_CLAIM /$AB_STATE_DIR /$AB_ANSWER_LATER /$AB_BOARD_OTHERS"
-    gi_managed="$gi_managed /$AB_BOARD_DIR/ /$AB_AWAITING /$AB_SNAPSHOT /$AB_COUNTS /$AB_METRICS /$AB_PR_CACHE/ /$AB_TICK_COST/ /$AB_DIR/kb.git/ /$AB_DIR/kb-src/"
+    gi_managed="$gi_managed /$AB_BOARD_DIR/ /$AB_AWAITING /$AB_SNAPSHOT /$AB_COUNTS /$AB_COUNTS* /$AB_METRICS /$AB_PR_CACHE/ /$AB_TICK_COST/ /$AB_DIR/kb.git/ /$AB_DIR/kb-src/"
     gi_managed="$gi_managed /$AB_KB_STAMP* /$AB_PRUNE_STAMP* /$AB_RECEIPTS/ /$AB_DIR/refresh/ /repos/ .env instance.config.local.json"
     tmp="$gi.tmp.$$"
     if awk -v managed="$gi_managed" '
