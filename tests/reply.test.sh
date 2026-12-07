@@ -332,10 +332,12 @@ B="$(fixture kill)"; ALL="$(ab_all_at_once "$B")"; c0="$(commits "$B")"; echo bl
 printf '%s\n' "$ALL" > "$TMP/kill.txt"
 ( cd "$B" && PATH="$TMP/bin:$PATH" exec bash "$SH" --text-file "$TMP/kill.txt" ) > "$TMP/kill.out" 2>&1 &
 pid=$!
+( sleep 120; kill -TERM "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+wd=$!
 for _ in $(seq 1 600); do [ -s "$TMP/commit.pid" ] && break; /bin/sleep 0.1; done
 [ -s "$TMP/commit.pid" ] || { echo "kill fixture: reply.sh never reached its commit:" >&2; cat "$TMP/kill.out" >&2; }
 ok "mid-batch the tree holds uncommitted writes" "$([ "$(clean "$B")" -gt 0 ] && grep -q '^status: ready' "$B/projects/p/tasks/task-001-a.md" && echo yes || echo no)" yes
-kill -TERM "$pid" "$(cat "$TMP/commit.pid" 2>/dev/null)" 2>/dev/null; wait "$pid"; RC=$?
+kill -TERM "$pid" "$(cat "$TMP/commit.pid" 2>/dev/null)" 2>/dev/null; wait "$pid"; RC=$?; kill "$wd" 2>/dev/null
 ok "killed mid-batch: exit 143"                "$RC" 143
 ok "…no uncommitted change, no status: ready, no commit" "$(clean "$B")|$(grep -l '^status: ready' "$B"/projects/p/tasks/*.md | wc -l | tr -d ' ')|$(( $(commits "$B") - c0 ))" "0|0|0"
 
