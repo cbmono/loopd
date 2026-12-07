@@ -63,7 +63,9 @@ cat > "$TMP/slp/sleep" <<SH
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/sleep.log"
 n="\$(grep -c . "$TMP/sleep.log")"
-[ "\$n" != "\$(cat "$TMP/sleep.free" 2>/dev/null)" ] || rm -f "\$(cat "$TMP/inst")/$AB_LOCK"
+[ "\$n" = "\$(cat "$TMP/sleep.free" 2>/dev/null)" ] || exit 0
+rm -f "\$(cat "$TMP/inst")/$AB_LOCK"
+[ ! -e "$TMP/map.next" ] || mv "$TMP/map.next" "\$(cat "$TMP/inst")/$AB_ROW_IDS/map"
 SH
 chmod +x "$P/write-snapshot.sh" "$P/tick-reap.sh" "$TMP/bin/gh" "$TMP/slp/sleep"
 SH="$P/reply.sh"; FOLD="$REPO/plugin/scripts/fold-answers.sh"; LOCK="$REPO/plugin/scripts/tick-lock.sh"
@@ -107,7 +109,7 @@ fixture() { # <name> [big] — p: D1-D3, two drafts, an answer, a grant, an unbl
   git -C "$b.git" config core.logAllRefUpdates always
   mkdir -p "$b/$AB_DIR" && : > "$b/$AB_AWAITING"
   bash "$P/build-awaiting.real.sh" --instance "$b" > "$TMP/render.out" 2>&1 || { echo "fixture: render failed" >&2; cat "$TMP/render.out" >&2; }
-  rm -f "$TMP"/*.log "$TMP"/*.mode "$TMP/commit.pid" "$TMP/sleep.free" "$TMP/lock-on-answer" "$TMP/lock-on-promote"
+  rm -f "$TMP"/*.log "$TMP"/*.mode "$TMP/commit.pid" "$TMP/sleep.free" "$TMP/map.next" "$TMP/lock-on-answer" "$TMP/lock-on-promote"
   echo "$b" > "$TMP/inst"
   echo "$b"
 }
@@ -222,12 +224,13 @@ ok "a dirty document is refused, never restored over" "$(row "$g")|$(tail -n1 "$
 
 echo "== AUTHORITIES: a range acts on its own verb only; mrg prints a command and merges nothing =="
 B="$(fixture auth)"; c0="$(commits "$B")"
-run "$B" "prom 1-999"
-ok "prom 1-999: exit 0, only the prom rows moved" "$RC|$(st "$B" p/task-001-a) $(st "$B" p/task-002-b) $(st "$B" p/task-005-u)|$(dec "$B" | grep -c ' --- ok$')" "0|ready ready blocked|0"
-ok "…one summary row for the range"            "$(row 1-999)" "prom | ok (2 rows)"
 run "$B" "ok all"
 ok "ok all acknowledges every review row"      "$RC|$(dec "$B" | grep -c ' --- ok$')|$(row all)" "0|3|ok | ok (3 rows)"
-ok "…in a second commit of its own"            "$(( $(commits "$B") - c0 ))" 2
+ok "…and promotes nothing: prom is never inferred" "$(st "$B" p/task-001-a) $(st "$B" p/task-002-b)|$(grep -c promote "$TMP/calls.log")" "draft draft|0"
+run "$B" "prom 1-999"
+ok "prom 1-999: exit 0, only the prom rows moved" "$RC|$(st "$B" p/task-001-a) $(st "$B" p/task-002-b) $(st "$B" p/task-005-u)|$(answered "$B" p/task-003-q | grep -c .)" "0|ready ready blocked|0"
+ok "…one summary row for the range"            "$(row 1-999)" "prom | ok (2 rows)"
+ok "…each reply its own single commit"         "$(( $(commits "$B") - c0 ))" 2
 B="$(fixture mrg)"; c0="$(commits "$B")"
 addrow "$B" 90 merge p/task-001-a "[r#1](https://github.com/example-user-007/r/pull/1) · head $HEAD40 · verified"
 addrow "$B" 91 merge p/task-002-b "[r#2](https://github.com/example-user-007/r/pull/2) · head $HEAD40 · verified" "  > warning: a deploy run is in progress on main; merging now cancels it"
@@ -282,15 +285,19 @@ lockfix lk-blocked; closed; echo blocked > "$TMP/reap.mode"
 run "$B" "ok $d1; prom $a"
 ok "a reap that fails: the ok rows refused in one line naming it" "$RC|$(row "$d1")" "1|ok | refused: the closed tick's lock was not released (tick-reap.sh exit 4); retry the ok rows once it is"
 ok "…prom still applies; the decision is untouched" "$(st "$B" p/task-001-a)|$(dec "$B" | grep -c ' --- ok$')|$(grep -c '^lock: reap failed (tick-reap.sh exit 4)$' <<<"$OUT")" "ready|0|1"
-lockfix lk-live; bash "$LOCK" acquire --instance "$B" >/dev/null 2>&1
+lockfix lk-live; ALL="$(ab_all_at_once "$B")"; bash "$LOCK" acquire --instance "$B" >/dev/null 2>&1
 ok "fixture: the lock reads live"              "$(lstat)" 1
-run "$B" "ok $d1; prom $a"
+run "$B" "$ALL"
 ok "live: waits 45 s in 5 s steps, never sleeping here" "$(count sleep.log)|$(sort -u "$TMP/sleep.log")" "9|5"
-ok "…then refuses the ok rows in one line naming the retry" "$RC|$(row "$d1")" "1|ok | refused: a tick is still running after 45 s; retry the ok rows after it"
-ok "…prom applies during the live tick, in one commit" "$(st "$B" p/task-001-a)|$(( $(commits "$B") - c0 ))|$(dec "$B" | grep -c ' --- ok$')|$(sed -n 1p <<<"$OUT")" "ready|1|0|lock: live after 45 s"
+ok "…then refuses the ok rows in one line naming the retry" "$RC|$(grep -c refused <<<"$OUT")|$(grep -c '	ok	refused: a tick is still running after 45 s; retry the ok rows after it$' <<<"$OUT")" "1|1|1"
+ok "…prom and Q answers apply during the live tick, in one commit" "$(st "$B" p/task-001-a)|$(answered "$B" p/task-003-q | grep -c .)|$(( $(commits "$B") - c0 ))|$(dec "$B" | grep -c ' --- ok$')|$(sed -n 1p <<<"$OUT")" "ready|2|1|0|lock: live after 45 s"
 lockfix lk-freed; bash "$LOCK" acquire --instance "$B" >/dev/null 2>&1; echo 2 > "$TMP/sleep.free"
 run "$B" "ok $d1"
 ok "a tick that ends inside the wait: applied"  "$RC|$(dec "$B" | grep -c ' --- ok$')|$(sed -n 1p <<<"$OUT")" "0|1|lock: waited 10 s, then none"
+lockfix lk-after; bash "$LOCK" acquire --instance "$B" >/dev/null 2>&1; echo 1 > "$TMP/sleep.free"
+awk -F'\t' -v OFS='\t' -v d="$d1" '$1 == d { $1 = 777 } { print }' "$B/$AB_ROW_IDS/map" > "$TMP/map.next"
+run "$B" "ok $d1"
+ok "ids resolve after the wait: an id the finished tick dropped is stale" "$RC|$(row "$d1")|$(dec "$B" | grep -c ' --- ok$')" "1|ok | refused: stale $d1|0"
 lockfix lk-stale; mkdir -p "$B/$AB_DIR"; : > "$B/$AB_LOCK"
 ok "fixture: the lock reads neither free, live nor closed" "$(odd "$(lstat)")" yes
 run "$B" "ok $d1; prom $a"
@@ -328,6 +335,10 @@ ok "mid-batch the tree holds uncommitted writes" "$([ "$(clean "$B")" -gt 0 ] &&
 kill -TERM "$pid" "$(cat "$TMP/commit.pid" 2>/dev/null)" 2>/dev/null; wait "$pid"; RC=$?
 ok "killed mid-batch: exit 143"                "$RC" 143
 ok "…no uncommitted change, no status: ready, no commit" "$(clean "$B")|$(grep -l '^status: ready' "$B"/projects/p/tasks/*.md | wc -l | tr -d ' ')|$(( $(commits "$B") - c0 ))" "0|0|0"
+
+echo "== NO ALLOW RULE: reply.sh is a writing script, so script-rules.sh never offers it =="
+ok "script-classes.txt lists it as writing"    "$(awk '$1 == "reply.sh" { print $2 }' "$REPO/plugin/data/script-classes.txt")" writing
+ok "…so it is in no read-only rule set"        "$(bash "$REPO/plugin/scripts/script-classes.sh" read-only "$REPO/plugin/data/script-classes.txt" | grep -cx reply.sh)" 0
 
 echo "== 45 ACTIONS: the 2026-12-07 shape in one call, no refusal, inside 60 s =="
 B="$(fixture big big)"; ALL="$(ab_all_at_once "$B")"; c0="$(commits "$B")"; p0="$(pushes "$B")"
