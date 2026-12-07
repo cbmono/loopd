@@ -1,21 +1,24 @@
 #!/usr/bin/env bash
 #
 # merge-line.sh — the human's merge command for one 🔀 merge row, built here and never by a model:
-#   merge-line.sh <pr url> <reviewed head>   -> `gh pr merge <n> --repo <o>/<r> --match-head-commit <sha>`
+#   merge-line.sh <pr url> <reviewed head>   -> `gh pr merge <n> --repo <o>/<r> --<method> --match-head-commit <sha>`
 #   merge-line.sh --filter                   -> stdin through; a lib/merge-row.awk mark becomes that line
-# One bounded `gh pr view` read of headRefOid and state; the command prints only when the live head
-# is the head review-next.sh --merge-row stored and the PR is OPEN, else one `  > ` note. It prints a
-# command and runs none. After a timed-out read, --filter reads no more. Reasoning: docs/conventions.md #3.
-#
-# Exit: 0 command · 1 head moved or not open · 2 head unknown · 3 usage · 4 the read timed out.
+# One bounded `gh api graphql` read of headRefOid, state and the repo's merge methods; the command prints
+# only when the live head is the head review-next.sh --merge-row stored and the PR is OPEN, with the first
+# allowed of squash, merge, rebase, else one `  > ` note. It prints a command and runs none. After a
+# timed-out read, --filter reads no more. Reasoning: docs/conventions.md #3.
+# Exit: 0 command · 1 head moved or not open · 2 head unknown or no merge method · 3 usage · 4 timed out.
 set -uo pipefail
 unset CDPATH
 BOUND_S="${MERGE_LINE_TIMEOUT_S:-10}"
 
 unknown() { echo "  > head unknown — $1; no merge command"; exit "${2:-2}"; }
 
+Q='query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed pullRequest(number:$n){headRefOid state}}}'
+JQ='.data.repository | [.pullRequest.headRefOid, .pullRequest.state, .squashMergeAllowed, .mergeCommitAllowed, .rebaseMergeAllowed] | map(tostring) | join(" ")'
+
 one() { # <pr url> <reviewed head>
-  local url="$1" want="$2" nwo n out rc t="" live state
+  local url="$1" want="$2" nwo n out rc t="" live state sq mc rb m
   [[ "$url" =~ ^https://github\.com/([A-Za-z0-9._-]+/[A-Za-z0-9._-]+)/pull/([0-9]+)$ ]] \
     || unknown "the row names no github.com pull request URL"
   nwo="${BASH_REMATCH[1]}"; n="${BASH_REMATCH[2]}"
@@ -23,14 +26,15 @@ one() { # <pr url> <reviewed head>
   [ "${NO_READ:-}" != 1 ] || unknown "an earlier gh read timed out"
   command -v timeout >/dev/null 2>&1 && t=timeout
   [ -n "$t" ] || { command -v gtimeout >/dev/null 2>&1 && t=gtimeout; }
+  set -- gh api graphql -f query="$Q" -f owner="${nwo%%/*}" -f name="${nwo#*/}" -F n="$n" --jq "$JQ"
   if [ -n "$t" ]; then
-    out="$("$t" "$BOUND_S" gh pr view "$n" --repo "$nwo" --json headRefOid,state --jq '.headRefOid + " " + .state' 2>/dev/null </dev/null)"
+    out="$("$t" "$BOUND_S" "$@" 2>/dev/null </dev/null)"
   else
-    out="$(perl -e 'alarm shift; exec @ARGV or exit 127' "$BOUND_S" gh pr view "$n" --repo "$nwo" --json headRefOid,state --jq '.headRefOid + " " + .state' 2>/dev/null </dev/null)"
+    out="$(perl -e 'alarm shift; exec @ARGV or exit 127' "$BOUND_S" "$@" 2>/dev/null </dev/null)"
   fi
   rc=$?
   case "$rc" in 0) ;; 124|142) unknown "the gh read timed out after ${BOUND_S} s" 4 ;; *) unknown "the gh read failed (exit $rc)" ;; esac
-  read -r live state _ <<<"$out"
+  read -r live state sq mc rb _ <<<"$out"
   [[ "${live:-}" =~ ^[0-9a-f]{40}$ ]] || unknown "the gh read returned no head"
   case "${state:-}" in
     OPEN) ;;
@@ -39,7 +43,12 @@ one() { # <pr url> <reviewed head>
   esac
   [ "$live" = "$want" ] || {
     echo "  > head moved — reviewed ${want:0:7}, now ${live:0:7}; no merge command until a tick reviews it"; exit 1; }
-  echo "\`gh pr merge $n --repo $nwo --match-head-commit $live\`"
+  m=""
+  if [[ "${sq:-} ${mc:-} ${rb:-}" =~ ^(true|false)\ (true|false)\ (true|false)$ ]]; then
+    if [ "$sq" = true ]; then m=squash; elif [ "$mc" = true ]; then m=merge; elif [ "$rb" = true ]; then m=rebase; fi
+  fi
+  [ -n "$m" ] || { echo "  > no merge method — the repository allows none of squash, merge, rebase; no merge command"; exit 2; }
+  echo "\`gh pr merge $n --repo $nwo --$m --match-head-commit $live\`"
 }
 
 case "${1:-}" in

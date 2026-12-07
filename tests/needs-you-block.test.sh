@@ -26,7 +26,7 @@ contig() { case $'\n'"$1"$'\n' in *$'\n'"$2"$'\n'*) echo yes ;; *) echo no ;; es
 
 mkdir -p "$TMP/stub"
 MH=0123456789abcdef0123456789abcdef01234567
-printf '#!/bin/sh\necho "$*" >> "%s/gh.calls"\necho "%s OPEN"\n' "$TMP" "$MH" > "$TMP/stub/gh"
+printf '#!/bin/sh\necho "$*" >> "%s/gh.calls"\necho "%s OPEN true false false"\n' "$TMP" "$MH" > "$TMP/stub/gh"
 printf '#!/bin/sh\n[ "$*" = "agents --json --all" ] && echo "[]" && exit 0\nexit 1\n' > "$TMP/stub/claude"
 chmod +x "$TMP/stub/"*
 export PATH="$TMP/stub:$PATH"
@@ -90,7 +90,7 @@ for page in zero-rows one-row id-less note deferred stray-all merge; do
                 "$(grep -c '^- #2 .* · deferred by grant · grant: not yet `prom 2`$' <<<"$BLK"):$(grep '^`prom' <<<"$BLK"):$(grep -o 'recommendations: .*' <<<"$BLK")" \
                 '1:`prom 1 3`:recommendations: `prom 1 3`' ;;
     stray-all) ok "…an all-at-once line naming an id no row has: not printed" "$(has "$BLK" 'All items at once')" no ;;
-    merge) ok "…the merge command from merge-line.sh under its row" "$(grep -A1 '^- #7 ' <<<"$BLK" | sed -n 2p)" "\`gh pr merge 3 --repo o/r --match-head-commit $MH\`" ;;
+    merge) ok "…the merge command from merge-line.sh under its row" "$(grep -A1 '^- #7 ' <<<"$BLK" | sed -n 2p)" "\`gh pr merge 3 --repo o/r --squash --match-head-commit $MH\`" ;;
   esac
 done
 ok "a banner fence missing the all-at-once line differs (non-vacuity)" "$([ "$(banner_fence | grep -v 'All items at once')" = "$BLK" ] && echo same || echo differ)" differ
