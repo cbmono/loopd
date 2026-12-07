@@ -241,7 +241,13 @@ round)
   rm -f "$CTL/agents.d/$1.started" "$CTL/agents.d/$1.capped" "$CTL/agents.d/$1.unclocked" "$CTL/repeats/$1" \
     "$CTL/stuck/$1" "$CTL/stuck/$1.n" "$CTL/stuck/$1.logged" \
     || { echo "error: could not reset $1" >&2; exit 1; }
-  echo "round  $1: its wall clock, repeat and stuck-signature counters restart at its next tool call"
+  m="$CTL/agents.d/$1.meter"
+  if [ -f "$m" ]; then
+    read -r _ off _ _ _ _ _ _ _ last _ _ _ _ model < "$m" 2>/dev/null || off=""
+    case "$off" in ''|*[!0-9]*) rm -f "$m" ;; *) printf '0 %s 1 0 0 0 0 0 1 %s 0 0 0 0 %s\n' "$off" "${last:--}" "${model:--}" > "$m" ;; esac \
+      || { echo "error: could not reset $1" >&2; exit 1; }
+  fi
+  echo "round  $1: its wall clock, repeat and stuck-signature counters and its meter total restart at its next tool call"
   ;;
 
 agents)

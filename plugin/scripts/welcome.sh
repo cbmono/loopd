@@ -131,7 +131,8 @@ tick-lock|human|yes
 orphan-processes|human|yes
 memory-stale|human|no
 ts-lsp-binary|human|no
-state-prune|human|no'
+state-prune|human|no
+agent-budget|human|no'
 
 # =========================================================================================
 # ARGUMENTS
@@ -1493,6 +1494,30 @@ check_state_prune() {
   [ -z "$big" ] && return 0
   hint "yours, not fix's: name each directory's writer before anything removes it"
   return 1
+}
+
+# =========================================================================================
+# CHECK 12 — agent-budget (HUMAN — never repaired; banner:no)
+# =========================================================================================
+# THE FACT: `agentBudget` is set but `.claude/control/` is absent, so agent-control.sh exits
+# before reading it and no role session is metered. Arming the kill switch is the human's.
+check_agent_budget() {
+  _warned=0
+  local v
+  command -v jq >/dev/null 2>&1 || { good "agent budget: not judged (jq absent)"; return 0; }
+  v="$(jq -s -r '[.[] | objects | select(has("agentBudget")) | .agentBudget] | .[0]
+       | if type == "object" and .tokens != 0 then "on" else "off" end' \
+       $([ -f "$ROOT/instance.config.local.json" ] && printf '%s' "$ROOT/instance.config.local.json") \
+       "$ROOT/instance.config.json" 2>/dev/null)" || v=unknown
+  case "$v" in
+    off) good "agent budget: off" ;;
+    on) if [ -d "$ROOT/.claude/control" ]; then good "agent budget: set, and the control surface is armed"; return 0; fi
+        warn "agent budget: agentBudget is set but the control surface is not armed, so no role session is metered"
+        hint "yours, not fix's: bash $BIN/control.sh arm"
+        return 1 ;;
+    *) good "agent budget: not judged (config did not parse)" ;;
+  esac
+  return 0
 }
 
 # =========================================================================================
