@@ -190,14 +190,16 @@
 # ------------------------------------------------------------------- WHY THE METER IS HERE
 # A role session never sees what its round has cost. OPT-IN on `agentBudget` (`{tokens,
 # everyCalls}`): absent, null, `false` or `tokens: 0` ⇒ nothing is read, written or emitted,
-# and the key is found by a `read` builtin, so off costs no process. Only a top-level role
+# and the key and an off value are matched by builtins, so off costs no process. Only a top-level role
 # session is metered — an `agent_id` subagent never is, because its tokens are not in a file
 # of its own. Tokens are read from the session's own transcript, never the usage store
 # (frozen mid-turn), from a byte offset cached in `agents.d/<key>.meter` with the running
 # total, on every call; every `everyCalls`th call (absent, 20) adds one `additionalContext`
 # line on whatever path ends in an allow, merged into a steer. Tokens are `session-usage.sh`'s
 # (input + cache writes + output, one count per message id); cost uses `model-prices.json`.
-# `control.sh round` zeroes the total and keeps the offset, so the budget is per round.
+# `control.sh round` zeroes the total and moves the offset to the transcript's size then (its
+# path is the state file's second line), so the budget is per round. Every write is a rename:
+# parallel tool calls run the hook concurrently.
 #
 # Verified by tests/agent-control.test.sh and tests/agent-control-meter.test.sh.
 
@@ -557,12 +559,16 @@ agent_started_record() {
 
 METER_CFG=off
 meter_load() {
-  local f t layers=()
+  local f t v layers=() re='"agentBudget"[[:space:]]*:[[:space:]]*(\{[^{}]*\}|.)' zero='"tokens"[[:space:]]*:[[:space:]]*0[[:space:]]*[,}]'
   for f in "$root/instance.config.local.json" "$root/instance.config.json"; do
     [ -r "$f" ] || continue
     t=""; IFS= read -r -d '' t < "$f" 2>/dev/null
     layers+=("$f")
-    case "$t" in *'"agentBudget"'*) METER_CFG=on ;; esac
+    [[ $t =~ $re ]] || continue
+    v="${BASH_REMATCH[1]}"
+    case "$v" in '{'*) ;; *) return 0 ;; esac
+    [[ $v =~ $zero ]] && return 0
+    METER_CFG=on; break
   done
   [ "$METER_CFG" = on ] || return 0
   METER_CFG="$(jq -s -r '[.[] | objects | select(has("agentBudget")) | .agentBudget] | .[0]
@@ -626,7 +632,8 @@ meter_run() {
   fi
   calls=$((calls + 1))
   mkdir -p "$AGENTSTATE" 2>/dev/null || true
-  printf '%s %s %s %s\n' "$calls" "$off" "$ok" "$rest" > "$f" 2>/dev/null || true
+  { printf '%s %s %s %s\n%s\n' "$calls" "$off" "$ok" "$rest" "$transcript" > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"; } 2>/dev/null \
+    || rm -f "$f.tmp.$$" 2>/dev/null
   read -r ceil every <<<"$METER_CFG"
   [ "$((calls % every))" = 0 ] || return 0
   tok="tokens unknown"; cost="cost unknown"

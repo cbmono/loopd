@@ -67,6 +67,16 @@ for v in '' '"agentBudget":null,' '"agentBudget":false,' '"agentBudget":{"tokens
   ok "off (${v:-absent}): no line in 21 calls" "$(lines "$S" bg-agent 21)" 0
   ok "off (${v:-absent}): no meter state" "$(find "$CTL" -name '*.meter' | wc -l | tr -d ' ')" 0
 done
+mkdir -p "$TMP/shim"; printf '#!/bin/sh\necho x >> "%s/jqcount"\nexec "%s" "$@"\n' "$TMP" "$(command -v jq)" > "$TMP/shim/jq"; chmod +x "$TMP/shim/jq"
+jqcalls() { cfg "$1"; run bg-agent "$(sid 1)" "$RT"; : > "$TMP/jqcount"
+  PATH="$TMP/shim:$PATH" CLAUDE_PROJECT_DIR="$WT" bash "$HOOK" < "$TMP/payload" >/dev/null 2>&1; wc -l < "$TMP/jqcount" | tr -d ' '; }
+base="$(jqcalls '{"maxAgentMinutes":45}')"
+for v in '"agentBudget":null' '"agentBudget":false' '"agentBudget": {"everyCalls":1, "tokens": 0}'; do
+  ok "off ($v): no jq beyond the key-absent path" "$(jqcalls "{$v,\"maxAgentMinutes\":45}")" "$base"
+done
+ok "the seed config as shipped: no jq beyond the key-absent path" "$(jqcalls "$(cat "$REPO/plugin/seed/instance.config.json")")" "$base"
+ok "a local null overrides a tracked budget: off" "$(printf '{"agentBudget":null}\n' > "$INST/instance.config.local.json"; jqcalls '{"agentBudget":{"tokens":5,"everyCalls":1}}')" "$base"
+rm -f "$INST/instance.config.local.json"
 mv "$CTL" "$TMP/ctl.off"; cfg '{"agentBudget":{"tokens":100,"everyCalls":1}}'
 run bg-agent "$(sid 1)" "$RT"; ok "unarmed with agentBudget set: no output" "$OUT" ""
 ok "unarmed: no control directory created" "$([ -e "$CTL" ] && echo yes || echo no)" no
@@ -120,7 +130,7 @@ S="$(sid 8)"; msg "$S" e1 claude-opus-4-5 1 0 1 0; run bg-agent "$S" "$RT"
 ok "no tokens key: a meter with no ceiling" "$(ctx | grep -o 'no ceiling')" "no ceiling"
 ok "no .started record: elapsed unknown" "$(ctx | grep -o 'elapsed unknown')" "elapsed unknown"
 
-echo "== control.sh round zeroes the total and keeps the offset"
+echo "== control.sh round zeroes the total and starts the offset at the transcript's end"
 cfg '{"agentBudget":{"tokens":500,"everyCalls":1},"maxAgentMinutes":45}'
 S="$(sid 9)"; msg "$S" r1 claude-opus-4-5 300 0 100 0 2; run bg-agent "$S" "$RT"
 ok "round 1 counts its message" "$(meter_tokens)" 400
@@ -128,6 +138,26 @@ ok "round 1 counts its message" "$(meter_tokens)" 400
 run bg-agent "$S" "$RT"; ok "round 2 starts at zero" "$(meter_tokens)" 0
 msg "$S" r2 claude-opus-4-5 20 0 5 0; run bg-agent "$S" "$RT"
 ok "…and counts only what follows the offset" "$(meter_tokens)" 25
+
+S="$(sid 11)"; msg "$S" r1 claude-opus-4-5 300 0 100 0 1; run bg-agent "$S" "$RT"
+msg "$S" f1 claude-opus-4-5 50 2000 700 0 1
+( cd "$INST" && bash scripts/control.sh round "$S" ) >/dev/null 2>&1
+msg "$S" r2 claude-opus-4-5 20 0 5 0; run bg-agent "$S" "$RT"
+ok "round 1's closing message, after its last call, is not round 2's" "$(meter_tokens)" 25
+
+echo "== parallel tool calls never see a torn state file"
+S="$(sid 12)"; msg "$S" a1 claude-opus-4-5 100000 0 0 0 1; run bg-agent "$S" "$RT"
+( cd "$INST" && bash scripts/control.sh round "$S" ) >/dev/null 2>&1
+msg "$S" a2 claude-opus-4-5 10 0 0 0; run bg-agent "$S" "$RT"
+inode() { ls -i "$CTL/agents.d/$S.meter" | awk '{print $1}'; }
+i1="$(inode)"; run bg-agent "$S" "$RT"
+ok "the state file is replaced by a rename, never rewritten in place" "$([ "$(inode)" != "$i1" ] && echo renamed || echo in-place)" renamed
+bad=0
+for b in $(seq 1 10); do
+  for j in 1 2 3 4 5 6 7 8; do ( CLAUDE_PROJECT_DIR="$WT" bash "$HOOK" < "$TMP/payload" > "$TMP/o.$j" 2>/dev/null ) & done; wait
+  for j in 1 2 3 4 5 6 7 8; do OUT="$(cat "$TMP/o.$j")"; [ "$(meter_tokens)" = 10 ] || bad=$((bad+1)); done
+done
+ok "80 parallel calls in round 2 all read its 10 tokens" "$bad" 0
 
 echo "== a same-call steer carries the meter in one JSON object"
 ( cd "$INST" && bash scripts/control.sh steer "$S" "look at the tests first" ) >/dev/null 2>&1
