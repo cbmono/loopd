@@ -2862,7 +2862,7 @@ fi
 # lines; tests/init-migrate-hint.test.sh fails when either drifts.
 if [ -f "$BIN_DIR/validate-bundle.sh" ]; then
   vrc=0
-  vout="$(cd "$TARGET" && bash "$BIN_DIR/validate-bundle.sh" 2>/dev/null)" || vrc=$?
+  vout="$(cd "$TARGET" && bash "$BIN_DIR/validate-bundle.sh" --skip-mount 2>/dev/null)" || vrc=$?
   if [ "$vrc" -eq 1 ]; then
     nerr="$(printf '%s\n' "$vout" | LC_ALL=C sed -n 's/^validate-bundle: checked [0-9]*, skipped [0-9]*, \([0-9]*\) errors, [0-9]* warnings\.$/\1/p' | tail -1)"
     mout=""

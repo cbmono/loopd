@@ -63,12 +63,34 @@ ok "…no mount note on an unmounted bundle"                   "$(has "$out" 'mo
 ok "knowledge/ and projects/ are byte-identical (cksum)"     "$([ "$(sums)" = "$before" ] && echo same || echo CHANGED)" same
 ok "…and git sees no change there"                           "$(as_pat status --porcelain -- knowledge projects | wc -l | tr -d ' ')" 0
 
-echo "== a mounted knowledge/: migrate skips it, and the line carries the count =="
+echo "== a mounted knowledge/: init's note counts only the documents it checked =="
 mkdir -p "$B/$AB_DIR/kb.git"
 out="$(stamp "$B")"
-ok "the line names 0 fixable and the skipped count"          "$(has "$out" 'Note: 4 schema errors (4 knowledge/ documents skipped: mounted, repair them from that repository), 0 fixable')" yes
+ok "no schema note when every error sits in the mount"       "$(has "$out" 'schema errors')" no
 ok "…and offers no --apply that would fix nothing here"      "$(has "$out" 'migrate-bundle.sh --apply')" no
 ok "…and still writes nothing"                               "$([ "$(sums)" = "$before" ] && echo same || echo CHANGED)" same
+
+validate() { ( cd "$B" && bash "$BIN_DIR/validate-bundle.sh" "$@" 2>&1 ); }
+v="$(validate --skip-mount)"; rc=$?
+ok "--skip-mount passes when only the mount has errors"      "$rc" 0
+ok "…names the skipped mount"                                "$(has "$v" '  SKIPPED  knowledge/ (4 document(s))')" yes
+ok "…and counts it in skipped"                               "$(has "$v" 'skipped 4, 0 errors')" yes
+v="$(validate)"; rc=$?
+ok "a bare run still validates the mount"                    "$rc" 1
+ok "…with skipped 0 and the mount's errors"                  "$(has "$v" 'skipped 0, 4 errors')" yes
+v="$(validate --skip-mount knowledge/findings/f4.md)"
+ok "--skip-mount with a named mounted path validates it"     "$(has "$v" 'checked 1, skipped 0, 1 errors')" yes
+validate --skip-mount --write-baseline "$TMP/bl.tsv" >/dev/null; rc=$?
+ok "--skip-mount refuses --write-baseline"                   "$rc" 2
+validate --write-baseline "$TMP/bl.tsv" >/dev/null
+ok "a baseline written on a mounted bundle keeps its rows"   "$(grep -c "^validate	knowledge/findings/f[1-4]\.md	" "$TMP/bl.tsv")" 4
+
+echo "== a mounted knowledge/ plus one error under projects/: the note returns =="
+mkdir -p "$B/projects/p1"
+printf -- '---\ntype: Project\ntitle: p1\nstatus: bogus\ntimestamp: 2026-01-01T00:00:00Z\n---\nbody\n' > "$B/projects/p1/project.md"
+out="$(stamp "$B")"
+ok "the note counts the one error and the mount"             "$(has "$out" 'Note: 1 schema errors (4 knowledge/ documents skipped: mounted, repair them from that repository)')" yes
+rm -rf "$B/projects/p1"
 rmdir "$B/$AB_DIR/kb.git"
 
 echo
