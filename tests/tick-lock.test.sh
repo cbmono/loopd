@@ -1226,10 +1226,11 @@ ok "…passing it to its own acquire"      "$(has "$LAUNCHER" 'acquire --agent p
 ok "…handing the same literal to the tick" "$(has "$LAUNCHER" 'id you minted at step 1, verbatim')" yes
 ok "…recorded in the lock and nowhere else" "$(grep -qF 'the only place it lives' <<<"$(step1)" && echo yes || echo no)" yes
 ok "…and it writes no file of its own"   "$(grep -qF 'you write no file yourself' <<<"$(step1)" && echo yes || echo no)" yes
-ok "…nor is a mis-copy allowed to refuse the tick" "$(grep -qF 'never matches the id' <<<"$(step1)" && echo yes || echo no)" yes
+ok "…nor is a mis-copy allowed to refuse the tick" "$(has "$TPL/docs/operations.md" 'a tick carrying a mis-copied literal still')" yes
 ok "…and /loop declares one too"         "$(has "$LAUNCHER" 'acquire --as loop --agent project-manager --claimant <id>')" yes
 ok "step 1 forbids anything in between"  "$(grep -qF 'nothing may sit between the acquire and the spawn' <<<"$(step1)" && echo yes || echo no)" yes
-ok "…and names the window it closes"     "$(grep -qF 'seconds to minutes' <<<"$(step1)" && echo yes || echo no)" yes
+ok "…and names the window it closes"     "$(has "$TPL/docs/pm-design.md" 'a window of seconds to minutes')" yes
+ok "…which step 1 links"                 "$(grep -qF 'docs/pm-design.md#launcher-step-1' <<<"$(step1)" && echo yes || echo no)" yes
 ok "…refusing to delete a stale lock itself" \
   "$(grep -qF "the human's answer, not yours" <<<"$(step1)" && echo yes || echo no)" yes
 

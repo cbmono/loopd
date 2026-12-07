@@ -143,7 +143,7 @@ D="$(flatten "$DISPATCH")"
 # names it, the skill's own or a `/loop`'s).
 ok "the standard form is named, bare"     "$(saw "$D" '`/'"${PN}:"'dispatch` is the standard way to run this loop in a session — bare')" yes
 ok "…it is a loop, not a tick"            "$(saw "$D" 'It is a loop, not a tick')" yes
-ok "…the job's prompt is the skill, with its gap" "$(saw "$D" '`prompt` = `/'"${PN}:"'dispatch <gap>`')" yes
+ok "…the job's prompt is the mini-prompt skill, with its gap" "$(saw "$D" '`prompt` = `/'"${PN}:"'dispatch-pass <gap>`, recurring')" yes
 ok "…created only when no job names it"   "$(saw "$D" 'if **no** listed recurring job'"'"'s prompt names `/'"${PN}:"'dispatch`, `CronCreate` one')" yes
 ok "…never two recurring jobs"            "$(saw "$D" '**Never two recurring jobs.**')" yes
 ok "…the old 'never two jobs' is gone"    "$(saw "$D" '**Never two jobs.**')" no
@@ -154,7 +154,7 @@ ok "…armed only on reaper exit 1"         "$(saw "$D" 'Arm the extra fire **on
 ok "…only under the cron or an interval /loop" "$(saw "$D" '**only under the cron or a `/loop` with an interval**')" yes
 ok "…at most one pending"                 "$(saw "$D" 'if no non-recurring job naming `/'"${PN}:"'dispatch` is listed — at most one pending')" yes
 ok "…aimed at the running tick's expected close" "$(saw "$D" '`cron` = the line'"'"'s `<expr>` (local time, aimed at the running tick'"'"'s expected close)')" yes
-ok "…its prompt marks it wanted"          "$(saw "$D" '`prompt` = `/'"${PN}:"'dispatch <gap> wanted`, not recurring')" yes
+ok "…its prompt marks it wanted"          "$(saw "$D" '`prompt` = `/'"${PN}:"'dispatch-pass <gap> wanted`, not recurring')" yes
 ok "…re-armed when it lands on a running tick" "$(saw "$D" 'its own step 0 exits 1 again and re-arms from the new line')" yes
 ok "…the base cron stays one job"         "$(saw "$D" 'The base cron stays one job at its gap')" yes
 ok "…the wanted fire passes --extra"      "$(saw "$D" 'pass `--extra` to step 0'"'"'s reaper')" yes
@@ -168,8 +168,8 @@ ok "…a human's /loop job is honoured, not doubled" "$(saw "$D" 'one a human'"'
 ok "…CronCreate is granted"               "$(saw "$(awk '/^---$/{d++; next} d==1 && /^allowed-tools:/' "$DISPATCH")" 'CronCreate')" yes
 ok "…once is a single tick"               "$(saw "$D" '**`/'"${PN}:"'dispatch once`** | one tick, no cadence')" yes
 ok "…stop deletes every job naming the skill" "$(saw "$D" '`CronDelete` every listed job whose prompt names `/'"${PN}:"'dispatch`')" yes
-ok "…the seven-day expiry is stated"      "$(saw "$D" 'The job expires after seven days')" yes
-ok "…and the scheduler's offset"          "$(saw "$D" 'a 10m job fires 10–15 minutes apart')" yes
+ok "…the seven-day expiry is stated"      "$(saw "$(flatten "$REPO/docs/operations.md")" 'it expires after seven days')" yes
+ok "…and the scheduler's offset"          "$(saw "$(flatten "$REPO/docs/operations.md")" 'a 10m job fires 10–15 minutes apart')" yes
 ok "…the self-paced form, for a quiet bundle" "$(saw "$D" '**`/loop /'"${PN}:"'dispatch`** | no interval')" yes
 ok "…and that omitting it is dynamic mode" "$(saw "$D" 'dynamic mode — the model paces its own iterations')" yes
 ok "…under which no cron is created"      "$(saw "$D" 'Precondition 2 creates no cron under it; step 3 is the cadence')" yes
@@ -177,8 +177,8 @@ ok "…under which no cron is created"      "$(saw "$D" 'Precondition 2 creates 
 # THE REASON FOR THE NUMBER, not just the number. An interval with no stated basis is one
 # the next reader changes by taste; the criterion asks for tick length vs review
 # round-trips explicitly, because those are the two candidate bases and only one is right.
-ok "the interval is NOT tuned to tick length" "$(saw "$D" 'The gap is not tuned to tick length')" yes
-ok "…it is tuned to the review round-trip" "$(saw "$D" 'CodeRabbit review plus the required checks lands in')" yes
+ok "the interval is NOT tuned to tick length" "$(saw "$(flatten "$REPO/docs/operations.md")" 'the interval is not tuned to tick length')" yes
+ok "…it is tuned to the review round-trip" "$(saw "$(flatten "$REPO/docs/operations.md")" 'CodeRabbit review plus the required checks lands in')" yes
 
 ok "under /loop the acquire uses --as loop" "$(saw "$D" 'acquire --as loop --agent project-manager')" yes
 ok "…exit 1 is named a CLEAN SKIP"        "$(saw "$D" 'Exit 1 from that acquire is a CLEAN SKIP, not an error')" yes
@@ -190,18 +190,19 @@ ok "…and step 3's wakeup is skipped"      "$(saw "$D" '**Skip step 3.**')" yes
 
 # THE ONE-ORCHESTRATOR STORY, said out loud and attributed to the lock rather than to the
 # paragraph — the criterion asks for the doc to say so, and for the lock to be the proof.
-ok "a clock never spawns a second orchestrator" "$(saw "$D" 'A clock can never spawn a second orchestrator, and the lock is the proof')" yes
-ok "…the refusal happens before any spawn" "$(saw "$D" 'refuses with exit 1 in that firing, before anything is spawned')" yes
-ok "…one loop per clone still holds"      "$(saw "$D" 'per clone**, exactly as before')" yes
+ok "a clock never spawns a second orchestrator" "$(saw "$(flatten "$REPO/docs/operations.md")" 'A clock never spawns a second orchestrator, and the lock is the proof')" yes
+ok "…the refusal happens before any spawn" "$(saw "$(flatten "$REPO/docs/operations.md")" 'refuses at exit 1 *before* anything is spawned')" yes
+ok "…one loop per clone still holds"      "$(saw "$(flatten "$REPO/docs/operations.md")" '**One loop per clone** still holds')" yes
 
 # NO NEW MACHINERY FOR CADENCE. The criterion is a prohibition, so it is asserted as one.
 # The session cron is not machinery: it is written to no file and dies with the session,
 # and the doc says so beside the prohibition.
 ok "no watcher, no sleep loop, no script" \
-  "$(saw "$D" 'no watcher, no `sleep` loop and no script for cadence')" yes
-ok "…the one cron job is session-only"    "$(saw "$D" 'the one cron job is session-only, written to no file, and gone when the session ends')" yes
+  "$(saw "$(flatten "$REPO/docs/operations.md")" 'no watcher process, no `sleep` loop and no script in this repo')" yes
+ok "…the one cron job is session-only"    "$(saw "$(flatten "$REPO/docs/operations.md")" 'the one cron job is session memory, written to no file, gone when the session ends')" yes
 ok "…and precondition 2 still deletes the old cron" \
-  "$(saw "$D" 'deletes the fixed-interval cron an older approach left behind')" yes
+  "$(saw "$D" '(an older approach): `CronDelete` it')" yes
+ok "…which the operator docs state too"   "$(saw "$(flatten "$REPO/docs/operations.md")" 'the fixed-interval PM cron an older approach left behind')" yes
 
 # THE RECONCILIATION, IN BOTH DIRECTIONS. "Serial, gated on completion, NEVER ON A CLOCK"
 # was true when it was written and is the exact sentence a /loop cadence contradicts. It
@@ -264,7 +265,7 @@ echo
 # nine of them and the file still reported fail=0. Pin the count so a block that stops
 # executing shows up here rather than as silence.
 total=$((pass + fail))
-ok "exactly 91 assertions ran"            "$total" 91
+ok "exactly 92 assertions ran"            "$total" 92
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"
