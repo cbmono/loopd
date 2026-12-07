@@ -227,11 +227,11 @@ again; closes "y"; reap
 ok "rows with stored ids print under them (- #<id>), each with its reply" \
    "$(has "$OUT" $'ℹ️ **Needs you:**\n- #12 ✅ **prom** — [T](/projects/p/tasks/t.md) · refined `prom 12`\n- #4 👀 **review** — [P](/projects/p/project.md) · D1: x `ok 4`')" yes
 MH=0123456789abcdef0123456789abcdef01234567
-printf '#!/bin/sh\necho "%s OPEN"\n' "$MH" > "$TMP/bin/gh"; chmod +x "$TMP/bin/gh"
+printf '#!/bin/sh\necho "%s OPEN true false false"\n' "$MH" > "$TMP/bin/gh"; chmod +x "$TMP/bin/gh"
 printf '# Awaiting you\n\n## 🔴 Awaiting you (1)\n* 🔀 **merge** #7 — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · head %s\n  > criteria: 1 ✗\n' "$MH" > "$B/.loopd/AWAITING.md"
 again; closes "y"; reap
 ok "a merge row: the stored head off the row, merge-line.sh's command under it, then its note" \
-   "$(has "$OUT" $'ℹ️ **Needs you:**\n- #7 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) `mrg 7`\n`gh pr merge 3 --repo o/r --match-head-commit '"$MH"$'`\n  > criteria: 1 ✗')" yes
+   "$(has "$OUT" $'ℹ️ **Needs you:**\n- #7 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) `mrg 7`\n`gh pr merge 3 --repo o/r --squash --match-head-commit '"$MH"$'`\n  > criteria: 1 ✗')" yes
 
 echo "== autonomy downgrades after reaped: (facts-from-code task-006) =="
 DGL="autonomy downgraded: p asks yolo, gated in force (AUTONOMY.md absent)"
@@ -257,7 +257,7 @@ rm -rf "$B/projects" "$SC2"; commit "$B"
 echo "== the block is needs-you-block.sh's stdout, as contiguous lines (facts-from-code task-001) =="
 NYB="$REPO/tests/fixtures/needs-you-block"
 contig() { case $'\n'"$1"$'\n' in *$'\n'"$2"$'\n'*) echo yes ;; *) echo no ;; esac; }
-printf '#!/bin/sh\necho "$*" >> "%s/gh.calls"\necho "%s OPEN"\n' "$TMP" "$MH" > "$TMP/bin/gh"; chmod +x "$TMP/bin/gh"
+printf '#!/bin/sh\necho "$*" >> "%s/gh.calls"\necho "%s OPEN true false false"\n' "$TMP" "$MH" > "$TMP/bin/gh"; chmod +x "$TMP/bin/gh"
 for page in zero-rows one-row id-less note deferred stray-all merge; do
   cp "$NYB/$page.md" "$B/.loopd/AWAITING.md"
   BLK="$(bash "$SC/needs-you-block.sh" --instance "$B" 2>&1)"; : > "$TMP/gh.calls"
@@ -268,7 +268,7 @@ for page in zero-rows one-row id-less note deferred stray-all merge; do
     stray-all) ok "…and no all-at-once line naming an id no row has" "$(has "$OUT" 'All items at once')" no ;;
   esac
 done
-ok "merge: a full print reads gh once, for the command" "$(has "$OUT" "gh pr merge 3 --repo o/r --match-head-commit $MH"):$(grep -c . "$TMP/gh.calls")" "yes:1"
+ok "merge: a full print reads gh once, for the command" "$(has "$OUT" "gh pr merge 3 --repo o/r --squash --match-head-commit $MH"):$(grep -c . "$TMP/gh.calls")" "yes:1"
 : > "$TMP/gh.calls"; again; closes y; reap --quiet
 ok "--quiet, rows unchanged: one line and 0 gh calls" "$(lines):$(grep -c . "$TMP/gh.calls")" "1:0"
 sed -i.bak 's/· refined$/· refined again/' "$B/.loopd/AWAITING.md"; again; closes y; reap --quiet

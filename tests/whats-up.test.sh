@@ -30,7 +30,11 @@ cat > "$TMP/stub/gh" <<'STUB'
 #!/bin/sh
 echo "$*" >> "$GH_LOG"
 case "${GH_MODE:-}" in fail) exit 1 ;; hang) exec sleep 30 ;; esac
-awk -v n="$3" '$1 == n { print $2, $3 }' "$GH_OUT"
+n=; q=; p=
+for a; do [ "$p" = --jq ] && q="$a"; case "$a" in n=*) n="${a#n=}" ;; esac; p="$a"; done
+awk -v n="$n" '$1 == n { j = "{\"data\":{\"repository\":{"; split("squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed", k, " ")
+  for (i = 1; i <= 3; i++) { v = NF >= 3 + i ? $(3 + i) : "true"; if (v != "-") j = j "\"" k[i] "\":" v "," }
+  print j "\"pullRequest\":{\"headRefOid\":\"" $2 "\",\"state\":\"" $3 "\"}}}}" }' "$GH_OUT" | jq -r "$q"
 STUB
 cat > "$TMP/stub/claude" <<'STUB'
 #!/usr/bin/env bash
@@ -132,12 +136,12 @@ ok "the second, backticks and \$() literal"  "$(grep '^- ' <<<"$out" | sed -n 2p
 ok "the third, link intact, stored head off" "$(grep '^- ' <<<"$out" | sed -n 3p)" "- ${R3D#\* }"
 ok "no reply line and no all-at-once line"   "$(grep -cE '^`(ans|mrg|prom|ok|cls) |All items at once' <<<"$out")" 0
 ok "…but the merge row's command, from merge-line.sh" "$(grep -A1 -F -- "- ${R3D#\* }" <<<"$out" | sed -n 2p)" \
-   "\`gh pr merge 7 --repo acme/repo --match-head-commit $H7\`"
+   "\`gh pr merge 7 --repo acme/repo --squash --match-head-commit $H7\`"
 ok "nothing in an item ran"                  "$( { [ -e "$B/PWNED" ] || [ -e "$TMP/PWNED" ]; } && echo yes || echo no)" no
 ok "no fence markers"                        "$(grep -c 'BEGIN AWAITING\|END AWAITING' <<<"$out")" 0
 ok "no task-document text"                   "$(has "$out" 'TASKDOC-SENTINEL')" no
 ok "gh called once, for the merge row's PR only" "$(cat "$GH_LOG" | tr '\n' '|')" \
-   'pr view 7 --repo acme/repo --json headRefOid,state --jq .headRefOid + " " + .state|'
+   'api graphql -f query=query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed pullRequest(number:$n){headRefOid state}}} -f owner=acme -f name=repo -F n=7 --jq .data.repository | [.pullRequest.headRefOid, .pullRequest.state, .squashMergeAllowed, .mergeCommitAllowed, .rebaseMergeAllowed] | map(tostring) | join(" ")|'
 ok "git never called"                        "$([ -e "$TMP/git.called" ] && echo yes || echo no)" no
 ok "prints the Last refreshed value"         "$(has "$out" "$(iso $((NOW - 600)))")" yes
 ok "…its age in minutes"                     "$(grep -qE '\((9|10|11) min ago\)' <<<"$out" && echo yes || echo no)" yes
@@ -342,7 +346,7 @@ U() { echo "https://github.com/acme/repo/pull/$1"; }
 page() { { printf '## 🔴 Awaiting you (9)\n'; cat; } > "$M/.loopd/AWAITING.md"; }
 mrun() { : > "$GH_LOG"; (cd "$M" && PATH="$TMP/stub:$PATH" bash "$S" 2>&1); }
 after() { grep -A1 "^- #$1 " <<<"$out" | sed -n 2p; }
-calls() { awk '{ printf "%s ", $3 }' "$GH_LOG"; }
+calls() { sed -n 's/.* -F n=\([0-9]*\) .*/\1/p' "$GH_LOG" | tr '\n' ' '; }
 printf '1 %s OPEN\n2 %s OPEN\n3 %s MERGED\n4 %s CLOSED\n' "$HA" "$HB" "$HA" "$HA" > "$GH_OUT"
 { mr 1 "$(U 1)" "$HA" ready; mr 2 "$(U 2)" "$HA"; mr 3 "$(U 3)" "$HA"; mr 4 "$(U 4)" "$HA"
   printf '* ⏸ **held** #5 — [T5](/projects/p/tasks/t5.md) · [repo#5](%s) merge held: role session live\n' "$(U 5)"
@@ -352,8 +356,8 @@ printf '1 %s OPEN\n2 %s OPEN\n3 %s MERGED\n4 %s CLOSED\n' "$HA" "$HB" "$HA" "$HA
   mr 9 "$(U 9)" "$HA"; printf '  > warning: a deploy run is in progress on main; merging now cancels it\n'
   mr 10 "$(U 10)" "$HA" 'x · deferred by grant · grant: merge after the release'; } | page
 out="$(mrun)"
-ok "live head = stored head, OPEN: the full-SHA command, inline code, no --squash" "$(after 1)" \
-   "\`gh pr merge 1 --repo acme/repo --match-head-commit $HA\`"
+ok "live head = stored head, OPEN: the full-SHA command, inline code, --squash" "$(after 1)" \
+   "\`gh pr merge 1 --repo acme/repo --squash --match-head-commit $HA\`"
 ok "the row itself drops the stored head"    "$(grep -c "^- #1 .*(https://github.com/acme/repo/pull/1) · ready \`mrg 1\`$" <<<"$out")" 1
 ok "a moved head: one head moved note, no command" "$(after 2)" "  > head moved — reviewed aaaaaaa, now bbbbbbb; no merge command until a tick reviews it"
 ok "a MERGED PR: one not open note"          "$(after 3)" "  > not open — the PR is merged; no merge command"
@@ -361,7 +365,7 @@ ok "a CLOSED PR: one not open note"          "$(after 4)" "  > not open — the 
 ok "held, wait, answer, prom, warned and deferred rows: no command; the warned row's note under it" \
    "$(for i in 5 6 7 8 9 10; do after "$i" | cut -c1-3; done | tr '\n' '|')" '- #|- #|- #|- #|  >|`mr|'
 ok "…the wait row keeps its reply token"     "$(grep -c '^- #6 .* `mrg 6`$' <<<"$out")" 1
-ok "one command line in all, never --squash" "$(grep -c '^`gh pr merge ' <<<"$out")/$(grep -c -- '--squash' <<<"$out")" 1/0
+ok "one command line in all, the one --squash" "$(grep -c '^`gh pr merge ' <<<"$out")/$(grep -c -- '--squash' <<<"$out")" 1/1
 ok "gh read once per merge row with a token, never for held, wait, answer, prom, warned, deferred" "$(calls)" "1 2 3 4 "
 
 { printf '* 🔀 **merge** #1 — [T1](/projects/p/tasks/t1.md) · ready\n'
@@ -382,12 +386,44 @@ ok "a failing gh read: head unknown on each row, no command" "$(after 1)|$(after
 ok "…every row still prints, and the list ends as usual" "$(grep -cE '^- #[0-9]+ ' <<<"$out")/$(tail -1 <<<"$out")" "4/$WN"
 out="$(mrun)"
 ok "an empty read: head unknown, the other rows still get theirs" "$(after 4)|$(after 1)" \
-   "  > head unknown — the gh read returned no head; no merge command|\`gh pr merge 1 --repo acme/repo --match-head-commit $HA\`"
+   "  > head unknown — the gh read returned no head; no merge command|\`gh pr merge 1 --repo acme/repo --squash --match-head-commit $HA\`"
 t0="$(date +%s)"; out="$(GH_MODE=hang MERGE_LINE_TIMEOUT_S=1 mrun)"; t1="$(date +%s)"
 ok "a hanging gh read: bounded, head unknown" "$(after 1)" "  > head unknown — the gh read timed out after 1 s; no merge command"
 ok "…the rows after it are not read"         "$(after 2)|$(after 4)|$(calls)" \
    "  > head unknown — an earlier gh read timed out; no merge command|  > head unknown — an earlier gh read timed out; no merge command|1 "
 ok "…and the list still ends, within the bound" "$(tail -1 <<<"$out")/$([ $((t1 - t0)) -lt 10 ] && echo fast || echo slow)" "$WN/fast"
+ML="${S%/*}/merge-line.sh"
+o="$(GH_MODE=hang MERGE_LINE_TIMEOUT_S=1 PATH="$TMP/stub:$PATH" bash "$ML" "$(U 1)" "$HA" 2>&1)"; rc=$?
+ok "merge-line.sh <url> <head> on a hanging read: exit 4, the note, no command" "$rc|$o" \
+   "4|  > head unknown — the gh read timed out after 1 s; no merge command"
+
+echo "== merge-line.sh: the first merge method the repository allows (squash, merge, rebase) =="
+NM="  > no merge method — the repository allows none of squash, merge, rebase; no merge command"
+printf '%s\n' "1 $HA OPEN true false false" "2 $HA OPEN false true false" "3 $HA OPEN false false true" \
+  "4 $HA OPEN true true true" "5 $HA OPEN false false false" "6 $HA OPEN null true true" "7 $HA OPEN true - true" \
+  "8 $HB OPEN false false false" "9 $HA MERGED false false false" "10 $HA OPEN false null true" > "$GH_OUT"
+for i in 1 2 3 4 5 6 7 8 9 10; do mr "$i" "$(U "$i")" "$HA"; done | page
+out="$(mrun)"
+ok "squash allowed: --squash"                "$(after 1)" "\`gh pr merge 1 --repo acme/repo --squash --match-head-commit $HA\`"
+ok "only merge commits: --merge"             "$(after 2)" "\`gh pr merge 2 --repo acme/repo --merge --match-head-commit $HA\`"
+ok "only rebase: --rebase"                   "$(after 3)" "\`gh pr merge 3 --repo acme/repo --rebase --match-head-commit $HA\`"
+ok "all three allowed: squash first"         "$(after 4)" "\`gh pr merge 4 --repo acme/repo --squash --match-head-commit $HA\`"
+ok "none allowed, a null, a missing field: the one note, no command" "$(after 5)|$(after 6)|$(after 7)|$(after 10)" "$NM|$NM|$NM|$NM"
+ok "…checked after head moved and not open"  "$(after 8 | cut -c1-15)|$(after 9)" "  > head moved |  > not open — the PR is merged; no merge command"
+ok "…and merge-line.sh exits 2 on it"        "$(PATH="$TMP/stub:$PATH" bash "$ML" "$(U 5)" "$HA" >/dev/null 2>&1; echo $?)" 2
+mkdir -p "$TMP/strict"; export STRICT_LOG="$TMP/strict.log"; : > "$STRICT_LOG"
+cat > "$TMP/strict/gh" <<'STUB'
+#!/bin/sh
+[ "$1 $2" = "pr merge" ] || exit 2
+for a; do case "$a" in --squash|--merge|--rebase) echo "$a" >> "$STRICT_LOG"; exit 0 ;; esac; done
+echo '--merge, --rebase, or --squash required when not running interactively' >&2; exit 1
+STUB
+chmod +x "$TMP/strict/gh"
+rcs="$(grep '^`gh pr merge ' <<<"$out" | tr -d '`' | while IFS= read -r c; do (PATH="$TMP/strict:$PATH" bash -c "$c" 2>/dev/null); printf '%s ' $?; done)"
+ok "a gh that refuses a merge with no strategy accepts each printed command as printed" "$rcs|$(tr '\n' ' ' < "$STRICT_LOG")" \
+   "0 0 0 0 |--squash --merge --rebase --squash "
+ok "…and refuses the old strategy-less command (non-vacuity)" \
+   "$(PATH="$TMP/strict:$PATH" bash -c "$(grep '^`gh pr merge 1 ' <<<"$out" | tr -d '`' | sed 's/ --squash//')" 2>/dev/null; echo $?)" 1
 ok "merge-line.sh runs no command it prints" "$(grep -v '^[[:space:]]*#' "${S%/*}/merge-line.sh" | grep -cE '(^|[;&|(][[:space:]]*)gh pr merge')" 0
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
