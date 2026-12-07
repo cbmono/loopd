@@ -62,7 +62,15 @@ if git -C "$inst" remote get-url origin >/dev/null 2>&1; then
       4) echo "pull: deferred — the pull refused before rebasing"; printf '%s\n' "$out" | sed 's/^/  /' ;;
       *) printf '%s\n' "$out"; stop "the pull stopped (ledger-fold.sh exit $rc)" ;;
     esac
-    why="$(conflicted)" && { printf '%s\n' "$why"; stop "the tree is conflicted after the pull"; }
+    if why="$(conflicted)"; then
+      printf '%s\n' "$why"
+      for d in rebase-merge rebase-apply; do
+        [ -d "$(git -C "$inst" rev-parse --path-format=absolute --git-path "$d" 2>/dev/null)" ] || continue
+        git -C "$inst" rebase --abort >/dev/null 2>&1 && echo "the pull's rebase is aborted" || echo "tick-begin: git rebase --abort failed"
+        break
+      done
+      stop "the tree is conflicted after the pull"
+    fi
   fi
 fi
 
@@ -91,10 +99,10 @@ if [ -n "$files" ]; then
 fi
 
 if [ -f "$HERE/tick-delta.sh" ]; then
-  out="$(bash "$HERE/tick-delta.sh" check --instance "$inst" ${gap:+--gap "$gap"} 2>&1)"; rc=$?
+  out="$(bash "$HERE/tick-delta.sh" check --instance "$inst" ${gap:+--gap "$gap"} 2>&1)"; crc=$?
   first="$(head -n1 <<<"$out")"
   [ -z "$first" ] || printf '%s\n' "$first"
-  if [ "$rc" -eq 0 ] && [ "$dry" -eq 0 ]; then
+  if [ "$crc" -eq 0 ] && [ "$dry" -eq 0 ]; then
     out="$(bash "$HERE/tick-idle.sh" --instance "$inst" ${id:+--tick-id "$id"} 2>&1)"; rc=$?
     case "$rc" in
       0) printf '%s\n' "$out"; exit 7 ;;
@@ -102,7 +110,7 @@ if [ -f "$HERE/tick-delta.sh" ]; then
       *) fail "the idle path failed — $(printf '%s' "$out" | tail -n1)" ;;
     esac
   fi
-  check="check rc=$rc"
+  check="check rc=$crc"
 else
   echo "TICK DELTA: absent — re-stamp this instance"; check="no check"
 fi

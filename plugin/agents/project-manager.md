@@ -350,7 +350,7 @@ state, and act only on deltas.
      `conflict:` paths exactly as step 0's exit 5**, never resolve them.
    - **5** — the push was rejected twice: committed locally, nothing pushed — one line in the report.
    - **6** — the rest landed, but a `partial:` line names a step that did not — **report every
-     `partial:` line; never drop one.**
+     `partial:` line; never drop one.** Exits 1 to 5 print theirs too, so report them on any exit.
 
    **The three numbers are the ones the completion notifications handed you**
    (`subagent_tokens`, `tool_uses`, `duration_ms`, summed over this tick's dispatches); never

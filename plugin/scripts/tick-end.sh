@@ -6,7 +6,8 @@
 #   tick-end.sh record [--dry-run] [--instance DIR]
 # close exit: 0 closed, committed, pushed or no remote · 1 record --close refused, nothing written · 2 no close line
 #   written · 3 the commit failed, close line written · 4 a pull conflict, rebase aborted, not pushed · 5 the push
-#   was rejected twice · 6 the rest landed but a `partial:` line names a step that did not · 9 usage.
+#   was rejected twice · 6 the rest landed but a `partial:` line names a step that did not · 9 usage. Every
+#   `partial:` line is printed before any exit after the first step.
 # record exit: 0 recorded or skipped · 2 not recorded, carry on · 9 usage. Reasoning: loopd-orchestration-cost-and-consistency/task-006.
 set -uo pipefail
 unset CDPATH
@@ -44,14 +45,16 @@ fi
 
 [ -n "$tick" ] && [ "$summary_set" -eq 1 ] || usage
 partial=()
+flush() { local p; for p in ${partial[@]+"${partial[@]}"}; do echo "partial: $p"; done; }
+bail() { flush; exit "$1"; }
 out="$(bash "$HERE/tick-outcome.sh" --tick "$tick" --instance "$inst" 2>&1)"
 case "$out" in " · facts: "*) echo "OUTCOME: ${out# · facts: }" ;; *) partial+=("tick-outcome.sh — $(printf '%s' "$out" | tail -n1)") ;; esac
 
 out="$(bash "$HERE/tick-delta.sh" record --close "$summary" --tick "$tick" --instance "$inst" ${usage_args[@]+"${usage_args[@]}"} 2>&1)"; rc=$?
 printf '%s\n' "$out"
-case "$rc" in 0) ;; 1) exit 1 ;; *) exit 2 ;; esac
+case "$rc" in 0) ;; 1) bail 1 ;; *) bail 2 ;; esac
 ledger="${out##* — commit }"
-[ "$ledger" != "$out" ] && [ -n "$ledger" ] || { echo "tick-end: record --close named no ledger file"; exit 2; }
+[ "$ledger" != "$out" ] && [ -n "$ledger" ] || { echo "tick-end: record --close named no ledger file"; bail 2; }
 msg="${msg:-chore(tick): close $tick}"
 
 kb=(); own=("$ledger")
@@ -70,13 +73,13 @@ if [ "${#kb[@]}" -gt 0 ]; then
   fi
 fi
 out="$( cd "$inst" && bash "$HERE/commit-as.sh" project-manager "$msg" --stage -- "${own[@]}" 2>&1 )" \
-  || { echo "tick-end: the commit failed — $(printf '%s' "$out" | tail -n1); $ledger holds the close line, uncommitted"; exit 3; }
+  || { echo "tick-end: the commit failed — $(printf '%s' "$out" | tail -n1); $ledger holds the close line, uncommitted"; bail 3; }
 echo "committed: ${own[*]}"
 
-report() { local p; for p in ${partial[@]+"${partial[@]}"}; do echo "partial: $p"; done; [ "${#partial[@]}" -eq 0 ] || exit 6; exit 0; }
+report() { flush; [ "${#partial[@]}" -eq 0 ] || exit 6; exit 0; }
 if [ "$dry" -eq 1 ]; then echo "sync: skipped (dry run) — committed locally, nothing pushed"; report; fi
 git -C "$inst" remote get-url origin >/dev/null 2>&1 || report
-branch="$(git -C "$inst" symbolic-ref --short HEAD 2>/dev/null)" || { echo "tick-end: HEAD is detached — nothing pushed"; exit 5; }
+branch="$(git -C "$inst" symbolic-ref --short HEAD 2>/dev/null)" || { echo "tick-end: HEAD is detached — nothing pushed"; bail 5; }
 
 conflict() {
   local st; st="$(git -C "$inst" status --porcelain --untracked-files=no 2>/dev/null)"
@@ -88,9 +91,9 @@ pull() {
   case "$rc" in
     0) echo "pull: synced"; [ -z "$out" ] || printf '%s\n' "$out" ;;
     4) echo "pull: refused before rebasing — sync one-way"; printf '%s\n' "$out" | sed 's/^/  /' ;;
-    *) printf '%s\n' "$out"; echo "stop: the pull stopped (ledger-fold.sh exit $rc) — committed locally, nothing pushed"; exit 4 ;;
+    *) printf '%s\n' "$out"; echo "stop: the pull stopped (ledger-fold.sh exit $rc) — committed locally, nothing pushed"; bail 4 ;;
   esac
-  conflict || { echo "stop: the tree is conflicted after the pull — nothing pushed"; exit 4; }
+  conflict || { echo "stop: the tree is conflicted after the pull — nothing pushed"; bail 4; }
 }
 push() { git -C "$inst" push --quiet origin "$branch" >/dev/null 2>&1; }
 if [ -z "$(git -C "$inst" status --porcelain --untracked-files=no 2>/dev/null)" ]; then pull
@@ -98,7 +101,7 @@ else echo "sync: one-way — the tracked tree is still dirty, pull skipped"; fi
 if ! push; then
   echo "push: rejected — re-pulling once"
   pull
-  push || { echo "push: rejected twice — committed locally, nothing pushed; never force"; exit 5; }
+  push || { echo "push: rejected twice — committed locally, nothing pushed; never force"; bail 5; }
 fi
 echo "push: pushed $branch"
 report

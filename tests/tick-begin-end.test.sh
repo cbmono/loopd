@@ -19,6 +19,12 @@ has() { grep -qF -- "$2" <<<"$1" && echo yes || echo no; }
 
 S="$TMP/scripts"; cp -R "$REPO/plugin/scripts" "$S"
 mv "$S/tick-delta.sh" "$S/tick-delta.real.sh"
+mv "$S/ledger-fold.sh" "$S/ledger-fold.real.sh"
+cat > "$S/ledger-fold.sh" <<'EOF'
+#!/usr/bin/env bash
+[ -n "${LEAVE_REBASE:-}" ] && [ "$1" = pull ] && { git -C "$2" pull -q --rebase origin main >/dev/null 2>&1; exit 0; }
+exec bash "$(dirname "$0")/ledger-fold.real.sh" "$@"
+EOF
 ID=tick-20261206T120000Z-ab12
 stub() { { printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s $*" >> "$TMP/calls"\n' "$1"; cat; } > "$S/$1"; chmod +x "$S/$1"; }
 stub tick-lock.sh <<'EOF'
@@ -37,6 +43,7 @@ stub tick-idle.sh <<'EOF'
 echo "${IDLE_OUT:-idle: 2026-12-06T12:00:00Z — commit .loopd/log/x.md}"; exit "${IDLE_RC:-0}"
 EOF
 stub tick-outcome.sh <<'EOF'
+[ "${OUTCOME_RC:-0}" -eq 0 ] || { echo "tick-outcome: stub failure"; exit "$OUTCOME_RC"; }
 echo " · facts: dispatched=0 done=0 cancelled=0 merged=0 refined=0"
 EOF
 stub decision-stamp.sh <<'EOF'
@@ -86,6 +93,9 @@ echo "== tick-begin: a conflict stops with nothing written =="
 fresh; peer theirs projects/a.md; echo mine > "$B/projects/a.md"; git -C "$B" commit -qam mine; begin
 ok "pull conflict: exit 5, stop line, no lock, no ledger line" "$RC|$(has "$OUT" 'stop: the pull stopped')|$(has "$(calls)" 'tick-lock.sh')|$(ledger_lines)" "5|yes|no|0"
 ok "…the rebase is aborted, tree clean" "$(git -C "$B" status --porcelain --untracked-files=no | wc -l | tr -d ' ')" 0
+fresh; peer theirs projects/a.md; echo mine > "$B/projects/a.md"; git -C "$B" commit -qam mine; LEAVE_REBASE=1 begin
+ok "a pull that exits 0 mid-rebase: exit 5, the rebase aborted" "$RC|$(has "$OUT" "the pull's rebase is aborted")|$(ledger_lines)" "5|yes|0"
+ok "…no rebase left in progress, local commit kept" "$([ -d "$B/.git/rebase-merge" ] || [ -d "$B/.git/rebase-apply" ] && echo yes || echo no)|$(cat "$B/projects/a.md")" "no|mine"
 fresh; git -C "$B" checkout -q -b side; echo s > "$B/projects/a.md"; git -C "$B" commit -qam s; git -C "$B" checkout -q main
 echo m > "$B/projects/a.md"; git -C "$B" commit -qam m; git -C "$B" merge -q side >/dev/null 2>&1; begin
 ok "inherited U line: exit 5, names the path, nothing written" "$RC|$(has "$OUT" 'conflict: projects/a.md')|$(calls)|$(ledger_lines)" "5|yes||0"
@@ -108,6 +118,7 @@ fresh; CHECK_RC=0 CHECK_OUT="IDLE: fingerprint unchanged" begin
 ok "exit 7, the idle line, tick-idle called with the id, no open line" "$RC|$(has "$OUT" 'idle: 2026-12-06T12:00:00Z')|$(has "$(cat "$TMP/calls")" "tick-idle.sh --instance $B --tick-id $ID")|$(ledger_lines)" "7|yes|yes|0"
 fresh; CHECK_RC=0 IDLE_RC=1 IDLE_OUT="full tick owed: the sweep edited a task" begin
 ok "idle path exit 1: the full tick, entry opened" "$RC|$(grep -c ' open: ' "$B/$L")" "0|1"
+ok "…the open line names check's rc, not the idle path's" "$(grep -c 'full walk after check rc=0' "$B/$L")" 1
 fresh; CHECK_RC=0 IDLE_RC=2 IDLE_OUT="tick-idle: the push was rejected" begin
 ok "idle path exit 2: exit 8, the failed step named, partial not swallowed" "$RC|$(has "$OUT" 'tick-begin: the idle path failed — tick-idle: the push was rejected')" "8|yes"
 fresh; CHECK_RC=0 begin --dry-run
@@ -155,6 +166,17 @@ end_close -- knowledge/f.md
 ok "kb-sync fails: exit 6, partial line, the ledger still committed and pushed" "$RC|$(has "$OUT" 'partial: kb-sync.sh commit exited 1')|$(origin_head)" "6|yes|$(git -C "$B" rev-parse HEAD)"
 fresh; begin; TS="$(open_ts)"; KB_RC=3 end_close -- knowledge/missing.md
 ok "a failed commit: exit 3, the close line named uncommitted" "$RC|$(has "$OUT" 'holds the close line, uncommitted')" "3|yes"
+echo "== tick-end: a partial line survives a later hard exit =="
+fresh; begin; TS="$(open_ts)"; printf '{"knowledge":"x"}\n' > "$B/instance.config.json"; mkdir -p "$B/knowledge"; echo k > "$B/knowledge/f.md"
+printf '#!/bin/sh\nexit 1\n' > "$O/hooks/pre-receive"; chmod +x "$O/hooks/pre-receive"
+end_close -- knowledge/f.md
+ok "kb-sync fails, push rejected twice: exit 5 with the partial line" "$RC|$(has "$OUT" 'partial: kb-sync.sh commit exited 1')" "5|yes"
+fresh; begin; TS="$(open_ts)"; printf '{"knowledge":"x"}\n' > "$B/instance.config.json"; mkdir -p "$B/knowledge"; echo k > "$B/knowledge/f.md"
+peer theirs projects/a.md; echo mine > "$B/projects/a.md"; git -C "$B" commit -qam mine
+end_close -- knowledge/f.md
+ok "kb-sync fails, pull conflict: exit 4 with the partial line" "$RC|$(has "$OUT" 'partial: kb-sync.sh commit exited 1')" "4|yes"
+fresh; begin; TS="$(open_ts)"; OUTCOME_RC=2 KB_RC=3 end_close -- knowledge/missing.md
+ok "outcome fails, commit fails: exit 3 with the partial line" "$RC|$(has "$OUT" 'partial: tick-outcome.sh — tick-outcome: stub failure')" "3|yes"
 OUT="$(RECORD_RC=2 bash "$S/tick-end.sh" record --instance "$B" 2>&1)"; RC=$?
 ok "record failure: exit 2, one line" "$RC|$(has "$OUT" 'record: not recorded')" "2|yes"
 OUT="$(bash "$S/tick-end.sh" close --instance "$B" 2>&1)"; RC=$?
