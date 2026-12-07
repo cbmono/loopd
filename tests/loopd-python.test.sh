@@ -205,7 +205,7 @@ hook_hits() { # <tree> — each reached file, or register.ts, that names the res
   local f
   while IFS= read -r f; do
     [ -n "$f" ] || continue
-    grep -v '^[[:space:]]*#' "$1/$f" | grep -qE "$PAT" && printf '%s\n' "$f"
+    [ -n "$(grep -v '^[[:space:]]*#' "$1/$f" | grep -E "$PAT")" ] && printf '%s\n' "$f"
   done <<<"$(hook_reach "$1")"
   grep -qE "$PAT" "$1/plugin/hooks/register.ts" && echo plugin/hooks/register.ts
   return 0
