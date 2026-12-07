@@ -58,6 +58,7 @@ CORE=(
   tests/script-classes.test.sh
   tests/deprecation-windows.test.sh
   tests/cdpath-guard.test.sh
+  tests/prompt-budget.test.sh
 )
 
 # The per-harness wall-clock bound, in seconds, named once for the whole suite. The slowest
