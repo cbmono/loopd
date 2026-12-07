@@ -74,7 +74,8 @@ base="$(jqcalls '{"maxAgentMinutes":45}')"
 for v in '"agentBudget":null' '"agentBudget":false' '"agentBudget": {"everyCalls":1, "tokens": 0}'; do
   ok "off ($v): no jq beyond the key-absent path" "$(jqcalls "{$v,\"maxAgentMinutes\":45}")" "$base"
 done
-ok "the seed config as shipped: no jq beyond the key-absent path" "$(jqcalls "$(cat "$REPO/plugin/seed/instance.config.json")")" "$base"
+ok "the seed config as shipped: no jq beyond the seed without the key" "$(jqcalls "$(cat "$REPO/plugin/seed/instance.config.json")")" \
+  "$(jqcalls "$(jq 'del(.agentBudget, ."$agentBudget")' "$REPO/plugin/seed/instance.config.json")")"
 ok "a local null overrides a tracked budget: off" "$(printf '{"agentBudget":null}\n' > "$INST/instance.config.local.json"; jqcalls '{"agentBudget":{"tokens":5,"everyCalls":1}}')" "$base"
 rm -f "$INST/instance.config.local.json"
 mv "$CTL" "$TMP/ctl.off"; cfg '{"agentBudget":{"tokens":100,"everyCalls":1}}'
