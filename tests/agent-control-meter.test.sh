@@ -1,0 +1,195 @@
+#!/usr/bin/env bash
+#
+# agent-control-meter.test.sh — `plugin/hooks/agent-control.sh` shows a top-level role session
+# its round's tokens, cost, elapsed minutes and ceiling every `agentBudget.everyCalls` calls,
+# from a running total over its own transcript that matches a full `session-usage.sh` re-read;
+# off, unarmed and every non-role shape stay silent and write no meter state.
+set -uo pipefail
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+FIX="$REPO/tests/fixtures/hook-payloads"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/meter.XXXXXX")" || exit 2
+trap 'rm -rf "$TMP"' EXIT
+TMP="$(cd "$TMP" && pwd -P)"
+pass=0; fail=0
+ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-66s (%s)\n' "$1" "$2"; pass=$((pass+1))
+       else printf '  FAIL  %-66s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi; }
+
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed (the hook requires it)"; exit 0; }
+
+INST="$TMP/inst"; mkdir -p "$INST/scripts/lib" "$INST/.claude/control"
+cp "$REPO/plugin/scripts/control.sh" "$REPO/plugin/scripts/bundle-paths.sh" "$INST/scripts/"
+cp "$REPO/plugin/scripts/lib/tick-ledger.sh" "$INST/scripts/lib/"
+PLUG="$TMP/plugin"; mkdir -p "$PLUG/hooks" "$PLUG/scripts" "$PLUG/agents" "$PLUG/.claude-plugin"
+cp "$REPO/plugin/.claude-plugin/plugin.json" "$PLUG/.claude-plugin/"
+cp "$REPO/plugin/hooks/agent-control.sh" "$REPO/plugin/hooks/model-prices.json" "$PLUG/hooks/"
+cp "$REPO/plugin/scripts/resolve-config.sh" "$PLUG/scripts/"
+cp "$REPO"/plugin/agents/*.md "$PLUG/agents/"
+HOOK="$PLUG/hooks/agent-control.sh"
+CTL="$INST/.claude/control"
+PROJ="$TMP/projects/p"; mkdir -p "$PROJ" "$TMP/store"
+
+PROD="$TMP/prod"; git init -q "$PROD"; git -C "$PROD" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m i
+WT="$TMP/wt"; git -C "$PROD" worktree add -q "$WT" -b task-001 >/dev/null 2>&1
+printf '%s\n' "$INST" > "$PROD/.git/loopd-bundle"
+RT="$(jq -r .name "$REPO/plugin/.claude-plugin/plugin.json"):software-engineer"
+
+cfg() { printf '%s\n' "$1" > "$INST/instance.config.json"; }
+sid() { printf '11111111-aaaa-4bbb-8ccc-%012d' "$1"; }
+# msg <session> <id> <model> <in> <cacheWrite> <out> <cacheRead> [lines] — one message, one line per block
+msg() {
+  local i n="${8:-1}"
+  for i in $(seq 1 "$n"); do
+    jq -cn --arg id "$2" --arg m "$3" --argjson a "$4" --argjson b "$5" --argjson c "$6" --argjson d "$7" --arg u "tu-$2-$i" \
+      '{type: "assistant", timestamp: "2026-12-07T10:00:0\($a % 10)Z", message: {id: $id, model: $m,
+        usage: {input_tokens: $a, cache_creation_input_tokens: $b, output_tokens: $c, cache_read_input_tokens: $d},
+        content: [{type: "tool_use", id: $u, name: "Bash", input: {}}]}}' >> "$PROJ/$1.jsonl"
+  done
+}
+# run <shape> <session> <agent_type> [command] [project_dir]
+run() {
+  jq --arg s "$2" --arg t "$3" --arg c "${4:-make test}" --arg tp "$PROJ/$2.jsonl" '
+      .session_id = $s | .prompt_id = "p1" | .hook_event_name = "PreToolUse" | .tool_name = "Bash"
+      | .transcript_path = $tp | .tool_input = {command: $c}
+      | (if has("agent_type") then .agent_type = $t else . end)
+      | (if has("agent_id") then .agent_id = "sub-1" else . end)' "$FIX/$1.PreToolUse.Bash.json" > "$TMP/payload"
+  OUT="$(CLAUDE_PROJECT_DIR="${5:-$WT}" bash "$HOOK" < "$TMP/payload" 2>/dev/null)"
+}
+ctx()   { printf '%s' "$OUT" | jq -r '.hookSpecificOutput.additionalContext // ""' 2>/dev/null; }
+lines() { local s="$1" t="$2" n="$3" c=0 i; for i in $(seq 1 "$n"); do run "$t" "$s" "${4:-$RT}" "echo $i"; [ -z "$(ctx | grep 'loopd meter')" ] || c=$((c+1)); done; echo "$c"; }
+usage_tokens() { bash "$REPO/plugin/scripts/session-usage.sh" "$1" --projects-dir "$TMP/projects" --store-dir "$TMP/store" | sed -n 's/^usage tokens=\([0-9]*\) .*/\1/p'; }
+meter_tokens() { ctx | sed -n 's/^loopd meter: \([0-9]*\) tokens this round.*/\1/p'; }
+
+echo "== off, and unarmed: nothing computed, written or emitted"
+for v in '' '"agentBudget":null,' '"agentBudget":false,' '"agentBudget":{"tokens":0,"everyCalls":1},'; do
+  cfg "{${v}\"maxAgentMinutes\":45}"
+  S="$(sid 1)"; msg "$S" m1 claude-opus-4-5 10 0 5 0
+  ok "off (${v:-absent}): no line in 21 calls" "$(lines "$S" bg-agent 21)" 0
+  ok "off (${v:-absent}): no meter state" "$(find "$CTL" -name '*.meter' | wc -l | tr -d ' ')" 0
+done
+mkdir -p "$TMP/shim"; printf '#!/bin/sh\nprintf "%%s\\n" "$*" | tr "\\n" " " >> "%s/jqlog"; echo >> "%s/jqlog"\nexec "%s" "$@"\n' "$TMP" "$TMP" "$(command -v jq)" > "$TMP/shim/jq"; chmod +x "$TMP/shim/jq"
+meterjq() { cfg "$1"; run bg-agent "$(sid 1)" "$RT"; : > "$TMP/jqlog"
+  PATH="$TMP/shim:$PATH" CLAUDE_PROJECT_DIR="$WT" bash "$HOOK" < "$TMP/payload" >/dev/null 2>&1; grep -c -e agentBudget -e utf8bytelength "$TMP/jqlog" | tr -d ' '; }
+ok "the probe sees the meter's jq when it is on" "$([ "$(meterjq '{"agentBudget":{"tokens":5,"everyCalls":1}}')" -gt 0 ] && echo yes)" yes
+for v in '"agentBudget":null' '"agentBudget":false' '"agentBudget": {"everyCalls":1, "tokens": 0}'; do
+  ok "off ($v): no meter jq" "$(meterjq "{$v,\"maxAgentMinutes\":45}")" 0
+done
+ok "the seed config as shipped: no meter jq" "$(meterjq "$(cat "$REPO/plugin/seed/instance.config.json")")" 0
+ok "a local null overrides a tracked budget: no meter jq" "$(printf '{"agentBudget":null}\n' > "$INST/instance.config.local.json"; meterjq '{"agentBudget":{"tokens":5,"everyCalls":1}}')" 0
+rm -f "$INST/instance.config.local.json"
+mv "$CTL" "$TMP/ctl.off"; cfg '{"agentBudget":{"tokens":100,"everyCalls":1}}'
+run bg-agent "$(sid 1)" "$RT"; ok "unarmed with agentBudget set: no output" "$OUT" ""
+ok "unarmed: no control directory created" "$([ -e "$CTL" ] && echo yes || echo no)" no
+mv "$TMP/ctl.off" "$CTL"
+
+echo "== only a top-level role session is metered"
+cfg '{"agentBudget":{"tokens":1000000,"everyCalls":3},"maxAgentMinutes":45}'
+S="$(sid 2)"; msg "$S" m1 claude-opus-4-5 100 20 30 400 2
+ok "role session: exactly one line per 3 calls over 9" "$(lines "$S" bg-agent 9)" 3
+run bg-agent "$S" "$RT"; run bg-agent "$S" "$RT"; run bg-agent "$S" "$RT"
+ok "…the line: tokens, ceiling, cost, elapsed" "$(ctx)" "loopd meter: 150 tokens this round, ceiling 1000000 tokens; cost \$0.00; 0 min elapsed."
+ok "…and no permission decision" "$(printf '%s' "$OUT" | jq -r '.hookSpecificOutput.permissionDecision // "none"')" none
+cfg '{"agentBudget":{"tokens":1000000,"everyCalls":1}}'
+S="$(sid 3)"; msg "$S" m1 claude-opus-4-5 1 0 1 0
+ok "in-session subagent (agent_id): never" "$(lines "$S" subagent 4 general-purpose)" 0
+ok "Explore: never" "$(lines "$S" subagent 4 Explore)" 0
+ok "a role's own child (agent_id, role agent_type): never" "$(lines "$S" subagent 4 "$RT")" 0
+ok "PM tick: never" "$(lines "$S" bg-pm-tick 4 loopd:project-manager)" 0
+ok "owner's interactive session: never" "$(lines "$S" interactive 4 "")" 0
+ok "none of them wrote meter state" "$(find "$CTL" -name "$S.meter" -o -name 'sub-1.meter' | wc -l | tr -d ' ')" 0
+
+echo "== the running total matches a full session-usage.sh re-read"
+S="$(sid 4)"; msg "$S" a1 claude-opus-4-5 100 1000 50 9000 3
+run bg-agent "$S" "$RT"; ok "after one 3-line message" "$(meter_tokens)" "$(usage_tokens "$S")"
+msg "$S" b1 claude-opus-4-5 7 70 1 500 1
+run bg-agent "$S" "$RT"; ok "offset lands mid-message (first line of b1)" "$(meter_tokens)" "$(usage_tokens "$S")"
+msg "$S" b1 claude-opus-4-5 7 70 40 500 2
+run bg-agent "$S" "$RT"; ok "…its later lines replace it, never add twice" "$(meter_tokens)" "$(usage_tokens "$S")"
+msg "$S" c1 claude-opus-4-5 3 0 3 0 1; full="$(tail -n 1 "$PROJ/$S.jsonl")"
+sed '$d' "$PROJ/$S.jsonl" > "$TMP/t" && cp "$TMP/t" "$PROJ/$S.jsonl"
+printf '%s' "${full:0:40}" >> "$PROJ/$S.jsonl"
+before="$(usage_tokens "$S")"
+run bg-agent "$S" "$RT"; ok "a partial trailing line is left unread" "$(meter_tokens)" "$before"
+printf '%s\n' "${full:40}" >> "$PROJ/$S.jsonl"
+run bg-agent "$S" "$RT"; ok "…and counted once it completes" "$(meter_tokens)" "$(usage_tokens "$S")"
+
+echo "== cost: one price table, the model from the transcript"
+S="$(sid 5)"; msg "$S" p1 claude-opus-4-5-20251101 1000000 0 100000 1000000
+msg "$S" p2 '<synthetic>' 0 0 0 0
+run bg-agent "$S" "$RT"; ok "a dated id prices at its key; zero-usage synthetic is free" "$(ctx | grep -o 'cost \$[0-9.]*')" 'cost $8.00'
+S="$(sid 6)"; msg "$S" q1 claude-unpriced-9 10 0 10 0
+run bg-agent "$S" "$RT"; ok "an unpriced model prints cost unknown" "$(ctx | grep -o 'cost unknown')" "cost unknown"
+ok "…tokens still counted" "$(meter_tokens)" 20
+
+echo "== unknowns never deny"
+S="$(sid 7)"; run bg-agent "$S" "$RT"
+ok "no transcript: tokens unknown" "$(ctx | grep -o 'tokens unknown')" "tokens unknown"
+ok "…and the call is not denied" "$(printf '%s' "$OUT" | jq -r '.hookSpecificOutput.permissionDecision // "none"')" none
+cfg '{"agentBudget":{"everyCalls":1},"maxAgentMinutes":0}'
+S="$(sid 8)"; msg "$S" e1 claude-opus-4-5 1 0 1 0; run bg-agent "$S" "$RT"
+ok "no tokens key: a meter with no ceiling" "$(ctx | grep -o 'no ceiling')" "no ceiling"
+ok "no .started record: elapsed unknown" "$(ctx | grep -o 'elapsed unknown')" "elapsed unknown"
+
+echo "== control.sh round zeroes the total and starts the offset at the transcript's end"
+cfg '{"agentBudget":{"tokens":500,"everyCalls":1},"maxAgentMinutes":45}'
+S="$(sid 9)"; msg "$S" r1 claude-opus-4-5 300 0 100 0 2; run bg-agent "$S" "$RT"
+ok "round 1 counts its message" "$(meter_tokens)" 400
+( cd "$INST" && bash scripts/control.sh round "$S" ) >/dev/null 2>&1
+run bg-agent "$S" "$RT"; ok "round 2 starts at zero" "$(meter_tokens)" 0
+msg "$S" r2 claude-opus-4-5 20 0 5 0; run bg-agent "$S" "$RT"
+ok "…and counts only what follows the offset" "$(meter_tokens)" 25
+
+S="$(sid 11)"; msg "$S" r1 claude-opus-4-5 300 0 100 0 1; run bg-agent "$S" "$RT"
+msg "$S" f1 claude-opus-4-5 50 2000 700 0 1
+( cd "$INST" && bash scripts/control.sh round "$S" ) >/dev/null 2>&1
+msg "$S" r2 claude-opus-4-5 20 0 5 0; run bg-agent "$S" "$RT"
+ok "round 1's closing message, after its last call, is not round 2's" "$(meter_tokens)" 25
+
+echo "== parallel tool calls never see a torn state file"
+S="$(sid 12)"; msg "$S" a1 claude-opus-4-5 100000 0 0 0 1; run bg-agent "$S" "$RT"
+( cd "$INST" && bash scripts/control.sh round "$S" ) >/dev/null 2>&1
+msg "$S" a2 claude-opus-4-5 10 0 0 0; run bg-agent "$S" "$RT"
+inode() { ls -i "$CTL/agents.d/$S.meter" | awk '{print $1}'; }
+i1="$(inode)"; run bg-agent "$S" "$RT"
+ok "the state file is replaced by a rename, never rewritten in place" "$([ "$(inode)" != "$i1" ] && echo renamed || echo in-place)" renamed
+bad=0
+for b in $(seq 1 10); do
+  for j in 1 2 3 4 5 6 7 8; do ( CLAUDE_PROJECT_DIR="$WT" bash "$HOOK" < "$TMP/payload" > "$TMP/o.$j" 2>/dev/null ) & done; wait
+  for j in 1 2 3 4 5 6 7 8; do OUT="$(cat "$TMP/o.$j")"; [ "$(meter_tokens)" = 10 ] || bad=$((bad+1)); done
+done
+ok "80 parallel calls in round 2 all read its 10 tokens" "$bad" 0
+
+echo "== a same-call steer carries the meter in one JSON object"
+( cd "$INST" && bash scripts/control.sh steer "$S" "look at the tests first" ) >/dev/null 2>&1
+run bg-agent "$S" "$RT"
+ok "one JSON object" "$(printf '%s' "$OUT" | jq -s length)" 1
+ok "…holding the steer and the meter" "$(ctx | grep -c -e 'STEER from' -e 'loopd meter:')" 2
+
+echo "== per-call cost on a 2,000-message transcript"
+S="$(sid 10)"; msg "$S" z0 claude-opus-4-5 10 10 10 10 2
+line="$(head -n 1 "$PROJ/$S.jsonl")"
+for i in $(seq 1 1999); do printf '%s\n' "${line//z0/z$i}"; done >> "$PROJ/$S.jsonl"
+cfg '{"agentBudget":{"tokens":100000000,"everyCalls":21}}'
+run bg-agent "$S" "$RT"
+hook20() { local i; for i in $(seq 1 20); do printf '%s\n' "${line//z0/y$i}" >> "$PROJ/$S.jsonl"; CLAUDE_PROJECT_DIR="$WT" bash "$HOOK" < "$TMP/payload" > "$TMP/out"; done; }
+TIMEFORMAT=%R
+on="$( { time hook20; } 2>&1 )"
+OUT="$(cat "$TMP/out")"
+ok "the 21st call's figure still matches a full re-read" "$(meter_tokens)" "$(usage_tokens "$S")"
+cfg '{}'
+off="$( { time hook20; } 2>&1 )"
+printf '  INFO  20 hook calls, each with a new transcript line: %ss metered, %ss with agentBudget off\n' "$on" "$off"
+
+echo "== /loopd:welcome check notes agentBudget set on an unarmed bundle, once"
+. "$REPO/plugin/scripts/bundle-paths.sh"
+B="$TMP/bundle"; mkdir -p "$B/.claude" "$B/$AB_DIR"; printf 'stub\n' > "$B/$AB_SCHEMA"
+wl() { bash "$REPO/plugin/scripts/welcome.sh" check --instance "$B" --style plain 2>/dev/null | grep -c '^⚠ agent budget:' | tr -d ' '; }
+ok "the row is human tier, off the banner path" "$(bash "$REPO/plugin/scripts/welcome.sh" check --list | awk -F'\t' '$1=="agent-budget"{print $2"|"$3}')" "human|no"
+printf '{"agentBudget":{"tokens":5}}\n' > "$B/instance.config.json"
+ok "set and unarmed: one note" "$(wl)" 1
+mkdir -p "$B/.claude/control"; ok "set and armed: none" "$(wl)" 0
+rm -rf "$B/.claude/control"; printf '{"agentBudget":null}\n' > "$B/instance.config.json"
+ok "off and unarmed: none" "$(wl)" 0
+
+printf '\n%s passed, %s failed\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]

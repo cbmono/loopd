@@ -1,0 +1,12 @@
+{
+  "$comment": "USD per million tokens, read by agent-control.sh to price the role-agent meter (agentBudget). A model is priced when its id equals a key or is a key plus an 8-digit date suffix; any other model prints `cost unknown`. cacheWrite is the 5-minute cache-write rate. Public list prices as known when written; a price change is an edit to this file.",
+  "asOf": "2026-12-07",
+  "models": {
+    "claude-opus-4": { "input": 15, "output": 75, "cacheRead": 1.5, "cacheWrite": 18.75 },
+    "claude-opus-4-1": { "input": 15, "output": 75, "cacheRead": 1.5, "cacheWrite": 18.75 },
+    "claude-opus-4-5": { "input": 5, "output": 25, "cacheRead": 0.5, "cacheWrite": 6.25 },
+    "claude-sonnet-4": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75 },
+    "claude-sonnet-4-5": { "input": 3, "output": 15, "cacheRead": 0.3, "cacheWrite": 3.75 },
+    "claude-haiku-4-5": { "input": 1, "output": 5, "cacheRead": 0.1, "cacheWrite": 1.25 }
+  }
+}

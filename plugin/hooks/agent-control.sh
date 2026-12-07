@@ -187,7 +187,21 @@
 # judgement — a fat-fingered dispatch and an agent pushing to the wrong repo are
 # not the same event.
 #
-# Verified by tests/agent-control.test.sh.
+# ------------------------------------------------------------------- WHY THE METER IS HERE
+# A role session never sees what its round has cost. OPT-IN on `agentBudget` (`{tokens,
+# everyCalls}`): absent, null, `false` or `tokens: 0` ⇒ nothing is read, written or emitted,
+# and the key and an off value are matched by builtins, so off costs no process. Only a top-level role
+# session is metered — an `agent_id` subagent never is, because its tokens are not in a file
+# of its own. Tokens are read from the session's own transcript, never the usage store
+# (frozen mid-turn), from a byte offset cached in `agents.d/<key>.meter` with the running
+# total, on every call; every `everyCalls`th call (absent, 20) adds one `additionalContext`
+# line on whatever path ends in an allow, merged into a steer. Tokens are `session-usage.sh`'s
+# (input + cache writes + output, one count per message id); cost uses `model-prices.json`.
+# `control.sh round` zeroes the total and moves the offset to the transcript's size then (its
+# path is the state file's second line), so the budget is per round. Every write is a rename:
+# parallel tool calls run the hook concurrently.
+#
+# Verified by tests/agent-control.test.sh and tests/agent-control-meter.test.sh.
 
 set -u
 unset CDPATH
@@ -240,6 +254,7 @@ ROSTER="$CTL/agents"
 ACTIONLOG="$CTL/control.log"
 REPEATS="$CTL/repeats"
 REPEAT_CACHE="$CTL/repeat-limit"
+METER_PRICES="$(dirname "$0")/model-prices.json"
 REPEAT_TTL=1800
 REPEAT_RECHECK=60
 REPEAT_SKIP='^(gh +(pr +(checks|view)|run +(view|watch|list))|sleep)([[:space:]]|$)'
@@ -542,6 +557,96 @@ agent_started_record() {
   [ -e "$f" ] || { printf '%s\n' "$epoch" > "$f" && rm -f "${f%.started}.stopped"; } 2>/dev/null || true
 }
 
+METER_CFG=off
+meter_load() {
+  local f t v layers=() re='"agentBudget"[[:space:]]*:[[:space:]]*(\{[^{}]*\}|.)' zero='"tokens"[[:space:]]*:[[:space:]]*0[[:space:]]*[,}]'
+  for f in "$root/instance.config.local.json" "$root/instance.config.json"; do
+    [ -r "$f" ] || continue
+    t=""; IFS= read -r -d '' t < "$f" 2>/dev/null
+    layers+=("$f")
+    [[ $t =~ $re ]] || continue
+    v="${BASH_REMATCH[1]}"
+    case "$v" in '{'*) ;; *) return 0 ;; esac
+    [[ $v =~ $zero ]] && return 0
+    METER_CFG=on; break
+  done
+  [ "$METER_CFG" = on ] || return 0
+  METER_CFG="$(jq -s -r '[.[] | objects | select(has("agentBudget")) | .agentBudget] | .[0]
+    | def pos: type == "number" and . >= 1 and . == floor and . < 1e15;
+      if type != "object" or .tokens == 0 then "off"
+      else "\(if .tokens | pos then .tokens else "-" end) \(if .everyCalls | pos then .everyCalls else 20 end)" end' \
+    "${layers[@]}" 2>/dev/null)" || METER_CFG=off
+  case "$METER_CFG" in [0-9-]*" "[0-9]*) ;; *) METER_CFG=off ;; esac
+}
+
+# One state line per metered agent: calls offset ok in cacheWrite out cacheRead cost costOk,
+# then the last message's id, its four counts and model, so a message whose lines straddle
+# the offset is replaced rather than counted twice. A partial trailing line is left unread.
+METER_JQ='
+  ($st | split(" ")) as $s | ($p[0].models // {}) as $P
+  | def num: tonumber? // 0;
+    def rate($m): $P[$m] // ($P | to_entries | map(select(.key as $k | $m | startswith($k + "-") and (.[($k | length) + 1:] | test("^[0-9]{8}$")))) | .[0].value);
+    def cls($u): [$u.input_tokens, $u.cache_creation_input_tokens, $u.output_tokens, $u.cache_read_input_tokens] | map(if type == "number" then . else 0 end);
+    def cost($c; $m): if ($c | add) == 0 then 0 else rate($m) as $r
+      | if ($r | type) != "object" then null
+        else ($c[0] * $r.input + $c[1] * $r.cacheWrite + $c[2] * $r.output + $c[3] * $r.cacheRead) / 1000000 end end;
+  (split("\n") | .[:-1]) as $full
+  | ([$full[] | utf8bytelength + 1] | add // 0) as $used
+  | (reduce ($full[] | fromjson? | select(type == "object" and .type == "assistant" and (.message.usage | type) == "object" and (.message.id | type) == "string")) as $l
+      ({ids: [], m: {}}; (if .m[$l.message.id] == null then .ids += [$l.message.id] else . end)
+        | .m[$l.message.id] = {c: cls($l.message.usage), model: (($l.message.model // "-") | tostring | gsub("\\s"; "_"))})) as $r
+  | {tot: [$s[3], $s[4], $s[5], $s[6]] | map(num), cost: ($s[7] | num), ok: ($s[8] == "1"),
+     last: {id: $s[9], c: [$s[10], $s[11], $s[12], $s[13]] | map(num), model: $s[14]}}
+  | reduce $r.ids[] as $id (.;
+      $r.m[$id] as $n
+      | (if $id == .last.id then .tot = [range(4) as $i | .tot[$i] - .last.c[$i]] | .cost -= (cost(.last.c; .last.model) // 0) else . end)
+      | .tot = [range(4) as $i | .tot[$i] + $n.c[$i]]
+      | cost($n.c; $n.model) as $k | (if $k == null then .ok = false else .cost += $k end)
+      | .last = {id: ($id | gsub("\\s"; "_")), c: $n.c, model: $n.model})
+  | [($s[1] | num) + $used, 1] + .tot + [.cost, (if .ok then 1 else 0 end), .last.id] + .last.c + [.last.model]
+  | map(tostring) | join(" ")'
+
+METER=""
+meter_run() {
+  local k f st calls off ok rest size new every ceil started tok cost
+  [ "$role_session" = 1 ] || return 0
+  meter_load
+  [ "$METER_CFG" != off ] || return 0
+  k="$(agent_key)" || return 0
+  f="$AGENTSTATE/$k.meter"
+  st=""; [ -r "$f" ] && IFS= read -r st < "$f" 2>/dev/null
+  case "$st" in [0-9]*" "[0-9]*" "[01]" "*) ;; *) st="0 0 1 0 0 0 0 0 1 - 0 0 0 0 -" ;; esac
+  read -r calls off ok rest <<<"$st"
+  if [ "$ok" = 1 ]; then
+    size=""; [ -f "$transcript" ] && [ -r "$transcript" ] && size="$(wc -c < "$transcript" 2>/dev/null)"
+    size="${size//[[:space:]]/}"
+    case "$size" in
+      ''|*[!0-9]*) ok=0 ;;
+      *) if [ "$size" -lt "$off" ]; then ok=0
+         elif [ "$size" -gt "$off" ]; then
+           new="$(tail -c +"$((off + 1))" "$transcript" 2>/dev/null \
+             | jq -Rrs --arg st "$st" --slurpfile p "$METER_PRICES" "$METER_JQ" 2>/dev/null)" || new=""
+           case "$new" in [0-9]*" 1 "*) read -r off ok rest <<<"$new" ;; *) ok=0 ;; esac
+         fi ;;
+    esac
+  fi
+  calls=$((calls + 1))
+  mkdir -p "$AGENTSTATE" 2>/dev/null || true
+  { printf '%s %s %s %s\n%s\n' "$calls" "$off" "$ok" "$rest" "$transcript" > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"; } 2>/dev/null \
+    || rm -f "$f.tmp.$$" 2>/dev/null
+  read -r ceil every <<<"$METER_CFG"
+  [ "$((calls % every))" = 0 ] || return 0
+  tok="tokens unknown"; cost="cost unknown"
+  if [ "$ok" = 1 ]; then
+    set -- $rest
+    tok="$(($1 + $2 + $3)) tokens this round"
+    [ "$6" != 1 ] || cost="$(LC_ALL=C printf 'cost $%.2f' "$5" 2>/dev/null)" || cost="cost unknown"
+  fi
+  started="$(cap_started)" && started="$(( (epoch - started) / 60 )) min elapsed" || started="elapsed unknown"
+  [ "$ceil" = - ] && ceil="no ceiling" || ceil="ceiling $ceil tokens"
+  METER="loopd meter: $tok, $ceil; $cost; $started."
+}
+
 # CONTROL_MAX normalised to base 10 BEFORE any arithmetic. `CONTROL_MAX=08` is
 # all-digits but bash reads it as OCTAL, where 8 is not a legal digit — the same
 # trap `push-state.sh` documents, where it silently truncated a list and stopped
@@ -579,17 +684,19 @@ command -v jq >/dev/null 2>&1 || {
 fields="$(printf '%s' "$payload" | jq -r --arg skip "$REPEAT_SKIP" --arg chain "$REPEAT_CHAIN" '
   ((.tool_input.command // "") | if type == "string" then sub("^\\s+"; "") else "" end) as $c
   | [(.agent_id // ""), (.agent_type // ""), (.tool_name // ""), (.session_id // ""), (.hook_event_name // ""),
+     ((.transcript_path // "") | if type == "string" then gsub("\n"; "") else "" end),
      (if (.tool_name // "") == "Bash" and ($c | test($skip)) and ($c | test($chain) | not) then "1" else "0" end)]
   | .[]' 2>/dev/null)" || fields=""
 [ -n "$fields" ] || { note "fail-open: unparseable PreToolUse payload"; exit 0; }
 
-agent_id=""; agent_type=""; tool_name=""; session_id=""; hook_event=""; poll=0
+agent_id=""; agent_type=""; tool_name=""; session_id=""; hook_event=""; transcript=""; poll=0
 {
   IFS='' read -r agent_id || true
   IFS='' read -r agent_type || true
   IFS='' read -r tool_name || true
   IFS='' read -r session_id || true
   IFS='' read -r hook_event || true
+  IFS='' read -r transcript || true
   IFS='' read -r poll || true
 } <<EOF
 $fields
@@ -752,10 +859,17 @@ EOF
   fi
 fi
 
+# ------------------------------------------------------------------- the meter
+meter_run
+allow() {
+  [ -z "$METER" ] || jq -n --arg r "$METER" '{hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $r}}'
+  exit 0
+}
+
 # ------------------------------------------------------------------- directives
 # Absent ⇒ observation only. Nothing is gated until a directive exists.
-[ -f "$DIRECTIVES" ] || exit 0
-[ -r "$DIRECTIVES" ] || { note "fail-open: $DIRECTIVES unreadable"; exit 0; }
+[ -f "$DIRECTIVES" ] || allow
+[ -r "$DIRECTIVES" ] || { note "fail-open: $DIRECTIVES unreadable"; allow; }
 
 # Record format: <verb>\t<agent_id>\t<created>\t<reason>
 # The first matching record within the first $MAX wins. A record with fewer than
@@ -775,7 +889,7 @@ match="$(awk -F'\t' -v id="$agent_id" -v max="$MAX" '
     printf "%s\n%s\n%s\n%s\n%s\n%s\n", (hit?"1":"0"), verb, created, reason, over+0, bad+0
   }
 ' "$DIRECTIVES" 2>/dev/null)" || match=""
-[ -n "$match" ] || { note "fail-open: could not read directives"; exit 0; }
+[ -n "$match" ] || { note "fail-open: could not read directives"; allow; }
 
 hit=0; verb=""; created=""; reason=""; over=0; bad=0
 {
@@ -795,7 +909,7 @@ hit="${hit:-0}"; over="${over:-0}"; bad="${bad:-0}"
 [ "$over" != 0 ] && note "bounded: $over directive(s) beyond CONTROL_MAX=$MAX were NOT read (hand-edited file?)"
 [ "$bad" != 0 ] && note "fail-open: skipped $bad malformed directive record(s)"
 
-[ "$hit" = 1 ] || exit 0
+[ "$hit" = 1 ] || allow
 
 # Truncate the injected text. This is a BOUND on what the hook emits, not a
 # second sanitising pass: a hand-edited megabyte-long reason in front of every
@@ -866,6 +980,8 @@ case "$verb" in
       rm -f "$tmp" 2>/dev/null || true
       note "warn: could not consume the steer for $agent_id — it may repeat"
     fi
+    [ -z "$METER" ] || body="$body
+$METER"
     jq -n --arg r "$body" '{
       hookSpecificOutput: {
         hookEventName: "PreToolUse",
@@ -878,5 +994,5 @@ case "$verb" in
     # tool call on that basis would be the corrupt-state-blocks-work failure this
     # whole file is written to avoid, so log it and let the call through.
     note "fail-open: unknown verb '$verb' for $agent_id — tool call ALLOWED"
-    exit 0 ;;
+    allow ;;
 esac
