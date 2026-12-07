@@ -44,12 +44,12 @@ pm-leave-for-human	**always** await a human decision regardless of autonomy	pm g
 pm-unknown	it binds every state claim a tick writes	pm every tick
 pm-one-call	**Call a plugin script one command per call, by its resolved absolute path**	pm every tick
 pm-read-all	or no `steps:` line at all, ⇒ read ALL of them**	pm every tick
-pm-sync-first	**Sync the bundle first — pull before you read anything.**	pm every tick
-pm-never-clean	**Never `git clean`, never delete the untracked file**	pm every tick
+pm-sync-first	Run it ONCE, before you read anything.	pm every tick
+pm-never-clean	**Never `git clean`, never delete an untracked file a refused pull names**	pm every tick
 pm-no-autostash	**Never `--autostash`**	pm every tick
 pm-conflict-stops	**A conflict STOPS the tick. Do not resolve it.**	pm every tick
 pm-ledger-fold	The one exception is the script's, never yours	pm every tick
-pm-lock-first	**The lock comes first — before you re-derive anything, and whatever woke you:**	pm every tick
+pm-lock-first	**The lock came first: step 0 took it before you re-derive anything, whatever woke you.**	pm every tick
 pm-never-resumed	**a tick is never resumed**	pm every tick
 pm-disk-wins	**the task document wins**	pm every tick
 pm-caveat-evidence	**A caveat is cleared only by evidence**	pm every tick

@@ -1,0 +1,187 @@
+#!/usr/bin/env bash
+#
+# tick-begin-end.test.sh — tick-begin.sh and tick-end.sh against a real git bundle and origin: the dirty-tree
+# defer, the conflict stop with nothing written, tick-lock exits 1-4 passed through, the open-entry hold, IDLE,
+# the open line; the close, commit, deferred pull, one retry on a rejected push, DRY RUN pushing and recording
+# nothing, a partial failure reported, and `record` apart from `close`. Real ledger-fold.sh and
+# `tick-delta.sh record --close`; stubs for the lock, check, the idle path, outcome, commit-as and kb-sync.
+# Reasoning: loopd-orchestration-cost-and-consistency/task-006.
+set -uo pipefail
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/tickbeginend.XXXXXX")" || { echo "tick-begin-end.test: mktemp failed" >&2; exit 2; }
+TMP="$(cd "$TMP" && pwd -P)"
+trap 'rm -rf "$TMP"' EXIT
+pass=0; fail=0
+ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-66s (%s)\n' "$1" "$2"; pass=$((pass+1))
+       else printf '  FAIL  %-66s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi; }
+has() { grep -qF -- "$2" <<<"$1" && echo yes || echo no; }
+
+S="$TMP/scripts"; cp -R "$REPO/plugin/scripts" "$S"
+mv "$S/tick-delta.sh" "$S/tick-delta.real.sh"
+mv "$S/ledger-fold.sh" "$S/ledger-fold.real.sh"
+cat > "$S/ledger-fold.sh" <<'EOF'
+#!/usr/bin/env bash
+[ -n "${LEAVE_REBASE:-}" ] && [ "$1" = pull ] && { git -C "$2" pull -q --rebase origin main >/dev/null 2>&1; exit 0; }
+exec bash "$(dirname "$0")/ledger-fold.real.sh" "$@"
+EOF
+ID=tick-20261206T120000Z-ab12
+stub() { { printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s $*" >> "$TMP/calls"\n' "$1"; cat; } > "$S/$1"; chmod +x "$S/$1"; }
+stub tick-lock.sh <<'EOF'
+[ "${ACQ_RC:-0}" -eq 0 ] || { echo "lock: stub rc $ACQ_RC"; exit "$ACQ_RC"; }
+echo "adopted: stub"
+EOF
+stub tick-delta.sh <<'EOF'
+inst=.; for a; do [ "${prev:-}" = --instance ] && inst="$a"; prev="$a"; done
+case "$1 ${2:-}" in
+  "check "*) echo "${CHECK_OUT:-DELTA: stub}"; exit "${CHECK_RC:-1}" ;;
+  "record --instance") date +%s%N > "$inst/.loopd/fp"; exit "${RECORD_RC:-0}" ;;
+esac
+exec bash "$(dirname "$0")/tick-delta.real.sh" "$@"
+EOF
+stub tick-idle.sh <<'EOF'
+echo "${IDLE_OUT:-idle: 2026-12-06T12:00:00Z — commit .loopd/log/x.md}"; exit "${IDLE_RC:-0}"
+EOF
+stub tick-outcome.sh <<'EOF'
+[ "${OUTCOME_RC:-0}" -eq 0 ] || { echo "tick-outcome: stub failure"; exit "$OUTCOME_RC"; }
+echo " · facts: dispatched=0 done=0 cancelled=0 merged=0 refined=0"
+EOF
+stub decision-stamp.sh <<'EOF'
+echo tester
+EOF
+stub kb-sync.sh <<'EOF'
+echo "kb-sync: stub failure" >&2; exit "${KB_RC:-1}"
+EOF
+stub commit-as.sh <<'EOF'
+shift 2; [ "$1" = --stage ] && shift; [ "$1" = -- ] && shift
+git add -- "$@" && git commit -qm "stub commit" -- "$@"
+EOF
+export TMP ID GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+
+M="$(date -u +%Y-%m)"; L=".loopd/log/$M.md"
+n=0
+fresh() {
+  n=$((n+1)); B="$TMP/b$n"; O="$TMP/o$n.git"
+  git init -q --bare -b main "$O"; git init -q -b main "$B"; mkdir -p "$B/.loopd/log" "$B/projects"
+  printf '.tick-lock\nfp\n.tick-start/\n' > "$B/.loopd/.gitignore"; : > "$B/$L"; echo a > "$B/projects/a.md"
+  git -C "$B" add -A; git -C "$B" commit -qm init; git -C "$B" remote add origin "$O"; git -C "$B" push -q -u origin main
+  : > "$TMP/calls"
+}
+peer() { # a commit on origin from another clone
+  local P="$TMP/p$n"; git clone -q "$O" "$P"; echo "$1" > "$P/$2"; git -C "$P" add -A; git -C "$P" commit -qm peer; git -C "$P" push -q origin main
+}
+begin() { OUT="$(bash "$S/tick-begin.sh" --instance "$B" --tick-id "$ID" --gap 10m "$@" 2>&1)"; RC=$?; }
+open_ts() { sed -n 's/^opened: \([^ ]*\) — .*/\1/p' <<<"$OUT"; }
+end_close() { OUT="$(bash "$S/tick-end.sh" close --instance "$B" --tick "$TS" --summary "reflected nothing" "$@" 2>&1)"; RC=$?; }
+calls() { cut -d' ' -f1-2 "$TMP/calls" | tr '\n' ',' | sed 's/,$//'; }
+ledger_lines() { wc -l < "$B/$L" | tr -d ' '; }
+origin_head() { git -C "$O" rev-parse main; }
+
+echo "== tick-begin: a clean tree pulls, takes the lock, opens the entry =="
+fresh; peer x projects/x.md; begin
+ok "exit 0, synced, open line written" "$RC|$(has "$OUT" 'pull: synced')|$(grep -c " open: $ID · full walk after check rc=1" "$B/$L")" "0|yes|1"
+ok "…the peer commit was pulled" "$([ -f "$B/projects/x.md" ] && echo yes)" yes
+ok "…order: acquire as tick with the claimant, then check" "$(calls | sed 's/,decision-stamp.*//')" "tick-lock.sh acquire,tick-delta.sh check"
+ok "…the acquire carries --as tick and the claimant" "$(has "$(cat "$TMP/calls")" "--as tick --agent project-manager --claimant $ID")" yes
+ok "…opened: names the ledger file" "$(has "$OUT" "— $L")" yes
+
+echo "== tick-begin: a dirty tree defers the pull =="
+fresh; peer x projects/x.md; echo dirty >> "$B/projects/a.md"; begin
+ok "exit 0, deferred, nothing pulled, entry opened" "$RC|$(has "$OUT" 'pull: deferred — the tracked tree is dirty')|$([ -f "$B/projects/x.md" ] && echo pulled || echo no)|$(grep -c ' open: ' "$B/$L")" "0|yes|no|1"
+
+echo "== tick-begin: a conflict stops with nothing written =="
+fresh; peer theirs projects/a.md; echo mine > "$B/projects/a.md"; git -C "$B" commit -qam mine; begin
+ok "pull conflict: exit 5, stop line, no lock, no ledger line" "$RC|$(has "$OUT" 'stop: the pull stopped')|$(has "$(calls)" 'tick-lock.sh')|$(ledger_lines)" "5|yes|no|0"
+ok "…the rebase is aborted, tree clean" "$(git -C "$B" status --porcelain --untracked-files=no | wc -l | tr -d ' ')" 0
+fresh; peer theirs projects/a.md; echo mine > "$B/projects/a.md"; git -C "$B" commit -qam mine; LEAVE_REBASE=1 begin
+ok "a pull that exits 0 mid-rebase: exit 5, the rebase aborted" "$RC|$(has "$OUT" "the pull's rebase is aborted")|$(ledger_lines)" "5|yes|0"
+ok "…no rebase left in progress, local commit kept" "$([ -d "$B/.git/rebase-merge" ] || [ -d "$B/.git/rebase-apply" ] && echo yes || echo no)|$(cat "$B/projects/a.md")" "no|mine"
+fresh; git -C "$B" checkout -q -b side; echo s > "$B/projects/a.md"; git -C "$B" commit -qam s; git -C "$B" checkout -q main
+echo m > "$B/projects/a.md"; git -C "$B" commit -qam m; git -C "$B" merge -q side >/dev/null 2>&1; begin
+ok "inherited U line: exit 5, names the path, nothing written" "$RC|$(has "$OUT" 'conflict: projects/a.md')|$(calls)|$(ledger_lines)" "5|yes||0"
+
+echo "== tick-begin: tick-lock exits 1-4 pass through one-to-one =="
+for r in 1 2 3 4; do
+  fresh; ACQ_RC=$r begin
+  ok "acquire $r: exit $r, its line, no check, no ledger line" "$RC|$(has "$OUT" "lock: stub rc $r")|$(has "$(calls)" 'check')|$(ledger_lines)" "$r|yes|no|0"
+done
+
+echo "== tick-begin: an earlier open entry holds before writing =="
+fresh; echo "* TICK 2026-12-06T09:00:00Z by tester open: tick-old · x" >> "$B/$L"; git -C "$B" commit -qam led; begin
+ok "exit 6, names the open entry, no check, nothing appended" "$RC|$(has "$OUT" 'open entry: * TICK 2026-12-06T09:00:00Z')|$(has "$(calls)" 'check')|$(ledger_lines)" "6|yes|no|1"
+fresh; printf '%s\n' "* TICK 2026-12-06T09:00:00Z by tester open: tick-old · x" "* TICK 2026-12-06T09:00:00Z by tester close: done" >> "$B/$L"
+git -C "$B" commit -qam led; begin
+ok "a closed pair does not hold" "$RC" 0
+
+echo "== tick-begin: IDLE runs the idle path and opens nothing =="
+fresh; CHECK_RC=0 CHECK_OUT="IDLE: fingerprint unchanged" begin
+ok "exit 7, the idle line, tick-idle called with the id, no open line" "$RC|$(has "$OUT" 'idle: 2026-12-06T12:00:00Z')|$(has "$(cat "$TMP/calls")" "tick-idle.sh --instance $B --tick-id $ID")|$(ledger_lines)" "7|yes|yes|0"
+fresh; CHECK_RC=0 IDLE_RC=1 IDLE_OUT="full tick owed: the sweep edited a task" begin
+ok "idle path exit 1: the full tick, entry opened" "$RC|$(grep -c ' open: ' "$B/$L")" "0|1"
+ok "…the open line names check's rc, not the idle path's" "$(grep -c 'full walk after check rc=0' "$B/$L")" 1
+fresh; CHECK_RC=0 IDLE_RC=2 IDLE_OUT="tick-idle: the push was rejected" begin
+ok "idle path exit 2: exit 8, the failed step named, partial not swallowed" "$RC|$(has "$OUT" 'tick-begin: the idle path failed — tick-idle: the push was rejected')" "8|yes"
+fresh; CHECK_RC=0 begin --dry-run
+ok "--dry-run on IDLE walks: no idle path, entry opened" "$RC|$(has "$(calls)" 'tick-idle')|$(grep -c ' open: ' "$B/$L")" "0|no|1"
+
+echo "== tick-end close: close, commit, push =="
+fresh; begin; TS="$(open_ts)"; echo b > "$B/projects/b.md"; end_close -- projects/b.md
+ok "exit 0, OUTCOME line, close line beside the open" "$RC|$(has "$OUT" 'OUTCOME: dispatched=0')|$(grep -c "^\* TICK $TS by tester close: reflected nothing" "$B/$L")" "0|yes|1"
+ok "…ledger and named path committed, pushed" "$(git -C "$B" status --porcelain --untracked-files=no | wc -l | tr -d ' ')|$(origin_head)" "0|$(git -C "$B" rev-parse HEAD)"
+ok "…close touches no fingerprint" "$([ -e "$B/.loopd/fp" ] && echo yes || echo no)" no
+OUT="$(bash "$S/tick-end.sh" record --instance "$B" 2>&1)"; RC=$?
+ok "record (after the render) writes the fingerprint" "$RC|$([ -e "$B/.loopd/fp" ] && echo yes)" "0|yes"
+end_close
+ok "a second close is refused, exit 1, nothing committed" "$RC|$(origin_head)" "1|$(git -C "$B" rev-parse HEAD)"
+
+echo "== tick-end close: the deferred pull, then the push =="
+fresh; echo dirty >> "$B/projects/a.md"; begin; TS="$(open_ts)"; peer x projects/x.md; end_close -- projects/a.md
+ok "exit 0, the deferred pull ran after the commit, pushed" "$RC|$(has "$OUT" 'pull: synced')|$([ -f "$B/projects/x.md" ] && echo yes)|$(has "$OUT" 'push: pushed main')" "0|yes|yes|yes"
+fresh; begin; TS="$(open_ts)"; echo still >> "$B/projects/a.md"; end_close
+ok "a tree still dirty skips the pull, still pushes" "$RC|$(has "$OUT" 'sync: one-way')|$(origin_head)" "0|yes|$(git -C "$B" rev-parse HEAD)"
+
+echo "== tick-end close: a rejected push re-pulls and retries once =="
+fresh; begin; TS="$(open_ts)"
+printf '#!/bin/sh\n[ -e "%s/rejected" ] && exit 0\ntouch "%s/rejected"; exit 1\n' "$O" "$O" > "$O/hooks/pre-receive"; chmod +x "$O/hooks/pre-receive"
+end_close
+ok "exit 0, one rejection, re-pulled, pushed" "$RC|$(grep -c 'push: rejected — re-pulling once' <<<"$OUT")|$(origin_head)" "0|1|$(git -C "$B" rev-parse HEAD)"
+fresh; begin; TS="$(open_ts)"; printf '#!/bin/sh\nexit 1\n' > "$O/hooks/pre-receive"; chmod +x "$O/hooks/pre-receive"
+end_close
+ok "rejected twice: exit 5, said, committed locally" "$RC|$(has "$OUT" 'push: rejected twice')|$(git -C "$B" status --porcelain --untracked-files=no | wc -l | tr -d ' ')" "5|yes|0"
+fresh; begin; TS="$(open_ts)"; peer theirs projects/a.md; echo mine > "$B/projects/a.md"; git -C "$B" commit -qam mine
+end_close
+ok "a pull conflict at close: exit 4, not pushed, rebase aborted" "$RC|$(has "$OUT" 'stop: the pull stopped')|$(git -C "$B" status --porcelain --untracked-files=no | grep -c '^U')" "4|yes|0"
+
+echo "== tick-end --dry-run: closes and commits, pushes and records nothing =="
+fresh; begin --dry-run; TS="$(open_ts)"; before="$(origin_head)"; echo f > "$B/.loopd/fp"
+end_close --dry-run
+ok "exit 0, close line committed, origin unchanged" "$RC|$(grep -c " close: " "$B/$L")|$(git -C "$B" status --porcelain --untracked-files=no | wc -l | tr -d ' ')|$(origin_head)" "0|1|0|$before"
+ok "…says nothing was pushed, no push call" "$(has "$OUT" 'sync: skipped (dry run)')|$(has "$OUT" 'push: pushed')" "yes|no"
+OUT="$(bash "$S/tick-end.sh" record --dry-run --instance "$B" 2>&1)"; RC=$?
+ok "record --dry-run: exit 0, fingerprint file unchanged" "$RC|$(cat "$B/.loopd/fp")" "0|f"
+
+echo "== tick-end: a partial failure is reported, not swallowed =="
+fresh; begin; TS="$(open_ts)"; printf '{"knowledge":"x"}\n' > "$B/instance.config.json"; mkdir -p "$B/knowledge"; echo k > "$B/knowledge/f.md"
+end_close -- knowledge/f.md
+ok "kb-sync fails: exit 6, partial line, the ledger still committed and pushed" "$RC|$(has "$OUT" 'partial: kb-sync.sh commit exited 1')|$(origin_head)" "6|yes|$(git -C "$B" rev-parse HEAD)"
+fresh; begin; TS="$(open_ts)"; KB_RC=3 end_close -- knowledge/missing.md
+ok "a failed commit: exit 3, the close line named uncommitted" "$RC|$(has "$OUT" 'holds the close line, uncommitted')" "3|yes"
+echo "== tick-end: a partial line survives a later hard exit =="
+fresh; begin; TS="$(open_ts)"; printf '{"knowledge":"x"}\n' > "$B/instance.config.json"; mkdir -p "$B/knowledge"; echo k > "$B/knowledge/f.md"
+printf '#!/bin/sh\nexit 1\n' > "$O/hooks/pre-receive"; chmod +x "$O/hooks/pre-receive"
+end_close -- knowledge/f.md
+ok "kb-sync fails, push rejected twice: exit 5 with the partial line" "$RC|$(has "$OUT" 'partial: kb-sync.sh commit exited 1')" "5|yes"
+fresh; begin; TS="$(open_ts)"; printf '{"knowledge":"x"}\n' > "$B/instance.config.json"; mkdir -p "$B/knowledge"; echo k > "$B/knowledge/f.md"
+peer theirs projects/a.md; echo mine > "$B/projects/a.md"; git -C "$B" commit -qam mine
+end_close -- knowledge/f.md
+ok "kb-sync fails, pull conflict: exit 4 with the partial line" "$RC|$(has "$OUT" 'partial: kb-sync.sh commit exited 1')" "4|yes"
+fresh; begin; TS="$(open_ts)"; OUTCOME_RC=2 KB_RC=3 end_close -- knowledge/missing.md
+ok "outcome fails, commit fails: exit 3 with the partial line" "$RC|$(has "$OUT" 'partial: tick-outcome.sh — tick-outcome: stub failure')" "3|yes"
+OUT="$(RECORD_RC=2 bash "$S/tick-end.sh" record --instance "$B" 2>&1)"; RC=$?
+ok "record failure: exit 2, one line" "$RC|$(has "$OUT" 'record: not recorded')" "2|yes"
+OUT="$(bash "$S/tick-end.sh" close --instance "$B" 2>&1)"; RC=$?
+ok "close without --tick and --summary is usage, exit 9" "$RC" 9
+
+echo
+echo "tick-begin-end.test: $pass passed, $fail failed"
+[ "$fail" -eq 0 ]

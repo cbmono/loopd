@@ -4,8 +4,8 @@
 # commits, on a bundle that HAS a remote; a bundle with none does neither, silently;
 # a pull conflict STOPS the tick rather than resolving it (bar the flat-ledger
 # modify/delete ledger-fold.sh folds); and nothing here ever
-# force-pushes. Pinned across both files that carry the behaviour: the TICK
-# (`project-manager.md`, step 0's pull / step 8's push paragraph) and the LAUNCHER
+# force-pushes. Pinned across the files that carry the behaviour: the TICK
+# (`project-manager.md` step 0 + `tick-begin.sh`, step 8's close call + `tick-end.sh`) and the LAUNCHER
 # (`pm-loop.md`'s standing guardrails), because a reader who edits one without the
 # other silently drops half the guarantee.
 #
@@ -53,11 +53,12 @@ ok "launcher exists" "$([ -f "$LAUNCHER" ] && echo yes || echo no)" yes
 
 # --- extraction: the tick's step 0 (sync), its step-8 push paragraph, and the ------
 # --- launcher's sync guardrail bullet — the three places the behaviour lives -------
-step0_of() { # <file> -> the sync step's body only, stopping at step 0.5
-  awk '/^0\. \*\*Sync the bundle first/{p=1;next} /^0\.5\. /{p=0} p' "$1"
+BEGIN_SH="$REPO/plugin/scripts/tick-begin.sh"; END_SH="$REPO/plugin/scripts/tick-end.sh"
+step0_of() { # <file> -> step 0's body, stopping at step 0.5, then the script that runs it
+  awk '/^0\. \*\*Begin/{p=1;next} /^0\.5\. /{p=0} p' "$1"; cat "$BEGIN_SH"
 }
-push_para_of() { # <file> -> the step-8 push paragraph only
-  awk '/\*\*Then (push|sync), if this bundle has a remote\.\*\*/{p=1} p&&/\*\*Refresh the awaiting-you queue/{p=0} p' "$1"
+push_para_of() { # <file> -> step 8's close-and-sync paragraph, then the script that runs it
+  awk '/\*\*Close this tick.s ledger entry, commit and sync/{p=1} p&&/\*\*The three numbers/{p=0} p' "$1"; cat "$END_SH"
 }
 guardrail_of() { # <file> -> the launcher's standing-guardrail bullet only
   awk '/- \*\*The tick syncs the bundle around its own work/{p=1} p&&/- \*\*An answered question is MOVED/{p=0} p' "$1"
@@ -75,34 +76,34 @@ in_str() { grep -qF -- "$2" <<<"$1" && echo yes || echo no; } # <text> <needle>
 # =================================================================================
 # Property 1 — a bundle WITH a remote pulls --rebase before re-deriving state
 # =================================================================================
-ok "step 0: pulls with rebase"             "$(in_str "$S0" 'ledger-fold.sh pull <bundle-root> origin')" yes
+ok "step 0: pulls with rebase"             "$(in_str "$S0" 'ledger-fold.sh" pull "$inst" origin')" yes
 ok "step 0: names the one folded conflict"   "$(in_str "$S0" 'The one exception is the script')" yes
-ok "step 0: pull precedes the re-derive"     "$(in_str "$S0" 'Why before step 0.5 and not after it')" yes
+ok "step 0: pull precedes the re-derive"     "$(in_str "$S0" 'Why the pull comes before the lock')" yes
 ok "guardrail: names the pull"               "$(in_str "$G" '--rebase')" yes
 ok "guardrail: pull precedes the read"       "$(in_str "$G" 'before it re-derives anything from disk')" yes
 
 # =================================================================================
 # Property 2 — the tick pushes after it commits
 # =================================================================================
-ok "step 8: pushes to origin"                "$(in_str "$PUSH" 'git push origin')" yes
+ok "step 8: pushes to origin"                "$(in_str "$PUSH" 'git -C "$inst" push --quiet origin')" yes
 ok "guardrail: names the push"                "$(in_str "$G" 'pushes right after it commits')" yes
 # The push paragraph also retries once on rejection, then stops like step 0 does.
-ok "step 8: retries once on rejection"        "$(in_str "$PUSH" 'push once more')" yes
-ok "step 8: a second conflict stops it too"   "$(in_str "$PUSH" 'stop and report exactly')" yes
+ok "step 8: retries once on rejection"        "$(in_str "$PUSH" 'push: rejected — re-pulling once')" yes
+ok "step 8: a second conflict stops it too"   "$(in_str "$PUSH" 'exactly as step 0')" yes
 
 # =================================================================================
 # Property 3 — a bundle with NO remote does neither, silently (never an error)
 # =================================================================================
-ok "step 0: gated on a remote existing"           "$(in_str "$S0" 'git remote get-url origin')" yes
+ok "step 0: gated on a remote existing"           "$(in_str "$S0" 'remote get-url origin')" yes
 ok "step 0: absence is never an error"            "$(in_str "$S0" 'never an error')" yes
-ok "step 8: shares step 0's no-remote condition"  "$(in_str "$PUSH" 'Same condition as step 0')" yes
+ok "step 8: shares step 0's no-remote condition"  "$(in_str "$PUSH" 'the same condition as step 0')" yes
 ok "guardrail: no remote -> neither, silently"    "$(in_str "$G" 'does neither, silently')" yes
 
 # =================================================================================
 # Property 4 — a pull conflict STOPS the tick; it is never auto-resolved
 # =================================================================================
 ok "step 0: a conflict STOPS the tick"       "$(in_str "$S0" 'A conflict STOPS the tick. Do not resolve it.')" yes
-ok "step 0: aborts rather than resolving"    "$(in_str "$S0" 'git rebase --abort')" yes
+ok "step 0: aborts rather than resolving"    "$(in_str "$S0" 'aborted only a rebase it')" yes
 ok "step 0: names what a tick must not do"   "$(in_str "$S0" 'Do not resolve it')" yes
 ok "guardrail: conflict stops the tick"      "$(in_str "$G" 'stops the tick')" yes
 ok "guardrail: reports, never resolves"      "$(in_str "$G" 'a tick never resolves contested')" yes
@@ -110,7 +111,8 @@ ok "guardrail: reports, never resolves"      "$(in_str "$G" 'a tick never resolv
 # =================================================================================
 # Property 5 — nothing here ever force-pushes
 # =================================================================================
-ok "step 8: never force-push"                "$(in_str "$PUSH" 'Never force-push a shared bundle')" yes
+ok "step 8: never force-push"                "$(in_str "$PUSH" 'Never force-push a')" yes
+ok "…and neither script passes --force"     "$(grep -v '^#' "$BEGIN_SH" "$END_SH" | grep -c -- '--force' | tr -d ' ')" 0
 ok "guardrail: never force-pushes"           "$(in_str "$G" 'nothing here ever force-pushes')" yes
 
 # =================================================================================
@@ -293,29 +295,29 @@ ok "push retry: does NOT pull with --autostash" \
 ok "launcher: does NOT describe an --autostash pull" \
    "$(in_str "$G$LAUNCHER" 'pulls `--rebase --autostash`')" no
 ok "step 0: checks the tree before pulling" \
-   "$(in_str "$S0" 'git status --porcelain')" yes
+   "$(in_str "$S0" 'status --porcelain')" yes
 # A dirty tree must DEFER the pull, never halt the tick: concurrent agents share this
 # working tree, so a sibling mid-write is the normal state, not an anomaly. And the
 # check must ignore untracked files, which never obstruct a rebase.
 ok "step 0: ignores untracked files in that check" \
    "$(in_str "$S0" '--untracked-files=no')" yes
 ok "step 0: a dirty tree DEFERS the pull rather than stopping the tick" \
-   "$(in_str "$S0" 'never blocks the tick')" yes
+   "$(in_str "$S0" 'pull: deferred — the tracked tree is dirty')" yes
 ok "step 0: no longer claims a dirty tree is anomalous" \
    "$(in_str "$S0" 'is anomalous anyway')" no
 ok "step 8: performs the deferred pull before pushing" \
-   "$(in_str "$PUSH" 'deferred its pull')" yes
+   "$(in_str "$PUSH" "step 0's deferred pull")" yes
 ok "step 0: says why --autostash is absent (so nobody re-adds it)" \
-   "$(in_str "$S0" 'exits 0')" yes
+   "$(in_str "$S0" 'it can exit 0')" yes
 ok "step 0: does not trust the pull exit code" \
-   "$(in_str "$S0" 'Do not trust the pull')" yes
+   "$(in_str "$S0" 'the tree is conflicted after the pull')" yes
 # Non-vacuity: each check above must be able to fail.
-bad_cmds="$(printf '%s\n' "$S0_CMDS" | sed 's/ledger-fold.sh pull <bundle-root> origin/ledger-fold.sh pull --autostash <bundle-root> origin/')"
+bad_cmds="$(printf '%s\n' "$S0_CMDS" | sed 's#scripts/tick-begin.sh#scripts/tick-begin.sh --autostash#')"
 ok "…and the --autostash ban FAILS on a reintroduced flag" \
    "$(in_str "$bad_cmds" '--autostash')" yes
-no_dirty="$(printf '%s\n' "$S0" | grep -v 'git status --porcelain')"
+no_dirty="$(printf '%s\n' "$S0" | grep -v 'status --porcelain')"
 ok "…and the tree check FAILS when the guard is dropped" \
-   "$(in_str "$no_dirty" 'git status --porcelain')" no
+   "$(in_str "$no_dirty" 'status --porcelain')" no
 no_u="$(printf '%s\n' "$S0" | sed 's/ --untracked-files=no//')"
 ok "…and the untracked exclusion FAILS when the flag is dropped" \
    "$(in_str "$no_u" '--untracked-files=no')" no
@@ -324,25 +326,25 @@ ok "…and the untracked exclusion FAILS when the flag is dropped" \
 # --- ORDER, not just presence -----------------------------------------------------
 # Both commands being present says nothing about which runs first, and the whole
 # guard is the ordering: status THEN pull. Compare line numbers inside step 0.
-s0_status_ln="$(head -1 <<<"$(printf '%s\n' "$S0" | grep -n -- 'git status --porcelain --untracked-files=no')" | cut -d: -f1)"
-s0_pull_ln="$(head -1 <<<"$(printf '%s\n' "$S0" | grep -n -- 'ledger-fold.sh pull <bundle-root> origin')" | cut -d: -f1)"
+s0_status_ln="$(head -1 <<<"$(grep -n -- 'status --porcelain --untracked-files=no' "$BEGIN_SH")" | cut -d: -f1)"
+s0_pull_ln="$(head -1 <<<"$(grep -n -- 'ledger-fold.sh" pull "$inst" origin' "$BEGIN_SH")" | cut -d: -f1)"
 ok "step 0: the tree check comes BEFORE the pull" \
    "$([ -n "$s0_status_ln" ] && [ -n "$s0_pull_ln" ] && [ "$s0_status_ln" -lt "$s0_pull_ln" ] && echo yes || echo no)" yes
 # Step 8 must re-check the tree itself rather than assuming the commit cleaned it:
 # commit-as.sh commits only NAMED paths, so a sibling agent's edits survive it.
-p8_status_ln="$(head -1 <<<"$(printf '%s\n' "$PUSH" | grep -n -- 'git status --porcelain --untracked-files=no')" | cut -d: -f1)"
-p8_pull_ln="$(head -1 <<<"$(printf '%s\n' "$PUSH" | grep -n -- 'ledger-fold.sh pull <bundle-root> origin')" | cut -d: -f1)"
+p8_status_ln="$(head -1 <<<"$(grep -n -- 'status --porcelain --untracked-files=no' "$END_SH")" | cut -d: -f1)"
+p8_pull_ln="$(head -1 <<<"$(grep -n -- 'ledger-fold.sh" pull "$inst" origin' "$END_SH")" | cut -d: -f1)"
 ok "step 8: re-checks the tree itself" \
    "$([ -n "$p8_status_ln" ] && echo yes || echo no)" yes
 ok "step 8: that check comes BEFORE its pull" \
    "$([ -n "$p8_status_ln" ] && [ -n "$p8_pull_ln" ] && [ "$p8_status_ln" -lt "$p8_pull_ln" ] && echo yes || echo no)" yes
 ok "step 8: says why a commit does not imply a clean tree" \
-   "$(in_str "$PUSH" 'only the paths you')" yes
+   "$(in_str "$PUSH" 'only the paths you pass')" yes
 # An untracked path can still block a rebase, and the response must never be destructive.
 ok "step 0: handles the untracked-path collision the check cannot see" \
    "$(in_str "$S0" 'would be')" yes
 ok "step 0: forbids git clean as the response" \
-   "$(in_str "$S0" 'never delete the untracked file')" yes
+   "$(in_str "$S0" 'never delete an untracked file')" yes
 # Non-vacuity for the ordering checks.
 swapped="$(printf '%s\n' 'ledger-fold.sh pull <bundle-root> origin main'; printf '%s\n' 'git status --porcelain --untracked-files=no')"
 sw_a="$(head -1 <<<"$(printf '%s\n' "$swapped" | grep -n -- 'git status --porcelain --untracked-files=no')" | cut -d: -f1)"

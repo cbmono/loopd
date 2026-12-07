@@ -37,7 +37,8 @@ ok "…one pass at a time per clone"                "$(has "$SKILL" 'one pass at
 ok "…and stop stays the explicit stop"            "$(has "$SKILL" '`/loopd:dispatch stop` remains the explicit stop')" yes
 ok "once and dry-run keep the launcher steps"     "$(has "$SKILL" 'and a dynamic `/loop` keep steps 0 and 1 as written below')" yes
 ok "…whose mint, acquire and spawn stay"          "$(has "$SKILL" '`tick-spawn.sh --tick <id> --gap <gap> --dry-run`')" yes
-ok "step 0.9 calls the one idle script"           "$(has "$PM" 'scripts/tick-idle.sh --tick-id <the tick id from your brief>')" yes
+ok "step 0 calls tick-begin.sh with the brief's id" "$(has "$PM" 'scripts/tick-begin.sh --tick-id <the tick id from your brief>')" yes
+ok "…which calls the one idle script"            "$(has "$REPO/plugin/scripts/tick-begin.sh" 'tick-idle.sh" --instance "$inst" ${id:+--tick-id "$id"}')" yes
 ok "…and no longer appends the idle line by hand" "$(has "$PM" 'tick-delta.sh record --idle --tick-id <the tick id')" no
 
 echo

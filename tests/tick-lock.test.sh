@@ -1059,16 +1059,20 @@ echo "== the tick's own ledger still exists — it moved to step 0.9, it was not
 # file both loops append to, so a line that does not say whose tick it was cannot be attributed.
 # step05only stops at 0.9; the step05() defined below deliberately runs on to step 1, so it
 # would report 0.9's line as 0.5's and this pair would not be able to fail.
-step05only() { awk '/^0\.5\. \*\*Take the tick lock/{p=1;next} p&&/^0\.9\. /{p=0} p' "$TICK"; }
-step09() { awk '/^0\.9\. \*\*Probe the idle fast-path/{p=1;next} p&&/^1\. \*\*Orient/{p=0} p' "$TICK"; }
-ok "the tick still opens a ledger entry" "$(has "$TICK" '* TICK <ISO-8601 timestamp> by <login> open:')" yes
-ok "…and step 0.9 is what opens it" \
-  "$(grep -qF '* TICK <ISO-8601 timestamp> by <login> open:' <<<"$(step09)" && echo yes || echo no)" yes
+BEGIN_SH="$(dirname "$TICK")/../scripts/tick-begin.sh"
+step05only() { awk '/^0\.5\. \*\*Re-derive the in-flight set/{p=1;next} p&&/^0\.9\. /{p=0} p' "$TICK"; }
+step0() { awk '/^0\.\ \*\*Begin/{p=1;next} p&&/^0\.5\. /{p=0} p' "$TICK"; }
+first_ln() { awk -v s="$1" 'index($0, s) && !n { n = NR } END { print n }' "$BEGIN_SH"; }
+open_ln="$(first_ln 'open:${id:+ $id ·}')"
+check_ln="$(first_ln 'tick-delta.sh" check')"
+ok "the tick still opens a ledger entry" "$(has "$BEGIN_SH" '* TICK $ts by ${by:-<unknown>} open:')" yes
+ok "…and tick-begin.sh writes it after the probe" \
+  "$([ -n "$open_ln" ] && [ -n "$check_ln" ] && [ "$check_ln" -lt "$open_ln" ] && echo yes || echo no)" yes
 ok "…step 0.5 no longer does" \
-  "$(grep -qF '* TICK <ISO-8601 timestamp> by <login> open:' <<<"$(step05only)" && echo yes || echo no)" no
+  "$(grep -qF '* TICK' <<<"$(step05only)" && echo yes || echo no)" no
 ok "…and the probe's reason for the move is stated" \
-  "$(grep -qF 'the probe reads a tree that append would have dirtied' <<<"$(step09)" && echo yes || echo no)" yes
-ok "…still re-deriving from disk first"  "$(has "$TICK" 're-derive the in-flight set from disk')" yes
+  "$(grep -qF 'so the probe never reads a tree that append dirtied' <<<"$(step0 | tr '\n' ' ' | tr -s ' ')" && echo yes || echo no)" yes
+ok "…still re-deriving from disk first"  "$(has "$TICK" 'Re-derive the in-flight set from disk')" yes
 
 echo
 echo "== the second acquire site: the TICK takes the lock, and holds when it is another's =="
@@ -1077,10 +1081,10 @@ echo "== the second acquire site: the TICK takes the lock, and holds when it is 
 # design was wrong: the launcher is on one of the two paths that start a tick, and the other
 # one — a resume — is where two project-managers ran at once. Inverted deliberately, in the
 # same change that puts the acquire in the tick, so neither half can drift from the other.
-step05() { awk '/^0\.5\. \*\*Take the tick lock/{p=1;next} p&&/^1\. \*\*Orient/{p=0} p' "$TICK"; }
-ok "step 0.5 runs the tick's own acquire" \
-  "$(grep -qF 'scripts/tick-lock.sh acquire --as tick' <<<"$(step05)" && echo yes || echo no)" yes
-ok "…before it re-derives anything"      "$(grep -qF 'The lock comes first' <<<"$(step05)" && echo yes || echo no)" yes
+step05() { awk '/^0\. \*\*Begin/{p=1;next} p&&/^1\. \*\*Orient/{p=0} p' "$TICK"; }
+ok "step 0 runs the tick's own acquire" \
+  "$(grep -qF 'tick-lock.sh acquire --as tick' <<<"$(step05)" && echo yes || echo no)" yes
+ok "…before it re-derives anything"      "$(grep -qF 'The lock came first' <<<"$(step05)" && echo yes || echo no)" yes
 # Every exit code the script can return has a branch here too — the launcher's step 1 has
 # had one since #62, and a second caller with three of the four is a caller improvising on
 # the one that mattered.
@@ -1117,10 +1121,10 @@ ok "…and running unchanged when the brief has none" \
 ok "…with nothing else carried between calls" \
   "$(grep -qF 'Nothing else is carried between' <<<"$(step05)" && echo yes || echo no)" yes
 # Criterion 1's second call site, in the file that is the whole of what a tick knows.
-ok "…and step 0.5 declares the id" \
-  "$(grep -qF -- '--claimant <the tick id from your brief>' <<<"$(step05)" && echo yes || echo no)" yes
-ok "…and the command line unchanged from the one acquire above" \
-  "$(step05 | grep -c 'scripts/tick-lock.sh acquire --as tick --agent project-manager' | tr -d ' ')" 1
+ok "…and step 0 declares the id" \
+  "$(grep -qF -- 'tick-begin.sh --tick-id <the tick id from your brief>' <<<"$(step05)" && echo yes || echo no)" yes
+ok "…and tick-begin.sh passes it to the one acquire" \
+  "$(grep -c 'tick-lock.sh" acquire --instance "$inst" --as tick --agent project-manager ${id:+--claimant "$id"}' "$BEGIN_SH" | tr -d ' ')" 1
 ok "…naming the path the launcher is not on" \
   "$(grep -qF 'a resume never' <<<"$(step05)" && echo yes || echo no)" yes
 # The tick now calls a script that a merge alone does not deliver: `scripts/tick-lock.sh` is

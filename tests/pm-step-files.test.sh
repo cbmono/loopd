@@ -64,8 +64,8 @@ ok "## Output is in the core"                      "$(has "$CORE" '## Output')" 
 ok "…and the UNKNOWN rule with them"               "$(has "$CORE" 'returns UNKNOWN')" yes
 ok "…and the lock contract"                        "$(has "$CORE" 'tick-lock.sh acquire --as tick')" yes
 # Steps 0/0.5/0.9/1 run on EVERY tick, so none of them may be behind a conditional read.
-for s in '0. **Sync the bundle first' '0.5. **Take the tick lock' \
-         '0.9. **Probe the idle fast-path' '1. **Orient'; do
+for s in '0. **Begin — one call runs steps 0 to 0.9' '0.5. **Re-derive the in-flight set' \
+         '0.9. **The idle probe and your open line' '1. **Orient'; do
   ok "core keeps '${s}'" "$(has "$CORE" "$s")" yes
 done
 

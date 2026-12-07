@@ -414,7 +414,7 @@ reap; ok "the real reaper frees it" "$RC:$(locked)" "0:no"
 echo "== no plugin prompt tells a tick to write the ledger at the root =="
 stray="$(grep -rnE --include='*.md' 'root `log\.md`|>> ?log\.md|-- log\.md| log\.md objectives' "$REPO/plugin" | sed "s|^$REPO/||")"
 ok "no prompt names a root log.md ledger" "${stray:-none}" none
-ok "the idle path calls the script" "$(has "$(cat "$PM")" 'tick-idle.sh --tick-id <the tick id from your brief>')" yes
+ok "the idle path calls the script" "$(has "$(cat "$SC/tick-begin.sh")" 'tick-idle.sh" --instance "$inst" ${id:+--tick-id "$id"}')" yes
 ok "…which writes the line through record --idle" "$(has "$(cat "$SC/tick-idle.sh")" 'args=(record --instance "$inst" --idle)')" yes
 ok "…and never spells the line for a hand append" "$(has "$(cat "$PM")" '`* TICK <ISO-8601> by <login> idle')" no
 
@@ -435,7 +435,7 @@ ok "…releases no lock" "$(has "$STOP" 'tick-lock.sh release')" no
 ok "…and leaves the tick to the next fire's reaper" "$(has "$STOP" 'next fire')" yes
 ok "once waits on tick-reap.sh --wait" "$(has "$(cat "$SKILL")" 'tick-reap.sh --wait')" yes
 ok "dry-run spawns with --dry-run" "$(has "$(cat "$SKILL")" 'tick-spawn.sh --tick <id> --gap <gap> --dry-run')" yes
-ok "the tick's open line carries the id" "$(has "$(cat "$PM")" 'open: <the tick id from your brief> ·')" yes
+ok "the tick's open line carries the id" "$(has "$(cat "$SC/tick-begin.sh")" 'open:${id:+ $id ·}')" yes
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
