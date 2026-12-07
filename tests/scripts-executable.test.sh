@@ -249,6 +249,7 @@ echo "== plugin/scripts — install.sh chmods these on stamp, but the repo itsel
 # matching instead — the one source this test's header already says to trust. See the
 # "guard D" reproduction below, and the anchored call-site pin that keeps it quoted.
 check_group "$TPL" "plugin/scripts/*.sh" 18 'plugin/scripts/*.sh'
+check_group "$TPL" "extensionless plugin/scripts entry" 1 'plugin/scripts/loopd-python'
 
 echo "== plugin/hooks — bare paths off settings.json, NO installer chmod at all =="
 # THE FLOOR IS DERIVED FROM `hooks.json`, not typed under a `# N -> N` history: that shape
@@ -500,8 +501,8 @@ assert "…and that fingerprint is non-empty, so the comparison above is not two
 # reads. FIXED_ASSERTIONS is what this file asserts independently of how many files exist;
 # the per-file assertions are counted from the same index enumeration check_group itself
 # runs, so a new script moves the pin on its own and the history has nothing left to say.
-FIXED_ASSERTIONS=29
-N_SCRIPTS="$(sgit -C "$TPL" ls-files -- 'plugin/scripts/*.sh' | grep -c .)"
+FIXED_ASSERTIONS=31
+N_SCRIPTS="$(sgit -C "$TPL" ls-files -- 'plugin/scripts/*.sh' 'plugin/scripts/loopd-python' | grep -c .)"
 N_HOOKS="$(sgit -C "$TPL" ls-files -- 'plugin/hooks/*.sh' | grep -c .)"
 EXPECTED_ASSERTIONS=$((FIXED_ASSERTIONS + N_SCRIPTS + N_HOOKS))
 TOTAL=$((pass + fail))

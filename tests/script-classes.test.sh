@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# script-classes.test.sh — plugin/data/script-classes.txt gives every plugin/scripts/*.sh
-# exactly one class, read by plugin/scripts/script-classes.sh.
+# script-classes.test.sh — plugin/data/script-classes.txt gives every plugin/scripts/*.sh, and
+# every extensionless file there (loopd-python), exactly one class, read by
+# plugin/scripts/script-classes.sh.
 #
 # A gap: a script with no entry, an entry with no script, a name listed twice, a class neither
 # read-only nor writing, a writing entry with no reason, or a read-only script that reaches a
@@ -16,13 +17,17 @@ READER="$REPO/plugin/scripts/script-classes.sh"
 CACHE="$(mktemp -d)" || exit 2
 trap 'rm -rf "$CACHE"' EXIT
 
-sh_refs() { # <tree> <file> — the .sh files it names, cached per tree and file
+sh_refs() { # <tree> <file> — the scripts it names, cached per tree and file
   local k; k="$CACHE/$(printf '%s' "$1" | cksum | cut -d' ' -f1)/$2"
-  [ -f "$k" ] || { mkdir -p "${k%/*}" && refs "$1" "$2" | grep '\.sh$' > "$k"; }
+  [ -f "$k" ] || { mkdir -p "${k%/*}" && refs "$1" "$2" | grep -E '\.sh$|^plugin/scripts/[^./]+$' > "$k"; }
   cat "$k"
 }
 
-reach() { # <tree> <file> — every .sh it reaches, itself excluded
+scripts_in() { # <tree> — every plugin/scripts/*.sh and extensionless file, one per line
+  (cd "$1/plugin/scripts" && { ls -- *.sh; find . -maxdepth 1 -type f ! -name '*.*' | sed 's#^\./##'; }) | LC_ALL=C sort
+}
+
+reach() { # <tree> <file> — every script it reaches, itself excluded
   local seen=" $2 " queue="$2" f r
   while [ -n "$queue" ]; do
     f="${queue%% *}"; queue="${queue#"$f"}"; queue="${queue# }"
@@ -39,7 +44,7 @@ gaps() { # <tree> <list> — one line per gap
   awk '{ if (++n[$1] == 2) print "DUPLICATE " $1
          if ($2 != "read-only" && $2 != "writing") print "BAD-CLASS " $1 " " $2
          else if ($2 == "writing" && NF < 3) print "NO-REASON " $1 }' "$list"
-  (cd "$tree/plugin/scripts" && ls -- *.sh) | LC_ALL=C sort > "$d/scripts"
+  scripts_in "$tree" > "$d/scripts"
   cut -d' ' -f1 "$list" | LC_ALL=C sort -u > "$d/listed"
   comm -23 "$d/scripts" "$d/listed" | sed 's/^/UNCLASSIFIED /'
   comm -13 "$d/scripts" "$d/listed" | sed 's/^/NO-SCRIPT /'
@@ -111,6 +116,14 @@ echo '#!/usr/bin/env bash' > "$TMP/collide/plugin/scripts/lib_x.sh"; run collide
 ok "lib_x.sh walked first does not hide lib/x.sh's call to a writer" "$(has 'REACHES ro.sh wr.sh')" 1
 fixture "$TMP/leaf" "mid.sh writing runs wr.sh" "ro.sh writing runs wr.sh" "wr.sh read-only"; run leaf
 ok "a read-only script reached by writing ones passes" "$rc" 0
+fixture "$TMP/ext" "${GOOD[@]}"
+printf '%s\n' '#!/usr/bin/env bash' '"$(dirname "$0")/ext"' > "$TMP/ext/plugin/scripts/wr.sh"
+echo '#!/usr/bin/env bash' > "$TMP/ext/plugin/scripts/ext"; run ext
+ok "an extensionless script with no entry fails" "$rc" 1
+ok "…and is named" "$(has 'UNCLASSIFIED ext')" 1
+fixture "$TMP/extreach" "mid.sh read-only" "ro.sh read-only" "wr.sh read-only" "ext writing writes a file"
+cp "$TMP/ext/plugin/scripts/wr.sh" "$TMP/ext/plugin/scripts/ext" "$TMP/extreach/plugin/scripts/"; run extreach
+ok "a read-only script reaching an extensionless writer fails" "$(has 'REACHES ro.sh ext')" 1
 
 echo "== the reader task-002's rule writer uses =="
 ok "read-only prints the read-only names" "$("$READER" read-only "$TMP/leaf/plugin/data/script-classes.txt" | tr '\n' ' ')" "wr.sh "
@@ -123,7 +136,7 @@ echo "== this repo =="
 out="$(check_tree "$REPO")"; rc=$?
 [ -z "$out" ] || printf '        %s\n' "$out"
 ok "every plugin/scripts/*.sh is classified once, and no read-only script reaches a writer" "$rc" 0
-n_scripts="$(cd "$REPO/plugin/scripts" && ls -- *.sh | wc -l | tr -d ' ')"
+n_scripts="$(scripts_in "$REPO" | wc -l | tr -d ' ')"
 ok "the two classes together name every script" "$(( $("$READER" read-only | wc -l) + $("$READER" writing | wc -l) ))" "$n_scripts"
 for s in commit-as.sh reclaim-worktree.sh release-bump.sh question-sweep.sh migrate-bundle.sh \
          normalise-config.sh refresh-seeds.sh close-project-folder.sh answer.sh clearance-receipt.sh \

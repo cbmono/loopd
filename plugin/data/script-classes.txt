@@ -48,6 +48,7 @@ kb-words.sh read-only
 ledger-fold.sh writing folds the flat tick ledger into its shards, commits, rebases and pushes
 ledger.sh writing appends a ledger entry to a knowledge doc
 link-repos.sh writing links repos/ and marks each repo's git dir outside the bundle
+loopd-python writing caches the resolved interpreter path outside the bundle
 memory-stale.sh read-only
 merge-hold.sh writing --record writes a clearance receipt
 merge-permit.sh writing reaches clearance-receipt.sh and merge-hold.sh, which write gate state

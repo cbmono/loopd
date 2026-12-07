@@ -47,6 +47,8 @@
 #               human's override (`/<plugin>:dispatch`, `SCHEMA.md`), and a `fix` that cleared a
 #               lock it judged stale re-opens the double-dispatch that ran two ticks
 #               concurrently for 34 minutes on 2026-08-29. A long tick is not a dead one.
+#   note        information only: the row never reports a problem, so `fix` has nothing to
+#               act on. `fix` PRINTS.
 #
 # The two SHIP-BLOCKERS are structural, not a promise: there is no `fix_config_uncommitted`
 # and no `fix_tick_lock` in this file, the dispatcher calls `fix_<id>` only for a row whose
@@ -132,7 +134,8 @@ orphan-processes|human|yes
 memory-stale|human|no
 ts-lsp-binary|human|no
 state-prune|human|no
-agent-budget|human|no'
+agent-budget|human|no
+python-core|note|no'
 
 # =========================================================================================
 # ARGUMENTS
@@ -369,6 +372,7 @@ tier_note() {
     idempotent) printf '%s' "idempotent — repairing it has one right answer and re-running changes nothing" ;;
     ambiguous)  printf '%s' "ambiguous — whether this is even wrong is your call, so fix printed it and did nothing" ;;
     human)      printf '%s' "yours — acting on this is unsafe even when the diagnosis is right, so fix did nothing" ;;
+    note)       printf '%s' "information only — there is nothing to repair" ;;
     *)          printf '%s' "unknown tier — treated as print-only" ;;
   esac
 }
@@ -1515,6 +1519,27 @@ check_agent_budget() {
         hint "yours, not fix's: bash $BIN/control.sh arm"
         return 1 ;;
     *) good "agent budget: not judged (config did not parse)" ;;
+  esac
+  return 0
+}
+
+# =========================================================================================
+# CHECK 13 — python-core (NOTE — information only; banner:no)
+# =========================================================================================
+# THE FACT: the Python 3.15 or newer the resolver beside this file finds, or its install line.
+# `--no-write`: `check` never writes, so the resolver's cache is left alone.
+check_python_core() {
+  _warned=0
+  local r="$BIN/${PLUGIN_NAME}-python" out rc
+  if [ ! -f "$r" ]; then
+    good "python 3.15+: ${r##*/} is not installed here, so this is UNKNOWN"
+    return 0
+  fi
+  out="$(bash "$r" --no-write 2>&1)"; rc=$?
+  case "$rc" in
+    0) good "python 3.15+: $out" ;;
+    3) good "python 3.15+: none found"; note "$out" ;;
+    *) good "python 3.15+: UNKNOWN — ${r##*/} exited $rc" ;;
   esac
   return 0
 }

@@ -848,7 +848,8 @@ column on the same row rather than a name in the hook, for the same reason.
 
 **The three tiers are a risk classification, and collapsing them is how this becomes
 dangerous.** `idempotent` (pull the template clone, re-stamp) is repaired; `ambiguous` and
-`human` are printed and never acted on. The two that must never be repaired have live
+`human` are printed and never acted on; a fourth, `note`, is information only (the
+interpreter `loopd-python` resolves) and never reports a problem. The two that must never be repaired have live
 evidence behind them, and both are enforced structurally — the functions do not exist, and
 the script **refuses to run at all** if one is ever added:
 

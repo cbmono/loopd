@@ -155,6 +155,30 @@ SC_MUT="$(shard_counts "$(wf_code | sed 's/shard: \[1, /shard: [/')")"
 assert "…and a matrix one entry short FAILS that check ($SC_MUT)" \
   "$(read -r m n o <<<"$SC_MUT"; [ "$m" = "$n" ] && echo 1 || echo 0)"
 
+echo "== every shard gets Python 3.15 as LOOPD_PYTHON, off PATH, and prints the resolver =="
+# shard_python <code> — 0 when the matrix job sets up 3.15 with update-environment false,
+# exports LOOPD_PYTHON from that step's python-path, and Runner facts runs loopd-python
+shard_python() {
+  awk '
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { inj = ($1 == "shard:") }
+    !inj { next }
+    /uses: actions\/setup-python@/                               { u=1 }
+    /^[[:space:]]+id: py[[:space:]]*$/                           { i=1 }
+    /python-version: .3\.15.[[:space:]]*$/                       { v=1 }
+    /update-environment: false[[:space:]]*$/                     { e=1 }
+    /LOOPD_PYTHON=\$\{\{ steps\.py\.outputs\.python-path \}\}" >> "\$GITHUB_ENV"/ { x=1 }
+    /^[[:space:]]+plugin\/scripts\/loopd-python[[:space:]]*$/     { r=1 }
+    END { exit((u && i && v && e && x && r) ? 0 : 1) }' <<<"$1"
+}
+assert "the shard job sets up 3.15 off PATH, exports LOOPD_PYTHON and prints loopd-python" \
+  "$(shard_python "$(wf_code)" && echo 0 || echo 1)"
+assert "…and a setup that puts 3.15 on PATH FAILS that check" \
+  "$(shard_python "$(wf_code | grep -v 'update-environment: false')" && echo 1 || echo 0)"
+assert "…and so does one that never exports LOOPD_PYTHON" \
+  "$(shard_python "$(wf_code | grep -v 'GITHUB_ENV')" && echo 1 || echo 0)"
+assert "…and so does a Runner facts that does not print the resolver" \
+  "$(shard_python "$(wf_code | grep -v '^[[:space:]]*plugin/scripts/loopd-python$')" && echo 1 || echo 0)"
+
 echo "== ai-bridge-v4/task-022: the host-rendering oracle's --check runs automatically =="
 # Before this task it could only be run by hand, which meant it would not be run. Pinned
 # on the literal invocation, same idiom as the tests/*.test.sh glob above, and on it being

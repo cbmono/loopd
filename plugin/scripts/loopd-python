@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# loopd-python [--no-write] — print the absolute path of a Python 3.15 or newer.
+# Order: $LOOPD_PYTHON (never falls through), python3.15, python3.16 … on PATH (lowest minor
+# first), python3, `uv python find --system '>=3.15'`, then $(brew --prefix)/bin/python3.1[5-9].
+# Cache: ${XDG_CACHE_HOME:-$HOME/.cache}/loopd/python holds path, version and mtime; a hit
+# needs LOOPD_PYTHON unset and an unchanged mtime. --no-write never writes it.
+# Exit: 0 printed the path · 2 internal error · 3 none qualifies (one install line on stderr).
+# Tests: tests/loopd-python.test.sh.
+set -uo pipefail
+unset CDPATH
+
+WRITE=1
+[ $# -le 1 ] || { echo "loopd-python: one argument at most" >&2; exit 2; }
+case "${1:-}" in
+  --no-write) WRITE=0 ;;
+  "") ;;
+  *) echo "loopd-python: unknown argument: $1" >&2; exit 2 ;;
+esac
+
+CACHE=""
+[ -n "${XDG_CACHE_HOME:-}${HOME:-}" ] && CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/loopd/python"
+
+qualifies() {
+  [ -f "$1" ] && [ -x "$1" ] || return 1
+  [ "$("$1" -I -c 'import sys; print(sys.version_info >= (3, 15))' 2>/dev/null)" = True ]
+}
+
+absolute() {
+  local d
+  case "$1" in
+    /*) printf '%s\n' "$1" ;;
+    */*) d="$(cd "${1%/*}" 2>/dev/null && pwd)" || return 1; printf '%s/%s\n' "$d" "${1##*/}" ;;
+    *) return 1 ;;
+  esac
+}
+
+mtime() { stat -L -c %Y "$1" 2>/dev/null || stat -L -f %m "$1" 2>/dev/null; }
+
+found() {
+  local p v m tmp
+  p="$(absolute "$1")" || { echo "loopd-python: cannot make $1 absolute" >&2; exit 2; }
+  printf '%s\n' "$p"
+  [ "$WRITE" -eq 1 ] && [ "${2:-}" = cache ] && [ -n "$CACHE" ] || exit 0
+  v="$("$p" -I -c 'import sys; print("%d.%d.%d" % sys.version_info[:3])' 2>/dev/null)"
+  m="$(mtime "$p")" || exit 0
+  mkdir -p "${CACHE%/*}" 2>/dev/null || exit 0
+  tmp="$(mktemp "$CACHE.XXXXXX" 2>/dev/null)" || exit 0
+  if printf '%s\n%s\n%s\n' "$p" "$v" "$m" > "$tmp" 2>/dev/null && mv -f "$tmp" "$CACHE" 2>/dev/null; then
+    exit 0
+  fi
+  rm -f "$tmp" 2>/dev/null
+  exit 0
+}
+
+if [ -n "${LOOPD_PYTHON:-}" ]; then
+  c="$LOOPD_PYTHON"
+  case "$c" in */*) ;; *) c="$(command -v -- "$c" 2>/dev/null)" || c="" ;; esac
+  [ -n "$c" ] && qualifies "$c" && found "$c"
+  echo "loopd-python: LOOPD_PYTHON=$LOOPD_PYTHON is not Python 3.15 or newer" >&2
+  exit 3
+fi
+
+if [ -n "$CACHE" ] && [ -r "$CACHE" ]; then
+  { read -r cp; read -r _; read -r cm; } < "$CACHE" 2>/dev/null
+  if [ -n "${cp:-}" ] && [ -n "${cm:-}" ] && [ -x "$cp" ] && [ "$(mtime "$cp")" = "$cm" ]; then
+    printf '%s\n' "$cp"
+    exit 0
+  fi
+fi
+
+minors=""
+IFS=: read -r -a dirs <<<"${PATH:-}"
+for d in ${dirs[@]+"${dirs[@]}"}; do
+  case "$d" in /*) ;; *) continue ;; esac
+  for f in "$d"/python3.[0-9]*; do
+    n="${f##*/python3.}"
+    case "$n" in *[!0-9]*|'') continue ;; esac
+    [ "$n" -ge 15 ] && minors="$minors$n"$'\n'
+  done
+done
+for n in $(printf "%s" "$minors" | sort -n -u); do
+  for d in ${dirs[@]+"${dirs[@]}"}; do
+    case "$d" in /*) qualifies "$d/python3.$n" && found "$d/python3.$n" cache ;; esac
+  done
+done
+
+c="$(command -v python3 2>/dev/null)" && case "$c" in /*) qualifies "$c" && found "$c" cache ;; esac
+
+if command -v uv >/dev/null 2>&1; then
+  c="$(uv python find --system '>=3.15' 2>/dev/null | head -n 1)"
+  [ -n "$c" ] && qualifies "$c" && found "$c" cache
+fi
+
+if command -v brew >/dev/null 2>&1; then
+  prefix="$(brew --prefix 2>/dev/null)"
+  if [ -n "$prefix" ]; then
+    for n in 15 16 17 18 19; do
+      qualifies "$prefix/bin/python3.$n" && found "$prefix/bin/python3.$n" cache
+    done
+  fi
+fi
+
+if command -v brew >/dev/null 2>&1; then
+  echo "loopd-python: no Python 3.15 or newer found; install one: brew install python@3.15" >&2
+else
+  echo "loopd-python: no Python 3.15 or newer found; install one: uv python install 3.15" >&2
+fi
+exit 3
