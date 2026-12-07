@@ -435,7 +435,7 @@ if [[ $SKIP_MOUNT -eq 1 && $CHANGED -eq 0 && ${#NAMED[@]} -eq 0 ]] &&
   mounted="$(grep -c '^\./knowledge/' <<<"$FILE_LIST" || true)"
   if [[ "$mounted" -gt 0 ]]; then
     FILE_LIST="$(grep -v '^\./knowledge/' <<<"$FILE_LIST" || true)"
-    printf '  SKIPPED  knowledge/ (%d document(s))\n           lives in a knowledge mount; validate it from that repository, not here\n' "$mounted"
+    printf '  SKIPPED  knowledge/ (%d document(s))\n           lives in a knowledge mount; a run without --skip-mount validates it\n' "$mounted"
     skipped=$((skipped+mounted))
   fi
 fi
