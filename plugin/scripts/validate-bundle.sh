@@ -5,6 +5,7 @@
 # a `timestamp`, and every structural cross-reference resolves.
 #
 #   Usage: validate-bundle.sh [--strict] [--changed] [--baseline | --against <file>] [<path>...]
+#          validate-bundle.sh --skip-mount [--strict] [<path>...]
 #          validate-bundle.sh --write-baseline [<file>]
 #          --strict   treat warnings as failures too
 #          --changed  only the documents git reports as changed or untracked
@@ -16,6 +17,9 @@
 #                     only when a human last committed it clean (validate-baseline.sh)
 #          --against  the same comparison against a file --write-baseline <file> wrote
 #          --write-baseline  record every error (and build-kb-index.sh --check's) as standing
+#          --skip-mount  a run with no paths leaves out a mounted knowledge/ ($AB_DIR/kb.git)
+#                     and counts it as SKIPPED, as migrate-bundle.sh does; only init's
+#                     schema note passes it, so every other run validates the mount
 #
 # WHY THIS EXISTS, AND WHAT IT DELIBERATELY DOES NOT CHECK.
 # Measured across three live instances (2026-08-21, ~570 documents) BEFORE it was
@@ -108,12 +112,13 @@ unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/kb-words.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/validate-baseline.sh" || exit 2
 
-STRICT=0; CHANGED=0; NAMED=(); NAMED_INDEX=0; BASELINE=""; AGAINST=""; WRITE=""
-usage() { echo "usage: $0 [--strict] [--changed] [--baseline | --against <file>] [<path>...] | --write-baseline [<file>]" >&2; exit 2; }
+STRICT=0; CHANGED=0; NAMED=(); NAMED_INDEX=0; BASELINE=""; AGAINST=""; WRITE=""; SKIP_MOUNT=0
+usage() { echo "usage: $0 [--strict] [--changed] [--baseline | --against <file>] [<path>...] | --write-baseline [<file>] | --skip-mount [--strict] [<path>...]" >&2; exit 2; }
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --strict) STRICT=1 ;;
     --changed) CHANGED=1 ;;
+    --skip-mount) SKIP_MOUNT=1 ;;
     --baseline) BASELINE=1 ;;
     --against) [[ $# -ge 2 ]] || usage; AGAINST="$2"; shift ;;
     --write-baseline)
@@ -127,6 +132,7 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 [[ -z "$BASELINE" || -z "$AGAINST" ]] || usage
+[[ $SKIP_MOUNT -eq 0 || -z "$WRITE$BASELINE$AGAINST" ]] || usage
 if [[ -n "$WRITE" ]]; then
   [[ -z "$BASELINE$AGAINST" ]] || usage
   [[ $CHANGED -eq 0 && ${#NAMED[@]} -eq 0 ]] || {
@@ -423,6 +429,16 @@ collect_files() {
 }
 
 FILE_LIST="$(collect_files | grep -vE '/(index|log)\.md$|^\./knowledge/(log|papercuts)/' | sort -u || true)"
+
+if [[ $SKIP_MOUNT -eq 1 && $CHANGED -eq 0 && ${#NAMED[@]} -eq 0 ]] &&
+   [[ -d "$AB_DIR/kb.git" || -d "$AB_DIR_BEFORE/kb.git" ]]; then
+  mounted="$(grep -c '^\./knowledge/' <<<"$FILE_LIST" || true)"
+  if [[ "$mounted" -gt 0 ]]; then
+    FILE_LIST="$(grep -v '^\./knowledge/' <<<"$FILE_LIST" || true)"
+    printf '  SKIPPED  knowledge/ (%d document(s))\n           lives in a knowledge mount; a run without --skip-mount validates it\n' "$mounted"
+    skipped=$((skipped+mounted))
+  fi
+fi
 
 # A scope narrows the SAME list, so `collect_files` stays the one answer to "is this a
 # concept document" and the ignore rules hold on every run.
