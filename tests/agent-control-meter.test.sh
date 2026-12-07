@@ -67,16 +67,15 @@ for v in '' '"agentBudget":null,' '"agentBudget":false,' '"agentBudget":{"tokens
   ok "off (${v:-absent}): no line in 21 calls" "$(lines "$S" bg-agent 21)" 0
   ok "off (${v:-absent}): no meter state" "$(find "$CTL" -name '*.meter' | wc -l | tr -d ' ')" 0
 done
-mkdir -p "$TMP/shim"; printf '#!/bin/sh\necho x >> "%s/jqcount"\nexec "%s" "$@"\n' "$TMP" "$(command -v jq)" > "$TMP/shim/jq"; chmod +x "$TMP/shim/jq"
-jqcalls() { cfg "$1"; run bg-agent "$(sid 1)" "$RT"; : > "$TMP/jqcount"
-  PATH="$TMP/shim:$PATH" CLAUDE_PROJECT_DIR="$WT" bash "$HOOK" < "$TMP/payload" >/dev/null 2>&1; wc -l < "$TMP/jqcount" | tr -d ' '; }
-base="$(jqcalls '{"maxAgentMinutes":45}')"
+mkdir -p "$TMP/shim"; printf '#!/bin/sh\nprintf "%%s\\n" "$*" | tr "\\n" " " >> "%s/jqlog"; echo >> "%s/jqlog"\nexec "%s" "$@"\n' "$TMP" "$TMP" "$(command -v jq)" > "$TMP/shim/jq"; chmod +x "$TMP/shim/jq"
+meterjq() { cfg "$1"; run bg-agent "$(sid 1)" "$RT"; : > "$TMP/jqlog"
+  PATH="$TMP/shim:$PATH" CLAUDE_PROJECT_DIR="$WT" bash "$HOOK" < "$TMP/payload" >/dev/null 2>&1; grep -c -e agentBudget -e utf8bytelength "$TMP/jqlog" | tr -d ' '; }
+ok "the probe sees the meter's jq when it is on" "$([ "$(meterjq '{"agentBudget":{"tokens":5,"everyCalls":1}}')" -gt 0 ] && echo yes)" yes
 for v in '"agentBudget":null' '"agentBudget":false' '"agentBudget": {"everyCalls":1, "tokens": 0}'; do
-  ok "off ($v): no jq beyond the key-absent path" "$(jqcalls "{$v,\"maxAgentMinutes\":45}")" "$base"
+  ok "off ($v): no meter jq" "$(meterjq "{$v,\"maxAgentMinutes\":45}")" 0
 done
-ok "the seed config as shipped: no jq beyond the seed without the key" "$(jqcalls "$(cat "$REPO/plugin/seed/instance.config.json")")" \
-  "$(jqcalls "$(jq 'del(.agentBudget, ."$agentBudget")' "$REPO/plugin/seed/instance.config.json")")"
-ok "a local null overrides a tracked budget: off" "$(printf '{"agentBudget":null}\n' > "$INST/instance.config.local.json"; jqcalls '{"agentBudget":{"tokens":5,"everyCalls":1}}')" "$base"
+ok "the seed config as shipped: no meter jq" "$(meterjq "$(cat "$REPO/plugin/seed/instance.config.json")")" 0
+ok "a local null overrides a tracked budget: no meter jq" "$(printf '{"agentBudget":null}\n' > "$INST/instance.config.local.json"; meterjq '{"agentBudget":{"tokens":5,"everyCalls":1}}')" 0
 rm -f "$INST/instance.config.local.json"
 mv "$CTL" "$TMP/ctl.off"; cfg '{"agentBudget":{"tokens":100,"everyCalls":1}}'
 run bg-agent "$(sid 1)" "$RT"; ok "unarmed with agentBudget set: no output" "$OUT" ""
