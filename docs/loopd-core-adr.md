@@ -179,11 +179,19 @@ Any one of these means keep bash. Read every command from the bundle root or a c
 | Criterion | Command | Today | Read when |
 |---|---|---|---|
 | A resolver failure on a gate path | `cat .loopd/.core-diff/*.jsonl \| jq -s '[.[] \| select(.k=="resolver" and .exit==2 and .gate)] \| length'` (bundle) | 0: no gate path calls the core | continuously, on every clone |
-| Tick wall time rising after task-005 | median of column 4 over `full` rows of `.loopd/.tick-cost/ticks.tsv` in each window (below) | 316,406 ms over 160 full ticks, 2026-12-04 to 12-07, this clone | after the after-window closes |
-| Tokens per full tick rising after task-005 | median of column 2, same rows and windows | 116,759 tokens, same rows | same |
-| Planner agreement under 95 percent after 14 days, caused by judgment | the agreement figure task-009 adds to `METRICS.json` through `metrics.sh` (D33) | UNKNOWN: no planner | day 14 of planner shadow (task-013) |
+| Tick wall time rising after task-005 | the window median below with `c=4` (bundle), once per window | 316,406 ms over 160 full ticks, 2026-12-04 to 12-07, this clone | after the after-window closes |
+| Tokens per full tick rising after task-005 | the window median below with `c=2` (bundle), once per window | 116,759 tokens, same rows | same |
+| Planner agreement under 95 percent after 14 days, caused by judgment | `jq .headline.planner_agreement .loopd/METRICS.json` (bundle), the key task-009 adds through `metrics.sh` (D33) | UNKNOWN: no planner, no key | day 14 of planner shadow (task-013) |
 | Bash plus Python lines under `plugin/` not falling | the line count below (checkout) | 50,967 lines in 175 files, 480 of them Python | after the per-verb `on`-flip and deletion follow-ups, not after task-009 (Q2) |
 | The fix share of commits above 27 percent | `echo "$(git log --format=%s origin/main \| grep -cE '^fix') / $(git rev-list --count origin/main)"` (checkout), whole history (Q1) | 241 / 902, 26.7 percent (26.8 at `e3d22ef2`: 240 / 897) | at each task's merge |
+
+The window median, `a` and `b` the window's first and last-plus-one UTC dates:
+
+```sh
+awk -F'\t' -v c=4 -v a=2026-12-04 -v b=2026-12-08 '$7=="full" && $5>=a && $5<b {print $c}' \
+  .loopd/.tick-cost/ticks.tsv | sort -n \
+  | awk '{v[NR]=$1} END {print (NR%2 ? v[(NR+1)/2] : (v[NR/2]+v[NR/2+1])/2), NR}'
+```
 
 The line count:
 
@@ -211,7 +219,7 @@ done | wc -l
 |---|---|---|
 | SC1 | `git grep -nE '^\s*(function\s+)?cfg\s*\(\)' origin/main -- plugin \| wc -l` | 7 |
 | SC2 | `git grep -nE '^\s*(function\s+)?[a-z_]*(fm\|frontmatter)[a-z_]*\s*\(\)' origin/main -- plugin \| wc -l` | 33 |
-| SC8 | median tokens per full tick, as above | 116,759 |
+| SC8 | the window median with `c=2` (bundle) | 116,759 |
 
 ## Ownership
 
