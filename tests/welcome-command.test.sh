@@ -225,8 +225,8 @@ echo "== 3. ONE list: check and fix cannot drift apart =="
 LIST="$(bash "$SH" check --list)"
 ids="$(printf '%s\n' "$LIST" | awk -F'\t' '{print $1}')"
 ok "the list is non-empty"                                 "$([ -n "$ids" ] && echo yes || echo no)" yes
-ok "every row declares one of the three tiers" \
-  "$(printf '%s\n' "$LIST" | awk -F'\t' '$2!="idempotent" && $2!="ambiguous" && $2!="human"' | grep -c . | tr -d ' ')" 0
+ok "every row declares one of the four tiers" \
+  "$(printf '%s\n' "$LIST" | awk -F'\t' '$2!="idempotent" && $2!="ambiguous" && $2!="human" && $2!="note"' | grep -c . | tr -d ' ')" 0
 ok "…and every row declares whether it may speak on the banner path" \
   "$(printf '%s\n' "$LIST" | awk -F'\t' '$3!="yes" && $3!="no"' | grep -c . | tr -d ' ')" 0
 
