@@ -1503,12 +1503,11 @@ check_state_prune() {
 # before reading it and no role session is metered. Arming the kill switch is the human's.
 check_agent_budget() {
   _warned=0
-  local v
+  local v layers=("$ROOT/instance.config.json")
   command -v jq >/dev/null 2>&1 || { good "agent budget: not judged (jq absent)"; return 0; }
+  [ -f "$ROOT/instance.config.local.json" ] && layers=("$ROOT/instance.config.local.json" "${layers[@]}")
   v="$(jq -s -r '[.[] | objects | select(has("agentBudget")) | .agentBudget] | .[0]
-       | if type == "object" and .tokens != 0 then "on" else "off" end' \
-       $([ -f "$ROOT/instance.config.local.json" ] && printf '%s' "$ROOT/instance.config.local.json") \
-       "$ROOT/instance.config.json" 2>/dev/null)" || v=unknown
+       | if type == "object" and .tokens != 0 then "on" else "off" end' "${layers[@]}" 2>/dev/null)" || v=unknown
   case "$v" in
     off) good "agent budget: off" ;;
     on) if [ -d "$ROOT/.claude/control" ]; then good "agent budget: set, and the control surface is armed"; return 0; fi

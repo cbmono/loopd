@@ -555,8 +555,6 @@ agent_started_record() {
   [ -e "$f" ] || { printf '%s\n' "$epoch" > "$f" && rm -f "${f%.started}.stopped"; } 2>/dev/null || true
 }
 
-# `off`, or "<tokens|-> <everyCalls>". The key's text is looked for first, by builtins, so a
-# bundle that never set it forks nothing and writes nothing.
 METER_CFG=off
 meter_load() {
   local f t layers=()
