@@ -142,7 +142,7 @@ target() { # <item> <id> <verb> <row verb> <path> <label> <status>
   T_item+=("$1"); T_id+=("$2"); T_verb+=("$3"); T_rv+=("$4"); T_path+=("$5"); T_label+=("$6"); T_st+=("$7"); T_extra+=(""); T_doc+=("")
 }
 resolve_item() { # <group index> <item>
-  local gi="$1" it="$2" v="${gverb[$1]}" q="$2" out rc ii id rv path label n=0 added=0
+  local gi="$1" it="$2" v="${gverb[$1]}" q="$2" out rc ii id rv path label n=0 added=0 sk=0
   ii=${#I_text[@]}; I_text+=("$it"); I_verb+=("$v"); I_kind+=(single); I_fixed+=("")
   if [ "$v" = cncl ]; then
     I_fixed[$ii]="refused: reply.sh writes no cancel; cancel or delete it by hand in its task document"; return
@@ -162,7 +162,7 @@ resolve_item() { # <group index> <item>
     [ -n "$id" ] || continue
     case "$id" in stale\ *) I_fixed[$ii]="refused: stale ${id#stale }"; continue ;; esac
     n=$((n + 1))
-    in_skip "$id" "${gskip[$gi]}" && continue
+    in_skip "$id" "${gskip[$gi]}" && { sk=$((sk + 1)); continue; }
     case "$seen" in *" $v:$id "*) added=$((added + 1)); continue ;; esac
     if own "$v" "$rv"; then
       seen="$seen$v:$id "; target "$ii" "$id" "$v" "$rv" "$path" "$label" ""; added=$((added + 1))
@@ -178,6 +178,7 @@ resolve_item() { # <group index> <item>
     fi
   done <<<"$out"
   [ "${I_kind[$ii]}" = range ] && [ "$added" -eq 0 ] || return 0
+  [ "$n" -eq 0 ] || [ "$sk" -lt "$n" ] || return 0
   if [ "$n" -eq 0 ]; then I_fixed[$ii]="refused: no live row in $it"
   else I_fixed[$ii]="refused: no $(own_name "$v") row in $it"; fi
 }
@@ -360,9 +361,10 @@ if [ ${#commit_paths[@]} -gt 0 ]; then
   tflag=(); [ ${#touched[@]} -eq 0 ] || tflag=(--touched "${touched[@]}")
   if run_in_root bash "$HERE/commit-as.sh" human "$subj" ${tflag[@]+"${tflag[@]}"} --stage -- "${commit_paths[@]}" > "$T/out" 2> "$T/err"; then
     committed=1
-    bash "$HERE/push-commit.sh" "$root" 2> "$T/err"
+    bash "$HERE/push-commit.sh" "$root" 2> "$T/push.err"
     case $? in 0) ;; 3) push_note="push: none — no upstream" ;; *) push_failed=1 ;; esac
   else
+    cat "$T/err"
     restore "${wrote[@]}"
     for k in "${!T_id[@]}"; do
       case "${T_verb[$k]}|${T_st[$k]}" in ok\|ok|ans\|ok*|prom\|ok) T_st[$k]="refused: the commit failed, so nothing was recorded" ;; esac
@@ -388,7 +390,7 @@ for ii in "${!I_text[@]}"; do
   okn=0
   for k in ${T_id[@]+"${!T_id[@]}"}; do
     [ "${T_item[$k]}" = "$ii" ] || continue
-    st="${T_st[$k]}"; [[ "$st" != pending* ]] || st=ok
+    st="${T_st[$k]}"; case "$st" in ""|pending*) st="refused: not written" ;; esac
     case "$st" in
       handed|none) ;;
       ok) if [ "${I_kind[$ii]}" = range ]; then okn=$((okn + 1)); else emit "${T_id[$k]}" "$v" ok; fi ;;
@@ -400,6 +402,6 @@ for ii in "${!I_text[@]}"; do
 done
 fallback "$fb_ans"
 [ -z "$push_note" ] || echo "$push_note"
-if [ "$push_failed" = 1 ]; then echo "push: failed"; exit 4; fi
+if [ "$push_failed" = 1 ]; then cat "$T/push.err"; echo "push: failed"; exit 4; fi
 [ ${#notowned[@]} -eq 0 ] && [ -z "$fb_ans" ] || exit 3
 exit "$refused"

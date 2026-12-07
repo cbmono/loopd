@@ -148,6 +148,8 @@ run "$B" "ok $a+$b";         ok "a list by plus"                         "$(grep
 run "$B" "ok $a n $b";       ok "a list by n"                            "$(grep -c 'ok acts only' <<<"$OUT")" 2
 run "$B" "ok $a $b skip $b"; ok "skip N drops one"                       "$(grep -c 'ok acts only' <<<"$OUT")|$(row "$b")" "1|"
 run "$B" "ok $a $b not $a";  ok "not N drops one"                        "$(grep -c 'ok acts only' <<<"$OUT")|$(row "$a")" "1|"
+lo=$((a < b ? a : b)); hi=$((a < b ? b : a))
+run "$B" "prom $lo-$hi skip $lo-$hi"; ok "a range skipped whole prints nothing, writes nothing" "$RC|$OUT|$(st "$B" p/task-001-a)" "0||draft"
 run "$B" "prm 9001";         ok "prm is prom; a stale id is one row"     "$RC|$(row 9001)" "1|prom | refused: stale 9001"
 run "$B" "prom 9001-9005";   ok "a range with no live id is one row"     "$RC|$(row 9001-9005)" "1|prom | refused: no live row in 9001-9005"
 run "$B" "mrg $a-$b";        ok "a range with no row of its verb"        "$RC|$(row "$a-$b")" "1|mrg | refused: no merge row in $a-$b"
@@ -324,6 +326,7 @@ ok "…every written path restored"              "$(clean "$B")|$(( $(commits "$
 B="$(fixture pfail)"; a="$(idof "$B" prom p/task-001-a)"; c0="$(commits "$B")"; rm -rf "$B.git"
 run "$B" "prom $a"
 ok "a failed push: exit 4, push: failed is the last line" "$RC|$(tail -n1 <<<"$OUT")" "4|push: failed"
+ok "…the line above it says why"               "$(tail -n2 <<<"$OUT" | sed -n 1p | grep -c '^committed locally; ')" 1
 ok "…the commit stands, the row reads ok"      "$(( $(commits "$B") - c0 ))|$(row "$a")|$(clean "$B")" "1|prom | ok|0"
 B="$(fixture kill)"; ALL="$(ab_all_at_once "$B")"; c0="$(commits "$B")"; echo block > "$TMP/commit.mode"
 printf '%s\n' "$ALL" > "$TMP/kill.txt"
