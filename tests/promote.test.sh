@@ -98,6 +98,18 @@ ok "only the hand-edited doc is dirty"            "$(git -C "$B" status --porcel
 ok "no argument is usage, exit 2"                 "$(run "$B" >/dev/null 2>&1; echo $?)" 2
 
 echo
+echo "== --no-publish: the status lines are written and nothing is committed, pushed or rendered =="
+B="$(fixture nopub)"; rm -f "$TMP/render.log"; HEAD0="$(git -C "$B" rev-parse HEAD)"
+OUT="$(run "$B" --no-publish "$A" "$Bt" 2>&1)"; RC=$?
+ok "it exits 0 and says so"                       "$RC|$OUT" "0|promoted task-001-a, task-002-b, not committed (--no-publish)"
+ok "both drafts read ready in the work tree"      "$(st "$B/$A") $(st "$B/$Bt")" "ready ready"
+ok "…uncommitted, and nothing else is"            "$(git -C "$B" status --porcelain | paste -sd'|' -)" " M $A| M $Bt"
+ok "no commit, no push, no render"                "$(git -C "$B" rev-parse HEAD)|$(git -C "$B.git" rev-parse main)|$([ -e "$TMP/render.log" ] && echo rendered || echo none)" "$HEAD0|$HEAD0|none"
+git -C "$B" checkout -q -- "$A" "$Bt"
+ok "a refusal under --no-publish writes nothing"  "$(run "$B" --no-publish "$A" projects/p/tasks/task-003-ready.md >/dev/null 2>&1; echo $?)|$(st "$B/$A")|$(git -C "$B" status --porcelain | wc -l | tr -d ' ')" "1|draft|0"
+ok "--no-publish with no task is usage, exit 2"   "$(run "$B" --no-publish >/dev/null 2>&1; echo $?)" 2
+
+echo
 echo "== NO UPSTREAM: committed, not pushed, exit 0 =="
 B="$(fixture local)"; git -C "$B" branch -q --unset-upstream
 OUT="$(run "$B" "$A" 2>&1)"; RC=$?

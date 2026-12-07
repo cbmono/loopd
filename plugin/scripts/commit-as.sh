@@ -6,6 +6,7 @@
 #   Usage: commit-as.sh <role> "<commit message>" [git args...] -- <path>...
 #          commit-as.sh <role> "<commit message>" --stage [git args...] -- <path>...
 #          commit-as.sh <role> "<commit message>" --all-staged [git args...]
+# `--touched <path>...`, before `--`: documents the commit's one AWAITING rebuild also takes as touched.
 #
 # The author NAME is the role; the author EMAIL is shared so the host (e.g.
 # GitHub) still links commits to the human's account, while `git log --format=%an`
@@ -123,6 +124,8 @@ esac
 # is git's own convention, so callers need no new mental model.
 git_args=()
 paths=()
+touched=()
+in_touched=0
 all_staged=0
 stage=0
 seen_dashdash=0
@@ -131,12 +134,16 @@ for arg in "$@"; do
     paths+=("$arg")
   elif [ "$arg" = "--" ]; then
     seen_dashdash=1
+  elif [ "$arg" = "--touched" ]; then
+    in_touched=1
+  elif [ "$in_touched" -eq 1 ] && [ "${arg#-}" = "$arg" ]; then
+    touched+=("$arg")
   elif [ "$arg" = "--all-staged" ]; then
-    all_staged=1
+    all_staged=1; in_touched=0
   elif [ "$arg" = "--stage" ]; then
-    stage=1
+    stage=1; in_touched=0
   else
-    git_args+=("$arg")
+    in_touched=0; git_args+=("$arg")
   fi
 done
 
@@ -522,9 +529,9 @@ if [ "$rc" = 0 ] && [ "$(git rev-parse -q --verify HEAD 2>/dev/null || true)" !=
     /^-status:[ \t]*["\047]?draft["\047]?([ \t#]|$)/ { d[f] = 1 }
     /^\+status:[ \t]*ready([ \t#]|$)/ { r[f] = 1 }
     END { for (k in r) if (k in d) print k }' || true)"
-  if [ -n "$promoted" ] && . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/rerender-awaiting.sh"; then
-    top="$(git rev-parse --show-toplevel 2>/dev/null || true)"; docs=()
-    while IFS= read -r p; do docs+=("$top/$p"); done <<<"$promoted"
+  if [ -n "$promoted${touched[*]-}" ] && . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/rerender-awaiting.sh"; then
+    top="$(git rev-parse --show-toplevel 2>/dev/null || true)"; docs=(${touched[@]+"${touched[@]}"})
+    while IFS= read -r p; do [ -z "$p" ] || docs+=("$top/$p"); done <<<"$promoted"
     rerender_awaiting "${docs[@]}" || true
   fi
 fi

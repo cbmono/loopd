@@ -573,6 +573,36 @@ git -C "$B" checkout -q -- "$TASK_REL"
 ok "once clean, the same answer lands: exit 0" "$(run "$B" Q1 1 >/dev/null 2>&1; echo $?)|$(git -C "$B" log -1 --format=%s)" "0|docs: answer Q1 on task-001-x"
 
 echo
+echo "== --no-publish: every mode writes and stops — no commit, no push, no marker, no rebuild =="
+np() { # <name> <args...> — exit, commits, pushes, the tick marker, AWAITING rebuilds traced through every child, dirty paths
+  local b="$TMP/np-$1" c0 p0 rc; shift
+  c0="$(commits "$b")"; p0="$(pushes "$b")"
+  (cd "$b" && env SHELLOPTS=xtrace bash "$SH" --no-publish "$@" >/dev/null 2>"$TMP/np.trace"); rc=$?
+  echo "$rc,$(( $(commits "$b") - c0 )),$(( $(pushes "$b") - p0 )),$([ -e "$b/.loopd/.tick-cost/.tick-wanted" ] && echo marked || echo none),$(grep -cE '^\++ (rerender_awaiting|rr_build) ' "$TMP/np.trace"),$(git -C "$b" status --porcelain -uno | awk '{print $2}' | paste -sd' ' -)"
+}
+bfix np-opt >/dev/null
+ok "an option: written, not published"         "$(np opt "$TASK_REL" Q1 2)|$(openq "$TMP/np-opt" | grep -c '^Q1:')" "0,0,0,none,0,$TASK_REL|0"
+bfix np-text >/dev/null
+ok "--text"                                    "$(np text "$TASK_REL" Q2 --text three)" "0,0,0,none,0,$TASK_REL"
+bfix np-dec >/dev/null
+ok "a decision"                                "$(np dec "$PROJ_REL" D1 ok)|$(dec "$TMP/np-dec" | grep -c '^D1: .* --- ok$')" "0,0,0,none,0,$PROJ_REL|1"
+bfix np-range >/dev/null
+ok "a decision range"                          "$(np range "$PROJ_REL" D1-D5 ok)|$(dec "$TMP/np-range" | grep -c ' --- ok$')" "0,0,0,none,0,$PROJ_REL|4"
+bfix np-batch >/dev/null
+printf '%s\tQ1\t2\n%s\tQ1\t8080\n%s\tD1\tok\n' "$TASK_REL" "$T2_REL" "$PROJ_REL" > "$TMP/np.tsv"
+ok "--batch-file"                              "$(np batch --batch-file "$TMP/np.tsv")" "0,0,0,none,0,$PROJ_REL $TASK_REL $T2_REL"
+bfix np-grant >/dev/null
+ok "--grant, through unblock.sh"               "$(np grant --grant "$TASK_REL" wait for CI)|$(grep -c ': grant — (at draft) wait for CI$' "$TMP/np-grant/$TASK_REL")" "0,0,0,none,0,$TASK_REL|1"
+bfix np-unb >/dev/null
+printf -- '---\ntype: Task\ntitle: "Y"\nstatus: blocked\nopen_questions: [ ]\nanswered_questions: [ ]\n---\n' > "$TMP/np-unb/$T2_REL"
+git -C "$TMP/np-unb" commit -qam blocked && git -C "$TMP/np-unb" push -q origin main
+ok "an unblock decision, through unblock.sh"   "$(np unb "$T2_REL" ship it)|$(sed -n 's/^status: //p' "$TMP/np-unb/$T2_REL")" "0,0,0,none,0,$T2_REL|ready"
+bfix np-later >/dev/null
+ok "later: no tracked change either way"       "$(np later "$TASK_REL" Q1 later)" "0,0,0,none,0,"
+ok "the trace can see a rebuild: a published answer shows one" \
+   "$( (cd "$TMP/np-later" && env SHELLOPTS=xtrace bash "$SH" "$TASK_REL" Q1 2 >/dev/null 2>"$TMP/np.trace"); grep -cE '^\++ rerender_awaiting ' "$TMP/np.trace")" 1
+
+echo
 echo "== THE SKILL routes arguments to the script =="
 ok "the skill may run answer.sh"             "$(grep -c 'scripts/answer.sh' "$SKILL" | awk '{print ($1>0)?"yes":"no"}')" yes
 ok "…and stays human-invoked only"           "$(grep -c '^disable-model-invocation: true' "$SKILL" | tr -d ' ')" 1

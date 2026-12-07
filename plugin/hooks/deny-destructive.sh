@@ -1787,15 +1787,15 @@ EOF
 
 # --- agent_commits_as_human ---------------------------------------------------------- #
 # JUSTIFIED BY: draft→ready and an answer are the human's, and `commit-as.sh human` skips the
-# promotion guard, so an agent running it, `promote.sh`, `answer.sh` or `unblock.sh` decides
-# under the human's name. Every `agent_type` is refused, the top-level tick included
+# promotion guard, so an agent running it, `promote.sh`, `answer.sh`, `unblock.sh` or `reply.sh`
+# (which runs the first two) decides under the human's name. Every `agent_type` is refused, the top-level tick included
 # (`agent_type_refused --tick`): it never runs one directly, and its `web-queue.sh consume`,
 # which runs `answer.sh` itself, names none. NARROW ENOUGH TO KEEP: only the script a stage
 # RUNS is judged — directly, or as a shell's first operand past flags, assignments and
 # wrappers — so the main thread, an agent's `commit-as.sh <role>` whose message names any of
 # them, and reading or grepping them all pass. A `claude` prompt naming one fails closed: the
 # session it starts has no `agent_type`.
-_human_script() { case "${1##*/}" in promote.sh|answer.sh|unblock.sh) return 0 ;; esac; return 1; }
+_human_script() { case "${1##*/}" in promote.sh|answer.sh|unblock.sh|reply.sh) return 0 ;; esac; return 1; }
 _runs_as_human() { # <command word> <stage> -> 0 when it runs a _human_script, or commit-as.sh with the role human
   local c="$1" w prev="" seen=0 next=0
   while IFS= read -r w; do
@@ -1823,14 +1823,14 @@ EOT
 
 rule_agent_commits_as_human() {
   agent_type_refused --tick || return 1
-  case "$1" in *promote.sh*|*answer.sh*|*unblock.sh*|*commit-as.sh*) ;; *) return 1 ;; esac
+  case "$1" in *promote.sh*|*answer.sh*|*unblock.sh*|*reply.sh*|*commit-as.sh*) ;; *) return 1 ;; esac
   local stage c
   while IFS= read -r stage; do
     [ -n "$stage" ] || continue
     c="$(first_word "$stage")" || continue
-    case "$c" in promote.sh|answer.sh|unblock.sh|commit-as.sh|bash|sh|zsh|dash|ksh|source|.|eval|claude) ;; *) continue ;; esac
+    case "$c" in promote.sh|answer.sh|unblock.sh|reply.sh|commit-as.sh|bash|sh|zsh|dash|ksh|source|.|eval|claude) ;; *) continue ;; esac
     if _runs_as_human "$c" "$stage"; then
-      printf '`promote.sh`, `answer.sh`, `unblock.sh` and `commit-as.sh human` commit under the human'"'"'s name, and promotion and answers are the human'"'"'s, so a session with an `agent_type` may not run them. Leave it to the main thread: the human types `prom` or `/loopd:answer`, or runs the script in their own terminal. Commit your own work as your role: `commit-as.sh <role>`.'
+      printf '`promote.sh`, `answer.sh`, `unblock.sh`, `reply.sh` and `commit-as.sh human` commit under the human'"'"'s name, and promotion and answers are the human'"'"'s, so a session with an `agent_type` may not run them. Leave it to the main thread: the human types `prom` or `/loopd:answer`, or runs the script in their own terminal. Commit your own work as your role: `commit-as.sh <role>`.'
       return 0
     fi
   done <<EOF
