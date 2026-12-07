@@ -120,7 +120,9 @@ stall-counter.sh writing writes stall_count on a task doc
 status-line.sh writing writes counts.json through counts.sh
 step4-hold.sh writing writes or removes a step-4 hold mark under .loopd/.step4-holds
 task-owner.sh read-only
+tick-begin.sh writing pulls the bundle, takes the tick lock and appends the open ledger line
 tick-delta.sh writing record appends to the ledger and the fingerprint; own records a posted comment id; check deletes a step-4 hold mark on no in-flight task
+tick-end.sh writing closes the ledger entry, commits, pulls and pushes; record writes the fingerprint
 tick-idle.sh writing appends, commits and pushes the idle ledger line and records the fingerprint
 tick-lock.sh writing acquire and release write the tick lock
 tick-outcome.sh writing writes its facts fragment under AB_TICK_START

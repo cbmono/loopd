@@ -362,6 +362,12 @@ still in `project-manager.md`; these are the reasons that travelled with it.
 <a id="step-0"></a>
 ### Step 0 — sync first; defer on dirty; never `--autostash`; conflicts stop the tick
 
+**Steps 0 to 0.9 run as one script, `tick-begin.sh`, and step 8's close, commit and sync as
+`tick-end.sh close`** (loopd-orchestration-cost-and-consistency/task-006): the order lived only
+in prose and a full tick spent turns re-deriving it. The rules below are what those scripts do;
+the prompt keeps the meaning of each exit. Under DRY RUN both open, close and commit the entry
+and neither pushes nor records the fingerprint.
+
 **Both halves of the dirty-tree rule are load-bearing, and both were wrong in the first
 version of the step.**
 
@@ -1212,6 +1218,10 @@ bundle, permanently, which is a trigger that means nothing.
 
 <a id="step-8"></a>
 ### Step 8 — curation, the queue, the board, and the lock
+
+**Two calls, because the render sits between them**: `tick-end.sh close` runs the outcome
+count, the close line, the commit by path, the deferred pull, the push and one re-pull and
+retry; `tick-end.sh record` takes the fingerprint after the queue and the board are rendered.
 
 **Why the open line is no longer rewritten, and why a script writes the close.** Until
 ai-bridge-v3/task-001 step 8 *replaced* the `open:` line with the closed summary, so the

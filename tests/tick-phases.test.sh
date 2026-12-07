@@ -16,6 +16,9 @@
 #   * RECONCILIATION NAMES ITS SOURCE: store = phases + children, transcript = phases; a
 #     mismatch is printed.
 #   * --window counts only this clone's ticks.tsv rows, one transcript per Tick id.
+#   * A MESSAGE'S CACHE WRITE MOVES TO THE ONE BEFORE IT, the first's to first_write=, and sum holds;
+#     <phase>.cost = tokens + cached / 10, and every line carries format=2.
+#   * EVERY scripts/<x>.sh THE PM AND ITS STEP FILES NAME HAS A PHASES ROW, or an exclusion listed here.
 # Fixtures live under mktemp; no real transcript or store is read.
 set -uo pipefail
 
@@ -43,7 +46,7 @@ msg() { ts=$((ts+1)); jq -nc --arg id "$1" --argjson i "$2" --argjson w "$3" --a
 bash_() { jq -nc --arg id "$1" --arg c "$2" '[{type: "tool_use", id: $id, name: "Bash", input: {command: $c}}]'; }
 LAUNCH="$(jq -nc --arg c "$S/resolve-model.sh plan-architect" '[{type: "tool_use", id: "t3", name: "Bash", input: {command: $c}}, {type: "tool_use", id: "tu_agent", name: "Agent", input: {subagent_type: "plug:plan-architect"}}]')"
 CONTINUED="$S/tick-delta.sh \"record\" \\${NL}  '--close' \"done\" --tokens 1"
-HEREDOC="cat <<'EOF' > notes.md${NL}$S/tick-delta.sh record --idle --tick-id $TICK${NL}EOF"
+HEREDOC="tee notes.md <<'EOF'${NL}$S/tick-delta.sh record --idle --tick-id $TICK${NL}EOF"
 
 {
   user "You are ONE LIVE tick.${NL}- Tick id: \`$TICK\` — the one tick-lock.sh mint printed for you."
@@ -82,13 +85,18 @@ L="$(bash "$TP" "$D/$SID.jsonl" --store-dir "$ST")"
 ok "exit 0 on a tick transcript"                        "$(bash "$TP" "$D/$SID.jsonl" --store-dir "$ST" >/dev/null; echo $?)" 0
 ok "the tick id comes from the first user message"     "$(kv "$L" tick)" "$TICK"
 ok "the plugin version comes from the script paths"    "$(kv "$L" version)" 9.9.9
-ok "entry: wrapped, quoted lock acquire + digest, counted once" "$(kv "$L" entry.tokens)" 13
+ok "entry: wrapped, quoted lock acquire + digest, counted once" "$(kv "$L" entry.tokens)" $((13 - 10 + 20))
+ok "the first message's cache write is first_write, apart"    "$(kv "$L" first_write)" 10
 ok "entry cached is the cache reads, apart"            "$(kv "$L" entry.cached)" 100
-ok "refine: keyed row, launch, task-doc grep after it, half a split" "$(kv "$L" refine.tokens)" $((25 + 37 + 25))
-ok "dispatch-monitor: agent-sessions, escaped space"   "$(kv "$L" dispatch-monitor.tokens)" 61
-ok "reflect: bash -x session-sweep after a cd, half a split"   "$(kv "$L" reflect.tokens)" $((73 + 24))
-ok "render: quoted record --close on a continued line"        "$(kv "$L" render.tokens)" 85
-ok "UNKNOWN: heredoc, text only"                       "$(kv "$L" UNKNOWN.tokens)" $((97 + 100))
+ok "refine: keyed row, launch, task-doc grep after it, half a split" "$(kv "$L" refine.tokens)" $((35 + 47 + 30))
+ok "dispatch-monitor: agent-sessions, escaped space"   "$(kv "$L" dispatch-monitor.tokens)" 71
+ok "reflect: bash -x session-sweep after a cd, half a split"   "$(kv "$L" reflect.tokens)" $((83 + 29))
+ok "render: quoted record --close on a continued line"        "$(kv "$L" render.tokens)" 95
+ok "UNKNOWN: heredoc, text only"                       "$(kv "$L" UNKNOWN.tokens)" $((107 + 10))
+ok "moved.write: what the shift took out of UNKNOWN"   "$(kv "$L" moved.write)" $((197 - 117))
+ok "cost: tokens + cached / 10"                        "$(kv "$L" entry.cost)/$(kv "$L" UNKNOWN.cost)" $((23 + 10))/$((117 + 170))
+ok "the tick line carries format=2"                    "$(kv "$L" format)" 2
+ok "turns: distinct message ids, m1 spanning two entries" "$(kv "$L" turns)" 11
 ok "UNKNOWN cached"                                    "$(kv "$L" UNKNOWN.cached)" 1700
 ok "record --idle echoed, in a heredoc or for another id: not idle" "$(kv "$L" idle)" 0
 ok "child + grandchild join the launching phase"       "$(kv "$L" refine.children)" "$KIDS"
@@ -112,7 +120,7 @@ ok "no store: transcript fallback, phases only"        "$(kv "$L" source)/$(kv "
 } | sed 's/"type":"user"/"type": "user"/' > "$D/$IDLE_SID.jsonl"
 L="$(bash "$TP" "$D/$IDLE_SID.jsonl" --store-dir "$EMPTY")"
 ok "record --idle with the tick's own id is idle=1"    "$(kv "$L" idle)" 1
-ok "an idle tick's calls are entry"                    "$(kv "$L" entry.tokens)" 26
+ok "an idle tick's calls are entry"                    "$(kv "$L" entry.tokens)/$(kv "$L" first_write)" 16/10
 
 RR_SID="0a1b2c3d-8888-2222-3333-444455556666"
 {
@@ -120,7 +128,7 @@ RR_SID="0a1b2c3d-8888-2222-3333-444455556666"
   msg r1 1 10 2 100 "$(bash_ v1 "$S/resolve-reviewer.sh acme/widgets")"
 } > "$D/$RR_SID.jsonl"
 L="$(bash "$TP" "$D/$RR_SID.jsonl" --store-dir "$EMPTY")"
-ok "step 4's resolve-reviewer.sh is dispatch-monitor, never UNKNOWN" "$(kv "$L" dispatch-monitor.tokens)/$(kv "$L" UNKNOWN.tokens)" 13/0
+ok "step 4's resolve-reviewer.sh is dispatch-monitor, never UNKNOWN" "$(kv "$L" dispatch-monitor.tokens)/$(kv "$L" UNKNOWN.tokens)" 3/0
 
 tool() { jq -nc --arg id "$1" --arg n "$2" --arg f "$3" '{type: "tool_use", id: $id, name: $n, input: {file_path: $f}}'; }
 calls() { jq -sc . ; }
@@ -139,12 +147,12 @@ F_SID="0a1b2c3d-4444-2222-3333-444455556666"
   msg f10 0 0 512 0 "$(bash_ x11 "ls -la /b")"
 } > "$D/$F_SID.jsonl"
 L="$(bash "$TP" "$D/$F_SID.jsonl" --store-dir "$EMPTY")"
-ok "a lone SCHEMA read first and an unclassified command stay UNKNOWN" "$(kv "$L" UNKNOWN.tokens)" $((1 + 512))
+ok "a lone SCHEMA read first stays UNKNOWN"             "$(kv "$L" UNKNOWN.tokens)" 1
 ok "refine: a sed of design.md, a Write of project.md, a task-doc Edit after" "$(kv "$L" refine.tokens)" $((2 + 4 + 128))
 ok "dispatch-monitor: a step-file Read, a task-doc Write after"  "$(kv "$L" dispatch-monitor.tokens)" $((8 + 16))
 ok "render: a step-file Edit, a task-doc Read after"     "$(kv "$L" render.tokens)" $((32 + 64))
-ok "a SCHEMA read beside a phased call changes nothing"  "$(kv "$L" entry.tokens)" 256
-ok "moved: file paths, and task docs by the nearest earlier" "$(kv "$L" moved.path)/$(kv "$L" moved.nearest)" $((2 + 32 + 128))/$((4 + 16 + 64))
+ok "a SCHEMA read beside a phased call changes nothing; ls after it is nearest" "$(kv "$L" entry.tokens)" $((256 + 512))
+ok "moved: file paths, and task docs by the nearest earlier" "$(kv "$L" moved.path)/$(kv "$L" moved.nearest)" $((2 + 32 + 128))/$((4 + 16 + 64 + 512))
 
 M_SID="0a1b2c3d-3333-2222-3333-444455556666"
 {
@@ -160,6 +168,7 @@ mkdir -p "$D/$M_SID/subagents"
 echo '{"toolUseId": "tu_cat", "finished": true, "spawnDepth": 1}' > "$D/$M_SID/subagents/agent-m1.meta.json"
 L="$(bash "$TP" "$D/$M_SID.jsonl" --store-dir "$EMPTY")"
 ok "split: odd 101 tokens and 7 cached, remainder to reflect" "$(kv "$L" reflect.tokens)/$(kv "$L" render.tokens)/$(kv "$L" reflect.cached)/$(kv "$L" render.cached)" "$((51 + 5000))/50/4/3"
+ok "cost is an integer: cached / 10 rounds down"          "$(kv "$L" reflect.cost)/$(kv "$L" render.cost)" "$((51 + 5000))/50"
 ok "a lone SCHEMA read skips the mixed message; step files only is entry" "$(kv "$L" entry.tokens)" $((1000 + 2000 + 4000))
 ok "the other half of an Agent message split"            "$(kv "$L" dispatch-monitor.tokens)/$(kv "$L" UNKNOWN.tokens)" 5000/0
 ok "a child of a mixed message joins its own Agent call" "$(kv "$L" reflect.children)/$(kv "$L" UNKNOWN.children)" 300/0
@@ -187,8 +196,11 @@ ok "window: 0 or 2+ transcripts are not covered"       "$(kv "$H" covered)/$(kv 
 ok "window: versions per transcript"                   "$(kv "$H" versions)" 9.9.9:2
 ok "window: full and idle apart"                       "$(kv "$F" ticks)/$(kv "$I" ticks)" 1/2
 ok "window: an idle pass (tokens 0) is idle, not missed" "$(kv "$I" passes)/$(kv "$F" passes)" 1/0
-ok "window: full sum and mean"                         "$(kv "$F" render.tokens)/$(kv "$F" render.tokens_mean)" 85/85
-ok "window: idle sum, the pass adding 0"                "$(kv "$I" entry.tokens)" 26
+ok "window: full sum and mean"                         "$(kv "$F" render.tokens)/$(kv "$F" render.tokens_mean)" 95/95
+IT="$(kv "$(bash "$TP" "$D/$IDLE_SID.jsonl" --store-dir "$EMPTY")" turns)"
+ok "window: turns summed, mean over the ticks that carry it" "$(kv "$F" turns)/$(kv "$F" turns_mean)/$(kv "$I" turns_mean)" "11/11.0/$IT.0"
+ok "window: cost, first_write and moved.write summed"  "$(kv "$F" UNKNOWN.cost)/$(kv "$F" first_write)/$(kv "$F" moved.write)" 287/10/80
+ok "window: idle sum, the pass adding 0"                "$(kv "$I" entry.tokens)" 16
 ok "window: sources and mismatches counted"            "$(kv "$F" transcript)/$(kv "$F" mismatch)" 1/0
 ok "window: moved tokens summed"                       "$(kv "$F" moved.nearest)/$(kv "$F" moved.split)" 37/49
 W="$(bash "$TP" --window 2026-01-01T00:15Z 2026-01-01T00:25Z --bundle "$B" --projects-dir "$P" --store-dir "$EMPTY")"
@@ -204,7 +216,90 @@ lmsg() { jq -nc --arg id "$1" --arg t "$2" --argjson o "$3" '{type: "assistant",
   > "$P/-launcher/0a1b2c3d-9999-2222-3333-444455556666.jsonl"
 W="$(bash "$TP" --window 2026-01-01 2026-01-02 --bundle "$B" --projects-dir "$P" --store-dir "$EMPTY")"
 ok "window: launcher row, this bundle's /loopd:dispatch session, in-window messages once each" \
-  "$(grep '^launcher ' <<<"$W")" "launcher sessions=1 tokens=31 cached=10"
+  "$(grep '^launcher ' <<<"$W")" "launcher sessions=1 tokens=31 cached=10 cost=32 format=2"
+ok "window: every printed line carries format=2"       "$(grep -c ' format=2$' <<<"$W")/$(wc -l <<<"$W" | tr -d ' ')" 4/4
+
+ROWS_SID="0a1b2c3d-aaaa-2222-3333-444455556666"
+row_case() { # <command> <phase it lands in, after a render message>
+  { user "Tick id: \`tick-20260101T006000Z-rw01\`"
+    msg n1 0 0 1 0 "$(bash_ n1 "$S/build-board.sh")"
+    msg n2 0 0 1000 0 "$(bash_ n2 "$1")"; } > "$D/$ROWS_SID.jsonl"
+  L="$(bash "$TP" "$D/$ROWS_SID.jsonl" --store-dir "$EMPTY")"
+  if [ "$2" = render ]; then w=1001; else w=1000; fi
+  ok "row: $(cut -c1-48 <<<"${1#"$S/"}") is $2" "$(kv "$L" "$2.tokens")" "$w"
+}
+row_case "$S/ledger-fold.sh pull /b origin main" render
+row_case "$S/resolve-autonomy.sh --bundle /b"    render
+row_case "$S/validate-bundle.sh /b"              render
+row_case "$S/role-signature.sh project-manager --instance /b" render
+row_case "sed -n 1,9p notes.txt"                  render
+row_case "cat notes.txt"                          render
+row_case "ls -la /b"                              render
+row_case "grep -n x notes.txt"                    render
+row_case "git show HEAD:notes.txt"                render
+row_case "git log -1 --oneline"                   render
+row_case "git status --short"                     UNKNOWN
+row_case "$S/refactor-backlog.sh add --repo a/b --path p --what w --why y --by plan-architect" refine
+row_case "$S/refactor-backlog.sh add --repo a/b --path p --what w --why y --by code-architect" dispatch-monitor
+row_case "$S/refactor-backlog.sh list"            UNKNOWN
+row_case "$S/question-dedupe.sh /b/t.md e"        refine
+row_case "$S/well-specified.sh /b/t.md"           refine
+row_case "$S/pr-state-check.sh /b/t.md u"         dispatch-monitor
+row_case "$S/tick-idle.sh --tick-id t"            entry
+row_case "$S/merge-line.sh u h"                   render
+row_case "$S/tick-outcome.sh --tick t"            render
+
+EXCLUDED="tick-reap.sh"
+TABLE="$(sed -n "/^PHASES='/,/^'/p" "$TP")"
+named="$(cat "$REPO/plugin/agents/project-manager.md" "$REPO"/plugin/tick-steps/*.md | grep -oE 'scripts/[A-Za-z0-9_.-]+\.sh' | sed 's#scripts/##' | sort -u)"
+missing="$(while read -r x; do awk -v x="$x" '$2 == x { f = 1 } END { exit !f }' <<<"$TABLE" || grep -qxF "$x" <<<"$EXCLUDED" || echo "$x"; done <<<"$named")"
+ok "every script the PM and step files name has a row or exclusion" "${missing:-none}" none
+ok "an exclusion is still named, so it is not stale"    "$(grep -cxF "$EXCLUDED" <<<"$named")" 1
+ok "no new path: row (no wildcard for read-only commands)" "$(awk '$2 ~ /^path:/' <<<"$TABLE" | wc -l | tr -d ' ')" 3
+
+WS_SID="0a1b2c3d-bbbb-2222-3333-444455556666"
+{
+  user "Tick id: \`tick-20260101T007000Z-ws01\`"
+  msg s1 0 100 1 0 "$(bash_ s1 "$S/tick-delta.sh digest")"
+  msg s2 0 30 2 0 "$(bash_ s2 "$S/kb-usage.sh && $S/build-board.sh")"
+  msg s3 0 11 2 0 '[{"type": "text", "text": "think"}]'
+  msg s4 0 7 3 0 "$(bash_ s4 "$S/check-dispatch.sh /b")"
+} > "$D/$WS_SID.jsonl"
+L="$(bash "$TP" "$D/$WS_SID.jsonl" --store-dir "$EMPTY")"
+ok "write shift: the next write lands on the previous phase" "$(kv "$L" entry.tokens)/$(kv "$L" dispatch-monitor.tokens)" $((101 - 100 + 30))/$((10 - 7))
+ok "write shift: a split previous divides it with share()" "$(kv "$L" reflect.tokens)/$(kv "$L" render.tokens)" 7/6
+ok "write shift: an UNKNOWN previous keeps it UNKNOWN"   "$(kv "$L" UNKNOWN.tokens)/$(kv "$L" moved.write)" $((13 - 11 + 7))/4
+ok "write shift: first_write apart, sum holds"           "$(kv "$L" first_write)/$(kv "$L" sum)" 100/156
+
+BEFORE="$TMP/before"; mkdir -p "$BEFORE"
+if git -C "$REPO" archive f5c1f865 plugin/scripts 2>/dev/null | tar -x -C "$BEFORE" 2>/dev/null; then
+  OLD="$BEFORE/plugin/scripts/tick-phases.sh"
+  for st in "$ST" "$EMPTY"; do
+    ok "sum is identical with and without the shift ($(basename "$st"))" \
+      "$(kv "$(bash "$TP" "$D/$SID.jsonl" --store-dir "$st")" sum)" "$(kv "$(bash "$OLD" "$D/$SID.jsonl" --store-dir "$st")" sum)"
+  done
+  NEWF="$(bash "$TP" --window 2026-01-01 2026-01-02 --bundle "$B" --projects-dir "$P" --store-dir "$EMPTY" | grep '^full ')"
+  OLDF="$(bash "$OLD" --window 2026-01-01 2026-01-02 --bundle "$B" --projects-dir "$P" --store-dir "$EMPTY" | grep '^full ')"
+  ok "mismatch= and none= do not rise on the same fixture" "$(kv "$NEWF" mismatch)/$(kv "$NEWF" none)" "$(kv "$OLDF" mismatch)/$(kv "$OLDF" none)"
+
+  B5="$TMP/b5"; P5="$TMP/p5"; mkdir -p "$B5/.loopd/.tick-cost" "$P5/-work"
+  {
+    user "Tick id: \`tick-20260101T008000Z-sh01\`"
+    msg h1 1 0 99 1000 "$(bash_ h1 "$S/tick-delta.sh digest")"
+    msg h2 0 50 50 2000 "$(bash_ h2 "$S/resolve-autonomy.sh --bundle /b")"
+    msg h3 0 0 100 3000 "$(bash_ h3 "sed -n 1,9p notes.txt")"
+    msg h4 0 0 100 0 "$(bash_ h4 "$S/check-dispatch.sh /b")"
+    msg h5 0 100 100 1000 '[{"type": "text", "text": "report"}]'
+  } > "$P5/-work/0a1b2c3d-cccc-2222-3333-444455556666.jsonl"
+  printf 'tick-20260101T008000Z-sh01\t1\t1\t1\t2026-01-01T00:50:00Z\n' > "$B5/.loopd/.tick-cost/ticks.tsv"
+  share_before="$(bash "$OLD" --window 2026-01-01 2026-01-02 --bundle "$B5" --projects-dir "$P5" --store-dir "$EMPTY" | grep '^full ' \
+    | tr ' ' '\n' | awk -F= '$1 ~ /\.(tokens|cached)$/ { split($1, k, "."); c[k[1]] += ($1 ~ /tokens$/ ? $2 : int($2 / 10)) }
+        END { for (p in c) t += c[p]; printf "%.1f", 100 * c["UNKNOWN"] / t }')"
+  share_after="$(kv "$(bash "$TP" --window 2026-01-01 2026-01-02 --bundle "$B5" --projects-dir "$P5" --store-dir "$EMPTY" | grep '^full ')" unknown_share)"
+  ok "UNKNOWN cost share: f5c1f865 script, then this one" "$share_before/$share_after" "$(awk 'BEGIN { printf "%.1f/%.1f", 100 * 1000 / 1300, 100 * 200 / 1300 }')"
+else
+  ok "f5c1f865 is in the clone (CI checks out fetch-depth 0)" missing present
+fi
 
 echo
 echo "pass=$pass fail=$fail"

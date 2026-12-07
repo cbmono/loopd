@@ -48,7 +48,8 @@ ok "…and grants no reader"                        "$(sed -n 's/^allowed-tools:
 ok "…and a human cannot model-invoke it"          "$(has "$PASS" 'disable-model-invocation: true')" yes
 ok "once and dry-run keep the launcher steps"     "$(has "$SKILL" '`once` ⇒ a single tick (`--as launcher`)')" yes
 ok "…whose mint, acquire and spawn stay"          "$(has "$SKILL" '`tick-spawn.sh --tick <id> --gap <gap> --dry-run`')" yes
-ok "step 0.9 calls the one idle script"           "$(has "$PM" 'scripts/tick-idle.sh --tick-id <the tick id from your brief>')" yes
+ok "step 0 calls tick-begin.sh with the brief's id" "$(has "$PM" 'scripts/tick-begin.sh --tick-id <the tick id from your brief>')" yes
+ok "…which calls the one idle script"            "$(has "$REPO/plugin/scripts/tick-begin.sh" 'tick-idle.sh" --instance "$inst" ${id:+--tick-id "$id"}')" yes
 ok "…and no longer appends the idle line by hand" "$(has "$PM" 'tick-delta.sh record --idle --tick-id <the tick id')" no
 
 echo
