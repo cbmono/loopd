@@ -90,7 +90,7 @@ fallback() { # <ans ids>
 }
 [ ${#gverb[@]} -gt 0 ] || { fallback ""; exit 3; }
 
-# Tick lock: only a batch holding an ok (D<n>) row waits on it
+# Tick lock: ok rows only
 has_ok=0; for v in "${gverb[@]}"; do [ "$v" != ok ] || has_ok=1; done
 lock_path=""; d_refused=""
 lock_state() { tick_running "$inst"; local st=$?; LOCK_MSG="$(printf '%s' "$TICK_RUNNING_MSG" | head -n1)"; return "$st"; }
@@ -119,7 +119,7 @@ lock_gate() {
 }
 [ "$has_ok" = 0 ] || lock_gate
 
-# Resolve: after the wait and the reap
+# Resolve, after the wait and the reap
 all_line="$(ab_all_at_once "$inst" 2>/dev/null)"
 aao=0; [ -n "$all_line" ] && [ "$reply" = "$all_line" ] && aao=1
 maxid="$(awk "$(cat "$HERE/lib/row-id.awk")"'{ x = rowid($0); if (x + 0 > m) m = x + 0 } END { print m + 0 }' "$inst/$AB_AWAITING" 2>/dev/null)"
@@ -185,7 +185,7 @@ for gi in "${!gverb[@]}"; do
   for it in ${gitems[$gi]}; do resolve_item "$gi" "$it"; done
 done
 
-# mrg: merge-line.sh's line or note, never a merge
+# mrg: relay merge-line.sh
 no_read=0
 merge_mark() { # <id> — lib/merge-row.awk's mark for that row, or nothing
   awk -v want="$1" "$(cat "$HERE/lib/row-id.awk" "$HERE/lib/merge-row.awk")"'
@@ -286,7 +286,7 @@ for k in ${T_id[@]+"${!T_id[@]}"}; do
   pdocs+=("$doc"); pk+=("$k")
 done
 
-# Write: answers first, decisions next, every promotion last
+# Write: answers, decisions, promotions last
 settle() { # <q|d> <batch index> <ok | refused: why>
   local k
   for k in ${T_id[@]+"${!T_id[@]}"}; do
@@ -337,7 +337,7 @@ if [ ${#pdocs[@]} -gt 0 ]; then
   esac
 fi
 
-# One commit, one push; the lock once more before it
+# One commit, one push
 commit_paths=(); touched=(); d_docs=(); n_ans=0
 for i in ${B_doc[@]+"${!B_doc[@]}"}; do
   [ "${B_ok[$i]}" = 1 ] && [ "${B_kind[$i]}" = d ] && d_docs+=("${B_doc[$i]}")
