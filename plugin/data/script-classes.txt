@@ -21,6 +21,8 @@ commit-as.sh writing commits and pushes the bundle
 commit-shape.sh read-only
 continue-checkpoint.sh read-only
 control.sh writing halt, gate and steer write the kill-switch state its hook reads
+core-shadow.sh writing appends the shadow record under .loopd/.core-diff
+core-shim.sh writing starts core-shadow.sh, which writes
 critique-score.sh writing reaches fold-answers.sh, which rewrites task docs
 counts.sh writing writes counts.json, which the pane mod reads
 decision-stamp.sh read-only

@@ -87,6 +87,7 @@ DECLARED_PATH=".github/required-checks.txt"
 # The delegated merge's own machinery, as paths in the plugin's repository. A PR that edits
 # one would be cleared by the gate it rewrites (loopd-papercuts/task-010). Complete by
 # tests/gate-files-complete.test.sh: every file the merge path executes, sources or reads.
+# An entry ending in / gates every path under it.
 GATE_FILES="
 plugin/scripts/merge-permit.sh
 plugin/scripts/resolve-autonomy.sh
@@ -125,6 +126,7 @@ plugin/scripts/yolo-default.sh
 plugin/hooks/deny-destructive.sh
 plugin-yolo/companion/AUTONOMY.md
 tests/prompt-budget.test.sh
+plugin/core/
 "
 
 usage() {
@@ -187,7 +189,10 @@ if [ -z "$checks_only" ]; then
     echo "error: could not list the files PR $pr changes — refusing (fail closed)" >&2
     exit 2
   }
-  gate_hit="$(printf '%s\n' "$changed" | grep -Fxf <(printf '%s\n' "$GATE_FILES" | grep -v '^$') || true)"
+  gate_hit="$(printf '%s\n' "$changed" | awk '
+    NR == FNR { if ($0 ~ /\/$/) pre[$0]; else if ($0 != "") exact[$0]; next }
+    $0 in exact { print; next }
+    { for (p in pre) if (index($0, p) == 1) { print; next } }' <(printf '%s\n' "$GATE_FILES") -)"
 fi
 if [ -n "$gate_hit" ]; then
   echo "refuse: PR $pr edits the merge gate itself ($(printf '%s' "$gate_hit" | tr '\n' ' ' | sed 's/ $//'))" >&2

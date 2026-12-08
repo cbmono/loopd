@@ -13,7 +13,7 @@ unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
 
-AGES=".scratch:14 tmp:14 .tick-receipts:14 .handoffs:14 refresh:30"
+AGES=".scratch:14 tmp:14 .tick-receipts:14 .handoffs:14 refresh:30 .core-diff:30"
 KEPT="kb.git kb-src seed-base citations log .qa-dispatch .new-project .queue .sessions
 counts.json.* METRICS.json.* .METRICS.json.* upstream-proposals.md.*"
 TAB=$'\t'; NL=$'\n'
