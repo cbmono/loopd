@@ -42,7 +42,7 @@ fn() { # <script> <name>... — each named definition as written there: the shor
     printf '%s' "$text"
   done
 }
-left() { local n=0 f; for f in "$TMPDIR"/core-state.*; do [ ! -e "$f" ] || n=$((n+1)); done; echo "$n"; }
+left() { local n=0 f; for f in "$TMPDIR"/loopd-core-state.*/*; do [ ! -e "$f" ] || n=$((n+1)); done; echo "$n"; }
 gone() { local i=0; while [ "$i" -lt 50 ] && [ "$(left)" != 0 ]; do sleep 0.1; i=$((i+1)); done; left; }
 keys() { sed -n 's/^\([a-z_][a-z0-9_]*\):.*/\1/p' "$1" | sort -u; echo absent_key; }
 record() { cat "$1/.loopd/.core-diff/$DAY.jsonl" 2>/dev/null; }
@@ -152,7 +152,12 @@ got="$(cd "$R" && bash "$P/scripts/question-sweep.sh" 2>&1; echo "rc=$?")"
 ok "a core that hangs leaves the script's answer and time untouched" "$got|$([ "$SECONDS" -le 2 ] && echo fast)" "$want|fast"
 ok "…and is killed and named in the record" "$(settle "$R" '.k == "error" and .verb == "state" and .exit == 137')" yes
 printf '#!/bin/sh\necho "install line" >&2\nexit 3\n' > "$P/scripts/loopd-python"
-rm -rf "$R/.loopd/.core-diff" "$TMPDIR"/core-state.*
+rm -rf "$R/.loopd/.core-diff"
+got="$(cd "$R" && bash "$P/scripts/question-sweep.sh" 2>&1; echo "rc=$?")"
+ok "resolver exit 3 behind a cached interpreter: the bash's answer" "$got" "$want"
+ok "…its captures are dropped and nothing is recorded" \
+  "$(gone)|$(sleep 1; [ -e "$R/.loopd/.core-diff" ] && echo yes || echo no)" "0|no"
+rm -f "$XDG_CACHE_HOME/loopd/python"
 got="$(cd "$R" && bash "$P/scripts/question-sweep.sh" 2>&1; echo "rc=$?")"; sleep 1
 ok "resolver exit 3: stdout, stderr and exit code are the bash's" "$got" "$want"
 ok "…nothing is captured and nothing recorded, not even a resolver failure" \

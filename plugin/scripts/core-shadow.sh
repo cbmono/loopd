@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # core-shadow.sh <instance> <caller> run <python> <pycache> <bash-out> <bash-rc> <verb> [<arg>...]
 # core-shadow.sh <instance> <caller> resolver <exit>
-# core-shadow.sh <instance> <caller> batch <python> <pycache> <captures dir> <verb>
+# core-shadow.sh <instance> <caller> batch <pycache> <capture prefix> <verb>
 # Started detached by core-shim.sh or lib/core-state.sh, never by hand. Each form appends to the day's record,
 # <instance>/.loopd/.core-diff/<UTC date>.jsonl, in a directory that ignores itself; a core run is killed after 2 s
 # and a non-zero exit appends an `error` line. run: `plugin/core shadow` compares one read-only verb with the bash
-# answer in <bash-out>. batch: one core parse of every captured document, each call's lib/state-adapters.sh
-# adapter over it, then one `plugin/core shadow --batch` against the bash answers. resolver: appends loopd-python's
-# failed exit, `gate` true when <caller> is a GATE_FILES entry. Writes nothing outside a bundle.
+# answer in <bash-out>. batch: loopd-python again (exit 3 drops the captures silently), one core parse of each
+# document unchanged since its read, each lib/state-adapters.sh adapter over it, one `plugin/core shadow --batch`.
+# resolver: appends loopd-python's failed exit, `gate` true for a GATE_FILES <caller>. Writes nothing outside a bundle.
 # Exit: 0 · 2 usage. Reasoning: docs/loopd-core-adr.md.
 set -uo pipefail
 unset CDPATH
@@ -46,18 +46,25 @@ case "$what" in
     [ "$x" -eq 0 ] || line "{\"k\":\"error\",\"verb\":\"$(plain "$verb")\",\"exit\":$x"
     ;;
   batch)
-    [ $# -ge 4 ] || exit 2
-    py="$1"; pyc="$2"; cap="$3"; verb="$4"; caps=(); docs=()
-    trap 'rm -rf "$cap"' EXIT
+    [ $# -eq 3 ] || exit 2
+    pyc="$1"; cap="$2"; verb="$3"; caps=(); docs=()
+    trap 'rm -f "$cap".c.*' EXIT
+    py="$("$HERE/loopd-python" 2>/dev/null)"; x=$?
+    if [ "$x" -ne 0 ]; then rm -f "$cap".c.*; [ "$x" -eq 3 ] || exec bash "$0" "$inst" "$script" resolver "$x"; exit 0; fi
     ready || exit 0
-    for m in "$cap"/c.??????; do
-      [ -s "$m" ] && [ -f "$m.in" ] || continue
+    for m in "$cap".c.??????; do
+      [ -s "$m" ] || continue
+      if [ -f "$m.src" ]; then
+        src="$(cat "$m.src")"
+        [ -f "$src" ] && [ ! "$src" -nt "$m" ] && cp "$src" "$m.in" 2>/dev/null || continue
+      fi
+      [ -f "$m.in" ] || continue
       caps+=("$m"); docs+=("$(sed -n 2p "$m"):$m.in")
     done
     [ "${#caps[@]}" -gt 0 ] || exit 0
-    bounded "$py" -I -X "pycache_prefix=$pyc" "$HERE/../core" state "${docs[@]}" > "$cap/dump"; x=$?
+    bounded "$py" -I -X "pycache_prefix=$pyc" "$HERE/../core" state "${docs[@]}" > "$cap.c.dump"; x=$?
     [ "$x" -eq 0 ] || { line "{\"k\":\"error\",\"verb\":\"$(plain "$verb")\",\"exit\":$x"; exit 0; }
-    awk '/^@ /{ if (f) close(f); f = substr($0, 3) ".dump"; next } { print > f }' "$cap/dump"
+    awk '/^@ /{ if (f) close(f); f = substr($0, 3) ".dump"; next } { print > f }' "$cap.c.dump"
     . "$HERE/lib/state-adapters.sh"
     for m in "${caps[@]}"; do
       n=0; a=""; args=()

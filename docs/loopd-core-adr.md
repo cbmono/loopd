@@ -120,8 +120,12 @@ day-14 read (task-013) names it and reads it there.
   core transition enters `ready`.
 - Each ported reader keeps its name and its quirk in a bash adapter,
   `plugin/scripts/lib/state-adapters.sh`, over that parse. `lib/core-state.sh` captures each
-  call's document, stdout and exit code; at the script's exit one detached `core-shadow.sh batch`
-  parses every captured document once, runs the adapters and records one `run` line per batch.
+  call's stdout, exit code and document (a file by its path) with shell builtins alone; at the
+  script's exit one detached `core-shadow.sh batch` resolves the interpreter, parses every
+  captured document still unchanged since its read once, runs the adapters and records one `run`
+  line per batch. A changed document is left out, never counted as a divergence.
+- The timing guard runs `question-sweep.sh`, a shadowed reader, 20 times off and 20 at shadow on
+  `tests/fixtures/bundle/`; `tick-delta.sh` stays off shadow until task-016 (task-005 Q15).
 - 11 of the 33 definitions shadow, in 8 scripts: `dispatch-brief.sh`, `do-not-repeat.sh`,
   `kb-apply.sh` (2), `ledger.sh`, `question-sweep.sh`, `reclaim-worktree.sh` (3),
   `session-handoff.sh` and `stall-counter.sh`. Excluded: `agent-usage.sh` `fmt()`, a formatter;
