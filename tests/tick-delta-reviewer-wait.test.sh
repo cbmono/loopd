@@ -167,5 +167,31 @@ prk "${ts[@]}" "$(cm T20 owner 20 "$TRIG")"; ok "all 20 triggers: the oldest tri
 prk "$H1" '{"author":{"login":"x","__typename":"User"},"body":"b","createdAt":"2026-12-05T10:00:00Z"}' "$T1"; fresh
 ok "a comment with no id anywhere in the window is exit 2" "$(rc check)" 2
 
+echo "== the wait starts at the newest exact trigger, own ones included =="
+cmo() { cm "$1" "$3" "$4" "$5" | jq -c --argjson d "$2" '. + {databaseId: $d}'; }
+own() { run own projects/p/tasks/t1.md "$URL#issuecomment-$1" >/dev/null; }
+B1="$(cm B1 coderabbitai 0 'summary' Bot)"; O1="$(cmo O1 7001 owner 42 "$TRIG")"
+rm -rf "${B:?}/$AB_OWN_COMMENTS"; prk "$B1" "$O1"; own 7001; at 61
+ok "(a) loopd#734: own trigger at +42m, no line at +61m" "$(waits)" ""
+ok "…and the own trigger stays out of comments=" "$(cmts)" "comments=B1:coderabbitai"
+fresh; run digest >/dev/null; run record >/dev/null
+at 101; fresh; ok "…IDLE at +101m" "$(rc check)" 0
+at 103; fresh; ok "…a DELTA at +103m" "$(rc check)" 1
+fresh; ok "…naming the trigger's id" "$(run check | grep -cE "now: +wait-expired $URL O1$")" 1
+rm -rf "${B:?}/$AB_OWN_COMMENTS"; prk "$B1"; at 61; fresh; run digest >/dev/null
+prk "$B1" "$(cmo O2 7002 owner 61 "$TRIG")"; own 7002; run record >/dev/null
+ok "(a) a first read with a line, then a trigger: recorded" "$(grep -c "^wait-expired $URL B1\$" "$B/$AB_STATE_DIR")" 1
+at 62; fresh; ok "…the line vanishes: one DELTA" "$(rc check)" 1
+fresh; run digest >/dev/null; run record >/dev/null; at 63; fresh; ok "…then IDLE" "$(rc check)" 0
+rm -rf "${B:?}/$AB_OWN_COMMENTS"; prk "$B1" "$(cmo O3 7003 owner 42 'agreed')"; own 7003; at 61
+ok "an own non-trigger comment: the wait falls back to B1" "$(waits)" "wait-expired $URL B1;"
+rm -rf "${B:?}/$AB_OWN_COMMENTS"
+prk "$H1" "$T1" "$(cm T2 owner 40 "$TRIG")"; at 61
+ok "(b) two exact triggers at one head: none from the older" "$(waits)" ""
+at 101; ok "…the wait starts at the newer" "$(waits)" "wait-expired $URL T2;"
+prk "$(cm T0 owner 0 "$TRIG")" "$(cm P1 alice 30 '@dave-bot please review')"
+jq -c --arg h "$(iso 20)" '.data.repository.pullRequest.commits.nodes[0].commit.committedDate = $h' "$GHDIR/pr" > "$GHDIR/pr.t" && mv "$GHDIR/pr.t" "$GHDIR/pr"
+at 61; ok "(c) exact trigger at an old head, paraphrase at the new: from the exact" "$(waits)" "wait-expired $URL T0;"
+
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
