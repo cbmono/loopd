@@ -465,6 +465,7 @@ read first. The **one** authoritative list of which keys a machine may override 
 [`SCHEMA.md` → "Per-machine config overrides"](../plugin/seed/SCHEMA.md); `/loopd:init`
 runs `normalise-config.sh`, which reports a key in the wrong file.
 
+<!-- config table: generated from plugin/core/config.schema.json by scripts/config-docs.sh -->
 | Key | Absent means | Which file |
 |---|---|---|
 | `org` | — (the seed's placeholder) | tracked — a shared fact |
@@ -491,10 +492,11 @@ runs `normalise-config.sh`, which reports a key in the wrong file.
 | `boardServe` | **on** — each session starts the local board server | tracked |
 | `boardInstances` | the board is just this bundle | **local only** — paths on this machine |
 | `boardPort` | derived from the bundle path, in the 4xxxx band | **local only** — a port belongs to a laptop |
-| `boardArtifactUrl` | nothing was published from this machine | **local only**, written by `/loopd:board publish` |
+| `boardArtifactUrl` | nothing was published from this machine | **local only** — written by `/loopd:board publish` |
 | `knowledge` | `knowledge/` is a plain folder of this bundle | tracked |
 | `codegraphSkip` | index every product repo | tracked |
 | `core` | every verb `shadow`: the bash runs and wins, then the typed core runs detached and a difference is recorded in `.loopd/.core-diff/`. A map of verb → `off`, `shadow` or `on`; any other value reads as `off` | either; local wins, per verb |
+<!-- end config table -->
 
 Every other key — `maxStallRounds`, `maxAgentMinutes`, `roleMinutes`, `minFreeDiskGb`,
 `continueAfterTasks`, `ticketPrefix` and the rest — is documented in place in the seeded

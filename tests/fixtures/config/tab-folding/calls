@@ -1,0 +1,8 @@
+--dump
+codegraphSkip
+--source codegraphSkip
+--json codegraphSkip
+people example-user-007
+--source people example-user-007
+list
+--source list

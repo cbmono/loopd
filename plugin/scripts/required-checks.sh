@@ -127,6 +127,7 @@ plugin/hooks/deny-destructive.sh
 plugin-yolo/companion/AUTONOMY.md
 tests/prompt-budget.test.sh
 plugin/core/
+plugin/scripts/loopd-python
 "
 
 usage() {

@@ -799,32 +799,15 @@ check_config_layers() {
 # typo'd key silently configures nothing, the "a config switch is inert until something
 # reads it" class the KB records.
 #
-# THE KNOWN SET IS THE SEED'S OWN KEY LIST — `seed/instance.config.json`, read from THIS
-# PLUGIN rather than from the checkout around it — because the seed ships every key the
-# machinery reads, and a name list here would be a second copy that drifts. From the plugin
-# because that is where the seed now lives (task-022), and because it is the only one of
-# the two that exists on a machine that installed the plugin and never cloned this repo:
-# resolving it from `$TEMPLATE` degraded this row to a non-answer on exactly those
-# machines, which is every ordinary install. Keys beginning `$` are
-# comments by convention, on both sides. FIVE additions, each justified by its reader the
-# way the tool vocabulary's hand-list entries are, and each never seeded for the same
-# reason — seeding a per-machine key writes one machine's answer into every clone:
-#   · `ownerGithubUser` — per-machine by design (docs/sharing.md); `task-owner.sh` reads it;
-#   · `reposRoot`, `worktreeRoot`, `boardInstances` — per-machine paths, read by
-#     `link-repos.sh`, `prune-worktrees.sh` and `build-board.sh` from EITHER file, so they
-#     are known in both. `normalise-config.sh` is what reports a tracked copy, because
-#     that is misplacement rather than a key nothing reads;
-#   · `boardArtifactUrl` — the page `/<plugin>:board publish` published FROM THIS CLONE.
-#     **Known in `instance.config.local.json` ONLY**, which is where it differs from the
-#     entry above and why the known set is built per file. Publishing is account-scoped,
-#     so exactly one account can update a given page; `session-banner.sh` reads it from
-#     the local layer and drops a `tracked` value in silence, so a tracked copy is read by
-#     NOTHING and this check must say so rather than bless it. It is deliberately NOT in
-#     `seed/instance.config.json`, and tests/banner-board-line.test.sh fails if it appears
-#     there.
+# THE KNOWN SET IS THE CONFIG SCHEMA — `core/config.schema.json`, read from THIS PLUGIN,
+# the one key list (`seed/instance.config.json` is checked against it by
+# tests/config-keys-seeded.test.sh). Keys beginning `$` are comments on both sides. A key the
+# schema marks `trackedIgnored` (`boardArtifactUrl`: `session-banner.sh` reads it from the
+# local layer only) is known in `instance.config.local.json` alone, so a tracked copy, read
+# by nothing, is named here.
 #
 # AMBIGUOUS TIER, NO FIXER, for the `maxPrLoc` reason: deleting a key could delete a
-# decision. `fix` prints it and does nothing. No template seed to compare against — a
+# decision. `fix` prints it and does nothing. No config schema to compare against — a
 # hand-copied deployment, a moved checkout — degrades to a reported non-answer, never a
 # guess in either direction.
 #
@@ -847,34 +830,23 @@ check_config_unknown_keys() {
     good "config keys: not resolvable here (jq absent)"
     return 0
   fi
-  local seedcfg known f k unknown
-  seedcfg="$PLUGIN_ROOT/seed/instance.config.json"
-  if [ -z "$PLUGIN_ROOT" ] || [ ! -f "$seedcfg" ]; then
-    good "config keys: not resolvable here (no template seed to compare against)"
+  local schema known localonly f k unknown
+  schema="$PLUGIN_ROOT/core/config.schema.json"
+  if [ -z "$PLUGIN_ROOT" ] || [ ! -f "$schema" ]; then
+    good "config keys: not resolvable here (no config schema to compare against)"
     return 0
   fi
-  known="$(jq -r 'keys[]' "$seedcfg" 2>/dev/null | grep -v '^\$')" || known=""
+  known="$(jq -r '.keys | to_entries[] | select(.value.trackedIgnored != true) | .key' "$schema" 2>/dev/null)" || known=""
+  localonly="$(jq -r '.keys | to_entries[] | select(.value.trackedIgnored == true) | .key' "$schema" 2>/dev/null)" || localonly=""
   if [ -z "$known" ]; then
-    good "config keys: not resolvable here (the template seed did not parse)"
+    good "config keys: not resolvable here (the config schema did not parse)"
     return 0
   fi
-  known="$known
-ownerGithubUser
-reposRoot
-worktreeRoot
-boardInstances"
 
   # A file jq cannot parse yields NO keys, and no keys reads exactly like no unknown keys —
   # a false healthy about a corrupt config, the false-zero class this file's own header
   # names as the one to guard. So the parse status is captured per file and an unparseable
   # file gets a non-answer, never a clean bill.
-  # ONE KEY IS KNOWN IN ONE FILE ONLY, and making that per-file is the whole point rather
-  # than a refinement of it. `boardArtifactUrl` is read from the LOCAL layer and nowhere
-  # else (SCHEMA.md → "Per-machine config overrides"; `session-banner.sh` checks the
-  # source and drops a `tracked` value in silence), so a tracked copy is read by NOTHING —
-  # which is precisely the "looks authoritative, configures nothing" state this check
-  # exists to name. Adding it to the global set would have made that state pass as
-  # healthy, and it is the exact shape the key was deleted for the first time round.
   unknown=""; unparsed=""; fkeys=""; retired=""; effort=""
   local tiers="" agents="" e v l lv
   for f in instance.config.json instance.config.local.json; do
@@ -888,7 +860,7 @@ $(jq -r '(.roleTiers // {}) | if type == "object" then keys[] else empty end' "$
     fknown="$known"
     if [ "$f" = "instance.config.local.json" ]; then
       fknown="$fknown
-boardArtifactUrl"
+$localonly"
     fi
     if ! fkeys="$(jq -r 'keys[]' "$ROOT/$f" 2>/dev/null)"; then
       unparsed="${unparsed:+$unparsed }$f"

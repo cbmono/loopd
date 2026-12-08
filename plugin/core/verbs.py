@@ -4,6 +4,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+import config
 from effects import Effects
 
 PLUGIN = Path(__file__).resolve().parent.parent
@@ -29,4 +30,11 @@ def version(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Res
     return Result(0, text.strip() + "\n")
 
 
-VERBS: dict[str, Verb] = {"version": Verb(read_only=True, run=version)}
+def resolve_config(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Result:
+    return Result(*config.resolve(fx, instance, args))
+
+
+VERBS: dict[str, Verb] = {
+    "version": Verb(read_only=True, run=version),
+    "config": Verb(read_only=True, run=resolve_config),
+}

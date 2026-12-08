@@ -74,7 +74,8 @@ worktree_path() { # <slug> — the task's recorded worktree, else where it will 
 cfg() { # <key> <default>
   local v=""
   [ -n "$INSTANCE" ] && [ -x "$(command -v python3 || true)" ] &&
-    v="$(bash "$BIN/resolve-config.sh" --instance "$INSTANCE" "$1" 2>/dev/null)"
+    v="$(bash "$BIN/core-shim.sh" --instance "$INSTANCE" --script scripts/dispatch-brief.sh config "$1" \
+      -- bash "$BIN/resolve-config.sh" --instance "$INSTANCE" "$1" 2>/dev/null)"
   printf '%s' "${v:-$2}"
 }
 

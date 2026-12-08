@@ -1,0 +1,25 @@
+--dump
+maxPrLoc
+--json maxPrLoc
+board
+--json board
+maxAgentsInFlight
+coderabbitRounds
+reviewFixMaxLines
+minFreeMemGb
+kbStaleCommits
+unknownKey
+--json unknownKey
+unknownKey nested
+--source unknownKey nested
+emptyMap
+--source emptyMap
+emptyList
+emptyString
+--source emptyString
+unicodeKey
+--json unicodeKey
+--source unicodeKey
+core config
+--json core
+roleTiers 0

@@ -1,0 +1,18 @@
+--dump
+roleTiers software-engineer
+--source roleTiers software-engineer
+--source roleTiers project-manager
+--source roleTiers cataloguer
+--json roleTiers
+--source roleTiers
+roleTiers
+--json core
+core config
+core state
+--json core config
+models
+--source models
+models deep
+--source people
+people example-user-008
+--source people example-user-008

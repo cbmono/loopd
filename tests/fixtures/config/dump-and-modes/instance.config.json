@@ -1,0 +1,11 @@
+{
+  "org": "example-org",
+  "maxPrLoc": 2000,
+  "board": false,
+  "awaiting": true,
+  "minFreeDiskGb": 2.5,
+  "roles": ["project-manager", "software-engineer"],
+  "models": {"light": "haiku", "deep": "opus"},
+  "knowledge": {"repo": "example-org/kb", "path": "/"},
+  "group": null
+}
