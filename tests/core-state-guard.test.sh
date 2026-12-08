@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # core-state-guard.test.sh — the core.state timing guard: the median of 20 `question-sweep.sh` runs, a shadowed
 # reader of every live task, on the committed synthetic bundle tests/fixtures/bundle/ with core.state off,
-# against 20 with it at shadow, run in alternation, may rise 5 percent or less. Prints both medians. Needs a Python 3.15 (plugin/scripts/loopd-python)
+# against 20 with it at shadow, run in alternation, each after the last run's detached batch is done, may rise
+# 5 percent or less. Prints both medians. Needs a Python 3.15 (plugin/scripts/loopd-python)
 # for the clock: without one it prints a SKIP line locally and fails in CI.
 # serial — a timing measurement, run beside no other harness.
 set -uo pipefail
@@ -20,16 +21,18 @@ fi
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/core-state-guard.XXXXXX")" || exit 2
 TMP="$(cd "$TMP" && pwd -P)"
 trap 'rm -rf "$TMP"' EXIT
-export XDG_CACHE_HOME="$TMP/xdg"
+export XDG_CACHE_HOME="$TMP/xdg" TMPDIR="$TMP/t"
+mkdir -p "$TMPDIR"
 B="$TMP/bundle"; cp -R "$REPO/tests/fixtures/bundle" "$B"
 git -C "$B" init -q && git -C "$B" add -A \
   && git -C "$B" -c user.email=t@example.com -c user.name=Test -c commit.gpgsign=false commit -qm fixture || exit 2
 
 out="$("$PY" -I - "$REPO/plugin/scripts/question-sweep.sh" "$B" <<'PY'
-import json, pathlib, statistics, subprocess, sys, time
+import json, os, pathlib, statistics, subprocess, sys, time
 script, bundle = sys.argv[1:]
 config = pathlib.Path(bundle, "instance.config.json")
 base = json.loads(config.read_text())
+spool = pathlib.Path(os.environ["TMPDIR"], f"loopd-core-state.{os.getuid()}")
 runs = {"off": [], "shadow": []}
 answers = set()
 for _ in range(20):
@@ -39,6 +42,10 @@ for _ in range(20):
         done = subprocess.run(["bash", script, "--instance", bundle], capture_output=True, text=True)
         runs[mode].append((time.perf_counter() - start) * 1000)
         answers.add((done.returncode, done.stdout))
+        for _ in range(100):
+            if not spool.is_dir() or not any(spool.iterdir()):
+                break
+            time.sleep(0.05)
 before, after = statistics.median(runs["off"]), statistics.median(runs["shadow"])
 print(round(before), round(after), round((after / before - 1) * 100, 1), len(answers))
 PY
