@@ -362,7 +362,7 @@ GI
   bash "$OLD/kb-sync.sh" --instance . mount >/dev/null 2>&1
   git --git-dir=.ai-bridge/kb.git config core.worktree "$STALE/"
 }
-treesum() { find . -path ./.git/objects -prune -o -type f -print | LC_ALL=C sort | xargs shasum 2>/dev/null; git rev-parse HEAD; }
+treesum() { find . \( -path ./.git/objects -o -path ./.loopd/.core-diff \) -prune -o -type f -print | LC_ALL=C sort | xargs shasum 2>/dev/null; git rev-parse HEAD; }
 
 mk_rename "$TMP/rename"; R="$(pwd)"
 assert "the fixture mounted a KB at .ai-bridge/kb.git" "$([[ -d .ai-bridge/kb.git && -f knowledge/findings/kept.md ]] && echo 0 || echo 1)"

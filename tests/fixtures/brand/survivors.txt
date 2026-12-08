@@ -18,6 +18,7 @@
 # § 5 compares it per file, because a file already listed is otherwise free to gain one.
 #
 # <reason(s)><TAB><path>[<TAB><count of .ai-bridge>]
+instdir	plugin/core/config.schema.json
 prov	README.md
 prov,fname	docs/conventions.md
 prov,bundle,instdir,frozen	docs/migrating.md	3
