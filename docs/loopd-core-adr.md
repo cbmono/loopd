@@ -1,0 +1,242 @@
+# ADR: loopd-core, a typed Python core for loopd's state
+
+- **Status:** proposed. The owner's approval is a recorded decision before task-003 starts.
+- **Base commit:** every "today" figure below was measured at `c118545f` (`origin/main`, 2026-12-07)
+  unless it names another source.
+- **Merge rule:** every PR that touches `plugin/core/` is a gate-file PR (D11), so the owner
+  merges core PRs; none self-merges under `autonomy: yolo`.
+
+The `D<n>` numbers are the project's recorded decisions; the `Q<n>` numbers are this ADR's
+answered questions. Both live in the project bundle, not in this repo.
+
+## Context
+
+loopd's state handling is bash. The same fact is parsed in many places: 7 `cfg()` wrappers and
+33 frontmatter-reader definitions under `plugin/` at the base commit. Surfaces format state on
+their own. The core replaces that one verb at a time, behind a flag, without a rewrite.
+
+- **Runtime:** Python 3.15 or newer, standard library only, run as a directory with
+  `__main__.py` through the absolute path `plugin/scripts/loopd-python` prints, always with
+  `-I`. Never bare `python3`. Bytecode goes to `-X pycache_prefix=${XDG_CACHE_HOME:-$HOME/.cache}/loopd/pycache` (D13).
+- **Dev tooling:** pytest, mypy strict and ruff, pinned under `tests/core/` and run inside
+  `harness suite` by `tests/core.test.sh` (D12).
+- **Hot path:** hooks that run on every tool call stay bash, and the core never runs on one.
+  `hooks/agent-control.sh` already reaches bare `python3` through `resolve-config.sh`; that
+  caller is outside the core and stays as it is (D1).
+
+## Modules
+
+One package, `plugin/core`. Each module has one job.
+
+| Module | Responsibility | Bash it replaces |
+|---|---|---|
+| `config` | One schema with defaults for every config key; resolves a key per call; also holds the reviewer registry (task-010). | The 7 `cfg()` wrappers (`hooks/worktree-create.sh`, `continue-checkpoint.sh`, `decision-stamp.sh`, `dispatch-brief.sh`, `kb-migrate.sh`, `kb-sync.sh`, `pr-size.sh`) and the seed's config key list (D15). `resolve-config.sh` stays bash. |
+| `state` | One task-document and frontmatter parser plus the status transition table; writes task state into `state.json`. Readers only, no round-trip emitter. | The 33 frontmatter-reader definitions, most in `tick-delta.sh` (4), `write-snapshot.sh` (3), `reclaim-worktree.sh` (3), `validate-bundle.sh` (2) and `kb-apply.sh` (2). |
+| `forge` | Every GitHub read: one aliased GraphQL query per tick, pages of 100, `truncated` failing closed (D22). | The `gh` reads in `pr-states.sh`, `review-rounds.sh` and `review-next.sh`. |
+| `effects` | One port for git, claude, `gh` and the filesystem, with a replayable fake that records and replays calls for tests (D25). | None directly; every module's side effects go through it. |
+| `planner` | Decides a tick's actions from `state.json` and forge facts; logs its plan per tick. | The planning logic in `tick-delta.sh` (1,474 lines). |
+| `executor` | Carries out a plan. Has no promote action and never runs a merge (D27). | The model's reflect-a-merge step in `plugin/agents/project-manager.md`, which has no bash twin. |
+| `render` | One render function for the Needs-you block, written to `AWAITING.json` as typed rows plus a pre-rendered `rendered` string (D19). | `needs-you-block.sh`, once `core.render` is `on`; until then it wraps it. |
+| `metrics` | Computes the core's own figures: divergence counts, planner agreement. | None: `metrics.sh` and `METRICS.json` stay and read these figures (D33). |
+
+## The seam with bash
+
+- **Entry point.** `loopd tick` becomes the one entry point. It shells out to every bash script
+  not yet ported. Until it exists, `tick-begin.sh`, `tick-end.sh` and `dispatch-pass.sh` stay
+  the entry and the core is reached only through the shim.
+- **Cached state.** `loopd export` writes `.loopd/state.json`, keyed by git `HEAD` plus the
+  mtimes of dirty files. A changed key means a rebuild. It holds task state (task-005, D28) and
+  never config (D14) or PR state (D6).
+- **No long-lived server.** Every call is one process that exits. No daemon, no socket.
+- **Lock and reaper kept.** The `O_EXCL` tick lock (`tick-lock.sh`, `set -o noclobber`) and
+  the reaper (`tick-reap.sh`) stay bash and unchanged.
+- **Ledger.** The tick ledger moves to append-only JSONL. Migration of today's
+  `.loopd/log/<YYYY-MM>.md` shards:
+  1. Closed months stay as written. No converter rewrites them.
+  2. From the cut-over month, the writer appends to `.loopd/log/<YYYY-MM>.jsonl`.
+  3. `render` writes that month's `.md` from the JSONL, so every reader keeps reading `.md`.
+  4. `tick-delta.sh ledger-target` points at the JSONL; a `close:` still joins its open
+     line in whichever file holds it.
+
+## Flags and the shadow contract
+
+Each ported verb has a flag `core.<verb>`: `off`, `shadow` or `on`. Default `shadow`. A bash
+shim reads it as `resolve-config.sh core <verb>`, never the core (D9). An unknown value reads
+as `off` with one stderr line (D5).
+
+| Value | What runs | Whose output wins |
+|---|---|---|
+| `off` | bash only | bash |
+| `shadow` | bash, then the core detached | bash |
+| `on` | the core only | the core |
+
+**Shadow (Q3, D8):**
+
+- The core runs detached after the bash returns, with a 2 s timeout.
+- It is never on the caller's path. Bash stdout, stderr and exit code pass through untouched.
+- Only read-only verbs are shadowed. `core.state` shadows as one detached batch per script run (D20).
+
+**Divergence record (Q11, D7):** daily files `.loopd/.core-diff/<date>.jsonl` in a
+self-ignoring directory, aged out whole by `prune-state.sh`.
+
+- Per day and per verb: a run count and a divergence count.
+- Per divergence: the script, the key or path, and both outputs, each truncated to 2 KB.
+
+**The 14-day window** counts only days with at least one run for that verb. A day with no run
+(flag `off`, no interpreter) does not count toward 14.
+
+**The second bundle.** Each clone writes its own `.loopd/.core-diff/`; it is gitignored and
+never pushed. The second bundle's data is read from `<that bundle>/.loopd/.core-diff/` on the
+clone that runs it. Which bundle is the second: **UNKNOWN** — no tracked file names it. The
+day-14 read (task-013) names it and reads it there.
+
+## `core.config` (Q6, D10)
+
+- It shadows at the `cfg()` wrappers through one bash shim. 6 of the 7 shadow;
+  `decision-stamp.sh` waits for the one-release condition, because `unblock.sh` reaches it.
+- `resolve-config.sh` stays bash and off the core. 36 files call it, a `PreToolUse` hook among
+  them, so no hot-path hook runs Python.
+- SC1 counts the shim's callers once the bash `cfg()` definitions are deleted.
+
+## The interpreter and the gate scripts
+
+**Resolver exits (Q4, D9).**
+
+| `loopd-python` exit | Meaning | Effect |
+|---|---|---|
+| 0 | interpreter found | the flag decides |
+| 3 | no 3.15 or newer, the designed result on a stock macOS | bash only, silent, never a failure, nothing recorded |
+| 2 | internal error | bash only; on a gate path it counts toward the kill criterion and resets the one-release condition |
+
+- **Where a clone records it:** the shim appends `{"k":"resolver","exit":2,"gate":true|false,"script":"<caller>"}`
+  to that day's `.loopd/.core-diff/<date>.jsonl` on that clone. The daily run counts prove the
+  resolver ran.
+- **Tests:** `tests/core.test.sh` skips with a named line locally when 3.15, pytest or mypy is
+  missing, and fails in CI.
+
+**The four gate scripts (Q5).** `promote.sh`, `answer.sh`, `add-task.sh` and `unblock.sh`
+stay off the core **transitively** until the resolver has run with no exit 2 on every clone for
+one release. That covers every callee they reach: `decision-stamp.sh`, `build-awaiting.sh`
+(through `lib/rerender-awaiting.sh`), `validate-bundle.sh`, `write-snapshot.sh` and the rest.
+A test walks the four scripts' callees and fails on any call into the shim, `loopd-python` or
+`plugin/core`.
+
+## Executor shadow (Q8, D16)
+
+- Shadow is a dry run: the executor writes its planned writes to a JSONL and changes no file.
+- Actual actions come from the tick's committed diff and `tick-outcome.sh` facts, never model prose.
+- Agreement is per-tick equality per action category.
+- The owner rules which misses are caused by judgment, on a weekly sample.
+
+## Forge caching (Q9, D23)
+
+- A per-tick cache in `.loopd/.forge/<tick-id>/` serves non-gate reads inside one tick only.
+- Reads from a `GATE_FILES` path bypass it and read live at the PR head.
+- A caller outside a tick has no tick id and reads live.
+- Forge shadow compares on recorded fixtures only, never live (D24).
+
+## Render (Q10, D18)
+
+- task-006 ships under a `core.render` flag in shadow.
+- `needs-you-block.sh` stays the printer until `core.render` is `on`.
+- `AWAITING.json` is written beside the snapshot's `awaiting_items`, which stays the pane's
+  source until then.
+- A failed validation or JSON write never blocks or changes `AWAITING.md`.
+
+## Start budget
+
+**200 ms of core start per tick**, on the caller's path. Shadow adds none, because it is
+detached. The command that measures one start, run by task-003's timing test (median of 10):
+
+```sh
+"$(plugin/scripts/loopd-python)" -I -X pycache_prefix="${XDG_CACHE_HOME:-$HOME/.cache}/loopd/pycache" plugin/core --version
+```
+
+Today: no core exists. A bare `python3.15 -I -c pass` takes 0.01 s (`/usr/bin/time -p`, 6 runs, Python 3.15.2, macOS).
+
+## Config versioning
+
+- `instance.config.json` carries an integer `configVersion`. **Absent means 1.**
+- The `config` schema declares the highest version it reads.
+- Only a breaking change bumps it: a key renamed, removed, or given a new meaning. An added key
+  never bumps it.
+- A config newer than the core reads as `off` for every verb, with one stderr line, so bash
+  keeps running.
+- A bump ships with its mapping in `migrate-bundle.sh`, which fixes only what has one right answer.
+
+## Out of scope
+
+- **Windows.** The core targets macOS and Linux only, the platforms bash and CI already cover.
+- A long-lived server, live forge shadow, and config in `state.json`.
+- Any change to the promote and merge authorities except through the human-verb registry and
+  the delegated yolo merge through `merge-permit.sh`.
+
+## Kill criteria
+
+Any one of these means keep bash. Read every command from the bundle root or a checkout of
+`cbmono/loopd` at `origin/main`, as each row says.
+
+| Criterion | Command | Today | Read when |
+|---|---|---|---|
+| A resolver failure on a gate path | `cat .loopd/.core-diff/*.jsonl \| jq -s '[.[] \| select(.k=="resolver" and .exit==2 and .gate)] \| length'` (bundle) | 0: no gate path calls the core | continuously, on every clone |
+| Tick wall time rising after task-005 | the window median below with `c=4` (bundle), once per window | 316,406 ms over 160 full ticks, 2026-12-04 to 12-07, this clone | after the after-window closes |
+| Tokens per full tick rising after task-005 | the window median below with `c=2` (bundle), once per window | 116,759 tokens, same rows | same |
+| Planner agreement under 95 percent after 14 days, caused by judgment | `jq .headline.planner_agreement .loopd/METRICS.json` (bundle), the key task-009 adds through `metrics.sh` (D33) | UNKNOWN: no planner, no key | day 14 of planner shadow (task-013) |
+| Bash plus Python lines under `plugin/` not falling | the line count below (checkout) | 50,967 lines in 175 files, 480 of them Python | after the per-verb `on`-flip and deletion follow-ups, not after task-009 (Q2) |
+| The fix share of commits above 27 percent | `echo "$(git log --format=%s origin/main \| grep -cE '^fix') / $(git rev-list --count origin/main)"` (checkout), whole history (Q1) | 241 / 902, 26.7 percent (26.8 at `e3d22ef2`: 240 / 897) | at each task's merge |
+
+The window median, `a` and `b` the window's first and last-plus-one UTC dates:
+
+```sh
+awk -F'\t' -v c=4 -v a=2026-12-04 -v b=2026-12-08 '$7=="full" && $5>=a && $5<b {print $c}' \
+  .loopd/.tick-cost/ticks.tsv | sort -n \
+  | awk '{v[NR]=$1} END {print (NR%2 ? v[(NR+1)/2] : (v[NR/2]+v[NR/2+1])/2), NR}'
+```
+
+The line count:
+
+```sh
+git ls-files plugin | while IFS= read -r f; do
+  case $f in *.sh|*.py) ;; *) head -n1 "$f" | grep -qE '^#!.*(bash|sh|python)' || continue ;; esac
+  cat "$f"
+done | wc -l
+```
+
+**Tick windows (Q12, D17).** Compare 14-day medians before and after.
+
+- **Before:** the 14 days ending at the last release without task-004.
+- **After:** the 14 days opening at the release that ships task-005, cut at the next release
+  if that comes sooner.
+- Windows holding a prompt edit are excluded (task-011 Q10).
+- **Guard:** the larger of 5 percent and the before window's day-to-day spread, which is
+  (highest daily p50 − lowest daily p50) / window median.
+- Today the ledger holds 4 days, not 14. Their spread: daily p50 291,570 to 333,864 ms (13.4
+  percent) and 105,030 to 140,021 tokens (30.0 percent). The second bundle's figures: UNKNOWN.
+
+**Success criteria read after the follow-ups (Q2):**
+
+| | Command (checkout) | Today |
+|---|---|---|
+| SC1 | `git grep -nE '^\s*(function\s+)?cfg\s*\(\)' origin/main -- plugin \| wc -l` | 7 |
+| SC2 | `git grep -nE '^\s*(function\s+)?[a-z_]*(fm\|frontmatter)[a-z_]*\s*\(\)' origin/main -- plugin \| wc -l` | 33 |
+| SC8 | the window median with `c=2` (bundle) | 116,759 |
+
+## Ownership
+
+| Piece | Task |
+|---|---|
+| `loopd-python` and CI on 3.15 | task-001 (merged) |
+| The flag reader and shadow runner (D2), the effects port and its replayable fake | task-003 |
+| The gate-script callee-walk test | task-003, the first task with a core call path |
+| Config schema; `loopd-python` into `GATE_FILES`, as the first task to reach it (Q13) | task-004 |
+| State parser, readers only, no round-trip emitter; task state in `state.json` | task-005 |
+| `AWAITING.json` and `core.render` | task-006 |
+| Human-verb registry; the registry file into `GATE_FILES` | task-007 |
+| Forge reads and the tick cache | task-008 |
+| Planner and metrics | task-009 |
+| Reviewer registry, its own task after task-004 | task-010 |
+| Output style and display spikes | task-011 |
+| Executor dry run | task-012 |
+| Day-14 read; live read after task-005 | task-013; task-014 |
+| `loopd tick`; the JSONL ledger migration | new draft tasks after task-009 (Q7) |
+| One `on`-flip task and one bash-deletion task per verb | drafted when that verb's 14 days pass (Q2) |
