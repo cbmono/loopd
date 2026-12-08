@@ -85,6 +85,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # Python 3.15 and the core's dev tools, as the gate's shards have them: tests/core.test.sh
+      # fails under GITHUB_ACTIONS without either.
+      - name: Python 3.15 for loopd-python
+        id: py
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.15'
+          update-environment: false
+
+      - name: Export LOOPD_PYTHON and install the core's dev tools
+        shell: bash
+        run: |
+          echo "LOOPD_PYTHON=${{ steps.py.outputs.python-path }}" >> "$GITHUB_ENV"
+          "${{ steps.py.outputs.python-path }}" -m pip install --quiet --disable-pip-version-check -r tests/core/requirements-dev.txt
+
       - name: Runner facts
         shell: bash
         run: |

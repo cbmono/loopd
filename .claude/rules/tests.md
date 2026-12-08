@@ -6,7 +6,9 @@ paths:
 # Test conventions
 
 Loads when you read anything under `tests/`. bash harnesses, no framework, no
-build step.
+build step. The one exception is `tests/core/`: pytest files for `plugin/core/`, with ruff and
+mypy strict, pinned in `tests/core/requirements-dev.txt` and run by `tests/core.test.sh`
+inside the suite (it skips by name locally without a Python 3.15 or the tools, and fails in CI).
 
 **Run the harnesses your change touches before pushing — not all of them:**
 

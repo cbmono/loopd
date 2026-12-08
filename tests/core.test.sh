@@ -9,10 +9,9 @@
 # Usage: core.test.sh [--need] — --need runs that skip-or-fail rule alone.
 set -uo pipefail
 
-HERE="$(cd "$(dirname "$0")" && pwd)"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
 # shellcheck source=gate-files-complete.test.sh
-. "$HERE/gate-files-complete.test.sh"
-REPO="$(cd "$HERE/.." && pwd)"
+. "$REPO/tests/gate-files-complete.test.sh"
 SCRIPTS="$REPO/plugin/scripts"
 SHIM="$SCRIPTS/core-shim.sh"
 CFG="$REPO/tests/core/pyproject.toml"

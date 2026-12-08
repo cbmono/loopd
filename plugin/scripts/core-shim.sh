@@ -50,10 +50,9 @@ shift
 mode="$(flag)"
 [ "$mode" != off ] && [ -f "$CORE/__main__.py" ] || exec "$@"
 py="$("$HERE/loopd-python" 2>/dev/null)"; found=$?
+detach() { nohup bash "$HERE/core-shadow.sh" "$inst" "$script" "$@" </dev/null >/dev/null 2>&1 & }
 if [ "$found" -ne 0 ]; then
-  if [ "$found" -ne 3 ]; then
-    nohup bash "$HERE/core-shadow.sh" "$inst" "$script" resolver "$found" </dev/null >/dev/null 2>&1 &
-  fi
+  [ "$found" -eq 3 ] || detach resolver "$found"
   exec "$@"
 fi
 pyc="${XDG_CACHE_HOME:-${HOME:-}/.cache}/loopd/pycache"
@@ -65,6 +64,5 @@ fi
 out="$(mktemp "${TMPDIR:-/tmp}/core-shim.XXXXXX" 2>/dev/null)" || exec "$@"
 "$@" > "$out"; rc=$?
 cat "$out"
-nohup bash "$HERE/core-shadow.sh" "$inst" "$script" run "$py" "$pyc" "$out" "$rc" "$verb" \
-  ${vargs[@]+"${vargs[@]}"} </dev/null >/dev/null 2>&1 &
+detach run "$py" "$pyc" "$out" "$rc" "$verb" ${vargs[@]+"${vargs[@]}"}
 exit "$rc"

@@ -31,10 +31,11 @@ case "$what" in
     ready || exit 0
     "$py" -I -X "pycache_prefix=$pyc" "$HERE/../core" shadow --instance "$inst" --script "$script" \
       --log-dir "$dir" --bash-out "$out" --bash-rc "$rc" "$verb" "$@" </dev/null >/dev/null 2>&1 &
-    pid=$!; n=0
-    while kill -0 "$pid" 2>/dev/null && [ "$n" -lt 20 ]; do sleep 0.1; n=$((n+1)); done
-    if kill -0 "$pid" 2>/dev/null; then kill -9 "$pid" 2>/dev/null; fi
+    pid=$!
+    ( sleep 2; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+    dog=$!
     wait "$pid" 2>/dev/null; x=$?
+    kill "$dog" 2>/dev/null
     [ "$x" -eq 0 ] || line "{\"k\":\"error\",\"verb\":\"$(plain "$verb")\",\"exit\":$x"
     ;;
   resolver)

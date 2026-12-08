@@ -50,6 +50,7 @@ put "$L/refresh/CLAUDE.md.100" 40; put "$L/refresh/CLAUDE.md.200" 40; put "$L/re
 put "$L/refresh/AGENTS.md.900" 20
 put "$L/.pr-cache/o__r__1.json" 90; put "$L/.sessions/listing.json" 90; put "$L/kb.git/HEAD" 90; put "$L/counts.json.4242" 90
 put "$L/.mystery/blob" 90 abcdefghi
+put "$L/.core-diff/2026-10-01.jsonl" 40; put "$L/.core-diff/2026-11-20.jsonl" 20; put "$L/.core-diff/.gitignore" 40 '*'
 printf 'old\n' > "$TMP/outside/far.txt"; old 90 "$TMP/outside/far.txt"
 ln -s "$TMP/outside" "$B/$L/tmp"; ln -s "$TMP/outside/far.txt" "$B/$L/.scratch/link"
 put "tmp/root-scratch.txt" 90
@@ -64,6 +65,8 @@ ok "dry run: removes nothing" "$(has "$L/.scratch/old.txt")" yes
 ok "dry run: one total line" "$(grep -cE '^prune: [0-9]+ files, [0-9]+ bytes$' <<<"$DRY")" 1
 ok "age: a 10-day .scratch file is not listed" "$(would .scratch/new.txt)" 0
 ok "age: a 20-day refresh backup is not listed (30 days)" "$(would refresh/AGENTS.md.900)" 0
+ok "core-diff: a day's record past 30 days is listed, a 20-day one and the .gitignore are not" \
+   "$(would .core-diff/2026-10-01.jsonl)$(would .core-diff/2026-11-20.jsonl)$(would .core-diff/.gitignore)" 100
 ok "kept: .pr-cache is not pruned, and printed kept" "$(would .pr-cache/o__r__1.json)$(grep -cx "kept $L/.pr-cache" <<<"$DRY")" 01
 ok "kept: .sessions, kb.git and counts.json.<pid> are printed kept" \
    "$(grep -cxE "kept $L/(\.sessions|kb\.git|counts\.json\.4242)" <<<"$DRY")" 3
@@ -93,6 +96,8 @@ APP="$(GH_TOUCH="$B/$L/.scratch/touched.txt" bash "$SCRIPT" "$B" --apply 2>/dev/
 ok "apply: prints removed lines and removes them" "$(grep -c "^removed $L/.scratch/old.txt " <<<"$APP")$(has "$L/.scratch/old.txt")" 1no
 ok "apply: a file touched after the scan is re-checked and kept" "$(has "$L/.scratch/touched.txt")" yes
 ok "apply: an emptied subdirectory goes, the table directory stays" "$(has "$L/.scratch/sub")$(has "$L/.scratch")" noyes
+ok "apply: the aged day's record goes, the newer one and the directory's .gitignore stay" \
+   "$(has "$L/.core-diff/2026-10-01.jsonl")$(has "$L/.core-diff/2026-11-20.jsonl")$(has "$L/.core-diff/.gitignore")" noyesyes
 ok "apply: a directory a table directory empties stays (.tick-receipts)" "$(has "$L/.tick-receipts")" yes
 ok "apply: nothing kept, tracked or unowned is removed" \
    "$(has "$L/.pr-cache/o__r__1.json")$(has "$L/.mystery/blob")$(has "$L/.scratch/tracked.txt")$(has "$L/.handoffs/.gitignore")" yesyesyesyes
