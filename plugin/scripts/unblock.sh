@@ -2,11 +2,12 @@
 #
 # unblock.sh — return one `blocked` task to `ready`, carrying the person's decision.
 #
-#   Usage: unblock.sh [--instance DIR] <task-doc> [--decision | --grant <words>...]
+#   Usage: unblock.sh [--instance DIR] [--no-publish] <task-doc> [--decision | --grant <words>...]
 #
 # No --decision: print last_blocker and the escalation note, write nothing. With one: a
 # `# Notes` line stamped `by <login>`, stall_count 0, status ready, committed as the human.
 # --grant: only the `grant — (at <status>) …` line, on any status, committed and pushed the same way.
+# --no-publish: the write only, no commit, push or rebuild (answer.sh --no-publish passes it).
 # Exit: 0 done · 1 refused, one sentence · 2 usage · 3 a write failed, or the doc was dirty
 #       4 committed, but the commit or push failed — nothing forced. Reasoning: interactive-board/task-003.
 set -uo pipefail
@@ -18,10 +19,11 @@ refuse() { echo "$*"; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "unblock: python3 is required" >&2; exit 2; }
 . "$HERE/lib/rerender-awaiting.sh" || exit 2
 
-inst="."; doc=""; decided=0; kind=unblocked; words=()
+inst="."; doc=""; decided=0; kind=unblocked; words=(); nopub=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || usage; inst="$2"; shift 2 ;;
+    --no-publish) nopub=1; shift ;;
     --decision) decided=1; shift; words+=("$@"); break ;;
     --grant)    decided=1; kind=grant; shift; words+=("$@"); break ;;
     -h|--help)  usage ;;
@@ -114,6 +116,7 @@ PY
 if [ "$kind" = grant ]; then subj="grant on $task"; echo "grant recorded on $task: $decision"
 else subj="unblock $task"; echo "unblocked $task: back to ready with your decision — the next tick dispatches it."; fi
 
+[ "$nopub" -eq 0 ] || { echo "written, not committed (--no-publish)"; exit 0; }
 root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "not a git work tree: nothing committed"; exit 0; }
 ( cd "$root" && bash "$HERE/commit-as.sh" human "docs: $subj" --stage -- "$dir/$(basename "$doc")" >/dev/null ) ||
   { echo "unblock: recorded, but the commit failed — commit it by hand" >&2; exit 4; }

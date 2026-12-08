@@ -16,6 +16,7 @@
 # unblock.sh: no status, no list, no promotion.
 # No Q<n> ⇒ the first unanswered entry. A bare integer is an option of its `### Q<n>` block.
 # `--text-file` reads the answer from a file, so no caller has to put free text in an argument.
+# `--no-publish`, before the answer in every mode: write only — no commit, push, `.tick-wanted` touch or rebuild (reply.sh publishes).
 # `later` appends `<task path>#Q<n>` to AB_ANSWER_LATER; neither it nor `more` edits a tracked file.
 # A recorded answer, decision, grant or unblock touches the `.tick-wanted` marker (tick-wanted.sh); it spawns nothing.
 # A `blocked` task with no Q<n> goes to unblock.sh: no words show the blocker, words are the
@@ -36,12 +37,13 @@ usage() { sed -n '5,7p' "$0" >&2; exit 2; }
 refuse() { echo "$*"; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "answer: python3 is required" >&2; exit 2; }
 
-inst="."; inst_set=0; doc=""; label=""; forced=0; first=0; grant=0; words=(); text_file=""; batch_file=""
+inst="."; inst_set=0; doc=""; label=""; forced=0; first=0; grant=0; words=(); text_file=""; batch_file=""; nopub=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || usage; inst="$2"; inst_set=1; shift 2 ;;
     --first)    first=1; shift ;;
     --grant)    grant=1; shift ;;
+    --no-publish) nopub=1; shift ;;
     --batch-file) [ $# -eq 2 ] || usage; batch_file="$2"; shift 2 ;;
     --text)     forced=1; shift; words+=("$@"); break ;;
     --text-file) [ $# -eq 2 ] || usage; forced=1; text_file="$2"; words=(file); shift 2 ;;
@@ -70,6 +72,7 @@ task="$(basename "$doc" .md)"
 # above the document holding instance.config.json, never the git toplevel.
 wanted() {
   local b="$inst"
+  [ "$nopub" -eq 0 ] || return 0
   if [ "$inst_set" -eq 0 ]; then
     b="$(cd "$(dirname "${1:-$doc}")" && pwd -P)"
     while [ "$b" != / ] && [ ! -f "$b/instance.config.json" ]; do b="$(dirname "$b")"; done
@@ -77,12 +80,13 @@ wanted() {
   bash "$HERE/tick-wanted.sh" touch --instance "$b" --by answer >/dev/null 2>&1
 }
 # unblocked <unblock.sh args> — a recorded grant or decision (exit 0, or 4: committed) wants a tick.
-unblocked() { local rc; bash "$HERE/unblock.sh" --instance "$inst" "$doc" "$@"; rc=$?; case $rc in 0|4) wanted ;; esac; exit "$rc"; }
+unblocked() { local rc np=(); [ "$nopub" -eq 0 ] || np=(--no-publish); bash "$HERE/unblock.sh" --instance "$inst" ${np[@]+"${np[@]}"} "$doc" "$@"; rc=$?; case $rc in 0|4) wanted ;; esac; exit "$rc"; }
 
 # publish <subject> <doc>... — commit the documents as the human, push it, re-render the queue and the snapshot.
 publish() {
   local subject="$1" dir root rc p paths=()
   shift
+  [ "$nopub" -eq 0 ] || { echo "written, not committed (--no-publish)"; exit 0; }
   for p in "$@"; do paths+=("$(cd "$(dirname "$p")" && pwd -P)/$(basename "$p")"); done
   dir="$(dirname "${paths[0]}")"
   wanted "${paths[0]}"

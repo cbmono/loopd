@@ -2,17 +2,19 @@
 #
 # promote.sh — promote the named draft tasks to `ready` in one commit authored as the human.
 #
-#   Usage: promote.sh <task-doc>...
+#   Usage: promote.sh [--no-publish] <task-doc>...
 #
 # All or nothing: a task that is not `draft`, has no acceptance_criteria, has any open_questions
 # entry (answered but unfolded included) or uncommitted changes refuses the whole call, nothing
 # written. Only the `status:` line changes; commit-as.sh re-renders AWAITING.md once for the commit.
+# `--no-publish` writes the status lines and stops: no commit, push or rebuild (reply.sh publishes).
 # Exit: 0 done · 1 refused, one line per task · 2 usage · 3 a write failed, nothing committed
 #       4 committed, but the push failed — nothing forced. Reasoning: session-friction/task-002.
 set -uo pipefail
 unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+nopub=0; [ "${1:-}" != --no-publish ] || { nopub=1; shift; }
 [ $# -ge 1 ] || { sed -n '5p' "$0" >&2; exit 2; }
 case "$1" in -*) sed -n '5p' "$0" >&2; exit 2 ;; esac
 command -v python3 >/dev/null 2>&1 || { echo "promote: python3 is required" >&2; exit 2; }
@@ -60,6 +62,7 @@ PY
 
 n=${#docs[@]}; names=""
 for d in "${docs[@]}"; do names="${names:+$names, }$(basename "$d" .md)"; done
+[ "$nopub" -eq 0 ] || { echo "promoted $names, not committed (--no-publish)"; exit 0; }
 subj="docs: promote $names to ready"
 [ ${#subj} -le 72 ] || subj="docs: promote $n tasks to ready"
 ( cd "$root" && bash "$HERE/commit-as.sh" human "$subj" --stage -- "${docs[@]}" >/dev/null ) || {
