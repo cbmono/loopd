@@ -288,8 +288,8 @@ assess() {
     open\ *)
       ts="${disk#open }"
       rm -f "$inst/$AB_TICK_START/facts"
-      wrote="$(bash "$HERE/tick-delta.sh" record --instance "$inst" --tick "$ts" \
-        --close "dead — $tick session $short $state with its entry open (tick-reap)")" \
+      wrote="$(bash "$HERE/ledger-close.sh" "dead — $tick session $short $state with its entry open (tick-reap)" \
+        --instance "$inst" --tick "$ts")" \
         && [ "${wrote#closed: * — commit }" != "$wrote" ] \
         || { echo "tick-reap: could not close the dead tick's entry at $ts — the lock stays." >&2; exit 2; }
       commit_close "${wrote#closed: * — commit }"

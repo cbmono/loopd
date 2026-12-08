@@ -47,6 +47,7 @@ kb-sweep-due.sh writing stamps the sweep cadence the tick obeys
 kb-sync.sh writing commits and pushes the knowledge repo
 kb-usage.sh writing stores the citation record the reflector reads
 kb-words.sh read-only
+ledger-close.sh writing inserts a tick's close line into the tick ledger and deletes its facts fragment
 ledger-fold.sh writing folds the flat tick ledger into its shards, commits, rebases and pushes
 ledger.sh writing appends a ledger entry to a knowledge doc
 link-repos.sh writing links repos/ and marks each repo's git dir outside the bundle

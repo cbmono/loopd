@@ -49,7 +49,8 @@ One package, `plugin/core`. Each module has one job.
   never config (D14) or PR state (D6).
 - **No long-lived server.** Every call is one process that exits. No daemon, no socket.
 - **Lock and reaper kept.** The `O_EXCL` tick lock (`tick-lock.sh`, `set -o noclobber`) and
-  the reaper (`tick-reap.sh`) stay bash and unchanged.
+  the reaper (`tick-reap.sh`) stay bash. The reaper closes a dead tick's entry through
+  `ledger-close.sh`, not `tick-delta.sh`, so the gate walk from `reply.sh` reaches no PR read.
 - **Ledger.** The tick ledger moves to append-only JSONL. Migration of today's
   `.loopd/log/<YYYY-MM>.md` shards:
   1. Closed months stay as written. No converter rewrites them.
@@ -57,6 +58,8 @@ One package, `plugin/core`. Each module has one job.
   3. `render` writes that month's `.md` from the JSONL, so every reader keeps reading `.md`.
   4. `tick-delta.sh ledger-target` points at the JSONL; a `close:` still joins its open
      line in whichever file holds it.
+  5. The close writer is `ledger-close.sh` (`tick-delta.sh record --close` forwards to it). It
+     is on the gated walk (`reply.sh` → `tick-reap.sh`), so it stays bash and calls no shim.
 
 ## Flags and the shadow contract
 
