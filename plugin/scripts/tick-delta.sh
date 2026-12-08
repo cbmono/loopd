@@ -12,7 +12,7 @@
 #
 # `own` records a PR comment the tick itself posted (step 4's agreement comment), keyed by the
 # id the POST returned, never by login: one file per id under AB_OWN_COMMENTS naming its task
-# and PR. That PR's read leaves those ids out of `comments=` and the wait start; `record` drops an entry
+# and PR. That PR's read leaves those ids out of `comments=` and, with no trigger, the wait start; `record` drops an entry
 # whose task is no longer `in-review`. A missing or unreadable set filters nothing: a DELTA.
 # `ledger-target` prints, bundle-relative, the file a ledger line is appended to: the flat
 # ledger while it exists, else the current UTC month's shard, created bare when missing.
@@ -94,8 +94,10 @@
 #   wait-expired <url> <comment id>
 #                           an OPEN PR on an `in-review` task whose repo has a `configured`
 #                           reviewer (resolve-reviewer.sh --configured, exit 2 ⇒ exit 2), whose
-#                           newest comment is reviewerWaitMinutes old with no later review by that
-#                           login: a wait ending with time alone is a DELTA once per crossing.
+#                           wait is reviewerWaitMinutes old with no later review by that login.
+#                           It starts at the newest of the last 20 comments that is its trigger
+#                           (`own` ones too), else the newest not `own`; the id names it: a wait
+#                           ending with time alone is a DELTA once per crossing.
 #                           Read from the `pr` request; `record` keeps the first read's lines.
 #                           TICK_DELTA_NOW (epoch) overrides the clock. Step 4's review-next.sh decides.
 #   web queue               not a line: an unconsumed web-board entry (web-queue.sh pending)
@@ -759,9 +761,10 @@ def own($tg; $rl): $tg != "" and type == "object" and (.body | type) == "string"
 | ($p.commits.nodes // [] | last) as $c
 | ($p.comments.nodes | if type == "array" then . else [] end) as $ks
 | ($ENV.TICK_DELTA_OWN // "" | split(" ") | map(select(. != ""))) as $ids
-| ([$ks[] | select(mine($ids) | not)] | last) as $ln
-| (if $ln != null then $ln elif ($ks | length) >= 20 then $ks[0] else null end) as $l
 | ($ENV.TICK_DELTA_TRIGGER // "" | trim) as $tg
+| ([$ks[] | select(own($tg; $ENV.TICK_DELTA_REVIEWER // "-"))] | last) as $lt
+| ([$ks[] | select(mine($ids) | not)] | last) as $ln
+| (if $lt != null then $lt elif $ln != null then $ln elif ($ks | length) >= 20 then $ks[0] else null end) as $l
 | ([$ks[] | select(own($tg; $ENV.TICK_DELTA_REVIEWER // "-") or mine($ids) | not)] | last) as $kn
 | (if $kn != null then $kn elif ($ks | length) >= 20 then $ks[0] else null end) as $k
 | ($c.commit.statusCheckRollup.contexts // {totalCount: 0, nodes: []}) as $x
