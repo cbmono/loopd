@@ -147,6 +147,14 @@ A test walks the four scripts' callees and fails on any call into the shim, `loo
 - Reads from a `GATE_FILES` path bypass it and read live at the PR head.
 - A caller outside a tick has no tick id and reads live.
 - Forge shadow compares on recorded fixtures only, never live (D24).
+- `tick-delta.sh` is the one reader wired (Q4): it reads every PR of the tick in one
+  `core-shim.sh … forge lines` call, whose bash half is `forge-pr.sh` (one request per PR, as
+  before). `off` and `shadow` run that bash alone; `on` runs the core: one aliased query, one
+  follow-up page past 100 threads or status contexts, and past that a `truncated` CAUSE that
+  fails the read closed (D22).
+- `forge-cache.sh drop` removes a PR's entry on the tick's own comment (`tick-delta.sh own`)
+  and merge (`tick-merge-mark.sh`). No tick-time script pushes a PR branch today.
+- Contract: `tests/forge.test.sh` and `tests/core/test_forge.py` on `tests/fixtures/forge/`.
 
 ## Render (Q10, D18)
 
