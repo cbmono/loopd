@@ -1794,8 +1794,33 @@ EOF
 # RUNS is judged — directly, or as a shell's first operand past flags, assignments and
 # wrappers — so the main thread, an agent's `commit-as.sh <role>` whose message names any of
 # them, and reading or grepping them all pass. A `claude` prompt naming one fails closed: the
-# session it starts has no `agent_type`.
-_human_script() { case "${1##*/}" in promote.sh|answer.sh|unblock.sh|reply.sh) return 0 ;; esac; return 1; }
+# session it starts has no `agent_type`. THE SCRIPTS are the `hook` column of the verb registry,
+# `plugin/data/verbs.tsv`, which `plugin/core` reads too; a missing or unparseable registry keeps
+# today's four.
+VERB_REGISTRY="${CLAUDE_PLUGIN_ROOT:-${_self%/hooks/*}}/data/verbs.tsv"
+HUMAN_SCRIPTS="promote.sh answer.sh unblock.sh reply.sh"
+_load_human_scripts() {
+  local line v r c h got="" seen=" " first=1 tab=$'\t' az=abcdefghijklmnopqrstuvwxyz
+  [ -f "$VERB_REGISTRY" ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    if [ "$first" = 1 ]; then [ "$line" = "verb${tab}class${tab}hook" ] || return 0; first=0; continue; fi
+    case "$line" in *"$tab"*"$tab"*"$tab"*) return 0 ;; *"$tab"*"$tab"*) ;; *) return 0 ;; esac
+    v="${line%%"$tab"*}"; r="${line#*"$tab"}"; c="${r%%"$tab"*}"; h="${r#*"$tab"}"
+    case "$v" in [$az]*) ;; *) return 0 ;; esac
+    case "$v" in *[!${az}0123456789-]*) return 0 ;; esac
+    case "$seen" in *" $v "*) return 0 ;; esac
+    seen="$seen$v "
+    case "$c" in human|agent) ;; *) return 0 ;; esac
+    [ "$h" = - ] && continue
+    case "$h" in [$az]*.sh) ;; *) return 0 ;; esac
+    case "${h%.sh}" in *[!${az}0123456789-]*) return 0 ;; esac
+    [ "$c" = human ] || return 0
+    got="$got $h"
+  done < "$VERB_REGISTRY"
+  [ "$first" = 0 ] || return 0
+  HUMAN_SCRIPTS="${got# }"
+}
+_human_script() { case " $HUMAN_SCRIPTS " in *" ${1##*/} "*) return 0 ;; esac; return 1; }
 _runs_as_human() { # <command word> <stage> -> 0 when it runs a _human_script, or commit-as.sh with the role human
   local c="$1" w prev="" seen=0 next=0
   while IFS= read -r w; do
@@ -1823,14 +1848,17 @@ EOT
 
 rule_agent_commits_as_human() {
   agent_type_refused --tick || return 1
-  case "$1" in *promote.sh*|*answer.sh*|*unblock.sh*|*reply.sh*|*commit-as.sh*) ;; *) return 1 ;; esac
-  local stage c
+  _load_human_scripts
+  local stage c s hit="" names=""
+  for s in $HUMAN_SCRIPTS commit-as.sh; do case "$1" in *"$s"*) hit=1 ;; esac; done
+  [ -n "$hit" ] || return 1
+  for s in $HUMAN_SCRIPTS; do names="$names\`$s\`, "; done
   while IFS= read -r stage; do
     [ -n "$stage" ] || continue
     c="$(first_word "$stage")" || continue
-    case "$c" in promote.sh|answer.sh|unblock.sh|reply.sh|commit-as.sh|bash|sh|zsh|dash|ksh|source|.|eval|claude) ;; *) continue ;; esac
+    _human_script "$c" || case "$c" in commit-as.sh|bash|sh|zsh|dash|ksh|source|.|eval|claude) ;; *) continue ;; esac
     if _runs_as_human "$c" "$stage"; then
-      printf '`promote.sh`, `answer.sh`, `unblock.sh`, `reply.sh` and `commit-as.sh human` commit under the human'"'"'s name, and promotion and answers are the human'"'"'s, so a session with an `agent_type` may not run them. Leave it to the main thread: the human types `prom` or `/loopd:answer`, or runs the script in their own terminal. Commit your own work as your role: `commit-as.sh <role>`.'
+      printf '%s`commit-as.sh human` commit under the human'"'"'s name, and promotion and answers are the human'"'"'s, so a session with an `agent_type` may not run them. Leave it to the main thread: the human types `prom` or `/loopd:answer`, or runs the script in their own terminal. Commit your own work as your role: `commit-as.sh <role>`.' "${names:+${names%, } and }"
       return 0
     fi
   done <<EOF

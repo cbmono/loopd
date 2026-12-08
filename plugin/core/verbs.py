@@ -1,13 +1,71 @@
-"""The registry of core verbs. Only a read-only verb may be shadowed."""
+"""The core verbs, and the registry every one of them must be in. Only a read-only verb may be
+shadowed, and a human verb never runs here."""
 
-from collections.abc import Callable, Sequence
+import re
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 import config
 from effects import Effects
 
 PLUGIN = Path(__file__).resolve().parent.parent
+REGISTRY = PLUGIN / "data" / "verbs.tsv"
+SHADOW = "shadow"
+HEADER = "verb\tclass\thook"
+NAME = re.compile(r"[a-z][a-z0-9-]*")
+HOOK = re.compile(r"-|[a-z][a-z0-9-]*\.sh")
+
+Class = Literal["human", "agent"]
+
+
+@dataclass(frozen=True)
+class Row:
+    cls: Class
+    hook: str | None
+
+
+def parse(text: str) -> dict[str, Row] | None:
+    lines = text.split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    if not lines or lines[0] != HEADER:
+        return None
+    rows: dict[str, Row] = {}
+    for line in lines[1:]:
+        fields = line.split("\t")
+        if len(fields) != 3:
+            return None
+        verb, cls, hook = fields
+        if not NAME.fullmatch(verb) or verb in rows or not HOOK.fullmatch(hook):
+            return None
+        if cls == "agent" and hook == "-":
+            rows[verb] = Row("agent", None)
+        elif cls == "human":
+            rows[verb] = Row("human", None if hook == "-" else hook)
+        else:
+            return None
+    return rows
+
+
+def load(fx: Effects) -> dict[str, Row] | None:
+    try:
+        text = fx.read(REGISTRY)
+    except OSError, UnicodeDecodeError:
+        return None
+    return None if text is None else parse(text)
+
+
+def refusal(registry: Mapping[str, Row] | None, name: str) -> str | None:
+    if registry is None:
+        return f"the verb registry {REGISTRY} is missing or unparseable"
+    row = registry.get(name)
+    if row is None:
+        return f"{name} is not in the verb registry"
+    if row.cls == "human":
+        return f"{name} is a human verb, never run by the core"
+    return None
 
 
 @dataclass(frozen=True)

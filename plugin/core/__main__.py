@@ -7,7 +7,7 @@ from pathlib import Path
 
 from effects import RealEffects
 from shadow import Request, shadow
-from verbs import VERBS, Result
+from verbs import SHADOW, VERBS, Result, load, refusal
 
 USAGE = """usage: core --version
        core [--instance DIR] <verb> [arg...]
@@ -27,7 +27,7 @@ def options(argv: Sequence[str]) -> tuple[dict[str, str], list[str]]:
 
 def main(argv: Sequence[str]) -> int:
     opts, rest = options(["version"] if list(argv) == ["--version"] else argv)
-    shadowed = rest[:1] == ["shadow"]
+    shadowed = rest[:1] == [SHADOW]
     if shadowed:
         more, rest = options(rest[1:])
         opts |= more
@@ -35,11 +35,17 @@ def main(argv: Sequence[str]) -> int:
         print(USAGE, file=sys.stderr)
         return 2
     name, args = rest[0], rest[1:]
+    fx = RealEffects()
+    registry = load(fx)
+    for verb in [SHADOW, name] if shadowed else [name]:
+        why = refusal(registry, verb)
+        if why is not None:
+            print(f"core: {why}", file=sys.stderr)
+            return 2
     spec = VERBS.get(name)
     if spec is None:
         print(f"core: unknown verb: {name}", file=sys.stderr)
         return 2
-    fx = RealEffects()
     instance = Path(opts.get("instance", "."))
     stdin = sys.stdin.read() if spec.stdin else ""
     if not shadowed:
