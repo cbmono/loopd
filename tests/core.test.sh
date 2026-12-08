@@ -154,7 +154,7 @@ WRAPPERS="$(printf '%s' "$WRAPPERS" | tr '\n' ' ')"
 strays() { # <tree> — scripts and hooks naming the shim or the runner that are not a cfg() wrapper or the state seam
   (cd "$1" && grep -rlE 'core-(shim|shadow)\.sh' plugin/scripts plugin/hooks 2>/dev/null) | LC_ALL=C sort | while IFS= read -r f; do
     case "$f" in plugin/scripts/core-shim.sh|plugin/scripts/core-shadow.sh) continue ;; esac
-    [ "$f" != plugin/scripts/required-checks.sh ] || ! grep -E 'core-(shim|shadow)\.sh' "$1/$f" | grep -qv '^plugin/scripts/' || echo "$f"
+    [ "$f" != plugin/scripts/required-checks.sh ] || [ -z "$(grep -E 'core-(shim|shadow)\.sh' "$1/$f" | grep -v '^plugin/scripts/')" ] || echo "$f"
     [ "$f" != plugin/scripts/required-checks.sh ] || continue
     case "$WRAPPERS" in *" $f "*) ;; *) echo "$f" ;; esac
   done

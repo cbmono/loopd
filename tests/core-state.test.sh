@@ -42,6 +42,8 @@ fn() { # <script> <name>... — each named definition as written there: the shor
     printf '%s' "$text"
   done
 }
+left() { local n=0 f; for f in "$TMPDIR"/core-state.*; do [ ! -e "$f" ] || n=$((n+1)); done; echo "$n"; }
+gone() { local i=0; while [ "$i" -lt 50 ] && [ "$(left)" != 0 ]; do sleep 0.1; i=$((i+1)); done; left; }
 keys() { sed -n 's/^\([a-z_][a-z0-9_]*\):.*/\1/p' "$1" | sort -u; echo absent_key; }
 record() { cat "$1/.loopd/.core-diff/$DAY.jsonl" 2>/dev/null; }
 settle() { # <bundle> <jq filter> [<tenths>] — waits for a record line the filter selects
@@ -125,9 +127,8 @@ done
 ok "every call of the eight ported scripts' readers is counted, and none diverges" \
   "$(settle "$B" ".k == \"run\" and .verb == \"state\" and .runs == $total" 300)|$(record "$B" | jq -s '[.[] | select(.k != "run")] | length')" "yes|0"
 echo "        compared: $total calls, $(record "$B" | jq -s '[.[] | select(.k == "run")] | last | .div') divergences"
-record "$B" | jq -c 'select(.k == "div") | [.script, .key, .bash, .core]' | head -5 | sed 's/^/        /'
+record "$B" | jq -s -c '[.[] | select(.k == "div") | [.script, .key, .bash, .core]] | .[:5][]' | sed 's/^/        /'
 ok "…in eight batches, one per script run" "$(record "$B" | jq -s '[.[] | select(.k == "run")] | length')" 8
-gone() { local i=0; while [ "$i" -lt 50 ] && ls "$TMPDIR" | grep -q '^core-state\.'; do sleep 0.1; i=$((i+1)); done; ls "$TMPDIR" | grep -c '^core-state\.'; }
 ok "…and the captures are removed" "$(gone)" 0
 
 echo "== 4. a real script run: the bash answers, the shadow is one detached batch =="
@@ -155,7 +156,7 @@ rm -rf "$R/.loopd/.core-diff" "$TMPDIR"/core-state.*
 got="$(cd "$R" && bash "$P/scripts/question-sweep.sh" 2>&1; echo "rc=$?")"; sleep 1
 ok "resolver exit 3: stdout, stderr and exit code are the bash's" "$got" "$want"
 ok "…nothing is captured and nothing recorded, not even a resolver failure" \
-  "$(ls "$TMPDIR" | grep -c '^core-state\.')|$([ -e "$R/.loopd/.core-diff" ] && echo yes || echo no)" "0|no"
+  "$(left)|$([ -e "$R/.loopd/.core-diff" ] && echo yes || echo no)" "0|no"
 printf '#!/bin/sh\nexit 2\n' > "$P/scripts/loopd-python"
 got="$(cd "$R" && bash "$P/scripts/question-sweep.sh" 2>&1; echo "rc=$?")"
 ok "resolver exit 2: the bash still answers" "$got" "$want"
