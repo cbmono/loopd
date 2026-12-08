@@ -32,7 +32,7 @@ answer() { # <command> -> the hook's full answer to a role agent
 verdict() { # <command> -> allow | deny:<rule>
   local out; out="$(answer "$1")"
   [ -n "$out" ] || { printf allow; return; }
-  printf 'deny:%s' "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$out" | sed -n 's/.*rule `\([a-z_]*\)`.*/\1/p' | head -1)"
+  printf 'deny:%s' "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$out" | sed -n 's/.*rule `\([a-z_]*\)` refused.*/\1/p')"
 }
 four() { # promote, add-task, reply, commit-as.sh human
   printf '%s %s %s %s' "$(verdict "bash $S/promote.sh p t")" "$(verdict "bash $S/add-task.sh p d")" \
