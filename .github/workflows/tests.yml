@@ -131,6 +131,13 @@ jobs:
         shell: bash
         run: echo "LOOPD_PYTHON=${{ steps.py.outputs.python-path }}" >> "$GITHUB_ENV"
 
+      # ruff, mypy and pytest for plugin/core, into that 3.15: tests/core.test.sh fails here
+      # without them (it only skips on a machine that is not CI).
+      - name: Install the core's dev tools
+        shell: bash
+        run: |
+          "${{ steps.py.outputs.python-path }}" -m pip install --quiet --disable-pip-version-check -r tests/core/requirements-dev.txt
+
       # The runner's shape, printed on every run so a timing or a tool-behaviour change
       # can be read against the image that produced it — the 2026-10-09 measurement above
       # is only comparable because #366 recorded nproc and the tool versions beside it.

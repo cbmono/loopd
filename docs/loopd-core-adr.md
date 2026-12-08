@@ -79,8 +79,14 @@ as `off` with one stderr line (D5).
 **Divergence record (Q11, D7):** daily files `.loopd/.core-diff/<date>.jsonl` in a
 self-ignoring directory, aged out whole by `prune-state.sh`.
 
-- Per day and per verb: a run count and a divergence count.
-- Per divergence: the script, the key or path, and both outputs, each truncated to 2 KB.
+- Per day and per verb: a run count and a divergence count, carried on a `run` line per run
+  (`runs` and `div` so far that day; the last one is the count).
+- Per divergence, a `div` line: the verb, the time, the input hash (argv, stdin and the files
+  the core read), the script, the key or path, and both outputs, each truncated to 2 KB.
+- A core that exits non-zero, or is killed at 2 s (exit 137), leaves an `error` line and no
+  `run` line, so that day counts no run for it.
+- The shim forwards no stdin: reading it would take a calling loop's input. The hash covers
+  the empty stdin the core gets.
 
 **The 14-day window** counts only days with at least one run for that verb. A day with no run
 (flag `off`, no interpreter) does not count toward 14.

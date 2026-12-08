@@ -35,3 +35,7 @@ tmp/
 # without it. (`claude plugin test` and `validate` write neither, measured 2026-10-28.)
 /plugin/.claude-plugin/types/
 /plugin/tsconfig.json
+
+# Bytecode from a hand-run python or pytest over plugin/core; the core itself writes to a
+# pycache prefix outside the checkout (docs/loopd-core-adr.md).
+__pycache__/

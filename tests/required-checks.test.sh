@@ -300,6 +300,12 @@ for f in $GATES; do
   says   "  ...and names it" "edits the merge gate itself ($f)"
 done
 
+setup; checks "pass	Build"; declared "Build"; diff_files "src/app.ts" "plugin/core/brand_new.py"
+expect "PR adds a core file GATE_FILES names only by its plugin/core/ prefix -> human decision" 4
+says   "  ...and names it" "edits the merge gate itself (plugin/core/brand_new.py)"
+setup; checks "pass	Build"; declared "Build"; diff_files "docs/plugin/core/notes.md" "plugin/corelib/x.py" "plugin/core"
+expect "a path that only contains or resembles the prefix -> unaffected" 0
+
 setup; checks "pass	Build"; declared "Build"; diff_files "src/app.ts" "README.md"
 expect "PR touches unrelated files -> unaffected" 0
 
