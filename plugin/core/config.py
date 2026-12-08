@@ -24,7 +24,7 @@ def load(fx: Effects, path: Path) -> object:
     try:
         text = fx.read(path)
         return None if text is None else json.loads(text)
-    except (OSError, ValueError):
+    except OSError, ValueError:
         return None
 
 
@@ -119,4 +119,3 @@ def resolve(fx: Effects, instance: Path, args: Sequence[str]) -> tuple[int, str]
     if mode == "json":
         return (0, json.dumps(val, separators=(",", ":")) + "\n")
     return (0, render(val) + "\n")
-
