@@ -6,6 +6,7 @@
 # passes its stdout, stderr and exit code through, then starts core-shadow.sh detached. on runs
 # plugin/core alone. With no interpreter (loopd-python exit 3) or no plugin/core it runs the bash
 # command alone and says nothing. <caller> is relative to the plugin root (scripts/kb-sync.sh).
+# forge shadows on recorded fixtures only (D24): its shadow is the bash command alone.
 # Exit: the command's own · 2 usage. Reasoning: docs/loopd-core-adr.md. Tests: tests/core.test.sh.
 set -uo pipefail
 unset CDPATH
@@ -54,6 +55,7 @@ shift
 
 mode="$(flag)"
 [ "$mode" != off ] && [ -f "$CORE/__main__.py" ] || exec "$@"
+[ "$mode" = on ] || [ "$verb" != forge ] || exec "$@"
 py="$("$HERE/loopd-python" 2>/dev/null)"; found=$?
 detach() { nohup bash "$HERE/core-shadow.sh" "$inst" "$script" "$@" </dev/null >/dev/null 2>&1 & }
 if [ "$found" -ne 0 ]; then

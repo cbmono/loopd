@@ -1,13 +1,15 @@
-"""The one port for side effects: git, claude and the filesystem, with a replayable fake."""
+"""The one port for side effects: git, claude, gh and the filesystem, with a replayable fake."""
 
+import contextlib
 import fcntl
+import os
 import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol, get_args
 
-Tool = Literal["git", "claude"]
+Tool = Literal["git", "claude", "gh"]
 
 
 @dataclass(frozen=True)
@@ -23,6 +25,10 @@ class Effects(Protocol):
     def read(self, path: Path) -> str | None: ...
 
     def append(self, path: Path, build: Callable[[str], str]) -> None: ...
+
+    def write(self, path: Path, text: str) -> None: ...
+
+    def remove(self, path: Path) -> None: ...
 
 
 class RealEffects:
@@ -44,10 +50,20 @@ class RealEffects:
             handle.seek(0)
             handle.write(build(handle.read()))
 
+    def write(self, path: Path, text: str) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        part = path.with_name(f"{path.name}.{os.getpid()}")
+        part.write_text(text, encoding="utf-8")
+        part.replace(path)
+
+    def remove(self, path: Path) -> None:
+        with contextlib.suppress(FileNotFoundError):
+            path.unlink()
+
 
 @dataclass(frozen=True)
 class Call:
-    op: Literal["run", "read", "append"]
+    op: Literal["run", "read", "append", "write", "remove"]
     args: tuple[str, ...]
     result: Completed | str | None
 
@@ -76,6 +92,14 @@ class Recording:
 
         self.inner.append(path, record)
         self.tape.append(Call("append", (str(path), seen[0]), seen[1]))
+
+    def write(self, path: Path, text: str) -> None:
+        self.inner.write(path, text)
+        self.tape.append(Call("write", (str(path), text), None))
+
+    def remove(self, path: Path) -> None:
+        self.inner.remove(path)
+        self.tape.append(Call("remove", (str(path),), None))
 
 
 class ReplayMismatch(Exception):
@@ -122,3 +146,9 @@ class Replay:
             raise ReplayMismatch(
                 f"call {self.at - 1}: appended {added!r}, tape has {call.result!r}"
             )
+
+    def write(self, path: Path, text: str) -> None:
+        self._next("write", (str(path), text))
+
+    def remove(self, path: Path) -> None:
+        self._next("remove", (str(path),))

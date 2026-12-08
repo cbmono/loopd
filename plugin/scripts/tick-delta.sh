@@ -279,6 +279,7 @@ if [ "$cmd" = own ]; then
   mkdir -p "$od" 2>/dev/null && { [ -e "$od/.gitignore" ] || printf '*\n' > "$od/.gitignore"; } 2>/dev/null \
     && printf '%s\n%s\n' "$own_task" "$own_pr" > "$od/$own_id" 2>/dev/null \
     || { echo "tick-delta: cannot write $od/$own_id" >&2; exit 2; }
+  bash "$(dirname "${BASH_SOURCE[0]}")/forge-cache.sh" drop --instance "$inst" "$own_pr" 2>/dev/null
   printf '%s\n' "$AB_OWN_COMMENTS/$own_id"
   exit 0
 fi
@@ -622,6 +623,12 @@ owes4() { # <the walk's pr, wait-expired, session and due lines>; stdin `<status
   return 1
 }
 SESS="$(dirname "${BASH_SOURCE[0]}")/agent-sessions.sh"
+SHIM="$(dirname "${BASH_SOURCE[0]}")/core-shim.sh"
+FORGE_PR="$(dirname "${BASH_SOURCE[0]}")/forge-pr.sh"
+tick_id() { # the claimant of the held tick lock, `-` when none: the forge cache's key
+  awk '!/^#/ && index($0, "claimant:") == 1 { sub(/^[^:]*:[[:space:]]*/, ""); print; exit }' "$inst/$AB_LOCK" 2>/dev/null \
+    | grep -xE 'tick-[0-9]{8}T[0-9]{6}Z-[0-9a-z]+' || echo -
+}
 RESOLVE_REVIEWER="$(dirname "${BASH_SOURCE[0]}")/resolve-reviewer.sh"
 REVIEW_CONFIG="$(dirname "${BASH_SOURCE[0]}")/resolve-review-config.sh"
 MHOLD="$(dirname "${BASH_SOURCE[0]}")/merge-hold.sh"
@@ -647,98 +654,6 @@ steps_line() {
   [ "$step5" = 1 ] && out="$out $STEPS_DIR/step-5-reflect-merges.md"
   [ "$step6" = 1 ] && out="$out $STEPS_DIR/step-6-close-projects.md"
   printf 'steps:%s\n' "$out"
-}
-
-CTX_NODES='totalCount pageInfo{hasNextPage endCursor} nodes{__typename
-    ... on CheckRun{name status conclusion isRequired(pullRequestNumber:$n)}
-    ... on StatusContext{context state description isRequired(pullRequestNumber:$n)}}'
-PR_QUERY='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){
-  state headRefOid reviewDecision mergeable mergeStateStatus reviews(last:1){totalCount nodes{id state submittedAt author{login}}}
-  reviewThreads(first:100){totalCount pageInfo{hasNextPage endCursor} nodes{isResolved}}
-  comments(last:20){nodes{id databaseId author{login __typename} body createdAt}}
-  commits(last:1){nodes{commit{committedDate statusCheckRollup{contexts(first:100){'"$CTX_NODES"'}}}}}}}}'
-CTX_PAGE='query($o:String!,$r:String!,$n:Int!,$c:String!){repository(owner:$o,name:$r){pullRequest(number:$n){
-  headRefOid commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100,after:$c){'"$CTX_NODES"'}}}}}}}}'
-THR_PAGE='query($o:String!,$r:String!,$n:Int!,$c:String!){repository(owner:$o,name:$r){pullRequest(number:$n){
-  headRefOid reviewThreads(first:100,after:$c){totalCount pageInfo{hasNextPage endCursor} nodes{isResolved}}}}}'
-PR_PAGES=10
-PR_JQ='def ep: if type == "string" then (try fromdateiso8601 catch "-") else "-" end;
-def trim: sub("^\\s+"; "") | sub("\\s+$"; "");
-def mine($ids): ((.databaseId // "") | tostring) as $d | $d != "" and any($ids[]; . == $d);
-def own($tg; $rl): $tg != "" and type == "object" and (.body | type) == "string" and (.body | trim) == $tg
-  and .author.__typename != "Bot" and ((.author.login // "") | ascii_downcase | sub("\\[bot\\]$"; "")) != $rl;
-.data.repository.pullRequest as $p
-| ($p.reviews.nodes // [] | last) as $r
-| ($p.commits.nodes // [] | last) as $c
-| ($p.comments.nodes | if type == "array" then . else [] end) as $ks
-| ($ENV.TICK_DELTA_OWN // "" | split(" ") | map(select(. != ""))) as $ids
-| ($ENV.TICK_DELTA_TRIGGER // "" | trim) as $tg
-| ([$ks[] | select(own($tg; $ENV.TICK_DELTA_REVIEWER // "-"))] | last) as $lt
-| ([$ks[] | select(mine($ids) | not)] | last) as $ln
-| (if $lt != null then $lt elif $ln != null then $ln elif ($ks | length) >= 20 then $ks[0] else null end) as $l
-| ([$ks[] | select(own($tg; $ENV.TICK_DELTA_REVIEWER // "-") or mine($ids) | not)] | last) as $kn
-| (if $kn != null then $kn elif ($ks | length) >= 20 then $ks[0] else null end) as $k
-| ($c.commit.statusCheckRollup.contexts // {totalCount: 0, nodes: []}) as $x
-| ($x.nodes // []) as $s
-| $p.reviewThreads as $t
-| (if ($p | type) != "object" then "no pullRequest object"
-   elif ($p.reviews.totalCount | type) != "number" then "no review count"
-   elif ($c.commit | type) != "object" then "no head commit object"
-   elif $p.reviews.totalCount > 0 and (($r.id // "") == "" or ($r.state // "") == "") then "a counted review with no id or state"
-   elif ($p.mergeable | type) != "string" then "no mergeable state"
-   elif ($p.mergeStateStatus | type) != "string" then "no merge state status"
-   elif ($s | type) != "array" then "status contexts not a list"
-   elif ($x.totalCount | type) != "number" then "no status context count"
-   elif $x.totalCount > ($s | length) then
-     (if $x.pageInfo.hasNextPage == true then "PAGED"
-      else "\($x.totalCount) status contexts at the head, \($s | length) read (no next page)" end)
-   elif any($s[]; if .__typename == "CheckRun" then (.name | type) != "string" or (.status | type) != "string"
-                  elif .__typename == "StatusContext" then (.state | type) != "string" else true end)
-     then "a status context with no name or state"
-   elif ($p.comments.nodes | type) != "array" then "comments not a list"
-   elif any($ks[]; type != "object" or (.id // "") == "") then "a comment with no id"
-   elif ($t.totalCount | type) != "number" then "no review thread count"
-   elif ($t.nodes | type) != "array" then "review threads not a list"
-   elif $t.totalCount > ($t.nodes | length) then
-     (if $t.pageInfo.hasNextPage == true then "PAGED"
-      else "\($t.totalCount) review threads, \($t.nodes | length) read (no next page)" end)
-   elif any($t.nodes[]; (.isResolved | type) != "boolean") then "a review thread with no isResolved"
-   else "" end) as $why
-| if $why == "PAGED" then "PAGED\t\(tojson)"
-  elif $why != "" then "UNREADABLE\t\($why)"
-  else [$p.state, $p.headRefOid, ($p.reviewDecision // "NONE"), "merge=\($p.mergeable)/\($p.mergeStateStatus)",
-        "threads=\([$t.nodes[] | select(.isResolved | not)] | length)",
-        "reviews=\($p.reviews.totalCount):\($r.id // "-"):\($r.state // "-")",
-        "comments=\($k.id // "-"):\($k.author.login // "-")",
-        "status=\([$s[] | if .__typename == "CheckRun" then [.name, .status, (.conclusion // "-")]
-                          else [.context, .state, .description] end] | sort | tojson)"] | join(" ")
-       + "\t\($c.commit.committedDate // "-") \([$s[] | select(.isRequired == true and
-           (if .__typename == "CheckRun" then .status != "COMPLETED" else .state == "PENDING" or .state == "EXPECTED" end))] | length)"
-       + "\t\($l.id // "-") \($l.createdAt | ep) \($r.author.login // "-" | ascii_downcase | sub("\\[bot\\]$"; "")) \($r.submittedAt | ep)"
-  end'
-
-pr_pages() { # <PAGED JSON> -> the PR_JQ line over every page, or why the read stopped (exit 1)
-  local json="$1" conn q what n c count page
-  command -v jq >/dev/null 2>&1 || { printf 'more than 100 status contexts or review threads, and no jq to merge their pages'; return 1; }
-  for conn in '.data.repository.pullRequest.commits.nodes[0].commit.statusCheckRollup.contexts' \
-              '.data.repository.pullRequest.reviewThreads'; do
-    case "$conn" in *contexts) q="$CTX_PAGE"; what="status contexts at the head" ;; *) q="$THR_PAGE"; what="review threads" ;; esac
-    n=1
-    while [ "$(jq -r "$conn.pageInfo.hasNextPage" <<<"$json" 2>/dev/null)" = true ]; do
-      count="$(jq -r "$conn | \"\\(.totalCount) $what, \\(.nodes | length) read\"" <<<"$json" 2>/dev/null)"
-      [ "$n" -lt "$PR_PAGES" ] || { printf '%s (page bound %s reached)' "$count" "$PR_PAGES"; return 1; }
-      n=$((n + 1))
-      c="$(jq -r "$conn.pageInfo.endCursor // \"\"" <<<"$json" 2>/dev/null)"
-      [ -n "$c" ] || { printf '%s (page %s has no cursor)' "$count" "$n"; return 1; }
-      page="$(gh api graphql --hostname "$host" -f o="$owner" -f r="$repo" -F n="$num" -f c="$c" -f query="$q" 2>/dev/null)" \
-        && json="$(printf '%s\n%s\n' "$json" "$page" | jq -cs ".[0].data.repository.pullRequest.headRefOid as \$h
-             | (.[1] | $conn) as \$q | .[1].data.repository.pullRequest.headRefOid as \$qh
-             | if \$qh != \$h or (\$q.nodes | type) != \"array\" or (\$q.pageInfo.hasNextPage | type) != \"boolean\" then error
-               else .[0] | $conn |= (.nodes += \$q.nodes | .pageInfo = \$q.pageInfo) end" 2>/dev/null)" \
-        || { printf '%s (page %s unreadable)' "$count" "$n"; return 1; }
-    done
-  done
-  jq -r "$PR_JQ" <<<"$json" 2>/dev/null | grep -v '^PAGED' || { printf 'its pages did not merge'; return 1; }
 }
 
 PR_RE='[A-Z]+ [0-9a-f]+ [A-Z_]+ merge=[A-Z_]+/[A-Z_]+ threads=[0-9]+ reviews=[0-9]+:[^ ]+:([A-Z_]+|-) comments=[^ :]+:[^ :]+ status=\[.*\]'
@@ -980,7 +895,7 @@ $prs"
   # failure on any one PR poisons the whole fingerprint — better no answer than a match
   # built on a hole.
   # Read before the sessions: `stop-ids` takes its PR heads from this read (the `stalled` class).
-  local u line host owner repo num hst hsha prout="" heads="" rest wout=""
+  local u line host owner repo num hst hsha prout="" heads="" rest wout="" rows="" rv tg asks=()
   for u in $(printf '%s\n' "$urls" | grep . | sort -u); do
     if [ "$cmd" = record ]; then
       line="$(U="$u" awk '$1 == "pr" && $2 == ENVIRON["U"] { print; exit }' "$START" 2>/dev/null)"
@@ -992,18 +907,21 @@ $prs"
     command -v gh >/dev/null 2>&1 || { cause "gh not found, and $u is open"; return 1; }
     IFS=/ read -r host owner repo _ num <<<"${u#https://}"
     case "$num" in ''|*[!0-9]*) cause "bad PR URL $u"; return 1 ;; esac
-    TICK_DELTA_REVIEWER=-; TICK_DELTA_TRIGGER=
-    wait_login "$owner/$repo" >/dev/null && { TICK_DELTA_REVIEWER="$WLOGIN"; TICK_DELTA_TRIGGER="$WTRIG"; }
-    TICK_DELTA_OWN="$(own_ids "$u")"
-    export TICK_DELTA_REVIEWER TICK_DELTA_TRIGGER TICK_DELTA_OWN
-    # GraphQL, not `gh pr view`: its statusCheckRollup drops a commit status's description,
-    # the only field that tells a rate-limited reviewer's SUCCESS from a completed review.
-    line="$(gh api graphql --hostname "$host" -f o="$owner" -f r="$repo" -F n="$num" \
-            -f query="$PR_QUERY" --jq "$PR_JQ" 2>"$PERR")" \
-      || { cause "gh PR query failed for $u: $(head -n1 "$PERR")"; return 1; }
-    case "$line" in *$'\n'*) cause "gh PR query for $u answered more than one line"; return 1 ;; esac
-    case "$line" in PAGED$'\t'*) line="$(pr_pages "${line#PAGED$'\t'}")" || { cause "gh PR query for $u: $line"; return 1; } ;; esac
-    case "$line" in UNREADABLE$'\t'*) cause "gh PR query for $u: ${line#UNREADABLE$'\t'}"; return 1 ;; esac
+    rv=-; tg=
+    wait_login "$owner/$repo" >/dev/null && { rv="$WLOGIN"; tg="$WTRIG"; }
+    asks+=("$u" "$rv" "$tg" "$(own_ids "$u")")
+  done
+  if [ "${#asks[@]}" -gt 0 ]; then
+    rows="$(bash "$SHIM" --instance "$inst" --script scripts/tick-delta.sh forge lines \
+              --caller scripts/tick-delta.sh --tick "$(tick_id)" "${asks[@]}" -- bash "$FORGE_PR" "${asks[@]}" 2>"$PERR")" \
+      || { cause "the PR read failed: $(head -n1 "$PERR")"; return 1; }
+  fi
+  for u in $(printf '%s\n' "$urls" | grep . | sort -u); do
+    [ "$cmd" != record ] || break
+    line="$(U="$u" awk -F '\t' '$1 == ENVIRON["U"] { sub(/^[^\t]*\t/, ""); print; exit }' <<<"$rows")"
+    [ -n "$line" ] || { cause "the PR read answered nothing for $u"; return 1; }
+    case "$line" in CAUSE$'\t'*) cause "${line#CAUSE$'\t'}"; return 1 ;; esac
+    IFS=/ read -r host owner repo _ num <<<"${u#https://}"
     printf '%s\n' "${line%%$'\t'*}" | grep -Eqx -- "$PR_RE" || { cause "gh PR query for $u answered an unreadable shape"; return 1; }
     read -r hst hsha _ <<<"$line"
     rest="${line#*$'\t'}"
