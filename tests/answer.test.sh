@@ -581,28 +581,28 @@ SHOW="$(run "$B" --show Q1)"; RC=$?
 ok "--show: exit 0, the entry first, shown: last" "$RC|$(head -n1 <<<"$SHOW")|$(tail -n1 <<<"$SHOW" | grep -cE '^shown: [0-9a-f]{64}$')" "0|Q1: which region?|1"
 ok "…it carries the options"                 "$(grep -c '^2\. us-east-1, close to the users$' <<<"$SHOW")" 1
 ok "…and edits no tracked file"              "$(git -C "$B" status --porcelain | wc -l | tr -d ' ')" 0
-ok "…its hash is fold-answers.sh's"          "$(hashof "$SHOW")" "$(bash "$FOLD" --hash Q1 "$B/$TASK_REL" | head -n1)"
+ok "…its hash is fold-answers.sh's"          "$(hashof "$SHOW")" "$(bash "$FOLD" --hash Q1 "$B/$TASK_REL" | sed -n 1p)"
 H="$(hashof "$SHOW")"
 edit "$B" 's/^1\. eu-central-1$/1. eu-central-1 and eu-west-1/'
 OUT="$(run "$B" --shown "$H" Q1 1 2>"$TMP/shown.err")"; RC=$?
 ok "option 1 widened after --show: exit 7"   "$RC" 7
-ok "…nothing written or committed"           "$(openq "$B" | head -n1),$(( $(git -C "$B" rev-list --count HEAD) - c0 - 1 ))" "Q1: which region?,0"
+ok "…nothing written or committed"           "$(openq "$B" | sed -n 1p),$(( $(git -C "$B" rev-list --count HEAD) - c0 - 1 ))" "Q1: which region?,0"
 ok "…one reason line on stdout"              "$(wc -l <<<"$OUT" | tr -d ' '),$(grep -c 'changed since it was shown' <<<"$OUT")" "1,1"
 ok "…the current block and its hash on stderr" "$(grep -c '^1\. eu-central-1 and eu-west-1$' "$TMP/shown.err"),$(tail -n1 "$TMP/shown.err" | grep -cE '^shown: [0-9a-f]{64}$')" "1,1"
 ok "…a text answer is checked too"           "$(run "$B" --shown "$H" Q1 --text eu >/dev/null 2>&1; echo $?)" 7
 H2="$(hashof "$(run "$B" --show Q1)")"
 edit "$B" 's/^(open_questions: \[ "Q1: which region)\?/$1 for the data?/'
-ok "the entry line edited after --show: exit 7" "$(run "$B" --shown "$H2" Q1 1 >/dev/null 2>&1; echo $?),$(openq "$B" | head -n1)" "7,Q1: which region for the data?"
+ok "the entry line edited after --show: exit 7" "$(run "$B" --shown "$H2" Q1 1 >/dev/null 2>&1; echo $?),$(openq "$B" | sed -n 1p)" "7,Q1: which region for the data?"
 H3="$(hashof "$(run "$B" --show Q1)")"
 echo x >> "$B/$TASK_REL"
 ok "a mismatch is checked before the dirty doc" "$(run "$B" --shown "$H2" Q1 1 >/dev/null 2>&1; echo $?)" 7
 git -C "$B" checkout -q -- "$TASK_REL"
 OUT="$(run "$B" --shown "$H3" Q1 1 2>&1)"; RC=$?
 ok "an unedited block records as before"     "$RC|$(lastans "$B" | sed 's/^.*· //')" "0|Q1: which region for the data? --- eu-central-1 and eu-west-1"
-ok "a block that changed nothing keeps its hash" "$(bash "$FOLD" --hash Q2 "$B/$TASK_REL" | head -n1 | grep -cE '^[0-9a-f]{64}$')" 1
-B="$(fixture wrap)"; W0="$(bash "$FOLD" --hash Q1 "$B/$TASK_REL" | head -n1)"; J0="$(bash "$FOLD" --block Q1 "$B/$TASK_REL" | sed 's/, "hash": .*//')"
+ok "a block that changed nothing keeps its hash" "$(bash "$FOLD" --hash Q2 "$B/$TASK_REL" | sed -n 1p | grep -cE '^[0-9a-f]{64}$')" 1
+B="$(fixture wrap)"; W0="$(bash "$FOLD" --hash Q1 "$B/$TASK_REL" | sed -n 1p)"; J0="$(bash "$FOLD" --block Q1 "$B/$TASK_REL" | sed 's/, "hash": .*//')"
 edit "$B" 's/^(2\. us-east-1, close to the users)$/$1\n   and to the backups/'
-ok "a wrapped-option edit changes the hash"  "$( [ "$(bash "$FOLD" --hash Q1 "$B/$TASK_REL" | head -n1)" != "$W0" ] && echo yes)" yes
+ok "a wrapped-option edit changes the hash"  "$( [ "$(bash "$FOLD" --hash Q1 "$B/$TASK_REL" | sed -n 1p)" != "$W0" ] && echo yes)" yes
 ok "…though the --block options did not change" "$(bash "$FOLD" --block Q1 "$B/$TASK_REL" | sed 's/, "hash": .*//')" "$J0"
 for a in "D1 ok" "Q1 more" "Q1 later" "2"; do
   ok "--shown with '$a' is usage"             "$(run "$B" --shown "$W0" $a >/dev/null 2>&1; echo $?)" 2
@@ -613,7 +613,7 @@ ok "--show with an answer is usage"          "$(run "$B" --show Q1 1 >/dev/null 
 ok "--show on no open Q<n> refuses"          "$(run "$B" --show Q7 >/dev/null 2>&1; echo $?)" 1
 
 B="$(bfix shown-batch)"; c0="$(commits "$B")"
-HQ2="$(bash "$FOLD" --hash Q2 "$B/$TASK_REL" | head -n1)"; HQ1="$(bash "$FOLD" --hash Q1 "$B/$TASK_REL" | head -n1)"
+HQ2="$(bash "$FOLD" --hash Q2 "$B/$TASK_REL" | sed -n 1p)"; HQ1="$(bash "$FOLD" --hash Q1 "$B/$TASK_REL" | sed -n 1p)"
 edit "$B" 's/^1\. eu-central-1$/1. eu-north-1/'
 printf '%s\tQ1\t1\t%s\n%s\tQ2\tthree\t%s\n%s\tQ1\t8080\n' "$TASK_REL" "$HQ1" "$TASK_REL" "$HQ2" "$T2_REL" > "$TMP/shown.tsv"
 OUT="$(cd "$B" && bash "$SH" --batch-file "$TMP/shown.tsv" 2>/dev/null)"; RC=$?

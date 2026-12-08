@@ -169,7 +169,7 @@ for (const [ref, n, text, h] of [["news/task-003/Q12", "2", ""], ["news/task-004
                               ["invoices/task-003", "", "3 days after the due date", H], ["news/task-003/Q12", "", "  "]])
   console.log(cmdFor(ref, n, text, h));
 NODE
-  H13="$(bash "$TPL/plugin/scripts/fold-answers.sh" --hash Q13 "$D/projects/news/tasks/task-004.md" | head -n1)"
+  H13="$(bash "$TPL/plugin/scripts/fold-answers.sh" --hash Q13 "$D/projects/news/tasks/task-004.md" | sed -n 1p)"
   CMDS="$(H13="$H13" node "$TMP/cmdfor.js")"
   ok "an option, own words with the shown hash, no code: answer.sh shapes; nothing for an empty answer" "$CMDS" \
 "/loopd:answer projects/news/tasks/task-003.md Q12 2

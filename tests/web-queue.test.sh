@@ -162,12 +162,12 @@ ok "a claim with no verdict reads interrupted" "$(consume)|$(q12 ' --- ')" "hhhh
 echo "== 8b. a pick carries the hash it was shown; a block edited since is mismatch, never failed =="
 fresh
 T3="$D/projects/news/tasks/task-003.md"
-H="$(bash "$REPO/plugin/scripts/fold-answers.sh" --hash Q12 "$T3" | head -n1)"
+H="$(bash "$REPO/plugin/scripts/fold-answers.sh" --hash Q12 "$T3" | sed -n 1p)"
 ok "a shown that is not 64 hex is refused at append" "$(rc add "${A/ID/hhhhhhh1}\"option\":1,\"shown\":\"abc\"}")" 1
 add "${A/ID/hhhhhhh2}\"option\":1,\"shown\":\"$H\"}" >/dev/null
 perl -pi -e 's/^1\. Yes, send a confirmation email first$/1. Yes, and a second reminder/' "$T3"
 ok "option 1 edited after the board showed it: mismatch, nothing written" "$(consume)|$(q12 ' --- ')" "hhhhhhh2 mismatch|0"
-add "${A/ID/hhhhhhh3}\"option\":1,\"shown\":\"$(bash "$REPO/plugin/scripts/fold-answers.sh" --hash Q12 "$T3" | head -n1)\"}" >/dev/null
+add "${A/ID/hhhhhhh3}\"option\":1,\"shown\":\"$(bash "$REPO/plugin/scripts/fold-answers.sh" --hash Q12 "$T3" | sed -n 1p)\"}" >/dev/null
 ok "…the block as now shown is saved" "$(consume)|$(q12 ' --- Yes, and a second reminder')" "hhhhhhh3 saved|1"
 
 echo "== 9. the consumer prints ids and verdicts, never the page's text =="

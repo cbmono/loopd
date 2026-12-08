@@ -418,7 +418,7 @@ ok "three depths, the third in two paragraphs"        \
 ok "a question with no block serves its text only"    "$(seam q-options p/task-003/Q3)" ""
 ok "the options carry the hash of the block they show" \
   "$(grep -o 'data-fill="q-options" data-ref="p/task-002/Q1" data-shown="[0-9a-f]*"' <<<"$SERVED" | sed 's/.*data-shown="//; s/"$//')" \
-  "$(bash "$REPO/plugin/scripts/fold-answers.sh" --hash Q1 "$D/projects/p/tasks/task-002.md" | head -n1)"
+  "$(bash "$REPO/plugin/scripts/fold-answers.sh" --hash Q1 "$D/projects/p/tasks/task-002.md" | sed -n 1p)"
 ok "an unnumbered question serves its text only"      \
   "$(seam q-text p/task-003)|$(seam q-options p/task-003)" "<p>$SENT-Q carries no number</p>|"
 ok "the project's need is served"                     "$(yes_if grep -qF "$SENT-NEED" <<<"$(seam p-need p)")" yes
