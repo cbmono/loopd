@@ -4,7 +4,7 @@
 # paging status contexts and review threads 100 at a time (PR_PAGES at most), and prints one
 # `<url>\t<pr line>` per PR, or `<url>\tCAUSE\t<why>` and stops at the first it cannot read.
 # <reviewer>, <trigger> and <own ids> are tick-delta.sh's TICK_DELTA_REVIEWER, _TRIGGER and _OWN.
-# Exit 0 · 2 usage. Called by tick-delta.sh through core-shim.sh. Tests: tests/forge.test.sh.
+# Exit 0 · 2 usage. Called by tick-delta.sh, through the core.forge shim. Tests: tests/forge.test.sh.
 set -uo pipefail
 unset CDPATH
 [ $# -gt 0 ] && [ $(($# % 4)) -eq 0 ] || { sed -n '2p' "$0" >&2; exit 2; }
