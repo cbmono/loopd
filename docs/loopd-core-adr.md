@@ -98,9 +98,10 @@ day-14 read (task-013) names it and reads it there.
 
 ## `core.config` (Q6, D10)
 
-- It shadows at the `cfg()` wrappers through one bash shim. 5 of the 7 shadow;
+- It shadows at the `cfg()` wrappers through one bash shim. 4 of the 7 shadow.
   `decision-stamp.sh` and `continue-checkpoint.sh` wait for the one-release condition, because
   the gate scripts reach them (`continue-checkpoint.sh` through `build-awaiting.sh`).
+  `pr-size.sh` stays bash because it is classed read-only and the shim is classed writing.
 - The key list is `plugin/core/config.schema.json`: type, absent-means value and file per key.
   The seed is checked against it, and `docs/reference.md`'s table is generated from it.
 - `resolve-config.sh` stays bash and off the core. 36 files call it, a `PreToolUse` hook among

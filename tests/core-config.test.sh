@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # core-config.test.sh — core.config in shadow: every call in tests/fixtures/config/ through
 # resolve-config.sh and through `plugin/core shadow config`, counted as the shadow counts
-# (divergences: N, or UNKNOWN with no Python 3.15); five cfg() wrappers through
+# (divergences: N, or UNKNOWN with no Python 3.15); four cfg() wrappers through
 # core-shim.sh; and a wrapper's stdout and exit code byte-identical when loopd-python exits 3,
 # the core crashes or the core hangs, with the core.config flag read never shadowed.
 # No Python 3.15: a SKIP line by name locally, a failure under GITHUB_ACTIONS.
@@ -75,12 +75,12 @@ else
   ok "a planted difference is counted by the same comparison" "$(jq -s '[.[] | select(.k == "run")] | last | .div' "$TMP/plog/$DAY.jsonl")" 1
 fi
 
-echo "== 3. five cfg() wrappers shadow core.config through the shim; the two the gate scripts reach stay bash =="
-for w in hooks/worktree-create.sh scripts/dispatch-brief.sh scripts/kb-migrate.sh scripts/kb-sync.sh scripts/pr-size.sh; do
+echo "== 3. four cfg() wrappers shadow core.config through the shim; a gate-script callee or read-only script stays bash =="
+for w in hooks/worktree-create.sh scripts/dispatch-brief.sh scripts/kb-migrate.sh scripts/kb-sync.sh; do
   ok "$w calls the shim as itself, verb config, then resolve-config.sh" \
     "$(awk '/^cfg\(\) *\{/,/^ *\}|; *\}$/' "$REPO/plugin/$w" | tr -d '\\\n' | grep -cE "core-shim\.sh\" --instance \"[^\"]+\" --script $w config [^-]+ +-- bash \"[^\"]+/resolve-config\.sh\"")" 1
 done
-for w in decision-stamp continue-checkpoint; do
+for w in decision-stamp continue-checkpoint pr-size; do
   ok "$w.sh does not name the shim" "$(grep -c 'core-shim' "$SCRIPTS/$w.sh")" 0
 done
 

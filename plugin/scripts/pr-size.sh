@@ -32,8 +32,7 @@ fi
 cfg() { # <key> <default>
   local v=""
   [ -n "$inst" ] && [ -f "$inst/instance.config.json" ] &&
-    v="$(bash "$HERE/core-shim.sh" --instance "$inst" --script scripts/pr-size.sh config "$1" \
-      -- bash "$HERE/resolve-config.sh" --instance "$inst" "$1" 2>/dev/null)"
+    v="$(bash "$HERE/resolve-config.sh" --instance "$inst" "$1" 2>/dev/null)"
   case "$v" in ''|*[!0-9]*|0) printf '%s' "$2" ;; *) printf '%s' "$v" ;; esac
 }
 

@@ -149,7 +149,7 @@ READER="$SCRIPTS/script-classes.sh"
 ok "the shim and the runner are classed writing, so no read-only script may reach them" \
   "$("$READER" writing | grep -cxE 'core-(shim|shadow)\.sh')" 2
 WRAPPERS=" plugin/hooks/worktree-create.sh plugin/scripts/dispatch-brief.sh plugin/scripts/kb-migrate.sh
- plugin/scripts/kb-sync.sh plugin/scripts/pr-size.sh "
+ plugin/scripts/kb-sync.sh "
 WRAPPERS="$(printf '%s' "$WRAPPERS" | tr '\n' ' ')"
 strays() { # <tree> — scripts and hooks naming the shim or the runner that are not a shadowed cfg() wrapper
   (cd "$1" && grep -rlE 'core-(shim|shadow)\.sh' plugin/scripts plugin/hooks 2>/dev/null) | LC_ALL=C sort | while IFS= read -r f; do

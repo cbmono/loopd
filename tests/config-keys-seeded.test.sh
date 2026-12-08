@@ -76,9 +76,9 @@ echo "== every key read under plugin/ is in the schema =="
 ok "no read key is missing from config.schema.json" "$(missing "$TPL" "$SCHEMA")" ""
 P="$TMP/planted"; mkdir -p "$P/plugin/scripts"
 cat > "$P/plugin/scripts/planted.sh" <<'EOF'
-a="$(bash "$HERE/resolve-config.sh" --instance "$inst" --json plantedA)"
+a="$(bash "$D/resolve-config.sh" --instance "$inst" --json plantedA)"
 KEYS="plantedB1 plantedB2"
-dump="$(bash "$HERE/resolve-config.sh" --dump)"; x="$(leaf plantedC)"; awk -F'\t' '$2 == "plantedD"'
+dump="$(bash "$D/resolve-config.sh" --dump)"; x="$(leaf plantedC)"; awk -F'\t' '$2 == "plantedD"'
 b="$(jq -r '.plantedE // empty' "$root/instance.config.json")"
 c="$(grep -o '"plantedF"[^,]*' "$root/instance.config.json")"
 EOF
