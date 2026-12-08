@@ -32,12 +32,15 @@ case "$ITEM" in
 esac
 [ -f "$FILE" ] || die 1 "$FILE does not exist"
 
-frontmatter() { awk 'NR==1 && $0!="---" {exit} NR>1 && $0=="---" {exit} NR>1' "$1"; }
+frontmatter() { cs_read block_open file "$1" -- bash_head "$1"; }
+bash_head() { awk 'NR==1 && $0!="---" {exit} NR>1 && $0=="---" {exit} NR>1' "$1"; }
 entries() {
   frontmatter "$1" | awk '/^ledger:/ { s = $0
     while (match(s, /"[^"]*"/)) { print substr(s, RSTART + 1, RLENGTH - 2); s = substr(s, RSTART + RLENGTH) } }'
 }
 
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/core-state.sh"
+cs_begin scripts/ledger.sh
 FM="$(frontmatter "$FILE")"
 grep -q '^type:[[:space:]]*[A-Za-z]' <<<"$FM" || die 1 "$FILE has no typed frontmatter — not a ledgered item"
 [ "$(grep -c '^ledger:' <<<"$FM")" -le 1 ] || die 1 "$FILE carries more than one ledger: line"
@@ -94,7 +97,7 @@ done < <(entries "$FILE"; printf '%s\n' "$ENTRY")
 LINE="$LINE ]"
 
 TMPF="$(mktemp "$FILE.XXXXXX")" || die 1 "cannot create a temp file beside $FILE"
-trap 'rm -f "$TMPF"' EXIT
+trap 'rm -f "$TMPF"; cs_flush' EXIT
 awk -v line="$LINE" '
   NR==1 { print; next }
   fm && /^ledger:/ { print line; done=1; next }

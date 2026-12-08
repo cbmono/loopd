@@ -9,6 +9,7 @@ from typing import Literal
 
 import config
 import forge
+import state
 from effects import Effects
 
 PLUGIN = Path(__file__).resolve().parent.parent
@@ -99,8 +100,18 @@ def forge_verb(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> 
     return Result(*forge.lines(fx, instance, args[1:]))
 
 
+def read_state(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Result:
+    return Result(*state.dump_all(fx, args))
+
+
+def export(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Result:
+    return Result(*state.export(fx, instance))
+
+
 VERBS: dict[str, Verb] = {
     "version": Verb(read_only=True, run=version),
     "config": Verb(read_only=True, run=resolve_config),
     "forge": Verb(read_only=True, run=forge_verb),
+    "state": Verb(read_only=True, run=read_state),
+    "export": Verb(read_only=False, run=export),
 }

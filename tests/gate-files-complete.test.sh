@@ -135,12 +135,18 @@ walk() { # <tree> — every file reached from ROOTS and the ALLOW entries, one p
 
 gates() { sed -n '/^GATE_FILES="$/,/^"$/p' "$1/plugin/scripts/required-checks.sh" | grep -v '"'; }
 
+covered() { # <file> <listed> — under a prefix entry, one ending in /
+  local p
+  for p in $(grep '/$' <<<"$2"); do case "$1" in "$p"*) return 0 ;; esac; done
+  return 1
+}
+
 check_tree() { # <tree> — prints each gap, returns 1 on any
   local tree="$1" reached listed bad=0 f
   reached="$(walk "$tree")"; listed="$(gates "$tree")"
   grep '^MAP-STALE ' <<<"$reached" && bad=1
   for f in $(grep -v '^MAP-STALE ' <<<"$reached"); do
-    grep -Fxq "$f" <<<"$listed" || { echo "MISSING $f — the merge path reaches it; add it to GATE_FILES"; bad=1; }
+    grep -Fxq "$f" <<<"$listed" || covered "$f" "$listed" || { echo "MISSING $f — the merge path reaches it; add it to GATE_FILES"; bad=1; }
   done
   for f in $listed; do
     grep -Fxq "$f" <<<"$reached" && continue

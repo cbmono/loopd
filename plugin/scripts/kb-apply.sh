@@ -51,9 +51,11 @@ case "$REPORT" in projects/*/tasks/*.md) ;; *) die 1 "$REPORT is not a task docu
 lock="$(bash "$HERE/tick-lock.sh" status --instance "$INST" 2>&1)"; lrc=$?
 [ "$lrc" -eq 0 ] || die 1 "a tick holds the dispatch lock, and it may be writing knowledge/ — $lock"
 
-fm() { sed -n '2,/^---$/p' "$1"; }
+fm() { cs_read kb_block file "$1" -- bash_head "$1"; }
+bash_head() { sed -n '2,/^---$/p' "$1"; }
 # The trailing-comment rule is validate-bundle.sh's provenance reader's; keep them equal.
-fmfield() { fm "$1" | sed -n "s/^$2:[[:space:]]*\([^[:space:]].*\)/\1/p" | head -n1 |
+fmfield() { cs_read kb_field file "$1" "$2" -- bash_field "$@"; }
+bash_field() { bash_head "$1" | sed -n "s/^$2:[[:space:]]*\([^[:space:]].*\)/\1/p" | head -n1 |
   sed 's/[[:space:]]*#.*//;s/[[:space:]]*$//'; }
 fingerprint() { cksum <"$1" | awk '{print $1 "-" $2}'; }
 split7() { # <line> -> G1..G6 and G7, which keeps any ` · ` the reason carries
@@ -88,6 +90,8 @@ block_form() { # <file> <key>
     END { exit !r }'
 }
 
+. "$HERE/lib/core-state.sh"
+cs_begin scripts/kb-apply.sh
 [ "$(fmfield "$REPORT" type)" = Task ] || die 1 "$REPORT carries no 'type: Task'"
 st="$(fmfield "$REPORT" status)"
 [ "$st" = draft ] || die 1 "$REPORT is '$st', not 'draft' — a report is applied once"

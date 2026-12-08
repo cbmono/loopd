@@ -22,7 +22,8 @@ usage() { sed -n '2,8p' "$0" >&2; exit 2; }
 
 # The frontmatter block. Exit 3 when the file does not open with `---`, exit 4 when it
 # opens but never closes — the same reader stall-counter.sh and check-dispatch.sh use.
-fm_block() {
+fm_block() { cs_read block_strict file "$1" -- bash_block "$1"; }
+bash_block() {
   awk '
     NR==1 && $0!="---" { bad=3; exit }
     /^---$/ { n++; if (n==2) { closed=1; exit } ; next }
@@ -159,6 +160,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/core-state.sh"
+cs_begin scripts/do-not-repeat.sh
 FM=""; fm_rc=0
 FM="$(fm_block "$TASK")" || fm_rc=$?
 [ "$fm_rc" -eq 0 ] || {

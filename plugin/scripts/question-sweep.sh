@@ -24,9 +24,12 @@ inst="$(cd "$inst" 2>/dev/null && pwd -P)" || usage
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FOLD="$HERE/fold-answers.sh"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/question-sweep.XXXXXX")" || exit 3
-trap 'rm -rf "$TMP"' EXIT
+. "$HERE/lib/core-state.sh"
+cs_begin scripts/question-sweep.sh "$inst"
+trap 'rm -rf "$TMP"; cs_flush' EXIT
 
-fm() { awk -v key="$2" 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit }
+fm() { cs_read sweep_field file "$1" "$2" -- bash_value "$@"; }
+bash_value() { awk -v key="$2" 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit }
   index($0, key ":") == 1 { v = $0; sub(/^[^:]*:[ \t]*/, "", v); gsub(/^["\047]|["\047][ \t]*$/, "", v)
     sub(/[ \t]+$/, "", v); print v; exit }' "$1" 2>/dev/null; }
 if [ ${#docs[@]} = 0 ]; then
