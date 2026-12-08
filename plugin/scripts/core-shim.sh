@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # core-shim.sh [--instance DIR] --flag <verb>
 # core-shim.sh [--instance DIR] --script <caller> <verb> [<arg>...] -- <bash command>...
-# The flag core.<verb> is `resolve-config.sh core <verb>`: off, shadow or on. Absent is shadow;
-# any other value is off, with one stderr line. off runs the bash command alone. shadow runs it,
+# The flag core.<verb> is `resolve-config.sh core <verb>`: off, shadow or on. Absent or null is
+# shadow; any other value, or a `core` that is not an object, is off, with one stderr line. off runs the bash command alone. shadow runs it,
 # passes its stdout, stderr and exit code through, then starts core-shadow.sh detached. on runs
 # plugin/core alone. With no interpreter (loopd-python exit 3) or no plugin/core it runs the bash
 # command alone and says nothing. <caller> is relative to the plugin root (scripts/kb-sync.sh).
@@ -28,12 +28,17 @@ verb="$1"; shift
 case "$verb" in ''|*[!a-z-]*) usage ;; esac
 
 flag() {
-  local v
-  v="$(bash "$HERE/resolve-config.sh" --instance "$inst" core "$verb" 2>/dev/null)"
+  local m v=""
+  m="$(bash "$HERE/resolve-config.sh" --instance "$inst" --json core 2>/dev/null)"
+  case "$m" in
+    ''|'{}') echo shadow; return ;;
+    '{'*)    v="$(bash "$HERE/resolve-config.sh" --instance "$inst" --json core "$verb" 2>/dev/null)" ;;
+    *)       v=not-an-object ;;
+  esac
   case "$v" in
-    '')            echo shadow ;;
-    off|shadow|on) echo "$v" ;;
-    *)             echo "core-shim: core.$verb is not off, shadow or on; reading it as off" >&2; echo off ;;
+    '')                        echo shadow ;;
+    '"off"'|'"shadow"'|'"on"') v="${v#\"}"; echo "${v%\"}" ;;
+    *)                         echo "core-shim: core.$verb is not off, shadow or on; reading it as off" >&2; echo off ;;
   esac
 }
 

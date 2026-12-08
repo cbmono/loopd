@@ -59,11 +59,18 @@ flag '{"core":{"state":"on"}}';              ok "another verb's entry leaves thi
 for v in off shadow on; do
   flag "{\"core\":{\"config\":\"$v\"}}";     ok "$v reads $v, silently" "$out|$err|$rc" "$v||0"
 done
-for v in '"maybe"' '3' 'true' '["on"]' '"ON"'; do
+flag '{"core":{"config":null}}';             ok "a null entry reads shadow" "$out|$err" "shadow|"
+for v in '"maybe"' '3' 'true' '["on"]' '"ON"' '""'; do
   flag "{\"core\":{\"config\":$v}}"
   ok "the unparseable value $v reads off" "$out|$rc" "off|0"
   ok "…with one stderr line naming the flag" "$(grep -c 'core\.config' <<<"$err")|$(grep -c . <<<"$err")" "1|1"
 done
+for c in '"off"' 'false' '["on"]' '"on"' '0'; do
+  flag "{\"core\":$c}"
+  ok "a core that is not an object ($c) reads off" "$out|$rc" "off|0"
+  ok "…with one stderr line naming the flag" "$(grep -c 'core\.config' <<<"$err")|$(grep -c . <<<"$err")" "1|1"
+done
+flag '{"core":null}';                        ok "a null core reads shadow" "$out|$err" "shadow|"
 flag '{"core":{"config":"on"}}' '{"core":{"config":"off"}}'
 ok "the per-machine file wins, per verb" "$out" "off"
 bash "$SHIM" --instance "$B" --flag >/dev/null 2>&1;  ok "no verb is a usage error" "$?" 2
