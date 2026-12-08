@@ -45,7 +45,7 @@ cp "$(dirname "$SRC")/bundle-paths.sh" "$INST/scripts/bundle-paths.sh"
 cp "$(dirname "$SRC")/fold-answers.sh" "$INST/scripts/fold-answers.sh"
 cp "$(dirname "$SRC")/web-queue.sh" "$INST/scripts/web-queue.sh"
 cp "$(dirname "$SRC")/agent-sessions.sh" "$(dirname "$SRC")"/*.py "$INST/scripts/"; cp -R "$(dirname "$SRC")/lib" "$INST/scripts/lib"
-for f in dispatchable-ready.sh resolve-max-agents.sh resolve-config.sh close-delay.sh papercuts.sh kb-sweep-due.sh; do cp "$(dirname "$SRC")/$f" "$INST/scripts/$f"; done
+for f in dispatchable-ready.sh resolve-max-agents.sh resolve-config.sh close-delay.sh papercuts.sh kb-sweep-due.sh core-shim.sh forge-pr.sh forge-cache.sh; do cp "$(dirname "$SRC")/$f" "$INST/scripts/$f"; done
 # The two gates log each call to $GATELOG, so the cost order can be asserted.
 GATELOG="$TMP/gates"; export GATELOG; : > "$GATELOG"
 for g in task-owner project-paused; do

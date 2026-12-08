@@ -129,6 +129,8 @@ plugin-yolo/companion/AUTONOMY.md
 tests/prompt-budget.test.sh
 plugin/core/
 plugin/scripts/loopd-python
+plugin/scripts/forge-pr.sh
+plugin/scripts/forge-cache.sh
 "
 
 usage() {
