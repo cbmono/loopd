@@ -15,8 +15,9 @@
 # A batch is checked whole, then written in one commit and one push. Reasoning: session-friction/task-001.
 # `--show` prints Q<n>'s entry and block, then `shown: <hash>` (fold-answers.sh --hash); it writes nothing.
 # `--shown <hash>` on a Q<n> answer is exit 7 when that block changed since it was shown: nothing written,
-# the current block and `shown:` on stderr, one reason line on stdout. A batch line's trailing hash
-# refuses that row alone; such a batch prints `<doc>\t<label>\tok|mismatch` per row. Reasoning: reply-sh/task-003.
+# the current block and `shown:` on stderr, one reason line on stdout. A batch line takes a trailing hash;
+# once one row mismatches, every refused row stands alone, the rest are written, the exit is 7 and
+# each row prints `<doc>\t<label>\tok|mismatch|refused`. Reasoning: reply-sh/task-003.
 # `--grant` records the owner's conditional grant as one stamped `# Notes` line through
 # unblock.sh: no status, no list, no promotion.
 # No Q<n> ⇒ the first unanswered entry. A bare integer is an option of its `### Q<n>` block.
@@ -279,45 +280,61 @@ if [ -n "$batch_file" ] || [[ "$label" =~ - ]]; then
     tick_gate "$what"
   fi
 
-  bent=(); bans=()
-  for i in "${!bd[@]}"; do
-    d="${bd[$i]}"; l="${bl[$i]}"; t="${bt[$i]}"; bst+=(ok); unset ANSWER_SNAP
-    if [ -n "${bh[$i]}" ]; then
-      snap "$d" "$l" || bfail 1 "$l is not an open question on $(basename "$d" .md)."
-      if [ "$(head -n1 <<<"$snap")" != "${bh[$i]}" ]; then
-        { tail -n +2 <<<"$snap"; echo "shown: $(head -n1 <<<"$snap")"; } >&2; bst[$i]=mismatch; mism=$((mism + 1)); bent+=(""); bans+=(""); continue
+  # no <rc> [<why>] — a row's refusal, recorded by its caller: 7 is a mismatch.
+  no() { r_rc="$1"; r_why="${2-}"; return 1; }
+  # row <i> — checks one batch row; sets r_entry and r_ans, or returns 1 through no.
+  row() {
+    local d="${bd[$1]}" l="${bl[$1]}" t="${bt[$1]}" rc
+    unset ANSWER_SNAP
+    if [ -n "${bh[$1]}" ]; then
+      snap "$d" "$l" || { no 1 "$l is not an open question on $(basename "$d" .md)."; return; }
+      if [ "$(head -n1 <<<"$snap")" != "${bh[$1]}" ]; then
+        { tail -n +2 <<<"$snap"; echo "shown: $(head -n1 <<<"$snap")"; } >&2; no 7; return
       fi
       export ANSWER_SNAP="$(tail -n +3 <<<"$snap")"
     fi
-    dirty "$d" && bfail 3 "$d has uncommitted changes; commit or discard them first."
+    dirty "$d" && { no 3 "$d has uncommitted changes; commit or discard them first."; return; }
     if [[ "$l" =~ ^D ]]; then
-      [ "$(basename "$d")" = project.md ] || bfail 1 "$l is a decision; answer it on its project.md, not on $(basename "$d" .md)."
+      [ "$(basename "$d")" = project.md ] || { no 1 "$l is a decision; answer it on its project.md, not on $(basename "$d" .md)."; return; }
       if [ "$t" != ok ] && { [[ "$(tr '[:upper:]' '[:lower:]' <<<"$t" | sed 's/^[[:space:]]*//')" =~ ^(ok|okay|ack)([^[:alnum:]]|$) ]] || [[ "$t" == *" --- "* ]]; }; then
-        bfail 3 "An overturn needs its own text, one line without ' --- '; to acknowledge $l, answer ok."
+        no 3 "An overturn needs its own text, one line without ' --- '; to acknowledge $l, answer ok."; return
       fi
       dentry "$d" "$l"; rc=$?
-      [ "$rc" -eq 0 ] || bfail $(( rc == 3 ? 3 : 1 )) "$why"
-      bent+=("$entry"); bans+=("$t")
+      [ "$rc" -eq 0 ] || { no $(( rc == 3 ? 3 : 1 )) "$why"; return; }
     else
-      ol="$(bash "$HERE/fold-answers.sh" --list "$d" open_questions)" || bfail 3
+      ol="$(bash "$HERE/fold-answers.sh" --list "$d" open_questions)" || { no 3; return; }
       entry=""
       while IFS= read -r e; do
         case "$e" in *" --- "*) rest="${e##* --- }"; [ -n "${rest// /}" ] && continue ;; esac
         [ "${e%%:*}" = "$l" ] && { entry="$e"; break; }
       done <<<"$ol"
-      [ -n "$entry" ] || bfail 1 "$l is not an open question on $(basename "$d" .md)."
-      [ -z "${bh[$i]}" ] || entry="$(sed -n 2p <<<"$snap")"
-      [[ "$t" =~ ^(more|later)$ ]] && bfail 1 "$t is not an answer; use it in its own call."
+      [ -n "$entry" ] || { no 1 "$l is not an open question on $(basename "$d" .md)."; return; }
+      [ -z "${bh[$1]}" ] || entry="$(sed -n 2p <<<"$snap")"
+      [[ "$t" =~ ^(more|later)$ ]] && { no 1 "$t is not an answer; use it in its own call."; return; }
       if [[ "$t" =~ ^[0-9]+$ ]]; then
         out="$(doc="$d" qlabel="$l"; block option "$t")"; have="$(head -n1 <<<"$out")"
         if [ "$have" -gt 0 ]; then
-          [ "$t" -ge 1 ] && [ "$t" -le "$have" ] || bfail 1 "$l has no option $t (it has $have); to record the number itself, answer it in its own call with --text $t."
+          [ "$t" -ge 1 ] && [ "$t" -le "$have" ] ||
+            { no 1 "$l has no option $t (it has $have); to record the number itself, answer it in its own call with --text $t."; return; }
           t="$(tail -n +2 <<<"$out")"
         fi
       fi
-      [[ "$t" == *" --- "* ]] && bfail 3 "An answer must be one line without ' --- '; answer $l in its own call."
-      bent+=("$entry"); bans+=("$t")
+      [[ "$t" == *" --- "* ]] && { no 3 "An answer must be one line without ' --- '; answer $l in its own call."; return; }
     fi
+    r_entry="$entry"; r_ans="$t"
+  }
+  bent=(); bans=(); brc=(); bwhy=()
+  for i in "${!bd[@]}"; do
+    r_rc=0; r_why=""; r_entry=""; r_ans=""; bst+=(ok)
+    row "$i" || { bst[$i]=refused; [ "$r_rc" -ne 7 ] || { bst[$i]=mismatch; mism=$((mism + 1)); }; }
+    bent+=("$r_entry"); bans+=("$r_ans"); brc+=("$r_rc"); bwhy+=("$r_why")
+  done
+  if [ "$mism" -eq 0 ]; then
+    for i in "${!bd[@]}"; do [ "${bst[$i]}" = ok ] || bfail "${brc[$i]}" "${bwhy[$i]}"; done
+  fi
+  for i in "${!bd[@]}"; do
+    [ "${bst[$i]}" = refused ] || continue
+    echo "answer: refused, not written: ${bsrc[$i]}${bwhy[$i]:+ — ${bwhy[$i]}}" >&2
   done
 
   bak="$(mktemp -d "${TMPDIR:-/tmp}/answer-batch.XXXXXX")" || exit 3
@@ -348,7 +365,8 @@ if [ -n "$batch_file" ] || [[ "$label" =~ - ]]; then
     done
     done_rc=7
     [ ${#wdocs[@]} -gt 0 ] || exit 7
-    publish "docs: answer $(( ${#bd[@]} - mism )) entries in ${#wdocs[@]} documents" "${wdocs[@]}" >&2
+    nok=0; for s in "${bst[@]}"; do [ "$s" = ok ] && nok=$((nok + 1)); done
+    publish "docs: answer $nok entries in ${#wdocs[@]} documents" "${wdocs[@]}" >&2
   fi
   for i in "${!bd[@]}"; do
     d="${bd[$i]}"; l="${bl[$i]}"; s="$(basename "$(dirname "$d")")"

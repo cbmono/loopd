@@ -61,7 +61,7 @@ in `project.md`, nothing written. Exit 4 reads as above.
 Run exactly `${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh <the arguments>` and relay its output. A range
 acknowledges every unanswered decision in it and lists those it skipped as already answered; an
 overturn keeps its own call. A batch file holds one `<doc>` TAB `<Q<n>|D<n>>` TAB `<answer>` [TAB `<hash>`] line per
-answer (a `Q<n>` row's hash refuses it alone on exit 7, one `ok`/`mismatch` line per row), across task docs and `project.md` files: `ok` acknowledges a `D<n>`, other text overturns it,
+answer (once a row's hash mismatches, each refused row stands alone and the rest are written: exit 7, one `ok`/`mismatch`/`refused` line per row), across task docs and `project.md` files: `ok` acknowledges a `D<n>`, other text overturns it,
 and a bare integer is an option of the `### Q<n>` block when it has one. Every entry is checked before
 the first write: one refusal writes nothing and names its line (exit 1 or 3, as for one answer), a
 batch holding a `D<n>` is refused whole while a tick lock exists, and the rest is one commit and one push.

@@ -621,6 +621,19 @@ ok "a batch with a mismatched row: exit 7"   "$RC" 7
 ok "…one stdout line per row"                "$(printf '%s\n' "$OUT" | tr '\t' '|')" "$(printf '%s|Q1|mismatch\n%s|Q2|ok\n%s|Q1|ok' "$TASK_REL" "$TASK_REL" "$T2_REL")"
 ok "…the mismatched row alone is not written" "$(openq "$B"),$(lastans "$B" | sed 's/^.*· //')" "Q1: which region?,Q2: how many replicas? --- three"
 ok "…the rest in one commit"                 "$(( $(commits "$B") - c0 - 1 )),$(git -C "$B" status --porcelain | wc -l | tr -d ' ')" "1,0"
+B="$(bfix shown-refused)"; c0="$(commits "$B")"
+HT2="$(bash "$FOLD" --hash Q1 "$B/$T2_REL" | sed -n 1p)"
+perl -pi -e 's/which port\?/which port for the API?/' "$B/$T2_REL" && git -C "$B" commit -qam edit
+printf '%s\tQ1\t9\n%s\tQ1\t8080\t%s\n%s\tQ2\tthree\n%s\tD1\tok\n' "$TASK_REL" "$T2_REL" "$HT2" "$TASK_REL" "$PROJ_REL" > "$TMP/mixed.tsv"
+OUT="$(cd "$B" && bash "$SH" --batch-file "$TMP/mixed.tsv" 2>"$TMP/mixed.err")"; RC=$?
+ok "a mismatch beside an out-of-range option: exit 7" "$RC" 7
+ok "…one ok|mismatch|refused line per row"   "$(printf '%s\n' "$OUT" | tr '\t' '|')" "$(printf '%s|Q1|refused\n%s|Q1|mismatch\n%s|Q2|ok\n%s|D1|ok' "$TASK_REL" "$T2_REL" "$TASK_REL" "$PROJ_REL")"
+ok "…the refused row's reason on stderr"     "$(grep -c 'refused, not written: line 1: .*has no option 9' "$TMP/mixed.err")" 1
+ok "…the ok rows written in one commit, the others open" \
+   "$(openq "$B" | tr '\n' '|')$(bash "$FOLD" --list "$B/$T2_REL" open_questions),$(dec "$B" | grep -c '^D1: .* --- ok$'),$(( $(commits "$B") - c0 - 1 ))" "Q1: which region?|Q1: which port for the API?,1,1"
+printf '%s\tQ1\t9\n%s\tQ2\tthree\n' "$TASK_REL" "$TASK_REL" > "$TMP/nomis.tsv"
+ok "with no mismatch, a refusal still refuses the whole batch" \
+   "$(cd "$B" && bash "$SH" --batch-file "$TMP/nomis.tsv" >/dev/null 2>&1; echo $?),$(openq "$B" | tr '\n' '|')" "1,Q1: which region?|"
 printf '%s\tD1\tok\t%s\n' "$PROJ_REL" "$HQ2" > "$TMP/dhash.tsv"
 ok "a hash on a D<n> line is usage"          "$(cd "$B" && bash "$SH" --batch-file "$TMP/dhash.tsv" >/dev/null 2>&1; echo $?)" 2
 
