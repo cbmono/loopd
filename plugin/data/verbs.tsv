@@ -1,6 +1,7 @@
 verb	class	hook
 version	agent	-
 shadow	agent	-
+config	agent	-
 promote	human	promote.sh
 answer	human	answer.sh
 unblock	human	unblock.sh

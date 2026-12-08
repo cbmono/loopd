@@ -85,7 +85,7 @@ for w in decision-stamp continue-checkpoint pr-size; do
 done
 
 echo "== 4. a failing core leaves the wrapper's stdout, stderr and exit code byte-identical =="
-P="$TMP/plugin"; mkdir -p "$P"; cp -R "$SCRIPTS" "$REPO/plugin/core" "$P/"
+P="$TMP/plugin"; mkdir -p "$P"; cp -R "$SCRIPTS" "$REPO/plugin/core" "$REPO/plugin/data" "$P/"
 sed -i.bak 's#^set -uo pipefail$#&; echo call >> "$SHIM_CALLS"#' "$P/scripts/core-shim.sh"
 export SHIM_CALLS="$TMP/shim.calls"
 B="$TMP/b"; mkdir -p "$B/.loopd"; git -C "$B" init -q

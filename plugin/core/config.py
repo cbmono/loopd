@@ -28,7 +28,7 @@ def load(fx: Effects, path: Path) -> object:
         return None
 
 
-def merge(fx: Effects, instance: Path) -> tuple[dict[str, object], dict[str, Source]]:
+def layered(fx: Effects, instance: Path) -> tuple[dict[str, object], dict[str, Source]]:
     cfg: dict[str, object] = {}
     src: dict[str, Source] = {}
     for origin, name in LAYERS:
@@ -99,7 +99,7 @@ def resolve(fx: Effects, instance: Path, args: Sequence[str]) -> tuple[int, str]
             words.append(arg)
     if (mode == "dump") != (not words):
         return (2, "")
-    cfg, src = merge(fx, instance)
+    cfg, src = layered(fx, instance)
     if mode == "dump":
         return (0, dump(cfg, src))
     key, entry = words[0], words[1] if len(words) > 1 else ""
