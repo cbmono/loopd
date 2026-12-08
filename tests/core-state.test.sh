@@ -127,7 +127,8 @@ ok "every call of the eight ported scripts' readers is counted, and none diverge
 echo "        compared: $total calls, $(record "$B" | jq -s '[.[] | select(.k == "run")] | last | .div') divergences"
 record "$B" | jq -c 'select(.k == "div") | [.script, .key, .bash, .core]' | head -5 | sed 's/^/        /'
 ok "…in eight batches, one per script run" "$(record "$B" | jq -s '[.[] | select(.k == "run")] | length')" 8
-ok "…and the captures are removed" "$(ls "$TMPDIR" | grep -c '^core-state\.')" 0
+gone() { local i=0; while [ "$i" -lt 50 ] && ls "$TMPDIR" | grep -q '^core-state\.'; do sleep 0.1; i=$((i+1)); done; ls "$TMPDIR" | grep -c '^core-state\.'; }
+ok "…and the captures are removed" "$(gone)" 0
 
 echo "== 4. a real script run: the bash answers, the shadow is one detached batch =="
 R="$TMP/r"; mkdir -p "$R/.loopd" "$R/projects/demo/tasks"; echo '{}' > "$R/instance.config.json"

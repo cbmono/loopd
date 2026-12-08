@@ -160,7 +160,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-. "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/core-state.sh"
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/core-state.sh" 2>/dev/null || { cs_begin() { :; }; cs_flush() { :; }; cs_read() { while [ "$1" != -- ]; do shift; done; shift; "$@"; }; }
 cs_begin scripts/do-not-repeat.sh
 FM=""; fm_rc=0
 FM="$(fm_block "$TASK")" || fm_rc=$?

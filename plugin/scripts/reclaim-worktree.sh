@@ -126,7 +126,7 @@ esac
 rel="${abs#"$root"/}"
 [ -f "$rel" ] || fatal "no such task document: $TARGET"
 
-. "$HERE/lib/core-state.sh"
+. "$HERE/lib/core-state.sh" 2>/dev/null || { cs_begin() { :; }; cs_flush() { :; }; cs_read() { while [ "$1" != -- ]; do shift; done; shift; "$@"; }; }
 cs_begin scripts/reclaim-worktree.sh "$root"
 fm=""; rc=0
 fm="$(fm_block "$rel")" || rc=$?

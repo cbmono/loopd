@@ -1,0 +1,50 @@
+#!/usr/bin/env bash
+# core-state-guard.test.sh — the core.state timing guard: the median of 20 `tick-delta.sh digest` runs on the
+# committed synthetic bundle tests/fixtures/bundle/ with core.state off, against 20 with it at shadow, run in
+# alternation, may rise 5 percent or less. Prints both medians. Needs a Python 3.15 (plugin/scripts/loopd-python)
+# for the clock: without one it prints a SKIP line locally and fails in CI.
+set -uo pipefail
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+pass=0; fail=0
+ok() { # <name> <actual> <expected>
+  if [ "$2" = "$3" ]; then printf '  PASS  %s\n' "$1"; pass=$((pass+1))
+  else printf '  FAIL  %s — got [%s], want [%s]\n' "$1" "$2" "$3"; fail=$((fail+1)); fi
+}
+if ! PY="$("$REPO/plugin/scripts/loopd-python" --no-write 2>/dev/null)"; then
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "  FAIL  no Python 3.15 or newer — required in CI"; exit 1; fi
+  echo "  SKIP  no Python 3.15 or newer (plugin/scripts/loopd-python exit 3)"; echo "pass=0 fail=0"; exit 0
+fi
+
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/core-state-guard.XXXXXX")" || exit 2
+TMP="$(cd "$TMP" && pwd -P)"
+trap 'rm -rf "$TMP"' EXIT
+export XDG_CACHE_HOME="$TMP/xdg"
+B="$TMP/bundle"; cp -R "$REPO/tests/fixtures/bundle" "$B"
+git -C "$B" init -q && git -C "$B" add -A \
+  && git -C "$B" -c user.email=t@example.com -c user.name=Test -c commit.gpgsign=false commit -qm fixture || exit 2
+
+out="$("$PY" -I - "$REPO/plugin/scripts/tick-delta.sh" "$B" <<'PY'
+import json, pathlib, statistics, subprocess, sys, time
+script, bundle = sys.argv[1:]
+config = pathlib.Path(bundle, "instance.config.json")
+base = json.loads(config.read_text())
+runs = {"off": [], "shadow": []}
+answers = set()
+for _ in range(20):
+    for mode in ("off", "shadow"):
+        config.write_text(json.dumps(base | {"core": {"state": mode}}))
+        start = time.perf_counter()
+        done = subprocess.run(["bash", script, "digest", "--instance", bundle], capture_output=True, text=True)
+        runs[mode].append((time.perf_counter() - start) * 1000)
+        answers.add((done.returncode, "\n".join(l for l in done.stdout.splitlines() if not l.startswith("head "))))
+before, after = statistics.median(runs["off"]), statistics.median(runs["shadow"])
+print(round(before), round(after), round((after / before - 1) * 100, 1), len(answers))
+PY
+)"
+read -r before after rise answers <<<"$out"
+ok "40 digests ran, and off and shadow printed one answer" "$answers" 1
+echo "        tick-delta.sh digest: median ${before} ms off, ${after} ms shadow (${rise}%), 20 runs each"
+ok "the shadow median rises 5 percent or less" "$("$PY" -c "print('yes' if $rise <= 5 else 'no')")" yes
+echo "pass=$pass fail=$fail"
+[ "$fail" -eq 0 ]

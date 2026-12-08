@@ -6,6 +6,7 @@
 # runs <cmd>, passes its stdout and exit code through, and in shadow keeps a copy of <input>, the output and the
 # code. cs_flush hands the run's captures to core-shadow.sh batch, detached. Never fails its caller.
 # Reasoning: docs/loopd-core-adr.md, loopd-core task-005.
+unset CDPATH
 CS_BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CS_DIR=""
 

@@ -90,7 +90,7 @@ block_form() { # <file> <key>
     END { exit !r }'
 }
 
-. "$HERE/lib/core-state.sh"
+. "$HERE/lib/core-state.sh" 2>/dev/null || { cs_begin() { :; }; cs_flush() { :; }; cs_read() { while [ "$1" != -- ]; do shift; done; shift; "$@"; }; }
 cs_begin scripts/kb-apply.sh
 [ "$(fmfield "$REPORT" type)" = Task ] || die 1 "$REPORT carries no 'type: Task'"
 st="$(fmfield "$REPORT" status)"

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from effects import Effects, RealEffects
-from shadow import LIMIT, Request, shadow
+from shadow import LIMIT, Request, batch, shadow
 from verbs import Result, Verb
 
 NOW = "2026-12-08T07:00:00Z"
@@ -127,3 +127,41 @@ def test_a_torn_last_line_does_not_swallow_the_next_record(tmp_path: Path) -> No
     lines = log.read_text().splitlines()
     assert json.loads(lines[-1]) == {"k": "run", "verb": "echo", "t": NOW, "runs": 2, "div": 0}
     assert len(lines) == 3
+
+
+def capture(tmp: Path, name: str, rc: int, out: str, core: str, crc: int) -> Path:
+    meta = tmp / name
+    meta.write_text(f"sa_x\nfile\n{rc}\nstatus\n")
+    for ext, text in (
+        ("in", "---\nstatus: x\n---\n"),
+        ("out", out),
+        ("core", core),
+        ("crc", f"{crc}\n"),
+    ):
+        Path(f"{meta}.{ext}").write_text(text)
+    return meta
+
+
+def test_a_batch_counts_every_call_in_one_run_line(tmp_path: Path) -> None:
+    metas = [
+        capture(tmp_path, "c.a", 0, "x\n", "x\n", 0),
+        capture(tmp_path, "c.b", 0, "x\n", "y\n", 0),
+        capture(tmp_path, "c.c", 4, "", "", 3),
+    ]
+    (tmp_path / "c.d").write_text("")
+    assert (
+        batch(RealEffects(), "state", "scripts/x.sh", [*metas, tmp_path / "c.d"], tmp_path, NOW)
+        == 0
+    )
+    recs = records(tmp_path)
+    assert recs[-1] == {"k": "run", "verb": "state", "t": NOW, "runs": 3, "div": 2}
+    divs = [(r["key"], r["bash"], r["core"]) for r in recs if r["k"] == "div"]
+    assert divs == [
+        ("sa_x status", {"rc": 0, "out": "x\n"}, {"rc": 0, "out": "y\n"}),
+        ("sa_x status", {"rc": 4, "out": ""}, {"rc": 3, "out": ""}),
+    ]
+
+
+def test_an_empty_batch_writes_nothing(tmp_path: Path) -> None:
+    assert batch(RealEffects(), "state", "scripts/x.sh", [], tmp_path, NOW) == 0
+    assert not (tmp_path / "2026-12-08.jsonl").exists()

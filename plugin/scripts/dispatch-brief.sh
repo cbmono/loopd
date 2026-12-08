@@ -103,7 +103,7 @@ if [ -z "$INSTANCE" ]; then
     d="$(dirname "$d")"
   done
 fi
-. "$BIN/lib/core-state.sh"
+. "$BIN/lib/core-state.sh" 2>/dev/null || { cs_begin() { :; }; cs_flush() { :; }; cs_read() { while [ "$1" != -- ]; do shift; done; shift; "$@"; }; }
 cs_begin scripts/dispatch-brief.sh "$INSTANCE"
 
 FM=""; fm_rc=0

@@ -24,7 +24,7 @@ inst="$(cd "$inst" 2>/dev/null && pwd -P)" || usage
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 FOLD="$HERE/fold-answers.sh"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/question-sweep.XXXXXX")" || exit 3
-. "$HERE/lib/core-state.sh"
+. "$HERE/lib/core-state.sh" 2>/dev/null || { cs_begin() { :; }; cs_flush() { :; }; cs_read() { while [ "$1" != -- ]; do shift; done; shift; "$@"; }; }
 cs_begin scripts/question-sweep.sh "$inst"
 trap 'rm -rf "$TMP"; cs_flush' EXIT
 

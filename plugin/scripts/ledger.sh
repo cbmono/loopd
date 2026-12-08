@@ -39,7 +39,7 @@ entries() {
     while (match(s, /"[^"]*"/)) { print substr(s, RSTART + 1, RLENGTH - 2); s = substr(s, RSTART + RLENGTH) } }'
 }
 
-. "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/core-state.sh"
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/core-state.sh" 2>/dev/null || { cs_begin() { :; }; cs_flush() { :; }; cs_read() { while [ "$1" != -- ]; do shift; done; shift; "$@"; }; }
 cs_begin scripts/ledger.sh
 FM="$(frontmatter "$FILE")"
 grep -q '^type:[[:space:]]*[A-Za-z]' <<<"$FM" || die 1 "$FILE has no typed frontmatter — not a ledgered item"
