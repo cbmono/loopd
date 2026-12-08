@@ -52,7 +52,8 @@ warn()  { printf 'kb-sync: %s\n' "$1" >&2; }
   || warn "note: AI_BRIDGE_KB_TIMEOUT is deprecated — set LOOPD_KB_TIMEOUT instead."
 die()   { printf 'kb-sync: %s\n' "$1" >&2; exit "${2:-1}"; }
 
-cfg() { bash "$HERE/resolve-config.sh" --instance "$INST" "$@" 2>/dev/null; }
+cfg() { bash "$HERE/core-shim.sh" --instance "$INST" --script scripts/kb-sync.sh config "$@" \
+  -- bash "$HERE/resolve-config.sh" --instance "$INST" "$@" 2>/dev/null; }
 
 # Nothing here runs on a terminal — a tick, a SessionStart hook, an agent. Every way a
 # child can block on input that will never arrive is closed, because each one spends the

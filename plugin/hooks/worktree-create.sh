@@ -85,7 +85,8 @@ BRANCH="$(field branch)"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 cfg() { # <key> — the two-file precedence, delegated; grep is the no-python3 fallback.
   local f v
-  v="$(bash "$HERE/../scripts/resolve-config.sh" --instance "$BUNDLE" "$1" 2>/dev/null)" && [ -n "$v" ] && {
+  v="$(bash "$HERE/../scripts/core-shim.sh" --instance "$BUNDLE" --script hooks/worktree-create.sh config "$1" \
+    -- bash "$HERE/../scripts/resolve-config.sh" --instance "$BUNDLE" "$1" 2>/dev/null)" && [ -n "$v" ] && {
     printf '%s' "${v/#\~/$HOME}"; return 0; }
   for f in "$BUNDLE/instance.config.local.json" "$BUNDLE/instance.config.json"; do
     [ -f "$f" ] || continue

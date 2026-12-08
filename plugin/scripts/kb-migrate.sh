@@ -31,7 +31,8 @@ INST="$(cd "$inst" && pwd)"
 
 say() { printf 'kb-migrate: %s\n' "$1"; }
 die() { printf 'kb-migrate: %s\n' "$1" >&2; exit "${2:-1}"; }
-cfg() { bash "$HERE/resolve-config.sh" --instance "$INST" "$@" 2>/dev/null; }
+cfg() { bash "$HERE/core-shim.sh" --instance "$INST" --script scripts/kb-migrate.sh config "$@" \
+  -- bash "$HERE/resolve-config.sh" --instance "$INST" "$@" 2>/dev/null; }
 
 REPO="$(cfg knowledge repo)"
 [ -n "$REPO" ] || { say "no 'knowledge' key in instance.config.json — nothing to migrate."; exit 3; }

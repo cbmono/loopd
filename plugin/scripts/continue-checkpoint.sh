@@ -25,7 +25,8 @@ done
 inst="$(cd "$inst" 2>/dev/null && pwd)" || { echo "continue-checkpoint: no such instance directory" >&2; exit 3; }
 
 posint() { printf '%s' "$1" | grep -qE '^[1-9][0-9]*$'; }
-cfg() { local v; v="$(bash "$HERE/resolve-config.sh" --instance "$inst" "$1" 2>/dev/null)" || return 0
+cfg() { local v; v="$(bash "$HERE/core-shim.sh" --instance "$inst" --script scripts/continue-checkpoint.sh config "$1" \
+          -- bash "$HERE/resolve-config.sh" --instance "$inst" "$1" 2>/dev/null)" || return 0
         posint "$v" && printf '%s' "$v"; }
 after_tasks="$(cfg continueAfterTasks)"; after_days="$(cfg continueAfterDays)"
 [ -n "$after_tasks$after_days" ] || exit 0

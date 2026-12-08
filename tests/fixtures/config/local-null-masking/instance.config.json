@@ -1,0 +1,1 @@
+{"maxAgentsInFlight": 4, "models": {"light": "haiku", "deep": "opus"}, "org": "example-org"}

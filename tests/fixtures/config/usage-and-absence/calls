@@ -1,0 +1,13 @@
+(none)
+--dump
+--dump org
+org
+a b c
+--bogus
+--instance
+--json
+--source --dump
+--dump --json org
+--help
+--json --help
+a b c --help

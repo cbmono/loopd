@@ -1,0 +1,4 @@
+{"maxPrLoc": "2000", "board": "yes", "maxAgentsInFlight": 4.0, "coderabbitRounds": -0,
+ "reviewFixMaxLines": 1e3, "minFreeMemGb": 0.1, "kbStaleCommits": 123456789012345678901234567890,
+ "unknownKey": {"nested": {"deep": [1, {"a": null}]}}, "emptyMap": {}, "emptyList": [],
+ "emptyString": "", "": "empty key", "unicodeKey": "Grüße ✓", "core": "off", "roleTiers": [1, 2]}
