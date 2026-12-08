@@ -114,7 +114,8 @@ SEED="$REPO/plugin/seed/CLAUDE.md"
 # validate command now passes `--baseline`, which the task's criterion 5 places in this file. Measured, not rounded.
 # 17409 -> 17506 (pane-and-terminal-same-needs-you/task-002, 2026-12-06). +97 bytes, 1 line: copy
 # needs-you-block.sh's all-at-once line unchanged, never compose one; criterion 5 places it here. Measured.
-CEILING=17506
+# 17506 -> 17856 (reply-sh-deterministic-reply-dispatcher/task-002, 2026-12-08). +350 bytes: a typed id-list reply goes to reply.sh, each exit named. Measured.
+CEILING=17856
 
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-58s (%s)\n' "$1" "$2"; pass=$((pass+1))

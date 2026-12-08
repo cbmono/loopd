@@ -63,6 +63,8 @@ answer, across task docs and `project.md` files: `ok` acknowledges a `D<n>`, oth
 and a bare integer is an option of the `### Q<n>` block when it has one. Every entry is checked before
 the first write: one refusal writes nothing and names its line (exit 1 or 3, as for one answer), a
 batch holding a `D<n>` is refused whole while a tick lock exists, and the rest is one commit and one push.
+A typed reply line (`ok 3; prom 7`) goes to `reply.sh` from the main thread, never from this skill;
+`--batch-file` stays the way to record many answers here.
 
 ## A blocked task — `<task path> [<decision>]`
 When the task's `status:` is `blocked` and no `Q<n>` was given, `answer.sh` hands it to

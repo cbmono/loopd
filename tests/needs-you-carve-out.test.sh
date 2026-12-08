@@ -2,7 +2,7 @@
 #
 # needs-you-carve-out.test.sh — plugin/seed/CLAUDE.md's `Needs you:` reply vocabulary
 # carries the rule that promote and merge are never inferred from a glyph, and that a lone
-# merge or close carries no Recommend: while a choice keeps one; an answer is an answer.sh call,
+# merge or close carries no Recommend: while a choice keeps one; a typed id-list reply is a reply.sh call,
 # a grant is answer.sh --grant, and the answer skill cannot Edit a task doc.
 #
 # Pins the CARVE-OUT and the superseded- and done-list rules,
@@ -33,7 +33,12 @@ RESOLVE='**Run a `- #7` list'"'"'s ids through `scripts/row-ids.sh resolve` firs
 STALE='Exit 2 or a list by position: reprint it if replaced'
 CONFIRM='confirm a number fitting an earlier, finished list, before acting.'
 RECOMMEND='one line per item, ending `Recommend: <answer> — <reason>`'
-ANSWERSH='**Record each `open_questions` answer with its own `answer.sh` call**, never by hand-editing a task doc (perl, sed or Edit)'
+REPLYSH='**A `- #N` list'"'"'s reply opening with `ok appr ans q prom prm mrg cncl del` goes to `scripts/reply.sh --text-file <f>`**, the line written to the file, never an argument.'
+EXIT3='3 relay the applied table, then the `fallback:` groups by the rules above; '
+ANSWERSH='Exit 0 relay its table; 1 relay it, never redo a refused row by hand; 2 report and stop; '"$EXIT3"'4 committed, push failed: relay and stop. **Record any other answer with its own `answer.sh` call**, never by hand-editing a task doc (perl, sed or Edit).'
+STYLE="$REPO/plugin/seed/.claude/output-styles/brief.md"
+STYLERELAY='A reply `reply.sh` applied is answered with its result table, relayed unchanged.'
+SKILLREPLY='A typed reply line (`ok 3; prom 7`) goes to `reply.sh` from the main thread, never from this skill; `--batch-file` stays the way to record many answers here.'
 GRANT='**A conditional grant** ("wait, then promote") **is `answer.sh --grant <task> <text>`**, never auto-memory'
 SKILL="$REPO/plugin/skills/answer/SKILL.md"
 tools() { sed -n 's/^allowed-tools: //p' "$1" | tr ',' '\n' | sed 's/^ *//' | grep -cx Edit; }
@@ -52,7 +57,10 @@ ok "exit 2 or a position list: a superseded list is reprinted first" "$(saw "$S"
 ok "a reply fitting a done list is confirmed"    "$(saw "$S" "$CONFIRM")" yes
 ok "each decision line ends in its Recommend:"   "$(saw "$S" "$RECOMMEND")" yes
 ok "a lone merge or close carries none; a choice keeps it" "$(saw "$S" "$EXEMPT")" yes
-ok "an answer is one answer.sh call, never a hand edit"  "$(saw "$S" "$ANSWERSH")" yes
+ok "a typed id-list reply goes to reply.sh through a text file" "$(saw "$S" "$REPLYSH")" yes
+ok "…each exit named, exit 3 handing back; others one answer.sh call" "$(saw "$S" "$ANSWERSH")" yes
+ok "the Brief style relays reply.sh's table unchanged" "$(saw "$(flatten < "$STYLE")" "$STYLERELAY")" yes
+ok "the answer skill names reply.sh and keeps --batch-file" "$(saw "$(flatten < "$SKILL")" "$SKILLREPLY")" yes
 ok "a conditional grant is answer.sh --grant, never memory" "$(saw "$S" "$GRANT")" yes
 ok "the all-at-once line takes each row's recommendation, ans included" "$(saw "$S" "$ALLLINE")" yes
 ok "…prom and mrg act from it only because they are typed" "$(saw "$S" "$TYPED")" yes
@@ -66,14 +74,25 @@ ok "the answer skill may not Edit"               "$(tools "$SKILL")" 0
 grep -vF '**Promote and merge are never inferred' "$SEED" > "$TMP/mutant.md"
 ok "mutant: carve-out deleted -> check FAILS"    "$(saw "$(section "$TMP/mutant.md")" "$CARVE")" no
 
-grep -vF 'Record each `open_questions` answer' "$SEED" > "$TMP/mutant3.md"
+grep -vF 'Record any other answer' "$SEED" > "$TMP/mutant3.md"
 ok "mutant: answer.sh rule deleted -> check FAILS" "$(saw "$(section "$TMP/mutant3.md")" "$ANSWERSH")" no
+grep -vF 'reply opening with `ok appr' "$SEED" > "$TMP/mutant5.md"
+ok "mutant: reply.sh rule deleted -> check FAILS" "$(saw "$(section "$TMP/mutant5.md")" "$REPLYSH")" no
+ok "mutant: its exit 3 clause dropped -> check FAILS" "$(saw "${S//"$EXIT3"/}" "$ANSWERSH")" no
 sed 's/never auto-memory/in auto-memory/' "$SEED" > "$TMP/mutant4.md"
 ok "mutant: grant sent to memory -> check FAILS"  "$(saw "$(section "$TMP/mutant4.md")" "$GRANT")" no
 sed 's/^allowed-tools: \(.*\), Read, /allowed-tools: \1, Read, Edit, /' "$SKILL" > "$TMP/skill-mutant.md"
 ok "mutant: Edit back in allowed-tools -> check FAILS" "$(tools "$TMP/skill-mutant.md")" 1
 
 ok "mutant: exemption deleted -> check FAILS"    "$(saw "${S//"$EXEMPT"/}" "$EXEMPT")" no
+
+# reply.sh at HEAD, and the exit the seed names for `fallback:` is the one the script takes
+ok "plugin/scripts/reply.sh exists at HEAD" "$(git -C "$REPO" cat-file -e HEAD:plugin/scripts/reply.sh 2>/dev/null && echo yes || echo no)" yes
+named="$(grep -oE '[0-9] relay the applied table, then the `fallback:`' <<<"$S" | cut -c1)"
+mkdir -p "$TMP/b" && git -C "$TMP/b" init -q && echo '{}' > "$TMP/b/instance.config.json" && echo go > "$TMP/line"
+out="$(bash "$REPO/plugin/scripts/reply.sh" --instance "$TMP/b" --text-file "$TMP/line" 2>&1)"; rc=$?
+ok "an unowned line is handed back on fallback:" "$(grep -cx 'fallback: go' <<<"$out")" 1
+ok "…under the exit the seed names (${named:-none})" "$rc" "${named:-none}"
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
