@@ -150,8 +150,12 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
   `auto` or `escalate no-tick-lock` means the mode delegates it: leave it to the tick
   unless the owner asked (`/loopd:answer`); any other `escalate` and every role agent's
   question go to the owner.
-- **Record each `open_questions` answer with its own `answer.sh` call**, never by
-  hand-editing a task doc (perl, sed or Edit); the tick bakes it in.
+- **A `- #N` list's reply opening with `ok appr ans q prom prm mrg cncl del` goes to
+  `scripts/reply.sh --text-file <f>`**, the line written to the file, never an argument.
+  Exit 0 relay its table; 1 relay it, never redo a refused row by hand; 2 report and stop;
+  3 relay the applied table, then the `fallback:` groups by the rules above; 4 committed,
+  push failed: relay and stop. **Record any other answer with its own `answer.sh` call**,
+  never by hand-editing a task doc (perl, sed or Edit).
 - **A conditional grant** ("wait, then promote") **is `answer.sh --grant <task> <text>`**,
   never auto-memory, which the PM and other clones cannot see, and never by hand.
 

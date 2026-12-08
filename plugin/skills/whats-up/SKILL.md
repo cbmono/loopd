@@ -30,7 +30,7 @@ which does not shift when the queue changes; a page rendered before ids prints `
 and each row with an id ends with that reply as inline code (`prom 7`); a reply several rows share is one more line (`prom 3-19 21 22`), and a list of two or
 more may end with one unnumbered all-at-once line (`prom 1 2; ok 3`). The reply vocabulary and its
 promote/merge carve-out live in the instance `CLAUDE.md` → "Reporting progress"; follow
-them there, not from a copy here.
+them there, not from a copy here. A typed reply to these ids goes to `reply.sh` by those rules; this skill never runs it.
 
 Its last line is always `working:` — each working background agent's short id and the
 open task recording it (`unrecorded` when none does), `none`, or `unknown — <why>`. It widens the

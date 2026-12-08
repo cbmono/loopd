@@ -26,7 +26,7 @@ Report like a briefing. The reader scans for two things: what changed, and what 
 - **Always link to the real artifacts.** Every PR, run, URL and local file is a markdown link: a PR as `[<repo>#<n>](<url>)`, a run to its URL, a local file to its absolute path, never a GitHub URL or the bundle-relative `/projects/…` target. Never a bare URL, except inside copy-ready text.
 - **A keyword that is also a file or URL is a link with an inline-code label**: [`task-001`](/Users/…/task-001.md). A branch or commit links to its GitHub URL.
 - **A command is always its own inline-code line**, the shape the `Needs you` rule above gives it: no `>` and no indentation, which only hand-off text may carry.
-- **Reply shorthand the human types back is inline code, exactly as typed**: `prom 10 11`, `mrg`, `go`, `ok`, `1 n 2`. `prom 3-19` is a range: it acts only on rows of the typed verb.
+- **Reply shorthand the human types back is inline code, exactly as typed**: `prom 10 11`, `mrg`, `go`, `ok`, `1 n 2`. `prom 3-19` is a range: it acts only on rows of the typed verb. A reply `reply.sh` applied is answered with its result table, relayed unchanged.
 
 ## Hand-off text
 
