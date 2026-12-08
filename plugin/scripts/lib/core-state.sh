@@ -8,11 +8,11 @@
 # Reasoning: docs/loopd-core-adr.md, loopd-core task-005.
 unset CDPATH
 CS_BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CS_DIR=""
+CS_DIR=""; CS_N=0
 
 cs_begin() {
   local d mode found
-  CS_DIR=""; CS_SCRIPT="$1"; CS_INST="${2:-}"
+  CS_DIR=""; CS_N=0; CS_SCRIPT="$1"; CS_INST="${2:-}"
   if [ -z "$CS_INST" ]; then
     d="$PWD"
     while [ -n "$d" ] && [ ! -f "$d/instance.config.json" ]; do d="${d%/*}"; done
@@ -35,22 +35,41 @@ cs_read() {
   shift 3
   while [ $# -gt 0 ] && [ "$1" != -- ]; do args+=("$1"); shift; done
   shift
-  if [ -z "$CS_DIR" ] || ! f="$(mktemp "$CS_DIR/c.XXXXXX" 2>/dev/null)"; then "$@"; return; fi
+  [ -n "$CS_DIR" ] || { "$@"; return; }
+  cs_claim || { "$@"; return; }
+  f="$CS_F"
   "$@" > "$f.out" && rc=0 || rc=$?
-  cat "$f.out"
+  cs_copy < "$f.out"
   case "$kind" in
-    file) [ -f "$input" ] && cat -- "$input" > "$f.in" 2>/dev/null || rm -f "$f" ;;
+    file) [ -f "$input" ] && [ -r "$input" ] || return "$rc"; cs_copy < "$input" > "$f.in" ;;
     *)    printf '%s' "$input" > "$f.in" ;;
   esac
-  [ ! -f "$f" ] || printf '%s\n' "$adapter" "$kind" "$rc" ${args[@]+"${args[@]}"} > "$f"
+  printf '%s\n' "$adapter" "$kind" "$rc" ${args[@]+"${args[@]}"} >| "$f"
   return "$rc"
 }
 
+cs_claim() {
+  local opts="$-" i=0
+  set -C
+  while [ "$i" -lt 1000 ]; do
+    CS_N=$((CS_N + 1)); printf -v CS_F '%s/c.%06d' "$CS_DIR" "$CS_N"
+    if { : > "$CS_F"; } 2>/dev/null; then break; fi
+    [ -d "$CS_DIR" ] || i=1000
+    i=$((i + 1))
+  done
+  case "$opts" in *C*) ;; *) set +C ;; esac
+  [ "$i" -lt 1000 ]
+}
+
+cs_copy() {
+  local line=""
+  while IFS= read -r line; do printf '%s\n' "$line"; done
+  [ -z "$line" ] || printf '%s' "$line"
+}
+
 cs_flush() {
-  local first
   [ -n "$CS_DIR" ] && [ -d "$CS_DIR" ] || return 0
-  first="$(ls "$CS_DIR" 2>/dev/null | head -n1)"
-  if [ -z "$first" ]; then rm -rf "$CS_DIR"
+  if [ ! -e "$CS_DIR/c.000001" ]; then rmdir "$CS_DIR" 2>/dev/null
   else
     nohup bash "$CS_BIN/core-shadow.sh" "$CS_INST" "$CS_SCRIPT" batch "$CS_PY" \
       "${XDG_CACHE_HOME:-${HOME:-}/.cache}/loopd/pycache" "$CS_DIR" state </dev/null >/dev/null 2>&1 &
