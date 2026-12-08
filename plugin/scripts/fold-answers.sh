@@ -5,7 +5,8 @@
 #
 #   Usage: fold-answers.sh [--instance DIR] [--keys SRC DST] [--answer <entry> <text>] <doc>
 #          fold-answers.sh --list <task-doc> <frontmatter-key>   # read-only
-#          fold-answers.sh --block Q<n> <task-doc>   # read-only: the ### Q<n> block as JSON (`deadline` when it has one), exit 1 if absent
+#          fold-answers.sh --block Q<n> <task-doc>   # read-only: the ### Q<n> block as JSON (`deadline` when it has one, `hash` while Q<n> is open), exit 1 if absent
+#          fold-answers.sh --hash Q<n> <task-doc>    # read-only: the shown-hash, the open entry, then the raw block; exit 1 if Q<n> is not open
 #          fold-answers.sh [--keys SRC DST] --add <doc> <entry>...  # append, skipping any open or answered
 #          fold-answers.sh --sweep <entry> <note> <doc>  # append ` · sweep: <note>` to one open entry, fold nothing
 #          fold-answers.sh --clear <entry> <note> <doc>  # move that one entry as `<ISO 8601> · <entry> --- <note>`: no human answered, so no `by`
@@ -21,10 +22,10 @@ set -uo pipefail
 unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '6,13p' "$0" >&2; exit 2; }
+usage() { sed -n '6,14p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "fold-answers: python3 is required" >&2; exit 2; }
 
-inst="."; doc=""; src_key="open_questions"; dst_key="answered_questions"; list_key=""; ans_entry=""; ans_text=""; block_label=""; add_json=""; sweep_entry=""; sweep_note=""; clear_entry=""; clear_note=""; only_entry=""; only_text=""
+inst="."; doc=""; src_key="open_questions"; dst_key="answered_questions"; list_key=""; ans_entry=""; ans_text=""; block_label=""; hash_mode=""; add_json=""; sweep_entry=""; sweep_note=""; clear_entry=""; clear_note=""; only_entry=""; only_text=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || usage; inst="$2"; shift 2 ;;
@@ -35,7 +36,7 @@ while [ $# -gt 0 ]; do
     --sweep)    [ $# -ge 3 ] || usage; sweep_entry="$2"; sweep_note="$3"; shift 3 ;;
     --clear)    [ $# -ge 3 ] || usage; clear_entry="$2"; clear_note="$3"; shift 3 ;;
     --answer-only) [ $# -ge 3 ] || usage; only_entry="$2"; only_text="$3"; shift 3 ;;
-    --block)    [ $# -ge 3 ] && [[ "$2" =~ ^Q[0-9]+$ ]] || usage; block_label="$2"; doc="$3"; shift 3 ;;
+    --block|--hash) [ $# -ge 3 ] && [[ "$2" =~ ^Q[0-9]+$ ]] || usage; block_label="$2"; doc="$3"; hash_mode="${1#--}"; shift 3 ;;
     # The ONE writer of a new entry, so it goes through the parser that round-trips.
     --add)      [ $# -ge 3 ] || usage; doc="$2"; shift 2
                 add_json="$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "$@")" || usage
@@ -81,13 +82,13 @@ if [ -z "$list_key$block_label$add_json$sweep_entry$clear_entry$only_entry" ] &&
 fi
 
 python3 - "$doc" "$list_key" "$login_self" "$login_author" "$committed_state" \
-         "$committed_file" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$ans_entry" "$ans_text" "$block_label" "$add_json" "$src_key" "$dst_key" "$sweep_entry" "$sweep_note" "$clear_entry" "$clear_note" "$only_entry" "$only_text" <<'PY'
-import json, os, re, sys, tempfile
+         "$committed_file" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$ans_entry" "$ans_text" "$block_label" "$add_json" "$src_key" "$dst_key" "$sweep_entry" "$sweep_note" "$clear_entry" "$clear_note" "$only_entry" "$only_text" "$hash_mode" <<'PY'
+import hashlib, json, os, re, sys, tempfile
 
 ESCAPES = {"n": "\n", "t": "\t", '"': '"', "\\": "\\", "/": "/"}
 
 path, list_key = sys.argv[1], sys.argv[2]
-login_self, login_author, committed_state, committed_file, stamp, ans_entry, ans_text, block_label, add_json, SRC, DST, sweep_entry, sweep_note, clear_entry, clear_note, only_entry, only_text = sys.argv[3:20]
+login_self, login_author, committed_state, committed_file, stamp, ans_entry, ans_text, block_label, add_json, SRC, DST, sweep_entry, sweep_note, clear_entry, clear_note, only_entry, only_text, hash_mode = sys.argv[3:21]
 src = open(path, encoding="utf-8").read()
 
 
@@ -358,7 +359,21 @@ if block_label:
                 if re.match(r"#{1,3}\s", x):
                     break
                 blk.append(x)
+            while blk and not blk[-1].strip():
+                blk.pop()
             break
+    # THE ONE SHOWN-HASH: the open entry plus the raw block, so a reworded entry, option or
+    # wrapped line all change it. Every caller asks here (answer.sh --show/--shown, the board).
+    entry = next((e for e in read(SRC)[0] or [] if e.split(":", 1)[0] == block_label
+                  and not (" --- " in e and e.rpartition(" --- ")[2].strip())), None)
+    digest = None
+    if entry is not None:
+        digest = hashlib.sha256("\n".join([entry] + (blk or [])).encode("utf-8")).hexdigest()
+    if hash_mode == "hash":
+        if digest is None:
+            sys.exit(1)
+        print("\n".join([digest, entry] + (["### " + block_label] + blk if blk is not None else [])))
+        sys.exit(0)
     if blk is None:
         sys.exit(1)
     rec, opts, deps, field, due = "", {}, {}, None, ""
@@ -393,6 +408,8 @@ if block_label:
     }
     if due:
         out["deadline"] = due
+    if digest:
+        out["hash"] = digest
     print(json.dumps(out))
     sys.exit(0)
 

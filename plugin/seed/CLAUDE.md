@@ -144,12 +144,12 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
 - **Run a `- #7` list's ids through `scripts/row-ids.sh resolve` first; confirm each
   `stale` id in one line, acting on none.** Exit 2 or a list by position: reprint it if
   replaced, and confirm a number fitting an earlier, finished list, before acting.
-- **Agent-raised questions go to the owner one at a time**, the `### Q<n>`
-  recommendation as option 1 — **never answered on the owner's behalf** but by the typed
-  all-at-once line. One other exception, for an `advisor:` concern only: `scripts/yolo-default.sh <task-doc> <entry>` printing
-  `auto` or `escalate no-tick-lock` means the mode delegates it: leave it to the tick
-  unless the owner asked (`/loopd:answer`); any other `escalate` and every role agent's
-  question go to the owner.
+- **Agent-raised questions go to the owner one at a time**, each from
+  `scripts/answer.sh --show <task-doc> Q<n>` just before, recommendation first, recorded
+  with `--shown <hash>` (exit 7: re-ask once) — **never answered on the owner's behalf** but
+  by the typed all-at-once line. Else only an `advisor:` concern that
+  `scripts/yolo-default.sh <task-doc> <entry>` prints `auto` or `escalate no-tick-lock` for
+  is the tick's unless the owner asked (`/loopd:answer`).
 - **A `- #N` list's reply opening with `ok appr ans q prom prm mrg cncl del` goes to
   `scripts/reply.sh --text-file <f>`**, the line written to the file, never an argument.
   Exit 0 relay its table; 1 relay it, never redo a refused row by hand; 2 report and stop;

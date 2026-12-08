@@ -2,7 +2,8 @@
 #
 # answer.sh — answer one open question of one task: option n, free text, or `more`.
 #
-#   Usage: answer.sh [--instance DIR] [--first | --grant] <task-doc> [Q<n>] <n | more | later | --text <answer> | --text-file <path> | <answer>...>
+#   Usage: answer.sh [--instance DIR] [--first | --grant | --shown <hash>] <task-doc> [Q<n>] <n | more | later | --text <answer> | --text-file <path> | <answer>...>
+#          answer.sh [--instance DIR] --show <task-doc> Q<n>
 #          answer.sh [--instance DIR] <project.md> D<n> <ok | --text <overturn> | --text-file <path>>
 #          answer.sh [--instance DIR] <project.md> D<a>-D<b> ok | --batch-file <path>
 #
@@ -10,8 +11,12 @@
 # fold; refused while any tick lock exists (lib/tick-running.sh) — a closed tick awaiting the reaper
 # names the tick-reap.sh command that frees it — and an ok-like overturn is exit 3. A dirty document
 # is exit 3 on every path that writes it.
-# A range acknowledges each unanswered D<n> in it; `--batch-file` takes `<doc>\t<Q<n>|D<n>>\t<answer>` lines.
+# A range acknowledges each unanswered D<n> in it; `--batch-file` takes `<doc>\t<Q<n>|D<n>>\t<answer>[\t<hash>]` lines.
 # A batch is checked whole, then written in one commit and one push. Reasoning: session-friction/task-001.
+# `--show` prints Q<n>'s entry and block, then `shown: <hash>` (fold-answers.sh --hash); it writes nothing.
+# `--shown <hash>` on a Q<n> answer is exit 7 when that block changed since it was shown: nothing written,
+# the current block and `shown:` on stderr, one reason line on stdout. A batch line's trailing hash
+# refuses that row alone; such a batch prints `<doc>\t<label>\tok|mismatch` per row. Reasoning: reply-sh/task-003.
 # `--grant` records the owner's conditional grant as one stamped `# Notes` line through
 # unblock.sh: no status, no list, no promotion.
 # No Q<n> ⇒ the first unanswered entry. A bare integer is an option of its `### Q<n>` block.
@@ -24,7 +29,7 @@
 # open question. `--first` answers its first open question instead, numbered or not.
 # Exit: 0 done · 1 refused, one sentence · 2 usage · 3 the move refused, nothing written
 #       4 recorded, but the commit, rebase or push failed — nothing forced · 5 `more` is past the stored depths
-#       6 `more` or `later` could not save its record, nothing printed
+#       6 `more` or `later` could not save its record, nothing printed · 7 the block changed since it was shown
 # Reasoning: simple-board/task-002; the blocked route, article-batch-8-hygiene/task-013.
 set -uo pipefail
 unset CDPATH
@@ -33,17 +38,20 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/lib/tick-running.sh" || exit 2
 . "$HERE/lib/rerender-awaiting.sh" || exit 2
-usage() { sed -n '5,7p' "$0" >&2; exit 2; }
+usage() { sed -n '5,8p' "$0" >&2; exit 2; }
 refuse() { echo "$*"; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "answer: python3 is required" >&2; exit 2; }
 
-inst="."; inst_set=0; doc=""; label=""; forced=0; first=0; grant=0; words=(); text_file=""; batch_file=""; nopub=0
+inst="."; inst_set=0; doc=""; label=""; forced=0; first=0; grant=0; words=(); text_file=""; batch_file=""; nopub=0; show=0; shown=""; done_rc=0
+HEX64='^[0-9a-f]{64}$'
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || usage; inst="$2"; inst_set=1; shift 2 ;;
     --first)    first=1; shift ;;
     --grant)    grant=1; shift ;;
     --no-publish) nopub=1; shift ;;
+    --show)     show=1; shift ;;
+    --shown)    [ $# -ge 2 ] && [[ "$2" =~ $HEX64 ]] || usage; shown="$2"; shift 2 ;;
     --batch-file) [ $# -eq 2 ] || usage; batch_file="$2"; shift 2 ;;
     --text)     forced=1; shift; words+=("$@"); break ;;
     --text-file) [ $# -eq 2 ] || usage; forced=1; text_file="$2"; words=(file); shift 2 ;;
@@ -54,6 +62,8 @@ while [ $# -gt 0 ]; do
        shift ;;
   esac
 done
+[ -z "$shown" ] || { [[ "$label" =~ ^Q[0-9]+$ ]] && [ -z "$batch_file" ] && [ "$first$grant$show" = 000 ] &&
+  { [ "$forced" -eq 1 ] || ! [[ "${words[*]-}" =~ ^(more|later)$ ]]; }; } || usage
 if [ -n "$batch_file" ]; then
   [ -z "$doc" ] && [ ${#words[@]} -eq 0 ] && [ "$first" -eq 0 ] && [ "$grant" -eq 0 ] || usage
   [ -r "$batch_file" ] || refuse "No batch file at $batch_file."
@@ -67,6 +77,14 @@ if [ -n "$text_file" ]; then
   reply="$(tr '\n\r\t' '   ' < "$text_file")"
 fi
 task="$(basename "$doc" .md)"
+# snap <doc> <Q<n>> — sets snap to fold-answers.sh --hash's one read: hash, entry, block.
+snap() { snap="$(bash "$HERE/fold-answers.sh" --hash "$2" "$1")"; }
+if [ "$show" -eq 1 ]; then
+  [[ "$label" =~ ^Q[0-9]+$ ]] && [ ${#words[@]} -eq 0 ] && [ "$first$grant$nopub" = 000 ] || usage
+  snap "$doc" "$label" || refuse "$label is not an open question on $task."
+  tail -n +2 <<<"$snap"; echo "shown: $(head -n1 <<<"$snap")"
+  exit 0
+fi
 
 # wanted [<doc>] — touch the tick marker in this answer's bundle: --instance, else the nearest directory
 # above the document holding instance.config.json, never the git toplevel.
@@ -86,11 +104,11 @@ unblocked() { local rc np=(); [ "$nopub" -eq 0 ] || np=(--no-publish); bash "$HE
 publish() {
   local subject="$1" dir root rc p paths=()
   shift
-  [ "$nopub" -eq 0 ] || { echo "written, not committed (--no-publish)"; exit 0; }
+  [ "$nopub" -eq 0 ] || { echo "written, not committed (--no-publish)"; exit "$done_rc"; }
   for p in "$@"; do paths+=("$(cd "$(dirname "$p")" && pwd -P)/$(basename "$p")"); done
   dir="$(dirname "${paths[0]}")"
   wanted "${paths[0]}"
-  root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "not a git work tree: nothing committed"; exit 0; }
+  root="$(git -C "$dir" rev-parse --show-toplevel 2>/dev/null)" || { echo "not a git work tree: nothing committed"; exit "$done_rc"; }
   ( cd "$root" && bash "$HERE/commit-as.sh" human "$subject" --stage -- "${paths[@]}" >/dev/null ) ||
     { echo "answer: recorded, but the commit failed — commit it by hand" >&2; exit 4; }
   bash "$HERE/push-commit.sh" "$root"; rc=$?
@@ -100,7 +118,7 @@ publish() {
     3) echo "committed; no upstream, so not pushed" ;;
     *) exit 4 ;;
   esac
-  exit 0
+  exit "$done_rc"
 }
 
 # tick_gate <what> — refuse a decision while any tick lock exists.
@@ -141,9 +159,10 @@ dentry() {
 # block <option|depth> <k> — prints how many are stored, then item k when it exists.
 block() {
   python3 - "$doc" "$qlabel" "$1" "$2" <<'PY'
-import re, sys
+import os, re, sys
 doc, label, kind, k = sys.argv[1], sys.argv[2], sys.argv[3], int(sys.argv[4])
-lines = open(doc, encoding="utf-8").read().split("\n")
+text = os.environ.get("ANSWER_SNAP")
+lines = (text if text is not None else open(doc, encoding="utf-8").read()).split("\n")
 start = 0
 if lines and lines[0] == "---":
     start = next((i + 1 for i in range(1, len(lines)) if lines[i] == "---"), len(lines))
@@ -202,7 +221,7 @@ unlater() {
 
 # Batch: a decision range or a batch file
 if [ -n "$batch_file" ] || [[ "$label" =~ - ]]; then
-  bd=(); bl=(); bt=(); bsrc=()
+  bd=(); bl=(); bt=(); bh=(); bst=(); bsrc=(); mism=0
   bfail() { local rc="$1"; shift; echo "answer: batch refused, nothing written: ${bsrc[$i]}" >&2; [ -z "$*" ] || echo "$*"; exit "$rc"; }
   if [ -n "$batch_file" ]; then
     n=0
@@ -210,10 +229,12 @@ if [ -n "$batch_file" ] || [[ "$label" =~ - ]]; then
       n=$((n + 1)); line="${line%$'\r'}"
       [ -n "${line//[[:space:]]/}" ] || continue
       f1="${line%%$'\t'*}"; rest="${line#*$'\t'}"; f2="${rest%%$'\t'*}"; f3="${rest#*$'\t'}"
-      i=${#bd[@]}; bsrc+=("line $n: $line")
+      i=${#bd[@]}; bsrc+=("line $n: $line"); h=""
+      [[ "$f3" == *$'\t'* && "${f3##*$'\t'}" =~ $HEX64 ]] && { h="${f3##*$'\t'}"; f3="${f3%$'\t'*}"; }
       [ "$f1" != "$line" ] && [ "$f2" != "$rest" ] && [[ "$f2" =~ ^[QD][0-9]+$ ]] && [ -n "${f3//[[:space:]]/}" ] ||
-        bfail 1 "Each line is <doc> TAB <Q<n>|D<n>> TAB <answer>."
-      bd+=("$f1"); bl+=("$f2"); bt+=("$(tr '\t' ' ' <<<"$f3")")
+        bfail 1 "Each line is <doc> TAB <Q<n>|D<n>> TAB <answer>, then an optional TAB <hash>."
+      [ -z "$h" ] || [[ "$f2" =~ ^Q ]] || bfail 2 "A hash belongs on a Q<n> line, not on $f2."
+      bd+=("$f1"); bl+=("$f2"); bt+=("$(tr '\t' ' ' <<<"$f3")"); bh+=("$h")
     done < "$batch_file"
     [ ${#bd[@]} -gt 0 ] || refuse "$batch_file holds no answer."
   else
@@ -226,7 +247,7 @@ if [ -n "$batch_file" ] || [[ "$label" =~ - ]]; then
     for ((k = 10#$a; k <= 10#$b; k++)); do
       dentry "$doc" "D$k"; rc=$?
       case $rc in
-        0) i=${#bd[@]}; bd+=("$doc"); bl+=("D$k"); bt+=(ok); bsrc+=("D$k ok") ;;
+        0) i=${#bd[@]}; bd+=("$doc"); bl+=("D$k"); bt+=(ok); bh+=(""); bsrc+=("D$k ok") ;;
         1) absent="${absent:+$absent, }D$k" ;;
         2) skipped="${skipped:+$skipped, }D$k" ;;
         *) exit 3 ;;
@@ -260,7 +281,14 @@ if [ -n "$batch_file" ] || [[ "$label" =~ - ]]; then
 
   bent=(); bans=()
   for i in "${!bd[@]}"; do
-    d="${bd[$i]}"; l="${bl[$i]}"; t="${bt[$i]}"
+    d="${bd[$i]}"; l="${bl[$i]}"; t="${bt[$i]}"; bst+=(ok); unset ANSWER_SNAP
+    if [ -n "${bh[$i]}" ]; then
+      snap "$d" "$l" || bfail 1 "$l is not an open question on $(basename "$d" .md)."
+      if [ "$(head -n1 <<<"$snap")" != "${bh[$i]}" ]; then
+        { tail -n +2 <<<"$snap"; echo "shown: $(head -n1 <<<"$snap")"; } >&2; bst[$i]=mismatch; mism=$((mism + 1)); bent+=(""); bans+=(""); continue
+      fi
+      export ANSWER_SNAP="$(tail -n +3 <<<"$snap")"
+    fi
     dirty "$d" && bfail 3 "$d has uncommitted changes; commit or discard them first."
     if [[ "$l" =~ ^D ]]; then
       [ "$(basename "$d")" = project.md ] || bfail 1 "$l is a decision; answer it on its project.md, not on $(basename "$d" .md)."
@@ -278,6 +306,7 @@ if [ -n "$batch_file" ] || [[ "$label" =~ - ]]; then
         [ "${e%%:*}" = "$l" ] && { entry="$e"; break; }
       done <<<"$ol"
       [ -n "$entry" ] || bfail 1 "$l is not an open question on $(basename "$d" .md)."
+      [ -z "${bh[$i]}" ] || entry="$(sed -n 2p <<<"$snap")"
       [[ "$t" =~ ^(more|later)$ ]] && bfail 1 "$t is not an answer; use it in its own call."
       if [[ "$t" =~ ^[0-9]+$ ]]; then
         out="$(doc="$d" qlabel="$l"; block option "$t")"; have="$(head -n1 <<<"$out")"
@@ -293,8 +322,15 @@ if [ -n "$batch_file" ] || [[ "$label" =~ - ]]; then
 
   bak="$(mktemp -d "${TMPDIR:-/tmp}/answer-batch.XXXXXX")" || exit 3
   for k in "${!docs[@]}"; do cp -p "${docs[$k]}" "$bak/$k"; done
+  wdocs=()
   for i in "${!bd[@]}"; do
     d="${bd[$i]}"; l="${bl[$i]}"
+    [ "${bst[$i]}" = ok ] || continue
+    for w in ${wdocs[@]+"${wdocs[@]}"}; do [ "$w" -ef "$d" ] && continue 2; done; wdocs+=("$d")
+  done
+  for i in "${!bd[@]}"; do
+    d="${bd[$i]}"; l="${bl[$i]}"
+    [ "${bst[$i]}" = ok ] || continue
     if [[ "$l" =~ ^D ]]; then
       bash "$HERE/fold-answers.sh" --instance "$inst" --keys decisions acknowledged_decisions --answer-only "${bent[$i]}" "${bans[$i]}" "$d" >/dev/null
     else
@@ -305,6 +341,15 @@ if [ -n "$batch_file" ] || [[ "$label" =~ - ]]; then
     }
   done
   rm -rf "$bak"
+  if [ "$mism" -gt 0 ]; then
+    for i in "${!bd[@]}"; do
+      [ "${bst[$i]}" = ok ] && [[ "${bl[$i]}" =~ ^Q ]] && { qstate "${bd[$i]}" "${bent[$i]}" "${bl[$i]}"; rm -f "$depth_file"; unlater 2>/dev/null; }
+      printf '%s\t%s\t%s\n' "${bd[$i]}" "${bl[$i]}" "${bst[$i]}"
+    done
+    done_rc=7
+    [ ${#wdocs[@]} -gt 0 ] || exit 7
+    publish "docs: answer $(( ${#bd[@]} - mism )) entries in ${#wdocs[@]} documents" "${wdocs[@]}" >&2
+  fi
   for i in "${!bd[@]}"; do
     d="${bd[$i]}"; l="${bl[$i]}"; s="$(basename "$(dirname "$d")")"
     case "$l|${bt[$i]}" in
@@ -405,6 +450,14 @@ if [ "$forced" -eq 0 ] && [ "$reply" = "more" ]; then
 fi
 
 answer="$reply"
+if [ -n "$shown" ]; then
+  snap "$doc" "$qlabel" || refuse "$qlabel is not an open question on $task."
+  if [ "$(head -n1 <<<"$snap")" != "$shown" ]; then
+    { tail -n +2 <<<"$snap"; echo "shown: $(head -n1 <<<"$snap")"; } >&2
+    echo "$qlabel on $task changed since it was shown, so nothing was recorded; ask it again from the block above."; exit 7
+  fi
+  entry="$(sed -n 2p <<<"$snap")"; export ANSWER_SNAP="$(tail -n +3 <<<"$snap")"
+fi
 if [ "$forced" -eq 0 ] && [[ "$reply" =~ ^[0-9]+$ ]]; then
   [ -n "$qlabel" ] || refuse "This question has no options; to record the number itself, use --text $reply."
   out="$(block option "$reply")"

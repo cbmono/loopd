@@ -397,7 +397,7 @@ PD="$(cd "$D" && bash "$SERVE" --print-port)"
 SRV_D="$(start_server "$D" "$TMP/d.log")"
 SERVED="$(body_of "$PD" /board.html)"
 seam() { # <kind> <ref> — the inner HTML of that seam on the served page
-  python3 -c 'import re,sys; m=re.search(r"<(div|ol) data-fill=\"%s\" data-ref=\"%s\">(.*?)</\1>" % (re.escape(sys.argv[1]), re.escape(sys.argv[2])), sys.stdin.read()); print(m.group(2) if m else "<absent>")' "$1" "$2" <<<"$SERVED"
+  python3 -c 'import re,sys; m=re.search(r"<(div|ol) data-fill=\"%s\" data-ref=\"%s\"[^>]*>(.*?)</\1>" % (re.escape(sys.argv[1]), re.escape(sys.argv[2])), sys.stdin.read()); print(m.group(2) if m else "<absent>")' "$1" "$2" <<<"$SERVED"
 }
 ranks() { python3 -c 'import re,sys; print(" ".join(r for _, r in sorted((int(n), r) for r, n in re.findall(r"data-fill=\"question\" data-ref=\"([^\"]*)\" data-rank=\"(\d+)\"", sys.stdin.read()))))'; }
 
@@ -416,6 +416,9 @@ ok "options come recommendation first, numbered as written" \
 ok "three depths, the third in two paragraphs"        \
   "$(seam q-depths p/task-002/Q1 | python3 -c 'import sys; t=sys.stdin.read(); print(t.count("data-depth="), t.count("<p>"), "'"$SENT"'-DEPTH three continues" in t)')" "3 4 True"
 ok "a question with no block serves its text only"    "$(seam q-options p/task-003/Q3)" ""
+ok "the options carry the hash of the block they show" \
+  "$(grep -o 'data-fill="q-options" data-ref="p/task-002/Q1" data-shown="[0-9a-f]*"' <<<"$SERVED" | sed 's/.*data-shown="//; s/"$//')" \
+  "$(bash "$REPO/plugin/scripts/fold-answers.sh" --hash Q1 "$D/projects/p/tasks/task-002.md" | head -n1)"
 ok "an unnumbered question serves its text only"      \
   "$(seam q-text p/task-003)|$(seam q-options p/task-003)" "<p>$SENT-Q carries no number</p>|"
 ok "the project's need is served"                     "$(yes_if grep -qF "$SENT-NEED" <<<"$(seam p-need p)")" yes

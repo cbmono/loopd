@@ -1370,25 +1370,27 @@ document.documentElement.setAttribute('data-js','');
     $('.s-mtitle',m).textContent=title; $('.s-cmd',m).textContent=text;
     var b=$('[data-copy]',m); b.setAttribute('data-copy',text); m.hidden=false; b.focus();
   }
-  // Always answer.sh's `<task-doc> [Q<n>] <n | --text <answer>>`, or '' — never a label
+  // Always answer.sh's `[--shown <hash>] <task-doc> [Q<n>] <n | --text <answer>>`, or '' — never a label
   // with no answer. tests/board-simple.test.sh runs this function's output through answer.sh.
-  function cmdFor(ref,n,text){
-    var r=ref.split('/'), c='/loopd:answer projects/'+r[0]+'/tasks/'+r[1]+'.md'+(r[2]?' '+r[2]:'');
+  function cmdFor(ref,n,text,h){
+    var r=ref.split('/'), c='/loopd:answer '+(h&&r[2]?'--shown '+h+' ':'')+'projects/'+r[0]+'/tasks/'+r[1]+'.md'+(r[2]?' '+r[2]:'');
     if(n) return c+' '+n;
     text=(text||'').replace(/[ \t\r\n]+/g,' ').trim();
     return text?c+' --text '+text:'';
   }
+  function shown(q){ var o=$('[data-fill="q-options"]',q); return (o&&o.getAttribute('data-shown'))||''; }
   function command(q){
     var ref=q.getAttribute('data-ref');
-    if(q.classList.contains('own')) return cmdFor(ref,'',$('textarea',q).value);
+    if(q.classList.contains('own')) return cmdFor(ref,'',$('textarea',q).value,shown(q));
     var s=$('[data-fill="q-options"] li.sel',q);
-    return cmdFor(ref,s&&s.getAttribute('data-n'),'');
+    return cmdFor(ref,s&&s.getAttribute('data-n'),'',shown(q));
   }
   var KEY='loopd-queue', token='';
   var SAY={'saved':'Saved your answer to %s.','already-answered':'%s was already answered, so yours was not used.',
     'not-yours':'%s belongs to someone else, so yours was not saved.','no-more':'Nothing more is written down for %s.',
     'expired':'Your answer to %s waited too long. Send it again.',
-    'refused':'%s could not be saved as sent, and sending it again will not help.','invalid':'%s could not be read, so it was not saved.'};
+    'refused':'%s could not be saved as sent, and sending it again will not help.',
+    'mismatch':'%s changed after you saw it, so yours was not saved. Reload, read it again and answer.','invalid':'%s could not be read, so it was not saved.'};
   // A refused project is a name already taken: sending it again is refused again.
   var PSAY={'expired':'The project \u201c%s\u201d waited too long. Send it again.',
     'refused':'The project \u201c%s\u201d was not started: one with that name already exists.'};
@@ -1437,6 +1439,7 @@ document.documentElement.setAttribute('data-js','');
     var ref=q.getAttribute('data-ref'), r=ref.split('/'), code=q.getAttribute('data-code')||r[2], e={type:'answer',id:uid(),task:r[0]+'/'+r[1],q:r[2]}, label;
     if(q.classList.contains('own')){ label=($('textarea',q).value||'').replace(/[ \t\r\n]+/g,' ').trim(); if(!label) return false; e.text=label; }
     else { var s=$('[data-fill="q-options"] li.sel',q); if(!s||!s.getAttribute('data-n')) return false; e.option=+s.getAttribute('data-n'); label=s.textContent; }
+    if(shown(q)) e.shown=shown(q);
     if(load().some(function(i){ return i.ref===ref&&i.state==='sent'; })) e.change=true;
     post(e,ref,code,label,'answer'); return true;
   }

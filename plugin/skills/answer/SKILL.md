@@ -2,7 +2,7 @@
 name: answer
 disable-model-invocation: true
 description: Answer the PM's pending open_questions interactively — gather the unanswered questions (all projects, one project, or one task), ask them one at a time, then record each through answer.sh (clearing them), then acknowledge or overturn each unanswered D<n> decision. Under a mode that delegates answering it stays the owner's override. Given a blocked task, take your one decision and return it to ready. In-session convenience instead of editing each task file by hand.
-argument-hint: "[<project-slug> | projects/<slug> | <task path> [Q<n>] <n | more | later | text> | <project.md> D<n> <ok | --text overturn> | <project.md> D<a>-D<b> ok | --batch-file <path> | <blocked task path> [<decision>]]  omit for every project"
+argument-hint: "[<project-slug> | projects/<slug> | [--shown <hash>] <task path> [Q<n>] <n | more | later | text> | <project.md> D<n> <ok | --text overturn> | <project.md> D<a>-D<b> ok | --batch-file <path> | <blocked task path> [<decision>]]  omit for every project"
 allowed-tools: Bash(pwd), Bash(ls:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/decision-stamp.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh status:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/task-owner.sh:*), Read, Write, Glob, Grep, AskUserQuestion
 ---
 
@@ -28,9 +28,9 @@ wins", row 1.)
   match, list the project slugs that exist, and stop — never fall back to all
   projects on a typo, silently widening what gets edited.
 
-## One answer from the arguments — `<task path> [Q<n>] <n | more | later | text>`
+## One answer from the arguments — `[--shown <hash>] <task path> [Q<n>] <n | more | later | text>`
 When a task path is followed by more words, run exactly
-`${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh <task path> [Q<n>] <the rest>` and relay its
+`${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh [--shown <hash>] <task path> [Q<n>] <the rest>` and relay its
 output; skip the steps below. It answers `Q<n>`, else the first open question: a bare
 integer records that option's **text** from the `### Q<n>` block (`SCHEMA.md` → "Question
 details"), `--text <words>` records the words even when they are a number or `more`, and
@@ -46,6 +46,8 @@ the record. `more` prints the next stored depth (1, then 2, then 3) and changes 
   nothing written. **Exit 4** — the answer is recorded, but its commit or push failed: relay the line
   and stop; a rebase it did not start is left alone. **Exit 6** — `more` or `later` could not save
   its record: relay the line and stop. Never force-push, never resolve a rebase for the human.
+- **Exit 7** — the block changed since it was shown, nothing written: ask it once from the block it
+  printed (step 2), recording with that block's `shown:` hash.
 
 ## One decision from the arguments — `<project.md> D<n> <ok | --text overturn>`
 Run exactly `${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh <project.md> D<n> ok`, or for an overturn
@@ -58,8 +60,8 @@ in `project.md`, nothing written. Exit 4 reads as above.
 ## Several at once — `<project.md> D<a>-D<b> ok` or `--batch-file <path>`
 Run exactly `${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh <the arguments>` and relay its output. A range
 acknowledges every unanswered decision in it and lists those it skipped as already answered; an
-overturn keeps its own call. A batch file holds one `<doc>` TAB `<Q<n>|D<n>>` TAB `<answer>` line per
-answer, across task docs and `project.md` files: `ok` acknowledges a `D<n>`, other text overturns it,
+overturn keeps its own call. A batch file holds one `<doc>` TAB `<Q<n>|D<n>>` TAB `<answer>` [TAB `<hash>`] line per
+answer (a `Q<n>` row's hash refuses it alone on exit 7, one `ok`/`mismatch` line per row), across task docs and `project.md` files: `ok` acknowledges a `D<n>`, other text overturns it,
 and a bare integer is an option of the `### Q<n>` block when it has one. Every entry is checked before
 the first write: one refusal writes nothing and names its line (exit 1 or 3, as for one answer), a
 batch holding a `D<n>` is refused whole while a tick lock exists, and the rest is one commit and one push.
@@ -91,7 +93,9 @@ committed as you. Exit 3 and 4 read as above. It never dispatches: the next tick
    For each `advisor:` entry run `${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh <task path> "<entry>"`
    and note whether it printed `auto` or `escalate no-tick-lock` (delegated).
 2. **Ask.** Present them with `AskUserQuestion`, one question per call, in task order so
-   the context is clear. **Show each question's recommendation
+   the context is clear. **Just before each `Q<n>`, run `answer.sh --show <task path> Q<n>`**
+   and take its text, recommendation and options from that output, never step 1's read; keep its
+   `shown:` hash. **Show each question's recommendation
    beside it** — the `Recommendation:` line of its `### Q<n>` block, or `no recommendation`
    when the block has none — and offer the block's `Options:` in order, option 1 first and
    labelled `(Recommended)`: picking it takes the recommendation, as `answer.sh … 1` does.
@@ -103,10 +107,11 @@ committed as you. Exit 3 and 4 read as above. It never dispatches: the next tick
    the report.
 3. **Record.** One `answer.sh` call per answer, in the order asked — **never edit the task
    doc yourself** (no `Edit`, perl or sed):
-   - a picked option `k` of the stored `### Q<n>` block: `${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh <task path> Q<n> <k>`;
+   - a picked option `k` of the stored `### Q<n>` block: `${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh --shown <hash> <task path> Q<n> <k>`
+     (every `Q<n>` record passes `--shown <hash>` first; **exit 7**: re-ask it once from the printed block, then stop);
    - free text, an option you proposed (no stored block), or a `multiSelect` answer joined
      into one line (the picked options' texts, `; `-separated): `Write` it to `<bundle root>/tmp/answer.txt` (gitignored), then
-     `… answer.sh <task path> Q<n> --text-file <that path>` — never as an argument;
+     `… answer.sh --shown <hash> <task path> Q<n> --text-file <that path>` — never as an argument;
    - an unlabelled entry: `answer.sh --first <task path> …` only while it is the task's first
      open entry; otherwise record nothing and name it in the report, to be asked by name.
    `answer.sh` stamps the moved line `by <login>`, commits it as you and pushes; it bakes
