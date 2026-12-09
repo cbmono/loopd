@@ -500,14 +500,18 @@ $reviewer_checks
 EOF
 else
   # The tracked `reviewers` entry only, never detection; resolve-reviewer.sh finds the bundle from
-  # $CLAUDE_PROJECT_DIR, $PWD, or the bundle a worktree's `.git/loopd-bundle` names.
-  cfg_login=""
+  # $CLAUDE_PROJECT_DIR, $PWD, or the bundle a worktree's `.git/loopd-bundle` names. A list needs
+  # every login at the head, with no unscoped fallback.
+  cfg_logins=""
   if line="$("$(dirname "${BASH_SOURCE[0]:-$0}")/resolve-reviewer.sh" --configured "$nwo" 2>/dev/null)"; then
-    case "$line" in "configured	"*) line="${line#configured	}"; cfg_login="${line%%	*}" ;; esac
+    cfg_logins="$(printf '%s\n' "$line" | awk -F '\t' '$1 == "configured" { print $2 }')"
   fi
   crc=1
-  if [ -n "$cfg_login" ]; then if clearance_for --reviewer "$cfg_login"; then crc=0; else crc=$?; fi; fi
-  if [ "$crc" -ne 0 ]; then if clearance_for; then crc=0; else crc=$?; fi; fi
+  for cfg_login in $cfg_logins; do
+    if clearance_for --reviewer "$cfg_login"; then crc=0; else crc=$?; break; fi
+  done
+  case "$cfg_logins" in *[[:space:]]*) ;; *)
+    if [ "$crc" -ne 0 ]; then if clearance_for; then crc=0; else crc=$?; fi; fi ;; esac
   [ "$crc" -eq 0 ] || past_last "$crc" || refuse_clearance "no independent review clears PR $pr" "$crc"
 fi
 

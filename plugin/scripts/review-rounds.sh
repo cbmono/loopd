@@ -63,7 +63,7 @@
 # HOW EACH REVIEWER IS REPLAYED:
 #
 #   * `coderabbit`: a plain `review-clearance.sh <pr>` run per candidate, or
-#     `--reviewer <login>` where the repo has a configured `reviewers` login.
+#     `--reviewer <login>` per configured `reviewers` login, a round where any of them clears.
 #   * `qa`: `review-clearance.sh <pr> --reviewer <login>` per candidate — the sibling's
 #     route B over the `okf-verdict v1` trailer. The candidate logins are the accounts that
 #     published an artifact whose raw body contains the literal `okf-verdict`. THAT
@@ -281,7 +281,7 @@ RV=()
 if [ -f "$inst/instance.config.json" ]; then
   line="$(bash "$(dirname "${BASH_SOURCE[0]:-$0}")/resolve-reviewer.sh" --instance "$inst" --configured "$nwo" 2>/dev/null)"
   case "$?" in
-    0) case "$line" in "configured	"*) line="${line#configured	}"; RV=(--reviewer "${line%%	*}") ;; esac ;;
+    0) for l in $(printf '%s\n' "$line" | awk -F '\t' '$1 == "configured" { print $2 }'); do RV+=("$l"); done ;;
     1) ;;
     *) echo "error: the reviewers entry for $nwo in $inst is unreadable — refusing (fail closed)" >&2
        exit 2 ;;
@@ -426,11 +426,13 @@ while IFS= read -r sha; do
   # `--no-merge-check`: a conflict today does not un-happen a review at commit X. Left on,
   # exit 7 lands in the `*` arm and "this PR conflicts" becomes "the rounds are unknown".
   rc=1
-  [ "$for" = coderabbit ] && {
+  [ "$for" = coderabbit ] && for l in ${RV[@]+"${RV[@]}"} ""; do
+    [ -n "$l" ] || [ "${#RV[@]}" -eq 0 ] || break
     OKF_ROUNDS_HEAD="$sha" CLAUDE_PROJECT_DIR="$inst" PATH="$BIN:$PATH" \
-      "$CLEARANCE" "$pr" ${R[@]+"${R[@]}"} ${RV[@]+"${RV[@]}"} --no-merge-check >/dev/null 2>&1
+      "$CLEARANCE" "$pr" ${R[@]+"${R[@]}"} ${l:+--reviewer "$l"} --no-merge-check >/dev/null 2>&1
     rc=$?
-  }
+    case "$rc" in 0|6|2) break ;; esac
+  done
   # 5 AND 8 ARE REFUSALS, LISTED HERE BESIDE THE OTHERS BECAUSE OMITTING EITHER IS A LIVE
   # BUG, NOT A CONSERVATIVE DEFAULT. The sibling splits its refusal into transient (1),
   # terminal (5) and skipped-because-nobody-asked (8); NO round happened at that commit in

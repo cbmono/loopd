@@ -715,7 +715,7 @@ EOF
   return 1
 }
 
-# Is <login> a known reviewer account at all? A REVIEWERS row, or the login the tracked
+# Is <login> a known reviewer account at all? A REVIEWERS row, or a login the tracked
 # `reviewers` entry configures for the PR's own repo — read from the bundle, never a flag.
 reviewer_logins=""; reviewer_logins_read=""
 match_reviewer() {
@@ -723,8 +723,8 @@ match_reviewer() {
   [ -n "$reviewer_logins_read" ] || {
     reviewer_logins="$(rows "$REVIEWERS" | awk '{print $1}')"
     if [ -n "$scope" ] && line="$("$RC_DIR/resolve-reviewer.sh" --configured "$scope" 2>/dev/null)"; then
-      case "$line" in "configured	"*) line="${line#configured	}"; reviewer_logins="$reviewer_logins
-${line%%	*}" ;; esac
+      reviewer_logins="$reviewer_logins
+$(printf '%s\n' "$line" | awk -F '\t' '$1 == "configured" { print $2 }')"
     fi
     reviewer_logins_read=yes; }
   match_patterns "$1" "$reviewer_logins"

@@ -35,8 +35,8 @@ fi
 payload="$(cat 2>/dev/null || true)"
 case "$payload" in *@*\ *) ;; *) exit 0 ;; esac
 command -v jq >/dev/null 2>&1 || exit 0
-rv="$(jq -c '[.reviewers // {} | objects | .[] | objects
-  | select((.login | type) == "string" and (.trigger | type) == "string"
+rv="$(jq -c '[.reviewers // {} | objects | .[] | (arrays | .[]), (objects | .reviewers // . | if type == "array" then .[] else . end)
+  | objects | select((.login | type) == "string" and (.trigger | type) == "string"
            and (.trigger | test("\\A@[A-Za-z0-9-]+(\\[bot\\])?( [^[:cntrl:]]{1,200})?\\z")))]
   | {t: (["@coderabbitai review"] + map(.trigger) | unique), l: map(.login | ascii_downcase | sub("\\[bot\\]$"; ""))}' \
   "$INSTANCE_ROOT/instance.config.json" 2>/dev/null)" || rv=""

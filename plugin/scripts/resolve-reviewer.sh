@@ -58,7 +58,7 @@ here="$(cd "$(dirname "$self")" 2>/dev/null && pwd)" && [ -f "$here/bundle-paths
   || unknown "bundle-paths.sh not found beside this script"
 
 new="$(jq -rs '.[0] | objects | .coderabbitUntil != null or ([.reviewers | objects | .[]
-  | arrays or (objects | has("coderabbit") or has("reviewers") or has("waitMinutes"))] | any)' "$cfg" 2>/dev/null)"
+  | type == "array" or (type == "object" and (has("coderabbit") or has("reviewers") or has("waitMinutes")))] | any)' "$cfg" 2>/dev/null)"
 if [ "$new" = true ]; then
   py="$("$here/loopd-python" 2>/dev/null)" \
     || unknown "only plugin/core reads coderabbitUntil and a reviewers list, coderabbit or waitMinutes: no Python 3.15 or newer (loopd-python exit $?)"
