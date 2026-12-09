@@ -7,7 +7,8 @@
 #     quota <owner>/<repo>#<n>    a request-review the review-window quota deferred: due in 60 minutes
 #     evidence <task-path>@<id>   a session-handoff.sh --evidence wait: due in 60 minutes
 #
-# Exit 0 · 3 `set unread` reached STEP4_BOUND (prints `bound: …`; check no longer wakes on it) · 2 unwritable · 4 usage.
+# Exit 0 · 3 `set unread` reached STEP4_BOUND (prints `bound: …`; check no longer wakes on it) · 2 unwritable · 4 usage
+# · 5 `set` refused: `owner-gate.sh --write` calls the task (or the PR's task) another owner's.
 # A mark is `kind key not-before n state`, tab-separated. Reasoning: step-4-advance.md → "What next on a PR".
 set -uo pipefail
 unset CDPATH
@@ -37,6 +38,10 @@ if [ -z "$inst" ]; then
 fi
 [ -f "$inst/instance.config.json" ] || { echo "step4-hold: no bundle (instance.config.json)" >&2; exit 4; }
 
+if [ "$op" = set ]; then
+  bash "$(dirname "${BASH_SOURCE[0]:-$0}")/owner-gate.sh" --instance "$inst" --offline --write "${key%@*}" >/dev/null 2>&1
+  [ $? != 1 ] || { echo "step4-hold: refused — $key is another owner's task" >&2; exit 5; }
+fi
 dir="$inst/$AB_STEP4_HOLDS"; m="$dir/${kind}_$(printf '%s' "$key" | tr -c 'A-Za-z0-9._-' '_')"
 [ "$op" = clear ] && { rm -f "$m" || exit 2; exit 0; }
 

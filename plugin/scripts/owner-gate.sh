@@ -64,7 +64,7 @@ live() { # <login>
   known="$known|$who=live|"
 }
 
-cover=" $(tr '\n' ' ' < instance.config.local.json 2>/dev/null \
+cover=" $(cat instance.config.local.json 2>/dev/null | tr '\n' ' ' \
   | sed -n 's/.*"coverOwners"[[:space:]]*:[[:space:]]*\[\([^]]*\)\].*/\1/p' | tr -d '"' | tr ',' ' ' | tr '[:upper:]' '[:lower:]') "
 
 verdict() { # <path> -> $verdict $owner
@@ -109,7 +109,11 @@ writable() { # <task or project path> -> $verdict $owner of the unit that decide
 refused=0
 for p in "${paths[@]}"; do
   if [ "$write" = 0 ]; then verdict "$p"; printf '%s\t%s\t%s\n' "$verdict" "${owner:--}" "$p"; continue; fi
-  case "$p" in *.md) ts="$p" ;; *) ts="$(prtasks "$p")" ;; esac
+  case "$p" in
+    /*.md) ts="$(cd "$(dirname "$p")" 2>/dev/null && pwd -P)/$(basename "$p")"; ts="${ts#"$inst"/}" ;;
+    *.md) ts="$p" ;;
+    *) ts="$(prtasks "$p")" ;;
+  esac
   [ -n "$ts" ] || { printf 'mine\t-\t%s\n' "$p"; continue; }
   while IFS= read -r t; do
     writable "$t"

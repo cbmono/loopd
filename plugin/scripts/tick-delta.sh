@@ -786,13 +786,13 @@ fingerprint() { # <probe|digest>
   }
   held_deps() { # <task> <project dir/> -> `held-dep <task> <dep> <owner>` per another owner's unfinished dependency
     local e t
-    for e in $(fmlist "$1" depends_on text | sed 's/^depends_on://; s/#.*//; s/^[[:space:]]*-//' | tr -d "[]\"'," ); do
-      case "$e" in /projects/*/tasks/*.md|projects/*/tasks/*.md) t="${e#/}" ;; *[!A-Za-z0-9._-]*) continue ;; *) t="${2#"$inst"/}tasks/${e%.md}.md" ;; esac
+    while IFS= read -r e; do
+      case "$e" in ''|*..*) continue ;; /projects/*/tasks/*.md|projects/*/tasks/*.md) t="${e#/}" ;; *[!A-Za-z0-9._-]*) continue ;; *) t="${2#"$inst"/}tasks/${e%.md}.md" ;; esac
       [ -f "$inst/$t" ] || continue
       case "$(sed -n 's/^status:[[:space:]]*\([A-Za-z-]*\).*/\1/p' "$inst/$t" | head -n1)" in done|cancelled) continue ;; esac
       whose "$t" || return 1
       case "$ov" in mine|covered) ;; *) printf 'held-dep %s %s %s\n' "${1#"$inst"/}" "$t" "$oo" ;; esac
-    done
+    done <<<"$(fmlist "$1" depends_on text | sed 's/^depends_on://; s/#.*//; s/^[[:space:]]*-//' | tr -d "[]\"'" | tr ', ' '\n\n')"
   }
   for d in "$inst"/projects/*/; do
     [ -d "$d" ] || continue

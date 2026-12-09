@@ -6,6 +6,8 @@
 #    is first shown present while the same work is this clone's; an unresolvable owner is a DELTA.
 #    task-008: every owed line of another owner's project is dropped, its tasks still named; a held-dep
 #    line; `coverOwners` opens them and a covered in-flight task's PR, never its session.
+#    004b: reclaim-worktree.sh, step4-hold.sh, rebase-pr.sh and the `owner-gate.sh --write` seam refuse their
+#    task, and none of their task documents changes.
 # 2. `check` reads IDLE with origin ahead by tick-ledger files only, DELTA once a task document moves.
 # 3. tick-idle.sh fast-forwards to those commits before its own line, so its push lands; origin ahead by
 #    more, or a history that cannot fast-forward, is exit 1 with nothing written.
@@ -78,6 +80,7 @@ STUB
 cat > "$TMP/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 printf 'gh %s\n' "$*" >> "$CALLS"
+[ "${1:-} ${2:-}" = "pr view" ] && { printf '{"state":"OPEN","baseRefName":"main","headRefName":"b","headRefOid":"abc","isCrossRepository":false,"mergeable":"CONFLICTING","mergeStateStatus":"DIRTY","url":"https://github.com/example-org/example-repo/pull/%s"}\n' "$3"; exit 0; }
 n=""; filter="."
 while [ $# -gt 0 ]; do
   case "$1" in -F) case "$2" in n=*) n="${2#n=}" ;; esac; shift 2 ;; --jq) filter="$2"; shift 2 ;; *) shift ;; esac
@@ -162,6 +165,31 @@ ok "coverOwners: no session fact for a session this machine cannot list" "$(n "^
 ok "coverOwners: the held dependency is open" "$(n '^held-dep ')" 0
 printf '{ "ownerGithubUser": "%s" }\n' "$ME" > "$A/instance.config.local.json"
 GIT -C "$A" rm -rq projects/pd projects/pa/tasks/task-003-wait.md && GIT -C "$A" commit -qm "pd: gone"
+
+echo "== 004b: every writer refuses another owner's task (Q1, Q4, D15) =="
+: > "$CALLS"; GIT init -q "$TMP/clone"
+rw() { ( cd "$A" && bash "$S/reclaim-worktree.sh" "$1" 2>&1 ); }
+out="$(rw projects/pb/tasks/task-002-done.md)"; rc=$?
+ok "reclaim-worktree.sh refuses their done task" "$rc:$(grep -c "another owner's task" <<<"$out" | tr -d ' ')" "1:1"
+ok "…and their worktree is still there" "$([ -d "$WT/task-002-done" ] && echo kept)" kept
+h() { bash "$S/step4-hold.sh" set "$@" --instance "$A" >/dev/null 2>&1; echo $?; }
+ok "step4-hold.sh refuses a mark on their PR" "$(h unread example-org/example-repo#2)" 5
+ok "…and on their task's evidence wait" "$(h evidence "$RUN@abcdef01-23456789")" 5
+ok "control: it sets one on this clone's PR" "$(h unread example-org/example-repo#1)" 0
+bash "$S/step4-hold.sh" clear unread example-org/example-repo#1 --instance "$A" >/dev/null 2>&1
+ok "no hold mark names their PR" "$(ls "$A/$AB_STEP4_HOLDS" 2>/dev/null | grep -c 'repo_2' | tr -d ' ')" 0
+rb() { CLAUDE_PROJECT_DIR="$A" bash "$S/rebase-pr.sh" "$1" --repo example-org/example-repo --dir "$TMP/clone" 2>&1; }
+out="$(rb 2)"; rc=$?
+ok "rebase-pr.sh refuses their PR, exit 5" "$rc:$(grep -c "another owner's task" <<<"$out" | tr -d ' ')" "5:1"
+out="$(rb 1)"
+ok "control: rebase-pr.sh passes the gate on this clone's PR" "$(grep -c "another owner's task" <<<"$out" | tr -d ' ')" 0
+seam() { bash "$S/owner-gate.sh" --instance "$A" --offline --write "$1" >/dev/null; echo $?; }
+ok "the seam before a PR comment, rebase or yolo merge refuses their PR" "$(seam "$URL/2")" 1
+ok "control: the seam clears this clone's PR" "$(seam "$URL/1")" 0
+pm() { [ "$(seam "$1")" = 0 ] && gh pr comment "$1" -b x; }
+: > "$CALLS"; pm "$URL/2" >/dev/null 2>&1; pm "$URL/1" >/dev/null 2>&1
+ok "a PR comment behind the seam: 0 on theirs, 1 on this clone's" "$(grep -c "^gh pr comment $URL/2" "$CALLS")$(grep -c "^gh pr comment $URL/1" "$CALLS")" 01
+ok "0 task documents of the other owner changed" "$(GIT -C "$A" status --porcelain -- projects/pb projects/pc | wc -l | tr -d ' ')" 0
 
 echo "== D8: an answered hand-off on a task that is not mine owes no step 4 =="
 handoff() { # <owner line or empty> <open_questions line>

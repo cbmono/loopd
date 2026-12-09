@@ -9,6 +9,7 @@
 # do (no `worktree:` recorded, or the path is already gone) — the idempotent re-run ·
 # 4 REFUSED, and every live process in the tree is the task's OWN `session:` (its daemon
 # roster worker or a descendant): a retry once that session is stopped, never a human item.
+# Another owner's task (`owner-gate.sh --write` exit 1) is exit 1 before any guard.
 #
 # It is record-driven: no scan, no candidate list, no "all finished worktrees" mode.
 # `prune-worktrees.sh` stays report-only and this never calls it. Guards G1-G13, why
@@ -125,6 +126,9 @@ esac
 
 rel="${abs#"$root"/}"
 [ -f "$rel" ] || fatal "no such task document: $TARGET"
+
+bash "$HERE/owner-gate.sh" --instance "$root" --offline --write "$rel" >/dev/null 2>&1
+[ $? != 1 ] || refuse "$rel is another owner's task (owner-gate.sh --write) — their clone reclaims it."
 
 . "$HERE/lib/core-state.sh" 2>/dev/null || { cs_begin() { :; }; cs_flush() { :; }; cs_read() { while [ "$1" != -- ]; do shift; done; shift; "$@"; }; }
 cs_begin scripts/reclaim-worktree.sh "$root"

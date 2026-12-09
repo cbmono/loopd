@@ -6,6 +6,8 @@
 #     `stop-failed <short>` | `deferred <short> (<age>) <class>` | `escalated <short> (<age>) stalled`
 #     | `count-failed <short>` (stopped, but stall-counter.sh could not record or escalate it)
 #
+# Another owner's task (`owner-gate.sh --write` exit 1) still has its session stopped, with no
+# hand-off and no stall count: those write its task document.
 # Exit 0 swept (a refused stop included — never retried this run) · 2 the selection is
 # unknown, nothing stopped · 3 usage. Reasoning: docs/pm-design.md#step-5.
 # Verified by tests/dead-session-sweep.test.sh and tests/session-sweep-bounds.test.sh.
@@ -18,6 +20,12 @@ SESS="$HERE/agent-sessions.sh"; MAX=20
 ids="$(bash "$SESS" stop-ids "$1" 2>/dev/null)" \
   || { echo "session-sweep: cannot read this bundle's sessions — nothing stopped" >&2; exit 2; }
 
+root="$(cd "$1" && pwd -P)"
+writes() { # <task|-> -> 0 unless owner-gate.sh refuses this clone a write to its task document
+  case "$1" in ''|-) return 0 ;; esac
+  bash "$HERE/owner-gate.sh" --instance "$root" --offline --write "$1" >/dev/null 2>&1; [ $? != 1 ]
+}
+
 n=0; tried=()
 while read -r sid short age cls task; do
   [ -n "$sid" ] || continue
@@ -25,7 +33,7 @@ while read -r sid short age cls task; do
   [ "$(bash "$SESS" full "$short" 2>/dev/null)" = "$sid" ] || continue
   n=$((n + 1)); head=-
   [ "$cls" = stalled ] && { head="${task##* }"; task="${task% *}"; }
-  if [ "$cls" = busy ]; then
+  if [ "$cls" = busy ] && writes "$task"; then
     out="$(bash "$HERE/session-handoff.sh" --busy "$task" 2>/dev/null </dev/null)" && echo "$out" \
       || echo "stop-failed $short"
   elif claude stop "$short" >/dev/null 2>&1 </dev/null; then tried+=("$sid $short $age $cls $head $task")
@@ -41,7 +49,7 @@ for t in "${tried[@]}"; do
   if [ $rc -ne 0 ]; then echo "stopped $short ($age) $cls unverified"
   elif grep -q "^$sid " <<<"$after" || holds_pid "$sid"; then echo "stop-failed $short"; continue
   else echo "stopped $short ($age) $cls"; fi
-  [ "$cls" = stalled ] || continue
+  [ "$cls" = stalled ] && writes "$task" || continue
   bash "$HERE/stall-counter.sh" record "$task" --blocker "pr head still $head" \
     --note "* $(date -u +%Y-%m-%dT%H:%M:%SZ) stalled stop $sid · pr head still $head" >/dev/null 2>&1 </dev/null
   case $? in

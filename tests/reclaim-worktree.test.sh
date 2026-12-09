@@ -52,6 +52,7 @@ FIXTURES="$TMP/gh-fixtures"
 TASKS="$INSTANCE/projects/demo/tasks"
 
 mkdir -p "$REPOS" "$WTROOT" "$OUTSIDE" "$TASKS" "$TMP/bin" "$TMP/nogh"
+printf -- '---\ntype: Project\nstatus: active\n---\n' > "$INSTANCE/projects/demo/project.md"
 
 cat > "$INSTANCE/instance.config.json" <<JSON
 {
