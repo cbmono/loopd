@@ -65,7 +65,7 @@ stash_take() { # <upstream sha>
 
 stash_drop() { # <sha>
   local n
-  n="$(git stash list --format=%H | grep -n -m1 "^$1\$" | cut -d: -f1)"
+  n="$(grep -n -m1 "^$1\$" <<<"$(git stash list --format=%H)" | cut -d: -f1)"
   [ -n "$n" ] && [ "$(git rev-parse --verify --quiet "stash@{$((n - 1))}")" = "$1" ] && git stash drop --quiet "stash@{$((n - 1))}" >/dev/null 2>&1
 }
 

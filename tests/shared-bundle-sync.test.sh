@@ -469,7 +469,7 @@ ok "…edits restored, HEAD unmoved, no entry or rebase left" "$(same)|$(git -C 
 
 echo "== a restore that would conflict is not applied =="
 pair kept; other other.md o; race pull CONVENTIONS.md; PATH="$TMP/shim:$PATH" run bash "$PC" "$A"; unset RACE_VERB
-ENTRY="$(git -C "$A" stash list --format=%H | head -n1)"
+ENTRY="$(head -n1 <<<"$(git -C "$A" stash list --format=%H)")"
 ok "the upstream moved again under the pull: exit 4" "$([ -e "$A.mark" ] && echo raced)|$RC" "raced|4"
 ok "…the stash entry stays and is named"         "$(stashes)|$(grep -c "kept in stash entry $ENTRY; restore them with: git stash apply --index $ENTRY" <<<"$OUT")" "1|1"
 ok "…the tree holds no conflict and no edit"     "$(git -C "$A" ls-files -u | wc -l | tr -d ' ')|$(git -C "$A" status --porcelain --untracked-files=no | wc -l | tr -d ' ')|$(grep -c '^<<<<<<<' "$A/CONVENTIONS.md")|$(tail -n1 "$A/CONVENTIONS.md")" "0|0|0|race"
