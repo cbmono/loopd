@@ -5,8 +5,9 @@
 # 2.1.325 and redacted (tests/fixtures/tick-reap-children): `claude agents --json` has no
 # child field; the job record's `inFlight.tasks` is the signal. Pins the four quadrants, the
 # one-read guard, the budget-bounded fallback with no record, and that a post-close reap
-# stops no session with a live child. A stub `claude` records every argv.
-# Reasoning: awaiting-rows-clear-on-idle-ticks/task-004.
+# stops no session with a live child, until `closeLingerMinutes` after the close commit's committer
+# date. A stub `claude` records every argv.
+# Reasoning: awaiting-rows-clear-on-idle-ticks/task-004, shared-bundle-two-clone-defects/task-005.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -178,6 +179,66 @@ backdate 300; listing blocked "" working idle; job fork-live; reap
 ok "working, turn idle, no entry, live child ⇒ held, no stop" "$RC:$(stops0):$(locked)" "1:0:yes"
 job blocked; reap
 ok "…nothing in flight ⇒ stopped and closed as today" "$RC:$(stops0):$(locked)" "0:1:no"
+
+echo "== the closeLingerMinutes bound (absent 10), clocked from the close commit's committer date =="
+STATE_FILE="$(bash -c ". '$SC/bundle-paths.sh' && echo \"\$AB_STATE_DIR\"")"
+closed_ago() { # <seconds> [author seconds] — the close committed that long ago
+  local c a; c="$(( $(date +%s) - $1 ))"; a="$(( $(date +%s) - ${2:-$1} ))"
+  printf '* TICK %s by me close: refined 3 drafts\n' "$TS" >> "$B/.loopd/log.md"
+  { git -C "$B" add -A && GIT_COMMITTER_DATE="@$c +0000" GIT_AUTHOR_DATE="@$a +0000" \
+      git -C "$B" -c user.name=t -c user.email=t@example.com commit -qm close; } >/dev/null 2>&1
+}
+spawned; closed_ago 300; listing fork-live "" working running; job fork-live; reap
+ok "5m after the close, turn running ⇒ held" "$RC:$(locked):$(stops0)" "1:yes:0"
+ok "…naming the minutes left to the bound" "$(has "$OUT" "tick $ID closed its entry and is still finishing — released in 5m at the 10m bound")" yes
+OUT="$(bash "$SC/dispatch-pass.sh" --instance "$B" 2>&1)"; RC=$?
+ok "dispatch-pass.sh prints that line and stops at the reap" "$RC:$(has "$OUT" "still finishing — released in 5m at the 10m bound"):$(has "$OUT" 'stage: reap rc=1')" "1:yes:yes"
+spawned; closed_ago 300 7200; listing fork-live "" working running; job fork-live; backdate 7200; reap
+ok "the clock is the committer date: old author and spawn, fresh commit ⇒ held" "$RC:$(locked)" "1:yes"
+spawned; closed_ago 600; listing fork-live "" working running; job fork-live; reap
+ok "at 10m, turn running, a live child ⇒ released" "$RC:$(locked)" "0:no"
+ok "…the session and its children stopped" "$(grep -c '^stop 1234abcd$' "$TMP/argv" | tr -d ' ')" 1
+ok "…the verdict says bound" "$(has "$OUT" "reaped: $ID · bound")" yes
+ok "…tick-end.sh record wrote the fingerprint first" "$( [ -s "$B/$STATE_FILE" ] && echo yes || echo no)" yes
+spawned; closed_ago 660; listing blocked; job fork-live; reap --quiet
+ok "blocked, a live child, past the bound ⇒ released and stopped" "$RC:$(locked):$(stops0)" "0:no:1"
+ok "…--quiet says bound" "$(grep -c "^reaped: $ID · full · bound" <<<"$OUT")" 1
+spawned '{ "roleTiers": { "project-manager": "deep" }, "models": { "deep": "opus" }, "closeLingerMinutes": 2 }'
+closed_ago 60; listing fork-live "" working running; job fork-live; reap
+ok "closeLingerMinutes 2, 1m after ⇒ held, 1m left" "$RC:$(has "$OUT" 'released in 1m at the 2m bound')" "1:yes"
+spawned '{ "roleTiers": { "project-manager": "deep" }, "models": { "deep": "opus" }, "closeLingerMinutes": 2 }'
+closed_ago 130; listing fork-live "" working running; job fork-live; reap
+ok "…2m 10s after ⇒ released" "$RC:$(locked)" "0:no"
+
+echo "== a committed close not pushed is released by the same bound, and says unpushed: =="
+spawned; O="$TMP/o$n.git"; git init -q --bare -b main "$O"
+git -C "$B" branch -qM main; git -C "$B" remote add origin "$O"; git -C "$B" push -q -u origin main >/dev/null 2>&1
+closed_ago 300; listing fork-live "" working running; job fork-live; reap
+ok "unpushed close, 5m ⇒ held" "$RC:$(locked)" "1:yes"
+spawned; O="$TMP/o$n.git"; git init -q --bare -b main "$O"
+git -C "$B" branch -qM main; git -C "$B" remote add origin "$O"; git -C "$B" push -q -u origin main >/dev/null 2>&1
+closed_ago 600; listing fork-live "" working running; job fork-live; reap --quiet
+ok "unpushed close, 10m ⇒ released" "$RC:$(locked)" "0:no"
+ok "…and prints the unpushed: line" "$(has "$OUT" 'unpushed: 1 commit(s) ahead of origin/main')" yes
+
+echo "== a critique still running at the bound gets its not-run receipt =="
+spawned; mkdir -p "$B/projects/p/tasks" "$B/.loopd/.tick-start"
+for d in tasks/task-001 tasks/task-002 project; do
+  printf -- '---\ntype: Task\ntitle: x\nstatus: draft\n---\n\n# Context\n' > "$B/projects/p/$d.md"
+done
+printf -- '---\ntype: Task\ntitle: x\nstatus: draft\nadvisor_notes:\n  - "%s · advisor: approach critique — no concerns"\n---\n' \
+  "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$B/projects/p/tasks/task-002.md"
+printf 'projects/p/tasks/task-001.md\nprojects/p/project.md · saw: task-001 task-002\nprojects/p/tasks/task-002.md\n' > "$B/.loopd/.tick-start/critiques"
+{ git -C "$B" add projects && git -C "$B" -c user.name=t -c user.email=t@example.com commit -qm docs; } >/dev/null 2>&1
+closed_ago 600; listing fork-live "" working running; job fork-live; reap
+notes() { bash "$SC/fold-answers.sh" --list "$B/projects/p/$1.md" advisor_notes; }
+. "$SC/lib/critique-receipt.sh"; NR="$CRITIQUE_NOT_RUN"
+ok "released at the bound" "$RC:$(locked)" "0:no"
+ok "task-001 gets an approach receipt the one-retry rule reads as not run" "$(notes tasks/task-001 | grep -cE "$NR")" 1
+ok "project.md gets a project not-run receipt with its saw: list" "$(notes project | grep -cE "${NR}stopped at the closeLingerMinutes bound\) · saw: task-001 task-002$")" 1
+ok "a critique that already returned this tick gets none" "$(notes tasks/task-002 | grep -cE "$NR")" 0
+ok "…the receipts are committed" "$(git -C "$B" status --porcelain -- projects | wc -l | tr -d ' ')" 0
+ok "…and the launch record is gone" "$( [ -e "$B/.loopd/.tick-start/critiques" ] && echo yes || echo no)" no
 
 echo "== the exit-4 contract text =="
 ok "dispatch SKILL.md: a live child is exit 1, never 4" "$(has "$(cat "$REPO/plugin/skills/dispatch/SKILL.md")" 'or `Agent` child is exit **1**, never 4')" yes

@@ -366,7 +366,10 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    **Every critique this tick owes is launched in ONE message, concurrently, in the
    background** (`Agent` with `run_in_background: true`), never one at a time and never
    waited on before the walk moves on: take the answers into `advisor_notes` when they
-   return, before step 8. Each running critique counts as one agent against
+   return, before step 8. Append each launch's bundle-relative document path to
+   `.loopd/.tick-start/critiques`, one line, a project critique's ` · saw: <ids>` after it:
+   `tick-reap.sh` writes the `not run` receipt for one still running at `closeLingerMinutes`
+   (absent ⇒ 10) and stops it. Each running critique counts as one agent against
    `maxAgentsInFlight` (absent ⇒ 4) while it runs; a critique that finds no free slot waits
    for the next tick, which its missing receipt already arranges.
    Its model comes from `${CLAUDE_PLUGIN_ROOT}/scripts/resolve-model.sh plan-architect` — `roleTiers`

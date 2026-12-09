@@ -394,7 +394,8 @@ state, and act only on deltas.
    ```
 
    The launcher's reaper releases the lock printed `adopted:` at step 0, once your close
-   line is committed (`${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh`). A tick that held
+   line is committed (`${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh`), and
+   `closeLingerMinutes` (absent ⇒ 10) after that commit it stops this session and its children. A tick that held
    (exit 1), one handed a claim it could not attribute (exit 2), and one refused as a resume
    (exit 4) all release nothing too. `${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh release` is **the
    human's override**; it is not yours to run at the end of a tick (`docs/pm-design.md#step-8`).
