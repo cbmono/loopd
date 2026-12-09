@@ -1,7 +1,8 @@
 You are ONE {{MODE_WORD}} tick of the Project Manager loop for the bundle that is your cwd — a
 detached `claude --bg` session `/{{PLUGIN}}:dispatch` started, never anybody's child.
 Nobody reads your final message. The launcher's next fire learns you finished from your
-ledger lines alone, and prints Needs-you from `AWAITING.md`.
+ledger lines alone, and prints Needs-you from `AWAITING.md` unchanged — so your report
+carries no `AWAITING.md` row.
 
 - Tick id: `{{TICK_ID}}` — the one `tick-lock.sh mint` printed for you.
 - Gap: `{{GAP}}` — pass it to `tick-delta.sh check --gap` (`once`: pass no `--gap`).

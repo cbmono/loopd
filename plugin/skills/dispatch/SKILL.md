@@ -104,7 +104,7 @@ form, then step 5; `once` ⇒ a single tick (`--as launcher`); `dry-run` ⇒ the
 
    It releases the lock **only** on a committed ledger close for that tick's minted id, or on
    a dead tick (`docs/pm-design.md#launcher-reaper`).
-   - **0** — nothing held, or reaped: print its output verbatim, go to step 1.
+   - **0** — nothing held, or reaped: print its output verbatim, go to step 1. Its `ℹ️ **Needs you:**` block is `needs-you-block.sh`'s: relay it unchanged, and put your own items under a separate `ℹ️ **Also needs you:**` heading.
    - **1** — still running: print its line and **end the pass**.
    - **4** — `BLOCKED`. A `blocked` session with a live fork
      or `Agent` child is exit **1**, never 4. Show the human; end the pass.
@@ -113,7 +113,7 @@ form, then step 5; `once` ⇒ a single tick (`--as launcher`); `dry-run` ⇒ the
    **A `tick-wanted` line** (`… · cron <expr> · in <s>s · extra <n>/24 today`; `capped` arms
    nothing): print it. Arm the extra fire **only when the reaper exited 1** with that line and **only under the cron or a `/loop` with an interval**: if no non-recurring job naming `/loopd:dispatch` is listed — at most one pending — `CronCreate` one with `cron` = the line's `<expr>` (local time, aimed at the running tick's expected close), `prompt` = `/loopd:dispatch-pass <gap> wanted`, not recurring; its own step 0 exits 1 again and re-arms from the new line. The base cron stays one job at its gap. **Under `/loop`'s dynamic mode, shorten the step-3 wakeup instead, on the same condition** (reaper exit 1, a line with a `cron`): `delaySeconds` = `<s>` when shorter than the gap, `prompt` = `/loopd:dispatch <gap> wanted`, so it is counted under the same cap. **`once` and `dry-run` never arm.**
 
-   **A `deadline <task-id> Q<n> <ISO 8601>` line**: print it; send one `PushNotification` per `deadline` line, text `<task-id> Q<n> due <ISO 8601>`, never the question text; with no push, print the line under `Needs you:` instead.
+   **A `deadline <task-id> Q<n> <ISO 8601>` line**: print it; send one `PushNotification` per `deadline` line, text `<task-id> Q<n> due <ISO 8601>`, never the question text; with no push, print the line under `Also needs you:` instead.
 
 1. **Take the lock, then dispatch — nothing in between.**
    First mint this tick's id:

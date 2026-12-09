@@ -84,8 +84,8 @@ pos=$'Ticked.\n\nNeeds you:\n1. Merge [r#1](https://example.com/1) \342\200\224 
 ids=$'Ticked.\n\nNeeds you:\n- #7 Merge [r#1](https://example.com/1) \342\200\224 CI is green.\n- #3 Approve [t](/abs/t.md) \342\200\224 refined.'
 mix=$'Ticked.\n\nNeeds you:\n- #7 Merge [r#1](https://example.com/1) \342\200\224 CI is green.\n2. Approve [t](/abs/t.md) \342\200\224 refined.'
 ok "report-clearance: a position list clears" "$(printf '%s\n' "$pos" | bash "$RC" --body-file - 2>/dev/null)" CLEAR
-ok "report-clearance: a stored-id list clears" "$(printf '%s\n' "$ids" | bash "$RC" --body-file - 2>/dev/null)" CLEAR
-ok "report-clearance: a list mixing both is refused" "$(printf '%s\n' "$mix" | bash "$RC" --body-file - 2>/dev/null | grep -c 'mixes stored ids')" 1
+ok "report-clearance: a stored-id list is refused, row by row" "$(printf '%s\n' "$ids" | bash "$RC" --body-file - 2>/dev/null | grep -c '^REFUSED relayed:')" 2
+ok "report-clearance: a list mixing both refuses the relayed row" "$(printf '%s\n' "$mix" | bash "$RC" --body-file - 2>/dev/null | grep -c '^REFUSED relayed:')" 1
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

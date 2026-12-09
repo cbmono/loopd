@@ -139,6 +139,9 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
   `### Q<n>` recommendation; a bare `ans N` still opens them). `prom` and `mrg` act from it
   only because the reply types them. **Map every number to its document path before acting.**
   Copy `needs-you-block.sh`'s all-at-once line unchanged; never compose one for a relayed queue.
+- **Relay the `AWAITING.md` queue as `needs-you-block.sh` prints it, unchanged; your own items
+  go under a separate `ℹ️ **Also needs you:**` heading, numbered from `1.`** A `loopd` Stop hook
+  notes a reply whose relayed rows differ from the page.
 - **A range acts only on rows of the typed verb**: any other row in it, or a list replaced
   since printing, gets a one-line confirmation and no action.
 - **Run a `- #7` list's ids through `scripts/row-ids.sh resolve` first; confirm each
@@ -152,7 +155,8 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
   is the tick's unless the owner asked (`/loopd:answer`).
 - **A `- #N` list's reply opening with `ok appr ans q prom prm mrg cncl del` goes to
   `scripts/reply.sh --text-file <f>`**, the line written to the file, never an argument.
-  Exit 0 relay its table; 1 relay it, never redo a refused row by hand; 2 report and stop;
+  Exit 0 relay its table; 1 relay it, never redo a refused row by hand (a refused `ans N` on a
+  `do` or `unblock` row adds the line `/loopd:answer <task path> Q<n>`, no `Q<n>` when the row names none); 2 report and stop;
   3 relay the applied table, then the `fallback:` groups by the rules above; 4 committed,
   push failed: relay and stop. **Record any other answer with its own `answer.sh` call**,
   never by hand-editing a task doc (perl, sed or Edit).
