@@ -151,7 +151,8 @@ ok "a file list with a gate script names it" \
   "plugin/core/ plugin/scripts/resolve-reviewer.sh plugin/scripts/review-next.sh "
 base="origin/${GITHUB_BASE_REF:-}"
 [ -n "${GITHUB_BASE_REF:-}" ] || base="$(git -C "$REPO" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)"
-if git -C "$REPO" diff --name-only --diff-filter=A "$base...HEAD" 2>/dev/null | grep -qx 'tests/core-reviewer.test.sh'; then
+added="$(git -C "$REPO" diff --name-only --diff-filter=A "$base...HEAD" 2>/dev/null)"
+if grep -qx 'tests/core-reviewer.test.sh' <<<"$added"; then
   ok "the diff against $base touches those two entries and no other" \
     "$(git -C "$REPO" diff --name-only "$base...HEAD" | gate_hits)" "plugin/core/ plugin/data/verbs.tsv "
 else
