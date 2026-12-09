@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tick-end.sh — step 8's ordering. `close`: tick-outcome.sh, `tick-delta.sh record --close`, a commit by path (knowledge/
 # paths through kb-sync.sh when it mounts one), the deferred pull when the tree is clean, a push, one re-pull and retry.
-# `record`, after the render: `tick-delta.sh record`. --dry-run closes and commits, never pulls, pushes or records.
+# `record`, after the render: awaiting-core.sh, detached, then `tick-delta.sh record`. --dry-run closes and commits, never pulls, pushes or records.
 #   tick-end.sh close --tick ISO --summary TEXT [--message MSG] [--tokens N --tools N --duration-ms N] [--dry-run] [--instance DIR] [-- <path>...]
 #   tick-end.sh record [--dry-run] [--instance DIR]
 # close exit: 0 closed, committed, pushed or no remote · 1 record --close refused, nothing written · 2 no close line
@@ -39,6 +39,7 @@ inst="$(cd "$inst" && pwd -P)"
 
 if [ "$verb" = record ]; then
   [ "$dry" -eq 0 ] || { echo "record: skipped (dry run)"; exit 0; }
+  nohup bash "$HERE/awaiting-core.sh" "$inst" </dev/null >/dev/null 2>&1 &
   out="$(bash "$HERE/tick-delta.sh" record --instance "$inst" 2>&1)" || { echo "record: not recorded — $(printf '%s' "$out" | tail -n1)"; exit 2; }
   echo "record: fingerprint recorded"; exit 0
 fi

@@ -437,6 +437,35 @@ function readCounts(text: unknown, m: number): Counts {
     latest_version: SEMVER.test(str(o.latest_version)) ? str(o.latest_version) : '',
   }
 }
+// AWAITING.json's `rendered`, drawn as NEEDS YOU's lines once core.render is on: only a file that
+// says `renderer: core` and is no older than AWAITING.md. Anything else is '' and the snapshot's items draw.
+const AWAITING_MD = '.loopd/AWAITING.md'
+const AWAITING_JSON = '.loopd/AWAITING.json'
+let rendered = ''
+let renderedAt = -1
+async function refreshRendered($: any, root: string): Promise<void> {
+  const mtime = async (path: string): Promise<number> => {
+    let st: any = null
+    try { st = await $.fs.stat(root + '/' + path) } catch { st = null }
+    return st && st.kind === 'file' && typeof st.mtimeMs === 'number' ? st.mtimeMs : -1
+  }
+  const m = await mtime(AWAITING_JSON)
+  if (m < 0 || (await mtime(AWAITING_MD)) > m) {
+    if (rendered) reads += 1
+    rendered = ''; renderedAt = -1
+    return
+  }
+  if (m === renderedAt) return
+  let text: unknown = null
+  try { text = await $.fs.read(root + '/' + AWAITING_JSON) } catch { text = null }
+  reads += 1
+  renderedAt = m; rendered = ''
+  try {
+    const o = JSON.parse(String(text))
+    if (o && o.renderer === 'core' && typeof o.rendered === 'string') rendered = o.rendered
+  } catch { rendered = '' }
+}
+
 // Stat every poll, read when the mtime moved, as for the snapshot. Reading never clears a
 // copy line: the status line rewrites this file every few seconds.
 async function refreshCounts($: any, root: string, force: boolean): Promise<void> {
@@ -599,6 +628,7 @@ async function refresh($: any, force: boolean): Promise<void> {
   if (!at.root) { kind = 'not-bundle'; board = null; detail = 'not a loopd bundle — no ' + CONFIG + ' in ' + clean(at.cwd); mtimeMs = -1; metrics = NO_METRICS; return }
   const root = at.root
   await refreshCounts($, root, force)
+  await refreshRendered($, root)
   if (view === 'metrics' && brandAt !== root) await readBrand($, root)
   if (view === 'metrics') await refreshMetrics($, root, force)
   const path = root + '/' + SNAPSHOT
@@ -1003,10 +1033,12 @@ function draw($: any, e: any, now: number): any {
       rows.push(line(' '))
       rows.push(heading('NEEDS YOU', b.itemsUnknown ? null : counts.need_you, NEEDS_YOU, true, needAge(now, b) && ' · refreshed ' + needAge(now, b)))
       rows.push(line(' '))
-      if (need.length === 0 && !b.itemsUnknown) rows.push(line('   nothing', MUTED))
+      const core = rendered ? rendered.replace(/\n$/, '').split('\n').map(l => l.replace(CAT_C, '')) : null
+      for (const l of core ?? []) for (const part of cols(l) <= W ? [l] : wrap(l, Math.max(1, W), Infinity)) rows.push(line(part, TEXT))
+      if (!core && need.length === 0 && !b.itemsUnknown) rows.push(line('   nothing', MUTED))
       const vw = Math.max(7, ...need.map(x => cols(x.verb))), iw = Math.max(0, ...need.map(x => cols(x.num)))
       const band = (r: any) => tints.has(NEEDS_YOU.color) ? Box({ backgroundColor: tints.get(NEEDS_YOU.color), children: [r] }) : r
-      need.forEach((x, k) => {
+      ;(core ? [] : need).forEach((x, k) => {
         const num = iw ? '   ' + x.num.padEnd(iw) + '  ' : '   '
         const head = num + x.verb.padEnd(vw) + '  '
         const room = Math.max(1, W - cols(head))
@@ -1025,7 +1057,7 @@ function draw($: any, e: any, now: number): any {
           seg(' '.repeat(cols(head) - cols(num) - cols(x.verb)), NEEDS_YOU), ...tail(lines[0]!))))
         for (const l of lines.slice(1)) rows.push(band(row(seg(' '.repeat(cols(head))), ...tail(l))))
       })
-      if (b.items && b.all && (need.length === b.items.length || b.items.every(i => i.id !== null))) {
+      if (!core && b.items && b.all && (need.length === b.items.length || b.items.every(i => i.id !== null))) {
         const pre = 'All items at once, with the recommendations:', room = Math.max(1, W - 3)
         const cmd = (s: string, i: number) => copyButton('copy-all-' + i, s, chip({ ...HINT, bold: true }), b.all)
         rows.push(line(' '))

@@ -3,6 +3,7 @@ agent-sessions.sh writing save writes the session listing and round marks merge-
 agent-usage.sh writing appends usage lines to a task doc
 answer.sh writing answers a task's question and commits through unblock.sh
 autonomy-downgrades.sh read-only
+awaiting-core.sh writing runs core-shadow.sh, which writes, and rewrites AWAITING.json when core.render is on
 board-serve.sh writing binds a local port and renders into a caller-chosen --out
 build-awaiting.sh writing writes AWAITING.md or a caller-chosen --out
 build-board.sh writing writes the board page to a caller-chosen --out

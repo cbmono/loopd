@@ -1,0 +1,34 @@
+{
+  "$comment": "AWAITING.json, written by build-awaiting.sh beside AWAITING.md. A row is invalid only without id, verb or text: every other field is optional and a value of the wrong type reads as absent. all_at_once is present only when two or more rows qualify. rendered is needs-you-block.sh's block, or plugin/core's once core.render is on (renderer says which).",
+  "type": "object",
+  "required": ["rows"],
+  "properties": {
+    "schema_version": {},
+    "written_at": {},
+    "renderer": {},
+    "rendered": {},
+    "all_at_once": {},
+    "rows": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "verb", "text"],
+        "properties": {
+          "id": {"type": "integer", "minimum": 1},
+          "verb": {"type": "string", "minLength": 1},
+          "text": {"type": "string", "minLength": 1},
+          "task": {"$comment": "the bundle-relative path of the task or project document"},
+          "kind": {"$comment": "task or project: which document the row is about"},
+          "recommendation": {"$comment": "on an answer or grant row only when every open question carries one"},
+          "reply": {"$comment": "the reply token, `prom 3`"},
+          "command": {"$comment": "merge-line.sh's line under a merge row"},
+          "note": {"$comment": "the `  > ` lines under the row"},
+          "deferred": {"$comment": "true on a row a grant defers"},
+          "link": {"$comment": "the pull request a merge or held row names"},
+          "hash": {"$comment": "fold-answers.sh's hash of each open Q<n> block, part of the row key"},
+          "handoff": {"$comment": "a do row's hand-off: sentence (as build-awaiting.sh built it), text (the agent's line), file, question, repo, owner, known, prs"}
+        }
+      }
+    }
+  }
+}
