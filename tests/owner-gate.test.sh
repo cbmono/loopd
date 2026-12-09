@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# owner-gate.test.sh — owner-gate.sh's verdict per path (`mine`, `theirs-live`, `theirs-absent`) from
+# owner-gate.test.sh — owner-gate.sh's verdict per path (`mine`, `covered`, `theirs-live`, `theirs-absent`) and `--write`, from
 # task-owner.sh's `owner:` field and the other owner's tick lines at origin/<branch>: a recent line, an
 # open entry with no close at any age, the tracked `ownerLiveMinutes` (absent ⇒ 60), and every unknown
 # (no origin, a failed fetch, an unreadable ledger, task-owner.sh exit 2, `--offline`) reading `theirs-live`.
@@ -75,6 +75,41 @@ ledger "* TICK 2026-12-09T10:30:00Z by $THEM idle — fingerprint unchanged (tic
 printf '{ "defaultOwner": "%s", "ownerLiveMinutes": 120 }\n' "$ME" > "$A/instance.config.json"
 ok "ownerLiveMinutes 120 makes the 90-minute line live" "$(v "$TB")" "theirs-live $THEM"
 printf '{ "defaultOwner": "%s" }\n' "$ME" > "$A/instance.config.json"
+
+echo "== coverOwners: a per-machine cover for an absent owner only =="
+loc() { printf '{ "ownerGithubUser": "%s"%s }\n' "$ME" "${1:+, $1}" > "$A/instance.config.local.json"; }
+loc '"coverOwners": [ "EXAMPLE-USER-008" ]'
+ok "a covered owner reads covered while absent" "$(v "$TB")" "covered $THEM"
+ok "…and --offline still fetches for a covered owner" "$(v --offline "$TB")" "covered $THEM"
+ledger "* TICK 2026-12-09T11:30:00Z by $THEM idle — fingerprint unchanged (tick-delta)"
+ok "a covered owner who is live again reads theirs-live" "$(v "$TB")" "theirs-live $THEM"
+ledger "* TICK 2026-12-09T10:30:00Z by $THEM idle — fingerprint unchanged (tick-delta)"
+loc
+printf '{ "defaultOwner": "%s", "coverOwners": [ "%s" ] }\n' "$ME" "$THEM" > "$A/instance.config.json"
+ok "the tracked config cannot set coverOwners" "$(v "$TB")" "theirs-absent $THEM"
+printf '{ "defaultOwner": "%s" }\n' "$ME" > "$A/instance.config.json"
+
+echo "== --write: the one seam before a tick write =="
+w() { gate --write "$@" >/dev/null; echo $?; }
+doc projects/theirs/tasks/task-002-c.md Task draft
+doc projects/theirs/tasks/task-003-d.md Task in-review "$ME"
+doc projects/mine/tasks/task-003-e.md Task done
+printf -- '---\ntype: Task\nstatus: in-review\npr:\n  - https://github.com/o/r/pull/12\n---\n' > "$A/$TB"
+ok "my task is writable" "$(w projects/mine/tasks/task-001-a.md)" 0
+ok "a terminal task in my project is writable" "$(w projects/mine/tasks/task-003-e.md)" 0
+ok "their in-flight task is refused" "$(w "$TB")" 1
+ok "…with its row" "$(gate --write "$TB" | cut -f1)" theirs-absent
+ok "a draft in their project is refused (the project decides)" "$(w projects/theirs/tasks/task-002-c.md)" 1
+ok "my in-flight task in their project is writable (the dispatching clone keeps it)" "$(w projects/theirs/tasks/task-003-d.md)" 0
+ok "their project.md is refused" "$(w projects/theirs/project.md)" 1
+ok "one refused path refuses the call" "$(w projects/mine/tasks/task-001-a.md "$TB")" 1
+ok "a PR URL resolves to the task whose pr: names it" "$(gate --write https://github.com/o/r/pull/12 | cut -f1,3 | tr '\t' ' ')" "theirs-absent $TB"
+ok "…and is refused" "$(w https://github.com/o/r/pull/12)" 1
+ok "owner/repo#n resolves the same way" "$(w o/r#12)" 1
+ok "a PR no task names is writable" "$(w o/r#1)" 0
+loc '"coverOwners": [ "example-user-008" ]'
+ok "coverOwners opens their task while they are absent" "$(w "$TB" projects/theirs/tasks/task-002-c.md)" 0
+loc
 
 echo "== every unknown reads theirs-live =="
 ok "the same 90-minute line reads theirs-absent while the ledger is readable" "$(v "$TB")" "theirs-absent $THEM"
