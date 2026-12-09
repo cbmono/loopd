@@ -228,8 +228,9 @@ def read_prs(fx: Effects, asks: Sequence[Ask], cache: Path | None) -> Read:
         if live and fx.read(ignore) is None:
             fx.write(ignore, "*\n")
         for ask in asks:
-            if ask.url in live and ask.url not in read.causes and why(read.nodes[ask.url]) == "":
-                fx.write(cache / f"{ask.key}.json", json.dumps(read.nodes[ask.url]))
+            node = read.nodes.get(ask.url)
+            if ask.url in live and ask.url not in read.causes and why(node) == "":
+                fx.write(cache / f"{ask.key}.json", json.dumps(node))
     return read
 
 

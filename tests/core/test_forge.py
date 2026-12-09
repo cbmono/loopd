@@ -80,3 +80,21 @@ def test_a_bad_argument_list_is_a_usage_error(tmp_path: Path) -> None:
         2,
         "",
     )
+
+
+def test_a_failed_batch_inside_a_tick_answers_the_first_cause(tmp_path: Path) -> None:
+    cache = tmp_path / ".loopd" / ".forge" / "tick-20261209T120000Z-ab12"
+    prs = asks("recorded")
+    query = tape("recorded")[0]
+    failed = Call("run", query.args, Completed(1, "", "HTTP 403: API rate limit exceeded"))
+    ignore = cache.parent / ".gitignore"
+    fx = Replay(
+        [Call("read", (str(cache / f"{a.key}.json"),), None) for a in prs]
+        + [failed, Call("read", (str(ignore),), None), Call("write", (str(ignore), "*\n"), None)]
+    )
+    read = forge.read_prs(fx, prs, cache)
+    assert fx.done
+    assert forge.rows(read, prs) == (
+        f"{prs[0].url}\tCAUSE\tgh PR query failed for {prs[0].url}: "
+        "HTTP 403: API rate limit exceeded\n"
+    )
