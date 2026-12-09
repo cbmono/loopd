@@ -1170,7 +1170,7 @@ hof() { # <status> <answered entry> <open entry> [notes after the hand-off] [rol
     "\n# Notes\n\n$dl* 2026-12-05T10:00:00Z needs handed off $SH4 · hand-off $HID · Q2\n${4:-}"
   gc "hof-$1-$RANDOM"; gtick
 }
-hck() { GW check 2>&1 | head -1; }
+hck() { local o; o="$(GW check 2>&1)"; printf '%s\n' "${o%%$'\n'*}"; }
 hidl() { hck | cut -c1-5; }
 printf '%s stopped\n' "$SH4" > "$GC/states"; gpr; GNOW="$E0"
 hof in-review "$HA" ""
