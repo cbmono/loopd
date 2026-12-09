@@ -1,0 +1,21 @@
+# Awaiting you
+
+Last refreshed: 2026-12-09T10:00:00Z.
+
+## 🔴 Awaiting you (12)
+* ⛔ **unblock** #2 — [Blocked](/projects/p/tasks/u.md) · blocked — run `/loopd:answer <task path>` with your decision
+* 👉 **do** #3 — [Handed](/projects/p/tasks/h.md) · rotate the key · then answer Q2 `done`
+* ❓ **answer** #5 — [Ask](/projects/p/tasks/q.md) · Q1: x (recommended: y)
+* ❓ **answer** #6 — [Open](/projects/p/tasks/o.md) · Q1: z (no recommendation)
+* 👀 **review** #8 — [Proj](/projects/p/project.md) · D1: SENTINEL-DECISION (recommended: ok)
+* ✅ **prom** #10 — [A](/projects/p/tasks/a.md) · refined
+* ✅ **prom** #11 — [B](/projects/p/tasks/b.md) · refined · deferred by grant · grant: not yet
+* ✅ **prom** #12 — [C](/projects/p/tasks/c.md) · refined
+* ✅ **prom** #13 — [D](/projects/p/tasks/d.md) · unverified · refined
+* 🔀 **merge** #20 — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · head 0123456789abcdef0123456789abcdef01234567
+  > criteria: 1 ✗
+* 🔀 **merge** #21 — [W](/projects/p/tasks/w.md) · [r#4](https://github.com/o/r/pull/4) · head 0123456789abcdef0123456789abcdef01234567
+  > warning: a deploy run is in progress on main; merging now cancels it
+* 🏁 **close** #30 — [Proj](/projects/p/project.md) · all tasks terminal → `/close-project p`
+
+All items at once, with the recommendations: `ans 5; ok 8; prom 10 12; mrg 20`

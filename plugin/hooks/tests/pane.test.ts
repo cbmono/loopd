@@ -3227,6 +3227,55 @@ test('NEEDS YOU parity with needs-you-block.sh: the same row ids, reply tokens a
   await ui.unmount()
 })
 
+// tests/needs-you-block.test.sh reads NEEDS_CONTRACT (keep it one JSON line): the `rendered` of
+// tests/fixtures/needs-you-block/contract.json, the bytes needs-you-block.sh prints for contract.md.
+const NEEDS_CONTRACT = {"rendered": "ℹ️ **Needs you:**\n- #2 ⛔ **unblock** — [Blocked](/projects/p/tasks/u.md) · blocked — run `/loopd:answer <task path>` with your decision `ans 2`\n- #3 👉 **do** — [Handed](/projects/p/tasks/h.md) · rotate the key · then answer Q2 `done`\n- #5 ❓ **answer** — [Ask](/projects/p/tasks/q.md) · Q1: x (recommended: y) `ans 5`\n- #6 ❓ **answer** — [Open](/projects/p/tasks/o.md) · Q1: z (no recommendation) `ans 6`\n- #8 👀 **review** — [Proj](/projects/p/project.md) · D1: SENTINEL-DECISION (recommended: ok) `ok 8`\n- #10 ✅ **prom** — [A](/projects/p/tasks/a.md) · refined `prom 10`\n- #11 ✅ **prom** — [B](/projects/p/tasks/b.md) · refined · deferred by grant · grant: not yet `prom 11`\n- #12 ✅ **prom** — [C](/projects/p/tasks/c.md) · refined `prom 12`\n- #13 ✅ **prom** — [D](/projects/p/tasks/d.md) · unverified · refined `prom 13`\n- #20 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) `mrg 20`\n`gh pr merge 3 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`\n  > criteria: 1 ✗\n- #21 🔀 **merge** — [W](/projects/p/tasks/w.md) · [r#4](https://github.com/o/r/pull/4) `mrg 21`\n  > warning: a deploy run is in progress on main; merging now cancels it\n- #30 🏁 **close** — [Proj](/projects/p/project.md) · all tasks terminal → `/close-project p` `cls 30`\n`ans 2 5 6`\n`prom 10 12 13`\n`mrg 20 21`\nAll items at once, with the recommendations: `ans 5; ok 8; prom 10 12; mrg 20`\n"}
+const AWAITING_MD = CWD + '/.loopd/AWAITING.md'
+const AWAITING_JSON = CWD + '/.loopd/AWAITING.json'
+const WIDE = { ...PANE, props: { ...PANE.props, bodyColumns: 400 } }
+const needLines = (rows: string[]) => section(rows, 'NEEDS YOU').join('\n') + '\n'
+
+test('NEEDS YOU contract: a core rendering no older than AWAITING.md is drawn byte for byte, before any wrap or clip', ONLY, async ($, on) => {
+  const w = world({ ...SNAP, awaiting_items: NEEDS_PARITY.awaiting_items, awaiting_all: NEEDS_PARITY.awaiting_all }, true, { ...FIXTURE_COUNTS, need_you: 12 })
+  w.files.set(AWAITING_MD, { text: '', mtimeMs: 2000 })
+  w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'core', rendered: NEEDS_CONTRACT.rendered }), mtimeMs: 2000 })
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'terminal' })
+  const rows = await rowsOf(ui)
+  expect(needLines(rows)).toBe(NEEDS_CONTRACT.rendered)
+  expect(rows.filter(r => r.startsWith('All items at once')).length).toBe(1)
+  await ui.unmount()
+})
+
+test('NEEDS YOU contract: an absent, older, bash-rendered or unparseable AWAITING.json draws the snapshot rows', ONLY, async ($, on) => {
+  const w = world({ ...SNAP, awaiting_items: NEEDS_PARITY.awaiting_items, awaiting_all: NEEDS_PARITY.awaiting_all }, true, { ...FIXTURE_COUNTS, need_you: 4 })
+  w.files.set(AWAITING_MD, { text: '', mtimeMs: 2000 })
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'terminal' })
+  const drawn = async () => {
+    await ui.press({ key: 'refresh' })
+    return needLines(await rowsOf(ui))
+  }
+  const snapshot = await drawn()
+  expect(snapshot).not.toContain('Needs you:')
+  const core = JSON.stringify({ renderer: 'core', rendered: NEEDS_CONTRACT.rendered })
+  w.files.set(AWAITING_JSON, { text: core, mtimeMs: 1999 })
+  expect(await drawn()).toBe(snapshot)
+  w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'bash', rendered: NEEDS_CONTRACT.rendered }), mtimeMs: 2001 })
+  expect(await drawn()).toBe(snapshot)
+  w.files.set(AWAITING_JSON, { text: 'not json', mtimeMs: 2002 })
+  expect(await drawn()).toBe(snapshot)
+  w.files.set(AWAITING_JSON, { text: core, mtimeMs: 2003 })
+  expect(await drawn()).toBe(NEEDS_CONTRACT.rendered)
+  w.files.set(AWAITING_MD, { text: '', mtimeMs: 2004 })
+  expect(await drawn()).toBe(snapshot)
+  await ui.unmount()
+})
+
 test('DECISIONS: an older snapshot with no decision key keeps one row per item', ONLY, async ($, on) => {
   const w = world({ ...SNAP, awaiting_items: ten.map(({ decision, ...rest }) => rest) }, true, { ...FIXTURE_COUNTS, need_you: 10 })
   stubs(on, w)

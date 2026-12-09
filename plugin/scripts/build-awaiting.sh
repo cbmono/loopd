@@ -60,6 +60,16 @@
 # A warned row, unblock, close and an answer or grant with any unrecommended question are
 # left out (needs-you-prom-verb D7, D9). needs-you-block.sh prints it through ab_all_at_once.
 #
+# An answer or grant row's key also carries fold-answers.sh's hash of each open `### Q<n>` block
+# (`.row-ids/hashes`, beside the map): an edited block takes a new id, the old one resolves stale,
+# and --carry writes that row afresh. A map with no hashes file keeps its ids.
+#
+# A render to the real AWAITING.md also writes AWAITING.json beside it: the rows as data,
+# needs-you-block.sh's block as `rendered` (its merge-line.sh read and link rewrite happen here)
+# and the all-at-once tokens (plugin/core/awaiting.schema.json). Only where git ignores it, never
+# with AWAITING_GH_READ=off on a page with a merge row; a failed write removes it and leaves
+# AWAITING.md alone, and a reader then falls back to AWAITING.md.
+#
 # A task's newest `# Notes` grant (`answer.sh --grant`) trails each of its rows; it never adds,
 # drops or reorders a row. A grant is conditional, so it marks the `prom` row `deferred by grant`
 # and leaves its token out of the all-at-once line; a `mrg` row only for a grant whose line
@@ -255,33 +265,35 @@ PY
 # An open question's recommendation as row text, from its `### Q<n>` block through
 # fold-answers.sh --block, escaped and capped at a word. A Q<n> entry without one says so;
 # an unlabelled or `advisor:` entry without one prints nothing.
-rec_of() { # <file> <entry>
-  local o
+rec_of() { # <file> <entry> -> <the block's hash> US <the recommendation text>
+  local o h=""
   [[ "$2" =~ ^(Q[0-9]+): ]] || return 0
   o="$(bash "$HERE/fold-answers.sh" --block "${BASH_REMATCH[1]}" "$1" 2>/dev/null | python3 -c '
 import json, re, sys
-try: r = (json.load(sys.stdin) or {}).get("recommendation", "").strip()
-except ValueError: r = ""
+try: b = json.load(sys.stdin) or {}
+except ValueError: b = {}
+r = b.get("recommendation", "").strip()
 if len(r) > 160:
     cut = r.rfind(" ", 0, 160); r = r[:cut if cut > 0 else 160].rstrip() + " …"
-print("recommended: " + re.sub(r"([\\`*_\[\]()<>|~!#])", r"\\\1", r) if r else "no recommendation", end="")
+print(b.get("hash", "") + "\x1f" + ("recommended: " + re.sub(r"([\\`*_\[\]()<>|~!#])", r"\\\1", r) if r else "no recommendation"), end="")
 ' 2>/dev/null)"
+  case "$o" in *$'\x1f'*) h="${o%%$'\x1f'*}"; o="${o#*$'\x1f'}" ;; esac
   o="${o:-no recommendation}"
-  case "$o|${2#*: }" in 'no recommendation|advisor:'*) return 0 ;; esac
-  printf '%s' "$o"
+  case "$o|${2#*: }" in 'no recommendation|advisor:'*) o="" ;; esac
+  printf '%s\x1f%s' "$h" "$o"
 }
 
 do_row() { # <entry> <file> <rel> <title>
-  local r t; r="$(rec_of "$2" "$1")"
+  local r t h=""; r="$(rec_of "$2" "$1")"; r="${r#*$'\x1f'}"
+  local l; l="$(printf '%s' "$1" | grep -oE 'hand-off [0-9a-f]{8}-[0-9a-f]{8}' | head -1)"; l="${l#hand-off }"
   case "$1" in
-    *'hand-off '*) t="$(handoff_text "$1" "$2")"
+    *'hand-off '*) t="$(handoff_text "$1" "$2")"; h="$l"$'\x1d'"$(qlabel "$1")"$'\x1d'"$t"
                    # Its sentence already ends "then answer Q<n> done": the recommendation, said once.
                    case "$r|$t" in 'recommended: done|'*'`done`') r="" ;; esac ;;
     *) t="$1" ;;
   esac
-  local l; l="$(printf '%s' "$1" | grep -oE 'hand-off [0-9a-f]{8}-[0-9a-f]{8}' | head -1)"; l="${l#hand-off }"
   [ -n "$l" ] || l="$(qlabel "$1")"
-  add "👉" do "$l" "$4" "$3" "$t${r:+ ($r)}"
+  cur_handoff="$h"; add "👉" do "$l" "$4" "$3" "$t${r:+ ($r)}"; cur_handoff=""
 }
 
 handoffs_of() { # <file> <rel> <title> -> one 👉 row per unanswered hand-off or deploy entry
@@ -477,6 +489,7 @@ row() { printf '* %s **%s**%s — [%s](%s) · %s\n' "$1" "$2" "${3:+ #$3}" "$4" 
 qlabel() { [[ "$1" =~ ^(Q[0-9]+): ]] && printf '%s' "${BASH_REMATCH[1]}"; }
 
 row_txt=(); row_key=(); row_node=(); row_sev=(); row_design=(); row_tok=(); cur_design=""; cur_grant=""; all_rec=0
+row_hash=(); row_rec=(); row_handoff=(); cur_hash=""; cur_handoff=""
 cur_grant_status=""; DEFER=' · deferred by grant'
 node_lines=""; node=0
 sev_of() { case "$1" in grant) echo 0 ;; unblock) echo 1 ;; do) echo 2 ;; answer) echo 3 ;; review) echo 4 ;;
@@ -488,11 +501,19 @@ old_row() { # <verb> <link> -> OLD, the first unused old row's index, or -1
     [ "${o_used[$i]}" = 0 ] && [ "${o_verb[$i]}" = "$1" ] && [ "${o_rel[$i]}" = "$2" ] && { OLD=$i; return; }
   done
 }
-carried() { # <verb> <link> <fresh>
+old_hash() { # <verb> <link> <label> -> the hash the last render stored for that key; `none` when it stored no entry
+  [ -f "$inst/$AB_ROW_IDS/hashes" ] || { echo none; return 0; }
+  awk -F'\t' -v k="$1	$2	$3" 'FILENAME == ARGV[1] { h[$1] = $2; next }
+    $2 "\t" $3 "\t" $4 == k { print (($1 in h) ? h[$1] : "none"); exit }' "$inst/$AB_ROW_IDS/hashes" "$inst/$AB_ROW_IDS/map" 2>/dev/null
+}
+carried() { # <verb> <link> <fresh> <label>
+  local h
   CARRIED="$3"
   [ "$carry" = 1 ] && [ "${touched#* "${2#/}" }" = "$touched" ] || return 0
   old_row "$1" "$2"; [ "$OLD" -ge 0 ] || return 0
-  o_used[$OLD]=1; CARRIED="${o_text[$OLD]%% · \[design\](*}"
+  o_used[$OLD]=1
+  case "$1" in answer|grant) h="$(old_hash "$1" "$2" "$4")"; [ "$h" = none ] || [ "$h" = "$cur_hash" ] || return 0 ;; esac
+  CARRIED="${o_text[$OLD]%% · \[design\](*}"
   [ -z "$cur_grant" ] || { CARRIED="${CARRIED% · grant: *}"; CARRIED="${CARRIED%"$DEFER"}"; }
 }
 deferred() { # <verb> -> 0 when the task's grant defers this row's verb
@@ -505,8 +526,9 @@ deferred() { # <verb> -> 0 when the task's grant defers this row's verb
 }
 add() { # <glyph> <verb> <label> <title> <link> <text>
         local mark=""; ! deferred "$2" || mark="$DEFER"
-        case "$2" in answer|grant|prom|unblock|close|merge|held) carried "$2" "$5" "$6" ;; *) CARRIED="$6" ;; esac
+        case "$2" in answer|grant|prom|unblock|close|merge|held) carried "$2" "$5" "$6" "$3" ;; *) CARRIED="$6" ;; esac
         row_txt+=("$1"$'\x1f'"$2"$'\x1f'"$4"$'\x1f'"$5"$'\x1f'"$CARRIED$mark$cur_grant"); row_key+=("$2	$5	$3")
+        row_hash+=("$cur_hash"); row_rec+=("$all_rec"); row_handoff+=("$cur_handoff")
         row_node+=("$node"); row_sev+=("$(sev_of "$2")")
         [ "$2" = prom ] && row_design+=("$cur_design") || row_design+=("")
         if [ -n "$mark" ]; then row_tok+=(""); else row_tok+=("$(all_tok "$2" "$CARRIED$cur_grant")"); fi; }
@@ -594,7 +616,7 @@ for pm in "$inst"/projects/*/project.md; do
     # UNANSWERED questions only: an entry carrying ` --- ` is answered and belongs to
     # step 2's fold, not to the human's queue.
     # A --trailer replaces the question text, never its recommendation: that follows it.
-    qs=""; qr=""; qn=0; qall=1
+    qs=""; qr=""; qn=0; qall=1; qh=""
     qlist="$(entries "$f" open_questions)" || fail3 "cannot read open_questions in $rel"
     while IFS= read -r e; do
       [ -n "$e" ] || continue
@@ -603,22 +625,27 @@ for pm in "$inst"/projects/*/project.md; do
       case "$e" in
         Q[0-9]*': do: deploy '*|Q[0-9]*': do: '*'hand-off '*) do_row "$e" "$f" "$rel" "$t"; continue ;;
       esac
-      r="$(rec_of "$f" "$e")"
+      r="$(rec_of "$f" "$e")"; rh="${r%%$'\x1f'*}"; r="${r#*$'\x1f'}"
+      [ -z "$rh" ] || rh="$(qlabel "$e")=$rh"
       if is_grant "$e"; then
         all_rec=0; [ "${r#recommended: }" = "$r" ] || all_rec=1
+        cur_hash="$rh"
         if [ -n "$trail" ]; then add "🧰" grant "$(qlabel "$e")" "$t" "$rel" "$trail${r:+ (${e%%:*} $r)}"
         else add "🧰" grant "$(qlabel "$e")" "$t" "$rel" "$e${r:+ ($r)}"; fi
+        cur_hash=""
         continue
       fi
+      [ -z "$rh" ] || qh="${qh:+$qh;}$rh"
       qs="${qs:+$qs; }$e${r:+ ($r)}"
       [ "${r#recommended: }" != "$r" ] || qall=0
       [ -z "$r" ] || qr="${qr:+$qr; }${e%%:*} $r"
     done <<EOF
 $qlist
 EOF
-    all_rec=$qall
+    all_rec=$qall; cur_hash="$qh"
     if [ -n "$qs" ] && [ -n "$trail" ]; then add "❓" answer "" "$t" "$rel" "$trail${qr:+ ($qr)}"
     elif [ -n "$qs" ]; then add "❓" answer "" "$t" "$rel" "$qs"; fi
+    cur_hash=""
 
     merge_rows "$f" "$rel" "$t" "$trail"
 
@@ -762,12 +789,12 @@ if [ "$real" = 1 ]; then
   done
   [ -n "$locked" ] || fail3 "the row-id map is locked: $lockd"
 fi
-keys=""
-while IFS= read -r i; do [ -z "$i" ] || keys="$keys${row_key[$i]}
+keys=""; hashes="$inst/$AB_ROW_IDS/hashes"
+while IFS= read -r i; do [ -z "$i" ] || keys="$keys${row_key[$i]}	${row_hash[$i]}
 "; done <<EOF
 $ord
 EOF
-ids="$(printf '%s' "$keys" | awk -F'\t' -v map="$map" -v page="$out" -v real="$real" -v tmp="$map.tmp.$$" \
+ids="$(printf '%s' "$keys" | awk -F'\t' -v map="$map" -v page="$out" -v real="$real" -v tmp="$map.tmp.$$" -v hashes="$hashes" \
   "$(cat "$HERE/lib/row-id.awk")"'
   BEGIN {
     next_id = 1
@@ -777,22 +804,26 @@ ids="$(printf '%s' "$keys" | awk -F'\t' -v map="$map" -v page="$out" -v real="$r
       if (f[1] ~ /^[0-9]+$/) { k = f[2] "\t" f[3] "\t" f[4]; id[k] = f[1]; if (f[1] + 1 > next_id) next_id = f[1] + 1 }
     }
     close(map)
+    while ((getline l < hashes) > 0) { split(l, f, "\t"); hs[f[1]] = f[2] }
+    close(hashes)
     while ((getline l < page) > 0) { x = rowid(l); if (x != "" && x + 1 > next_id) next_id = x + 1 }
     close(page)
   }
   { k = $1 "\t" $2 "\t" $3; if (++seen[k] > 1) k = k "#" seen[k]
-    if (k in id) got = id[k]; else if (real) { got = next_id++; id[k] = got } else got = ""
-    out[NR] = got; key[NR] = k }
+    if (k in id && (!(id[k] in hs) || hs[id[k]] == $4)) got = id[k]; else if (real) { got = next_id++; id[k] = got } else got = ""
+    out[NR] = got; key[NR] = k; hash[NR] = $4 }
   END {
     if (real) {
       printf "next\t%d\n", next_id > tmp
-      for (i = 1; i <= NR; i++) printf "%s\t%s\n", out[i], key[i] > tmp
-      if (close(tmp) != 0) exit 3
+      for (i = 1; i <= NR; i++) { printf "%s\t%s\n", out[i], key[i] > tmp; printf "%s\t%s\n", out[i], hash[i] > (tmp ".h") }
+      if (close(tmp) != 0 || (NR && close(tmp ".h") != 0)) exit 3
     }
     for (i = 1; i <= NR; i++) print out[i]
-  }')" || { rm -f "$map.tmp.$$"; fail3 "cannot write the row-id map"; }
+  }')" || { rm -f "$map.tmp.$$" "$map.tmp.$$.h"; fail3 "cannot write the row-id map"; }
 if [ "$real" = 1 ]; then
-  mv "$map.tmp.$$" "$map" 2>/dev/null || { rm -f "$map.tmp.$$"; fail3 "cannot write the row-id map"; }
+  [ -e "$map.tmp.$$.h" ] || : > "$map.tmp.$$.h"
+  mv "$map.tmp.$$.h" "$hashes" 2>/dev/null && mv "$map.tmp.$$" "$map" 2>/dev/null \
+    || { rm -f "$map.tmp.$$" "$map.tmp.$$.h"; fail3 "cannot write the row-id map"; }
 elif [ "$(printf '%s\n' "$ids" | grep -c .)" != "$nrow" ]; then ids=""
 fi
 
@@ -844,4 +875,81 @@ tmp="$out.tmp.$$"
   printf '%s' "$body"
 } > "$tmp" || { rm -f "$tmp"; fail3 "cannot write beside $out"; }
 mv "$tmp" "$out" || { rm -f "$tmp"; fail3 "cannot replace $out"; }
+
+write_json() {
+  local json="${out%.md}.json" blk="$out.blk.$$" recs="$out.rows.$$" rc i r rl pos=0 tr prs org="" known=""
+  [ ! -e "$inst/.git" ] || git -C "$inst" check-ignore -q "$json" 2>/dev/null || return 0
+  rm -f "$json"
+  [ "${AWAITING_GH_READ:-on}" != off ] || ! grep -q '^\* [^ ]* \*\*merge\*\*' "$out" || return 0
+  bash "$HERE/needs-you-block.sh" --instance "$inst" > "$blk" 2>/dev/null; rc=$?
+  case "$rc" in 0|1) ;; *) rm -f "$blk"; return 0 ;; esac
+  while IFS= read -r i; do
+    [ -n "$i" ] || continue
+    pos=$((pos + 1)); tr=""; prs=""
+    if [ -n "${row_handoff[$i]}" ]; then
+      r="${row_txt[$i]}"; r="${r#*$'\x1f'}"; r="${r#*$'\x1f'}"; r="${r#*$'\x1f'}"; rl="$inst${r%%$'\x1f'*}"
+      tr="$(fmfirst "$rl" target_repo)"; [ -n "$tr" ] || tr="$(fmfirst "$(dirname "$(dirname "$rl")")/project.md" target_repo)"
+      prs="$(entries "$rl" pr 2>/dev/null | tr '\n' ' ')"
+      [ -n "$known" ] || known="$(ls "$inst/repos" 2>/dev/null | tr '\n' ' ') "
+      [ -n "$org" ] || org="$(bash "$HERE/resolve-config.sh" --instance "$inst" org 2>/dev/null)" || org=""
+    fi
+    printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\0' "$(printf '%s\n' "$ids" | sed -n "${pos}p")" "${row_txt[$i]}" \
+      "${row_rec[$i]}" "${row_hash[$i]}" "${row_handoff[$i]}" "$tr" "$prs"
+  done > "$recs" <<EOF
+$ord
+EOF
+  python3 - "$blk" "$recs" "$json" "$all" "$inst" "$AB_HANDOFFS" "$org" "$known" "$AB_ALL_AT_ONCE" <<'PY' 2>/dev/null || rm -f "$json"
+import json, os, re, sys, time
+blk, recs, dst, all_line, inst, store, org, known, all_pre = sys.argv[1:10]
+rendered = open(blk, encoding="utf-8").read()
+lines = rendered.split("\n")
+recs = [r.split("\x1f") for r in open(recs, encoding="utf-8").read().split("\0") if r]
+tail = len(lines)
+while tail and (lines[tail - 1] == "" or lines[tail - 1].startswith(all_pre)
+                or re.fullmatch(r"`(prom|mrg|cls|ans|ok)( \d+(-\d+)?)+`", lines[tail - 1])):
+    tail -= 1
+at = {}
+for n, l in enumerate(lines[:tail]):
+    m = re.match(r"- #(\d+) ", l)
+    if m: at.setdefault(m.group(1), n)
+rows = []
+for k, (rid, glyph, verb, title, link, text, rec, digest, handoff, tr, prs) in enumerate(recs):
+    a = at[rid]; end = at[recs[k + 1][0]] if k + 1 < len(recs) else tail
+    under = lines[a + 1:end]; notes = text.count("\n")
+    if len(under) - notes not in (0, 1): raise ValueError(rid)
+    head = lines[a][len("- #%s " % rid):]
+    row = {"id": int(rid), "verb": verb, "text": head, "task": link,
+           "kind": "project" if link.endswith("/project.md") else "task"}
+    m = re.search(r" `((?:prom|mrg|cls|ans|ok) %s)`$" % rid, head)
+    if m: row["reply"] = m.group(1); row["text"] = head = head[:m.start()]
+    found = re.findall(r"recommended: ((?:\\.|[^)\\])*)\)", head)
+    if verb in ("answer", "grant"):
+        if rec == "1": row["recommendation"] = "; ".join(found)
+    elif found: row["recommendation"] = found[0]
+    if len(under) > notes: row["command"] = under[0]
+    if notes: row["note"] = "\n".join(under[len(under) - notes:])
+    if " · deferred by grant · grant: " in "\n".join([head] + under): row["deferred"] = True
+    m = re.search(r"\]\((https://github\.com/[^)\s]+/pull/\d+)\)", head)
+    if m and verb in ("merge", "held"): row["link"] = m.group(1)
+    if digest: row["hash"] = digest
+    if handoff:
+        hid, q, sentence = handoff.split("\x1d", 2)
+        try: said = open(os.path.join(inst, store, hid + ".txt"), encoding="utf-8").read().split("\n")[0].strip()
+        except OSError: said = ""
+        tr = re.sub(r"\s+#.*$", "", tr).strip().strip("\"'")
+        if said:
+            row["handoff"] = {"sentence": sentence, "text": said, "file": "%s/%s.txt" % (store, hid), "question": q,
+                              "repo": tr if re.fullmatch(r"[\w.-]+/[\w.-]+", tr) else "", "owner": org,
+                              "known": known.split(), "prs": prs.split()}
+    rows.append(row)
+doc = {"schema_version": 1, "written_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "renderer": "bash", "rows": rows}
+if all_line: doc["all_at_once"] = all_line
+doc["rendered"] = rendered
+with open(dst + ".tmp.%d" % os.getpid(), "w", encoding="utf-8") as f:
+    json.dump(doc, f, ensure_ascii=False, indent=1); f.write("\n")
+os.replace(f.name, dst)
+PY
+  rm -f "$blk" "$recs" "$json".tmp.*
+}
+[ "$real" != 1 ] || write_json || true
 echo "awaiting: $n item(s) -> $out"

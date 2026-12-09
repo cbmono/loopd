@@ -9,6 +9,8 @@
 # instance root` · 3 `… is not a regular file` / `… cannot be read` · 4 `… queue is off: …`
 # (`awaiting: false`), `… off until the next stamp …` (no file), `… not yet filled …` · 5 usage
 # · `--quiet` with unchanged rows: tick-reap.sh prints nothing (exit 0), with 0 gh reads.
+# With core.render `on` and an AWAITING.json no older than AWAITING.md that says `renderer: core`, the
+# block is that file's `rendered` (awaiting-core.sh wrote it); in every other case it is rendered here.
 #   needs-you-block.sh [--instance DIR] [--rows-only]   Verified by tests/needs-you-block.test.sh.
 set -uo pipefail
 unset CDPATH
@@ -19,9 +21,9 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 inst=.; rows_only=no
 while [ $# -gt 0 ]; do
   case "$1" in
-    --instance) [ $# -ge 2 ] || { sed -n '12p' "$0" >&2; exit 5; }; inst="$2"; shift 2 ;;
+    --instance) [ $# -ge 2 ] || { sed -n '14p' "$0" >&2; exit 5; }; inst="$2"; shift 2 ;;
     --rows-only) rows_only=yes; shift ;;
-    *) sed -n '12p' "$0" >&2; exit 5 ;;
+    *) sed -n '14p' "$0" >&2; exit 5 ;;
   esac
 done
 cd "$inst" 2>/dev/null && ab_is_bundle . || { echo "needs-you-block: $inst is not an instance root (instance.config.json)."; exit 2; }
@@ -40,6 +42,19 @@ fi
 if ! grep -qE '^##[[:space:]].*Awaiting you' "$f"; then
   echo "The Needs-you queue is on, and not yet filled: the next dispatch tick that changes something writes it."
   exit 4
+fi
+
+json="${f%.md}.json"
+if [ "$rows_only" = no ] && [ -f "$json" ] && [ ! "$f" -nt "$json" ] && grep -q '"renderer": "core"' "$json"; then
+  core="$(python3 -c '
+import json, sys
+try: d = json.load(open(sys.argv[1], encoding="utf-8"))
+except (OSError, ValueError): sys.exit(9)
+if d.get("renderer") != "core" or not isinstance(d.get("rendered"), str) or not d["rendered"]: sys.exit(9)
+sys.stdout.write(d["rendered"]); sys.exit(0 if d.get("rows") else 1)' "$json" 2>/dev/null)"; rc=$?
+  case "$rc" in
+    0|1) [ "$(bash "$here/resolve-config.sh" --instance . --json core render 2>/dev/null)" != '"on"' ] || { printf '%s\n' "$core"; exit "$rc"; } ;;
+  esac
 fi
 
 items="$(awk '/^##[[:space:]].*Awaiting you/ { inblk=1; next }

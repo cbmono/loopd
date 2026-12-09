@@ -149,9 +149,9 @@ READER="$SCRIPTS/script-classes.sh"
 ok "the shim and the runner are classed writing, so no read-only script may reach them" \
   "$("$READER" writing | grep -cxE 'core-(shim|shadow)\.sh')" 2
 WRAPPERS=" plugin/hooks/worktree-create.sh plugin/scripts/tick-delta.sh plugin/scripts/dispatch-brief.sh plugin/scripts/kb-migrate.sh
- plugin/scripts/kb-sync.sh plugin/scripts/lib/core-state.sh plugin/scripts/metrics.sh "
+ plugin/scripts/kb-sync.sh plugin/scripts/lib/core-state.sh plugin/scripts/metrics.sh plugin/scripts/awaiting-core.sh "
 WRAPPERS="$(printf '%s' "$WRAPPERS" | tr '\n' ' ')"
-strays() { # <tree> — scripts and hooks naming the shim or the runner that are not a cfg() wrapper or the state seam
+strays() { # <tree> — scripts and hooks naming the shim or the runner that are not a cfg() wrapper, the state seam or the render runner
   (cd "$1" && grep -rlE 'core-(shim|shadow)\.sh' plugin/scripts plugin/hooks 2>/dev/null) | LC_ALL=C sort | while IFS= read -r f; do
     case "$f" in plugin/scripts/core-shim.sh|plugin/scripts/core-shadow.sh) continue ;; esac
     [ "$f" != plugin/scripts/required-checks.sh ] || [ -z "$(grep -E 'core-(shim|shadow)\.sh' "$1/$f" | grep -v '^plugin/scripts/')" ] || echo "$f"
@@ -175,7 +175,18 @@ gated() { # <tree> — what the gate scripts reach of the shim, the resolver or 
     reach "$1" "plugin/scripts/$s.sh" | grep -E 'core-(shim|shadow)\.sh$|/loopd-python$|^plugin/core/' | sed "s#^#$s.sh -> #"
   done
 }
-ok "nothing but a shadowed cfg() wrapper, tick-delta.sh, metrics.sh or lib/core-state.sh names the shim" "$(strays "$REPO")" ""
+ok "nothing but a shadowed cfg() wrapper, tick-delta.sh, metrics.sh, lib/core-state.sh or awaiting-core.sh names the shim" "$(strays "$REPO")" ""
+hosts() { # <tree> — the gate scripts that reach the render runner
+  local s
+  for s in promote answer add-task unblock reply; do
+    [ "$(reach "$1" "plugin/scripts/$s.sh" | grep -cx 'plugin/scripts/awaiting-core.sh')" -eq 0 ] || echo "$s.sh"
+  done
+}
+ok "core.render's calls are hosted in awaiting-core.sh, which tick-end.sh reaches" \
+  "$(reach "$REPO" plugin/scripts/tick-end.sh | grep -cx 'plugin/scripts/awaiting-core.sh')|$(reach "$REPO" plugin/scripts/awaiting-core.sh | grep -cE 'core-(shim|shadow)\.sh$|/loopd-python$')" "1|3"
+ok "…and no gate script reaches it" "$(hosts "$REPO")" ""
+ok "…while build-awaiting.sh and needs-you-block.sh, which they do reach, reach no shim, resolver or core file" \
+  "$(for s in build-awaiting needs-you-block; do reach "$REPO" "plugin/scripts/$s.sh"; done | grep -cE 'core-(shim|shadow)\.sh$|/loopd-python$|^plugin/core/')|$(reach "$REPO" plugin/scripts/reply.sh | grep -cxE 'plugin/scripts/(build-awaiting|needs-you-block)\.sh')" "0|2"
 ok "promote, answer, add-task, unblock and reply reach no shim, resolver or core file" "$(gated "$REPO")" ""
 ok "…and the walk from reply.sh reaches the four it drives" \
   "$(reach "$REPO" plugin/scripts/reply.sh | grep -cxE 'plugin/scripts/(promote|answer|unblock|add-task)\.sh')" 3
@@ -188,6 +199,10 @@ printf '%s\n' '#!/usr/bin/env bash' 'HERE="$(cd "$(dirname "$0")" && pwd)"' 'cfg
   | tee "$T/plugin/scripts/decision-stamp.sh" "$T/plugin/scripts/kb-sync.sh" > "$T/plugin/scripts/resolve-config.sh"
 printf '%s\n' '#!/usr/bin/env bash' 'HERE="$(cd "$(dirname "$0")" && pwd)"' '"$HERE/loopd-python"' > "$T/plugin/scripts/core-shim.sh"
 echo '#!/usr/bin/env bash' > "$T/plugin/scripts/loopd-python"
+printf '%s\n' '#!/usr/bin/env bash' 'HERE="$(cd "$(dirname "$0")" && pwd)"' '"$HERE/awaiting-core.sh"' > "$T/plugin/scripts/promote.sh"
+echo '#!/usr/bin/env bash' > "$T/plugin/scripts/awaiting-core.sh"
+ok "a tree where promote.sh calls the runner names it" "$(hosts "$T")" "promote.sh"
+echo '#!/usr/bin/env bash' > "$T/plugin/scripts/promote.sh"; rm "$T/plugin/scripts/awaiting-core.sh"
 ok "a tree where decision-stamp.sh and resolve-config.sh call the shim names both, not the wrapper" \
   "$(strays "$T" | tr '\n' ' ')" "plugin/scripts/decision-stamp.sh plugin/scripts/resolve-config.sh "
 ok "…and unblock.sh and reply.sh are named for reaching the shim and the resolver through it" \

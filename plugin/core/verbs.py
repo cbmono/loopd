@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+import awaiting
 import config
 import forge
 import state
@@ -108,6 +109,11 @@ def read_state(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> 
     return Result(*state.dump_all(fx, args))
 
 
+def render(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Result:
+    registry = load(fx) or {}
+    return Result(*awaiting.run(fx, instance, args, {*awaiting.REPLY_VERBS, *registry}))
+
+
 def export(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Result:
     return Result(*state.export(fx, instance))
 
@@ -118,5 +124,6 @@ VERBS: dict[str, Verb] = {
     "reviewer": Verb(read_only=True, run=reviewer),
     "forge": Verb(read_only=True, run=forge_verb),
     "state": Verb(read_only=True, run=read_state),
+    "render": Verb(read_only=True, run=render),
     "export": Verb(read_only=False, run=export),
 }
