@@ -63,9 +63,13 @@
 #                           when there was none). A new, changed or removed path is a DELTA
 #                           that prints a count, never a path.
 #   remote/due work         not lines: with an `origin`, a remote HEAD (ls-remote) this HEAD does
-#                           not contain is a DELTA (a deferred pull), unreadable is exit 2; and
+#                           not contain is a DELTA (a deferred pull) unless it adds tick-ledger files only, unreadable is exit 2; and
 #                           `papercuts.sh due` or `kb-sweep-due.sh --cached` saying due is a DELTA.
 #   task <path> <status>    every task's status — a move to/from any status is a delta.
+#   theirs <path> <status> <owner>
+#                           in place of `task` for an in-flight task `owner-gate.sh --offline` calls not
+#                           `mine`: no session, PR, hold or `unmonitored` fact, and no owed step, for it.
+#                           A not-`mine` done task has no `reclaim owed`, a not-`mine` project no `close due`.
 #   unmonitored <path> <why>  an `in-progress` task with no `session:`, or one not
 #                           `working`/`blocked`: an immediate DELTA, step 4 owes its recovery.
 #   pr <url> <state> <head> <decision> merge=<mergeable>/<mss> threads=<n> reviews=<n>:<id>:<state> comments=<id>:<login> status=<json>
@@ -202,6 +206,7 @@ unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/critique-receipt.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/tick-ledger.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/bounded-git.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/rebake-owed.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/task-dirt.sh" || exit 2
 
@@ -515,6 +520,7 @@ FOLD="$(dirname "${BASH_SOURCE[0]}")/fold-answers.sh"
 DESIGN_INPUTS="$(dirname "${BASH_SOURCE[0]}")/design-inputs.sh"
 CKPT="$(dirname "${BASH_SOURCE[0]}")/continue-checkpoint.sh"
 CLOSE_DELAY="$(dirname "${BASH_SOURCE[0]}")/close-delay.sh"
+OGATE="$(dirname "${BASH_SOURCE[0]}")/owner-gate.sh"
 INPUTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/project-inputs.sh"   # absolute: it runs from the instance root
 # `inputs: later` (project-inputs.sh): 1 WAITING keeps the project's drafts from naming step 2
 # — refine has nothing to do until its files land — and 3 ARRIVED names step 2, which owes
@@ -762,6 +768,16 @@ fingerprint() { # <probe|digest>
     [ "$cmd" = digest ] && printf 'unparseable %s %s\n' "$1" "$(oneline "$2")" >> "$SKIPPED" 2>/dev/null
     return 0
   }
+  local ov oo
+  whose() { # <instance-relative path> -> $ov verdict, $oo owner; 1 when owner-gate.sh cannot answer
+    ov=mine; oo=-
+    ab_is_bundle "$inst" || return 0
+    local row
+    row="$(bash "$OGATE" --instance "$inst" --offline "$1" 2>"$PERR")" \
+      || { cause "owner-gate.sh could not answer for $1: $(head -n1 "$PERR")"; return 1; }
+    IFS=$'\t' read -r ov oo _ <<<"$row"
+    case "$ov" in mine|theirs-live|theirs-absent) ;; *) cause "owner-gate.sh answered no verdict for $1"; return 1 ;; esac
+  }
   for d in "$inst"/projects/*/; do
     [ -d "$d" ] || continue
     p="$d/project.md"
@@ -802,6 +818,13 @@ fingerprint() { # <probe|digest>
       # `unset` fact — a record built on a hole would let the next check "match" it.
       [ -r "$f" ] || { cause "unreadable ${f#"$inst"/}"; return 1; }
       st="$(sed -n 's/^status:[[:space:]]*\([A-Za-z-]*\).*/\1/p' "$f" | head -n1)"
+      case "$st" in in-progress|in-review|blocked)
+        whose "${f#"$inst"/}" || return 1
+        if [ "$ov" != mine ]; then
+          printf 'theirs %s %s %s\n' "${f#"$inst"/}" "$st" "$oo"
+          ntask=$((ntask + 1)); continue
+        fi ;;
+      esac
       if [ "$mode" = digest ]; then
         printf 'task %s status=%s kind=%s assignee=%s deps=%s q=%s crit=%s wt=%s\n'           "${f#"$inst"/}" "${st:-unset}"           "$(fmfirst "$f" kind | grep -oE '^[A-Za-z-]+' || printf -- -)"           "$(fmfirst "$f" assignee | grep -oE '^[A-Za-z0-9._-]+' || printf -- -)"           "$(fmcount "$f" depends_on)" "$(fmcount "$f" open_questions)"           "$([ "$(fmcount "$f" acceptance_criteria)" -gt 0 ] && echo yes || echo no)"           "$([ -n "$(fmfirst "$f" worktree)" ] && echo yes || echo no)"
       else
@@ -847,7 +870,8 @@ fingerprint() { # <probe|digest>
       # Step 5's reclaim retry: nothing else on disk moves while an own-session refusal waits.
       if [ "$st" = "done" ] && wtp="$(fmfirst "$f" worktree)" && [ -n "$wtp" ] && [ -d "$wtp" ] \
          && ! grep -qF 'worktree retained:' "$f"; then
-        printf 'reclaim owed %s\n' "${f#"$inst"/}"; step5=1
+        whose "${f#"$inst"/}" || return 1
+        [ "$ov" = mine ] && { printf 'reclaim owed %s\n' "${f#"$inst"/}"; step5=1; }
       fi
       ntask=$((ntask + 1))
       case "${st:-unset}" in done|cancelled) nterm=$((nterm + 1)) ;; esac
@@ -881,7 +905,10 @@ $prs"
         live="$live$st ${f#"$inst"/} ${sid:--} $(printf '%s' "$prs" | tr '\n' ' ')"$'\n' ;;
       esac
     done
-    [ "$ntask" -gt 0 ] && [ "$ntask" = "$nterm" ] && closable="$closable $(basename "$d")"
+    if [ "$ntask" -gt 0 ] && [ "$ntask" = "$nterm" ]; then
+      whose "$prel" || return 1
+      [ "$ov" = mine ] && closable="$closable $(basename "$d")"
+    fi
     [ "$redraw" = 1 ] && { printf 'redraw owed %s\n' "${d#"$inst"/}design.md"; step2=1; }
     # Every draft refined and no design.md is owed work too (2026-11-18: a build project's
     # drafts were refined in one pass, and IDLE ticks never drew its design). Never recorded.
@@ -1137,15 +1164,6 @@ due_work() {
   bash "$d/kb-sweep-due.sh" --cached --instance "$inst" >/dev/null 2>&1; rc=$?
   case $rc in 0) echo "DELTA: kb-sweep-due.sh's stamp says a knowledge sweep is due — step 7 owes it."; exit 1 ;; 1) ;; *) fail2 "kb-sweep-due.sh --cached exited $rc" ;; esac
 }
-bounded_git() { # <seconds> <git args…> — no coreutils `timeout` on a stock macOS
-  local secs="$1"; shift
-  if command -v timeout >/dev/null 2>&1; then GIT_TERMINAL_PROMPT=0 timeout "$secs" git -C "$inst" "$@"; return; fi
-  GIT_TERMINAL_PROMPT=0 git -C "$inst" "$@" & local child=$! rc=0
-  ( sleep "$secs"; kill "$child" ) >/dev/null 2>&1 & local dog=$!
-  wait "$child" || rc=$?
-  kill "$dog" >/dev/null 2>&1
-  return $rc
-}
 # A dirty tree defers step 0's pull, so HEAD alone cannot see the other clone's commits.
 remote_ahead() {
   git -C "$inst" remote get-url origin >/dev/null 2>&1 || return 0
@@ -1156,6 +1174,7 @@ remote_ahead() {
   [ "$rsha" = "$(git -C "$inst" rev-parse HEAD)" ] && return 0
   git -C "$inst" merge-base --is-ancestor "$rsha" HEAD >/dev/null 2>&1; rc=$?
   [ "$rc" = 0 ] && return 0
+  bounded_git 20 fetch --quiet origin >/dev/null 2>&1 && tick_ledger_only "$inst" "$rsha" && return 0
   echo "DELTA: origin's HEAD ${rsha:0:12} is not in this HEAD — a deferred pull; the full tick owes the sync."; exit 1
 }
 DREADY="$(dirname "${BASH_SOURCE[0]}")/dispatchable-ready.sh"

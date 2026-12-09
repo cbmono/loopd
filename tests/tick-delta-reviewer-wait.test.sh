@@ -23,7 +23,7 @@ GIT() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -c user.email=t@ex
 # --- fixture ---------------------------------------------------------------------------------
 B="$TMP/inst"; T="$B/projects/p/tasks/t1.md"; URL="https://github.com/example-org/example-repo/pull/1"
 mkdir -p "$B/projects/p/tasks"
-printf 'type: Project\nstatus: active\nautonomy: gated\n' > "$B/projects/p/project.md"
+printf -- '---\ntype: Project\nstatus: active\nautonomy: gated\n---\n' > "$B/projects/p/project.md"
 task() { printf -- '---\ntype: Task\nkind: build\nstatus: %s\npr: ["%s"]\n---\n' "$1" "$URL" > "$T"; }
 task in-review
 cfg() { printf '{ "reviewers": { "example-org/example-repo": %s } }\n' "$1" > "$B/instance.config.json"; }

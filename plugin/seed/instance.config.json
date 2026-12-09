@@ -62,6 +62,8 @@
   "$reviewFixMaxLines": "The most changed lines (added plus deleted) a fix may carry since the last reviewed commit and still merge with no re-review; over it the loop holds for the human. Read by scripts/review-next.sh --clear (AUTONOMY.md, 'Merge after the last round'). Absent => 300. Any integer >= 0. TRACKED, never per-machine: a merge policy both clones must agree on.",
   "reviewerWaitMinutes": 60,
   "$reviewerWaitMinutes": "Minutes scripts/review-next.sh holds after the tick posted a configured reviewer's trigger (a `reviewers` entry) at the PR's head before it gives up on that reviewer and dispatches loopd:qa-reviewer. Absent => 60. Any integer >= 0. CodeRabbit is never timed out. TRACKED, never per-machine: a merge policy both clones must agree on.",
+  "ownerLiveMinutes": 60,
+  "$ownerLiveMinutes": "Minutes after another owner's last pushed tick line during which scripts/owner-gate.sh calls that owner live (`theirs-live`); an open tick entry with no close is live at any age. Tracked: one value for every clone. Absent ⇒ 60.",
   "codegraphSkip": "",
   "externalReviewer": null,
   "board": true,

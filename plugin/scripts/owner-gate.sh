@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # owner-gate.sh — whose a task or project is for the whole tick: `mine`, `theirs-live` or `theirs-absent`.
-#   owner-gate.sh [--instance DIR] <task or project path>...
+#   owner-gate.sh [--instance DIR] [--offline] <task or project path>...
 # Prints `<verdict>\t<owner|->\t<path>` per path. task-owner.sh resolves: its exit 0 is `mine`, 2 is `theirs-live`.
 # Another owner is live while the tick ledger at origin/<branch>, read after a bounded fetch, holds an open entry
 # by that login with no close, or any `* TICK <ts> by <login>` line newer than the tracked `ownerLiveMinutes`
-# (absent ⇒ 60). No origin, a failed fetch or an unreadable ledger reads `theirs-live`.
+# (absent ⇒ 60). No origin, a failed fetch, an unreadable ledger or `--offline` (no fetch) reads `theirs-live`.
 # It never clears dispatch: that stays task-owner.sh exit 0. Clock: OWNER_GATE_NOW (epoch), else the UTC clock.
 # Exit: 0 every path answered · 2 usage, not an instance root, or a clock that is not an epoch.
 # Reasoning: shared-bundle-two-clone-defects/task-004 (Q2, Q3, Q8, Q11).
@@ -15,11 +15,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/lib/tick-ledger.sh" || exit 2
 . "$HERE/lib/bounded-git.sh" || exit 2
 
-usage() { echo "Usage: $(basename "$0") [--instance DIR] <task or project path>..." >&2; exit 2; }
-inst="."; paths=()
+usage() { echo "Usage: $(basename "$0") [--instance DIR] [--offline] <task or project path>..." >&2; exit 2; }
+inst="."; offline=0; paths=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || usage; inst="$2"; shift 2 ;;
+    --offline) offline=1; shift ;;
     -*) usage ;;
     *) paths+=("$1"); shift ;;
   esac
@@ -39,6 +40,7 @@ origin_ledger() {
   [ -z "$read_rc" ] || return "$read_rc"
   local br
   read_rc=1
+  [ "$offline" = 0 ] || return 1
   [ -n "$cut" ] && br="$(git symbolic-ref --quiet --short HEAD 2>/dev/null)" || return 1
   bounded_git 20 fetch --quiet origin "$br" >/dev/null 2>&1 || return 1
   ledger="$(TICK_LEDGER_NOW="$(iso "$now")" tick_ledger_read "$inst" --at "refs/remotes/origin/$br")" || return 1

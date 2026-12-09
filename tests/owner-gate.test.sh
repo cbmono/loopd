@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+#
+# owner-gate.test.sh — owner-gate.sh's verdict per path (`mine`, `theirs-live`, `theirs-absent`) from
+# task-owner.sh's `owner:` field and the other owner's tick lines at origin/<branch>: a recent line, an
+# open entry with no close at any age, the tracked `ownerLiveMinutes` (absent ⇒ 60), and every unknown
+# (no origin, a failed fetch, task-owner.sh exit 2, `--offline`) reading `theirs-live`.
+# Two clones of one bare origin; clone A never pulls. Exit 0 pass, 1 fail, 2 setup.
+set -uo pipefail
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+OG="$REPO/plugin/scripts/owner-gate.sh"
+[ -f "$OG" ] || { echo "owner-gate.test: $OG not found" >&2; exit 2; }
+command -v git >/dev/null 2>&1 || { echo "owner-gate.test: git required" >&2; exit 2; }
+. "$REPO/plugin/scripts/bundle-paths.sh" || exit 2
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/owner-gate.XXXXXX")" || exit 2
+TMP="$(cd "$TMP" && pwd -P)"
+trap 'rm -rf "$TMP"' EXIT
+
+pass=0; fail=0
+ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-70s (%s)\n' "$1" "$2"; pass=$((pass+1))
+       else printf '  FAIL  %-70s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi; }
+GIT() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -c user.email=t@example.com \
+          -c user.name=Test -c commit.gpgsign=false -c core.hooksPath=/dev/null "$@"; }
+
+ME=example-user-007; THEM=example-user-008
+A="$TMP/a"; B="$TMP/b"; O="$TMP/origin.git"
+NOW=1796817600 # 2026-12-09T12:00:00Z
+GIT init -q --bare -b main "$O"
+GIT init -q -b main "$A"
+mkdir -p "$A/projects/mine/tasks" "$A/projects/theirs/tasks" "$A/$AB_LEDGER_DIR"
+printf '{ "defaultOwner": "%s" }\n' "$ME" > "$A/instance.config.json"
+printf 'instance.config.local.json\n' > "$A/.gitignore"
+doc() { printf -- '---\ntype: %s\nstatus: %s\n%s---\n' "$2" "$3" "${4:+owner: $4
+}" > "$A/$1"; }
+doc projects/mine/project.md Project active
+doc projects/mine/tasks/task-001-a.md Task in-progress
+doc projects/theirs/project.md Project active "$THEM"
+doc projects/theirs/tasks/task-001-b.md Task in-progress
+doc projects/mine/tasks/task-002-bad.md Task in-progress "not a login"
+: > "$A/$AB_LEDGER_DIR/2026-12.md"
+GIT -C "$A" add -A && GIT -C "$A" commit -qm init && GIT -C "$A" remote add origin "$O" && GIT -C "$A" push -q origin main
+GIT clone -q "$O" "$B"
+printf '{ "ownerGithubUser": "%s" }\n' "$ME" > "$A/instance.config.local.json"
+
+TB=projects/theirs/tasks/task-001-b.md
+ledger() { # <ledger lines…> — clone B pushes them; clone A does not pull
+  printf '%s\n' "$@" > "$B/$AB_LEDGER_DIR/2026-12.md"
+  GIT -C "$B" add -A && GIT -C "$B" commit -q --allow-empty -m ledger && GIT -C "$B" push -q origin main
+}
+gate() { OWNER_GATE_NOW="$NOW" bash "$OG" --instance "$A" "$@" 2>/dev/null; }
+v() { gate "$@" | cut -f1,2 | tr '\t' ' '; }
+
+echo "== the resolution: task-owner.sh's owner field =="
+ok "this clone's task is mine" "$(v projects/mine/tasks/task-001-a.md)" "mine $ME"
+ok "a project path answers too" "$(v projects/mine/project.md)" "mine $ME"
+ok "the row ends with the path as given" "$(gate projects/mine/project.md | cut -f3)" "projects/mine/project.md"
+ok "task-owner.sh exit 2 reads theirs-live with no owner" "$(v projects/mine/tasks/task-002-bad.md)" "theirs-live -"
+ok "one row per path, in order" "$(gate projects/mine/project.md "$TB" | cut -f1 | tr '\n' ' ')" "mine theirs-absent "
+ok "outside an instance root is exit 2" "$(bash "$OG" --instance "$TMP" x >/dev/null 2>&1; echo $?)" 2
+
+echo "== liveness: the other owner's tick lines at origin/<branch> =="
+ledger "* TICK 2026-12-09T09:00:00Z by $THEM open: tick" "* TICK 2026-12-09T09:00:00Z by $THEM close: done"
+ok "a closed entry three hours old is theirs-absent" "$(v "$TB")" "theirs-absent $THEM"
+ok "…and clone A read it without pulling" "$(grep -c TICK "$A/$AB_LEDGER_DIR/2026-12.md")" 0
+ok "--offline reads theirs-live with no fetch" "$(v --offline "$TB")" "theirs-live $THEM"
+ledger "* TICK 2026-12-09T11:30:00Z by $THEM idle — fingerprint unchanged (tick-delta)"
+ok "an idle line 30 minutes old is theirs-live" "$(v "$TB")" "theirs-live $THEM"
+ledger "* TICK 2026-12-09T10:30:00Z by $THEM idle — fingerprint unchanged (tick-delta)"
+ok "an idle line 90 minutes old is theirs-absent (absent key ⇒ 60)" "$(v "$TB")" "theirs-absent $THEM"
+ledger "* TICK 2026-12-09T07:00:00Z by $THEM open: a long tick"
+ok "an open entry with no close is theirs-live at five hours" "$(v "$TB")" "theirs-live $THEM"
+ledger "* TICK 2026-12-09T11:30:00Z by $ME idle — fingerprint unchanged (tick-delta)"
+ok "another login's recent line does not count" "$(v "$TB")" "theirs-absent $THEM"
+ledger "* TICK 2026-12-09T10:30:00Z by $THEM idle — fingerprint unchanged (tick-delta)"
+printf '{ "defaultOwner": "%s", "ownerLiveMinutes": 120 }\n' "$ME" > "$A/instance.config.json"
+ok "ownerLiveMinutes 120 makes the 90-minute line live" "$(v "$TB")" "theirs-live $THEM"
+printf '{ "defaultOwner": "%s" }\n' "$ME" > "$A/instance.config.json"
+
+echo "== every unknown reads theirs-live =="
+GIT -C "$A" remote set-url origin "$TMP/gone.git"
+ok "a failed fetch is theirs-live" "$(v "$TB")" "theirs-live $THEM"
+GIT -C "$A" remote remove origin
+ok "no origin is theirs-live" "$(v "$TB")" "theirs-live $THEM"
+ok "a clock that is not an epoch is exit 2" "$(OWNER_GATE_NOW=soon bash "$OG" --instance "$A" "$TB" >/dev/null 2>&1; echo $?)" 2
+
+echo
+echo "pass=$pass fail=$fail"
+[ "$fail" -eq 0 ]

@@ -1,17 +1,19 @@
 #!/usr/bin/env bash
 # tick-idle.sh — the IDLE path after `tick-delta.sh check` exit 0, for dispatch-pass.sh and the tick's step 0.9:
-# session-sweep.sh, prune-state.sh --apply --offline, `tick-delta.sh record --idle`, a commit of the ledger file
+# a fast-forward to origin when it is ahead by tick-ledger lines only, session-sweep.sh, prune-state.sh --apply --offline, `tick-delta.sh record --idle`, a commit of the ledger file
 # it names, a push when `origin` exists, then `tick-delta.sh record`. A lock with no `session:` (a pass, no
 # tick) also gets an `idle` ticks.tsv row with tokens 0. Releases nothing: the lock is the caller's.
 #   tick-idle.sh [--instance DIR] [--tick-id ID]
-# Exit: 0 idle recorded · 1 a full tick is owed, nothing recorded (a `U` line, a rebase in progress, or a
-#       sweep line `handed-off`, `stopped … stalled`, `escalated`) · 2 a step failed, nothing recorded
+# Exit: 0 idle recorded · 1 a full tick is owed, nothing recorded (a `U` line, a rebase in progress, origin ahead
+#       by more than ledger lines or not fast-forwardable, or a sweep line `handed-off`, `stopped … stalled`, `escalated`) · 2 a step failed, nothing recorded
 #       when it is the sweep (the sweep, `record --idle`, the commit, the push, `record`) · 3 usage. Reasoning: dispatcher-in-code/task-001 (D7-D9).
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 3
 . "$HERE/lib/tick-cost.sh" || exit 3
+. "$HERE/lib/tick-ledger.sh" || exit 3
+. "$HERE/lib/bounded-git.sh" || exit 3
 
 inst="."; id=""
 while [ $# -gt 0 ]; do
@@ -34,6 +36,12 @@ grep -qE '^(U.|.U|AA|DD) ' <<<"$st" && full "a conflicted path in the bundle"
 for d in rebase-merge rebase-apply; do
   [ -d "$(git -C "$inst" rev-parse --path-format=absolute --git-path "$d" 2>/dev/null)" ] && full "a rebase in progress"
 done
+if br="$(git -C "$inst" symbolic-ref --quiet --short HEAD 2>/dev/null)" \
+   && bounded_git 20 fetch --quiet origin "$br" >/dev/null 2>&1 \
+   && ! git -C "$inst" merge-base --is-ancestor "origin/$br" HEAD 2>/dev/null; then
+  tick_ledger_only "$inst" "origin/$br" || full "origin is ahead by more than tick-ledger lines"
+  git -C "$inst" merge --ff-only --quiet "origin/$br" >/dev/null 2>&1 || full "origin's ledger lines do not fast-forward onto this HEAD"
+fi
 
 err="$(mktemp "${TMPDIR:-/tmp}/tick-idle.XXXXXX")" || fail "mktemp failed"
 trap 'rm -f "$err"' EXIT

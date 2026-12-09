@@ -31,7 +31,7 @@ LIVE=$$
 B="$TMP/bundle"; WT="$TMP/wt"; T="$B/projects/p/tasks"
 mkdir -p "$T" "$WT" "$TMP/cfg/projects/p" "$TMP/bin" "$TMP/gh"
 printf '{ "worktreeRoot": "%s", "maxBgRoundMinutes": 240, "maxIdleMinutes": 120 }\n' "$WT" > "$B/instance.config.json"
-printf 'type: Project\nstatus: active\n' > "$B/projects/p/project.md"
+printf -- '---\ntype: Project\nstatus: active\n---\n' > "$B/projects/p/project.md"
 printf '/%s\n' "$AB_STATE_DIR" > "$B/.gitignore"
 u() { printf '%s-0000-4000-8000-000000000000' "$1"; }
 URL=https://github.com/example-org/example-repo/pull

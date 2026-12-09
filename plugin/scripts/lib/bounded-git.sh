@@ -5,6 +5,6 @@ bounded_git() {
   GIT_TERMINAL_PROMPT=0 git -C "$inst" "$@" & local child=$! rc=0
   ( sleep "$secs"; kill "$child" ) >/dev/null 2>&1 & local dog=$!
   wait "$child" || rc=$?
-  kill "$dog" >/dev/null 2>&1
+  kill "$dog" >/dev/null 2>&1; wait "$dog" 2>/dev/null
   return $rc
 }
