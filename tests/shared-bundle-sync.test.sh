@@ -354,5 +354,146 @@ ok "…and the order check FAILS when the two are swapped" \
 ok "…and the fence carries a language (MD040)" \
    "$(in_str "$S0" '```bash')" yes
 
+# =================================================================================
+# TWO CLONES, A DIRTY TRACKED TREE (shared-bundle-two-clone-defects/task-002)
+# =================================================================================
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1; unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+SC="$REPO/plugin/scripts"; PC="$SC/push-commit.sh"
+. "$SC/bundle-paths.sh"
+REAL_GIT="$(command -v git)"; export REAL_GIT
+mkdir -p "$TMP/shim"
+cat > "$TMP/shim/git" <<'SHIM'
+#!/bin/sh
+if [ -n "${RACE_VERB:-}" ] && [ ! -e "$RACE_MARK" ]; then
+  case " $* " in *" $RACE_VERB "*) : > "$RACE_MARK"; sh "$RACE_DO" >/dev/null 2>&1 ;; esac
+fi
+exec "$REAL_GIT" "$@"
+SHIM
+chmod +x "$TMP/shim/git"
+ident() { git -C "$1" config user.name t; git -C "$1" config user.email t@example.com; }
+pair() { # <name> — clone A: one unpushed commit, unstaged, staged and staged-new edits; clone P pushes for the other human
+  A="$TMP/$1.a"; P="$TMP/$1.p"; O="$TMP/$1.git"
+  git init -q --bare -b main "$O"; git init -q -b main "$A"; ident "$A"
+  mkdir -p "$A/projects/p/tasks"
+  printf '{ "ownerGithubUser": "example-user-007" }\n' > "$A/instance.config.json"
+  printf 'one\n' > "$A/projects/p/tasks/task-001.md"; printf 'seed\n' > "$A/CONVENTIONS.md"
+  printf 'x\n' > "$A/staged.md"; printf 'base\n' > "$A/shared.md"
+  git -C "$A" add -A; git -C "$A" commit -qm init; git -C "$A" remote add origin "$O"; git -C "$A" push -q -u origin main
+  git clone -q "$O" "$P"; ident "$P"
+  printf 'answer\n' > "$A/projects/p/answer.md"; git -C "$A" add projects/p/answer.md; git -C "$A" commit -qm "docs: answer"
+  dirt
+}
+dirt() {
+  printf 'tick edit\n' >> "$A/projects/p/tasks/task-001.md"; printf 'stale seed\r\n' >> "$A/CONVENTIONS.md"
+  printf 'staged\n' >> "$A/staged.md"; printf 'new\n' > "$A/new.md"; git -C "$A" add staged.md new.md
+}
+other() { # <file> <text> — the other clone commits and pushes
+  git -C "$P" pull -q --rebase origin main && printf '%s\n' "$2" >> "$P/$1" && git -C "$P" add -A \
+    && git -C "$P" commit -qm "other: $1" && git -C "$P" push -q origin main
+}
+snap() { # the dirty tracked state: status, both diffs, the bytes of each dirty file
+  git -C "$A" status --porcelain --untracked-files=no
+  git -C "$A" diff | git hash-object --stdin; git -C "$A" diff --cached | git hash-object --stdin
+  ( cd "$A" && cksum projects/p/tasks/task-001.md CONVENTIONS.md staged.md new.md )
+}
+run() { S0="$(snap)"; H0="$(git -C "$A" rev-parse HEAD)"; OUT="$("$@" 2>&1)"; RC=$?; }
+same() { [ "$(snap)" = "$S0" ] && echo same || echo changed; }
+stashes() { git -C "$A" stash list | wc -l | tr -d ' '; }
+locked() { [ -e "$A/.git/loopd-sync.lock" ] && echo held || echo free; }
+subjects() { git -C "$O" log -3 --format=%s main | tr '\n' '|'; }
+rebasing() { [ -d "$A/.git/rebase-merge" ] || [ -d "$A/.git/rebase-apply" ] && echo yes || echo no; }
+race() { # <verb> <file> — the other clone pushes as this clone's first `git <verb>` starts
+  printf 'cd "%s" && git pull -q --rebase origin main && echo race >> "%s" && git add -A && git commit -qm race && git push -q origin main\n' "$P" "$2" > "$TMP/race.sh"
+  export RACE_VERB="$1" RACE_DO="$TMP/race.sh" RACE_MARK="$A.mark"
+}
+
+echo "== a dirty tracked tree, the upstream moved, no tick: stash, pull, restore, push =="
+pair moved; other other.md o; run bash "$PC" "$A"
+ok "exit 0, silent"                              "$RC,$OUT" "0,"
+ok "…the dirty edits are back byte-identical"    "$(same)" same
+ok "…rebased onto the other clone and pushed"    "$(subjects)" "docs: answer|other: other.md|init|"
+ok "…no stash entry and no lock left"            "$(stashes)|$(locked)" "0|free"
+mkdir -p "$TMP/nostash"; cp -R "$SC/." "$TMP/nostash/"
+sed 's/local stash=--stash err/local stash="" err/' "$PC" > "$TMP/nostash/push-commit.sh"
+pair mutant; other other.md o; run bash "$TMP/nostash/push-commit.sh" "$A"
+ok "a copy that never stashes exits 4 here"      "$RC|$(cmp -s "$PC" "$TMP/nostash/push-commit.sh" && echo same || echo differs)" "4|differs"
+
+echo "== refusals: nothing changed =="
+pair overlap; other projects/p/tasks/task-001.md theirs; O0="$(subjects)"; run bash "$PC" "$A"
+ok "a dirty path also changed upstream: exit 4"  "$RC" 4
+ok "…named, before any stash"                    "$(grep -c 'uncommitted edits on projects/p/tasks/task-001.md, which the upstream also changed — nothing stashed' <<<"$OUT")|$(stashes)" "1|0"
+ok "…tree, HEAD and remote unchanged"            "$(same)|$(git -C "$A" rev-parse HEAD)|$(subjects)" "same|$H0|$O0"
+ok "…the unpushed count leads the report"        "$(sed -n 1p <<<"$OUT")" "unpushed: 1 commit(s) ahead of origin/main"
+pair live; bash "$SC/tick-lock.sh" acquire --instance "$A" >/dev/null 2>&1; other other.md o; O0="$(subjects)"; run bash "$PC" "$A"
+ok "a live tick (status 1): exit 4"              "$(bash "$SC/tick-lock.sh" status --instance "$A" >/dev/null 2>&1; echo $?)|$RC" "1|4"
+ok "…the tick's end sync is named, with the count" "$(grep -c "the tick's end sync pushes this commit" <<<"$OUT")|$(grep -c '^unpushed: 1 commit(s) ahead of origin/main$' <<<"$OUT")" "1|1"
+ok "…no stash taken, tree, HEAD and remote unchanged" "$(stashes)|$(same)|$(git -C "$A" rev-parse HEAD)|$(subjects)" "0|same|$H0|$O0"
+pair nested; mkdir -p "$A/sub"; cp "$A/instance.config.json" "$A/sub/"; git -C "$A" add sub/instance.config.json
+git -C "$A" commit -qm nested -- sub/instance.config.json; bash "$SC/tick-lock.sh" acquire --instance "$A/sub" >/dev/null 2>&1
+other other.md o; run bash "$PC" "$A"
+ok "a live tick in a bundle below the git top-level: exit 4, no stash" "$RC|$(grep -c "the tick's end sync pushes this commit" <<<"$OUT")|$(stashes)|$(same)" "4|1|0|same"
+pair stale; mkdir -p "$A/$AB_DIR"; : > "$A/$AB_LOCK"; other other.md o; run bash "$PC" "$A"
+ok "a stale lock: stashed and pushed like no tick" "$(bash "$SC/tick-lock.sh" status --instance "$A" >/dev/null 2>&1; echo $?)|$RC|$(same)|$(subjects)" "2|0|same|docs: answer|other: other.md|init|"
+pair closed; FID=tick-20261113T214257Z-69e4; mkdir -p "$A/$AB_DIR"
+printf '* TICK 2026-11-13T21:43:39Z by someone idle — fingerprint unchanged (tick-delta) · %s\n' "$FID" > "$A/$AB_LEDGER"
+git -C "$A" add -- "$AB_LEDGER"; git -C "$A" commit -qm ledger -- "$AB_LEDGER"
+bash "$SC/tick-lock.sh" acquire --instance "$A" --claimant "$FID" >/dev/null 2>&1
+printf 'session: 00000000-0000-4000-8000-000000000000\n' >> "$A/$AB_LOCK"; other other.md o; run bash "$PC" "$A"
+ok "a closed tick awaiting the reaper: the same"  "$(bash "$SC/tick-lock.sh" status --instance "$A" >/dev/null 2>&1; echo $?)|$RC|$(same)|$(git -C "$O" log -1 --format=%s main)" "5|0|same|ledger"
+pair busy; other other.md o; mkdir "$A/.git/loopd-sync.lock"; echo $$ > "$A/.git/loopd-sync.lock/pid"; run bash "$PC" "$A"
+ok "another sync holds the stash lock: exit 4, nothing stashed" "$RC|$(grep -c 'another sync holds' <<<"$OUT")|$(stashes)|$(same)" "4|1|0|same"
+echo 'x; touch pwned' > "$A/.git/loopd-sync.lock/pid"; run bash "$PC" "$A"
+ok "…a pid file that is not a number is never a dead holder" "$RC|$(stashes)|$(same)" "4|0|same"
+echo 999999 > "$A/.git/loopd-sync.lock/pid"; mkdir "$A/.git/loopd-sync.lock.steal"; run bash "$PC" "$A"
+ok "…nor is a dead holder while another takeover runs" "$RC|$(stashes)|$(same)" "4|0|same"
+rmdir "$A/.git/loopd-sync.lock.steal"; run bash "$PC" "$A"
+ok "…a dead holder's lock is taken over"         "$RC|$(same)|$(locked)|$([ -e "$A/.git/loopd-sync.lock.steal" ] && echo left || echo gone)" "0|same|free|gone"
+
+echo "== the stash comes back on every exit =="
+pair pullfail; printf 'mine\n' >> "$A/shared.md"; git -C "$A" commit -qm mine -- shared.md; other shared.md theirs; run bash "$PC" "$A"
+ok "a pull conflict: exit 4, its rebase aborted"  "$RC|$(grep -c 'pull --rebase failed' <<<"$OUT")|$(rebasing)" "4|1|no"
+ok "…edits restored, HEAD unmoved, no entry left" "$(same)|$(git -C "$A" rev-parse HEAD)|$(stashes)|$(locked)" "same|$H0|0|free"
+pair rejected; other other.md o; printf '#!/bin/sh\nexit 1\n' > "$O/hooks/pre-receive"; chmod +x "$O/hooks/pre-receive"; O0="$(subjects)"
+run bash "$PC" "$A"
+ok "a push rejected twice: exit 4, said"          "$RC|$(grep -c 'the push was rejected twice' <<<"$OUT")|$(grep -c '^unpushed: 2 commit(s) ahead of origin/main$' <<<"$OUT")" "4|1|0"
+ok "…edits restored, no entry left, remote not forced" "$(same)|$(stashes)|$(subjects)" "same|0|$O0"
+pair term; other other.md o; printf '#!/bin/sh\n: > "%s"\nsleep 30\n' "$A.at" > "$A/.git/hooks/pre-rebase"; chmod +x "$A/.git/hooks/pre-rebase"
+S0="$(snap)"; H0="$(git -C "$A" rev-parse HEAD)"
+( set -m; bash "$PC" "$A" >/dev/null 2>&1 & echo $! > "$A.pid"; wait ) 2>/dev/null &
+TP=$!
+( sleep 60; kill -KILL -- "-$(cat "$A.pid")" "$TP" 2>/dev/null ) >/dev/null 2>&1 &
+TW=$!
+for _ in $(seq 100); do [ -e "$A.at" ] && break; sleep 0.1; done
+ok "SIGTERM: the pull was under way, edits stashed" "$([ -e "$A.at" ] && echo yes || echo no)|$(stashes)|$(git -C "$A" status --porcelain --untracked-files=no | wc -l | tr -d ' ')" "yes|1|0"
+kill -TERM -- "-$(cat "$A.pid")" 2>/dev/null
+for _ in $(seq 100); do [ "$(locked)" = free ] && break; sleep 0.1; done
+wait "$TP" 2>/dev/null; kill "$TW" 2>/dev/null
+ok "…edits restored, HEAD unmoved, no entry or rebase left" "$(same)|$(git -C "$A" rev-parse HEAD)|$(stashes)|$(rebasing)|$(locked)" "same|$H0|0|no|free"
+
+echo "== a restore that would conflict is not applied =="
+pair kept; other other.md o; race pull CONVENTIONS.md; PATH="$TMP/shim:$PATH" run bash "$PC" "$A"; unset RACE_VERB
+ENTRY="$(head -n1 <<<"$(git -C "$A" stash list --format=%H)")"
+ok "the upstream moved again under the pull: exit 4" "$([ -e "$A.mark" ] && echo raced)|$RC" "raced|4"
+ok "…the stash entry stays and is named"         "$(stashes)|$(grep -c "kept in stash entry $ENTRY; restore them with: git stash apply --index $ENTRY" <<<"$OUT")" "1|1"
+ok "…the tree holds no conflict and no edit"     "$(git -C "$A" ls-files -u | wc -l | tr -d ' ')|$(git -C "$A" status --porcelain --untracked-files=no | wc -l | tr -d ' ')|$(grep -c '^<<<<<<<' "$A/CONVENTIONS.md")|$(tail -n1 "$A/CONVENTIONS.md")" "0|0|0|race"
+ok "…the entry holds the edits, staged ones in its index" "$(git -C "$A" show "$ENTRY:CONVENTIONS.md" | tail -n1 | tr -d '\r')|$(git -C "$A" show "$ENTRY^2:new.md")" "stale seed|new"
+ok "…nothing was pushed, and the lock is free"   "$(git -C "$O" log -1 --format=%s main)|$(locked)" "race|free"
+. "$SC/lib/sync-report.sh"
+ok "…stash_left names it for the next tick"      "$(stash_left "$A")" "stash: $ENTRY holds uncommitted edits a sync pull set aside; restore them with: git stash apply --index $ENTRY"
+git -C "$A" stash apply --index --quiet "$ENTRY" >/dev/null 2>&1
+ok "…and applying it by hand is the conflict the script avoided" "$(git -C "$A" ls-files -u | cut -f2 | sort -u)" "CONVENTIONS.md"
+
+echo "== a rejected push is retried once, never forced =="
+pair retry; other other.md o; race push late.md; PATH="$TMP/shim:$PATH" run bash "$PC" "$A"; unset RACE_VERB
+ok "the upstream moved under the push: fetch, pull, push again" "$([ -e "$A.mark" ] && echo raced)|$RC|$(subjects)" "raced|0|docs: answer|race|other: other.md|"
+ok "…edits restored after the second pull too"   "$(same)|$(stashes)" "same|0"
+ok "neither script names a force or an autostash flag" "$(g grep -nE -- '--force|--autostash' plugin/scripts/push-commit.sh plugin/scripts/ledger-fold.sh | wc -l | tr -d ' ')" 0
+
+echo "== every caller of push-commit.sh lets its stderr through =="
+CALLERS="$(g grep -l 'push-commit\.sh' -- 'plugin/scripts/*.sh' | grep -v '/push-commit\.sh$' | sort | tr '\n' ' ')"
+ok "the seven callers"                           "$CALLERS" "plugin/scripts/add-task.sh plugin/scripts/answer.sh plugin/scripts/ledger-fold.sh plugin/scripts/new-project-file.sh plugin/scripts/promote.sh plugin/scripts/reply.sh plugin/scripts/unblock.sh "
+ok "…none discards its stderr"                   "$(g grep -hE 'bash "\$HERE/push-commit\.sh"' -- $CALLERS | grep -cE '2> ?/dev/null|&> ?/dev/null|2>&1')" 0
+ok "…reply.sh prints the file it captures it in" "$(grep -c 'cat "\$T/push.err"' "$SC/reply.sh")" 1
+
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

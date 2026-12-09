@@ -136,9 +136,11 @@ state, and act only on deltas.
    idle path). Nothing else is carried between calls. In order it: refuses a conflicted tree
    or a rebase in progress; pulls `--rebase` through `ledger-fold.sh pull` when there is an
    `origin` (none ⇒ no pull here and no push at step 8, silently — absence is never an error)
-   and the tracked tree is clean (a dirty tree, or a pull refused before rebasing — such as an
+   and the tracked tree is clean (a pull refused before rebasing — such as an
    untracked file that would be overwritten — **defers** it to step 8: a `pull: deferred` line,
-   one line in your report); takes the tick lock (`tick-lock.sh acquire --as tick`); folds a
+   one line in your report); takes the tick lock (`tick-lock.sh acquire --as tick`); pulls a
+   dirty tree only now, its uncommitted edits set aside in a named stash entry and restored
+   (a `stash:` line names an entry left behind: one line in your report, the human applies it); folds a
    straggler flat ledger (`ledger-fold.sh heal`); holds on an earlier open ledger entry; runs
    `tick-delta.sh check` and, on IDLE, `tick-idle.sh`; and only then appends your `open:` line,
    so the probe never reads a tree that append dirtied. Its header holds the exit table; what
@@ -176,7 +178,8 @@ state, and act only on deltas.
    - **7** — IDLE, recorded by `tick-idle.sh` (step 5's session sweep, the idle ledger line
      through `tick-delta.sh record --idle`, its commit, the push, the fingerprint).
      **Skip steps 1–7.** **Then stop — your entire report is that one line, the probe's own, verbatim.**
-     It is the `idle:` line. Rewrite no queue, no snapshot, no board, and read no step file.
+     It is the `idle:` line, with the `unpushed:` line when the script printed one. Rewrite no
+     queue, no snapshot, no board, and read no step file.
    - **8** — a step failed; its `tick-begin:` line says which. Put it in a one-line report and
      end the tick.
    - **Script missing** — say `TICK BEGIN: absent — re-stamp this instance` and end the tick.
@@ -337,9 +340,9 @@ state, and act only on deltas.
    under `project-manager` (`commit-as.sh`; a path under a **mounted** `knowledge/` goes through
    `kb-sync.sh commit` instead — you are the only KB writer, so a `Finding` an agent returned is
    committed here), then — when there is an `origin`, the same condition as step 0: no remote ⇒
-   no push, silently — re-checks the tracked tree (a commit names only the paths you pass),
-   pulls when it is clean (step 0's deferred pull; still dirty ⇒ a one-way sync, said in one
-   line), pushes, and on a rejected push re-pulls and pushes **once** more. **Never force-push a
+   no push, silently — pulls (step 0's deferred pull; a commit names only the paths you pass, so
+   edits still uncommitted are set aside in a named stash entry and restored), pushes, and on a
+   rejected push re-pulls and pushes **once** more. **Never force-push a
    shared bundle.** Its header holds the exit table:
 
    - **0** — closed, committed, pushed (or no remote, or DRY RUN's `sync: skipped`).
@@ -349,7 +352,8 @@ state, and act only on deltas.
      the line; the reaper closes nothing that is already closed.
    - **4** — a pull conflict: the rebase is aborted, nothing pushed — **stop and report the
      `conflict:` paths exactly as step 0's exit 5**, never resolve them.
-   - **5** — the push was rejected twice: committed locally, nothing pushed — one line in the report.
+   - **5** — the push was rejected twice: committed locally, nothing pushed — one line in the
+     report, with the `unpushed:` count the script prints on any exit that pushed nothing.
    - **6** — the rest landed, but a `partial:` line names a step that did not — **report every
      `partial:` line; never drop one.** Exits 1 to 5 print theirs too, so report them on any exit.
 

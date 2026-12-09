@@ -17,8 +17,8 @@
   tick report still names the other human's work.
 - **The tick syncs the bundle around its own work — when there is a remote.** It pulls
   `--rebase` (never `--autostash`, which can exit 0 with a conflicted tree)
-  before it re-derives anything from disk, defers the pull to step 8 when the tracked
-  tree is dirty, and pushes right after it commits; a bundle with no `origin`
+  before it re-derives anything from disk, pulls a dirty tracked tree through a named stash
+  entry once it holds the lock, and pushes right after it commits; a bundle with no `origin`
   does neither, silently. A pull conflict **stops the tick**: it aborts the rebase, writes nothing,
   and reports the contested paths — a tick never resolves contested state between two
   humans on its own. And nothing here ever force-pushes a shared bundle.

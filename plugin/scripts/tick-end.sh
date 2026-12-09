@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tick-end.sh — step 8's ordering. `close`: tick-outcome.sh, `tick-delta.sh record --close`, a commit by path (knowledge/
-# paths through kb-sync.sh when it mounts one), the deferred pull when the tree is clean, a push, one re-pull and retry.
+# paths through kb-sync.sh when it mounts one), the pull (a still-dirty tree through a stash), a push, one re-pull and retry.
 # `record`, after the render: awaiting-core.sh, detached, then `tick-delta.sh record`. --dry-run closes and commits, never pulls, pushes or records.
 #   tick-end.sh close --tick ISO --summary TEXT [--message MSG] [--tokens N --tools N --duration-ms N] [--dry-run] [--instance DIR] [-- <path>...]
 #   tick-end.sh record [--dry-run] [--instance DIR]
@@ -12,6 +12,7 @@
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+. "$HERE/lib/sync-report.sh" || exit 9
 
 usage() { sed -n '4,5p' "$0" | sed 's/^# *//' >&2; exit 9; }
 verb="${1:-}"; [ $# -gt 0 ] && shift
@@ -47,7 +48,7 @@ fi
 [ -n "$tick" ] && [ "$summary_set" -eq 1 ] || usage
 partial=()
 flush() { local p; for p in ${partial[@]+"${partial[@]}"}; do echo "partial: $p"; done; }
-bail() { flush; exit "$1"; }
+bail() { flush; unpushed_line "$inst"; exit "$1"; }
 out="$(bash "$HERE/tick-outcome.sh" --tick "$tick" --instance "$inst" 2>&1)"
 case "$out" in " · facts: "*) echo "OUTCOME: ${out# · facts: }" ;; *) partial+=("tick-outcome.sh — $(printf '%s' "$out" | tail -n1)") ;; esac
 
@@ -88,17 +89,18 @@ conflict() {
   ! grep -qE '^(U.|.U|AA|DD) ' <<<"$st"
 }
 pull() {
-  out="$(bash "$HERE/ledger-fold.sh" pull "$inst" origin "$branch" 2>&1)"; rc=$?
+  out="$(bash "$HERE/ledger-fold.sh" pull "$inst" origin "$branch" --stash 2>&1)"; rc=$?
   case "$rc" in
     0) echo "pull: synced"; [ -z "$out" ] || printf '%s\n' "$out" ;;
     4) echo "pull: refused before rebasing — sync one-way"; printf '%s\n' "$out" | sed 's/^/  /' ;;
+    5) echo "pull: the uncommitted edits were not restored"; printf '%s\n' "$out" | sed 's/^/  /'
+       partial+=("$(printf '%s' "$out" | tail -n1)") ;;
     *) printf '%s\n' "$out"; echo "stop: the pull stopped (ledger-fold.sh exit $rc) — committed locally, nothing pushed"; bail 4 ;;
   esac
   conflict || { echo "stop: the tree is conflicted after the pull — nothing pushed"; bail 4; }
 }
 push() { git -C "$inst" push --quiet origin "$branch" >/dev/null 2>&1; }
-if [ -z "$(git -C "$inst" status --porcelain --untracked-files=no 2>/dev/null)" ]; then pull
-else echo "sync: one-way — the tracked tree is still dirty, pull skipped"; fi
+pull
 if ! push; then
   echo "push: rejected — re-pulling once"
   pull
