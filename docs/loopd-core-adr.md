@@ -125,7 +125,9 @@ day-14 read (task-013) names it and reads it there.
   captured document still unchanged since its read once, runs the adapters and records one `run`
   line per batch. A changed document is left out, never counted as a divergence.
 - The timing guard runs `question-sweep.sh`, a shadowed reader, 20 times off and 20 at shadow on
-  `tests/fixtures/bundle/`; `tick-delta.sh` stays off shadow until task-016 (task-005 Q15).
+  `tests/fixtures/bundle/`, and the median may rise 25 ms at most, absolute (task-005 Q18: the
+  cost is per run, so a percentage measured the fixture's size); `tick-delta.sh` stays off
+  shadow until task-016 (task-005 Q15).
 - 11 of the 33 definitions shadow, in 8 scripts: `dispatch-brief.sh`, `do-not-repeat.sh`,
   `kb-apply.sh` (2), `ledger.sh`, `question-sweep.sh`, `reclaim-worktree.sh` (3),
   `session-handoff.sh` and `stall-counter.sh`. Excluded: `agent-usage.sh` `fmt()`, a formatter;
