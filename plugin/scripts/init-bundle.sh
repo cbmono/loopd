@@ -1456,6 +1456,14 @@ fi
 
 # The knowledge-base mount's gitdirs (kb-sync.sh) — its OWN guard, the .tick-lock.claim
 # lesson again. Unignored, `kb-migrate.sh` saw its own first half as a dirty tree.
+if ! grep -qE "^/?${AB_DIR//./\\.}/AWAITING\.json$" "$gi"; then
+  gi_add <<'GI'
+
+# The awaiting queue as data (build-awaiting.sh), rewritten beside AWAITING.md by each
+# render. A view, not source; delete freely.
+/__AB_DIR__/AWAITING.json
+GI
+fi
 if ! grep -qE "^/?${AB_DIR//./\\.}/kb\.git/?$" "$gi"; then
   gi_add <<'GI'
 
@@ -2826,7 +2834,7 @@ if [ "$FIRST_STAMP" = no ] && [ -z "${LOOPD_INIT_PASS:-}${AI_BRIDGE_INIT_PASS:-}
   # its trailing copy must outrank an older `!/board.html`, so dropping it would un-ignore.
   if [ -f "$gi" ]; then
     gi_managed="/$AB_LOCK /$AB_LOCK_CLAIM /$AB_STATE_DIR /$AB_ANSWER_LATER /$AB_BOARD_OTHERS"
-    gi_managed="$gi_managed /$AB_BOARD_DIR/ /$AB_AWAITING /$AB_SNAPSHOT /$AB_COUNTS /$AB_COUNTS* /$AB_METRICS /$AB_PR_CACHE/ /$AB_TICK_COST/ /$AB_DIR/kb.git/ /$AB_DIR/kb-src/"
+    gi_managed="$gi_managed /$AB_BOARD_DIR/ /$AB_AWAITING /$AB_DIR/AWAITING.json /$AB_SNAPSHOT /$AB_COUNTS /$AB_COUNTS* /$AB_METRICS /$AB_PR_CACHE/ /$AB_TICK_COST/ /$AB_DIR/kb.git/ /$AB_DIR/kb-src/"
     gi_managed="$gi_managed /$AB_KB_STAMP* /$AB_PRUNE_STAMP* /$AB_RECEIPTS/ /$AB_DIR/refresh/ /repos/ .env instance.config.local.json"
     tmp="$gi.tmp.$$"
     if awk -v managed="$gi_managed" '

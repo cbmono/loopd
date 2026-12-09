@@ -258,7 +258,7 @@ echo "== the block is needs-you-block.sh's stdout, as contiguous lines (facts-fr
 NYB="$REPO/tests/fixtures/needs-you-block"
 contig() { case $'\n'"$1"$'\n' in *$'\n'"$2"$'\n'*) echo yes ;; *) echo no ;; esac; }
 printf '#!/bin/sh\necho "$*" >> "%s/gh.calls"\necho "%s OPEN true false false"\n' "$TMP" "$MH" > "$TMP/bin/gh"; chmod +x "$TMP/bin/gh"
-for page in zero-rows one-row id-less note deferred stray-all merge; do
+for page in zero-rows one-row id-less note deferred stray-all contract merge; do
   cp "$NYB/$page.md" "$B/.loopd/AWAITING.md"
   BLK="$(bash "$SC/needs-you-block.sh" --instance "$B" 2>&1)"; : > "$TMP/gh.calls"
   again; closes "y"; reap
@@ -266,6 +266,7 @@ for page in zero-rows one-row id-less note deferred stray-all merge; do
   case "$page" in
     id-less) ok "…and no positional reply token" "$(grep -cE '`(prom|ans|ok|mrg) [0-9]' <<<"$OUT" | tr -d ' ')" 0 ;;
     stray-all) ok "…and no all-at-once line naming an id no row has" "$(has "$OUT" 'All items at once')" no ;;
+    contract) ok "…the bytes of contract.json's rendered, the pane's fixture" "$([ "$BLK" = "$(python3 -c 'import json, sys; sys.stdout.write(json.load(open(sys.argv[1], encoding="utf-8"))["rendered"])' "$NYB/contract.json")" ] && echo same || echo differ)" same ;;
   esac
 done
 ok "merge: a full print reads gh once, for the command" "$(has "$OUT" "gh pr merge 3 --repo o/r --squash --match-head-commit $MH"):$(grep -c . "$TMP/gh.calls")" "yes:1"

@@ -190,6 +190,18 @@ A test walks the five scripts' callees and fails on any call into the shim, `loo
 - `AWAITING.json` is written beside the snapshot's `awaiting_items`, which stays the pane's
   source until then.
 - A failed validation or JSON write never blocks or changes `AWAITING.md`.
+- `build-awaiting.sh` writes the file after `AWAITING.md`: the rows, the computed
+  `all_at_once` and `rendered`, the block `needs-you-block.sh` printed for that page, marked
+  `renderer: bash`. The merge-line read and the link rewrite happen at that write.
+- Every core call sits in `awaiting-core.sh`, which `tick-end.sh record` starts detached. In
+  shadow it validates the rows and records where the core's rendering differs; `on`, it
+  replaces `rendered` with the core's and marks it `renderer: core`.
+- `needs-you-block.sh` and the pane print `rendered` only from a `renderer: core` file no
+  older than `AWAITING.md`; `reply.sh` keeps reading `AWAITING.md`.
+- An answer or grant row's key carries its `### Q<n>` block hash (`.row-ids/hashes`), so an
+  edited block takes a new id and the old id resolves `stale`.
+- The core rebuilds a do-row's hand-off sentence: a reply-token shape in the agent's text is
+  dropped, and a bare `#N` links only to the one PR the task's `pr:` records under that number.
 
 ## Start budget
 

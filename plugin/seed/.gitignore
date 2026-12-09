@@ -10,6 +10,7 @@ node_modules/
 # projects/*/tasks/*.md. A view, not source; never commit it. Delete the file
 # itself to turn the queue off (the loop never recreates it).
 /.loopd/AWAITING.md
+/.loopd/AWAITING.json
 
 # Derived board snapshot — rewritten by scripts/write-snapshot.sh at the end of each
 # /loopd:dispatch tick, and read by scripts/build-board.sh (possibly from another instance).

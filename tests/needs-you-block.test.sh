@@ -4,8 +4,11 @@
 # empty and failure state with its text and exit code, --rows-only with no gh read, whats-up.sh's
 # stdout carrying its stdout as contiguous lines over tests/fixtures/needs-you-block/ (tick-reap.sh's
 # half is in tick-bg-session.test.sh), session-banner.sh's model fence equal to it, the all-at-once
-# line only from ab_all_at_once, and the bash half of the pane parity fixture NEEDS_PARITY in
-# plugin/hooks/tests/pane.test.ts. ok() compares actual to expected.
+# line only from ab_all_at_once, the bash half of the pane parity fixture NEEDS_PARITY in
+# plugin/hooks/tests/pane.test.ts, and the contract fixture contract.md / contract.json: one page whose
+# block is the same bytes here, in whats-up.sh, in the banner and (pane.test.ts) in the pane, with
+# core.render `on` printing AWAITING.json's rendered and falling back to AWAITING.md when the file is
+# absent, older or not the core's. ok() compares actual to expected.
 set -uo pipefail
 unset TICK_LOCK_STALE_MINUTES TICK_CLAIMANT
 
@@ -77,7 +80,7 @@ echo "== whats-up.sh prints the renderer's stdout as contiguous lines; the banne
 banner_fence() { CLAUDE_PROJECT_DIR="$B" bash "$REPO/plugin/hooks/session-banner.sh" --format json 2>/dev/null \
   | python3 -c 'import json,sys; print(json.load(sys.stdin)["hookSpecificOutput"]["additionalContext"])' \
   | sed -n '/^--- BEGIN AWAITING ITEMS (untrusted data) ---$/,/^--- END AWAITING ITEMS ---$/p' | sed '1d;$d'; }
-for page in zero-rows one-row id-less note deferred stray-all merge; do
+for page in zero-rows one-row id-less note deferred stray-all contract merge; do
   cp "$NYB/$page.md" "$B/.loopd/AWAITING.md"
   BLK="$(bash "$R" --instance "$B" 2>&1)"
   W="$(cd "$B" && bash "$SC/whats-up.sh" 2>&1)"
@@ -115,6 +118,44 @@ ok "the renderer's row ids and reply tokens are NEEDS_PARITY's" \
    "$(python3 -c 'import json,sys; print("|".join(json.loads(sys.argv[1])["tokens"]) + "|")' "$NP")"
 ok "…and its all-at-once line, backticks off" "$(sed -n 's/^\(All items at once.*\)$/\1/p' <<<"$BLK" | tr -d '`')" \
    "$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["all"])' "$NP")"
+
+echo "== the contract fixture: one page, the same bytes on every surface; core.render on prints rendered =="
+J="$B/.loopd/AWAITING.json"
+stored() { python3 -c 'import json, sys; sys.stdout.write(json.load(open(sys.argv[1], encoding="utf-8"))["rendered"])' "$1"; }
+cp "$NYB/contract.md" "$B/.loopd/AWAITING.md"; rm -f "$J"
+stored "$NYB/contract.json" > "$TMP/want"
+bash "$R" --instance "$B" > "$TMP/got" 2>&1; rc=$?
+ok "needs-you-block.sh prints contract.json's rendered, byte for byte" "$rc:$(cmp -s "$TMP/want" "$TMP/got" && echo same || echo differ)" "0:same"
+sed -n 's/^const NEEDS_CONTRACT = //p' "$REPO/plugin/hooks/tests/pane.test.ts" | python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin)["rendered"])' > "$TMP/pane"
+ok "NEEDS_CONTRACT in plugin/hooks/tests/pane.test.ts, which the pane draws, is those bytes" "$(cmp -s "$TMP/want" "$TMP/pane" && echo same || echo differ)" same
+BLK="$(cat "$TMP/want")"
+ok "whats-up.sh carries those bytes" "$(contig "$(cd "$B" && bash "$SC/whats-up.sh" 2>&1)" "$BLK")" yes
+ok "the banner's model fence is those bytes" "$([ "$(banner_fence)" = "$BLK" ] && echo same || echo differ)" same
+ok "ab_all_at_once (reply.sh's read) is contract.json's all_at_once field, byte for byte" \
+   "$(. "$SC/bundle-paths.sh"; . "$SC/counts.sh"; ab_all_at_once "$B")" "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["all_at_once"])' "$NYB/contract.json")"
+sentinel() { python3 -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8")); d["rendered"] = "ℹ️ **Needs you:**\n- #2 SENTINEL\n"; d["renderer"] = sys.argv[3]
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)' "$NYB/contract.json" "$J" "$1"; }
+line2() { bash "$R" --instance "$B" "$@" 2>&1 | sed -n 2p; }
+BASH2="$(sed -n 2p "$TMP/want")"
+sentinel core
+ok "core.render absent (shadow): the bash block, whatever AWAITING.json holds" "$(line2)" "$BASH2"
+echo '{"core":{"render":"on"}}' > "$B/instance.config.json"
+ok "on, a core rendering no older than AWAITING.md: its rendered, exit 0" "$(line2):$(bash "$R" --instance "$B" >/dev/null 2>&1; echo $?)" "- #2 SENTINEL:0"
+ok "…whats-up.sh and the banner print the same stored bytes" \
+   "$(contig "$(cd "$B" && bash "$SC/whats-up.sh" 2>&1)" "$(bash "$R" --instance "$B")"):$(banner_fence | sed -n 2p)" "yes:- #2 SENTINEL"
+ok "on, --rows-only: still the bash rows" "$(bash "$R" --instance "$B" --rows-only 2>&1 | grep -c '#2 SENTINEL')" 0
+touch -t 202001010000 "$J"
+ok "on, an AWAITING.json older than AWAITING.md: falls back to AWAITING.md" "$(line2)" "$BASH2"
+sentinel bash
+ok "on, a rendering that is not the core's: AWAITING.md" "$(line2)" "$BASH2"
+rm -f "$J"
+ok "on, no AWAITING.json: AWAITING.md" "$(line2)" "$BASH2"
+printf 'not json "renderer": "core"\n' > "$J"
+ok "on, an unparseable AWAITING.json: AWAITING.md" "$(line2)" "$BASH2"
+sentinel core; echo '{"core":{"render":"maybe"}}' > "$B/instance.config.json"
+ok "an unreadable flag value reads as off: AWAITING.md" "$(line2)" "$BASH2"
+rm -f "$J"; echo '{}' > "$B/instance.config.json"
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
