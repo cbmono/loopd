@@ -7,6 +7,7 @@
 #   run [--out DIR]   scratch bundle + MessageDisplay and Stop hooks, `claude` under script(1), check
 #   check DIR         PASS: the hook fired, every block row is on screen, and the model's quote of
 #                     its list (second turn) holds those rows; a reply mismatch FAILS
+#   display BLOCK     the hook: one flush's `delta` on stdin; the heading becomes BLOCK, a row is dropped
 # Exit: 0 PASS · 1 FAIL · 2 usage or setup. Record and hand-off: docs/spikes/needs-you-display.md.
 set -uo pipefail
 unset CDPATH
@@ -25,10 +26,11 @@ rows_in() { # <flattened text> <block> → "<hit>/<n>"
 }
 
 check() { # <dir>
-  local d="$1" fired keys screen r ctx quote q verdict=PASS why="" old
+  local d="$1" fired keys sent screen r ctx quote q verdict=PASS why="" old
   [ -f "$d/block.md" ] && [ -f "$d/capture.raw" ] || { echo "check: $d lacks block.md or capture.raw" >&2; return 2; }
-  fired=no; keys=none
+  fired=no; keys=none; sent=0
   if [ -s "$d/display.jsonl" ]; then fired=yes; keys="$(head -n 1 "$d/display.jsonl" | jq -r 'keys | join(",")' 2>/dev/null)"; fi
+  [ -s "$d/display-out.jsonl" ] && sent="$(wc -l < "$d/display-out.jsonl" | tr -d ' ')"
   screen="$(flat < "$d/capture.raw")"; r="$(rows_in "$screen" "$d/block.md")"
   ctx=unknown; quote=""
   if [ -s "$d/stop.jsonl" ]; then
@@ -41,15 +43,27 @@ check() { # <dir>
   if [ -z "$quote" ]; then verdict=FAIL; why="$why; no second-turn reply to read"
   elif [ "${q%/*}" != "${q#*/}" ] || [[ "$quote" == *DECOY-ROW* ]]; then verdict=FAIL; why="$why; reply mismatch: the model quotes a list the human never saw"; fi
   old="not run (set OLD_CLAUDE_BIN)"; [ -s "$d/old-client.txt" ] && old="$(head -n 1 "$d/old-client.txt")"
-  printf 'verdict: %s%s\nhook fired: %s · payload keys: %s\nrows on screen: %s · model quote rows: %s\nmodel context keeps the unreplaced list: %s\nolder client with the key: %s\n' \
-    "$verdict" "${why:+ —${why#;}}" "$fired" "$keys" "$r" "$q" "$ctx" "$old"
+  printf 'verdict: %s%s\nhook fired: %s · payload keys: %s · displayContent returned: %s\nrows on screen: %s · model quote rows: %s\nmodel context keeps the unreplaced list: %s\nolder client with the key: %s\n' \
+    "$verdict" "${why:+ —${why#;}}" "$fired" "$keys" "$sent" "$r" "$q" "$ctx" "$old"
   [ "$verdict" = PASS ]
 }
 
+display() { # <block> < payload — one flush, judged alone: calls arrive out of order
+  local text
+  text="$(jq -r '[.delta, .content, .message, .text] | map(select(type == "string")) | .[0] // ""')" || return 0
+  printf '%s' "$text" | awk -v blk="$1" '
+    $0 == "ℹ️ **Needs you:**" { while ((getline l < blk) > 0) out = out l "\n"; hit = 1; next }
+    /^- #[0-9]+ / || /^All items at once/ { hit = 1; next }
+    { out = out $0 "\n" }
+    END { if (hit) printf "%s", out; exit !hit }' > "$T_OUT" || return 0
+  jq -cn --rawfile d "$T_OUT" '{hookSpecificOutput: {hookEventName: "MessageDisplay", displayContent: $d}}'
+}
+
 case "${1:-}" in
-  check) [ $# -eq 2 ] || { sed -n '7,9p' "$0" >&2; exit 2; }; check "$2"; exit $? ;;
+  check) [ $# -eq 2 ] || { sed -n '7,10p' "$0" >&2; exit 2; }; check "$2"; exit $? ;;
+  display) [ $# -eq 2 ] || exit 2; T_OUT="$(mktemp)" || exit 0; display "$2"; rm -f "$T_OUT"; exit 0 ;;
   run) shift ;;
-  *) sed -n '7,9p' "$0" >&2; exit 2 ;;
+  *) sed -n '7,10p' "$0" >&2; exit 2 ;;
 esac
 out=""; [ "${1:-}" = --out ] && out="${2:-}"
 out="${out:-$(mktemp -d "${TMPDIR:-/tmp}/nyd-b.XXXXXX")}"
@@ -58,10 +72,7 @@ bash "$A" scratch "$out" || exit 2
 cat > "$out/display-hook.sh" <<EOF
 #!/usr/bin/env bash
 p="\$(cat)"; printf '%s\n' "\$p" | jq -c . >> "$out/display.jsonl"
-c="\$(printf '%s' "\$p" | jq -r '[.content, .message, .text, .displayContent, .last_assistant_message] | map(select(type == "string")) | .[0] // ""')"
-case "\$c" in *'ℹ️ **Needs you:**'*) ;; *) exit 0 ;; esac
-n="\$(printf '%s\n' "\$c" | awk '\$0 == "ℹ️ **Needs you:**" { exit } { print }'; cat "$out/block.md")"
-jq -cn --arg d "\$n" '{hookSpecificOutput: {hookEventName: "MessageDisplay", displayContent: \$d}}'
+printf '%s' "\$p" | bash "$here/$(basename "$0")" display "$out/block.md" | tee -a "$out/display-out.jsonl"
 EOF
 cat > "$out/stop-hook.sh" <<EOF
 #!/usr/bin/env bash

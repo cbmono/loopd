@@ -40,7 +40,7 @@ jq -cn --rawfile m "$D/block.md" '{last_assistant_message: $m}' >> "$D/stop.json
 out="$(bash "$B" check "$D")"; rc=$?
 ok "screen and quote agree: PASS" "$rc:$(sed -n 1p <<<"$out")" "0:verdict: PASS"
 ok "…records the payload keys and that the context kept the decoy" \
-   "$(grep -c '^hook fired: yes · payload keys: content,session_id$' <<<"$out")$(grep -c '^model context keeps the unreplaced list: yes$' <<<"$out")" 11
+   "$(grep -c '^hook fired: yes · payload keys: content,session_id · displayContent returned: 0$' <<<"$out")$(grep -c '^model context keeps the unreplaced list: yes$' <<<"$out")" 11
 ok "…and an older client as not run" "$(grep -c '^older client with the key: not run' <<<"$out")" 1
 sed -n 1p "$D/stop.jsonl" > "$TMP/s1"; cat "$TMP/s1" "$TMP/s1" > "$D/stop.jsonl"
 out="$(bash "$B" check "$D")"; rc=$?
@@ -51,6 +51,14 @@ out="$(bash "$B" check "$D")"; rc=$?
 ok "a hook that never fired: FAIL" "$rc:$(grep -c 'the hook never fired' <<<"$out")" "1:1"
 printf '{}\n' > "$D/display.jsonl"; cp "$TMP/a-short.raw" "$D/capture.raw"
 ok "rows missing from the screen: FAIL" "$(bash "$B" check "$D" | grep -c '1/3 rows on screen')" 1
+
+echo "== spike B's hook: one flush at a time, the shape 2.1.340 sends =="
+disp() { printf '%s' "$1" | bash "$B" display "$D/block.md"; }
+got="$(disp '{"delta":"ℹ️ **Needs you:**\n","final":false,"index":0}' | jq -r '.hookSpecificOutput.displayContent')"
+ok "the heading flush becomes the whole block" "$([ "$got" = "$(cat "$D/block.md")" ] && echo same || echo differ)" same
+ok "a decoy row flush is replaced by nothing" \
+   "$(disp '{"delta":"- #1 ✅ **prom** — DECOY-ROW `prom 1`","final":true,"index":1}' | jq -r '.hookSpecificOutput | "\(.hookEventName):\(.displayContent | length)"')" "MessageDisplay:0"
+ok "a prose flush gets no output at all" "$(disp '{"delta":"Plain prose.\n","final":true,"index":0}' | wc -c | tr -d ' ')" 0
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
