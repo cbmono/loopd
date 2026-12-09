@@ -35,7 +35,7 @@ union_rebase() { # <upstream> — this clone's ledger-only commits onto the othe
   local attrs rc=0
   tick_ledger_only "$inst" HEAD "$1" || return 1
   attrs="$(mktemp "${TMPDIR:-/tmp}/tick-idle-attrs.XXXXXX")" || return 1
-  union_attrs "$attrs" && bounded_git 20 -c core.attributesFile="$attrs" -c merge.renames=false rebase --quiet "$1" >/dev/null 2>&1 || rc=1
+  union_attrs "$attrs" && bounded_git 20 -c core.attributesFile="$attrs" -c merge.renames=false rebase --no-autostash --quiet "$1" >/dev/null 2>&1 || rc=1
   rm -f "$attrs"
   [ "$rc" = 0 ] || git -C "$inst" rebase --abort >/dev/null 2>&1
   return "$rc"

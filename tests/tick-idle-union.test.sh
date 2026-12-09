@@ -73,6 +73,12 @@ ok "A: exit 1, full tick owed" "$RC|$(has "$OUT" 'full tick owed: ')" "1|yes"
 ok "…HEAD untouched, no rebase in progress" "$(head_of "$A")|$(inrebase "$A")" "$before|no"
 ok "…the dirty edit is still there" "$(tail -n1 "$A/notes.md")" dirty
 
+echo "== with rebase.autoStash=true a dirty tracked edit still refuses the rebase =="
+fresh; reaper_close "$A"; echo dirty >> "$A/notes.md"; printf '[rebase]\n\tautoStash = true\n' > "$TMP/autostash.gitconfig"
+idle "$B" 1; before="$(head_of "$A")"; GIT_CONFIG_GLOBAL="$TMP/autostash.gitconfig" idle "$A" 1
+ok "A: exit 1, full tick owed" "$RC|$(has "$OUT" 'full tick owed: ')" "1|yes"
+ok "…HEAD untouched, edit kept, nothing stashed" "$(head_of "$A")|$(tail -n1 "$A/notes.md")|$(git -C "$A" stash list | wc -l | tr -d ' ')" "$before|dirty|0"
+
 echo "== origin ahead by more than ledger lines is still refused =="
 fresh; reaper_close "$A"; echo theirs >> "$B/notes.md"; git -C "$B" commit -qam "docs: theirs"; git -C "$B" push -q origin main
 before="$(head_of "$A")"; idle "$A" 1
