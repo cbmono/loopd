@@ -39,8 +39,8 @@ fi
 [ -f "$inst/instance.config.json" ] || { echo "step4-hold: no bundle (instance.config.json)" >&2; exit 4; }
 
 if [ "$op" = set ]; then
-  bash "$(dirname "${BASH_SOURCE[0]:-$0}")/owner-gate.sh" --instance "$inst" --offline --write "${key%@*}" >/dev/null 2>&1
-  [ $? != 1 ] || { echo "step4-hold: refused — $key is another owner's task" >&2; exit 5; }
+  bash "$(dirname "${BASH_SOURCE[0]:-$0}")/owner-gate.sh" --instance "$inst" --offline --write "${key%@*}" >/dev/null 2>&1 \
+    || { echo "step4-hold: refused — $key is another owner's task" >&2; exit 5; }
 fi
 dir="$inst/$AB_STEP4_HOLDS"; m="$dir/${kind}_$(printf '%s' "$key" | tr -c 'A-Za-z0-9._-' '_')"
 [ "$op" = clear ] && { rm -f "$m" || exit 2; exit 0; }

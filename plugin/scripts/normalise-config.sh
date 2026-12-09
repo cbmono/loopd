@@ -63,7 +63,7 @@ LOCAL_ORDER = ["$schema", "ownerGithubUser", "authorEmail", "reposRoot", "worktr
                "roleEffort",
                "maxAgentsInFlight", "maxRepeatedToolCalls", "stuckSignature", "maxAgentMinutes", "roleMinutes",
                "maxIdleMinutes", "maxStalledMinutes", "maxBgRoundMinutes", "minFreeDiskGb", "minFreeMemGb",
-               "commitAttribution", "reclaimIgnoreOk"]
+               "commitAttribution", "reclaimIgnoreOk", "coverOwners"]
 
 # The overridable keys whose TRACKED copy is NOT a documented fallback. That column is the
 # whole test: SCHEMA names the tracked value as the answer for authorEmail, models,

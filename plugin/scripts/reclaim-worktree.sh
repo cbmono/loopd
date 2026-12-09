@@ -127,8 +127,8 @@ esac
 rel="${abs#"$root"/}"
 [ -f "$rel" ] || fatal "no such task document: $TARGET"
 
-bash "$HERE/owner-gate.sh" --instance "$root" --offline --write "$rel" >/dev/null 2>&1
-[ $? != 1 ] || refuse "$rel is another owner's task (owner-gate.sh --write) — their clone reclaims it."
+bash "$HERE/owner-gate.sh" --instance "$root" --offline --write "$rel" >/dev/null 2>&1 \
+  || refuse "$rel is another owner's task (owner-gate.sh --write) — their clone reclaims it."
 
 . "$HERE/lib/core-state.sh" 2>/dev/null || { cs_begin() { :; }; cs_flush() { :; }; cs_read() { while [ "$1" != -- ]; do shift; done; shift; "$@"; }; }
 cs_begin scripts/reclaim-worktree.sh "$root"

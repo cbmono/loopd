@@ -175,9 +175,11 @@ $(printf '%s' "$meta" | jq -r '[.state, .baseRefName, .headRefName, .headRefOid,
 EOF
 [ -n "${lease:-}" ] || { echo "rebase-pr: PR $PR metadata incomplete — cannot answer" >&2; exit 2; }
 
-og="$(dirname "${BASH_SOURCE[0]:-$0}")/owner-gate.sh"
-if [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ -f "$CLAUDE_PROJECT_DIR/instance.config.json" ] && [ -n "$url" ] \
-   && ! bash "$og" --instance "$CLAUDE_PROJECT_DIR" --offline --write "$url" >/dev/null 2>&1; then
+og="$(dirname "${BASH_SOURCE[0]:-$0}")/owner-gate.sh"; inst="${CLAUDE_PROJECT_DIR:-}"
+[ -n "$inst" ] && [ -f "$inst/instance.config.json" ] \
+  || { inst="$PWD"; while [ "$inst" != / ] && [ ! -f "$inst/instance.config.json" ]; do inst="$(dirname "$inst")"; done; }
+if [ -f "$inst/instance.config.json" ] \
+   && ! { [ -n "$url" ] && bash "$og" --instance "$inst" --offline --write "$url" >/dev/null 2>&1; }; then
   echo "rebase-pr: refuse — PR $PR is another owner's task (owner-gate.sh --write)" >&2; exit 5
 fi
 [ "$state" = "OPEN" ] || { echo "rebase-pr: refuse — PR $PR is $state, not OPEN" >&2; exit 5; }

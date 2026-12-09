@@ -496,6 +496,7 @@ runs `normalise-config.sh`, which reports a key in the wrong file.
 | `knowledge` | `knowledge/` is a plain folder of this bundle | tracked |
 | `codegraphSkip` | index every product repo | tracked |
 | `core` | every verb `shadow`: the bash runs and wins, then the typed core runs detached and a difference is recorded in `.loopd/.core-diff/`. A map of verb → `off`, `shadow` or `on`; any other value reads as `off` | either; local wins, per verb |
+| `coverOwners` | no cover: another owner's project stays read-only for this clone's tick | **local only** — remove it when that owner returns |
 <!-- end config table -->
 
 Every other key — `maxStallRounds`, `maxAgentMinutes`, `roleMinutes`, `minFreeDiskGb`,

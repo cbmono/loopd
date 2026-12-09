@@ -23,7 +23,7 @@ ids="$(bash "$SESS" stop-ids "$1" 2>/dev/null)" \
 root="$(cd "$1" && pwd -P)"
 writes() { # <task|-> -> 0 unless owner-gate.sh refuses this clone a write to its task document
   case "$1" in ''|-) return 0 ;; esac
-  bash "$HERE/owner-gate.sh" --instance "$root" --offline --write "$1" >/dev/null 2>&1; [ $? != 1 ]
+  bash "$HERE/owner-gate.sh" --instance "$root" --offline --write "$1" >/dev/null 2>&1
 }
 
 n=0; tried=()

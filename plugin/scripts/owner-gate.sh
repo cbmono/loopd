@@ -110,10 +110,14 @@ refused=0
 for p in "${paths[@]}"; do
   if [ "$write" = 0 ]; then verdict "$p"; printf '%s\t%s\t%s\n' "$verdict" "${owner:--}" "$p"; continue; fi
   case "$p" in
-    /*.md) ts="$(cd "$(dirname "$p")" 2>/dev/null && pwd -P)/$(basename "$p")"; ts="${ts#"$inst"/}" ;;
-    *.md) ts="$p" ;;
+    *..*) ts=- ;;
+    /*.md) ts="$(cd "$(dirname "$p")" 2>/dev/null && pwd -P)/$(basename "$p")"
+           case "$ts" in "$inst"/projects/*) ts="${ts#"$inst"/}" ;; *) ts=- ;; esac ;;
+    projects/*.md) ts="$p" ;;
+    *.md) ts=- ;;
     *) ts="$(prtasks "$p")" ;;
   esac
+  [ "$ts" != - ] || { printf 'theirs-live\t-\t%s\n' "$p"; refused=1; continue; }
   [ -n "$ts" ] || { printf 'mine\t-\t%s\n' "$p"; continue; }
   while IFS= read -r t; do
     writable "$t"
