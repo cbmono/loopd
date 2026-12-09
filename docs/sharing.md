@@ -222,7 +222,10 @@ guessed resolution writes a `status:` nobody chose. And **nothing force-pushes**
 `/loopd:new-project` and `/loopd:answer` push their own commit the same way
 (`push-commit.sh`: fetch, rebase only when the remote moved, never force), so a project
 created on one clone reaches the other clone's loop; a push either could not make is one
-line in its reply, and the commit stays local. Work *you* commit by hand outside a tick or
+line in its reply under an `unpushed: <n> commit(s) ahead of <upstream>` line, and the commit
+stays local. Uncommitted tracked edits no longer block that push: they are set aside in a
+named stash entry for the pull and restored, except while a tick is running, whose own
+close then pushes the commit. Work *you* commit by hand outside a tick or
 those two commands is still yours to push. Ownership stops two loops
 dispatching the same task; it was never a lock on pushing.
 

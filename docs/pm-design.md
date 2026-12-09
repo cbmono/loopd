@@ -361,7 +361,7 @@ still in `project-manager.md`; these are the reasons that travelled with it.
   1-7 outright, so it never reaches the digest that would name one.
 
 <a id="step-0"></a>
-### Step 0 — sync first; defer on dirty; never `--autostash`; conflicts stop the tick
+### Step 0 — sync first; a dirty tree waits for the lock; never `--autostash`; conflicts stop the tick
 
 **Steps 0 to 0.9 run as one script, `tick-begin.sh`, and step 8's close, commit and sync as
 `tick-end.sh close`** (loopd-orchestration-cost-and-consistency/task-006): the order lived only
@@ -387,6 +387,18 @@ the rebase succeeds but re-applying the stash conflicts, `git pull --rebase
 and `git rebase --abort` then fails with *fatal: no rebase in progress*. A tick
 trusting that exit code parses task documents full of conflict markers and acts on
 them.
+
+*What a dirty tree gets instead* (shared-bundle-two-clone-defects/task-002) is
+`ledger-fold.sh pull --stash`, because a deferred pull that never ran let one clone drift
+25 commits ahead and 19 behind. It refuses before stashing when a dirty path also changed
+upstream, creates the entry with `git stash create` and `git stash store`, pulls, and
+applies the entry by SHA with `--index` from an EXIT trap, under a lock in the git
+directory. A restore that would touch a path the pulled commits changed is not applied:
+the entry stays, the tree stays clean, the exit is 5 and the next `tick-begin.sh` names
+the entry. `tick-begin.sh` runs it only once it holds the tick lock, so a fire that finds
+the lock held never touches the tree. `push-commit.sh` runs it only when no tick is live
+(a stale lock or a closed tick awaiting the reaper counts as none); under a live tick it
+leaves a dirty tree alone and exits 4, and that tick's `tick-end.sh close` pushes the commit.
 
 **Why the pull runs before Step 0.5 and not after it.** Step 0.5 re-derives the
 in-flight set *from disk*, and on a bundle shared by two humans the disk is a stale
@@ -1222,8 +1234,8 @@ bundle, permanently, which is a trigger that means nothing.
 ### Step 8 — curation, the queue, the board, and the lock
 
 **Two calls, because the render sits between them**: `tick-end.sh close` runs the outcome
-count, the close line, the commit by path, the deferred pull, the push and one re-pull and
-retry; `tick-end.sh record` takes the fingerprint after the queue and the board are rendered.
+count, the close line, the commit by path, the pull (a still-dirty tree through the same
+stash), the push and one re-pull and retry; `tick-end.sh record` takes the fingerprint after the queue and the board are rendered.
 
 **Why the open line is no longer rewritten, and why a script writes the close.** Until
 ai-bridge-v3/task-001 step 8 *replaced* the `open:` line with the closed summary, so the

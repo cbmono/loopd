@@ -428,6 +428,10 @@ pair live; bash "$SC/tick-lock.sh" acquire --instance "$A" >/dev/null 2>&1; othe
 ok "a live tick (status 1): exit 4"              "$(bash "$SC/tick-lock.sh" status --instance "$A" >/dev/null 2>&1; echo $?)|$RC" "1|4"
 ok "…the tick's end sync is named, with the count" "$(grep -c "the tick's end sync pushes this commit" <<<"$OUT")|$(grep -c '^unpushed: 1 commit(s) ahead of origin/main$' <<<"$OUT")" "1|1"
 ok "…no stash taken, tree, HEAD and remote unchanged" "$(stashes)|$(same)|$(git -C "$A" rev-parse HEAD)|$(subjects)" "0|same|$H0|$O0"
+pair nested; mkdir -p "$A/sub"; cp "$A/instance.config.json" "$A/sub/"; git -C "$A" add sub/instance.config.json
+git -C "$A" commit -qm nested -- sub/instance.config.json; bash "$SC/tick-lock.sh" acquire --instance "$A/sub" >/dev/null 2>&1
+other other.md o; run bash "$PC" "$A"
+ok "a live tick in a bundle below the git top-level: exit 4, no stash" "$RC|$(grep -c "the tick's end sync pushes this commit" <<<"$OUT")|$(stashes)|$(same)" "4|1|0|same"
 pair stale; mkdir -p "$A/$AB_DIR"; : > "$A/$AB_LOCK"; other other.md o; run bash "$PC" "$A"
 ok "a stale lock: stashed and pushed like no tick" "$(bash "$SC/tick-lock.sh" status --instance "$A" >/dev/null 2>&1; echo $?)|$RC|$(same)|$(subjects)" "2|0|same|docs: answer|other: other.md|init|"
 pair closed; FID=tick-20261113T214257Z-69e4; mkdir -p "$A/$AB_DIR"
@@ -438,8 +442,12 @@ printf 'session: 00000000-0000-4000-8000-000000000000\n' >> "$A/$AB_LOCK"; other
 ok "a closed tick awaiting the reaper: the same"  "$(bash "$SC/tick-lock.sh" status --instance "$A" >/dev/null 2>&1; echo $?)|$RC|$(same)|$(git -C "$O" log -1 --format=%s main)" "5|0|same|ledger"
 pair busy; other other.md o; mkdir "$A/.git/loopd-sync.lock"; echo $$ > "$A/.git/loopd-sync.lock/pid"; run bash "$PC" "$A"
 ok "another sync holds the stash lock: exit 4, nothing stashed" "$RC|$(grep -c 'another sync holds' <<<"$OUT")|$(stashes)|$(same)" "4|1|0|same"
-echo 999999 > "$A/.git/loopd-sync.lock/pid"; run bash "$PC" "$A"
-ok "…a dead holder's lock is taken over"         "$RC|$(same)|$(locked)" "0|same|free"
+echo 'x; touch pwned' > "$A/.git/loopd-sync.lock/pid"; run bash "$PC" "$A"
+ok "…a pid file that is not a number is never a dead holder" "$RC|$(stashes)|$(same)" "4|0|same"
+echo 999999 > "$A/.git/loopd-sync.lock/pid"; mkdir "$A/.git/loopd-sync.lock.steal"; run bash "$PC" "$A"
+ok "…nor is a dead holder while another takeover runs" "$RC|$(stashes)|$(same)" "4|0|same"
+rmdir "$A/.git/loopd-sync.lock.steal"; run bash "$PC" "$A"
+ok "…a dead holder's lock is taken over"         "$RC|$(same)|$(locked)|$([ -e "$A/.git/loopd-sync.lock.steal" ] && echo left || echo gone)" "0|same|free|gone"
 
 echo "== the stash comes back on every exit =="
 pair pullfail; printf 'mine\n' >> "$A/shared.md"; git -C "$A" commit -qm mine -- shared.md; other shared.md theirs; run bash "$PC" "$A"

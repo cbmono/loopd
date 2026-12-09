@@ -24,12 +24,18 @@ in_rebase && local_only "a rebase is already in progress, so nothing pulled or p
 git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1 || exit 3
 branch="$(git symbolic-ref --short HEAD)"
 
+live_tick() {
+  local c
+  while IFS= read -r c; do
+    tick_running "$root/$(dirname "$c")"; [ $? -ne 1 ] || return 0
+  done <<<"$(git ls-files -- instance.config.json '*/instance.config.json')"
+  return 1
+}
 sync() {
   local stash=--stash err
   git fetch --quiet >/dev/null 2>&1 || local_only "the fetch failed, so nothing was pushed — push by hand, never force"
   ! git merge-base --is-ancestor '@{u}' HEAD 2>/dev/null || return 0
-  tick_running "$root"
-  if [ $? -eq 1 ]; then
+  if live_tick; then
     stash=""
     [ -z "$(git status --porcelain --untracked-files=no 2>/dev/null)" ] ||
       local_only "a tick is running and the tree holds uncommitted edits, so nothing was stashed, pulled or pushed — the tick's end sync pushes this commit"
@@ -38,7 +44,8 @@ sync() {
   case $? in
     0) ;;
     3) local_only "a rebase this command did not start is in progress — left alone, nothing pushed" ;;
-    4 | 5) local_only "$(sed -n 's/^ledger-fold: //p' <<<"$err" | tail -n1), so nothing was pushed — never force" ;;
+    4 | 5) err="$(sed -n 's/^ledger-fold: //p' <<<"$err" | tail -n1)"
+           local_only "${err:-the pull refused before rebasing}, so nothing was pushed — never force" ;;
     *) local_only "pull --rebase failed, so nothing was pushed — rebase and push by hand, never force" ;;
   esac
 }

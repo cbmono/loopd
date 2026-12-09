@@ -360,7 +360,7 @@ commit.
    Then push that commit (never under `--no-commit`):
    `${CLAUDE_PLUGIN_ROOT}/scripts/push-commit.sh .` — it fetches, rebases only when the
    remote moved, and never forces. **Exit 0** ⇒ say "pushed". **Exit 3** (no upstream) ⇒ say
-   nothing. **Exit 4** ⇒ put its one line in the report: the project is committed
+   nothing. **Exit 4** ⇒ put its lines in the report: the project is committed
    on this clone only, and step 8 still runs. On a **build** project, now record
    `git rev-parse HEAD^` — the step-7 commit's parent, read after any rebase — as step 8's
    review base.

@@ -39,21 +39,27 @@ sync_lock() {
   local pid
   SLOCK="$(git rev-parse --git-path loopd-sync.lock)"
   if ! mkdir "$SLOCK" 2>/dev/null; then
+    mkdir "$SLOCK.steal" 2>/dev/null || { SLOCK=""; return 1; }
     pid="$(cat "$SLOCK/pid" 2>/dev/null)"
-    [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && rm -rf "$SLOCK" && mkdir "$SLOCK" 2>/dev/null || { SLOCK=""; return 1; }
+    case "$pid" in "" | *[!0-9]*) pid="" ;; esac
+    if [ -z "$pid" ] || kill -0 "$pid" 2>/dev/null || ! rm -rf "$SLOCK" || ! mkdir "$SLOCK" 2>/dev/null; then
+      rmdir "$SLOCK.steal"; SLOCK=""; return 1
+    fi
+    echo $$ >"$SLOCK/pid"; rmdir "$SLOCK.steal"; return 0
   fi
   echo $$ >"$SLOCK/pid"
 }
 
 stash_take() { # <upstream sha>
-  local hit
+  local hit s
   [ -z "$(git ls-files -u)" ] || die 4 "the tree holds a conflict — nothing stashed, nothing changed"
   changed HEAD >"$WORK/mine"; changed "HEAD...$1" >"$WORK/theirs"
   hit="$(comm -12 "$WORK/mine" "$WORK/theirs")"
   [ -z "$hit" ] || die 4 "uncommitted edits on $(paste -sd, - <<<"$hit" | sed 's/,/, /g'), which the upstream also changed — nothing stashed, nothing changed"
   sync_lock || die 4 "another sync holds $(git rev-parse --git-path loopd-sync.lock) — nothing stashed, nothing changed"
-  BASE="$(git rev-parse HEAD)" && STASH="$(git stash create "$SYNC_STASH_MARK $(date -u +%Y-%m-%dT%H:%M:%SZ)")" && [ -n "$STASH" ] \
-    && git stash store -m "$(git log -1 --format=%s "$STASH")" "$STASH" || { STASH=""; die 4 "git stash failed — nothing changed"; }
+  BASE="$(git rev-parse HEAD)" && s="$(git stash create "$SYNC_STASH_MARK $(date -u +%Y-%m-%dT%H:%M:%SZ)")" && [ -n "$s" ] \
+    && git stash store -m "$(git log -1 --format=%s "$s")" "$s" || die 4 "git stash failed — nothing changed"
+  STASH="$s"
   git reset --hard --quiet || die 4 "could not set the uncommitted edits aside"
 }
 
@@ -65,7 +71,7 @@ stash_drop() { # <sha>
 
 finish() {
   local rc=$? why=""
-  trap - EXIT TERM INT HUP
+  trap - EXIT; trap '' TERM INT HUP
   if [ -n "$STASH" ]; then
     ! in_rebase || ! own_rebase || git rebase --abort >/dev/null 2>&1
     changed "$BASE" HEAD >"$WORK/moved"

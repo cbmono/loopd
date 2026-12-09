@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 #
 # tick-begin-end.test.sh — tick-begin.sh and tick-end.sh against a real git bundle and origin: the dirty-tree
-# defer, the conflict stop with nothing written, tick-lock exits 1-4 passed through, the open-entry hold, IDLE,
-# the open line; the close, commit, deferred pull, one retry on a rejected push, DRY RUN pushing and recording
-# nothing, a partial failure reported, and `record` apart from `close`. Real ledger-fold.sh and
-# `tick-delta.sh record --close`; stubs for the lock, check, the idle path, outcome, commit-as and kb-sync.
+# defer and its stash pull once the lock is held, the conflict stop with nothing written, tick-lock exits 1-4
+# passed through, the open-entry hold, IDLE, the open line; the close, commit, pull through a stash, one retry
+# on a rejected push, an answer committed under a live tick pushed by the close, the unpushed count, DRY RUN
+# pushing and recording nothing, a partial failure reported, and `record` apart from `close`. Real ledger-fold.sh,
+# push-commit.sh and `tick-delta.sh record --close`; stubs for the lock, check, the idle path, outcome, commit-as and kb-sync.
 # Reasoning: loopd-orchestration-cost-and-consistency/task-006.
 set -uo pipefail
 
@@ -23,11 +24,13 @@ mv "$S/ledger-fold.sh" "$S/ledger-fold.real.sh"
 cat > "$S/ledger-fold.sh" <<'EOF'
 #!/usr/bin/env bash
 [ -n "${LEAVE_REBASE:-}" ] && [ "$1" = pull ] && { git -C "$2" pull -q --rebase origin main >/dev/null 2>&1; exit 0; }
+[ -n "${FOLD_RC:-}" ] && [ "$1" = pull ] && { echo "ledger-fold: stub — the uncommitted edits are kept in stash entry abc123"; exit "$FOLD_RC"; }
 exec bash "$(dirname "$0")/ledger-fold.real.sh" "$@"
 EOF
 ID=tick-20261206T120000Z-ab12
 stub() { { printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s $*" >> "$TMP/calls"\n' "$1"; cat; } > "$S/$1"; chmod +x "$S/$1"; }
 stub tick-lock.sh <<'EOF'
+[ "$1" != status ] || exit "${STATUS_RC:-0}"
 [ "${ACQ_RC:-0}" -eq 0 ] || { echo "lock: stub rc $ACQ_RC"; exit "$ACQ_RC"; }
 echo "adopted: stub"
 EOF
@@ -76,6 +79,8 @@ end_close() { OUT="$(bash "$S/tick-end.sh" close --instance "$B" --tick "$TS" --
 calls() { cut -d' ' -f1-2 "$TMP/calls" | tr '\n' ',' | sed 's/,$//'; }
 ledger_lines() { wc -l < "$B/$L" | tr -d ' '; }
 origin_head() { git -C "$O" rev-parse main; }
+tree() { git -C "$B" status --porcelain --untracked-files=no; git -C "$B" diff | git hash-object --stdin; git -C "$B" rev-parse HEAD; }
+stashes() { git -C "$B" stash list | wc -l | tr -d ' '; }
 
 echo "== tick-begin: a clean tree pulls, takes the lock, opens the entry =="
 fresh; peer x projects/x.md; begin
@@ -85,9 +90,21 @@ ok "…order: acquire as tick with the claimant, then check" "$(calls | sed 's/,
 ok "…the acquire carries --as tick and the claimant" "$(has "$(cat "$TMP/calls")" "--as tick --agent project-manager --claimant $ID")" yes
 ok "…opened: names the ledger file" "$(has "$OUT" "— $L")" yes
 
-echo "== tick-begin: a dirty tree defers the pull =="
-fresh; peer x projects/x.md; echo dirty >> "$B/projects/a.md"; begin
-ok "exit 0, deferred, nothing pulled, entry opened" "$RC|$(has "$OUT" 'pull: deferred — the tracked tree is dirty')|$([ -f "$B/projects/x.md" ] && echo pulled || echo no)|$(grep -c ' open: ' "$B/$L")" "0|yes|no|1"
+echo "== tick-begin: a dirty tree defers the pull until the lock is held, then pulls through a stash =="
+fresh; peer x projects/x.md; echo dirty >> "$B/projects/a.md"; T0="$(tree)"; ACQ_RC=1 begin
+ok "the lock is held by another: exit 1, deferred, nothing pulled" "$RC|$(has "$OUT" 'pull: deferred — the tracked tree is dirty')|$([ -f "$B/projects/x.md" ] && echo pulled || echo no)" "1|yes|no"
+ok "…the tree is byte-identical, no stash taken" "$([ "$(tree)" = "$T0" ] && echo same || echo changed)|$(stashes)" "same|0"
+begin
+ok "the lock is taken: exit 0, pulled, entry opened" "$RC|$(has "$OUT" 'pull: synced — deferred until the lock was held')|$([ -f "$B/projects/x.md" ] && echo pulled || echo no)|$(grep -c ' open: ' "$B/$L")" "0|yes|pulled|1"
+ok "…the dirty edit is back, no stash entry left" "$(tail -n1 "$B/projects/a.md")|$(git -C "$B" status --porcelain --untracked-files=no -- projects/a.md | cut -c1-2)|$(stashes)" "dirty| M|0"
+fresh; peer theirs projects/a.md; echo dirty >> "$B/projects/a.md"; H0="$(git -C "$B" rev-parse HEAD)"; begin
+ok "a dirty path the peer also changed: still deferred, nothing stashed or pulled, the tick goes on" "$RC|$(has "$OUT" 'pull: still deferred (ledger-fold.sh exit 4)')|$(tail -n1 "$B/projects/a.md")|$(git -C "$B" rev-parse HEAD)|$(stashes)" "0|yes|dirty|$H0|0"
+. "$S/lib/sync-report.sh"
+fresh; echo aside >> "$B/projects/a.md"; KEPT="$(git -C "$B" stash create "$SYNC_STASH_MARK 2026-12-06T11:00:00Z")"
+git -C "$B" stash store -m "On main: $SYNC_STASH_MARK 2026-12-06T11:00:00Z" "$KEPT"; git -C "$B" checkout -q -- projects/a.md; begin
+ok "an entry a sync pull left behind is named" "$RC|$(has "$OUT" "stash: $KEPT holds uncommitted edits a sync pull set aside; restore them with: git stash apply --index $KEPT")" "0|yes"
+fresh; echo mine >> "$B/projects/a.md"; git -C "$B" stash push -q -m "the owner's own"; begin
+ok "…the owner's own stash entry is not" "$RC|$(has "$OUT" 'stash:')" "0|no"
 
 echo "== tick-begin: a conflict stops with nothing written =="
 fresh; peer theirs projects/a.md; echo mine > "$B/projects/a.md"; git -C "$B" commit -qam mine; begin
@@ -116,11 +133,16 @@ ok "a closed pair does not hold" "$RC" 0
 echo "== tick-begin: IDLE runs the idle path and opens nothing =="
 fresh; CHECK_RC=0 CHECK_OUT="IDLE: fingerprint unchanged" begin
 ok "exit 7, the idle line, tick-idle called with the id, no open line" "$RC|$(has "$OUT" 'idle: 2026-12-06T12:00:00Z')|$(has "$(cat "$TMP/calls")" "tick-idle.sh --instance $B --tick-id $ID")|$(ledger_lines)" "7|yes|yes|0"
+ok "…nothing unpushed, no unpushed line" "$(has "$OUT" 'unpushed:')" no
+fresh; echo l > "$B/projects/l.md"; git -C "$B" add projects/l.md; git -C "$B" commit -qm local; CHECK_RC=0 CHECK_OUT="IDLE: fingerprint unchanged" begin
+ok "exit 7 with HEAD ahead of its upstream: the count is relayed" "$RC|$(grep -c '^unpushed: 1 commit(s) ahead of origin/main$' <<<"$OUT")" "7|1"
 fresh; CHECK_RC=0 IDLE_RC=1 IDLE_OUT="full tick owed: the sweep edited a task" begin
 ok "idle path exit 1: the full tick, entry opened" "$RC|$(grep -c ' open: ' "$B/$L")" "0|1"
 ok "…the open line names check's rc, not the idle path's" "$(grep -c 'full walk after check rc=0' "$B/$L")" 1
 fresh; CHECK_RC=0 IDLE_RC=2 IDLE_OUT="tick-idle: the push was rejected" begin
 ok "idle path exit 2: exit 8, the failed step named, partial not swallowed" "$RC|$(has "$OUT" 'tick-begin: the idle path failed — tick-idle: the push was rejected')" "8|yes"
+fresh; echo l > "$B/projects/l.md"; git -C "$B" add projects/l.md; git -C "$B" commit -qm local; CHECK_RC=0 IDLE_RC=2 IDLE_OUT="tick-idle: the push was rejected" begin
+ok "…and exit 8 carries the count too" "$RC|$(grep -c '^unpushed: 1 commit(s) ahead of origin/main$' <<<"$OUT")" "8|1"
 fresh; CHECK_RC=0 begin --dry-run
 ok "--dry-run on IDLE walks: no idle path, entry opened" "$RC|$(has "$(calls)" 'tick-idle')|$(grep -c ' open: ' "$B/$L")" "0|no|1"
 
@@ -137,8 +159,23 @@ ok "a second close is refused, exit 1, nothing committed" "$RC|$(origin_head)" "
 echo "== tick-end close: the deferred pull, then the push =="
 fresh; echo dirty >> "$B/projects/a.md"; begin; TS="$(open_ts)"; peer x projects/x.md; end_close -- projects/a.md
 ok "exit 0, the deferred pull ran after the commit, pushed" "$RC|$(has "$OUT" 'pull: synced')|$([ -f "$B/projects/x.md" ] && echo yes)|$(has "$OUT" 'push: pushed main')" "0|yes|yes|yes"
-fresh; begin; TS="$(open_ts)"; echo still >> "$B/projects/a.md"; end_close
-ok "a tree still dirty skips the pull, still pushes" "$RC|$(has "$OUT" 'sync: one-way')|$(origin_head)" "0|yes|$(git -C "$B" rev-parse HEAD)"
+fresh; begin; TS="$(open_ts)"; echo still >> "$B/projects/a.md"; peer x projects/x.md; end_close
+ok "a tree still dirty pulls through a stash, pushes" "$RC|$(has "$OUT" 'pull: synced')|$([ -f "$B/projects/x.md" ] && echo yes)|$(origin_head)" "0|yes|yes|$(git -C "$B" rev-parse HEAD)"
+ok "…the dirty edit is back, no stash entry left" "$(tail -n1 "$B/projects/a.md")|$(git -C "$B" status --porcelain --untracked-files=no | cut -c1-2)|$(stashes)" "still| M|0"
+fresh; begin; TS="$(open_ts)"; FOLD_RC=5 end_close
+ok "a stash entry the pull kept: exit 6, a partial line names it, still pushed" "$RC|$(has "$OUT" 'partial: ledger-fold: stub — the uncommitted edits are kept in stash entry abc123')|$(origin_head)" "6|yes|$(git -C "$B" rev-parse HEAD)"
+
+echo "== an answer committed under a live tick is pushed by that tick's close =="
+fresh; echo tick >> "$B/projects/a.md"; begin; TS="$(open_ts)"; peer x projects/x.md
+echo ans > "$B/projects/ans.md"; git -C "$B" add projects/ans.md; git -C "$B" commit -qm answer -- projects/ans.md
+T0="$(tree)"; OUT="$(STATUS_RC=1 bash "$S/push-commit.sh" "$B" 2>&1)"; RC=$?
+ok "push-commit.sh under the live tick: exit 4, the end sync named, the count" "$RC|$(has "$OUT" "the tick's end sync pushes this commit")|$(grep -c '^unpushed: 1 commit(s) ahead of origin/main$' <<<"$OUT")" "4|yes|1"
+ok "…tree unchanged, no stash, the answer not on origin" "$([ "$(tree)" = "$T0" ] && echo same || echo changed)|$(stashes)|$(git -C "$O" log --format=%s main | grep -c '^answer$')" "same|0|0"
+printf '#!/bin/sh\n[ -e "%s/rejected" ] && exit 0\ntouch "%s/rejected"; exit 1\n' "$O" "$O" > "$O/hooks/pre-receive"; chmod +x "$O/hooks/pre-receive"
+end_close
+ok "the close: exit 0 after one rejected push" "$RC|$(grep -c 'push: rejected — re-pulling once' <<<"$OUT")|$(has "$OUT" 'push: pushed main')" "0|1|yes"
+ok "…the answer and the peer commit are on origin" "$(git -C "$O" log --format=%s main | grep -c '^answer$')|$(origin_head)|$([ -f "$B/projects/x.md" ] && echo yes)" "1|$(git -C "$B" rev-parse HEAD)|yes"
+ok "…the tick's uncommitted edit is back, no stash entry left" "$(tail -n1 "$B/projects/a.md")|$(git -C "$B" status --porcelain --untracked-files=no | cut -c1-2)|$(stashes)" "tick| M|0"
 
 echo "== tick-end close: a rejected push re-pulls and retries once =="
 fresh; begin; TS="$(open_ts)"
@@ -148,6 +185,7 @@ ok "exit 0, one rejection, re-pulled, pushed" "$RC|$(grep -c 'push: rejected —
 fresh; begin; TS="$(open_ts)"; printf '#!/bin/sh\nexit 1\n' > "$O/hooks/pre-receive"; chmod +x "$O/hooks/pre-receive"
 end_close
 ok "rejected twice: exit 5, said, committed locally" "$RC|$(has "$OUT" 'push: rejected twice')|$(git -C "$B" status --porcelain --untracked-files=no | wc -l | tr -d ' ')" "5|yes|0"
+ok "…the unpushed count is the last line" "$(tail -n1 <<<"$OUT")" "unpushed: 1 commit(s) ahead of origin/main"
 fresh; begin; TS="$(open_ts)"; peer theirs projects/a.md; echo mine > "$B/projects/a.md"; git -C "$B" commit -qam mine
 end_close
 ok "a pull conflict at close: exit 4, not pushed, rebase aborted" "$RC|$(has "$OUT" 'stop: the pull stopped')|$(git -C "$B" status --porcelain --untracked-files=no | grep -c '^U')" "4|yes|0"
