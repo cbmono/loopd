@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # tick-idle.sh — the IDLE path after `tick-delta.sh check` exit 0, for dispatch-pass.sh and the tick's step 0.9:
-# a fast-forward to origin when it is ahead by tick-ledger lines only, session-sweep.sh, prune-state.sh --apply --offline, `tick-delta.sh record --idle`, a commit of the ledger file
+# a fast-forward to origin when it is ahead by tick-ledger lines only (a union rebase when both sides are), session-sweep.sh, prune-state.sh --apply --offline, `tick-delta.sh record --idle`, a commit of the ledger file
 # it names, a push when `origin` exists, then `tick-delta.sh record`. A lock with no `session:` (a pass, no
 # tick) also gets an `idle` ticks.tsv row with tokens 0. Releases nothing: the lock is the caller's.
 #   tick-idle.sh [--instance DIR] [--tick-id ID]
 # Exit: 0 idle recorded · 1 a full tick is owed, nothing recorded (a `U` line, a rebase in progress, origin ahead
-#       by more than ledger lines or not fast-forwardable, or a sweep line `handed-off`, `stopped … stalled`, `escalated`) · 2 a step failed, nothing recorded
+#       by more than ledger lines or neither fast-forwardable nor rebasable, or a sweep line `handed-off`, `stopped … stalled`, `escalated`) · 2 a step failed, nothing recorded
 #       when it is the sweep (the sweep, `record --idle`, the commit, the push, `record`) · 3 usage. Reasoning: dispatcher-in-code/task-001 (D7-D9).
 set -uo pipefail
 unset CDPATH
@@ -14,6 +14,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/lib/tick-cost.sh" || exit 3
 . "$HERE/lib/tick-ledger.sh" || exit 3
 . "$HERE/lib/bounded-git.sh" || exit 3
+. "$HERE/lib/union-merge.sh" || exit 3
 
 inst="."; id=""
 while [ $# -gt 0 ]; do
@@ -30,6 +31,15 @@ done
 inst="$(cd "$inst" && pwd -P)"
 fail() { echo "tick-idle: $1" >&2; exit 2; }
 full() { echo "full tick owed: $1"; exit 1; }
+union_rebase() { # <upstream> — this clone's ledger-only commits onto the other clone's, the logs a union of lines
+  local attrs rc=0
+  tick_ledger_only "$inst" HEAD "$1" || return 1
+  attrs="$(mktemp "${TMPDIR:-/tmp}/tick-idle-attrs.XXXXXX")" || return 1
+  union_attrs "$attrs" && bounded_git 20 -c core.attributesFile="$attrs" -c merge.renames=false rebase --quiet "$1" >/dev/null 2>&1 || rc=1
+  rm -f "$attrs"
+  [ "$rc" = 0 ] || git -C "$inst" rebase --abort >/dev/null 2>&1
+  return "$rc"
+}
 
 st="$(git -C "$inst" status --porcelain --untracked-files=no 2>/dev/null)" || full "git status unreadable"
 grep -qE '^(U.|.U|AA|DD) ' <<<"$st" && full "a conflicted path in the bundle"
@@ -40,7 +50,8 @@ if br="$(git -C "$inst" symbolic-ref --quiet --short HEAD 2>/dev/null)" \
    && bounded_git 20 fetch --quiet origin "$br" >/dev/null 2>&1 \
    && ! git -C "$inst" merge-base --is-ancestor "origin/$br" HEAD 2>/dev/null; then
   tick_ledger_only "$inst" "origin/$br" || full "origin is ahead by more than tick-ledger lines"
-  git -C "$inst" merge --ff-only --quiet "origin/$br" >/dev/null 2>&1 || full "origin's ledger lines do not fast-forward onto this HEAD"
+  git -C "$inst" merge --ff-only --quiet "origin/$br" >/dev/null 2>&1 || union_rebase "origin/$br" \
+    || full "origin's ledger lines do not fast-forward or rebase onto this HEAD"
 fi
 
 err="$(mktemp "${TMPDIR:-/tmp}/tick-idle.XXXXXX")" || fail "mktemp failed"
