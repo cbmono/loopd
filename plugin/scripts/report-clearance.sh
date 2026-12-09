@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 #
 # report-clearance.sh — refuse a report that is not the three-part shape: what happened,
-# what is blocking (only when something is), and a `Needs you:` list numbered 1, 2, 3 or,
-# for AWAITING.md rows, by stored id (`- #7 …`, tick-reap.sh's form), never both. The spec,
-# and what each detector does NOT catch: agents/project-manager.md → "Output".
+# what is blocking (only when something is), and a `Needs you:` list numbered 1, 2, 3 that
+# carries no AWAITING.md row (`- #7 …`): tick-reap.sh prints those. The spec, and what each
+# detector does NOT catch: agents/project-manager.md → "Output".
 #
 #   Usage: report-clearance.sh --body-file <path|-> [--outcome-file <path>]
 #          report-clearance.sh --self-test
@@ -111,17 +111,13 @@ BEGIN {
       next
     }
     if (cmdspan(line) && items > 0) { cmd[items] = cmd[items] " " line; if (!reply(line)) run[items] = run[items] " " line; next }
-    if (match(line, /^[-*+][ \t]+#[0-9]+[ \t]+/) && raw !~ /^    /) {
-      if (items > ided) refuse("shape", "a Needs you list mixes stored ids (- #<id>) and positions — print every item one way")
-      items++; ided++
-      item[items] = substr(line, RLENGTH + 1)
-      next
+    if (line ~ /^[-*+][ \t]+#[0-9]+[ \t]/ && raw !~ /^    /) {
+      refuse("relayed", "an AWAITING.md row (- #<id>) — tick-reap.sh prints the queue; the report carries none: " substr(line, 1, 60)); relayed++; next
     }
     if (match(line, /^[0-9]+\.[ \t]+/) && raw !~ /^    /) {
       num = substr(line, 1, index(line, ".") - 1) + 0
       items++
-      if (ided) refuse("shape", "a Needs you list mixes stored ids (- #<id>) and positions — print every item one way")
-      else if (num != items) refuse("shape", "Needs you item " num " where " items " was due — number the list 1, 2, 3")
+      if (num != items) refuse("shape", "Needs you item " num " where " items " was due — number the list 1, 2, 3")
       item[items] = substr(line, RLENGTH + 1)
       next
     }
@@ -152,7 +148,7 @@ END {
     else if (nout > 1) refuse("outcome", nout " OUTCOME: lines — quote the tick-outcome.sh fragment once")
     else if (quote != ENVIRON["OUTCOME_REF"]) refuse("outcome", "OUTCOME: is not the tick-outcome.sh fragment — quote it unchanged: " ENVIRON["OUTCOME_REF"])
   }
-  if (sec == "needs" && items == 0) refuse("shape", "Needs you: with no numbered item — omit it when nothing is needed")
+  if (sec == "needs" && items == 0 && !relayed) refuse("shape", "Needs you: with no numbered item — omit it when nothing is needed")
   for (n = 1; n <= items; n++) {
     if (n in cmdonly) continue
     t = item[n]; d = shown(t); dl = tolower(d); u = t cmd[n]

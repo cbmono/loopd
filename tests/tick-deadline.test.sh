@@ -121,7 +121,7 @@ FM="$(awk '/^---$/ { d++; next } d == 1 && /^allowed-tools:/' "$SKILL")"
 ok "dispatch grants PushNotification"           "$(has "$FM" ', PushNotification')" yes
 ok "…sends one push per deadline line"          "$(has "$(cat "$SKILL")" 'one `PushNotification` per `deadline` line')" yes
 ok "…with fixed text, never the question"       "$(has "$(cat "$SKILL")" 'never the question text')" yes
-ok "…else the line goes in Needs you"           "$(has "$(cat "$SKILL")" 'print the line under `Needs you:` instead')" yes
+ok "…else the line goes in Also needs you"      "$(has "$(cat "$SKILL")" 'print the line under `Also needs you:` instead')" yes
 
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

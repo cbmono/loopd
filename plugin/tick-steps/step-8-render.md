@@ -57,9 +57,8 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
    `> warning:` line under the row (every `--note` is one `  > ` line, in order), and itself never calls `gh`.
    The `--merge` value ends ` · head <sha>`, the head review-next.sh judged; the human's merge
    command is built from it at print time, never by you: `needs-you-block.sh`, which `whats-up.sh` and
-   `tick-reap.sh` print unchanged, puts `merge-line.sh`'s line under each merge row, and where your report names a merge row it
-   relays the line `${CLAUDE_PLUGIN_ROOT}/scripts/merge-line.sh <pr url> <head>` printed for it,
-   unchanged — the command, or its note and no command. Under `yolo` pass it only
+   `tick-reap.sh` print unchanged, puts `merge-line.sh`'s line under each merge row; your report names no
+   `AWAITING.md` row. Under `yolo` pass `--merge` only
    where step 4 left the merge to the owner. A QA disagreement needs no flag: step 4's
    `qa-disagreement.sh` wrote it as a `Q<n>` entry, which renders as any `answer` row.
 

@@ -432,9 +432,9 @@ Three parts, in this order, and nothing else:
    outcome, never the steps.
 2. **`Blocking:`** — only when something is. Absent when nothing is: a line saying nothing
    is blocking is refused.
-3. **`Needs you:`** — a numbered list holding everything that awaits the human, omitted
-   when nothing does; a list of `AWAITING.md` rows only may carry their stored ids instead
-   (`- #7 …`, as `needs-you-block.sh` renders them for `tick-reap.sh`), never both forms. One line per item, each part checked:
+3. **`Needs you:`** — a numbered list of what awaits the human **outside `AWAITING.md`**,
+   omitted when nothing does. **Never an `AWAITING.md` row** (`- #7 …`, refused as `relayed`):
+   `tick-reap.sh` and the launcher print that queue unchanged. One line per item, each part checked:
    - **one action, in the imperative** — `Merge [<repo>#<n>](<url>)`, never "the PR needs
      attention", and never two actions joined by "then";
    - **EVERY ITEM IN THE "AWAITS THE HUMAN" PART CARRIES A URL OR A PATH — and an item that
@@ -450,12 +450,7 @@ Three parts, in this order, and nothing else:
      finished) names its trigger in words and carries no command (refused as `command`); a
      step waiting on an earlier item of the same list keeps it, a reply token is not one, and
      `--match-head-commit` takes the full 40-character SHA (a short one is refused too);
-   - **a merge command is relayed from `merge-line.sh` unchanged, never written by you** — the
-     line `${CLAUDE_PLUGIN_ROOT}/scripts/merge-line.sh <pr url> <head>` prints for the merge
-     row's PR and the head its `--merge` value stores (step 8); its note, when it prints one,
-     replaces the command;
-   - **never `AWAITING.md`'s all-at-once line** — `/loopd:whats-up` prints it to the human,
-     and an unnumbered line in the list is refused.
+   - **never `AWAITING.md`'s all-at-once line** — an unnumbered line in the list is refused.
 
 **The trigger list is a detector, not the rule.** It reads once, after, when, until, held and
 waiting in the action clause before ` — `; a wait worded otherwise ("not yet", "if") clears.

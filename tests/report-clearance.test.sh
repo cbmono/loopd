@@ -117,6 +117,7 @@ ok "a full SHA, a substitution and a variable clear"     "$(verdict clean-full-s
 
 echo "-- a COST: line has one producer, tick-reap.sh"
 ok "a COST: trailer is refused"                  "$(verdict c10-cost-line.md)" "1 cost"
+ok "an AWAITING.md row (- #<id>) is refused"     "$(verdict c11-relayed-awaiting-row.md)" "1 relayed"
 ok "…and anywhere else in the report"            "$(printf 'COST: 1 tokens\nTick 1 merged nothing.\n' | "$SCRIPT" --body-file - | grep -c '^REFUSED cost:')" 1
 ok "…and in bold or as a list item"              "$(printf 'Tick 1 merged nothing.\n**COST:** 1 tokens\n- COST: 2 tokens\n' | "$SCRIPT" --body-file - | grep -c '^REFUSED cost:')" 2
 ok "…the shipped text allows BOARD: and OUTCOME: lines only, no cost line" \
