@@ -2,6 +2,8 @@
 #
 # resolve-reviewer.test.sh — resolve-reviewer.sh: the tracked `reviewers` entry wins, else
 # CodeRabbit only on repo evidence, else qa; unknown is exit 2, never qa. Exit 0 = all pass.
+# Every config a case resolves is also asked `--configured` and compared, on stdout and exit
+# code, with `plugin/core shadow reviewer` (no Python 3.15: UNKNOWN, a SKIP locally, a failure in CI).
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -32,7 +34,17 @@ TAB="$(printf '\t')"
 QA="qa${TAB}qa-reviewer${TAB}-"
 CR="coderabbit${TAB}coderabbitai${TAB}@coderabbitai review"
 reset() { rm -rf "$I" "$GHFIX"/*; mkdir -p "$I"; local c="${1:-}"; [ -n "$c" ] || c='{}'; printf '%s\n' "$c" > "$I/instance.config.json"; }
-res() { local o rc; o="$(bash "$SH" --instance "$I" "${1-acme/widget}" 2>"$TMP/err")"; rc=$?; printf '%s rc=%s' "$o" "$rc"; }
+py="$("$REPO/plugin/scripts/loopd-python" --no-write 2>/dev/null)" || py=""
+LOG="$TMP/log"; mkdir -p "$LOG"
+shadowed() { # <repo> — the config in $I through --configured and through the core, into $LOG
+  local rc
+  [ -n "$py" ] || return 0
+  bash "$SH" --instance "$I" --configured "$1" > "$TMP/bash.out" 2>/dev/null; rc=$?
+  "$py" -I -X "pycache_prefix=$TMP/pyc" "$REPO/plugin/core" shadow --instance "$I" --script fixtures/resolve-reviewer \
+    --log-dir "$LOG" --bash-out "$TMP/bash.out" --bash-rc "$rc" reviewer --configured "$1" </dev/null
+  echo "$rc" >> "$TMP/shadowed"
+}
+res() { local o rc; o="$(bash "$SH" --instance "$I" "${1-acme/widget}" 2>"$TMP/err")"; rc=$?; printf '%s rc=%s' "$o" "$rc"; shadowed "${1-acme/widget}"; }
 calls() { [ -f "$GHFIX/calls" ] && wc -l < "$GHFIX/calls" | tr -d ' ' || echo 0; }
 days_ago() { jq -nr --argjson d "$1" 'now - $d * 86400 | floor | todate'; }
 gql() { # <yaml?> <pr json array>
@@ -156,6 +168,24 @@ git -C "$TMP/r" worktree add -q "$TMP/w" -b x >/dev/null 2>&1
 printf '%s\n' "$I" > "$TMP/r/.git/loopd-bundle"
 ok "…or a marked worktree's bundle" "$(cd "$TMP/w" && CLAUDE_PROJECT_DIR= cres acme/widget | cut -f1)" configured
 ok "no bundle found -> exit 2" "$(cd "$TMP" && CLAUDE_PROJECT_DIR= cres acme/widget)" " rc=2"
+
+echo "== the cases above, bash --configured against plugin/core shadow reviewer =="
+if [ -z "$py" ]; then
+  echo "        divergences: UNKNOWN (no Python 3.15 or newer: plugin/scripts/loopd-python exit 3)"
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then printf '  FAIL  no Python 3.15 or newer — required in CI\n'; fail=$((fail+1))
+  else printf '  SKIP  no Python 3.15 or newer\n'; fi
+else
+  rec="$(cat "$LOG"/*.jsonl)"
+  echo "        divergences: $(jq -s 'last | .div' <<<"$rec") over $(jq -s 'last | .runs' <<<"$rec") calls"
+  jq -c 'select(.k == "div") | {key, bash, core}' <<<"$rec" | sed 's/^/        /'
+  ok "every resolved case ran in shadow" "$(jq -s 'last | .runs' <<<"$rec")" "$(grep -c . "$TMP/shadowed")"
+  ok "…with exit codes 0, 1, 2 and 4 among them" "$(LC_ALL=C sort -u "$TMP/shadowed" | tr '\n' ' ')" "0 1 2 4 "
+  ok "zero divergences" "$(jq -s 'last | .div' <<<"$rec")" 0
+  mkdir -p "$TMP/plog"; printf 'qa\tqa-reviewer\t-\n' > "$TMP/bash.out"
+  "$py" -I -X "pycache_prefix=$TMP/pyc" "$REPO/plugin/core" shadow --instance "$I" --script planted \
+    --log-dir "$TMP/plog" --bash-out "$TMP/bash.out" --bash-rc 0 reviewer --configured acme/widget </dev/null
+  ok "a planted difference is counted by the same comparison" "$(cat "$TMP/plog"/*.jsonl 2>/dev/null | jq -s 'last | .div')" 1
+fi
 
 echo
 echo "resolve-reviewer.test: $pass passed, $fail failed"

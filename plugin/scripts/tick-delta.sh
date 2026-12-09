@@ -678,7 +678,8 @@ wait_login() { # <owner>/<repo> -> sets WLOGIN (configured reviewer's login, `-`
   case "$WCACHE" in *$'\n'"$k"$'\t'*) l="${WCACHE#*$'\n'"$k"$'\t'}"; l="${l%%$'\n'*}"; WLOGIN="${l%%$'\t'*}"; WTRIG="${l#*$'\t'}"; return 0 ;; esac
   l=-$'\t'
   if grep -qs '"reviewers"' "$inst/instance.config.json"; then
-    l="$(bash "$RESOLVE_REVIEWER" --instance "$inst" --configured "$1" 2>"$PERR")"; rc=$?
+    l="$(bash "$SHIM" --instance "$inst" --script scripts/tick-delta.sh reviewer --configured "$1" -- \
+           bash "$RESOLVE_REVIEWER" --instance "$inst" --configured "$1" 2>"$PERR")"; rc=$?
     case $rc in
       0) case "$l" in configured$'\t'*$'\t'*) l="${l#*$'\t'}" ;; *) l=-$'\t' ;; esac ;;
       1) l=-$'\t' ;;

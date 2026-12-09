@@ -1,6 +1,10 @@
-"""resolve-config.sh's raw answer, no defaults applied. The key list is config.schema.json."""
+"""resolve-config.sh's raw answer, no defaults applied, and the reviewer registry: the tracked
+`reviewers` entry as resolve-reviewer.sh --configured answers it. The key list is
+config.schema.json."""
 
 import json
+import re
+import string
 from collections.abc import Sequence
 from pathlib import Path
 from typing import Literal
@@ -15,6 +19,13 @@ HELP = """# resolve-config.sh — the ONE implementation of the two-file config 
 #          resolve-config.sh [--instance DIR] --json <key> [<entry>]
 #          resolve-config.sh [--instance DIR] --dump
 """
+
+SCHEMA = Path(__file__).resolve().parent / "config.schema.json"
+FILES = {"tracked": LAYERS[:1], "local": LAYERS[1:], "either": LAYERS}
+REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
+LOGIN = re.compile(r"[A-Za-z0-9\u017f\u212a-]+(\[[Bb][Oo][Tt]\])?")
+TRIGGER = re.compile(r"@[A-Za-z0-9-]+(\[bot\])?( [^\x00-\x1f\x7f-\x9f]{1,200})?")
+LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 
 Mode = Literal["value", "source", "json", "dump"]
 Source = str | dict[str, str]
@@ -119,3 +130,70 @@ def resolve(fx: Effects, instance: Path, args: Sequence[str]) -> tuple[int, str]
     if mode == "json":
         return (0, json.dumps(val, separators=(",", ":")) + "\n")
     return (0, render(val) + "\n")
+
+
+def files(fx: Effects, key: str) -> tuple[tuple[str, str], ...]:
+    schema = load(fx, SCHEMA)
+    keys = schema.get("keys") if isinstance(schema, dict) else None
+    spec = keys.get(key) if isinstance(keys, dict) else None
+    where = spec.get("file") if isinstance(spec, dict) else None
+    return FILES.get(where, ()) if isinstance(where, str) else ()
+
+
+def configured(fx: Effects, instance: Path, repo: str) -> tuple[int, str]:
+    if not any(REPO.fullmatch(line) for line in repo.split("\n")):
+        return (4, "")
+    layers = files(fx, "reviewers")
+    if len(layers) != 1:
+        return (2, "")
+    try:
+        text = fx.read(instance / layers[0][1])
+        doc = None if text is None else json.loads(text.removeprefix("\ufeff"))
+    except OSError, ValueError:
+        return (2, "")
+    if not isinstance(doc, dict):
+        return (2, "")
+    table = {} if doc.get("reviewers") is None else doc["reviewers"]
+    if not isinstance(table, dict):
+        return (2, "")
+    want = repo.translate(LOWER)
+    found = [v for k, v in table.items() if v is not None and k.translate(LOWER) == want]
+    if not found:
+        return (1, "")
+    if len(found) > 1:
+        return (2, "")
+    entry = found[0]
+    if entry == "qa":
+        return (0, "qa\tqa-reviewer\t-\n")
+    login = entry.get("login") if isinstance(entry, dict) else None
+    trigger = entry.get("trigger") if isinstance(entry, dict) else None
+    if not isinstance(login, str) or not LOGIN.fullmatch(login):
+        return (2, "")
+    if not isinstance(trigger, str) or not TRIGGER.fullmatch(trigger):
+        return (2, "")
+    return (0, f"configured\t{login.translate(LOWER).removesuffix('[bot]')}\t{trigger}\n")
+
+
+def reviewer(fx: Effects, instance: Path, args: Sequence[str]) -> tuple[int, str]:
+    flags = {"--configured": False, "--each": False}
+    repos: list[str] = []
+    rest = list(args)
+    while rest:
+        arg = rest.pop(0)
+        if arg == "--instance":
+            if not rest:
+                return (4, "")
+            instance = Path(rest.pop(0))
+        elif arg in flags:
+            flags[arg] = True
+        elif arg.startswith("-"):
+            return (4, "")
+        else:
+            repos.append(arg)
+    if flags["--each"]:
+        rows = [(repo, *configured(fx, instance, repo)) for repo in repos]
+        return (0, "".join(f"{repo}\t{code}\t{out.rstrip('\n')}\n" for repo, code, out in rows))
+    if any(repos[:-1]):
+        return (4, "")
+    code, out = configured(fx, instance, repos[-1] if repos else "")
+    return (2 if code == 1 and not flags["--configured"] else code, out)
