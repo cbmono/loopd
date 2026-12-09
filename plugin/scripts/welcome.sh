@@ -1184,7 +1184,7 @@ check_ledger_union() {
   git_ok "$ROOT" && [ -f "$BIN/lib/union-merge.sh" ] && [ -f "$BIN/lib/tick-ledger.sh" ] || return 0
   . "$BIN/lib/union-merge.sh" && . "$BIN/lib/tick-ledger.sh" || return 0
   shard="$(tick_ledger_target "$ROOT")" && [ "$shard" != "$AB_LEDGER" ] || return 0
-  a="$(mktemp "${TMPDIR:-/tmp}/loopd-welcome.XXXXXX")" || return 0
+  a="$(mktemp "${TMPDIR:-/tmp}/${PLUGIN_NAME}-welcome.XXXXXX")" || return 0
   v="$( (cd "$ROOT" && union_attrs "$a") && git -C "$ROOT" -c core.attributesFile="$a" check-attr merge -- "$shard" | sed 's/.*: //')"
   rm -f "$a"
   [ "$v" = union ] || warn "$shard merges as '${v:-unknown}', not union — a .gitattributes line overrides it; drop that line, then /${PLUGIN_NAME}:update"
