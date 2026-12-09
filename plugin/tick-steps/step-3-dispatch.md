@@ -317,6 +317,14 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    refused at the cap (exit 1), move the oldest entries out of the field into `# Notes`
    yourself, so the next round has a slot to record one.
 
+   **A task unblocked from a park.** Before its round, run
+   `${CLAUDE_PLUGIN_ROOT}/scripts/park-session.sh recheck <task-path>` on every `ready` task
+   you dispatch. It re-reads the parked session and the PRs from `branch:`: **exit 1**
+   (the session reads live, so the row says `session back: <state>` and stopping it is the
+   owner's; a PR merged, recorded with `in-review`; a PR closed with none open) wrote the
+   task back, dispatch nothing for it. **Exit 2** is unknown: skip it this tick. **Exit 0**
+   with a line: copy that `parked:` note into the brief, verbatim, under `## Parked session`.
+
    **Late critique notes.** Copy every `* <ISO 8601> next round: …` line under the task's
    `# Notes` with no `* DISPATCH` line after it into the brief, verbatim, under
    `## Late critique notes`: a critique concern taken as a yolo default after promotion

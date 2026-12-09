@@ -98,8 +98,8 @@ blocked session. This is for background sessions only: interactive ones keep the
    with `gh pr create --draft`, so a round that stops early still leaves a PR whose body
    clears. **Leave the task's `pr:` unset while it is a draft**: `check-dispatch.sh` lists
    the draft from `branch:` as UNRECORDED (exit 5), and a recorded `pr:` reads as finished
-   work. A resumed round that finds the draft edits it (`gh pr edit --body-file`), never
-   opens a second. **Flip each row to `✓`** with its command and result as you verify
+   work. Any round that finds a draft from its branch continues it (`gh pr edit --body-file`),
+   never opens a second. **Flip each row to `✓`** with its command and result as you verify
    it, **then `pr-body-clearance.sh --write-tally <body-file>` writes the heading's tally**
    (never count it by hand), through `gh pr edit --body-file` after a fresh `--body-file` check, and **rewrite
    both generator placeholders** — the heading's `not yet verified` reason and

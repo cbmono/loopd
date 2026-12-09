@@ -70,6 +70,7 @@ new-project-form.sh writing keeps and removes the new-project form file
 normalise-config.sh writing --apply rewrites and stages the tracked config
 open-project-match.sh read-only
 papercuts.sh writing appends to knowledge/papercuts.md
+park-session.sh writing park and recheck write a task doc's status and one note
 plugin-name.sh read-only
 pr-body-clearance.sh writing records a clearance receipt for the PR it reads
 pr-body-from-criteria.sh read-only

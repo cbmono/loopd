@@ -4,7 +4,8 @@
 #
 #   Usage: unblock.sh [--instance DIR] [--no-publish] <task-doc> [--decision | --grant <words>...]
 #
-# No --decision: print last_blocker and the escalation note, write nothing. With one: a
+# No --decision: print the current `parked:` note (park-session.sh), else last_blocker, and the
+# escalation note, write nothing. With one: a
 # `# Notes` line stamped `by <login>`, stall_count 0, status ready, committed as the human.
 # --grant: only the `grant — (at <status>) …` line, on any status, committed and pushed the same way.
 # --no-publish: the write only, no commit, push or rebuild (answer.sh --no-publish passes it).
@@ -59,7 +60,8 @@ status="$(fm status)"
 
 if [ "$decided" -eq 0 ]; then
   echo "$task is blocked."
-  echo "Last blocker: $(fm last_blocker)"
+  parked="$(bash "$HERE/park-session.sh" note "$doc" 2>/dev/null)" || parked=""
+  echo "Last blocker: ${parked:-$(fm last_blocker)}"
   note="$(grep -E '^- \*\*Stalled [0-9]+/[0-9]+ rounds' "$doc" | tail -n1)"
   echo "Escalation: ${note:-none recorded}"
   exit 0

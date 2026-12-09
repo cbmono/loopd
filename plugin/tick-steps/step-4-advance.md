@@ -211,11 +211,14 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    and a `--bg` session parks `blocked` on it with no turn taken (three times on
    2026-10-08/09). **A non-zero `full` is neither a resume nor a re-dispatch**: exit 1
    (more than one session matches) and exit 2 (none, or unknown) on a `gone` or ended
-   session with no PR **set the task `blocked`** and write one `# Notes` line `parked:
-   agent-sessions.sh full exit <n> on <the recorded session>` — `tick-delta.sh` reads only
-   an `in-progress` task as unmonitored, so the park stops waking the loop and renders as
-   the unblock row; with a PR, either exit leaves the task as it is. Either way, name it in
-   the tick report and surface it as a 🔴 item. Unchanged: the resume, an unreconciled
+   session of a `ready`/`in-progress` task with an empty `pr:` run
+   `${CLAUDE_PLUGIN_ROOT}/scripts/park-session.sh park <task-doc> <n> <the recorded session>`.
+   It lists PRs from `branch:`, reads their checks through `required-checks.sh --checks-only`
+   and writes `status: blocked` plus one `parked:` note naming the PR, `draft`/`open` and the
+   checks, so the unblock row names them; the owner's unblock starts a fresh round on the
+   kept branch. `tick-delta.sh` reads only an `in-progress` task as unmonitored, so the park
+   stops waking the loop. Exit 1 (an `in-review` task, or a `pr:` recorded) leaves the task
+   as it is. Either way, name it in the tick report and surface it as a 🔴 item. Unchanged: the resume, an unreconciled
    dispatch (below) and a `state` exit 2 (the table above). Resume only a session
    `agent-sessions.sh state` calls `done`, or `stopped` after the tick's own stop of a
    recorded round, a hand-off or a stalled stop — never one still `blocked` or `working`. **Read the id off what
