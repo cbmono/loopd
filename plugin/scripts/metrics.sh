@@ -228,6 +228,11 @@ while read -r o r n; do
 done < "$work/named" | sort > "$work/unread"
 awk -v n="${METRICS_GH_MAX_PRS:-20}" 'NR <= n + 0' "$work/unread" > "$work/due"
 [ -s "$work/due" ] || [ ! -s "$work/unread" ] || ghfail=true
+EACH='rr="$1"; root="$2"; shift 2; for x; do l="$(bash "$rr" --instance "$root" --configured "$x" 2>/dev/null)"; printf "%s\t%s\t%s\n" "$x" "$?" "$l"; done'
+repos=(); while read -r x; do repos+=("$x"); done < <(awk '{print $2 "/" $3}' "$work/due" | sort -u)
+: > "$work/reviewers"
+[ "${#repos[@]}" -eq 0 ] || bash "$HERE/core-shim.sh" --instance "$root" --script scripts/metrics.sh reviewer --each "${repos[@]}" -- \
+  bash -c "$EACH" resolve-reviewer "$HERE/resolve-reviewer.sh" "$root" "${repos[@]}" > "$work/reviewers" 2>/dev/null
 while read -r _ o r n; do
   f="$cache/${o}__${r}__$n.json"
   put "$f" --arg t "$now" '.read_at = $t' || { ghfail=true; continue; }
@@ -243,8 +248,8 @@ while read -r _ o r n; do
         | map(select(. != null and ($m == null or . <= $m))) | max)}' 2>/dev/null)" \
     && put "$f" --argjson p "$p" '.pr = $p' || { ghfail=true; continue; }
   [ "$(jq -r .pr.state "$f")" = MERGED ] || continue
-  RV=(); line="$(bash "$HERE/resolve-reviewer.sh" --instance "$root" --configured "$o/$r" 2>/dev/null)" \
-    && case "$line" in "configured	"*) line="${line#configured	}"; RV=(--reviewer "${line%%	*}") ;; esac
+  RV=(); line="$(K="$o/$r" awk -F '\t' '$1 == ENVIRON["K"] && $2 == 0 && $3 == "configured" { print $4; exit }' "$work/reviewers")"
+  [ -z "$line" ] || RV=(--reviewer "$line")
   jq -e '.quality | objects' "$f" >/dev/null 2>&1 \
     || bash "$HERE/pr-quality.sh" --repo "$o/$r" --pr "$n" --cache "$cache" ${RV[@]+"${RV[@]}"} >/dev/null 2>&1 || ghfail=true
   jq -e '.rounds.coderabbit | numbers' "$f" >/dev/null 2>&1 \

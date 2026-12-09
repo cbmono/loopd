@@ -136,6 +136,21 @@ day-14 read (task-013) names it and reads it there.
   `service-doc.sh`, classed read-only.
 - `on` reads as `shadow` for `core.state` until the flip: the bash still answers.
 
+## `core.reviewer` (task-010)
+
+- `plugin/core/config.py` answers `resolve-reviewer.sh --configured`: the entry of the tracked
+  `reviewers` key for one repo, from the file `config.schema.json` names for that key, on the
+  same stdout and exit code (0 entry, 1 none, 2 unknown, 4 usage).
+- It keeps the bash rules: keys match case-insensitively (ASCII only), two matches are exit 2,
+  a null entry is absence, and only the matched entry is validated.
+- Detection, its 24 h cache and the vendor table in `review-clearance.sh` stay bash. Without
+  `--configured` and with no entry the core answers 2, never a detection.
+- Only `tick-delta.sh` (one call per repo) and `metrics.sh` (one `--each` call for every due
+  repo, each answered as `<repo>\t<exit>\t<line>`) shadow it. `resolve-reviewer.sh`, its four
+  gate callers and the `review-request.sh` hook do not reach the core.
+- The seed ships `core.reviewer` as `off`. A bundle stamped before that has no entry, which
+  reads `shadow`.
+
 ## The interpreter and the gate scripts
 
 **Resolver exits (Q4, D9).**
