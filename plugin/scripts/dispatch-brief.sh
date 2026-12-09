@@ -29,7 +29,8 @@ KNOWLEDGE_HEADING='## Knowledge'
 
 usage() { sed -n '2,13p' "$0" >&2; exit 2; }
 
-fm_block() { # <file> — the frontmatter, or exit 3/4 for a shape we will not read
+fm_block() { cs_read block_strict file "$1" -- bash_block "$1"; }
+bash_block() { # <file> — the frontmatter, or exit 3/4 for a shape we will not read
   awk '
     NR==1 && $0!="---" { bad=3; exit }
     /^---$/ { n++; if (n==2) { closed=1; exit } ; next }
@@ -102,6 +103,8 @@ if [ -z "$INSTANCE" ]; then
     d="$(dirname "$d")"
   done
 fi
+. "$BIN/lib/core-state.sh" 2>/dev/null || { cs_begin() { :; }; cs_flush() { :; }; cs_read() { while [ "$1" != -- ]; do shift; done; shift; "$@"; }; }
+cs_begin scripts/dispatch-brief.sh "$INSTANCE"
 
 FM=""; fm_rc=0
 FM="$(fm_block "$TASK")" || fm_rc=$?

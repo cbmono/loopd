@@ -71,7 +71,8 @@ canon() { ( cd "$1" 2>/dev/null && pwd -P ); }
 # Exit 3 when the file does not open with `---`, 4 when it opens and never closes — an
 # unterminated block would return the whole file and read a `branch:` line in the BODY
 # as frontmatter.
-fm_block() {
+fm_block() { cs_read block_strict file "$1" -- bash_block "$1"; }
+bash_block() {
   awk '
     NR==1 && $0!="---" { bad=3; exit }
     /^---$/ { n++; if (n==2) { closed=1; exit } ; next }
@@ -82,7 +83,8 @@ fm_block() {
 
 # The FIRST occurrence only — a repeated key judged from the later value is the bug
 # push-state.sh had. awk, not `sed | head`, so no stage can SIGPIPE under pipefail.
-fm_scalar() { # <frontmatter> <key>
+fm_scalar() { cs_read reclaim_scalar text "$1" "$2" -- bash_scalar "$@"; }
+bash_scalar() { # <frontmatter> <key>
   printf '%s\n' "$1" | awk -v k="$2" '
     !got && index($0, k ":") == 1 {
       v = substr($0, length(k) + 2)
@@ -96,7 +98,8 @@ fm_scalar() { # <frontmatter> <key>
 
 # Every http(s) URL under a list key, inline (`pr: [ a, b ]`) or block (`pr:` then
 # `  - a`). Shape-tolerant: the PM and the role agents both append here.
-fm_list_urls() { # <frontmatter> <key>
+fm_list_urls() { cs_read reclaim_urls text "$1" "$2" -- bash_list_urls "$@"; }
+bash_list_urls() { # <frontmatter> <key>
   printf '%s\n' "$1" | awk -v k="$2" '
       index($0, k ":") == 1 { grab = 1; print; next }
       grab && /^[[:space:]]/ { print; next }
@@ -123,6 +126,8 @@ esac
 rel="${abs#"$root"/}"
 [ -f "$rel" ] || fatal "no such task document: $TARGET"
 
+. "$HERE/lib/core-state.sh" 2>/dev/null || { cs_begin() { :; }; cs_flush() { :; }; cs_read() { while [ "$1" != -- ]; do shift; done; shift; "$@"; }; }
+cs_begin scripts/reclaim-worktree.sh "$root"
 fm=""; rc=0
 fm="$(fm_block "$rel")" || rc=$?
 [ "$rc" -eq 0 ] || fatal "$rel has no readable YAML frontmatter — refusing rather than

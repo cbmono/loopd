@@ -131,6 +131,10 @@ plugin/core/
 plugin/scripts/loopd-python
 plugin/scripts/forge-pr.sh
 plugin/scripts/forge-cache.sh
+plugin/scripts/lib/core-state.sh
+plugin/scripts/core-shim.sh
+plugin/scripts/core-shadow.sh
+plugin/scripts/lib/state-adapters.sh
 "
 
 usage() {

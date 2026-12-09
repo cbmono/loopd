@@ -33,7 +33,8 @@ usage() {
 # opens but never closes — the same reader check-dispatch.sh and task-owner.sh use, for
 # the same reason: an unterminated block returns the whole file, and a `status:` line in
 # the BODY would then be read as the record.
-fm_block() {
+fm_block() { cs_read block_strict file "$1" -- bash_block "$1"; }
+bash_block() {
   awk '
     NR==1 && $0!="---" { bad=3; exit }
     /^---$/ { n++; if (n==2) { closed=1; exit } ; next }
@@ -196,6 +197,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/core-state.sh" 2>/dev/null || { cs_begin() { :; }; cs_flush() { :; }; cs_read() { while [ "$1" != -- ]; do shift; done; shift; "$@"; }; }
+cs_begin scripts/stall-counter.sh
 FM=""; fm_rc=0
 FM="$(fm_block "$TASK")" || fm_rc=$?
 [ "$fm_rc" -eq 0 ] || {

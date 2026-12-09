@@ -108,7 +108,10 @@ task="${tasks[0]}"
 [ -f "$task" ] && [ -r "$task" ] || { echo "session-handoff: no readable task document: $task" >&2; exit 2; }
 
 fm="$(awk 'NR==1 && $0!="---" {exit} /^---$/ {n++; if (n==2) exit; next} n==1' "$task")"
-fmval() { printf '%s\n' "$fm" | sed -n "s/^$1:[[:space:]]*//p" | head -1 | sed 's/[[:space:]]#.*$//' | tr -d '"'"'"' '; }
+. "$HERE/lib/core-state.sh" 2>/dev/null || { cs_begin() { :; }; cs_flush() { :; }; cs_read() { while [ "$1" != -- ]; do shift; done; shift; "$@"; }; }
+cs_begin scripts/session-handoff.sh
+fmval() { cs_read handoff_val text "$fm" "$1" -- bash_val "$1"; }
+bash_val() { printf '%s\n' "$fm" | sed -n "s/^$1:[[:space:]]*//p" | head -1 | sed 's/[[:space:]]#.*$//' | tr -d '"'"'"' '; }
 status="$(fmval status)"; sid="$(fmval session)"
 # The store is the BUNDLE's (`<root>/projects/<slug>/tasks/<doc>`), wherever this runs from.
 tdir="$(dirname "$task")"; root="$(cd "$tdir/../../.." 2>/dev/null && pwd)"

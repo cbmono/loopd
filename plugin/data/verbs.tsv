@@ -3,6 +3,8 @@ version	agent	-
 shadow	agent	-
 config	agent	-
 forge	agent	-
+state	agent	-
+export	agent	-
 promote	human	promote.sh
 answer	human	answer.sh
 unblock	human	unblock.sh

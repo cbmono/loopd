@@ -149,11 +149,13 @@ READER="$SCRIPTS/script-classes.sh"
 ok "the shim and the runner are classed writing, so no read-only script may reach them" \
   "$("$READER" writing | grep -cxE 'core-(shim|shadow)\.sh')" 2
 WRAPPERS=" plugin/hooks/worktree-create.sh plugin/scripts/tick-delta.sh plugin/scripts/dispatch-brief.sh plugin/scripts/kb-migrate.sh
- plugin/scripts/kb-sync.sh "
+ plugin/scripts/kb-sync.sh plugin/scripts/lib/core-state.sh "
 WRAPPERS="$(printf '%s' "$WRAPPERS" | tr '\n' ' ')"
-strays() { # <tree> — scripts and hooks naming the shim or the runner that are not a shadowed cfg() wrapper
+strays() { # <tree> — scripts and hooks naming the shim or the runner that are not a cfg() wrapper or the state seam
   (cd "$1" && grep -rlE 'core-(shim|shadow)\.sh' plugin/scripts plugin/hooks 2>/dev/null) | LC_ALL=C sort | while IFS= read -r f; do
     case "$f" in plugin/scripts/core-shim.sh|plugin/scripts/core-shadow.sh) continue ;; esac
+    [ "$f" != plugin/scripts/required-checks.sh ] || [ -z "$(grep -E 'core-(shim|shadow)\.sh' "$1/$f" | grep -v '^plugin/scripts/')" ] || echo "$f"
+    [ "$f" != plugin/scripts/required-checks.sh ] || continue
     case "$WRAPPERS" in *" $f "*) ;; *) echo "$f" ;; esac
   done
 }
@@ -173,7 +175,7 @@ gated() { # <tree> — what the gate scripts reach of the shim, the resolver or 
     reach "$1" "plugin/scripts/$s.sh" | grep -E 'core-(shim|shadow)\.sh$|/loopd-python$|^plugin/core/' | sed "s#^#$s.sh -> #"
   done
 }
-ok "nothing but a shadowed cfg() wrapper or tick-delta.sh names the shim" "$(strays "$REPO")" ""
+ok "nothing but a shadowed cfg() wrapper, tick-delta.sh or lib/core-state.sh names the shim" "$(strays "$REPO")" ""
 ok "promote, answer, add-task, unblock and reply reach no shim, resolver or core file" "$(gated "$REPO")" ""
 ok "…and the walk from reply.sh reaches the four it drives" \
   "$(reach "$REPO" plugin/scripts/reply.sh | grep -cxE 'plugin/scripts/(promote|answer|unblock|add-task)\.sh')" 3

@@ -6,13 +6,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from effects import RealEffects
-from shadow import Request, shadow
+from shadow import Request, batch, shadow
 from verbs import SHADOW, VERBS, Result, load, refusal
 
 USAGE = """usage: core --version
        core [--instance DIR] <verb> [arg...]
        core shadow --script NAME --log-dir DIR --bash-out FILE --bash-rc N
-                   [--instance DIR] <verb> [arg...]"""
+                   [--instance DIR] <verb> [arg...]
+       core shadow --script NAME --log-dir DIR --batch VERB <capture>..."""
 SHADOW_OPTIONS = {"script", "log-dir", "bash-out", "bash-rc"}
 
 
@@ -31,10 +32,17 @@ def main(argv: Sequence[str]) -> int:
     if shadowed:
         more, rest = options(rest[1:])
         opts |= more
-    if not rest or rest[0].startswith("-") or (shadowed and not opts.keys() >= SHADOW_OPTIONS):
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    batched = shadowed and "batch" in opts
+    if batched and (not opts.keys() >= {"script", "log-dir"} or opts["batch"] not in VERBS):
         print(USAGE, file=sys.stderr)
         return 2
-    name, args = rest[0], rest[1:]
+    if not batched and (
+        not rest or rest[0].startswith("-") or (shadowed and not opts.keys() >= SHADOW_OPTIONS)
+    ):
+        print(USAGE, file=sys.stderr)
+        return 2
+    name, args = (opts["batch"], rest) if batched else (rest[0], rest[1:])
     fx = RealEffects()
     registry = load(fx)
     for verb in [SHADOW, name] if shadowed else [name]:
@@ -42,6 +50,9 @@ def main(argv: Sequence[str]) -> int:
         if why is not None:
             print(f"core: {why}", file=sys.stderr)
             return 2
+    if batched:
+        captures = [Path(a) for a in args]
+        return batch(fx, name, opts["script"], captures, Path(opts["log-dir"]), now)
     spec = VERBS.get(name)
     if spec is None:
         print(f"core: unknown verb: {name}", file=sys.stderr)
@@ -64,7 +75,7 @@ def main(argv: Sequence[str]) -> int:
         stdin=stdin,
         bash=Result(int(opts["bash-rc"]), bash_out),
         log_dir=Path(opts["log-dir"]),
-        now=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        now=now,
     )
     return shadow(fx, VERBS, request)
 

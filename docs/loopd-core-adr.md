@@ -44,9 +44,11 @@ One package, `plugin/core`. Each module has one job.
 - **Entry point.** `loopd tick` becomes the one entry point. It shells out to every bash script
   not yet ported. Until it exists, `tick-begin.sh`, `tick-end.sh` and `dispatch-pass.sh` stay
   the entry and the core is reached only through the shim.
-- **Cached state.** `loopd export` writes `.loopd/state.json`, keyed by git `HEAD` plus the
-  mtimes of dirty files. A changed key means a rebuild. It holds task state (task-005, D28) and
-  never config (D14) or PR state (D6).
+- **Cached state.** `loopd export` (`plugin/core export`) writes `.loopd/.core/state.json`
+  atomically in a self-ignoring directory, keyed by git `HEAD` plus a content hash of each dirty
+  task document (a hash, not an mtime, so an edit inside the same second still moves the key). A
+  changed key means a rebuild. It holds task state (task-005, D28) and never config (D14) or PR
+  state (D6).
 - **No long-lived server.** Every call is one process that exits. No daemon, no socket.
 - **Lock and reaper kept.** The `O_EXCL` tick lock (`tick-lock.sh`, `set -o noclobber`) and
   the reaper (`tick-reap.sh`) stay bash. The reaper closes a dead tick's entry through
@@ -111,6 +113,29 @@ day-14 read (task-013) names it and reads it there.
   them, so no hot-path hook runs Python.
 - SC1 counts the shim's callers once the bash `cfg()` definitions are deleted.
 
+## `core.state` (task-005, D20)
+
+- `plugin/core/state.py` parses a task document once: shape, head, body, the first value of each
+  key, its continuation lines and its list items. The lifecycle table is data there too, and no
+  core transition enters `ready`.
+- Each ported reader keeps its name and its quirk in a bash adapter,
+  `plugin/scripts/lib/state-adapters.sh`, over that parse. `lib/core-state.sh` captures each
+  call's stdout, exit code and document (a file by its path) with shell builtins alone; at the
+  script's exit one detached `core-shadow.sh batch` resolves the interpreter, parses every
+  captured document still unchanged since its read once, runs the adapters and records one `run`
+  line per batch. A changed document is left out, never counted as a divergence.
+- The timing guard runs `question-sweep.sh`, a shadowed reader, 20 times off and 20 at shadow on
+  `tests/fixtures/bundle/`, and the median may rise 15 percent of the off median at most
+  (task-005 Q21: the seam's cost scales with the runner, so 25 ms absolute failed on slow
+  runners at 9 to 12 percent); `tick-delta.sh` stays off
+  shadow until task-016 (task-005 Q15).
+- 11 of the 33 definitions shadow, in 8 scripts: `dispatch-brief.sh`, `do-not-repeat.sh`,
+  `kb-apply.sh` (2), `ledger.sh`, `question-sweep.sh`, `reclaim-worktree.sh` (3),
+  `session-handoff.sh` and `stall-counter.sh`. Excluded: `agent-usage.sh` `fmt()`, a formatter;
+  the 18 in the 12 scripts the gate scripts reach; `deploy-mode.sh`, `kb-stale.sh` and
+  `service-doc.sh`, classed read-only.
+- `on` reads as `shadow` for `core.state` until the flip: the bash still answers.
+
 ## The interpreter and the gate scripts
 
 **Resolver exits (Q4, D9).**
@@ -127,11 +152,13 @@ day-14 read (task-013) names it and reads it there.
 - **Tests:** `tests/core.test.sh` skips with a named line locally when 3.15, pytest or mypy is
   missing, and fails in CI.
 
-**The four gate scripts (Q5).** `promote.sh`, `answer.sh`, `add-task.sh` and `unblock.sh`
-stay off the core **transitively** until the resolver has run with no exit 2 on every clone for
-one release. That covers every callee they reach: `decision-stamp.sh`, `build-awaiting.sh`
+**The five gate scripts (Q5).** `promote.sh`, `answer.sh`, `add-task.sh`, `unblock.sh` and
+`reply.sh` stay off the core **transitively** until the resolver has run with no exit 2 on every
+clone for one release. `reply.sh` (loopd#732, re-sequencing 2026-12-08) calls `answer.sh`,
+`promote.sh`, `commit-as.sh`, `fold-answers.sh`, `row-ids.sh`, `tick-reap.sh` and
+`merge-line.sh`, so their callees are kept off too. That covers every callee they reach: `decision-stamp.sh`, `build-awaiting.sh`
 (through `lib/rerender-awaiting.sh`), `validate-bundle.sh`, `write-snapshot.sh` and the rest.
-A test walks the four scripts' callees and fails on any call into the shim, `loopd-python` or
+A test walks the five scripts' callees and fails on any call into the shim, `loopd-python` or
 `plugin/core`.
 
 ## Executor shadow (Q8, D16)
