@@ -32,7 +32,9 @@ plugin/scripts/yolo-default.sh|decides which open questions the loop clears with
 tests/prompt-budget.test.sh|holds the prompt byte ceilings, raised only by the owner; the prompt files it budgets are not gate files
 plugin/data/verbs.tsv|the verb registry: deny-destructive.sh refuses an agent each script in its hook column, and plugin/core, which no walk follows, refuses each human verb
 plugin/core/|a prefix: every core file is gated whatever imports it, because a static walk cannot see a lazy import (docs/loopd-core-adr.md)
-plugin/scripts/loopd-python|picks the interpreter every core run uses, so an edit to it changes what runs plugin/core (loopd-core task-002 Q13)"
+plugin/scripts/loopd-python|picks the interpreter every core run uses, so an edit to it changes what runs plugin/core (loopd-core task-002 Q13)
+plugin/scripts/forge-pr.sh|the bash twin of core forge: the PR read every core.forge flag value falls back to (D3, docs/loopd-core-adr.md)
+plugin/scripts/forge-cache.sh|drops a forge tick-cache entry on the tick's own write, so no stale entry outlives it (D23, docs/loopd-core-adr.md)"
 
 mapped() { # <tree> <file> — targets reached by a lookup no directory expression shows
   local tree="$1" f="$2" w n=0

@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Literal
 
 import config
+import forge
 from effects import Effects
 
 PLUGIN = Path(__file__).resolve().parent.parent
@@ -92,7 +93,14 @@ def resolve_config(fx: Effects, instance: Path, args: Sequence[str], stdin: str)
     return Result(*config.resolve(fx, instance, args))
 
 
+def forge_verb(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Result:
+    if args[:1] != ["lines"]:
+        return Result(2, "")
+    return Result(*forge.lines(fx, instance, args[1:]))
+
+
 VERBS: dict[str, Verb] = {
     "version": Verb(read_only=True, run=version),
     "config": Verb(read_only=True, run=resolve_config),
+    "forge": Verb(read_only=True, run=forge_verb),
 }

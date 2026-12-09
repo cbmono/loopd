@@ -36,6 +36,8 @@ dispatchable-ready.sh read-only
 do-not-repeat.sh writing appends to a task's do_not_repeat
 fold-answers.sh writing moves answered questions within a task doc
 fold-terminal-answers.sh writing rewrites done and cancelled task docs
+forge-cache.sh writing drop removes a PR's entry from the forge tick cache under .loopd/.forge
+forge-pr.sh read-only
 index-kb.sh writing builds a codegraph index inside each product repo
 init-bundle.sh writing stamps the bundle, its settings and its git config
 kb-apply.sh writing applies a reflection report and commits it

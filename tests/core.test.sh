@@ -148,7 +148,7 @@ echo "== 4. who may reach the shim =="
 READER="$SCRIPTS/script-classes.sh"
 ok "the shim and the runner are classed writing, so no read-only script may reach them" \
   "$("$READER" writing | grep -cxE 'core-(shim|shadow)\.sh')" 2
-WRAPPERS=" plugin/hooks/worktree-create.sh plugin/scripts/dispatch-brief.sh plugin/scripts/kb-migrate.sh
+WRAPPERS=" plugin/hooks/worktree-create.sh plugin/scripts/tick-delta.sh plugin/scripts/dispatch-brief.sh plugin/scripts/kb-migrate.sh
  plugin/scripts/kb-sync.sh "
 WRAPPERS="$(printf '%s' "$WRAPPERS" | tr '\n' ' ')"
 strays() { # <tree> — scripts and hooks naming the shim or the runner that are not a shadowed cfg() wrapper
@@ -173,7 +173,7 @@ gated() { # <tree> — what the gate scripts reach of the shim, the resolver or 
     reach "$1" "plugin/scripts/$s.sh" | grep -E 'core-(shim|shadow)\.sh$|/loopd-python$|^plugin/core/' | sed "s#^#$s.sh -> #"
   done
 }
-ok "nothing but a shadowed cfg() wrapper names the shim" "$(strays "$REPO")" ""
+ok "nothing but a shadowed cfg() wrapper or tick-delta.sh names the shim" "$(strays "$REPO")" ""
 ok "promote, answer, add-task, unblock and reply reach no shim, resolver or core file" "$(gated "$REPO")" ""
 ok "…and the walk from reply.sh reaches the four it drives" \
   "$(reach "$REPO" plugin/scripts/reply.sh | grep -cxE 'plugin/scripts/(promote|answer|unblock|add-task)\.sh')" 3

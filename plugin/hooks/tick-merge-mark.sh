@@ -120,6 +120,7 @@ while read -r squash auto sha repo op; do
   esac
   [ -n "$repo" ] && [ "$repo" != - ] || { echo "tick-merge-mark: cannot resolve the repository of PR $num ($tick)" >&2; rc=1; continue; }
   url="https://github.com/$repo/pull/$num"
+  bash "$SC/forge-cache.sh" drop --instance "$root" "$url" 2>/dev/null
   owned=""; for t in "$root"/projects/*/tasks/*.md; do [ -f "$t" ] && names_pr "$t" "$repo" "$num" && { owned=1; break; }; done
   [ -n "$owned" ] || { echo "tick-merge-mark: no task names $url ($tick) — no marker" >&2; rc=1; continue; }
   [ "$earlier" != true ] || { echo "tick-merge-mark: $url was already merged before this command ($tick) — no marker" >&2; continue; }
