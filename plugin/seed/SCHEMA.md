@@ -740,7 +740,8 @@ row falls back to `description:` and `--check` warns.
 **unique slugs** — there are no per-user folders anywhere in the KB, because five
 `deploy-fails-in-a-worktree` files under five logins are five things no agent can cite.
 So two people filing the **same slug** is a **real conflict a human resolves**, not a merge
-accident: `kb-sync.sh` refuses to auto-resolve anything but the derived index and says so.
+accident: `kb-sync.sh` refuses to auto-resolve anything but the derived index and the
+append-only log, and says so.
 `build-kb-index.sh` and `validate-bundle.sh` both accept `author:` and warn when it is not
 a GitHub login.
 
@@ -1275,8 +1276,9 @@ the AI as a `Co-Authored-By:` trailer naming the role and the tool — human aut
 co-author, never the reverse, so `git blame` on a KB file attributes to a person.
 
 **`index.md` is never merged.** On a rebase conflict in it the sync takes neither side and
-reruns `build-kb-index.sh`. A conflict in any other file is a real collision and stops for a
-human.
+reruns `build-kb-index.sh`. The KB's log (`log.md`, `log/*.md`) merges as a union of lines,
+so two clones' appends both land. A conflict in any other file is a real collision and stops
+for a human.
 
 **Reads are bounded and never fatal.** The dispatch tick fast-forwards the mount at its
 start and a `SessionStart` hook does the same; both carry an explicit timeout (git has none

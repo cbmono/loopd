@@ -2856,6 +2856,20 @@ if [ "$FIRST_STAMP" = no ] && [ -z "${LOOPD_INIT_PASS:-}${AI_BRIDGE_INIT_PASS:-}
   fi
 fi
 
+# 5a. merge=union for the append-only logs; nothing staged (shared-bundle-two-clone-defects/task-003, D13).
+UNION=no
+[ ! -f "$BIN_DIR/lib/union-merge.sh" ] || { . "$BIN_DIR/lib/union-merge.sh" && UNION=yes; }
+ga_add() { # <file> <label>; stdin: the lines it must carry
+  local l added=0
+  while IFS= read -r l; do
+    grep -qxF -- "$l" "$1" 2>/dev/null && continue
+    [ ! -s "$1" ] || [ -z "$(tail -c 1 "$1")" ] || printf '\n' >>"$1"
+    printf '%s\n' "$l" >>"$1" && added=1
+  done
+  [ "$added" = 0 ] || echo "  wrote $2 (merge=union for the append-only logs)"
+}
+[ "$UNION" = no ] || union_lines | ga_add "$TARGET/.gitattributes" .gitattributes
+
 # 5b. The plugin version this stamp ran with, tracked with the rest of the record. The
 # banner's Update row compares it with the installed plugin and names /<plugin>:init when
 # they differ — "re-run init after every plugin update" had no reader before this file.
@@ -2989,6 +3003,7 @@ if [ -f "$BIN_DIR/kb-sync.sh" ] && [ "$KB_CONFIGURED" = yes ]; then
       [ -s "$TARGET/.gitignore" ] && [ -n "$(tail -c 1 "$TARGET/.gitignore")" ] && printf '\n' >> "$TARGET/.gitignore"
       printf '/knowledge-sources/\n' >> "$TARGET/.gitignore"
     fi
+    [ "$UNION" = no ] || [ ! -d "$TARGET/knowledge" ] || union_lines "" | ga_add "$TARGET/knowledge/.gitattributes" knowledge/.gitattributes
   else
     echo "  warn  knowledge/ was not mounted — nothing was moved or deleted. kb-sync says:"
     sed 's/^kb-sync: /        /' "$kb_out"

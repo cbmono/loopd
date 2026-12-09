@@ -22,6 +22,7 @@ unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
 # shellcheck source=bundle-paths.sh
 . "$HERE/bundle-paths.sh" || exit 2
+. "$HERE/lib/union-merge.sh" || exit 2
 inst="."; cmd=""; message=""; role=""; paths=(); allow_empty=0; KB_EMPTY=0; TIMEOUT_FLAG=0; TIMEOUT="${LOOPD_KB_TIMEOUT:-${AI_BRIDGE_KB_TIMEOUT:-20}}"
 need2() { [ "$1" -ge 2 ] || { echo "kb-sync: $2 needs a value" >&2; exit 2; }; }
 seen_dashdash=0
@@ -73,7 +74,11 @@ export SSH_ASKPASS_REQUIRE=never
 # EXIT only, and no INT/TERM: a signal trap here would make this script ignore SIGINT and
 # carry on mid-rebase, which is the opposite of what push_with_one_retry's trap is for.
 ERRLOG="$(mktemp "${TMPDIR:-/tmp}/kb-sync-err.XXXXXX" 2>/dev/null)" || ERRLOG=""
-cleanup() { [ -z "$ERRLOG" ] || rm -f "$ERRLOG"; }
+KB_UNION=""; KB_ATTRS=""
+cleanup() {
+  [ -z "$ERRLOG" ] || rm -f "$ERRLOG"
+  [ -z "$KB_UNION" ] || { ( cd "$KB_WT" && GIT_DIR="$KBGIT" union_put_back "$KB_UNION/aside" ); rm -rf "$KB_UNION"; }
+}
 trap cleanup EXIT
 
 # A bound that holds without coreutils `timeout`, which stock macOS does not ship:
@@ -207,7 +212,13 @@ kb_vars() {
 
 # Always from the worktree: with `--git-dir` alone git resolves a pathspec against the
 # current directory, which for this mount is usually somewhere else entirely.
-kbg() { ( cd "$KB_WT" && git --git-dir="$KBGIT" "$@" ); }
+kbg() { ( cd "$KB_WT" && git --git-dir="$KBGIT" ${KB_ATTRS:+-c "core.attributesFile=$KB_ATTRS"} "$@" ); }
+
+kb_union() { # <commit>
+  [ -n "$KB_UNION" ] || KB_UNION="$(mktemp -d "${TMPDIR:-/tmp}/kb-sync-union.XXXXXX")" || return 1
+  union_attrs "$KB_UNION/attributes" "$KB_PREFIX" && KB_ATTRS="$KB_UNION/attributes" \
+    && ( cd "$KB_WT" && GIT_DIR="$KBGIT" union_set_aside "$1" "$KB_UNION/aside" "${KB_PREFIX:-.}" )
+}
 
 # Under `path: knowledge` a KB root file the bundle also has (README.md) is on disk, and git
 # clears its skip-worktree bit unless told to expect it there; merge and rebase then refuse.
@@ -445,7 +456,7 @@ pull_one() { # <gitdir> <ref> <label>
   fi
   wt="$(git --git-dir="$gd" config core.worktree 2>/dev/null)"
   [ -n "$wt" ] && [ -d "$wt" ] || { warn "$label is fetched but not checked out — run 'kb-sync.sh mount'"; return 0; }
-  [ "$gd" != "$KBGIT" ] || kb_refuse_deletes FETCH_HEAD \
+  [ "$gd" != "$KBGIT" ] || { kb_refuse_deletes FETCH_HEAD && kb_union FETCH_HEAD; } \
     || { warn "$label is left untouched (not fatal)"; return 0; }
   ( cd "$wt" && git --git-dir="$gd" merge --ff-only --quiet FETCH_HEAD ) 2>/dev/null \
     || warn "$label is not fast-forwardable — left untouched (not fatal)"
@@ -564,7 +575,7 @@ push_with_one_retry() {
     bounded git --git-dir="$KBGIT" fetch --quiet origin "$KB_REF"; rc=$?
     if [ "$rc" -ne 0 ]; then
       warn "could not fetch $KB_REPO on attempt $attempt: $(why_failed "$rc")"
-    elif ! kb_refuse_deletes FETCH_HEAD; then
+    elif ! kb_refuse_deletes FETCH_HEAD || ! kb_union FETCH_HEAD; then
       die "the KB transaction stopped before its rebase on attempt $attempt.
        Your commit is local in $KB_MOUNT and nothing was pushed."
     elif ! kbg rebase --quiet FETCH_HEAD >/dev/null 2>&1; then
