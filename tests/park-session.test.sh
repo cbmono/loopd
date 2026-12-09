@@ -51,7 +51,7 @@ printf -- '---\ntype: Project\ntitle: "P"\nkind: build\nstatus: active\n---\n' >
 task() { # <name> <status> [<pr value>] [<notes>]
   printf -- '---\ntype: Task\ntitle: "%s"\nstatus: %s\ntarget_repo: o/r\nworktree: /wt/%s\nbranch: fix/%s\npr: %s\nsession: %s\n---\n\n# Notes\n\n%s' \
     "$1" "$2" "$1" "$1" "${3:-[]}" "$SID" "${4:-}" > "$T/$1.md"; }
-fm() { sed -n "s/^$2: //p" "$T/$1.md" | head -1; }
+fm() { sed -n "s/^$2: //p" "$T/$1.md" | sed -n 1p; }
 GRAMMAR='^- [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z parked: agent-sessions\.sh full exit [12] on [^ ]+ · https://github\.com/[^ ]+/pull/[0-9]+ (draft|open) · checks (pass|fail|pending|unknown)$'
 
 echo "== 1. park: in-progress → blocked, one fixed-grammar note =="
