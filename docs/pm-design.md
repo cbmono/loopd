@@ -352,7 +352,8 @@ still in `project-manager.md`; these are the reasons that travelled with it.
   (on a draft, a `fold owed` line) names step 2, a
   `ready` task `dispatchable-ready.sh` clears (or one held only by `dispatch refused:` or
   answered questions) names step 3, an in-flight task whose PR, session or wait moved since
-  the record — or whose session needs action — names step 4, and so on. The digest fails toward the behaviour that was
+  the record — or whose session needs action, or an answered hand-off no tagged note
+  delivered (a `resume owed` line, folded or not) — names step 4, and so on. The digest fails toward the behaviour that was
   always correct: a tick that skipped a step on a refusal would skip it silently. Step 7
   is never named because whether the knowledge base is owed a pass is not on disk before
   the tick runs — it is known from step 5 having reflected a merge or moved a task to
@@ -505,7 +506,8 @@ dirty tree deferred; an unreadable remote is no answer), `papercuts.sh due` or
 `kb-sweep-due.sh --cached` saying due, an unrefined draft (`refine owed`; 2026-11-17: a
 new project's five drafts sat unrefined behind IDLE ticks once the tree went clean), a draft
 with an answered question (`fold owed`; 2026-11-18: an in-place `advisor:` answer sat
-unfolded behind IDLE ticks), a build project with every draft refined and no design.md
+unfolded behind IDLE ticks), an answered hand-off no tagged note delivered (`resume owed`,
+on disk; 2026-12-09: a folded answer sat 2.5 h behind ticks that never loaded step 4), a build project with every draft refined and no design.md
 (`design owed`, which needs at least one refined draft and never fires on a paused or
 inputs-waiting project; 2026-11-18: a project's design was never drawn behind IDLE ticks) —
 resolves to the full tick, and the fingerprint holds
