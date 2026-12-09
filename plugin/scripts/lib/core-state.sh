@@ -9,11 +9,11 @@
 # Reasoning: docs/loopd-core-adr.md, loopd-core task-005.
 unset CDPATH
 CS_BIN="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-CS_RUN=""; CS_N=0
+CS_RUN=""
 
 cs_begin() {
   local d mode found spool cache
-  CS_RUN=""; CS_N=0; CS_SCRIPT="$1"; CS_INST="${2:-}"
+  CS_RUN=""; CS_SCRIPT="$1"; CS_INST="${2:-}"
   if [ -z "$CS_INST" ]; then
     d="$PWD"
     while [ -n "$d" ] && [ ! -f "$d/instance.config.json" ]; do d="${d%/*}"; done
@@ -60,16 +60,20 @@ cs_read() {
 }
 
 cs_claim() {
-  local opts="$-" i=0
+  local opts="$-" i=0 n=""
+  read -r n 2>/dev/null < "$CS_RUN.c.n"
+  case "$n" in ''|*[!0-9]*) n=0 ;; esac
   set -C
   while [ "$i" -lt 1000 ]; do
-    CS_N=$((CS_N + 1)); printf -v CS_F '%s.c.%06d' "$CS_RUN" "$CS_N"
+    n=$((10#$n + 1)); printf -v CS_F '%s.c.%06d' "$CS_RUN" "$n"
     if { : > "$CS_F"; } 2>/dev/null; then break; fi
     [ -d "${CS_RUN%/*}" ] || i=1000
     i=$((i + 1))
   done
   case "$opts" in *C*) ;; *) set +C ;; esac
-  [ "$i" -lt 1000 ]
+  [ "$i" -lt 1000 ] || return 1
+  printf '%s\n' "$n" 2>/dev/null >| "$CS_RUN.c.n"
+  return 0
 }
 
 cs_copy() {

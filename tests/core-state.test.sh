@@ -130,6 +130,12 @@ echo "        compared: $total calls, $(record "$B" | jq -s '[.[] | select(.k ==
 record "$B" | jq -s -c '[.[] | select(.k == "div") | [.script, .key, .bash, .core]] | .[:5][]' | sed 's/^/        /'
 ok "…in eight batches, one per script run" "$(record "$B" | jq -s '[.[] | select(.k == "run")] | length')" 8
 ok "…and the captures are removed" "$(gone)" 0
+got="$( . "$SCRIPTS/lib/core-state.sh"; cs_begin scripts/question-sweep.sh "$B"; trap - EXIT; SECONDS=0
+  for i in $(seq 1100); do [ "$(cs_read value text "a: $i" -- printf '%s' "$i")" = "$i" ] || echo "bad $i"; done
+  t=$SECONDS; set -- "$CS_RUN".c.??????; echo "$#|$(sed -n 3p "$CS_RUN.c.001100")|$([ "$t" -le 30 ] && echo bounded || echo "${t}s")"
+  rm -f "$CS_RUN".c.* )"
+ok "1,100 reader calls in \$(…), one run: each claims the next capture, none lost past 1,000, no rescan" \
+  "$got" "1100|0|bounded"
 
 echo "== 4. a real script run: the bash answers, the shadow is one detached batch =="
 R="$TMP/r"; mkdir -p "$R/.loopd" "$R/projects/demo/tasks"; echo '{}' > "$R/instance.config.json"
