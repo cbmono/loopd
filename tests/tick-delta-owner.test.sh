@@ -145,6 +145,19 @@ ok "control: answered and mine, step 4 is owed" "$(grep '^steps:' <<<"$D" | grep
 handoff "owner: $THEM" "$ANS"
 ok "answered and another owner's (task owner:), no step 4" "$(grep '^steps:' <<<"$D" | grep -c 'step-4' | tr -d ' ')" 0
 ok "…it prints as theirs" "$(n "^theirs projects/pa/tasks/task-002-ho.md blocked $THEM\$")" 1
+HID=0a1b2c3d-4e5f6a7b
+folded() { # <owner line or empty> — task-001's trigger: the answer already folded into answered_questions
+  task pa/tasks/task-002-ho blocked c3c30003 - "assignee: software-engineer
+answered_questions: [\"2026-12-09T10:30:00Z by $ME · Q1: do: rotate the key, hand-off $HID --- done\"]${1:+
+$1}"
+  printf '# Notes\n* DISPATCH 2026-12-09T09:00:00Z · software-engineer · round 1\n* 2026-12-09T10:00:00Z needs handed off %s · hand-off %s · Q1\n' \
+    "$(u c3c30003)" "$HID" >> "$A/projects/pa/tasks/task-002-ho.md"
+  GIT -C "$A" add -A && GIT -C "$A" commit -qm "folded hand-off ${1:-mine}"; rec; D="$(dig)"
+}
+folded ""
+ok "control: folded answer and mine, resume owed and step 4" "$(n '^resume owed projects/pa/tasks/task-002-ho.md$'):$(grep '^steps:' <<<"$D" | grep -c 'step-4' | tr -d ' ')" 1:1
+folded "owner: $THEM"
+ok "folded answer and another owner's, no resume owed, no step 4" "$(n '^resume owed'):$(grep '^steps:' <<<"$D" | grep -c 'step-4' | tr -d ' ')" 0:0
 rm -f "$A/projects/pa/tasks/task-002-ho.md"; GIT -C "$A" add -A && GIT -C "$A" commit -qm "drop hand-off"
 
 echo "== Q10: origin ahead by tick-ledger files only is no DELTA =="
