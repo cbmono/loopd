@@ -70,6 +70,8 @@
 #                           in place of `task` for an in-flight task `owner-gate.sh --offline` calls not
 #                           `mine`: no session, PR, hold or `unmonitored` fact, and no owed step, for it.
 #                           A not-`mine` done task has no `reclaim owed`, a not-`mine` project no `close due`.
+#   unresolved-owner <path> a path whose owner task-owner.sh cannot resolve (its exit 2): not `mine`, so nothing
+#                           is owed on it, and `check` is a DELTA naming it in either fingerprint, never IDLE.
 #   unmonitored <path> <why>  an `in-progress` task with no `session:`, or one not
 #                           `working`/`blocked`: an immediate DELTA, step 4 owes its recovery.
 #   pr <url> <state> <head> <decision> merge=<mergeable>/<mss> threads=<n> reviews=<n>:<id>:<state> comments=<id>:<login> status=<json>
@@ -777,6 +779,7 @@ fingerprint() { # <probe|digest>
       || { cause "owner-gate.sh could not answer for $1: $(head -n1 "$PERR")"; return 1; }
     IFS=$'\t' read -r ov oo _ <<<"$row"
     case "$ov" in mine|theirs-live|theirs-absent) ;; *) cause "owner-gate.sh answered no verdict for $1"; return 1 ;; esac
+    [ "$ov" = mine ] || [ "$oo" != - ] || printf 'unresolved-owner %s\n' "$1"
   }
   for d in "$inst"/projects/*/; do
     [ -d "$d" ] || continue
@@ -1248,6 +1251,11 @@ case "$cmd" in
     un="$(printf '%s\n' "$FP" | sed -n 's/^unparseable //p' | head -n1)"
     if [ -n "$un" ]; then
       echo "DELTA: ${un%% *} cannot be parsed (${un#* }) — step 2 owes its repair."
+      exit 1
+    fi
+    uo="$(printf '%s\n' "$FP" | sed -n 's/^unresolved-owner //p' | head -n1)"
+    if [ -n "$uo" ]; then
+      echo "DELTA: $uo has an owner task-owner.sh cannot resolve — nothing is written on it until that is repaired."
       exit 1
     fi
     if grep -q '^decision answered ' <<<"$FP"; then

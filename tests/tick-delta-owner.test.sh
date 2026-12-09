@@ -1,15 +1,13 @@
 #!/usr/bin/env bash
 #
-# tick-delta-owner.test.sh — ownership in the tick's walk, on two clones of one origin
-# (shared-bundle-two-clone-defects/task-004, slice 004a):
-#   1. tick-delta.sh drops an in-flight task owner-gate.sh calls not `mine`: a `theirs` line, no session,
-#      PR, hold or `unmonitored` fact, no reclaim or close owed, no step 4, 5 or 6, and `check` reads IDLE.
-#      Each fact is first shown present while the same work is this clone's.
-#   2. `check` reads IDLE with origin ahead by tick-ledger files only, DELTA once a task document moves.
-#   3. tick-idle.sh fast-forwards to those ledger commits before its own line, so its push lands; origin
-#      ahead by more, or a history that cannot fast-forward, is exit 1 with nothing written.
-# `claude` and `gh` are PATH stubs that log each call; rows come from `mk` in
-# tests/session-sweep-bounds.test.sh and PR payloads from `prj` in tests/tick-delta-inflight.test.sh.
+# tick-delta-owner.test.sh — ownership in the tick's walk, on two clones of one origin (task-004, slice 004a):
+# 1. tick-delta.sh drops an in-flight task owner-gate.sh calls not `mine`: a `theirs` line, no session, PR,
+#    hold or `unmonitored` fact, no reclaim or close owed, no step 4-6, and `check` reads IDLE. Each fact
+#    is first shown present while the same work is this clone's; an unresolvable owner is a DELTA.
+# 2. `check` reads IDLE with origin ahead by tick-ledger files only, DELTA once a task document moves.
+# 3. tick-idle.sh fast-forwards to those commits before its own line, so its push lands; origin ahead by
+#    more, or a history that cannot fast-forward, is exit 1 with nothing written.
+# Stubs: `claude`, `gh`; `mk` from session-sweep-bounds.test.sh, `prj` from tick-delta-inflight.test.sh.
 # Exit 0 pass, 1 fail, 2 setup.
 set -uo pipefail
 
@@ -66,6 +64,7 @@ task pc/tasks/task-001-shut "done" - -
 rmdir "$WT/task-002-done" && mkdir -p "$WT/task-002-done"
 sed -i.bak 's|^worktree: .*|worktree: '"$TMP"'/none|' "$A/projects/pc/tasks/task-001-shut.md" && rm -f "$A/projects/pc/tasks/task-001-shut.md.bak"
 GIT init -q --bare -b main "$O"; GIT init -q -b main "$A"; project pa; project pb; project pc
+GIT -C "$A" config user.email t@example.com; GIT -C "$A" config user.name Test
 GIT -C "$A" add -A && GIT -C "$A" commit -qm init && GIT -C "$A" remote add origin "$O" && GIT -C "$A" push -q origin main
 printf '{ "ownerGithubUser": "%s" }\n' "$ME" > "$A/instance.config.local.json"
 
@@ -125,6 +124,12 @@ bash "$S/step4-hold.sh" clear unread example-org/example-repo#1 --instance "$A" 
 bash "$S/step4-hold.sh" set unread example-org/example-repo#2 --instance "$A" >/dev/null 2>&1
 ok "a due hold on the other owner's PR is still IDLE" "$(run)" "rc:0 IDLE: finger"
 
+printf 'type: Project\nstatus: active\n' > "$A/projects/pb/project.md"; GIT -C "$A" commit -qam "pb: no frontmatter fences"
+ok "an owner task-owner.sh cannot resolve is a DELTA, never IDLE" "$(run)" "rc:1 DELTA: proje"
+ok "…naming the task" "$(bash "$TD" check --instance "$A" 2>&1 | grep -c "^DELTA: $RUN has an owner task-owner.sh cannot resolve" | tr -d ' ')" 1
+ok "…and the digest still answers, with no fact for it" "$(dig | grep -cE "^(theirs $RUN in-progress -|unresolved-owner $RUN)\$" | tr -d ' ')" 2
+project pb "$THEM"; GIT -C "$A" commit -qam "pb: restored"
+
 echo "== D8: an answered hand-off on a task that is not mine owes no step 4 =="
 handoff() { # <owner line or empty> <open_questions line>
   task pa/tasks/task-002-ho blocked - - "$2${1:+
@@ -159,6 +164,7 @@ echo "== the idle path fast-forwards to the ledger commits before its own line =
 before="$(GIT -C "$O" rev-parse main)"
 out="$(bash "$TI" --instance "$A" 2>&1)"; rc=$?
 ok "tick-idle.sh exits 0" "$rc" 0
+[ "$rc" -eq 0 ] || printf '%s\n' "$out"
 ok "…its push landed" "$(GIT -C "$O" rev-parse main)" "$(GIT -C "$A" rev-parse HEAD)"
 ok "…on top of the other clone's commit" "$(GIT -C "$A" merge-base --is-ancestor "$before" HEAD; echo $?)" 0
 ok "…the shard holds both clones' lines" "$(grep -c '^\* TICK ' "$A/$SHARD" | tr -d ' ')" 2

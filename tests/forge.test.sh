@@ -102,7 +102,7 @@ else
 
   echo "== 5. a fixture tick: requests per page with core.forge off (the bash, as on main) and on =="
   T="$TMP/tick"; mkdir -p "$T/projects/p/tasks"
-  printf 'type: Project\nstatus: active\nautonomy: gated\n' > "$T/projects/p/project.md"
+  printf -- '---\ntype: Project\nstatus: active\nautonomy: gated\n---\n' > "$T/projects/p/project.md"
   i=0; while IFS=$'\t' read -r u _; do i=$((i+1))
     printf -- '---\ntype: Task\nkind: build\nstatus: in-review\npr: ["%s"]\n---\n' "$u" > "$T/projects/p/tasks/t$i.md"
   done < "$FIXTURES/recorded/asks.tsv"

@@ -50,7 +50,7 @@ for f in dispatchable-ready.sh resolve-max-agents.sh resolve-config.sh close-del
 GATELOG="$TMP/gates"; export GATELOG; : > "$GATELOG"
 for g in task-owner project-paused; do
   cp "$(dirname "$SRC")/$g.sh" "$INST/scripts/$g.real.sh"
-  printf '#!/usr/bin/env bash\necho %s >> "$GATELOG"\nexec bash "$(dirname "$0")/%s.real.sh" "$@"\n' "$g" "$g" > "$INST/scripts/$g.sh"
+  printf '#!/usr/bin/env bash\necho "%s $*" >> "$GATELOG"\nexec bash "$(dirname "$0")/%s.real.sh" "$@"\n' "$g" "$g" > "$INST/scripts/$g.sh"
 done
 cp -R "$REPO/plugin/tick-steps" "$INST/tick-steps"
 SH="$INST/scripts/tick-delta.sh"
@@ -64,7 +64,7 @@ task() { # <file> <status> [pr-url] [depends_on]
     printf -- '---\n'
   } > "$1"
 }
-printf 'type: Project\nstatus: active\nautonomy: gated\n' > "$INST/projects/proj-a/project.md"
+printf -- '---\ntype: Project\nstatus: active\nautonomy: gated\n---\n' > "$INST/projects/proj-a/project.md"
 # t1 is `ready` but NOT dispatchable — it depends on the in-review t2 — so every IDLE below
 # holds because the dependency gate stops it, before task-owner.sh or project-paused.sh
 # (which answer 2 in this SCHEMA-less fixture, and 2 counts as dispatchable) are asked.
@@ -683,7 +683,7 @@ echo "== a paused project is still walked: in-flight work and its PRs stay monit
 # tick-delta.sh is deliberately untouched by the pause gate: it skips `done` alone, so an
 # agent running inside a paused project and a PR finishing there both still reach the tick.
 mkdir -p "$INST/projects/held/tasks"
-printf 'type: Project\nstatus: paused\n' > "$INST/projects/held/project.md"
+printf -- '---\ntype: Project\nstatus: paused\n---\n' > "$INST/projects/held/project.md"
 printf -- '---\ntype: Task\nkind: build\nstatus: in-progress\nsession: s-1\npr: []\n---\n' \
   > "$INST/projects/held/tasks/run.md"
 task "$INST/projects/held/tasks/rev.md" in-review "https://github.com/example-org/example-repo/pull/8"
@@ -710,7 +710,7 @@ echo "== the digest counts list ELEMENTS, and a one-line list ends on its own li
 # A sed range /A/,/B/ never tests B on A's line, so `key: [ ]` used to run on to the NEXT
 # `]`. The fixture keeps a real task's key ORDER, because the order decided the wrong number.
 QD="$INST/projects/proj-q/tasks"; mkdir -p "$QD"
-printf 'type: Project\nstatus: active\n' > "$INST/projects/proj-q/project.md"
+printf -- '---\ntype: Project\nstatus: active\n---\n' > "$INST/projects/proj-q/project.md"
 cat > "$QD/empty.md" <<'EOF'
 ---
 type: Task
@@ -812,13 +812,14 @@ for c in "unmet depends_on|depends_on: [ /projects/proj-a/tasks/t2.md ]\n" \
   d1 "${c#*|}"; cr "${c%%|*}"
   ok "${c%%|*} stays IDLE" "$(crun check)" "rc:0 IDLE: finger"
 done
-ok "…and the file gates forked neither task-owner.sh nor project-paused.sh" "$(wc -l < "$GATELOG" | tr -d ' ')" 0
+ok "…and the file gates forked neither task-owner.sh nor project-paused.sh for it" "$(grep -cE '^project-paused |tasks/d1\.md' "$GATELOG" | tr -d ' ')" 0
 ok "…nor the claude agents listing"         "$(grep -c 'agents' "$CLDIR/calls")" 0
 
 d1; cr reset
 printf '{"ownerGithubUser":"example-user-007"}\n' > "$INST/instance.config.local.json"
 d1 'owner: example-user-008\n'; cr owner
 ok "another human's ready task (task-owner.sh exit 1) stays IDLE" "$(crun check)" "rc:0 IDLE: finger"
+ok "…and that fork is one the gate log names by task" "$(grep -c '^task-owner .*tasks/d1\.md' "$GATELOG" | tr -d ' ' | sed 's/^[1-9][0-9]*$/yes/')" yes
 printf '{"ownerGithubUser":"bad--name"}\n' > "$INST/instance.config.local.json"
 ok "…but task-owner.sh exit 2 is a DELTA, never IDLE" "$(crun check)" "rc:1 DELTA: proje"
 rm -f "$INST/instance.config.local.json"; d1; cr unowned

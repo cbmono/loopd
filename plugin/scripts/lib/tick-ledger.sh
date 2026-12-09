@@ -142,9 +142,9 @@ tick_ledger_last_full() { # <root> — newest timestamp with an open: and a clos
     END { for (t in closed) if ((t in opened) && t > best) best = t; print best }' "${f[@]}" 2>/dev/null || return 2
 }
 
-tick_ledger_only() { # <root> <rev> -> 0 when every path <rev> adds over its merge base with HEAD is a ledger file
+tick_ledger_only() { # <root> <rev> -> 0 when <rev> adds paths over its merge base with HEAD, every one a ledger file
   local names
-  names="$(git -C "$1" diff --name-only "HEAD...$2" 2>/dev/null)" || return 1
-  printf '%s\n' "$names" | L="$AB_LEDGER" D="$AB_LEDGER_DIR/" \
-    awk 'NF && $0 != ENVIRON["L"] && index($0, ENVIRON["D"]) != 1 { bad = 1 } END { exit bad }'
+  names="$(git -C "$1" diff --name-only "HEAD...$2" 2>/dev/null)" && [ -n "$names" ] || return 1
+  ! printf '%s\n' "$names" | L="$AB_LEDGER" D="$AB_LEDGER_DIR/" \
+    awk '$0 != ENVIRON["L"] && index($0, ENVIRON["D"]) != 1' | grep -q .
 }
