@@ -6,6 +6,7 @@ forge	agent	-
 state	agent	-
 render	agent	-
 export	agent	-
+reviewer	agent	-
 promote	human	promote.sh
 answer	human	answer.sh
 unblock	human	unblock.sh

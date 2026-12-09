@@ -701,7 +701,9 @@ Both are hook rules now: **`rule_subagent_merge`** refuses `gh pr merge`,
 carrying an `agent_id` ([#93](https://github.com/cbmono/loopd/pull/93)) — and since
 ai-bridge-v3/task-044 the merge half binds every caller in a bundle session, permitting only
 the SHA-pinned squash `AUTONOMY.md` delegates, decided by `plugin/scripts/merge-permit.sh`
-from the bundle's own mode, the caller's role and a clearance record at that SHA — and
+from the bundle's own mode, the caller's role and a clearance record at that SHA, and it
+reads the single-quoted brief of the tick's anchored `cd <marked worktree> && claude --bg …
+'<brief>'` spawn or resume as data, never as a stage — and
 **`rule_subagent_push_default`** refuses a dispatched agent's push to a product repo's
 default branch, exempting the bundle the tick pushes by design
 ([#97](https://github.com/cbmono/loopd/pull/97)). It is the one rule judged per push stage

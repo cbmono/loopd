@@ -1361,6 +1361,49 @@ ok "an agent reading reply.sh or running its harness passes" "$(verdict_agent "$
 ok "an agent may read, grep and list with fold-answers.sh"  "$(verdict_agent "$INSTROOT" "cat plugin/scripts/answer.sh; grep -n exit plugin/scripts/unblock.sh; bash plugin/scripts/fold-answers.sh --list a.md open_questions")" "allow"
 ok "…run the answer harness, or commit a message naming both" "$(verdict_bg "$GITREPO" loopd:software-engineer "bash tests/answer.test.sh && commit-as.sh software-engineer 'fix: answer.sh and unblock.sh' -- a.md")" "allow"
 
+echo "== subagent_merge: the tick's anchored claude --bg brief is data; everything else as before (task-017)"
+printf '%s\n' "$INSTROOT" > "$MARKER"
+M=deny:subagent_merge
+ESQ="'\\''"
+BRF="Fix the bug.${NL}gh pr merge 12${NL}gh pr review --approve 5${NL}done"
+BRFQ="the owner${ESQ}s note${NL}gh pr merge 12"
+SPN="cd $WTREE && claude --bg --agent loopd:software-engineer --permission-mode auto --add-dir $INSTROOT --model opus --effort high"
+RSM="cd $WTREE && claude --bg --resume 0f1e2d3c-aaaa-bbbb-cccc-111122223333"
+ok "the step-3 spawn whose brief names the merge passes, as the tick" \
+   "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN '$BRF' < /dev/null")" "allow"
+ok "…as a dispatched agent" "$(verdict_agent "$INSTROOT" "$SPN '$BRF' < /dev/null")" "allow"
+ok "…and from the main thread" "$(verdict "$INSTROOT" "$SPN '$BRF'")" "allow"
+ok "the step-4 resume message naming it passes, as the tick" \
+   "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$RSM '$BRF'")" "allow"
+ok "…as a dispatched agent" "$(verdict_agent "$INSTROOT" "$RSM '$BRF' < /dev/null")" "allow"
+ok "an escaped apostrophe before the guarded line passes" \
+   "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN '$BRFQ' < /dev/null")" "allow"
+ok "a real stage after the closing quote: &&" "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN 'x' && gh pr merge 12")" "$M"
+ok "…;"       "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN 'x'; gh pr merge 12")" "$M"
+ok "…newline" "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN 'x' < /dev/null${NL}gh pr merge 12")" "$M"
+ok "…|"       "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN 'x' | gh pr merge 12")" "$M"
+ok "…after an escaped quote outside the brief" \
+   "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN 'a${ESQ}b' x\\'; gh pr merge 12; echo \\'")" "$M"
+ok "a double-quoted operand holding \$( ) is refused" \
+   "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN \"run \$(gh pr merge 12)\"")" "$M"
+ok "…or backticks" "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN \"run \`gh pr merge 12\`\"")" "$M"
+ok "…or the brief itself double-quoted" "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN \"$BRF\"")" "$M"
+ok "an unterminated quote is refused" "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN '$BRF")" "$M"
+ok "a second quoted word after the brief is refused" \
+   "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN 'x' '$BRF'")" "$M"
+ok "a cd into a worktree with no loopd-bundle is refused" \
+   "$(verdict_bg "$INSTROOT" "$PN:project-manager" "cd $OUTSIDE && claude --bg --agent loopd:software-engineer '$BRF'")" "$M"
+ok "…and a cd path through .." \
+   "$(verdict_bg "$INSTROOT" "$PN:project-manager" "cd $WTREE/../$(basename "$WTREE") && claude --bg '$BRF'")" "$M"
+ok "a flag that changes the child's hooks is refused" \
+   "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN --settings /tmp/s.json '$BRF'")" "$M"
+ok "…and a second --agent" "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN --agent other '$BRF'")" "$M"
+ok "…and ./claude" "$(verdict_bg "$INSTROOT" "$PN:project-manager" "cd $WTREE && ./claude --bg '$BRF'")" "$M"
+ok "the dispatched agent running the merge itself is refused" "$(verdict_agent "$WTREE" 'gh pr merge 12')" "$M"
+ok "agent_commits_as_human still refuses a spawn brief naming promote.sh" \
+   "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN 'run plugin/scripts/promote.sh a.md'")" "$H"
+rm -f "$MARKER"
+
 # EVERY RULE MUST BE EXERCISED HERE. Without this, a rule added to `RULES` and never tested
 # is exactly the false comfort this baseline exists to avoid — it ships, it is documented,
 # and nobody has ever seen it fire.

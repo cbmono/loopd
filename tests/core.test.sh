@@ -75,7 +75,7 @@ flag '{"core":{"config":"on"}}' '{"core":{"config":"off"}}'
 ok "the per-machine file wins, per verb" "$out" "off"
 bash "$SHIM" --instance "$B" --flag >/dev/null 2>&1;  ok "no verb is a usage error" "$?" 2
 bash "$SHIM" --instance "$B" config -- true >/dev/null 2>&1; ok "a command with no --script is a usage error" "$?" 2
-ok "the seed config carries the key, as an empty map" "$(jq -c .core "$SCRIPTS/../seed/instance.config.json")" "{}"
+ok "the seed config carries the key, with core.reviewer off" "$(jq -c .core "$SCRIPTS/../seed/instance.config.json")" '{"reviewer":"off"}'
 bundle "$TMP/w" '{"org":"example-org","core":{"config":"off"},"coreProbe":1}'
 warn="$(bash "$SCRIPTS/welcome.sh" check --instance "$TMP/w" --template "$REPO" 2>&1 | grep 'nothing reads')"
 ok "welcome.sh check knows core and still names an unknown key" \
@@ -149,7 +149,7 @@ READER="$SCRIPTS/script-classes.sh"
 ok "the shim and the runner are classed writing, so no read-only script may reach them" \
   "$("$READER" writing | grep -cxE 'core-(shim|shadow)\.sh')" 2
 WRAPPERS=" plugin/hooks/worktree-create.sh plugin/scripts/tick-delta.sh plugin/scripts/dispatch-brief.sh plugin/scripts/kb-migrate.sh
- plugin/scripts/kb-sync.sh plugin/scripts/lib/core-state.sh plugin/scripts/awaiting-core.sh "
+ plugin/scripts/kb-sync.sh plugin/scripts/lib/core-state.sh plugin/scripts/metrics.sh plugin/scripts/awaiting-core.sh "
 WRAPPERS="$(printf '%s' "$WRAPPERS" | tr '\n' ' ')"
 strays() { # <tree> — scripts and hooks naming the shim or the runner that are not a cfg() wrapper, the state seam or the render runner
   (cd "$1" && grep -rlE 'core-(shim|shadow)\.sh' plugin/scripts plugin/hooks 2>/dev/null) | LC_ALL=C sort | while IFS= read -r f; do
@@ -175,7 +175,7 @@ gated() { # <tree> — what the gate scripts reach of the shim, the resolver or 
     reach "$1" "plugin/scripts/$s.sh" | grep -E 'core-(shim|shadow)\.sh$|/loopd-python$|^plugin/core/' | sed "s#^#$s.sh -> #"
   done
 }
-ok "nothing but a shadowed cfg() wrapper, tick-delta.sh, lib/core-state.sh or awaiting-core.sh names the shim" "$(strays "$REPO")" ""
+ok "nothing but a shadowed cfg() wrapper, tick-delta.sh, metrics.sh, lib/core-state.sh or awaiting-core.sh names the shim" "$(strays "$REPO")" ""
 hosts() { # <tree> — the gate scripts that reach the render runner
   local s
   for s in promote answer add-task unblock reply; do

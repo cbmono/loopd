@@ -95,6 +95,10 @@ def resolve_config(fx: Effects, instance: Path, args: Sequence[str], stdin: str)
     return Result(*config.resolve(fx, instance, args))
 
 
+def reviewer(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Result:
+    return Result(*config.reviewer(fx, instance, args))
+
+
 def forge_verb(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Result:
     if args[:1] != ["lines"]:
         return Result(2, "")
@@ -117,6 +121,7 @@ def export(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Resu
 VERBS: dict[str, Verb] = {
     "version": Verb(read_only=True, run=version),
     "config": Verb(read_only=True, run=resolve_config),
+    "reviewer": Verb(read_only=True, run=reviewer),
     "forge": Verb(read_only=True, run=forge_verb),
     "state": Verb(read_only=True, run=read_state),
     "render": Verb(read_only=True, run=render),
