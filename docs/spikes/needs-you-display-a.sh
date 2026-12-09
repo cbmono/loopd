@@ -4,7 +4,7 @@
 # needs-you-block.sh's block on screen with no model in the path? Owner-run, interactive.
 #   run [--out DIR]          scratch bundle + Stop hook, `claude` under script(1), then check
 #   check <capture> <block>  PASS when every `- ` row of <block> appears after the `Stop… says:` label,
-#                            ANSI, markdown (* ` [ ] ( )) and all whitespace stripped on both sides
+#                            ANSI, link targets, markdown and all whitespace stripped on both sides
 #   flat < text · scratch DIR  the normaliser and the scratch bundle, for needs-you-display-b.sh
 # Exit: 0 PASS · 1 FAIL · 2 usage or setup. CLAUDE_BIN overrides `claude`.
 # Record and hand-off: docs/spikes/needs-you-display.md.
@@ -13,7 +13,7 @@ unset CDPATH
 here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../.." && pwd)"
 
-flat() { LC_ALL=C sed -e $'s#\x1b\\[[0-9;?]*[ -/]*[@-~]##g' -e $'s/\x1b\\][^\x07]*\x07//g' -e $'s/\x1b[()][A-Z0-9]//g' | tr -d '\r\n\t *`[]()' ; }
+flat() { LC_ALL=C sed -e $'s#\x1b\\[[0-9;?]*[ -/]*[@-~]##g' -e $'s/\x1b\\][^\x07]*\x07//g' -e $'s/\x1b[()][A-Z0-9]//g' | tr -d '\r\n\t ' | LC_ALL=C sed -e 's/\]([^)]*)/]/g' | tr -d '*`[]()' ; }
 
 check() { # <capture> <block>
   [ -f "$1" ] && [ -f "$2" ] || { echo "check: need <capture> <block> files" >&2; return 2; }

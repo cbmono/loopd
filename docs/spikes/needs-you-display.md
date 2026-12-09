@@ -1,8 +1,10 @@
 # Spike: put the Needs-you block on screen without the model
 
-**Status 2026-12-09: A PASS; B's first record is a probe defect, B owes a re-run.** Both spikes
-need an interactive `claude` session the owner starts; a background agent cannot launch one
-(`mods-in-background-sessions.md`).
+**Status 2026-12-09: A PASS, B FAIL — A (Stop `systemMessage`) is the candidate for the follow-up
+hook task.** B's event does replace the display, but the model's context keeps the list it wrote,
+so a reply typed off the screen is read against rows the human never saw. Both spikes need an
+interactive `claude` session the owner starts (`mods-in-background-sessions.md`); no older client
+was on the owner's machine, so B's `OLD_CLAUDE_BIN` row stays not run.
 
 Today the main session relays `needs-you-block.sh` unchanged (the Brief style, seed `CLAUDE.md`,
 `/loopd:dispatch` and `/loopd:whats-up`), and `plugin/hooks/needs-you-relay.sh` logs a reply
@@ -12,7 +14,7 @@ tests; this record does not count toward SC6, which task-006 meets on script sur
 
 | Spike | Hook | Passes when |
 |---|---|---|
-| A, `needs-you-display-a.sh` | Stop, `systemMessage` = the block | every row of the block appears after the `says:` label, with ANSI, markdown (`*`, `` ` ``, `[ ] ( )`) and whitespace stripped on both sides: `systemMessage` prints markdown literally (`docs/operations.md`) |
+| A, `needs-you-display-a.sh` | Stop, `systemMessage` = the block | every row of the block appears after the `Stop… says:` label, with ANSI, link targets, markdown (`*`, `` ` ``, `[ ] ( )`) and whitespace stripped on both sides: `systemMessage` prints markdown literally (`docs/operations.md`), B's path renders it, so both are judged on what either shows |
 | B, `needs-you-display-b.sh` | MessageDisplay, `displayContent` = the model's text with its Needs-you section replaced by the block | the hook fired, every row is on screen, **and** the model, asked to quote its list, quotes the block's rows; quoting the decoy it was told to write is a reply mismatch and fails |
 
 B also records the payload's keys, whether the first turn's `last_assistant_message` still holds
@@ -54,6 +56,7 @@ Paste its `record.md` above the superseded record below.
 - model context keeps the unreplaced list: yes
 - older client with the key: not run (set OLD_CLAUDE_BIN)
 - owner's eyes (contradicts the 0/3 above): both replies showed rows A, B and C on screen, the decoy never; `stop.jsonl` holds `DECOY-ROW` for both turns. So the event replaces the display, the capture check misses it (a check defect), and the model's context keeps the decoy: the quote mismatch stands, which fails B on its own rule
+- re-judged on the same capture after the check fix (rendered links show only their text, so link targets are now stripped before matching): `verdict: FAIL — reply mismatch` · rows on screen: 3/3 · model quote rows: 0/3. Spike A's recorded capture re-judged the same way: PASS 3/3
 
 ## Spike B record — 2026-12-09T20:25:46Z (superseded: a probe defect)
 

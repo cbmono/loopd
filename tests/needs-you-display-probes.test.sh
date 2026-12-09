@@ -25,6 +25,8 @@ echo "== spike A: the rows after the label, markdown and ANSI stripped =="
 ok "a wrapped, escaped, literal-markdown capture passes" "$(bash "$A" check "$TMP/a-pass.raw" "$D/block.md" >/dev/null; echo $?)" 0
 head -n 3 "$TMP/a-pass.raw" > "$TMP/a-short.raw"
 ok "a capture missing a row fails" "$(bash "$A" check "$TMP/a-short.raw" "$D/block.md" | tail -n 1)" "FAIL: 1/3 rows after the label"
+{ printf 'Stop says: '; sed -n 2,4p "$D/block.md" | sed 's/\[\([A-C]\)\]([^)]*)/\1/'; } > "$TMP/a-rendered.raw"
+ok "rows whose links rendered (target hidden) pass" "$(bash "$A" check "$TMP/a-rendered.raw" "$D/block.md" >/dev/null; echo $?)" 0
 { printf 'Stop hook: '; sed -n 2,4p "$D/block.md"; } > "$TMP/a-nolabel.raw"
 ok "rows with no says: label fail" "$(bash "$A" check "$TMP/a-nolabel.raw" "$D/block.md" >/dev/null; echo $?)" 1
 { printf 'Model says: '; sed -n 2,4p "$D/block.md"; } > "$TMP/a-model.raw"
