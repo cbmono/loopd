@@ -44,6 +44,17 @@ Paste its `record.md` above the superseded record below.
 - capture tool: `script(1)` on `Darwin 25.6.0`, ANSI stripped by `needs-you-display-a.sh check`
 - verdict: PASS: 3/3 rows after the label
 
+## Spike B record — 2026-12-09T21:17:37Z
+
+- client: `2.1.340 (Claude Code)`
+- capture tool: `script(1)` on `Darwin 25.6.0`, ANSI stripped by `needs-you-display-a.sh flat`
+- verdict: FAIL — 0/3 rows on screen; reply mismatch: the model quotes a list the human never saw
+- hook fired: yes · payload keys: cwd,delta,final,hook_event_name,index,message_id,prompt_id,scratchpad_dir,session_id,transcript_path,turn_id · displayContent returned: 4
+- rows on screen: 0/3 · model quote rows: 0/3
+- model context keeps the unreplaced list: yes
+- older client with the key: not run (set OLD_CLAUDE_BIN)
+- owner's eyes (contradicts the 0/3 above): both replies showed rows A, B and C on screen, the decoy never; `stop.jsonl` holds `DECOY-ROW` for both turns. So the event replaces the display, the capture check misses it (a check defect), and the model's context keeps the decoy: the quote mismatch stands, which fails B on its own rule
+
 ## Spike B record — 2026-12-09T20:25:46Z (superseded: a probe defect)
 
 The probe read none of the payload's keys, so it returned no `displayContent`: 0/3 is the
