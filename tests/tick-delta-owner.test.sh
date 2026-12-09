@@ -4,6 +4,8 @@
 # 1. tick-delta.sh drops an in-flight task owner-gate.sh calls not `mine`: a `theirs` line, no session, PR,
 #    hold or `unmonitored` fact, no reclaim or close owed, no step 4-6, and `check` reads IDLE. Each fact
 #    is first shown present while the same work is this clone's; an unresolvable owner is a DELTA.
+#    task-008: every owed line of another owner's project is dropped, its tasks still named; a held-dep
+#    line; `coverOwners` opens them and a covered in-flight task's PR, never its session.
 # 2. `check` reads IDLE with origin ahead by tick-ledger files only, DELTA once a task document moves.
 # 3. tick-idle.sh fast-forwards to those commits before its own line, so its push lands; origin ahead by
 #    more, or a history that cannot fast-forward, is exit 1 with nothing written.
@@ -126,9 +128,40 @@ ok "a due hold on the other owner's PR is still IDLE" "$(run)" "rc:0 IDLE: finge
 
 printf 'type: Project\nstatus: active\n' > "$A/projects/pb/project.md"; GIT -C "$A" commit -qam "pb: no frontmatter fences"
 ok "an owner task-owner.sh cannot resolve is a DELTA, never IDLE" "$(run)" "rc:1 DELTA: proje"
-ok "…naming the task" "$(bash "$TD" check --instance "$A" 2>&1 | grep -c "^DELTA: $RUN has an owner task-owner.sh cannot resolve" | tr -d ' ')" 1
+ok "…naming the project, which decides its tasks first" "$(bash "$TD" check --instance "$A" 2>&1 | grep -c "^DELTA: projects/pb/project.md has an owner task-owner.sh cannot resolve" | tr -d ' ')" 1
 ok "…and the digest still answers, with no fact for it" "$(dig | grep -cE "^(theirs $RUN in-progress -|unresolved-owner $RUN)\$" | tr -d ' ')" 2
 project pb "$THEM"; GIT -C "$A" commit -qam "pb: restored"
+
+echo "== task-008: another owner's project is read-only, its owed lines dropped =="
+pd() { # <owner or empty>
+  printf -- '---\ntype: Project\nstatus: active\n%sdecisions:\n  - "D1: pick one --- ok"\n---\n' "${1:+owner: $1
+}" > "$A/projects/pd/project.md"
+  GIT -C "$A" add -A && GIT -C "$A" commit -qm "pd: ${1:-mine}"
+}
+mkdir -p "$A/projects/pd/tasks"
+printf -- '---\ntype: Task\nstatus: draft\n---\n' > "$A/projects/pd/tasks/task-001-raw.md"
+printf -- '---\ntype: Task\nstatus: draft\nopen_questions:\n  - "Q1: which? --- this one"\n---\n' > "$A/projects/pd/tasks/task-002-ans.md"
+printf -- '---\ntype: Task\nstatus: ready\nkind: research\n---\n' > "$A/projects/pd/tasks/task-003-up.md"
+printf -- '---\ntype: Task\nstatus: ready\nkind: research\ndepends_on: [ projects/pd/tasks/task-003-up.md ]\n---\n' > "$A/projects/pa/tasks/task-003-wait.md"
+pd ""; rec; D="$(dig)"
+ok "control: mine, a raw draft owes a refine" "$(n '^refine owed projects/pd/')" 1
+ok "control: mine, an answered draft owes a fold" "$(n '^fold owed projects/pd/')" 1
+ok "control: mine, an answered decision is owed" "$(n '^decision answered projects/pd/')" 1
+ok "control: mine, check is a DELTA" "$(run | cut -c1-4)" "rc:1"
+pd "$THEM"; rec; D="$(dig)"
+ok "no refine, fold or decision line for their project" "$(grep -cE '^(refine owed|fold owed|decision answered) projects/pd/' <<<"$D" | tr -d ' ')" 0
+ok "the report still names each of their tasks, read-only" "$(grep -cE "^theirs projects/pd/tasks/task-00[123]-[a-z]+\.md (draft|ready) $THEM\$" <<<"$D" | tr -d ' ')" 3
+ok "step 2 is not named for it" "$(grep '^steps:' <<<"$D" | grep -c 'step-2' | tr -d ' ')" 0
+ok "a dependency on their unfinished task is a held-dep line" "$(n "^held-dep projects/pa/tasks/task-003-wait.md projects/pd/tasks/task-003-up.md $THEM\$")" 1
+ok "check reads IDLE when their project holds the only owed work" "$(run)" "rc:0 IDLE: finger"
+printf '{ "ownerGithubUser": "%s", "coverOwners": [ "%s" ] }\n' "$ME" "$THEM" > "$A/instance.config.local.json"
+rec; D="$(dig)"
+ok "coverOwners: their project owes its refine again" "$(n '^refine owed projects/pd/')" 1
+ok "coverOwners: their in-flight task is a task line with its PR read" "$(n "^task $RUN ")$(n "^pr $URL/2 ")" 11
+ok "coverOwners: no session fact for a session this machine cannot list" "$(n "^unmonitored $RUN")$(grep -c "$(u b2b20002)" <<<"$D" | tr -d ' ')" 00
+ok "coverOwners: the held dependency is open" "$(n '^held-dep ')" 0
+printf '{ "ownerGithubUser": "%s" }\n' "$ME" > "$A/instance.config.local.json"
+GIT -C "$A" rm -rq projects/pd projects/pa/tasks/task-003-wait.md && GIT -C "$A" commit -qm "pd: gone"
 
 echo "== D8: an answered hand-off on a task that is not mine owes no step 4 =="
 handoff() { # <owner line or empty> <open_questions line>
