@@ -3,7 +3,8 @@
 # plugin/scripts/tick-delta.sh and plugin/scripts/metrics.sh shadow it, through core-shim.sh;
 # metrics.sh asks once for every due repo; and with loopd-python exit 3, a crashing core or a
 # hanging core both callers' answers are the bash's. The config cases are the inline ones of
-# tests/resolve-reviewer.test.sh, which compares each with the core.
+# tests/resolve-reviewer.test.sh, which compares each with the core. The change that adds this
+# file touches no GATE_FILES entry but plugin/core/ and plugin/data/verbs.tsv (task-010 Q17).
 # No Python 3.15: a SKIP line by name locally, a failure under GITHUB_ACTIONS.
 set -uo pipefail
 
@@ -131,6 +132,30 @@ else
   echo "        divergences: $(jq -s '[.[] | select(.k == "run")] | last | .div' "$B/.loopd/.core-diff/$DAY.jsonl") over $(jq -s '[.[] | select(.k == "run")] | last | .runs' "$B/.loopd/.core-diff/$DAY.jsonl") single calls"
   metrics on
   ok "flag on: the core answers alone, and metrics.sh's result is the same" "$out|$(recorded)" "$want|none"
+fi
+
+echo "== 5. the change that adds this harness touches no gate file but plugin/core/ and plugin/data/verbs.tsv =="
+sed -n '/^GATE_FILES="$/,/^"$/p' "$SCRIPTS/required-checks.sh" | grep -v '"' > "$TMP/gate"
+gate_hits() { # <file list on stdin> — the GATE_FILES entries it touches, by required-checks.sh's match
+  awk 'NR == FNR { if ($0 ~ /\/$/) pre[$0]; else if ($0 != "") exact[$0]; next }
+       $0 in exact { print; next }
+       { for (p in pre) if (index($0, p) == 1) { print p; next } }' "$TMP/gate" - | LC_ALL=C sort -u | tr '\n' ' '
+}
+ok "the list read from required-checks.sh holds the resolver, the shim and the core prefix" \
+  "$(grep -cxE 'plugin/scripts/(resolve-reviewer|core-shim)\.sh|plugin/core/' "$TMP/gate")" 3
+ok "a file list of the core and the registry names those two entries" \
+  "$(printf '%s\n' plugin/core/config.py plugin/core/verbs.py plugin/data/verbs.tsv plugin/scripts/metrics.sh tests/x.test.sh | gate_hits)" \
+  "plugin/core/ plugin/data/verbs.tsv "
+ok "a file list with a gate script names it" \
+  "$(printf '%s\n' plugin/core/config.py plugin/scripts/resolve-reviewer.sh plugin/scripts/review-next.sh | gate_hits)" \
+  "plugin/core/ plugin/scripts/resolve-reviewer.sh plugin/scripts/review-next.sh "
+base="origin/${GITHUB_BASE_REF:-}"
+[ -n "${GITHUB_BASE_REF:-}" ] || base="$(git -C "$REPO" symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)"
+if git -C "$REPO" diff --name-only --diff-filter=A "$base...HEAD" 2>/dev/null | grep -qx 'tests/core-reviewer.test.sh'; then
+  ok "the diff against $base touches those two entries and no other" \
+    "$(git -C "$REPO" diff --name-only "$base...HEAD" | gate_hits)" "plugin/core/ plugin/data/verbs.tsv "
+else
+  printf '  SKIP  the diff against %s does not add this harness: nothing to compare\n' "$base"
 fi
 
 echo
