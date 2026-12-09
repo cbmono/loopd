@@ -1241,8 +1241,53 @@ EOF
   printf '%s' "$cmd"
 }
 
+# THE TICK'S SPAWN BRIEF IS DATA, ONLY IN THE ANCHORED SHAPE (task-017). The whole command
+# must be `cd <absolute plain path> && claude --bg <allowed flags> '<brief>'`, optionally
+# `< /dev/null`: the brief one single-quoted word whose segments join only by '\'', the `cd`
+# target a linked worktree whose repo carries `.git/loopd-bundle` (so the child is gated),
+# no flag outside the step-3/step-4 set and at most one `--agent`. Anything else is judged
+# as before. Read by `subagent_merge` only.
+_BG_PLAIN='[A-Za-z0-9._/+@%,:=-]+'
+_marked_worktree() { # <dir> -> 0 when a linked worktree whose common git dir names a bundle
+  local gd="" cdir="" c="" b=""
+  [ -f "$1/.git" ] || return 1
+  IFS= read -r gd < "$1/.git" 2>/dev/null || :
+  gd="${gd#gitdir:}"; gd="${gd# }"
+  case "$gd" in "") return 1 ;; /*) ;; *) gd="$1/$gd" ;; esac
+  cdir="$gd"
+  if [ -f "$gd/commondir" ]; then
+    IFS= read -r c < "$gd/commondir" 2>/dev/null || :
+    case "$c" in "") ;; /*) cdir="$c" ;; *) cdir="$gd/$c" ;; esac
+  fi
+  [ -f "$cdir/loopd-bundle" ] || return 1
+  IFS= read -r b < "$cdir/loopd-bundle" 2>/dev/null || :
+  [ -n "$b" ] && [ -f "$b/instance.config.json" ]
+}
+_bg_brief_spawn() { # <cmd> -> 0 when it is the anchored step-3 spawn or step-4 resume
+  local re dir flags f want="" bg=0 agents=0
+  re="^cd[[:blank:]]+(/${_BG_PLAIN})[[:blank:]]+&&[[:blank:]]+claude(([[:blank:]]+${_BG_PLAIN})+)[[:blank:]]+'[^']*'(\\\\''[^']*')*([[:blank:]]+<[[:blank:]]*/dev/null)?[[:space:]]*\$"
+  [[ $1 =~ $re ]] || return 1
+  dir="${BASH_REMATCH[1]}"; flags="${BASH_REMATCH[2]}"
+  case "$dir/" in */./*|*/../*) return 1 ;; esac
+  for f in $flags; do
+    if [ -n "$want" ]; then
+      case "$f" in -*) return 1 ;; esac
+      want=""; continue
+    fi
+    case "$f" in
+      --bg) bg=$((bg + 1)) ;;
+      --agent) agents=$((agents + 1)); want=1 ;;
+      --resume|--permission-mode|--add-dir|--model|--effort) want=1 ;;
+      *) return 1 ;;
+    esac
+  done
+  [ -z "$want" ] && [ "$bg" = 1 ] && [ "$agents" -le 1 ] || return 1
+  _marked_worktree "$dir"
+}
+
 rule_subagent_merge() {
   case "$1" in *gh*) ;; *) return 1 ;; esac
+  _bg_brief_spawn "$1" && return 1
   local stage c sub next cmd all s
   cmd="$(_data_heredocs "$1")"
   all="$(stages "$cmd")"
