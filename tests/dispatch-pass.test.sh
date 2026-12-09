@@ -20,7 +20,7 @@ has() { grep -qF -- "$2" <<<"$1" && echo yes || echo no; }
 
 S="$TMP/scripts"; mkdir -p "$S/lib" "$TMP/bin"
 cp "$SC/dispatch-pass.sh" "$SC/tick-idle.sh" "$SC/bundle-paths.sh" "$S/"
-cp "$SC/lib/tick-cost.sh" "$SC/lib/tick-ledger.sh" "$SC/lib/bounded-git.sh" "$S/lib/"
+cp "$SC/lib/tick-cost.sh" "$SC/lib/tick-ledger.sh" "$SC/lib/bounded-git.sh" "$SC/lib/union-merge.sh" "$S/lib/"
 ID=tick-20261204T120000Z-ab12
 stub() { { printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s $*" >> "$TMP/calls"\n' "$1"; cat; } > "$S/$1"; }
 stub tick-reap.sh <<'EOF'
