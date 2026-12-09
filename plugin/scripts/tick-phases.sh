@@ -90,6 +90,7 @@ dispatch-monitor dependent-prs.sh
 dispatch-monitor session-handoff.sh --owed
 dispatch-monitor session-usage.sh
 dispatch-monitor stall-counter.sh
+dispatch-monitor park-session.sh
 dispatch-monitor worktree-create.sh
 dispatch-monitor pr-state-check.sh
 dispatch-monitor refactor-backlog.sh code-architect
