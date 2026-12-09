@@ -157,6 +157,11 @@ ok "the report still names each of their tasks, read-only" "$(grep -cE "^theirs 
 ok "step 2 is not named for it" "$(grep '^steps:' <<<"$D" | grep -c 'step-2' | tr -d ' ')" 0
 ok "a dependency on their unfinished task is a held-dep line" "$(n "^held-dep projects/pa/tasks/task-003-wait.md projects/pd/tasks/task-003-up.md $THEM\$")" 1
 ok "check reads IDLE when their project holds the only owed work" "$(run)" "rc:0 IDLE: finger"
+: > "$TMP/aw.md"; bash "$S/build-awaiting.sh" --instance "$A" --out "$TMP/aw.md" >/dev/null 2>&1
+ok "the board (AWAITING.md) holds a waits row for the held dependency" "$(grep -c "⏸ \*\*waits\*\*.*waits on \[task-003-up\](/projects/pd/tasks/task-003-up.md), $THEM's unfinished task" "$TMP/aw.md" | tr -d ' ')" 1
+: > "$A/$AB_SNAPSHOT"; ( cd "$A" && bash "$S/write-snapshot.sh" --quiet >/dev/null 2>&1 )
+ok "the board's snapshot still names their project and tasks, not mine" \
+   "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); p=[x for x in d["projects"] if x["slug"]=="pd"][0]; print(p["mine"], len(p["tasks"]))' "$A/$AB_SNAPSHOT" 2>&1)" "False 3"
 printf '{ "ownerGithubUser": "%s", "coverOwners": [ "%s" ] }\n' "$ME" "$THEM" > "$A/instance.config.local.json"
 rec; D="$(dig)"
 ok "coverOwners: their project owes its refine again" "$(n '^refine owed projects/pd/')" 1
