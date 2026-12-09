@@ -20,9 +20,9 @@
 #   (--wait: poll until the tick is not live · --extra: this fire is the one-shot, counted only
 #    while the marker stands)
 # A committed close is released at `closeLingerMinutes` (absent 10) after the close commit's committer
-# date whatever the session is doing: it runs `tick-end.sh record`, writes a `not run` receipt for each
-# critique AB_TICK_START/critiques lists with no entry since the spawn, then stops the session and its
-# children. Every release prints `unpushed:` when HEAD is ahead of its upstream.
+# date whatever the session is doing: it writes a `not run` receipt for each critique AB_TICK_START/critiques
+# lists with no entry since the spawn, then stops the session and its children (verdict `bound`;
+# dispatch-pass.sh records the fingerprint). Every release prints `unpushed:` when HEAD is ahead of its upstream.
 #
 # Exit: 0 nothing held, or reaped and released · 1 live, drop this fire (--wait: past budget)
 #       2 cannot tell, lock kept · 3 usage · 4 BLOCKED, lock kept · 5 --wait slice over, rerun
@@ -224,7 +224,7 @@ linger() {
   [ "$LEFT" = 0 ]
 }
 
-# The bound: record the fingerprint and close each listed critique's receipt before the stop.
+# The bound: close each listed critique's receipt before the stop.
 at_bound() {
   local f="$inst/$AB_TICK_START/critiques" sp ts line doc saw kind newest changed=()
   sp="$(field spawned)"; case "$sp" in ''|*[!0-9]*) sp=0 ;; esac
@@ -244,8 +244,6 @@ at_bound() {
   [ "${#changed[@]}" -eq 0 ] || ( cd "$inst" && bash "$HERE/commit-as.sh" project-manager \
       "chore: not-run critique receipts for tick $tick (tick-reap)" --stage -- "${changed[@]}" ) >/dev/null 2>&1 \
     || echo "tick-reap: wrote not-run receipts in ${changed[*]} but could not commit them — commit them by name." >&2
-  bash "$HERE/tick-end.sh" record --instance "$inst" >/dev/null 2>&1 \
-    || echo "tick-reap: tick-end.sh record failed at the bound — the next check walks in full." >&2
 }
 
 # <- the row's `status` ("idle" once the session's turn is over); empty when unreadable

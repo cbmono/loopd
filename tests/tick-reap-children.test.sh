@@ -181,7 +181,6 @@ job blocked; reap
 ok "…nothing in flight ⇒ stopped and closed as today" "$RC:$(stops0):$(locked)" "0:1:no"
 
 echo "== the closeLingerMinutes bound (absent 10), clocked from the close commit's committer date =="
-STATE_FILE="$(bash -c ". '$SC/bundle-paths.sh' && echo \"\$AB_STATE_DIR\"")"
 closed_ago() { # <seconds> [author seconds] — the close committed that long ago
   local c a; c="$(( $(date +%s) - $1 ))"; a="$(( $(date +%s) - ${2:-$1} ))"
   printf '* TICK %s by me close: refined 3 drafts\n' "$TS" >> "$B/.loopd/log.md"
@@ -199,7 +198,6 @@ spawned; closed_ago 600; listing fork-live "" working running; job fork-live; re
 ok "at 10m, turn running, a live child ⇒ released" "$RC:$(locked)" "0:no"
 ok "…the session and its children stopped" "$(grep -c '^stop 1234abcd$' "$TMP/argv" | tr -d ' ')" 1
 ok "…the verdict says bound" "$(has "$OUT" "reaped: $ID · bound")" yes
-ok "…tick-end.sh record wrote the fingerprint first" "$( [ -s "$B/$STATE_FILE" ] && echo yes || echo no)" yes
 spawned; closed_ago 660; listing blocked; job fork-live; reap --quiet
 ok "blocked, a live child, past the bound ⇒ released and stopped" "$RC:$(locked):$(stops0)" "0:no:1"
 ok "…--quiet says bound" "$(grep -c "^reaped: $ID · full · bound" <<<"$OUT")" 1
@@ -222,7 +220,7 @@ ok "unpushed close, 10m ⇒ released" "$RC:$(locked)" "0:no"
 ok "…and prints the unpushed: line" "$(has "$OUT" 'unpushed: 1 commit(s) ahead of origin/main')" yes
 
 echo "== a critique still running at the bound gets its not-run receipt =="
-spawned; mkdir -p "$B/projects/p/tasks" "$B/.loopd/.tick-start"
+spawned; mkdir -p "$B/projects/p/tasks" "$B/.loopd/.tick-start"; git -C "$B" config user.name t; git -C "$B" config user.email t@example.com
 for d in tasks/task-001 tasks/task-002 project; do
   printf -- '---\ntype: Task\ntitle: x\nstatus: draft\n---\n\n# Context\n' > "$B/projects/p/$d.md"
 done

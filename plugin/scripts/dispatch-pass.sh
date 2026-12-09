@@ -7,6 +7,7 @@
 #   dispatch-pass.sh [--gap <gap>] [--extra] [--instance DIR]
 # Prints the reaper's lines and `stage: <reap|acquire|check|idle|spawn> rc=<n>` lines; the LAST one is the
 # outcome, and the exit is its rc. A spawn first appends `check: rc=<n> · <check's first line>` to the lock.
+# A `reaped: … · bound` reap (closeLingerMinutes) runs `tick-end.sh record` after the acquire, so check can read IDLE.
 # Reasoning: dispatcher-in-code/task-001 (D1, D4-D6), loopd-orchestration-cost-and-consistency/task-004.
 set -uo pipefail
 unset CDPATH
@@ -36,7 +37,7 @@ trap release EXIT
 trap 'release; exit 143' TERM
 trap 'release; exit 130' INT
 
-out="$(bash "$HERE/tick-reap.sh" --instance "$inst" --quiet ${extra:+"$extra"} 2>&1)"; rc=$?
+out="$(bash "$HERE/tick-reap.sh" --instance "$inst" --quiet ${extra:+"$extra"} 2>&1)"; rc=$?; reaped="$out"
 say "$out"
 [ "$rc" -eq 0 ] || end reap "$rc"
 [ -z "$extra" ] || grep -q '^tick-wanted .* · cron ' <<<"$out" || end reap 0
@@ -46,6 +47,7 @@ out="$(bash "$HERE/tick-lock.sh" acquire --instance "$inst" --as loop --agent pr
 say "$out"
 [ "$rc" -eq 0 ] || end acquire "$rc"
 held=1
+grep -q '^reaped: .* · bound' <<<"$reaped" && [ -f "$HERE/tick-end.sh" ] && say "$(bash "$HERE/tick-end.sh" record --instance "$inst" 2>&1)"
 
 if [ -f "$HERE/tick-delta.sh" ]; then
   out="$(bash "$HERE/tick-delta.sh" check --instance "$inst" --gap "$gap" 2>&1)"; rc=$?

@@ -54,6 +54,9 @@ stub session-sweep.sh <<'EOF'
 [ -z "${SWEEP_OUT:-}" ] || printf '%b\n' "$SWEEP_OUT"
 [ "${SWEEP_RC:-0}" -eq 0 ] || { echo "session-sweep: cannot read this bundle's sessions — nothing stopped" >&2; exit "$SWEEP_RC"; }
 EOF
+stub tick-end.sh <<'EOF'
+echo "record: fingerprint recorded"
+EOF
 stub prune-state.sh <<'EOF'
 echo "prune: 0 files, 0 bytes"
 EOF
@@ -89,6 +92,14 @@ ok "…acquire is --as loop with the minted claimant" \
   "$(has "$(cat "$TMP/calls")" "tick-lock.sh acquire --instance $B --as loop --agent project-manager --claimant $ID")" yes
 ok "…check carries the gap" "$(has "$(cat "$TMP/calls")" "tick-delta.sh check --instance $B --gap 10m")" yes
 ok "…spawn carries the id and the gap" "$(has "$(cat "$TMP/calls")" "tick-spawn.sh --instance $B --tick $ID --gap 10m")" yes
+
+echo "== a reap at the closeLingerMinutes bound records the fingerprint under the lock =="
+fresh; CHECK_RC=1 REAP_OUT="reaped: $ID · full · bound" run
+ok "reap, mint, acquire, record, check, spawn" "$(calls)" \
+  "tick-reap.sh --instance,tick-lock.sh mint,tick-lock.sh acquire,tick-end.sh record,tick-delta.sh check,tick-spawn.sh --instance"
+ok "…and prints its line" "$(has "$OUT" 'record: fingerprint recorded')" yes
+fresh; CHECK_RC=1 REAP_OUT="reaped: $ID · full" run
+ok "a reap inside the bound records nothing" "$(grep -c '^tick-end.sh' "$TMP/calls" | tr -d ' ')" 0
 
 echo "== a non-0 reap or acquire ends the pass =="
 for r in 1 2 4; do

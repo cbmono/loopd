@@ -224,7 +224,7 @@ ledger, `AWAITING.md` or the transcript itself. The decisions it carries:
 | close committed | not `working`, no live child | release; print the close line, Needs-you, `COST:` (`--quiet`: one line, Needs-you only when changed) |
 | close committed | `blocked` or `status: idle`, a live child | hold, still finishing — a stop would kill the child — until `closeLingerMinutes` |
 | close committed | `working`, turn running | hold — the tick is still pushing and rendering — until `closeLingerMinutes` |
-| close committed `closeLingerMinutes` (absent ⇒ 10) ago | any | `tick-end.sh record`, a `not run` receipt per listed critique, release, `claude stop` it and its children |
+| close committed `closeLingerMinutes` (absent ⇒ 10) ago | any | a `not run` receipt per listed critique, release, `claude stop` it and its children; `dispatch-pass.sh` then runs `tick-end.sh record` |
 | close committed | `working`, `status: idle` | `claude stop` it, then release — the turn is over |
 | open, or none | `working`, turn running | hold; the fire is dropped, never queued |
 | open | `working`, `status: idle` | hold — a full walk may be waiting on background work |
@@ -262,14 +262,17 @@ the session's job record (`jobs/<id>/state.json`), whose `inFlight.tasks` counts
 budget `--wait` uses (`roleMinutes project-manager`, else `maxAgentMinutes`, else 45).
 
 **A committed close is held for at most `closeLingerMinutes` (absent ⇒ 10).** Measured on a
-shared bundle, 2026-12-08/09: closed ticks held the lock about 60 minutes as a rule and once
-183 (`ms=10984603`), every fire printing `closed its entry and is still finishing`, on a turn
-not yet idle or a live `Agent` child. The clock is the committer date of the commit that adds
-the close line (the line itself carries the open time). At the bound the reaper runs
-`tick-end.sh record` so the next check can read `IDLE`, writes `not run (stopped at the
+shared bundle, 2026-12-07/09: closed ticks held the lock 20 and 74 minutes past their close
+commit, every fire printing `closed its entry and is still finishing`, on a turn not yet idle
+or a live `Agent` child (the `ms=10984603` tick ran 3 hours before its close and 8 minutes
+after it). The clock is the committer date of the commit that adds the close line (the line
+itself carries the open time). At the bound the reaper writes `not run (stopped at the
 closeLingerMinutes bound)` on each critique `.loopd/.tick-start/critiques` lists with no
 `advisor_notes` entry since the spawn, so the one-retry rule caps the relaunches, then
-releases and stops the session with its children. A close that is committed and not pushed is
+releases and stops the session with its children. Its `reaped:` line says `bound`, and
+`dispatch-pass.sh` runs `tick-end.sh record` under the lock it acquires next, so the check can
+read `IDLE`. The reaper does not record itself: a gate script runs it to free a closed tick's
+lock, and a gate script reaches no core file (`tests/core.test.sh`). A close that is committed and not pushed is
 released the same way, and every release prints `unpushed:` while HEAD is ahead of its
 upstream. Before the bound the held line names the minutes left.
 
