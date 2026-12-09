@@ -1446,6 +1446,9 @@ ok "Q8: an agent not under plugin/agents is refused" \
    "$(tick "cd $WTREE && claude --bg --agent $PN:nobody --permission-mode auto $BRH")" "$H"
 ok "…and another plugin's"                     "$(tick "cd $WTREE && claude --bg --agent other:software-engineer $BRH")" "$H"
 ok "…and a spawn with no --agent"              "$(tick "cd $WTREE && claude --bg --permission-mode auto $BRH")" "$H"
+ok "…and a spawn of the project-manager"       "$(tick "cd $WTREE && claude --bg --agent $PN:project-manager $BRH")" "$H"
+ok "an --add-dir other than the bundle root is refused" \
+   "$(tick "cd $WTREE && claude --bg --agent $PN:software-engineer --add-dir $OUTSIDE $BRH")" "$H"
 for fl in --bare "--agents x" "--plugin-url x" "--settings /tmp/s.json" "--setting-sources user" \
           "--plugin-dir /tmp/p" "--agent $PN:qa-reviewer" --model=opus "--permission-mode bypassPermissions"; do
   ok "Q1: the spawn with $fl is refused" "$(tick "$TSPN $fl $BRH")" "$H"

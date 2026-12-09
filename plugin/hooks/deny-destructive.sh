@@ -1919,6 +1919,7 @@ _tick_spawn_exempt() { # <cmd> -> 0 when the top-level tick runs the anchored st
         --agent) agent="$f" ;;
         --resume) sid="$f" ;;
         --permission-mode) [ "$f" = auto ] || return 1 ;;
+        --add-dir) [ "$(cd "$f" 2>/dev/null && pwd -P)" = "$INSTANCE_ROOT" ] || return 1 ;;
       esac
       want=""; continue
     fi
@@ -1938,7 +1939,7 @@ _tick_spawn_exempt() { # <cmd> -> 0 when the top-level tick runs the anchored st
   else
     case "$agent" in "$PLUGIN_NAME":?*) ;; *) return 1 ;; esac
     name="${agent#"$PLUGIN_NAME":}"
-    case "$name" in *[!a-z0-9-]*) return 1 ;; esac
+    case "$name" in *[!a-z0-9-]*|project-manager) return 1 ;; esac
     [ -f "${CLAUDE_PLUGIN_ROOT:-${_self%/hooks/*}}/agents/$name.md" ] || return 1
   fi
   pd="$(cd "$BG_DIR" 2>/dev/null && pwd -P)" || return 1
