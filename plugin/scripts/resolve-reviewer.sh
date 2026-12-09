@@ -5,11 +5,12 @@
 #   Usage: resolve-reviewer.sh [--instance DIR] [--configured] <org>/<repo>
 #          resolve-reviewer.sh [--instance DIR] --coderabbit [<org>/<repo>]
 #
-# Prints `<kind> <login> <trigger>`, tab-separated: `configured …` from the tracked `reviewers` key,
-# `qa qa-reviewer -` where CodeRabbit is off, else `coderabbit coderabbitai @coderabbitai review` on
-# repo evidence, else `qa qa-reviewer -`. `--configured`: the entry alone, no network; none is exit 1.
-# `--coderabbit`: `on|off <why>`, no repo = the bundle. `coderabbitUntil` or an entry's `coderabbit`
-# set: plugin/core answers, today from RESOLVE_REVIEWER_TODAY. Exit 0 · 1 no entry · 2 unknown · 4 usage.
+# Prints `<kind> <login> <trigger>`, tab-separated: `configured …` from the tracked `reviewers` key (a row per
+# listed reviewer, a 4th field its waitMinutes), `qa qa-reviewer -` where CodeRabbit is off, else
+# `coderabbit coderabbitai @coderabbitai review` on repo evidence, else `qa qa-reviewer -`.
+# `--configured`: the entry alone, no network. `--coderabbit`: `on|off <why>`, no repo = the bundle.
+# `coderabbitUntil`, a list, or an entry's `coderabbit`, `reviewers` or `waitMinutes`: plugin/core
+# answers, today from RESOLVE_REVIEWER_TODAY. Exit 0 · 1 none · 2 unknown · 4 usage.
 # No --instance: $CLAUDE_PROJECT_DIR, $PWD or a marked worktree's bundle. SCHEMA.md → "Per-machine config overrides".
 set -uo pipefail
 unset CDPATH
@@ -22,7 +23,7 @@ while [ $# -gt 0 ]; do
     --instance) [ $# -ge 2 ] || usage "--instance needs a directory"; inst="$2"; shift 2 ;;
     --configured) only=yes; shift ;;
     --coderabbit) cr=yes; shift ;;
-    -h|--help) sed -n '3,12p' "$0"; exit 0 ;;
+    -h|--help) sed -n '3,14p' "$0"; exit 0 ;;
     -*) usage "unknown flag $1" ;;
     *) [ -z "$repo" ] || usage "one repo at most"; repo="$1"; shift ;;
   esac
@@ -56,11 +57,12 @@ self="${BASH_SOURCE[0]:-$0}"
 here="$(cd "$(dirname "$self")" 2>/dev/null && pwd)" && [ -f "$here/bundle-paths.sh" ] \
   || unknown "bundle-paths.sh not found beside this script"
 
-new="$(jq -rs '.[0] | objects | .coderabbitUntil != null or ([.reviewers | objects | .[] | objects | has("coderabbit")] | any)' "$cfg" 2>/dev/null)"
+new="$(jq -rs '.[0] | objects | .coderabbitUntil != null or ([.reviewers | objects | .[]
+  | arrays or (objects | has("coderabbit") or has("reviewers") or has("waitMinutes"))] | any)' "$cfg" 2>/dev/null)"
 if [ "$new" = true ]; then
   py="$("$here/loopd-python" 2>/dev/null)" \
-    || unknown "coderabbitUntil or a reviewers entry's coderabbit is set, and only plugin/core reads it: no Python 3.15 or newer (loopd-python exit $?)"
-  [ -f "$here/../core/__main__.py" ] || unknown "coderabbitUntil or a reviewers entry's coderabbit is set, and plugin/core is missing"
+    || unknown "only plugin/core reads coderabbitUntil and a reviewers list, coderabbit or waitMinutes: no Python 3.15 or newer (loopd-python exit $?)"
+  [ -f "$here/../core/__main__.py" ] || unknown "only plugin/core reads coderabbitUntil and a reviewers list, coderabbit or waitMinutes, and plugin/core is missing"
   set -- --today "${RESOLVE_REVIEWER_TODAY:-$(date -u +%Y-%m-%d)}"
   if [ -n "$cr" ]; then set -- "$@" --coderabbit; elif [ -n "$only" ]; then set -- "$@" --configured; fi
   ans="$("$py" -I -X "pycache_prefix=${XDG_CACHE_HOME:-${HOME:-}/.cache}/loopd/pycache" "$here/../core" \
