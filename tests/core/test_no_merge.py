@@ -2,6 +2,7 @@
 
 import ast
 import re
+import subprocess
 from pathlib import Path
 from typing import cast
 
@@ -83,6 +84,20 @@ def test_a_neighbour_is_not_a_merge(source: str) -> None:
 def test_real_effects_refuses_a_tool_outside_its_port(monkeypatch: pytest.MonkeyPatch) -> None:
     started: list[object] = []
     monkeypatch.setattr("subprocess.run", lambda *a, **k: started.append(a))
+    with pytest.raises(ValueError, match="not curl"):
+        RealEffects().run(cast(Tool, "curl"), ["--version"])
     with pytest.raises(ValueError, match="not gh"):
-        RealEffects().run(cast(Tool, "gh"), ["pr", "merge", "1", "--squash"])
+        RealEffects().run("gh", ["pr", "merge", "1", "--squash"])
     assert started == []
+
+
+def test_real_effects_runs_gh_api_graphql(monkeypatch: pytest.MonkeyPatch) -> None:
+    started: list[object] = []
+
+    def run(*a: object, **k: object) -> subprocess.CompletedProcess[str]:
+        started.append(a)
+        return subprocess.CompletedProcess([], 0, "", "")
+
+    monkeypatch.setattr("subprocess.run", run)
+    RealEffects().run("gh", ["api", "graphql", "-f", "query={viewer{login}}"])
+    assert len(started) == 1
