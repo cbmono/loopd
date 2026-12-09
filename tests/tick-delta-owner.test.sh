@@ -146,7 +146,7 @@ handoff "owner: $THEM" "$ANS"
 ok "answered and another owner's (task owner:), no step 4" "$(grep '^steps:' <<<"$D" | grep -c 'step-4' | tr -d ' ')" 0
 ok "…it prints as theirs" "$(n "^theirs projects/pa/tasks/task-002-ho.md blocked $THEM\$")" 1
 HID=0a1b2c3d-4e5f6a7b
-folded() { # <owner line or empty> — task-001's trigger: the answer already folded into answered_questions
+folded() { # <owner line or empty>
   task pa/tasks/task-002-ho blocked c3c30003 - "assignee: software-engineer
 answered_questions: [\"2026-12-09T10:30:00Z by $ME · Q1: do: rotate the key, hand-off $HID --- done\"]${1:+
 $1}"
