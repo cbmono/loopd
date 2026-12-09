@@ -77,6 +77,14 @@ ok "…with the unblock row and the unrecommended answer left out" "$(j .all_at_
 ok "reply.sh reads the line through ab_all_at_once, never the JSON" \
    "$(grep -c 'ab_all_at_once' "$SC/reply.sh")|$(grep -c 'AWAITING.json\|\.json"' "$SC/reply.sh")" "1|0"
 
+task task-007-g Parked blocked '[ ]' $'\n# Notes\n\n- 2026-12-09T12:00:00Z parked: agent-sessions.sh full exit 2 on abc · https://github.com/o/r/pull/9 draft · checks fail\n'
+render
+ok "a parked task's unblock row carries the fresh-round recommendation (park-session.sh)" \
+   "$(j '.rows[] | select(.task | endswith("task-007-g.md")) | "\(.verb)|\(.recommendation)|\(.reply)"')" \
+   "unblock|unblock — fresh round on the kept branch|ans $(idof task-007-g)"
+ok "…and stays out of the all-at-once field" "$(j .all_at_once | grep -c "ans .*$(idof task-007-g)")" 0
+rm "$T/task-007-g.md"; render
+
 echo "== 2. the all-at-once field is present only when two or more rows qualify =="
 mkdir "$TMP/hold"; mv "$T"/task-00[1245]-*.md "$TMP/hold/"; render
 ok "no qualifying row (an unblock, an unrecommended answer): no field" "$(j '.rows | length')|$(j 'has("all_at_once")')" "2|false"

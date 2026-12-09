@@ -2,8 +2,9 @@
 
 Last refreshed: 2026-12-09T10:00:00Z.
 
-## 🔴 Awaiting you (12)
+## 🔴 Awaiting you (13)
 * ⛔ **unblock** #2 — [Blocked](/projects/p/tasks/u.md) · blocked — run `/loopd:answer <task path>` with your decision
+* ⛔ **unblock** #4 — [Parked](/projects/p/tasks/k.md) · parked: session gone · [r#5](https://github.com/o/r/pull/5) draft · checks fail · read 2026-12-09T09:00:00Z — run `/loopd:answer <task path>` with your decision (recommended: unblock — fresh round on the kept branch)
 * 👉 **do** #3 — [Handed](/projects/p/tasks/h.md) · rotate the key · then answer Q2 `done`
 * ❓ **answer** #5 — [Ask](/projects/p/tasks/q.md) · Q1: x (recommended: y)
 * ❓ **answer** #6 — [Open](/projects/p/tasks/o.md) · Q1: z (no recommendation)

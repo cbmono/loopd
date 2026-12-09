@@ -97,8 +97,9 @@ prs() { # <state> -> `<url> <draft|open|merged|closed>` per PR from `branch:`, n
   local br repo out
   br="$(doc_py field branch | tr -d "\"'")"; repo="$(repo_of)"
   [ -n "$br" ] || return 0
+  [[ "$br" =~ ^[A-Za-z0-9._/][A-Za-z0-9._/-]*$ ]] && [[ "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || return 2
   command -v gh >/dev/null 2>&1 || return 2
-  out="$(gh pr list ${repo:+--repo "$repo"} --head "$br" --state "$1" --json url,isDraft,state \
+  out="$(gh pr list --repo "$repo" --head "$br" --state "$1" --json url,isDraft,state \
          --jq '.[] | "\(.url) \(if .state == "OPEN" then (if .isDraft then "draft" else "open" end) else (.state | ascii_downcase) end)"' 2>/dev/null)" || return 2
   printf '%s' "$out"
 }
@@ -158,7 +159,10 @@ case "$mode" in
       state="$(bash "$HERE/agent-sessions.sh" state "$sess" 2>/dev/null)" || { echo "park-session: agent-sessions.sh state $sess unknown, nothing written" >&2; exit 2; }
       live=""
       case "$state" in working|blocked) live="$state" ;; esac
-      [ -n "$live" ] || ! bash "$HERE/agent-sessions.sh" worker "$sess" >/dev/null 2>&1 || live="worker"
+      if [ -z "$live" ]; then
+        bash "$HERE/agent-sessions.sh" worker "$sess" >/dev/null 2>&1; wrc=$?
+        case $wrc in 0) live=worker ;; 1) ;; *) echo "park-session: agent-sessions.sh worker $sess unknown, nothing written" >&2; exit 2 ;; esac
+      fi
       if [ -n "$live" ]; then
         tail=""; [ -z "$pr_open" ] || { read -r u s <<<"$(head -n1 <<<"$pr_open")"; tail="$(pr_part "$u" "$s")"; }
         line="- $(now) parked: session back: $live on $sess$tail"

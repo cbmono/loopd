@@ -565,7 +565,7 @@ DEF_PROM='refined & clean'
 DEF_UNBLOCK='blocked — run `/loopd:answer <task path>` with your decision'
 DEF_CLOSE='all tasks terminal → `/close-project '
 DEF_PARKED=' (recommended: unblock — fresh round on the kept branch)'
-PARKED_RE='^[-*] ([^ ]+) parked: (.*) on [^ ]+( · (https://[^ ]+/([^/ ]+)/pull/([0-9]+)) ([a-z]+)( · checks ([a-z]+))?)?$'
+PARKED_RE='^[-*] ([0-9T:Z-]+) parked: (agent-sessions\.sh full exit [12]|session back: [a-z]+|pr closed) on [^ ]+( · (https://github\.com/[A-Za-z0-9._-]+/([A-Za-z0-9._-]+)/pull/([0-9]+)) (draft|open|closed)( · checks (pass|fail|pending|unknown))?)?$'
 
 # A blocked task's current `parked:` note (park-session.sh) with a PR, or a session back, names
 # both on its unblock row; any other blocked task keeps DEF_UNBLOCK.
