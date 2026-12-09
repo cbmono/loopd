@@ -3,7 +3,7 @@
 # needs-you-display-a.sh — spike A (loopd-core task-011): does a Stop hook's `systemMessage` put
 # needs-you-block.sh's block on screen with no model in the path? Owner-run, interactive.
 #   run [--out DIR]          scratch bundle + Stop hook, `claude` under script(1), then check
-#   check <capture> <block>  PASS when every `- ` row of <block> appears after a `says:` label,
+#   check <capture> <block>  PASS when every `- ` row of <block> appears after the `Stop… says:` label,
 #                            ANSI, markdown (* ` [ ] ( )) and all whitespace stripped on both sides
 #   flat < text · scratch DIR  the normaliser and the scratch bundle, for needs-you-display-b.sh
 # Exit: 0 PASS · 1 FAIL · 2 usage or setup. CLAUDE_BIN overrides `claude`.
@@ -18,8 +18,8 @@ flat() { LC_ALL=C sed -e $'s#\x1b\\[[0-9;?]*[ -/]*[@-~]##g' -e $'s/\x1b\\][^\x07
 check() { # <capture> <block>
   [ -f "$1" ] && [ -f "$2" ] || { echo "check: need <capture> <block> files" >&2; return 2; }
   local screen n=0 hit=0 row
-  screen="$(LC_ALL=C sed -e $'s#\x1b\\[[0-9;?]*[ -/]*[@-~]##g' "$1" | awk 'f { print; next } /says:/ { f = 1; sub(/^.*says:/, ""); print }' | flat)"
-  [ -n "$screen" ] || { echo "FAIL: no \`says:\` label in the capture"; return 1; }
+  screen="$(LC_ALL=C sed -e $'s#\x1b\\[[0-9;?]*[ -/]*[@-~]##g' "$1" | awk 'f { print; next } /(^|[^A-Za-z])Stop[A-Za-z:]* says:/ { f = 1; sub(/^.*Stop[A-Za-z:]* says:/, ""); print }' | flat)"
+  [ -n "$screen" ] || { echo "FAIL: no \`Stop… says:\` label in the capture"; return 1; }
   while IFS= read -r row; do
     case "$row" in "- "*) ;; *) continue ;; esac
     n=$((n + 1))

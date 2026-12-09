@@ -115,7 +115,8 @@ SEED="$REPO/plugin/seed/CLAUDE.md"
 # 17409 -> 17506 (pane-and-terminal-same-needs-you/task-002, 2026-12-06). +97 bytes, 1 line: copy
 # needs-you-block.sh's all-at-once line unchanged, never compose one; criterion 5 places it here. Measured.
 # 17506 -> 17856 (reply-sh-deterministic-reply-dispatcher/task-002, 2026-12-08). +350 bytes: a typed id-list reply goes to reply.sh, each exit named. Measured.
-CEILING=17856
+# 17856 -> 17992 (loopd-core/task-011, 2026-12-09). +136 bytes, 2 lines: relay the AWAITING.md queue as needs-you-block.sh prints it, own items under a separate heading (criterion 1). Measured.
+CEILING=17992
 
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-58s (%s)\n' "$1" "$2"; pass=$((pass+1))

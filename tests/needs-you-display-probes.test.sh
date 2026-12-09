@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # needs-you-display-probes.test.sh — the pass rules of the two owner-run spikes in docs/spikes/
-# (loopd-core task-011): spike A passes on the rows after a `says:` label with ANSI, markdown and
+# (loopd-core task-011): spike A passes on the rows after the Stop hook's `says:` label with ANSI, markdown and
 # whitespace stripped; spike B fails on a reply mismatch. Synthetic captures; no claude runs.
 set -uo pipefail
 
@@ -27,6 +27,8 @@ head -n 3 "$TMP/a-pass.raw" > "$TMP/a-short.raw"
 ok "a capture missing a row fails" "$(bash "$A" check "$TMP/a-short.raw" "$D/block.md" | tail -n 1)" "FAIL: 1/3 rows after the label"
 { printf 'Stop hook: '; sed -n 2,4p "$D/block.md"; } > "$TMP/a-nolabel.raw"
 ok "rows with no says: label fail" "$(bash "$A" check "$TMP/a-nolabel.raw" "$D/block.md" >/dev/null; echo $?)" 1
+{ printf 'Model says: '; sed -n 2,4p "$D/block.md"; } > "$TMP/a-model.raw"
+ok "rows after another speaker's says: label fail" "$(bash "$A" check "$TMP/a-model.raw" "$D/block.md" >/dev/null; echo $?)" 1
 { sed -n 2,4p "$D/block.md"; printf 'Stop says: ok\n'; } > "$TMP/a-before.raw"
 ok "rows only before the label fail" "$(bash "$A" check "$TMP/a-before.raw" "$D/block.md" >/dev/null; echo $?)" 1
 

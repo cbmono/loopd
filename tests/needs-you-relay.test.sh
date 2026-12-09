@@ -81,13 +81,13 @@ ok "…with no Q<n> when the row names none"          "$(saw "$P/seed/.claude/ou
 ok "brief.md no longer rewrites a relayed row's link" "$(saw "$P/seed/.claude/output-styles/brief.md" 'rewrite only its link target')" no
 ok "seed CLAUDE.md relays the queue as needs-you-block.sh prints it" \
    "$(saw "$P/seed/CLAUDE.md" '**Relay the `AWAITING.md` queue as `needs-you-block.sh` prints it, unchanged; your own items go under a separate `ℹ️ **Also needs you:**` heading')" yes
-ok "seed CLAUDE.md names the refused-ans command"   "$(saw "$P/seed/CLAUDE.md" 'adds the line `/loopd:answer <task path> Q<n>`, no `Q<n>` when the row names none')" yes
 ok "dispatch SKILL.md relays the reaper's block unchanged" \
    "$(saw "$P/skills/dispatch/SKILL.md" 'Its `ℹ️ **Needs you:**` block is `needs-you-block.sh`'"'"'s: relay it unchanged')" yes
 ok "tick-brief.md: the report carries no AWAITING.md row" "$(saw "$P/skills/dispatch/tick-brief.md" 'so your report carries no `AWAITING.md` row')" yes
-ok "whats-up SKILL.md keeps ad-hoc items out of the block" "$(saw "$P/skills/whats-up/SKILL.md" "$ADHOC"', numbered from `1.` — never inside it')" yes
+ok "whats-up SKILL.md keeps ad-hoc items out of the block" "$(saw "$P/skills/whats-up/SKILL.md" 'Your own items go after it '"$ADHOC")" yes
 ok "whats-up SKILL.md prints the refused-ans command" \
    "$(saw "$P/skills/whats-up/SKILL.md" 'refuses `ans N` on a `do` or `unblock` row, print `/loopd:answer <task path> Q<n>`')" yes
+ok "…with no Q<n> when the row names none" "$(saw "$P/skills/whats-up/SKILL.md" '(no `Q<n>` when the row names none)')" yes
 ok "the PM prompt carries no AWAITING.md row"        "$(saw "$P/agents/project-manager.md" '**Never an `AWAITING.md` row** (`- #7 …`, refused as `relayed`)')" yes
 ok "…and no stored-id list form"                     "$(saw "$P/agents/project-manager.md" 'may carry their stored ids instead')" no
 
