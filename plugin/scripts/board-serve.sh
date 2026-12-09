@@ -279,7 +279,7 @@ class Fill:
 
     def leaf(self, m):
         tag, kind, ref = m.groups()
-        inner = ""
+        inner, attr = "", ""
         if kind.startswith("p-"):
             doc = find_doc(ref)
             if doc and kind == "p-need":
@@ -295,6 +295,8 @@ class Fill:
             elif texts and code:
                 b = self.block(doc, code) or {}
                 if kind == "q-options":
+                    if re.fullmatch(r"[0-9a-f]{64}", str(b.get("hash", ""))):
+                        attr = ' data-shown="%s"' % b["hash"]
                     opts = [o for o in b.get("options", []) if isinstance(o, list) and len(o) == 2]
                     rec = [o for o in opts if o[1] == b.get("recommendation")][:1]
                     inner = "".join('<li data-n="%d"%s>%s</li>' % (int(n), " data-rec" if [n, t] in rec
@@ -305,7 +307,7 @@ class Fill:
                                     for i, d in enumerate(b.get("depths", [])[:3]))
         if not inner:
             return m.group(0)
-        return '<%s data-fill="%s" data-ref="%s">%s</%s>' % (tag, kind, ref, inner, tag)
+        return '<%s data-fill="%s" data-ref="%s"%s>%s</%s>' % (tag, kind, ref, attr, inner, tag)
 
     # ONE ORDER RULE (docs/operations.md): oldest task first by its `timestamp:`, then Q
     # number; no timestamp sorts last; slug and task id break ties so a refresh is stable.

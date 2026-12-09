@@ -355,6 +355,19 @@ ok "a missing block is exit 1, nothing printed" "$(bash "$SH" --block Q2 "$QD"; 
 ok "a label that is not Q<n> is exit 2" "$(bash "$SH" --block 1 "$QD" >/dev/null 2>&1; echo $?)" 2
 
 echo
+echo "== --hash Q<n>: the one shown-hash, over the open entry plus the raw block, READ-ONLY =="
+QH="$TMP/qh.md"
+doc "$QH" '"c1"' '"Q1: region?", "Q2: zone?"' ''
+printf '%s\n' '### Q1' 'Recommendation: eu' 'Options:' '1. eu' '   wrapped' 'Context:' '- Depth 1: s.' >> "$QH"
+want="$(printf '%s\n%s' 'Q1: region?' "$(sed -n '/^### Q1$/,$p' "$QH" | sed 1d)" | python3 -c 'import hashlib,sys; print(hashlib.sha256(sys.stdin.buffer.read()).hexdigest())')"
+ok "the hash is sha256 of the entry line plus the raw block" "$(bash "$SH" --hash Q1 "$QH" | sed -n 1p)" "$want"
+ok "…then the entry and the block"           "$(bash "$SH" --hash Q1 "$QH" | sed -n '2p;3p' | tr '\n' '|')" "Q1: region?|### Q1|"
+ok "--block carries the same hash"           "$(bash "$SH" --block Q1 "$QH" | python3 -c 'import json,sys; print(json.load(sys.stdin)["hash"])')" "$want"
+ok "an open Q<n> with no block hashes its entry" "$(bash "$SH" --hash Q2 "$QH" | sed -n 2p)" "Q2: zone?"
+ok "a Q<n> that is not open is exit 1"       "$(bash "$SH" --hash Q9 "$QH"; echo "rc=$?")" "rc=1"
+ok "…and an answered one has no hash in --block" "$(bash "$SH" --block Q1 "$QD" | grep -c hash)" 0
+
+echo
 echo "== usage =="
 ok "no argument is exit 2" "$(bash "$SH" >/dev/null 2>&1; echo $?)" 2
 ok "an unreadable path is exit 2" "$(bash "$SH" "$TMP/nope.md" >/dev/null 2>&1; echo $?)" 2

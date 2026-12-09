@@ -43,16 +43,17 @@ QDIR = os.path.dirname(QUEUE)
 ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 TASK = re.compile(r"\w[\w.+-]*/\w[\w.+-]*")
 QN = re.compile(r"Q[1-9][0-9]{0,2}")
+HASH = re.compile(r"[0-9a-f]{64}")
 REPO = re.compile(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?")
 LOGIN = re.compile(r"[A-Za-z0-9]+(-[A-Za-z0-9]+)*")
-SCHEMA = {"answer": ({"type", "id", "task", "q"}, {"option", "text", "change"}),
+SCHEMA = {"answer": ({"type", "id", "task", "q"}, {"option", "text", "change", "shown"}),
           "more": ({"type", "id", "task", "q"}, set()),
           "new-project": ({"type", "id", "title", "what", "who", "doneWhen", "repo"}, set())}
 LIMIT = {"text": 2000, "title": 120, "what": 600, "who": 300, "doneWhen": 600, "repo": 100}
 DEFERRED = {"unblock": "unblock is not queued in v1: it re-dispatches agent work on the page's text",
             "board": "board is not queued in v1: no command turns the board on"}
 FINAL = {"saved", "already-answered", "replaced", "not-yours", "expired", "invalid", "refused",
-         "no-more", "failed", "interrupted"}
+         "no-more", "failed", "interrupted", "mismatch"}
 
 
 def say(msg, code=1):
@@ -112,6 +113,10 @@ def validate(d):
             if err:
                 return None, err
             out["text"] = v
+        if "shown" in d:
+            if not (isinstance(d["shown"], str) and HASH.fullmatch(d["shown"])):
+                return None, "shown must be 64 lowercase hex digits"
+            out["shown"] = d["shown"]
         if "change" in d:
             if type(d["change"]) is not bool:
                 return None, "change must be true or false"
@@ -281,6 +286,8 @@ def handle(e, frm):
     answer = [os.path.join(here, "answer.sh"), "--instance", inst, doc, e["q"]]
     if t == "more":
         return {0: "saved", 5: "no-more"}.get(run(answer + ["more"]), "failed")
+    if "shown" in e:
+        answer[3:3] = ["--shown", e["shown"]]
     if "option" in e:
         rc = run(answer + [str(e["option"])])
     else:
@@ -289,7 +296,7 @@ def handle(e, frm):
             rc = run(answer + ["--text-file", f])
         finally:
             os.remove(f)
-    return {0: "saved", 4: "saved", 1: "refused"}.get(rc, "failed")
+    return {0: "saved", 4: "saved", 1: "refused", 7: "mismatch"}.get(rc, "failed")
 
 
 def classify(raw, t0, win):

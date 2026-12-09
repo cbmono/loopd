@@ -155,7 +155,7 @@ done
 ok "…the stacks name Inter and JetBrains Mono first, then system fonts" \
   "$(has "font:400 15px/1.55 'Inter',system-ui,sans-serif" "$PAGE")$(has "'JetBrains Mono',ui-monospace,Menlo,monospace" "$PAGE")" yesyes
 ok "the form has no action and no method"         "$(part simple | grep -cE '<form[^>]*(action|method)=')" 0
-ok "an answer shows the /loopd:answer command on the task's path" "$(has "c='/loopd:answer projects/'+r[0]+'/tasks/'+r[1]+'.md'" "$JS")" yes
+ok "an answer shows the /loopd:answer command on the task's path, after its --shown hash" "$(has "'projects/'+r[0]+'/tasks/'+r[1]+'.md'" "$JS")$(has "c='/loopd:answer '+(h&&r[2]?'--shown '+h+' ':'')" "$JS")" yesyes
 ok "…built from the card's own ref"               "$(has '<article class="s-q" data-ref="news/task-003/Q12" data-code="Q12"' "$PAGE")" yes
 
 echo "== THE SHOWN COMMAND IS ONE answer.sh ACCEPTS =="
@@ -164,14 +164,16 @@ echo "== THE SHOWN COMMAND IS ONE answer.sh ACCEPTS =="
 if command -v node >/dev/null 2>&1; then
   python3 -c 'import re,sys; m=re.search(r"function cmdFor\(.*?\n  \}", open(sys.argv[1]).read(), re.S); print(m.group(0) if m else "")' "$JS" > "$TMP/cmdfor.js"
   cat >> "$TMP/cmdfor.js" <<'NODE'
-for (const [ref, n, text] of [["news/task-003/Q12", "2", ""], ["news/task-004/Q13", "", "A short thank-you,\n  nothing else"],
-                              ["invoices/task-003", "", "3 days after the due date"], ["news/task-003/Q12", "", "  "]])
-  console.log(cmdFor(ref, n, text));
+const H = process.env.H13;
+for (const [ref, n, text, h] of [["news/task-003/Q12", "2", ""], ["news/task-004/Q13", "", "A short thank-you,\n  nothing else", H],
+                              ["invoices/task-003", "", "3 days after the due date", H], ["news/task-003/Q12", "", "  "]])
+  console.log(cmdFor(ref, n, text, h));
 NODE
-  CMDS="$(node "$TMP/cmdfor.js")"
-  ok "an option, own words, no code: answer.sh shapes; nothing for an empty answer" "$CMDS" \
+  H13="$(bash "$TPL/plugin/scripts/fold-answers.sh" --hash Q13 "$D/projects/news/tasks/task-004.md" | sed -n 1p)"
+  CMDS="$(H13="$H13" node "$TMP/cmdfor.js")"
+  ok "an option, own words with the shown hash, no code: answer.sh shapes; nothing for an empty answer" "$CMDS" \
 "/loopd:answer projects/news/tasks/task-003.md Q12 2
-/loopd:answer projects/news/tasks/task-004.md Q13 --text A short thank-you, nothing else
+/loopd:answer --shown $H13 projects/news/tasks/task-004.md Q13 --text A short thank-you, nothing else
 /loopd:answer projects/invoices/tasks/task-003.md --text 3 days after the due date"
   A="$TMP/answers"; cp -R "$D" "$A"
   while IFS= read -r c; do

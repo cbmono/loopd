@@ -684,7 +684,7 @@ the **snapshot** (already in `write-snapshot.sh`'s allowlist, never filled), the
 | question `code` | snapshot: `open_question_ids` (seam attribute `data-code`) |
 | question `project` | snapshot: project `slug` (seam attribute `data-project`) |
 | question `text` | fill: the task's `open_questions` via `fold-answers.sh --list`, `Q<n>:` prefix removed |
-| question `options[]` | fill: `fold-answers.sh --block Q<n>`, the option equal to `Recommendation:` first |
+| question `options[]` | fill: `fold-answers.sh --block Q<n>`, the option equal to `Recommendation:` first; its `hash` rides as `data-shown`, and an answer sent or copied from the card carries it as `--shown` |
 | question `context` (3 depths) | fill: the same block's `Depth 1`–`3` |
 | question `askedAt` | dropped: no file records a per-question ask time; the order rule below stands in |
 | stuck `id`, `project` | snapshot: task `id`, project `slug` |
@@ -761,11 +761,11 @@ once `GET /__queue` returns the verdict.
 |---|---|
 | who may write | a request carrying this launch's token (in the served `<meta name="loopd-queue">`, only for an allowed `Host`, in no file), a `Host` of `127.0.0.1` or `localhost` on the board port, an `Origin` matching it, and `Content-Type: application/json`; anything else is 403 or 415, and every other method and path 405 |
 | `from` | set by the server to this clone's `ownerGithubUser`; a page that sends `from`, `ts` or any other unknown key is refused |
-| schema | `answer` (`task`, `q`, one of `option` 1–99 or `text` ≤2000, optional `change`), `more` (`task`, `q`), `new-project` (`title` ≤120, `what` ≤600, `who` ≤300, `doneWhen` ≤600, `repo` owner/name, no `.` or `..` segment); text carrying a C0, DEL or C1 control character is refused. `unblock` and `board` are refused: an unblock re-dispatches agent work on the page's words, and nothing turns the board on |
+| schema | `answer` (`task`, `q`, one of `option` 1–99 or `text` ≤2000, optional `change`, optional `shown`: the 64-hex hash of the block the card showed), `more` (`task`, `q`), `new-project` (`title` ≤120, `what` ≤600, `who` ≤300, `doneWhen` ≤600, `repo` owner/name, no `.` or `..` segment); text carrying a C0, DEL or C1 control character is refused. `unblock` and `board` are refused: an unblock re-dispatches agent work on the page's words, and nothing turns the board on |
 | owner | an entry for a task `task-owner.sh` does not clear is `not-yours`, unrun |
 | window | `ts` is stamped by the server; an entry older than **24 hours** at consume (`--window` hours to change it) is `expired`, and the page says send it again |
 | no replay | an id in the ledger never runs again; a queue line with no valid id is never run, prints `no-id invalid` and leaves the queue; a claim with no verdict (a killed consumer) is closed as `interrupted`, never re-run |
-| races | a later answer to the same question, still unconsumed, wins: the earlier one is `replaced`. An answer given elsewhere first makes this one `already-answered`, unrun |
+| races | a later answer to the same question, still unconsumed, wins: the earlier one is `replaced`. An answer given elsewhere first makes this one `already-answered`, unrun; a block edited since the card showed it makes it `mismatch`, nothing written, and the page asks for it again |
 
 **The token keeps other web pages out; it does not keep this machine's processes out.**
 Any local process can `GET /` and read it — and could edit the task document directly
