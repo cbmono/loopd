@@ -22,7 +22,9 @@ Measured on 2.1.340 (the owner's first B run): the hook fires once per flush, it
 (`index` 0, 1 …, `final: true` on the last, keyed by `message_id`), and calls can log out of
 order. So `needs-you-display-b.sh display` judges each flush alone: the heading becomes the whole
 block, a `- #<id>` row or all-at-once line is dropped (`displayContent: ""`), anything else is
-left untouched; every value it returns goes to `display-out.jsonl`.
+left untouched; every value it returns goes to `display-out.jsonl`. A shipped hook cannot carry
+"drop every line after the heading" across flushes without per-message state, which those
+out-of-order calls would race: the follow-up task decides that.
 
 Both run on macOS (BSD `script(1)` is the capture tool); `tests/needs-you-display-probes.test.sh`
 pins the pass rules on synthetic captures.

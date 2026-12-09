@@ -52,8 +52,8 @@ display() { # <block> < payload — one flush, judged alone: calls arrive out of
   local text
   text="$(jq -r '[.delta, .content, .message, .text] | map(select(type == "string")) | .[0] // ""')" || return 0
   printf '%s' "$text" | awk -v blk="$1" '
-    $0 == "ℹ️ **Needs you:**" { while ((getline l < blk) > 0) out = out l "\n"; hit = 1; next }
-    /^- #[0-9]+ / || /^All items at once/ { hit = 1; next }
+    index($0, "Needs you:") && index($0, "ℹ️") { while ((getline l < blk) > 0) out = out l "\n"; hit = 1; next }
+    /^[ \t]*[-*+][ \t]+#[0-9]+/ || /^[ \t]*All items at once/ { hit = 1; next }
     { out = out $0 "\n" }
     END { if (hit) printf "%s", out; exit !hit }' > "$T_OUT" || return 0
   jq -cn --rawfile d "$T_OUT" '{hookSpecificOutput: {hookEventName: "MessageDisplay", displayContent: $d}}'
