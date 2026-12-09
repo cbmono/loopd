@@ -1159,6 +1159,52 @@ ok "an in-progress task's working session does not"         "$(gs4 working in-pr
 ok "…its blocked session does"                              "$(gs4 blocked in-progress)" 1
 ok "…and so does its done one"                              "$(gs4 done in-progress)" 1
 
+echo "== an answered hand-off owes step 4 its round, folded or not, until a tagged note delivers it =="
+SH4=55555555-aaaa-bbbb-cccc-000000000005; SR=66666666-aaaa-bbbb-cccc-000000000006; HID=0a1b2c3d-4e5f6a7b
+HQ="Q2: do: rotate the staging key, hand-off $HID"; HA="2026-12-05T10:30:00Z by example-user-007 · $HQ --- rotated"
+RO="DELTA: resume owed projects/g/tasks/t.md — an answered hand-off; step 4 owes its round."
+hof() { # <status> <answered entry> <open entry> [notes after the hand-off] [role, `-` none] [session]
+  local role="${5:-software-engineer}" dl=""
+  [ "$role" = - ] || dl="* DISPATCH 2026-12-05T09:00:00Z · $role · round 1\n"
+  gtask t "$1" "kind: build\nsession: ${6:-$SH4}\nassignee: software-engineer\nopen_questions: [${3:+\"$3\"}]\nanswered_questions: [${2:+\"$2\"}]\n" "$GU" \
+    "\n# Notes\n\n$dl* 2026-12-05T10:00:00Z needs handed off $SH4 · hand-off $HID · Q2\n${4:-}"
+  gc "hof-$1-$RANDOM"; gtick
+}
+hck() { GW check 2>&1 | head -1; }
+hidl() { hck | cut -c1-5; }
+printf '%s stopped\n' "$SH4" > "$GC/states"; gpr; GNOW="$E0"
+hof in-review "$HA" ""
+ok "a folded answer: the digest names step 4 and why"       "$(gdig | grep -c '^resume owed projects/g/tasks/t.md$'):$(gs 4)" 1:1
+ok "…and check reads no IDLE"                               "$(hck)" "$RO"
+hof in-review "$HA" "" "* 2026-12-05T11:00:00Z resumed $SR for hand-off $HID\n"
+ok "a tagged resumed note: no step 4"                       "$(gdig | grep -c '^resume owed'):$(gs 4)" 0:0
+ok "…and check reads IDLE again"                            "$(hidl)" "IDLE:"
+hof in-review "" "$HQ"
+ok "the entry unanswered: no step 4"                        "$(gdig | grep -c '^resume owed'):$(gs 4)" 0:0
+ok "…and check reads IDLE"                                  "$(hidl)" "IDLE:"
+hof in-review "" "$HQ --- rotated"
+ok "the answer still unfolded owes it too"                  "$(hck)" "$RO"
+hof in-review "2026-12-05T10:30:00Z · $HQ --- rotated" "" "" qa-reviewer
+ok "a QA hand-off answered otherwise owes its round"        "$(hck)" "$RO"
+GNOCL="$TMP/gnocl"; mkdir -p "$GNOCL"; ln -sf "$BIN/gh" "$GNOCL/gh"; NP=""
+IFS=: read -ra pd <<<"$PATH"; for d in "${pd[@]}"; do [ -x "$d/claude" ] || NP="$NP${NP:+:}$d"; done
+rm -rf "$G/$AB_TICK_START"
+gnd="$(PATH="$GNOCL:$NP" GHDIR="$GG" TICK_DELTA_NOW="$GNOW" "$SRC" digest --instance "$G" 2>/dev/null)"
+ok "with no claude on PATH the digest still owes it on disk" \
+   "$(PATH="$GNOCL:$NP" command -v claude >/dev/null || echo absent):$(grep -c '^resume owed projects/g/tasks/t.md$' <<<"$gnd"):$(grep '^steps:' <<<"$gnd" | grep -c step-4)" absent:1:1
+for c in "a chore hand-off|in-review|2026-12-05T10:30:00Z · Q2: do: chore hand-off $HID --- done|||" \
+         "a QA hand-off answered done|in-review|2026-12-05T10:30:00Z · $HQ --- done|||qa-reviewer" \
+         "a QA hand-off answered accept|in-review|2026-12-05T10:30:00Z · $HQ --- accept|||qa-reviewer" \
+         "a resume launched note|in-review|$HA||* 2026-12-05T11:00:00Z resume launched; id unread\n|" \
+         "a session id unresolved note|in-review|$HA||* 2026-12-05T11:00:00Z spawned; session id unresolved\n|" \
+         "a done task|done|$HA|||" "a cancelled task|cancelled|$HA|||" "no DISPATCH role|in-review|$HA|||-"; do
+  IFS='|' read -r what st aq oq ex role <<<"$c"
+  hof "$st" "$aq" "$oq" "$ex" "$role"
+  ok "not owed, check reads IDLE: $what"                    "$(hidl)" "IDLE:"
+done
+hof in-review "$HA" "" "" "" "$SR"
+ok "not owed, check reads IDLE: a replaced session"         "$(hidl)" "IDLE:"
+
 echo "== the tick's own comment: keyed by the id its POST returned, never by login =="
 gtask t in-review "kind: build\n" "$GU"; gc own-reset; : > "$GC/states"; GNOW="$E0"
 OWND="$G/$AB_OWN_COMMENTS"; GURL="$GU#issuecomment-"
