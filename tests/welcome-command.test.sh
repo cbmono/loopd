@@ -341,7 +341,7 @@ ok "…in a run that really did seed them"                   "$(printf '%s\n' "$
 # comparison would fail on a correct `fix`; the criterion is about these two paths.
 ok "…and neither config file was staged"                   "$(GIT -C "$INST2" diff --cached --name-only -- instance.config.json instance.config.local.json | grep -c . | tr -d ' ')" 0
 ok "…and the tracked one is still modified-but-uncommitted" "$(GIT -C "$INST2" status --porcelain -- instance.config.json)" " M instance.config.json"
-ok "…and nothing was committed"                            "$(GIT -C "$INST2" rev-parse HEAD)" "$head_before"
+ok "…and no commit carries either one"                     "$(GIT -C "$INST2" log --format= --name-only "$head_before"..HEAD -- instance.config.json instance.config.local.json | grep -c . | tr -d ' ')" 0
 ok "…and the local file still exists at all"               "$(yn test -f "$INST2/instance.config.local.json")" yes
 
 # =======================================================================================
