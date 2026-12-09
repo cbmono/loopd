@@ -239,7 +239,9 @@ git -C "$TMP/cb" checkout -q -- .loopd/seed-base .gitignore CLAUDE.md
 echo 0 >"$TMP/cb/.loopd/seed-base/VERSION"; git -C "$TMP/cb" commit -qm "test: an older stamp" -- .loopd/seed-base/VERSION
 h="$(git -C "$TMP/cb" rev-parse HEAD)"; git -C "$TMP/cb" checkout -q --detach; up 3.0.1 "$TMP/cb"
 ok "a detached HEAD: one not-committed line, exit 0" "$RC|$(grep -c '^  not committed: 1 stamp file(s), HEAD is detached$' <<<"$OUT")|$(git -C "$TMP/cb" rev-parse HEAD)" "0|1|$h"
-git -C "$TMP/cb" checkout -q main; bash "$TPL/plugin/scripts/tick-lock.sh" acquire --instance "$TMP/cb" >/dev/null 2>&1
+git -C "$TMP/cb" checkout -q main; mkdir "$TMP/cb/.git/rebase-merge"; up 3.0.1 "$TMP/cb"
+ok "a rebase in progress: not committed, exit 0" "$RC|$(grep -c '^  not committed: 1 stamp file(s), a rebase is in progress$' <<<"$OUT")|$(git -C "$TMP/cb" rev-parse HEAD)" "0|1|$h"
+rmdir "$TMP/cb/.git/rebase-merge"; bash "$TPL/plugin/scripts/tick-lock.sh" acquire --instance "$TMP/cb" >/dev/null 2>&1
 OWED="$(git -C "$TMP/cb" rev-parse --path-format=absolute --git-path loopd-stamp-owed)"; up 3.0.1 "$TMP/cb"
 ok "a live tick: not committed, owed to its close" "$RC|$(grep -c '^  not committed: 1 stamp file(s), a tick is running; its close commits them$' <<<"$OUT")|$(git -C "$TMP/cb" rev-parse HEAD)|$(cat "$OWED")" "0|1|$h|.loopd/seed-base/VERSION"
 U="$TMP/unborn"; mkdir -p "$U"; git init -q "$U"; echo '{}' >"$U/instance.config.json"
