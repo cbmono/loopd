@@ -19,6 +19,10 @@
 #   tick-reap.sh [--instance DIR] [--wait] [--quiet] [--extra]
 #   (--wait: poll until the tick is not live · --extra: this fire is the one-shot, counted only
 #    while the marker stands)
+# A committed close is released at `closeLingerMinutes` (absent 10) after the close commit's committer
+# date whatever the session is doing: it writes a `not run` receipt for each critique AB_TICK_START/critiques
+# lists with no entry since the spawn, then stops the session and its children (verdict `bound`;
+# dispatch-pass.sh records the fingerprint). Every release prints `unpushed:` when HEAD is ahead of its upstream.
 #
 # Exit: 0 nothing held, or reaped and released · 1 live, drop this fire (--wait: past budget)
 #       2 cannot tell, lock kept · 3 usage · 4 BLOCKED, lock kept · 5 --wait slice over, rerun
@@ -28,6 +32,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 3
 . "$HERE/lib/tick-close.sh" || exit 3
 . "$HERE/lib/tick-cost.sh" || exit 3
+. "$HERE/lib/sync-report.sh" || exit 3
 
 inst="."; wait=no; quiet=no; extra=no
 while [ $# -gt 0 ]; do
@@ -48,6 +53,7 @@ NO_ENTRY_GRACE_S=120
 # Extra fires per UTC day per clone (owner, ticket-to-pr-latency task-004 Q12).
 WANTED_DAILY_CAP=24
 DEADLINE_WARN_S=3600
+LINGER_MIN=10
 
 field() { awk -v k="$1" '!/^#/ && index($0, k ":") == 1 { sub(/^[^:]*:[[:space:]]*/, ""); print; exit }' "$LOCK" 2>/dev/null; }
 
@@ -173,27 +179,71 @@ age_s() {
 }
 
 release() { # <verdict> <close line>
-  # A live fork or `Agent` child would be killed with it: it is still finishing.
-  case "$state" in blocked|idle-after-close) live_kids && return 2 ;; esac
+  local v=$1 stop=no
+  case "$state" in
+    bound) stop=yes ;;
+    blocked|idle-after-close) stop=yes
+      # A live fork or `Agent` child would be killed with it: it is still finishing, up to the bound.
+      if live_kids; then linger || return 2; v=bound; fi ;;
+  esac
+  [ "$v" = bound ] && at_bound
   bash "$HERE/tick-lock.sh" release --instance "$inst" || { echo "tick-reap: could not release $LOCK" >&2; exit 2; }
-  case "$state" in blocked|idle-after-close) claude stop "$short" >/dev/null 2>&1 </dev/null ;; esac
+  [ "$stop" = no ] || claude stop "$short" >/dev/null 2>&1 </dev/null
+  rm -f "$inst/$AB_TICK_START/critiques"
   rkind=full; tick_close_idle "$2" && rkind=idle
   cost
   if [ "$quiet" = yes ]; then
-    v=$rkind
-    [ "$1" = closed ] || v="$v · $1"
+    [ "$v" = closed ] && v=$rkind || v="$rkind · $v"
     fx="${2#* · facts: }"; [ "$fx" = "$2" ] || v="$v · facts: ${fx%% · *}"
     echo "reaped: $tick · $v${usage:+ · $usage}"
+    unpushed_line "$inst"
     downgrades
     needs_you
     exit 0
   fi
-  echo "reaped: $tick · $1 · session $short $state"
+  echo "reaped: $tick · $v · session $short $state"
+  unpushed_line "$inst"
   downgrades
   printf '%s\n' "$2"
   needs_you
   [ -z "$usage" ] || echo "$usage"
   exit 0
+}
+
+# -> LEFT (whole minutes before a committed close is released whatever the session does; empty
+#    unread) and BOUND; 0 once LEFT is 0
+linger() {
+  local c
+  BOUND="$(bash "$HERE/resolve-config.sh" --instance "$inst" closeLingerMinutes 2>/dev/null)"
+  case "$BOUND" in ''|0|*[!0-9]*) BOUND=$LINGER_MIN ;; esac
+  LEFT=""
+  c="$(git -C "$inst" log -1 --format=%ct -S "$closed" HEAD -- "$AB_LEDGER" "$AB_LEDGER_DIR" 2>/dev/null)"
+  case "$c" in ''|*[!0-9]*) return 1 ;; esac
+  c=$(( c + BOUND * 60 - $(date +%s) ))
+  [ "$c" -gt 0 ] && LEFT=$(( (c + 59) / 60 )) || LEFT=0
+  [ "$LEFT" = 0 ]
+}
+
+# The bound: close each listed critique's receipt before the stop.
+at_bound() {
+  local f="$inst/$AB_TICK_START/critiques" sp ts line doc saw kind newest changed=()
+  sp="$(field spawned)"; case "$sp" in ''|*[!0-9]*) sp=0 ;; esac
+  ts="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  while IFS= read -r line; do
+    doc="${line%% · saw: *}"; saw=""; [ "$doc" = "$line" ] || saw=" · saw: ${line#* · saw: }"
+    case "$doc" in ''|/*|*..*) continue ;; esac
+    [ -f "$inst/$doc" ] || continue
+    newest="$(bash "$HERE/fold-answers.sh" --list "$inst/$doc" advisor_notes 2>/dev/null \
+      | sed -n 's/^\([0-9T:Z-]*\) · .*/\1/p' | sort | tail -n1)"
+    [ -n "$newest" ] && [ "$(iso_epoch "$newest")" -ge "$sp" ] 2>/dev/null && continue
+    kind=approach; case "$doc" in */project.md) kind=project ;; esac
+    bash "$HERE/fold-answers.sh" --keys advisor_notes answered_questions --add "$inst/$doc" \
+      "$ts · advisor: $kind critique — not run (stopped at the closeLingerMinutes bound)$saw" >/dev/null 2>&1 \
+      && changed+=("$doc")
+  done < <(cat "$f" 2>/dev/null)
+  [ "${#changed[@]}" -eq 0 ] || ( cd "$inst" && bash "$HERE/commit-as.sh" project-manager \
+      "chore: not-run critique receipts for tick $tick (tick-reap)" --stage -- "${changed[@]}" ) >/dev/null 2>&1 \
+    || echo "tick-reap: wrote not-run receipts in ${changed[*]} but could not commit them — commit them by name." >&2
 }
 
 # <- the row's `status` ("idle" once the session's turn is over); empty when unreadable
@@ -239,10 +289,10 @@ assess() {
   if closed="$(tick_committed_close "$inst" "$tick")"; then
     # A bg session does not exit after its turn, and `state` reads `working` while it
     # stays resident (measured 2026-10-31: 40m past a committed close, three fires dropped). `status: idle` is the turn over, so stop it
-    # as for `blocked` rather than hold the lock an hour. Anything else is still finishing.
+    # as for `blocked` rather than hold the lock an hour. Anything else is still finishing, up to the bound.
     if [ "$state" = working ]; then
-      [ "$(turn_status)" = idle ] || return 2
-      state=idle-after-close
+      if [ "$(turn_status)" = idle ]; then state=idle-after-close
+      else linger || return 2; state=bound; release bound "$closed"; fi
     fi
     release closed "$closed"; return
   fi
@@ -302,7 +352,9 @@ trap 'deadline_lines; wanted_line' EXIT
 
 if [ "$wait" = no ]; then
   assess; rc=$?
-  [ "$rc" -eq 2 ] && msg="closed its entry and is still finishing" || msg="in progress (session $short, $state)"
+  if [ "$rc" -eq 2 ]; then
+    linger; msg="closed its entry and is still finishing${LEFT:+ — released in ${LEFT}m at the ${BOUND}m bound}"
+  else msg="in progress (session $short, $state)"; fi
   echo "tick $tick $msg — nothing to dispatch this pass."
   exit 1
 fi

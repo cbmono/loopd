@@ -74,6 +74,7 @@
     "maxIdleMinutes": {"type": ["integer"], "absent": 120, "file": "either", "seeded": false},
     "maxStalledMinutes": {"type": ["integer"], "absent": 30, "file": "either", "seeded": false},
     "maxBgRoundMinutes": {"type": ["integer"], "absent": 240, "file": "either", "seeded": false},
+    "closeLingerMinutes": {"type": ["integer"], "absent": 10, "file": "tracked", "seeded": false},
     "minFreeDiskGb": {"type": ["number"], "absent": null, "file": "either"},
     "minFreeMemGb": {"type": ["number"], "absent": null, "file": "either"},
     "reclaimIgnoreOk": {"type": ["array"], "absent": [], "file": "either"},
