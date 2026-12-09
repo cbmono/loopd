@@ -1400,8 +1400,67 @@ ok "a flag that changes the child's hooks is refused" \
 ok "…and a second --agent" "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN --agent other '$BRF'")" "$M"
 ok "…and ./claude" "$(verdict_bg "$INSTROOT" "$PN:project-manager" "cd $WTREE && ./claude --bg '$BRF'")" "$M"
 ok "the dispatched agent running the merge itself is refused" "$(verdict_agent "$WTREE" 'gh pr merge 12')" "$M"
-ok "agent_commits_as_human still refuses a spawn brief naming promote.sh" \
-   "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN 'run plugin/scripts/promote.sh a.md'")" "$H"
+ok "agent_commits_as_human lets the tick's spawn brief name promote.sh (task-018)" \
+   "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN 'run plugin/scripts/promote.sh a.md'")" "allow"
+rm -f "$MARKER"
+
+echo "== agent_commits_as_human: the top-level tick's anchored spawn and resume may name a human script (task-018)"
+printf '%s\n' "$INSTROOT" > "$MARKER"
+SID=0f1e2d3c-aaaa-bbbb-cccc-111122223333
+mkdir -p "$INSTROOT/projects/p18/tasks"
+printf -- '---\ntype: Task\nsession: %s\n---\n' "$SID" > "$INSTROOT/projects/p18/tasks/task-001-a.md"
+TSPN="cd $WTREE && claude --bg --agent $PN:software-engineer --permission-mode auto --add-dir $INSTROOT --model opus --effort high"
+TRSM="cd $WTREE && claude --bg --resume $SID"
+tick() { verdict_bg "$INSTROOT" "$PN:project-manager" "$1"; }
+HS="$(awk -F'\t' 'NR > 1 && $2 == "human" && $3 != "-" { print $3 }' "$REPO/plugin/data/verbs.tsv")"
+for s in $HS "commit-as.sh human"; do
+  got=""
+  for pre in "$TSPN" "$TRSM"; do
+    got="$got$(tick "$pre 'run $s a.md' < /dev/null")|$(tick "$pre 'Fix.${NL}$s a.md'")|$(tick "$pre 'Fix.${NL}| $s a.md | x |'")|"
+  done
+  ok "the tick's spawn and resume naming $s pass: in the stage, on a line, in a cell" "$got" "allow|allow|allow|allow|allow|allow|"
+done
+ok "a role agent's identical spawn is refused" \
+   "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "$TSPN 'run promote.sh a.md'")" "$H"
+ok "…and its identical resume" \
+   "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "$TRSM 'run promote.sh a.md'")" "$H"
+ok "…and a subagent of the tick's" \
+   "$(verdict_agent "$INSTROOT" "$TSPN 'run promote.sh a.md'")" "$H"
+BRH="'run promote.sh a.md'"
+TAIL="claude --bg --agent $PN:software-engineer --permission-mode auto $BRH"
+ok "Q2: a cd to /tmp is refused"               "$(tick "cd /tmp && $TAIL")" "$H"
+ok "…the main clone"                           "$(tick "cd $GITREPO && $TAIL")" "$H"
+mkdir -p "$WTREE/sub18"
+ok "…a worktree subdirectory"                  "$(tick "cd $WTREE/sub18 && $TAIL")" "$H"
+ok "…a relative path"                          "$(tick "cd $(basename "$WTREE") && $TAIL")" "$H"
+ok "…the bundle root"                          "$(tick "cd $INSTROOT && $TAIL")" "$H"
+printf '%s\n' "$OUTSIDE" > "$MARKER"
+ok "…a stale marker"                           "$(tick "cd $WTREE && $TAIL")" "$H"
+printf '%s\n' "$INSTROOT" > "$MARKER"
+ln -s "$WTREE" "$WORK/wt-link18"
+ok "…but a symlink resolving to the worktree passes" "$(tick "cd $WORK/wt-link18 && $TAIL")" "allow"
+ok "Q3: a resume of an unrecorded uuid is refused" \
+   "$(tick "cd $WTREE && claude --bg --resume 0f1e2d3c-aaaa-bbbb-cccc-999999999999 $BRH")" "$H"
+ok "…and of a short id"                        "$(tick "cd $WTREE && claude --bg --resume 0f1e2d3c $BRH")" "$H"
+ok "Q8: an agent not under plugin/agents is refused" \
+   "$(tick "cd $WTREE && claude --bg --agent $PN:nobody --permission-mode auto $BRH")" "$H"
+ok "…and another plugin's"                     "$(tick "cd $WTREE && claude --bg --agent other:software-engineer $BRH")" "$H"
+ok "…and a spawn with no --agent"              "$(tick "cd $WTREE && claude --bg --permission-mode auto $BRH")" "$H"
+ok "…and a spawn of the project-manager"       "$(tick "cd $WTREE && claude --bg --agent $PN:project-manager $BRH")" "$H"
+ok "an --add-dir other than the bundle root is refused" \
+   "$(tick "cd $WTREE && claude --bg --agent $PN:software-engineer --add-dir $OUTSIDE $BRH")" "$H"
+for fl in --bare "--agents x" "--plugin-url x" "--settings /tmp/s.json" "--setting-sources user" \
+          "--plugin-dir /tmp/p" "--agent $PN:qa-reviewer" --model=opus "--permission-mode bypassPermissions"; do
+  ok "Q1: the spawn with $fl is refused" "$(tick "$TSPN $fl $BRH")" "$H"
+done
+ok "…and a resume with any spawn flag"         "$(tick "$TRSM --model opus $BRH")" "$H"
+ok "the tick's claude -p naming promote.sh stays refused" \
+   "$(tick "claude -p 'run plugin/scripts/promote.sh a.md'")" "$H"
+ok "…and a real stage after the brief"         "$(tick "$TSPN 'x' && promote.sh a.md")" "$H"
+ok "a role agent in its worktree running promote.sh is refused" \
+   "$(verdict_bg "$WTREE" "$PN:software-engineer" "$PROM")" "$H"
+ok "…and commit-as.sh human"                   "$(verdict_bg "$WTREE" "$PN:software-engineer" "$CAH")" "$H"
+rm -rf "$INSTROOT/projects/p18" "$WTREE/sub18" "$WORK/wt-link18"
 rm -f "$MARKER"
 
 # EVERY RULE MUST BE EXERCISED HERE. Without this, a rule added to `RULES` and never tested
