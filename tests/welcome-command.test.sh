@@ -821,7 +821,7 @@ ok "prune-state.sh exits 2: an UNKNOWN verdict" \
 echo "== 9e. ledger-union — the current ledger shard merges as union, counting ledger-fold.sh's lines =="
 # =======================================================================================
 INSTU="$TMP/instu"; mkinstance "$INSTU"; mkdir -p "$INSTU/$AB_LEDGER_DIR"
-lu() { TICK_LEDGER_NOW=2026-12-09T00:00:00Z bash "$SH" check --instance "$INSTU" --template "$TPL" 2>&1 | grep -e 'ledger-union' -e 'merges as'; }
+lu() { TICK_LEDGER_NOW=2026-12-09T00:00:00Z bash "$SH" check --style plain --instance "$INSTU" --template "$TPL" 2>&1 | grep -e '^⚠.* merges as '; }
 ok "the row is ambiguous tier, on the banner path"       "$(bash "$SH" check --list | grep -c '^ledger-union	ambiguous	yes$' | tr -d ' ')" 1
 ok "no in-tree line: ledger-fold.sh's lines union it, nothing printed" "$(lu)" ""
 printf '%s merge=binary\n' "$AB_LEDGER_DIR/*.md" > "$INSTU/.gitattributes"

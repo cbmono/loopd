@@ -200,6 +200,11 @@ ok "…says nothing was pushed, no push call" "$(has "$OUT" 'sync: skipped (dry 
 OUT="$(bash "$S/tick-end.sh" record --dry-run --instance "$B" 2>&1)"; RC=$?
 ok "record --dry-run: exit 0, fingerprint file unchanged" "$RC|$(cat "$B/.loopd/fp")" "0|f"
 
+echo "== tick-end close: the stamp files init-bundle.sh owed under a live tick are committed =="
+fresh; begin; TS="$(open_ts)"; echo v > "$B/projects/owed.md"; OWED="$(git -C "$B" rev-parse --path-format=absolute --git-path loopd-stamp-owed)"
+printf '%s\n' projects/owed.md projects/gone.md > "$OWED"; end_close
+ok "exit 0, the owed path committed and pushed, the list removed" "$RC|$(git -C "$B" status --porcelain | wc -l | tr -d ' ')|$(origin_head)|$([ -e "$OWED" ] && echo kept || echo gone)" "0|0|$(git -C "$B" rev-parse HEAD)|gone"
+
 echo "== tick-end: a partial failure is reported, not swallowed =="
 fresh; begin; TS="$(open_ts)"; printf '{"knowledge":"x"}\n' > "$B/instance.config.json"; mkdir -p "$B/knowledge"; echo k > "$B/knowledge/f.md"
 end_close -- knowledge/f.md

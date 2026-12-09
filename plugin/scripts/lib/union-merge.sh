@@ -10,7 +10,7 @@
 UNION_NOTE="# merge=union keeps every clone's lines; safe only for append-only files."
 union_lines() {
   if [ $# -eq 0 ]; then
-    printf '%s merge=union\n' "$AB_LEDGER_DIR/*.md" "$AB_LEDGER" "knowledge/log/*.md" "knowledge/log.md" "projects/*/log.md"
+    printf '%s merge=union\n' "$AB_LEDGER_DIR/*.md" "$AB_LEDGER" "knowledge/log/*.md" "knowledge/log.md"
   else
     printf '%s merge=union\n' "/${1}log/*.md" "/${1}log.md"
   fi

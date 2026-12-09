@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tick-end.sh — step 8's ordering. `close`: tick-outcome.sh, `tick-delta.sh record --close`, a commit by path (knowledge/
 # paths through kb-sync.sh when it mounts one), the pull (a still-dirty tree through a stash), a push, one re-pull and retry.
-# `record`, after the render: awaiting-core.sh, detached, then `tick-delta.sh record`. --dry-run closes and commits, never pulls, pushes or records.
+# init-bundle.sh's owed stamp paths (git-path loopd-stamp-owed) join it. `record`, after the render: awaiting-core.sh, detached, then `tick-delta.sh record`. --dry-run closes and commits, never pulls, pushes or records.
 #   tick-end.sh close --tick ISO --summary TEXT [--message MSG] [--tokens N --tools N --duration-ms N] [--dry-run] [--instance DIR] [-- <path>...]
 #   tick-end.sh record [--dry-run] [--instance DIR]
 # close exit: 0 closed, committed, pushed or no remote · 1 record --close refused, nothing written · 2 no close line
@@ -59,6 +59,12 @@ ledger="${out##* — commit }"
 [ "$ledger" != "$out" ] && [ -n "$ledger" ] || { echo "tick-end: record --close named no ledger file"; bail 2; }
 msg="${msg:-chore(tick): close $tick}"
 
+owed="$(cd "$inst" && git rev-parse --path-format=absolute --git-path loopd-stamp-owed 2>/dev/null)" || owed=""
+if [ "$dry" -eq 0 ] && [ -s "$owed" ]; then
+  while IFS= read -r p; do
+    case "$p" in knowledge/*) paths+=("$p") ;; ?*) [ -z "$(git -C "$inst" status --porcelain -- "$p")" ] || paths+=("$p") ;; esac
+  done <"$owed"
+fi
 kb=(); own=("$ledger")
 for p in ${paths[@]+"${paths[@]}"}; do
   case "$p" in knowledge/*|./knowledge/*) kb+=("$p") ;; *) [ "$p" = "$ledger" ] || own+=("$p") ;; esac
@@ -77,6 +83,7 @@ fi
 out="$( cd "$inst" && bash "$HERE/commit-as.sh" project-manager "$msg" --stage -- "${own[@]}" 2>&1 )" \
   || { echo "tick-end: the commit failed — $(printf '%s' "$out" | tail -n1); $ledger holds the close line, uncommitted"; bail 3; }
 echo "committed: ${own[*]}"
+[ -z "$owed" ] || [ "$dry" -eq 1 ] || rm -f "$owed"
 
 report() { flush; [ "${#partial[@]}" -eq 0 ] || exit 6; exit 0; }
 if [ "$dry" -eq 1 ]; then echo "sync: skipped (dry run) — committed locally, nothing pushed"; report; fi

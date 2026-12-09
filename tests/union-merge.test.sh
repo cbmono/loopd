@@ -28,18 +28,17 @@ commit_all() { git -C "$1" add -A && git -C "$1" commit -qm "$2"; }
 WANT='.loopd/log/*.md merge=union
 .loopd/log.md merge=union
 knowledge/log/*.md merge=union
-knowledge/log.md merge=union
-projects/*/log.md merge=union'
+knowledge/log.md merge=union'
 NOTE="# merge=union keeps every clone's lines; safe only for append-only files."
 
 echo "== init-bundle.sh writes the root .gitattributes, keeps what is there, and is idempotent =="
 export TICK_LEDGER_NOW=2026-12-09T00:00:00Z
 I="$TMP/fresh"; mkdir -p "$I"; git init -q "$I"; printf '*.png binary\n' >"$I/.gitattributes"
 bash "$SCRIPTS/init-bundle.sh" --verbose "$I" </dev/null >"$TMP/init.out" 2>&1
-ok "the five lines follow the line already there, no note" "$(cat "$I/.gitattributes")" "*.png binary
+ok "the four lines follow the line already there, no note" "$(cat "$I/.gitattributes")" "*.png binary
 $WANT"
 ok "…reported once"                               "$(grep -c '^  wrote .gitattributes (merge=union' "$TMP/init.out")" 1
-ok "…git reads a shard, a KB log and a project log as union" "$(attr "$I" .loopd/log/2026-12.md) $(attr "$I" knowledge/log.md) $(attr "$I" projects/p/log.md)" "union union union"
+ok "…git reads a shard and a KB log as union, not a project log" "$(attr "$I" .loopd/log/2026-12.md) $(attr "$I" knowledge/log.md) $(attr "$I" projects/p/log.md)" "union union unspecified"
 ok "…the file is not ignored, so it can be tracked" "$(git -C "$I" check-ignore -q .gitattributes && echo ignored || echo tracked)" tracked
 cp "$I/.gitattributes" "$TMP/ga1"
 bash "$SCRIPTS/init-bundle.sh" --verbose "$I" </dev/null >"$TMP/init.out" 2>&1
@@ -94,7 +93,7 @@ echo "== two clones append to one ledger shard: push-commit.sh keeps both, no .g
 new_remote() { # <name>
   local s="$TMP/$1-seed"
   git init -q --bare "$TMP/$1.git"; git init -q "$s"; mkdir -p "$s/.loopd/log" "$s/projects" "$s/knowledge"
-  printf '{}\n' >"$s/instance.config.json"; printf 'p\n' >"$s/projects/p.md"
+  printf '{ "group": "acme" }\n' >"$s/instance.config.json"; printf 'p\n' >"$s/projects/p.md"
   printf '* TICK 2026-12-01T00:00:00Z by x open: a\n' >"$s/.loopd/log/2026-12.md"; printf '# log\n' >"$s/knowledge/log.md"
   commit_all "$s" seed; git -C "$s" push -q "$TMP/$1.git" HEAD:main
   git --git-dir="$TMP/$1.git" symbolic-ref HEAD refs/heads/main
@@ -193,6 +192,23 @@ printf '*.png binary\n' >"$TMP/r10-b/.gitattributes"
 bash "$SCRIPTS/init-bundle.sh" --verbose "$TMP/r10-b" </dev/null >"$TMP/init.out" 2>&1
 ok "a file with a line of its own is kept, the lines appended" "$(cat "$TMP/r10-b/.gitattributes")|$(grep -c '^  adopt' "$TMP/init.out")" "*.png binary
 $WANT|0"
+
+git -C "$TMP/r10-b" remote set-url origin "$TMP/gone.git"
+bash "$SCRIPTS/init-bundle.sh" --verbose "$TMP/r10-b" </dev/null >"$TMP/init.out" 2>&1
+ok "offline: the adopt is skipped in one line"    "$(grep -c '^  skip  adopt .gitattributes (the fetch failed)$' "$TMP/init.out")" 1
+ok "no upstream: skipped in one line"              "$(bash "$SCRIPTS/init-bundle.sh" --verbose "$N" </dev/null 2>&1 | grep -c '^  skip  adopt .gitattributes (no upstream)$')" 1
+
+echo
+echo "== both clones stamp before either pushes: one file, both push =="
+new_remote r11
+for c in a b; do bash "$SCRIPTS/init-bundle.sh" "$TMP/r11-$c" </dev/null >"$TMP/init-$c.out" 2>&1; done
+ok "each clone committed its stamp"               "$(grep -c '^  commit  [0-9]* stamp file(s), not pushed$' "$TMP/init-a.out" "$TMP/init-b.out" | sed 's/.*://' | tr '\n' ' ')" "1 1 "
+bash "$SCRIPTS/push-commit.sh" "$TMP/r11-a" 2>"$TMP/err"; rc=$?
+ok "A pushes"                                      "$rc:$(cat "$TMP/err")" "0:"
+bash "$SCRIPTS/push-commit.sh" "$TMP/r11-b" 2>"$TMP/err"; rc=$?
+ok "B pushes after it, exit 0"                     "$rc:$(cat "$TMP/err")" "0:"
+ok "…one .gitattributes: B's equals the remote's"  "$(git --git-dir="$TMP/r11.git" show main:.gitattributes | cmp -s - "$TMP/r11-b/.gitattributes" && echo same)" same
+ok "…only the two files naming the clone's own path stay uncommitted" "$(git -C "$TMP/r11-b" status --porcelain | tr '\n' ' ')|$(grep -c "^  not committed: .claude/settings.json acme.code-workspace (names this clone's own path)$" "$TMP/init-b.out")" "?? .claude/settings.json ?? acme.code-workspace |1"
 
 echo
 echo "pass=$pass fail=$fail"
