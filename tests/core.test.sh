@@ -190,6 +190,16 @@ ok "a tree where decision-stamp.sh and resolve-config.sh call the shim names bot
   "$(strays "$T" | tr '\n' ' ')" "plugin/scripts/decision-stamp.sh plugin/scripts/resolve-config.sh "
 ok "…and unblock.sh and reply.sh are named for reaching the shim and the resolver through it" \
   "$(gated "$T" | tr '\n' ' ')" "unblock.sh -> plugin/scripts/core-shim.sh unblock.sh -> plugin/scripts/loopd-python reply.sh -> plugin/scripts/core-shim.sh reply.sh -> plugin/scripts/loopd-python "
+closer() { reach "$1" plugin/scripts/reply.sh | grep -xE 'plugin/scripts/(ledger-close|tick-delta)\.sh' | LC_ALL=C sort | tr '\n' ' '; }
+ok "the walk from reply.sh reaches ledger-close.sh and not tick-delta.sh" "$(closer "$REPO")" "plugin/scripts/ledger-close.sh "
+T2="$TMP/tree2"; mkdir -p "$T2/plugin/scripts"
+for s in reply:tick-reap tick-reap:ledger-close tick-delta:ledger-close; do
+  printf '%s\n' '#!/usr/bin/env bash' 'HERE="$(cd "$(dirname "$0")" && pwd)"' "\"\$HERE/${s#*:}.sh\"" > "$T2/plugin/scripts/${s%%:*}.sh"
+done
+echo '#!/usr/bin/env bash' > "$T2/plugin/scripts/ledger-close.sh"
+ok "…a tree where tick-reap.sh names ledger-close.sh passes it" "$(closer "$T2")" "plugin/scripts/ledger-close.sh "
+printf '%s\n' '#!/usr/bin/env bash' 'HERE="$(cd "$(dirname "$0")" && pwd)"' '"$HERE/tick-delta.sh"' > "$T2/plugin/scripts/tick-reap.sh"
+ok "…and one where it names tick-delta.sh fails it" "$(closer "$T2")" "plugin/scripts/ledger-close.sh plugin/scripts/tick-delta.sh "
 
 echo "== 5. the skip rule: a named SKIP locally, a failure in CI =="
 out="$(GITHUB_ACTIONS='' bash "$0" --need)"; ok "locally a missing tool is a SKIP line and exit 0" "$?|$(grep -c '^  SKIP  probe$' <<<"$out")" "0|1"
