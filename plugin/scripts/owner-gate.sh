@@ -5,7 +5,8 @@
 # while origin/<branch>'s ledger, after a bounded fetch, holds their open entry with no close or a `* TICK <ts> by <login>`
 # line inside the tracked `ownerLiveMinutes` (absent ⇒ 60); an unknown reads live. `covered`: an absent owner this
 # machine's local-only `coverOwners` names. `--offline` fetches for a covered owner only. `--write`, the seam before any
-# tick write: an in-flight task's own verdict, else its project's; a PR is the task whose `pr:` names it.
+# tick write: an in-flight task's own verdict, else its project's; a PR is the task whose `pr:` names it, any other path
+# inside `projects/<slug>/` is that project.md, and anything else is refused.
 # Exit: 0 answered (`--write`: every path writable) · 1 `--write` and one is not `mine`/`covered` · 2 usage or not an instance.
 # Never clears dispatch (task-owner.sh exit 0 does). Clock: OWNER_GATE_NOW. Reasoning: shared-bundle-two-clone-defects/task-004.
 set -uo pipefail
@@ -82,20 +83,33 @@ verdict() { # <path> -> $verdict $owner
   esac
 }
 
-prtasks() { # <PR URL or owner/repo#n> -> the task documents whose `pr:` names it
+prkey() { # <PR URL, owner/repo/pull/n or owner/repo#n> -> owner/repo/pull/n; 1 when it is no PR shape
   local k="$1"
-  case "$k" in
-    https://*/pull/*) k="${k#https://*/}" ;;
-    */*#[0-9]*) k="${k%#*}/pull/${k##*#}" ;;
-    *) return 0 ;;
-  esac
+  case "$k" in http://*|https://*) k="${k#*://}"; k="${k#*/}" ;; esac
+  [[ "$k" =~ ^([^/#?[:space:]]+)/([^/#?[:space:]]+)(/pull/|#)([0-9]+)([/#?].*)?$ ]] || return 1
+  [ "${BASH_REMATCH[3]}" = /pull/ ] || [ -z "${BASH_REMATCH[5]}" ] || return 1
+  printf '%s/%s/pull/%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[4]}"
+}
+
+prtasks() { # <owner/repo/pull/n> -> the task documents whose `pr:` names it
   for f in projects/*/tasks/*.md; do
-    [ -f "$f" ] && K="/$k" awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit }
+    [ -f "$f" ] && K="/$1" awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit }
       /^[A-Za-z_]+:/ { inpr = ($0 ~ /^pr:/) }
       inpr { $0 = tolower($0) " "; k = tolower(ENVIRON["K"])
              while ((i = index($0, k)) > 0) { c = substr($0, i + length(k), 1); if (c !~ /[0-9]/) { found = 1; exit } $0 = substr($0, i + 1) } }
       END { exit !found }' "$f" && printf '%s\n' "$f"
   done
+}
+
+unit() { # <path> -> the instance-relative task document, else the project.md of the project it sits in; - outside projects/<slug>/
+  local d s slug
+  case "$1" in ''|*..*) echo -; return ;; esac
+  if [ -d "$1" ]; then d="$(cd "$1" 2>/dev/null && pwd -P)"
+  else d="$(cd "$(dirname "$1")" 2>/dev/null && pwd -P)/$(basename "$1")"; fi
+  case "$d" in "$inst"/projects/?*) s="${d#"$inst"/projects/}" ;; *) echo -; return ;; esac
+  slug="${s%%/*}"
+  case "${s#"$slug"/}" in tasks/*/*) ;; tasks/?*.md) echo "projects/$s"; return ;; esac
+  echo "projects/$slug/project.md"
 }
 
 writable() { # <task or project path> -> $verdict $owner of the unit that decides a write
@@ -109,14 +123,7 @@ writable() { # <task or project path> -> $verdict $owner of the unit that decide
 refused=0
 for p in "${paths[@]}"; do
   if [ "$write" = 0 ]; then verdict "$p"; printf '%s\t%s\t%s\n' "$verdict" "${owner:--}" "$p"; continue; fi
-  case "$p" in
-    *..*) ts=- ;;
-    /*.md) ts="$(cd "$(dirname "$p")" 2>/dev/null && pwd -P)/$(basename "$p")"
-           case "$ts" in "$inst"/projects/*) ts="${ts#"$inst"/}" ;; *) ts=- ;; esac ;;
-    projects/*.md) ts="$p" ;;
-    *.md) ts=- ;;
-    *) ts="$(prtasks "$p")" ;;
-  esac
+  if k="$(prkey "$p")"; then ts="$(prtasks "$k")"; else ts="$(unit "$p")"; fi
   [ "$ts" != - ] || { printf 'theirs-live\t-\t%s\n' "$p"; refused=1; continue; }
   [ -n "$ts" ] || { printf 'mine\t-\t%s\n' "$p"; continue; }
   while IFS= read -r t; do
