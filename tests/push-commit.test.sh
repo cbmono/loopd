@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # push-commit.sh — the push tail `/loopd:new-project` and `/loopd:answer` share, against a
-# real clone of a bare remote: pushed, no upstream (silent), rejected, remote moved under a
-# dirty tree, a rebase already running, and a copy with the push removed fails the pushed case.
+# real clone of a bare remote: pushed, no upstream (silent), rejected twice, a dirty path the remote
+# also changed, a rebase already running, and a copy with the push removed fails the pushed case.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -51,17 +51,17 @@ ok "exit 3, nothing printed"                  "$RC,$OUT" "3,"
 ok "…the remote is untouched"                 "$(remote "$B")" "init"
 
 echo
-echo "== REJECTED: exit 4, one line, the commit stays local, nothing forced =="
+echo "== REJECTED: exit 4, the count and one reason line, the commit stays local, nothing forced =="
 B="$(fixture rejected)"; printf '#!/bin/sh\nexit 1\n' > "$B.git/hooks/pre-receive"; chmod +x "$B.git/hooks/pre-receive"
 OUT="$(bash "$SH" "$B" 2>&1)"; RC=$?
 ok "exit 4"                                   "$RC" 4
-ok "…one line saying so"                      "$(printf '%s\n' "$OUT" | wc -l | tr -d ' '),$(printf '%s' "$OUT" | grep -c 'push was rejected')" "1,1"
+ok "…the unpushed count, then one line saying so" "$(printf '%s\n' "$OUT" | sed -n 1p)|$(printf '%s\n' "$OUT" | sed -n '2,$p' | grep -c 'committed locally; the push was rejected twice')|$(printf '%s\n' "$OUT" | wc -l | tr -d ' ')" "unpushed: 1 commit(s) ahead of origin/main|1|2"
 ok "…the commit is still local"               "$(git -C "$B" log -1 --format=%s)" "feat: add p project"
 ok "…the remote is untouched"                 "$(remote "$B")" "init"
 B="$(fixture dirtymoved)"; other_pushes "$B" log.md; echo wip >> "$B/log.md"
 OUT="$(bash "$SH" "$B" 2>&1)"; RC=$?
-ok "remote moved under a dirty tree: exit 4"  "$RC" 4
-ok "…pull --rebase failed, said once"         "$(printf '%s' "$OUT" | grep -c 'pull --rebase failed')" 1
+ok "a dirty path the remote also changed: exit 4" "$RC" 4
+ok "…said once, nothing stashed"              "$(printf '%s' "$OUT" | grep -c 'which the upstream also changed — nothing stashed')|$(git -C "$B" stash list | wc -l | tr -d ' ')" "1|0"
 ok "…no rebase left in progress"              "$(rebasing "$B")" no
 ok "…the dirty edit is still there"           "$(tail -n1 "$B/log.md")" wip
 B="$(fixture conflict)"; other_pushes "$B" log.md
@@ -86,20 +86,21 @@ git -C "$B" config push.default matching; git -C "$B" config remote.origin.push 
 ok "exit 0"                                   "$(bash "$SH" "$B" 2>/dev/null; echo $?)" 0
 ok "…main reached the remote"                 "$(remote "$B")" "feat: add p project"
 ok "…the diverged side branch was not forced" "$(git -C "$B.git" rev-parse side)" "$SIDE"
-sed 's/^git push --quiet .*/git push --quiet >\/dev\/null 2>\&1 ||/' "$SH" > "$TMP/bare.sh"
+mkdir -p "$TMP/bare" "$TMP/nopush"; cp -R "$REPO/plugin/scripts/." "$TMP/bare/"; cp -R "$REPO/plugin/scripts/." "$TMP/nopush/"
+sed 's/^  git push --quiet .*/  git push --quiet >\/dev\/null 2>\&1/' "$SH" > "$TMP/bare/push-commit.sh"
 B="$(fixture bare)"
 git -C "$B" push -q origin main~1:refs/heads/side; git -C "$B" branch -q side main~1
 SIDE="$(git -C "$B.git" rev-parse side)"
 git -C "$B" checkout -q side; git -C "$B" commit -q --amend -m rewritten; git -C "$B" checkout -q main
 git -C "$B" config push.default matching; git -C "$B" config remote.origin.push '+refs/heads/side:refs/heads/side'
-bash "$TMP/bare.sh" "$B" >/dev/null 2>&1
+bash "$TMP/bare/push-commit.sh" "$B" >/dev/null 2>&1
 ok "a bare git push here DOES force side"     "$([ "$(git -C "$B.git" rev-parse side)" = "$SIDE" ] && echo kept || echo forced)" forced
 
 echo
 echo "== THE PROBE BITES: a copy with the push removed fails the pushed case =="
-sed '/ push --quiet/{N;d;}' "$SH" > "$TMP/nopush.sh"
-B="$(fixture mutant)"; bash "$TMP/nopush.sh" "$B" >/dev/null 2>&1
-ok "the mutant leaves the remote at init"     "$(remote "$B")" "init"
+sed 's/^  git push --quiet .*/  :/' "$SH" > "$TMP/nopush/push-commit.sh"
+B="$(fixture mutant)"
+ok "the mutant exits 0 and leaves the remote at init" "$(bash "$TMP/nopush/push-commit.sh" "$B" >/dev/null 2>&1; echo $?)|$(remote "$B")" "0|init"
 
 echo
 echo "== THE SKILL runs the script, and may =="

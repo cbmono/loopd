@@ -1,32 +1,88 @@
 #!/usr/bin/env bash
 # ledger-fold.sh — moves a flat tick ledger ($AB_LEDGER) into its monthly shards ($AB_LEDGER_DIR).
 #
-#   ledger-fold.sh pull <root> [<remote> <branch>]   git pull --rebase; a modify/delete on the flat
-#                                                     ledger alone is folded, anything else aborted
+#   ledger-fold.sh pull <root> [<remote> <branch>] [--stash]   git pull --rebase; a modify/delete on the flat ledger
+#       alone is folded, anything else aborted. --stash: dirty tracked paths go to a named stash entry first and come back after
 #   ledger-fold.sh migrate <root>   /loopd:init: clean, unlocked, up to date ⇒ split, commit, push
 #   ledger-fold.sh heal <root>      the tick: a flat file beside shards is folded and committed
 #
-# Exit: 0 done or nothing to do · 1 refused or a conflict, nothing changed · 2 usage
-#       3 pull: a rebase it did not start, left alone · 4 pull refused before rebasing; migrate: not pushed
-# Month rule and reasoning: bound-loopd-dir-growth/task-004 (D4, D10).
+# Exit: 0 done or nothing to do · 1 refused or a conflict, nothing changed · 2 usage · 3 pull: a rebase it did not
+#       start, left alone · 4 pull refused before rebasing; migrate: not pushed · 5 pull: the stash entry is kept, named
+# Month rule and reasoning: bound-loopd-dir-growth/task-004 (D4, D10); the stash: shared-bundle-two-clone-defects/task-002.
 set -uo pipefail
 unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/lib/tick-ledger.sh" || exit 2
+. "$HERE/lib/sync-report.sh" || exit 2
 
 die() { echo "ledger-fold: $2" >&2; exit "$1"; }
-[ $# -ge 2 ] || die 2 "usage: ledger-fold.sh pull|migrate|heal <root> [<remote> <branch>]"
+[ $# -ge 2 ] || die 2 "usage: ledger-fold.sh pull|migrate|heal <root> [<remote> <branch>] [--stash]"
 VERB="$1"; ROOT="$2"; shift 2
 case "$VERB" in pull | migrate | heal) ;; *) die 2 "unknown verb: $VERB" ;; esac
+STASH_MODE=""; STASH=""; BASE=""; NONCE=""; SLOCK=""
+[ "$VERB" != pull ] || [ "${!#}" != --stash ] || { STASH_MODE=1; set -- "${@:1:$(($# - 1))}"; }
 cd "$ROOT" 2>/dev/null || die 2 "no such directory: $ROOT"
 [ "$(git rev-parse --show-toplevel 2>/dev/null)" = "$(pwd -P)" ] || die 1 "$ROOT is not the top of a git work tree"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/ledger-fold.XXXXXX")" || die 1 "mktemp failed"
-trap 'rm -rf "$WORK"' EXIT
+trap finish EXIT
+trap 'exit 143' TERM; trap 'exit 130' INT; trap 'exit 129' HUP
 
 in_rebase() { [ -d "$(git rev-parse --git-path rebase-merge)" ] || [ -d "$(git rev-parse --git-path rebase-apply)" ]; }
+own_rebase() { case "$(git log -g --format=%gs HEAD 2>/dev/null | grep -m1 ' (start): ')" in "$NONCE (start): "*) ;; *) return 1 ;; esac; }
 has_upstream() { git rev-parse --abbrev-ref '@{u}' >/dev/null 2>&1; }
+dirty() { git status --porcelain --untracked-files=no 2>/dev/null; }
+changed() { git diff --name-only --no-renames "$@" 2>/dev/null | LC_ALL=C sort -u; }
+
+sync_lock() {
+  local pid
+  SLOCK="$(git rev-parse --git-path loopd-sync.lock)"
+  if ! mkdir "$SLOCK" 2>/dev/null; then
+    pid="$(cat "$SLOCK/pid" 2>/dev/null)"
+    [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null && rm -rf "$SLOCK" && mkdir "$SLOCK" 2>/dev/null || { SLOCK=""; return 1; }
+  fi
+  echo $$ >"$SLOCK/pid"
+}
+
+stash_take() { # <upstream sha>
+  local hit
+  [ -z "$(git ls-files -u)" ] || die 4 "the tree holds a conflict — nothing stashed, nothing changed"
+  changed HEAD >"$WORK/mine"; changed "HEAD...$1" >"$WORK/theirs"
+  hit="$(comm -12 "$WORK/mine" "$WORK/theirs")"
+  [ -z "$hit" ] || die 4 "uncommitted edits on $(paste -sd, - <<<"$hit" | sed 's/,/, /g'), which the upstream also changed — nothing stashed, nothing changed"
+  sync_lock || die 4 "another sync holds $(git rev-parse --git-path loopd-sync.lock) — nothing stashed, nothing changed"
+  BASE="$(git rev-parse HEAD)" && STASH="$(git stash create "$SYNC_STASH_MARK $(date -u +%Y-%m-%dT%H:%M:%SZ)")" && [ -n "$STASH" ] \
+    && git stash store -m "$(git log -1 --format=%s "$STASH")" "$STASH" || { STASH=""; die 4 "git stash failed — nothing changed"; }
+  git reset --hard --quiet || die 4 "could not set the uncommitted edits aside"
+}
+
+stash_drop() { # <sha>
+  local n
+  n="$(git stash list --format=%H | grep -n -m1 "^$1\$" | cut -d: -f1)"
+  [ -n "$n" ] && [ "$(git rev-parse --verify --quiet "stash@{$((n - 1))}")" = "$1" ] && git stash drop --quiet "stash@{$((n - 1))}" >/dev/null 2>&1
+}
+
+finish() {
+  local rc=$? why=""
+  trap - EXIT TERM INT HUP
+  if [ -n "$STASH" ]; then
+    ! in_rebase || ! own_rebase || git rebase --abort >/dev/null 2>&1
+    changed "$BASE" HEAD >"$WORK/moved"
+    if in_rebase || [ -n "$(dirty)" ]; then why="the tree is not clean after the pull"
+    elif [ -n "$(comm -12 "$WORK/mine" "$WORK/moved")" ]; then why="a path with uncommitted edits changed in the pulled commits"
+    elif ! git stash apply --index --quiet "$STASH" >/dev/null 2>&1; then git reset --hard --quiet; why="git stash apply failed"; fi
+    if [ -n "$why" ]; then
+      echo "ledger-fold: $why — the uncommitted edits are kept in stash entry $STASH; restore them with: git stash apply --index $STASH" >&2
+      rc=5
+    else
+      stash_drop "$STASH" || echo "ledger-fold: the uncommitted edits are restored, but stash entry $STASH could not be dropped — drop it by hand" >&2
+    fi
+  fi
+  [ -z "$SLOCK" ] || rm -rf "$SLOCK"
+  rm -rf "$WORK"
+  exit "$rc"
+}
 
 assign() { # <file> [<line-numbers file>]
   local fallback
@@ -126,16 +182,20 @@ only_ledger_conflict() {
 }
 
 do_pull() {
-  local nonce
+  local up
   in_rebase && die 3 "a rebase is already in progress — left alone, nothing pulled"
-  nonce="ledger-fold.sh $$.$RANDOM.$(date +%s)"
+  if [ -n "$STASH_MODE" ] && [ -n "$(dirty)" ]; then
+    git fetch --quiet "$@" >/dev/null 2>"$WORK/err" || { cat "$WORK/err" >&2; die 4 "the fetch failed — nothing changed"; }
+    if [ $# -gt 0 ]; then up="$(git rev-parse --verify --quiet FETCH_HEAD)"; else up="$(git rev-parse --verify --quiet '@{u}')"; fi
+    [ -n "$up" ] || die 4 "no upstream to pull — nothing changed"
+    ! git merge-base --is-ancestor "$up" HEAD 2>/dev/null || return 0
+    stash_take "$up"
+  fi
+  NONCE="ledger-fold.sh $$.$RANDOM.$(date +%s)"
   : >"$WORK/folded"
-  if ! GIT_REFLOG_ACTION="$nonce" git -c merge.renames=false pull --rebase --quiet "$@" >/dev/null 2>"$WORK/err"; then
+  if ! GIT_REFLOG_ACTION="$NONCE" git -c merge.renames=false pull --rebase --quiet "$@" >/dev/null 2>"$WORK/err"; then
     in_rebase || { cat "$WORK/err" >&2; die 4 "the pull refused before rebasing — nothing changed"; }
-    case "$(git log -g --format=%gs HEAD 2>/dev/null | grep -m1 ' (start): ')" in
-      "$nonce (start): "*) ;;
-      *) die 3 "a rebase this command did not start is in progress — left alone" ;;
-    esac
+    own_rebase || die 3 "a rebase this command did not start is in progress — left alone"
     while in_rebase; do
       if ! only_ledger_conflict || ! fold_conflict; then
         cat "$WORK/err" >&2
