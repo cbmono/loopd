@@ -21,7 +21,7 @@ GIT() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git \
 INST="$TMP/inst"; T=projects/p/tasks/d.md
 mkdir -p "$INST/projects/p/tasks" "$INST/scripts"
 for f in tick-delta.sh bundle-paths.sh fold-answers.sh web-queue.sh agent-sessions.sh \
-         dispatchable-ready.sh resolve-max-agents.sh resolve-config.sh task-owner.sh project-paused.sh papercuts.sh kb-sweep-due.sh; do
+         dispatchable-ready.sh resolve-max-agents.sh resolve-config.sh task-owner.sh owner-gate.sh project-paused.sh papercuts.sh kb-sweep-due.sh; do
   cp "$S/$f" "$INST/scripts/$f"
 done
 cp "$S"/*.py "$INST/scripts/"; cp -R "$S/lib" "$INST/scripts/lib"

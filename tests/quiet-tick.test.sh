@@ -48,7 +48,7 @@ cp "$REPO/plugin/scripts/bundle-paths.sh" "$INST/scripts/bundle-paths.sh"; cp -R
 # `check` parses a draft's open_questions for a `fold owed` answer, through its sibling parser.
 cp "$REPO/plugin/scripts/fold-answers.sh" "$INST/scripts/fold-answers.sh"
 # …and asks step 7's two cadences, papercuts.sh and kb-sweep-due.sh, whether either is due.
-for f in papercuts.sh kb-sweep-due.sh; do cp "$REPO/plugin/scripts/$f" "$INST/scripts/$f"; done
+for f in papercuts.sh kb-sweep-due.sh owner-gate.sh task-owner.sh; do cp "$REPO/plugin/scripts/$f" "$INST/scripts/$f"; done
 SH="$INST/scripts/tick-delta.sh"
 
 task() { printf -- '---\ntype: Task\nkind: build\nstatus: %s\npr: []\nacceptance_criteria: [ "x" ]\n---\n' "$2" > "$1"; }

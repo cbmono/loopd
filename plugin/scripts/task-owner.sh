@@ -13,6 +13,9 @@
 #   2  cannot answer: usage error, not an instance root, unreadable/malformed
 #      frontmatter, or a configured value that is not a GitHub username
 #
+# On exit 0 and 1 the first stdout line is `owner: <login>`, or `owner: -` for an
+# unowned task — the resolved owner as a field, for owner-gate.sh.
+#
 # TWO OPERATIONS, NOT ONE CHAIN. This RESOLVES the task's owner (the four steps below),
 # then COMPARES that owner against this clone's `ownerGithubUser`. `ownerGithubUser` is
 # the comparator — "who am I?" — and never a source of ownership; listing it as a fourth
@@ -238,6 +241,7 @@ if [ -z "$owner" ]; then
 fi
 
 if [ -z "$owner" ]; then
+  echo "owner: -"
   echo "ok: $rel names no owner and no defaultOwner is set — this clone's work${self:+ (self: $self)}"
   exit 0
 fi
@@ -249,6 +253,7 @@ if ! valid_user "$owner"; then
   exit 2
 fi
 
+echo "owner: $owner"
 if [ -z "$self" ]; then
   echo "refuse: $rel is owned by '$owner', but this clone has no \"ownerGithubUser\"" >&2
   echo "        in $LOCAL_CONFIG or $CONFIG, so it cannot tell whether that is you." >&2

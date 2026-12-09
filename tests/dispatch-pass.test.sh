@@ -20,7 +20,7 @@ has() { grep -qF -- "$2" <<<"$1" && echo yes || echo no; }
 
 S="$TMP/scripts"; mkdir -p "$S/lib" "$TMP/bin"
 cp "$SC/dispatch-pass.sh" "$SC/tick-idle.sh" "$SC/bundle-paths.sh" "$S/"
-cp "$SC/lib/tick-cost.sh" "$S/lib/"
+cp "$SC/lib/tick-cost.sh" "$SC/lib/tick-ledger.sh" "$SC/lib/bounded-git.sh" "$S/lib/"
 ID=tick-20261204T120000Z-ab12
 stub() { { printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s $*" >> "$TMP/calls"\n' "$1"; cat; } > "$S/$1"; }
 stub tick-reap.sh <<'EOF'
@@ -184,8 +184,8 @@ ok "failing sweep: idle rc 2, nothing recorded, lock released, no spawn" \
 ok "…its exit and stderr are reported" "$(has "$OUT" "session-sweep.sh exited 2 — session-sweep: cannot read this bundle's sessions")" yes
 fresh; CHECK_RC=0 RECORD_RC=1 run
 ok "failing record: idle rc 2, lock released, no spawn" "$RC|$(last_stage)|$(locked)|$(spawns)" "2|stage: idle rc=2|no|0"
-fresh; git clone -q -b main "$O" "$TMP/other$n"; git -C "$TMP/other$n" commit -q --allow-empty -m ahead; git -C "$TMP/other$n" push -q origin HEAD:main
-ok "…the fixture: origin is ahead of the bundle" "$(git -C "$O" rev-parse main)" "$(git -C "$TMP/other$n" rev-parse HEAD)"
+fresh; printf '#!/bin/sh\nexit 1\n' > "$O/hooks/pre-receive"; chmod +x "$O/hooks/pre-receive"
+ok "…the fixture: origin refuses a push" "$(git -C "$B" push -q origin HEAD:refs/heads/probe >/dev/null 2>&1; echo $?)" 1
 CHECK_RC=0 run
 ok "rejected push: idle rc 2, lock released, no spawn" "$RC|$(last_stage)|$(locked)|$(spawns)" "2|stage: idle rc=2|no|0"
 ok "…and the fingerprint record is skipped" "$(grep -c '^tick-delta.sh record --instance [^ ]*$' "$TMP/calls" | tr -d ' ')" 0
