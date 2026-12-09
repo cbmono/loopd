@@ -291,7 +291,7 @@ assess() {
   if closed="$(tick_committed_close "$inst" "$tick")"; then
     # A bg session does not exit after its turn, and `state` reads `working` while it
     # stays resident (measured 2026-10-31: 40m past a committed close, three fires dropped). `status: idle` is the turn over, so stop it
-    # as for `blocked` rather than hold the lock an hour. Anything else is still finishing.
+    # as for `blocked` rather than hold the lock an hour. Anything else is still finishing, up to the bound.
     if [ "$state" = working ]; then
       if [ "$(turn_status)" = idle ]; then state=idle-after-close
       else linger || return 2; state=bound; release bound "$closed"; fi
