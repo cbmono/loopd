@@ -943,24 +943,33 @@ EOF
 }
 
 # =========================================================================================
-# CHECK 6b — review-config (ambiguous): a review-round key the resolver refuses. Ambiguous
-# for the `maxPrLoc` reason, and `review-rounds.sh` refuses to count while it stands.
+# CHECK 6b — review-config (ambiguous): a review-round key the resolver refuses, or a CodeRabbit
+# key (`coderabbitUntil`, an entry's `coderabbit`) that is malformed or has no plugin/core to read
+# it. Ambiguous for the `maxPrLoc` reason; `review-rounds.sh` and `review-next.sh` hold meanwhile.
 # =========================================================================================
 check_review_config() {
   _warned=0
-  local err keys
+  local err keys out
   if [ ! -f "$BIN/resolve-review-config.sh" ] || ! command -v python3 >/dev/null 2>&1; then
     good "review rounds: not resolvable here (resolve-review-config.sh or python3 absent)"
-    return 0
-  fi
-  if err="$(bash "$BIN/resolve-review-config.sh" --instance "$ROOT" 2>&1 >/dev/null)"; then
+  elif err="$(bash "$BIN/resolve-review-config.sh" --instance "$ROOT" 2>&1 >/dev/null)"; then
     good "review rounds: coderabbitRounds, qaRounds, reviewFixMaxLines and reviewerWaitMinutes resolve"
-    return 0
+  else
+    keys="$(printf '%s\n' "$err" | sed -n 's/^resolve-review-config: \([A-Za-z]*\) must be.*/\1/p' | tr '\n' ' ')"
+    keys="${keys% }"
+    if [ -n "$keys" ]; then warn "review-round config not an integer >= 0: $keys"
+    else warn "review-round config could not be read"; fi
   fi
-  keys="$(printf '%s\n' "$err" | sed -n 's/^resolve-review-config: \([A-Za-z]*\) must be.*/\1/p' | tr '\n' ' ')"
-  keys="${keys% }"
-  if [ -n "$keys" ]; then warn "review-round config not an integer >= 0: $keys"
-  else warn "review-round config could not be read"; fi
+  [ -f "$BIN/resolve-reviewer.sh" ] && [ -f "$ROOT/instance.config.json" ] || return "$_warned"
+  if out="$(bash "$BIN/resolve-reviewer.sh" --instance "$ROOT" --coderabbit 2>&1)"; then
+    case "$out" in
+      *"coderabbitUntil malformed"*)
+        warn "coderabbitUntil is not a YYYY-MM-DD date, so it is ignored and CodeRabbit stays on" ;;
+      off*) good "CodeRabbit: off for this bundle (${out#off	})" ;;
+    esac
+  else
+    warn "CodeRabbit on or off is unresolved: ${out#resolve-reviewer: unknown: }"
+  fi
   return "$_warned"
 }
 

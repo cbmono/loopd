@@ -3,7 +3,7 @@ name: new-project
 disable-model-invocation: true
 description: Scaffold a new project under projects/<slug>/ — schema-valid files, registered in the bundle index/log and linked to its objective, with seed draft tasks. Supports build (code/PRs) and research (in-bundle deliverables) projects.
 argument-hint: "<description> [kind=research] [autonomy=<mode>] [inputs=later]"
-allowed-tools: Bash(date:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/new-project-form.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/add-task.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/commit-as.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/push-commit.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/validate-bundle.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/write-snapshot.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/resolve-model.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/resolve-effort.sh:*), Bash(git add:*), Bash(git config:*), Bash(git rev-parse:*), Bash(command -v:*), Bash(cr:*), Bash(coderabbit:*), Bash(ls:*), Read, Write, Edit, Glob, Agent, AskUserQuestion
+allowed-tools: Bash(date:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/new-project-form.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/add-task.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/commit-as.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/push-commit.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/validate-bundle.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/write-snapshot.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/resolve-model.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/resolve-effort.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/resolve-reviewer.sh:*), Bash(git add:*), Bash(git config:*), Bash(git rev-parse:*), Bash(command -v:*), Bash(cr:*), Bash(coderabbit:*), Bash(ls:*), Read, Write, Edit, Glob, Agent, AskUserQuestion
 ---
 
 Scaffold a new **Project** in this bundle: the `projects/<slug>/` folder and its
@@ -383,7 +383,7 @@ commit.
    | Stage | What | When it is skipped |
    |---|---|---|
    | **1. `${CLAUDE_PLUGIN_ROOT}/scripts/validate-bundle.sh projects/<slug>/project.md projects/<slug>/tasks/*.md`** | Deterministic, and scoped to the files just written — a DIRECTORY argument checks 0 documents and passes vacuously.  Dangling references, unknown enum values, missing required fields, a frontmatter/body mismatch. Free, no tokens, no false positives. | never, once the chain runs at all |
-   | **2. External reviewer** — `externalReviewer` from `instance.config.json`, else the CodeRabbit CLI | Judgement on the scaffold's substance. | **none configured** ⇒ stage 3 *is* the route. **Configured but refusing** ⇒ stage 3 is a **spend**, and step e asks first |
+   | **2. External reviewer** — `externalReviewer` from `instance.config.json`, else the CodeRabbit CLI unless `coderabbitUntil` turned it off | Judgement on the scaffold's substance. | **none configured** ⇒ stage 3 *is* the route. **Configured but refusing** ⇒ stage 3 is a **spend**, and step e asks first |
    | **3. `qa-reviewer` scaffold mode** | The **declared fallback** where nothing is configured; a **spend the human authorises** where a reviewer is configured and refused. Never a skip, either way. | only when the human has said not to dispatch agents |
 
    **Stage 1 is not optional and runs first**, because the consistency class is exactly
@@ -435,7 +435,10 @@ commit.
       `command -v`; if the named command is missing, say so and treat the reviewer as
       unavailable — never silently substitute CodeRabbit for the one that was configured.
    2. **The CodeRabbit CLI**, which ships under two names: try `command -v cr`, then
-      `command -v coderabbit`.
+      `command -v coderabbit` — only when
+      `${CLAUDE_PLUGIN_ROOT}/scripts/resolve-reviewer.sh --coderabbit` (no repo: the scaffold
+      has none, so the bundle's `coderabbitUntil` decides) prints `on`. `off` counts as
+      **none configured**; exit 2 as **configured but refusing**.
 
    Keep whatever resolves as `<cli>`. Anything short of a working reviewer → **say so in
    one line and go to step e** — do not stop. But **carry WHICH of the two it was**, because
@@ -443,7 +446,7 @@ commit.
 
    | What you found | Class | Because |
    |---|---|---|
-   | nothing resolved — no `externalReviewer`, no `cr`, no `coderabbit` | **none configured** | there is no reviewer to be broken; stage 3 is simply this instance's reviewer |
+   | nothing resolved — no `externalReviewer`, no `cr`, no `coderabbit`, or CodeRabbit `off` | **none configured** | there is no reviewer to be broken; stage 3 is simply this instance's reviewer |
    | a `<cli>` resolved but is not signed in, `doctor` errors, or the run refuses | **configured but refusing** | a reviewer exists and is unusable — someone has to fix it or authorise a substitute |
 
    **"No usable reviewer" is NOT one condition, and collapsing it back into one is the

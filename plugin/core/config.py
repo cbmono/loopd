@@ -1,11 +1,13 @@
 """resolve-config.sh's raw answer, no defaults applied, and the reviewer registry: the tracked
-`reviewers` entry as resolve-reviewer.sh --configured answers it. The key list is
+`reviewers` entry as resolve-reviewer.sh --configured answers it, and whether CodeRabbit is off
+for a repo (`coderabbitUntil`, a `reviewers` entry's `coderabbit`). The key list is
 config.schema.json."""
 
 import json
 import re
 import string
 from collections.abc import Sequence
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
 
@@ -25,7 +27,9 @@ FILES = {"tracked": LAYERS[:1], "local": LAYERS[1:], "either": LAYERS}
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 LOGIN = re.compile(r"[A-Za-z0-9\u017f\u212a-]+(\[[Bb][Oo][Tt]\])?")
 TRIGGER = re.compile(r"@[A-Za-z0-9-]+(\[bot\])?( [^\x00-\x1f\x7f-\x9f]{1,200})?")
+DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
+QA = "qa\tqa-reviewer\t-\n"
 
 Mode = Literal["value", "source", "json", "dump"]
 Source = str | dict[str, str]
@@ -140,33 +144,51 @@ def files(fx: Effects, key: str) -> tuple[tuple[str, str], ...]:
     return FILES.get(where, ()) if isinstance(where, str) else ()
 
 
-def configured(fx: Effects, instance: Path, repo: str) -> tuple[int, str]:
-    if not any(REPO.fullmatch(line) for line in repo.split("\n")):
-        return (4, "")
-    layers = files(fx, "reviewers")
+def tracked(fx: Effects, instance: Path, key: str) -> dict[str, object] | None:
+    layers = files(fx, key)
     if len(layers) != 1:
-        return (2, "")
+        return None
     try:
         text = fx.read(instance / layers[0][1])
         doc = None if text is None else json.loads(text.removeprefix("\ufeff"))
     except OSError, ValueError:
-        return (2, "")
-    if not isinstance(doc, dict):
-        return (2, "")
+        return None
+    return doc if isinstance(doc, dict) else None
+
+
+def entry_of(fx: Effects, instance: Path, repo: str) -> tuple[int, object]:
+    doc = tracked(fx, instance, "reviewers")
+    if doc is None:
+        return (2, None)
     table = {} if doc.get("reviewers") is None else doc["reviewers"]
     if not isinstance(table, dict):
-        return (2, "")
+        return (2, None)
     want = repo.translate(LOWER)
     found = [v for k, v in table.items() if v is not None and k.translate(LOWER) == want]
     if not found:
-        return (1, "")
+        return (1, None)
     if len(found) > 1:
-        return (2, "")
-    entry = found[0]
+        return (2, None)
+    return (0, found[0])
+
+
+def configured(fx: Effects, instance: Path, repo: str) -> tuple[int, str]:
+    if not any(REPO.fullmatch(line) for line in repo.split("\n")):
+        return (4, "")
+    code, entry = entry_of(fx, instance, repo)
+    if code:
+        return (code, "")
     if entry == "qa":
-        return (0, "qa\tqa-reviewer\t-\n")
-    login = entry.get("login") if isinstance(entry, dict) else None
-    trigger = entry.get("trigger") if isinstance(entry, dict) else None
+        return (0, QA)
+    if not isinstance(entry, dict):
+        return (2, "")
+    flag = entry.get("coderabbit")
+    if flag is not None and not isinstance(flag, bool):
+        return (2, "")
+    if flag is not None and entry.keys() <= {"coderabbit"}:
+        return (0, QA) if flag is False else (1, "")
+    login = entry.get("login")
+    trigger = entry.get("trigger")
     if not isinstance(login, str) or not LOGIN.fullmatch(login):
         return (2, "")
     if not isinstance(trigger, str) or not TRIGGER.fullmatch(trigger):
@@ -174,26 +196,75 @@ def configured(fx: Effects, instance: Path, repo: str) -> tuple[int, str]:
     return (0, f"configured\t{login.translate(LOWER).removesuffix('[bot]')}\t{trigger}\n")
 
 
+def until(value: object) -> date | None:
+    if not isinstance(value, str) or not DATE.fullmatch(value):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None
+
+
+def coderabbit(fx: Effects, instance: Path, repo: str, today: date) -> tuple[int, str]:
+    if repo:
+        if not REPO.fullmatch(repo):
+            return (4, "")
+        code, entry = entry_of(fx, instance, repo)
+        if code == 2 or (code == 0 and configured(fx, instance, repo)[0] == 2):
+            return (2, "")
+        flag = entry.get("coderabbit") if isinstance(entry, dict) else None
+        if isinstance(flag, bool):
+            return (0, f"{'on' if flag else 'off'}\treviewers entry\n")
+    doc = tracked(fx, instance, "coderabbitUntil")
+    if doc is None:
+        return (2, "")
+    value = doc.get("coderabbitUntil")
+    if value is None:
+        return (0, "on\t-\n")
+    day = until(value)
+    if day is None:
+        return (0, "on\tcoderabbitUntil malformed\n")
+    return (0, f"{'off' if today >= day else 'on'}\tcoderabbitUntil {day.isoformat()}\n")
+
+
 def reviewer(fx: Effects, instance: Path, args: Sequence[str]) -> tuple[int, str]:
-    flags = {"--configured": False, "--each": False}
+    flags = {"--configured": False, "--each": False, "--coderabbit": False}
     repos: list[str] = []
+    today = datetime.now(UTC).date()
     rest = list(args)
     while rest:
         arg = rest.pop(0)
-        if arg == "--instance":
+        if arg in ("--instance", "--today"):
             if not rest:
                 return (4, "")
-            instance = Path(rest.pop(0))
+            value = rest.pop(0)
+            if arg == "--instance":
+                instance = Path(value)
+                continue
+            day = until(value)
+            if day is None:
+                return (4, "")
+            today = day
         elif arg in flags:
             flags[arg] = True
         elif arg.startswith("-"):
             return (4, "")
         else:
             repos.append(arg)
+    if flags["--coderabbit"]:
+        if len(repos) > 1 or flags["--configured"] or flags["--each"]:
+            return (4, "")
+        return coderabbit(fx, instance, repos[0] if repos else "", today)
     if flags["--each"]:
         rows = [(repo, *configured(fx, instance, repo)) for repo in repos]
         return (0, "".join(f"{repo}\t{code}\t{out.rstrip('\n')}\n" for repo, code, out in rows))
     if any(repos[:-1]):
         return (4, "")
-    code, out = configured(fx, instance, repos[-1] if repos else "")
-    return (2 if code == 1 and not flags["--configured"] else code, out)
+    repo = repos[-1] if repos else ""
+    code, out = configured(fx, instance, repo)
+    if code != 1 or flags["--configured"]:
+        return (code, out)
+    code, out = coderabbit(fx, instance, repo, today)
+    if code:
+        return (code, "")
+    return (0, QA) if out.startswith("off\t") else (1, "")

@@ -171,12 +171,13 @@ def test_instance_in_the_arguments_names_the_bundle(tmp_path: Path) -> None:
     assert ask(Path("/nonexistent"), "--instance", str(tmp_path), "--configured", REPO) == (0, QA)
 
 
-def test_without_configured_no_entry_is_unknown_because_detection_stays_bash(
+def test_without_configured_no_entry_is_1_because_detection_stays_bash(
     tmp_path: Path,
 ) -> None:
     bundle(tmp_path, {"reviewers": {REPO: "qa"}})
     assert ask(tmp_path, REPO) == (0, QA)
-    assert ask(tmp_path, "acme/other") == (2, "")
+    assert ask(tmp_path, "acme/other") == (1, "")
+    assert ask(tmp_path, "acme/x/y") == (4, "")
 
 
 def test_each_answers_every_repo_in_one_call(tmp_path: Path) -> None:
@@ -198,3 +199,88 @@ def test_the_verb_is_read_only_and_runs_the_registry(tmp_path: Path) -> None:
     verb = VERBS["reviewer"]
     assert verb.read_only
     assert verb.run(RealEffects(), tmp_path, ["--configured", REPO], "") == Result(0, QA)
+
+
+DAY = ("--today", "2027-01-01")
+
+
+def off(tmp: Path, cfg: object, *args: str) -> tuple[int, str]:
+    return ask(bundle(tmp, cfg), *DAY, "--coderabbit", *args)
+
+
+def test_coderabbit_is_on_with_neither_key(tmp_path: Path) -> None:
+    assert off(tmp_path, {}, REPO) == (0, "on\t-\n")
+    assert off(tmp_path, {}) == (0, "on\t-\n")
+    assert off(tmp_path, {"reviewers": {REPO: ENTRY}}, REPO) == (0, "on\t-\n")
+
+
+@pytest.mark.parametrize(
+    ("value", "printed"),
+    [
+        ("2027-01-01", "off\tcoderabbitUntil 2027-01-01\n"),
+        ("2026-06-30", "off\tcoderabbitUntil 2026-06-30\n"),
+        ("2027-01-02", "on\tcoderabbitUntil 2027-01-02\n"),
+    ],
+)
+def test_coderabbit_until_is_off_on_and_after_its_date(
+    tmp_path: Path, value: str, printed: str
+) -> None:
+    assert off(tmp_path, {"coderabbitUntil": value}) == (0, printed)
+    assert off(tmp_path, {"coderabbitUntil": value}, REPO) == (0, printed)
+
+
+@pytest.mark.parametrize(
+    "value", ["soon", "20270101", "2027-1-1", "2027-02-30", "2027-01-01T00:00:00Z", 2027, True, []]
+)
+def test_a_malformed_coderabbit_until_is_ignored(tmp_path: Path, value: object) -> None:
+    assert off(tmp_path, {"coderabbitUntil": value}, REPO) == (0, "on\tcoderabbitUntil malformed\n")
+    assert ask(tmp_path, *DAY, REPO) == (1, "")
+
+
+def test_the_injected_clock_decides_and_a_bad_one_is_usage(tmp_path: Path) -> None:
+    bundle(tmp_path, {"coderabbitUntil": "2027-01-01"})
+    assert ask(tmp_path, "--today", "2026-12-31", "--coderabbit") == (
+        0,
+        "on\tcoderabbitUntil 2027-01-01\n",
+    )
+    assert ask(tmp_path, "--today", "tomorrow", "--coderabbit") == (4, "")
+    assert ask(tmp_path, "--today") == (4, "")
+
+
+def test_a_repo_entry_turns_coderabbit_off_for_that_repo_only(tmp_path: Path) -> None:
+    cfg = {"reviewers": {REPO: {"coderabbit": False}}}
+    assert off(tmp_path, cfg, REPO) == (0, "off\treviewers entry\n")
+    assert off(tmp_path, cfg, "acme/other") == (0, "on\t-\n")
+    assert ask(tmp_path, *DAY, REPO) == (0, QA)
+    assert ask(tmp_path, "--configured", REPO) == (0, QA)
+    assert ask(tmp_path, *DAY, "acme/other") == (1, "")
+
+
+def test_a_repo_entry_opts_back_in_after_the_date(tmp_path: Path) -> None:
+    cfg = {"coderabbitUntil": "2026-01-01", "reviewers": {REPO: {"coderabbit": True}}}
+    assert off(tmp_path, cfg, REPO) == (0, "on\treviewers entry\n")
+    assert ask(tmp_path, *DAY, REPO) == (1, "")
+    assert ask(tmp_path, "--configured", REPO) == (1, "")
+    assert off(tmp_path, cfg, "acme/other") == (0, "off\tcoderabbitUntil 2026-01-01\n")
+    assert ask(tmp_path, *DAY, "acme/other") == (0, QA)
+
+
+def test_an_off_repo_keeps_its_configured_reviewer(tmp_path: Path) -> None:
+    flagged: dict[str, object] = {"reviewers": {REPO: {**ENTRY, "coderabbit": False}}}
+    assert ask(bundle(tmp_path, flagged), *DAY, REPO) == (0, FOUND)
+    assert off(tmp_path, flagged, REPO) == (0, "off\treviewers entry\n")
+    dated: dict[str, object] = {"coderabbitUntil": "2026-01-01", "reviewers": {REPO: ENTRY}}
+    assert ask(bundle(tmp_path, dated), *DAY, REPO) == (0, FOUND)
+
+
+@pytest.mark.parametrize("value", [{"coderabbit": "no"}, {"coderabbit": 0}, {"coderabbit": None}])
+def test_a_coderabbit_field_that_is_not_a_boolean_is_unknown(tmp_path: Path, value: object) -> None:
+    assert entry(tmp_path, value) == (2, "")
+    assert off(tmp_path, {"reviewers": {REPO: value}}, REPO) == (2, "")
+
+
+@pytest.mark.parametrize(
+    "args", [[REPO, "acme/other"], ["--configured", REPO], ["--each", REPO], ["acme"]]
+)
+def test_coderabbit_usage_is_exit_4(tmp_path: Path, args: list[str]) -> None:
+    assert off(tmp_path, {}, *args) == (4, "")
