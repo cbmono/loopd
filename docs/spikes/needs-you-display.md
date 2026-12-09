@@ -35,10 +35,19 @@ A: answer the trust prompt, wait for the Stop hook's message under the reply, ty
 B: answer the trust prompt, wait for the reply, type the second prompt it prints, wait, type `/exit`.
 Paste each `record.md` over its section below.
 
-## Spike A record
+## Spike A record — 2026-12-09T20:23:30Z
 
-NOT RUN.
+- client: `2.1.337 (Claude Code)`
+- capture tool: `script(1)` on `Darwin 25.6.0`, ANSI stripped by `needs-you-display-a.sh check`
+- verdict: PASS: 3/3 rows after the label
 
-## Spike B record
+## Spike B record — 2026-12-09T20:25:46Z
 
-NOT RUN.
+- client: `2.1.340 (Claude Code)`
+- capture tool: `script(1)` on `Darwin 25.6.0`, ANSI stripped by `needs-you-display-a.sh flat`
+- verdict: FAIL — 0/3 rows on screen; reply mismatch: the model quotes a list the human never saw
+- hook fired: yes · payload keys: cwd,delta,final,hook_event_name,index,message_id,prompt_id,scratchpad_dir,session_id,transcript_path,turn_id
+- rows on screen: 0/3 · model quote rows: 0/3
+- model context keeps the unreplaced list: yes
+- older client with the key: not run (set OLD_CLAUDE_BIN)
+- earlier one-turn run (2026-12-09T20:24:14Z, client `2.1.337`): same payload keys, 0/3 rows on screen, no second turn
