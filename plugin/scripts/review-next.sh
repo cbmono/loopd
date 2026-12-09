@@ -11,8 +11,8 @@
 # Exit 0 decided · 2 unknown input (stdout still `hold`). The same answer under gated and yolo.
 # rk, rl: resolve-reviewer.sh's kind and login. req (configured only): its trigger at this head is
 # absent, younger or older than reviewerWaitMinutes, by host times; REVIEW_NEXT_NOW (epoch) overrides now.
-# cr (qa only): `resolve-reviewer.sh --coderabbit`. off never asks CodeRabbit, yet its review at the head
-# clears and a PR it already reviewed or is processing keeps its CodeRabbit state.
+# cr (qa only): off where only the off rule made the repo qa — never an explicit "qa" entry. off never asks
+# CodeRabbit, yet its review at the head clears and a PR it reviewed or is processing keeps its CodeRabbit state.
 # A --head of 7-39 hex is expanded to the PR's head it prefixes; anything else not 40 hex is unknown.
 # merge-path needs thr=0 (review-clearance.sh --threads; absent/unknown holds). --merge-row: build-awaiting.sh's
 # arguments, one per line — `--merge`, `--held` (merge-hold.sh: 1 live or hand-off, 2 unknown) and `--note` — or nothing (1, 2);
@@ -205,8 +205,12 @@ cr=on
 if [ "$rk" = qa ]; then
   cr="$(bash "$D/resolve-reviewer.sh" --instance "$inst" --coderabbit "$nwo" 2>/dev/null)" \
     || unknown "whether CodeRabbit is off for $nwo is unresolved (resolve-reviewer.sh --coderabbit)"
-  cr="${cr%%$'\t'*}"
+  why="${cr#*$'\t'}"; cr="${cr%%$'\t'*}"
   case "$cr" in on|off) ;; *) unknown "resolve-reviewer.sh --coderabbit answered '$cr'" ;; esac
+  if [ "$cr" = off ] && [ "$why" != "reviewers entry" ]; then
+    bash "$D/resolve-reviewer.sh" --instance "$inst" --configured "$nwo" >/dev/null 2>&1
+    case $? in 0) cr=on ;; 1) ;; *) unknown "the reviewers entry of $nwo is unreadable (resolve-reviewer.sh --configured)" ;; esac
+  fi
 fi
 
 # On a configured repo a CodeRabbit review at the head still counts; its refusal does not.

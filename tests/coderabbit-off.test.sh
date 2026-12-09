@@ -153,6 +153,14 @@ for v in ON_DATE PER_REPO; do
   ok "$v: CodeRabbit already processing keeps its answer" "$ans rc=$rc" "$today rc=0"
   ok "…which is a hold" "$today" hold
 done
+QA_PAST='{"coderabbitUntil": "2026-06-30", "reviewers": {"acme/widgets": "qa"}}'
+setup "$QA_PAST"
+ok "an explicit \"qa\" entry past the date: --coderabbit is still off (no CLI)" "$(resolved --coderabbit acme/widgets | cut -d' ' -f1)" off
+for st in head processing; do
+  state "$st"; tick '{"reviewers": {"acme/widgets": "qa"}}'; today="$ans"; tick "$QA_PAST"
+  ok "an explicit \"qa\" entry past the date keeps its QA gate ($st)" "$ans rc=$rc" "$today rc=0"
+  ok "…which is dispatch-qa" "$today" dispatch-qa
+done
 ok "review-next.sh --decide refuses cr=off with rk=coderabbit" \
   "$("$SCRIPT" --decide rc=3 crr=1 qar=1 crd=0 qad=0 rk=coderabbit cr=off 2>/dev/null) rc=$?" "hold rc=2"
 
