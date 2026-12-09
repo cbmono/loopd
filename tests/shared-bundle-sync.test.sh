@@ -460,11 +460,14 @@ ok "…edits restored, no entry left, remote not forced" "$(same)|$(stashes)|$(s
 pair term; other other.md o; printf '#!/bin/sh\n: > "%s"\nsleep 30\n' "$A.at" > "$A/.git/hooks/pre-rebase"; chmod +x "$A/.git/hooks/pre-rebase"
 S0="$(snap)"; H0="$(git -C "$A" rev-parse HEAD)"
 ( set -m; bash "$PC" "$A" >/dev/null 2>&1 & echo $! > "$A.pid"; wait ) 2>/dev/null &
+TP=$!
+( sleep 60; kill -KILL -- "-$(cat "$A.pid")" "$TP" 2>/dev/null ) >/dev/null 2>&1 &
+TW=$!
 for _ in $(seq 100); do [ -e "$A.at" ] && break; sleep 0.1; done
 ok "SIGTERM: the pull was under way, edits stashed" "$([ -e "$A.at" ] && echo yes || echo no)|$(stashes)|$(git -C "$A" status --porcelain --untracked-files=no | wc -l | tr -d ' ')" "yes|1|0"
 kill -TERM -- "-$(cat "$A.pid")" 2>/dev/null
 for _ in $(seq 100); do [ "$(locked)" = free ] && break; sleep 0.1; done
-wait 2>/dev/null
+wait "$TP" 2>/dev/null; kill "$TW" 2>/dev/null
 ok "…edits restored, HEAD unmoved, no entry or rebase left" "$(same)|$(git -C "$A" rev-parse HEAD)|$(stashes)|$(rebasing)|$(locked)" "same|$H0|0|no|free"
 
 echo "== a restore that would conflict is not applied =="
