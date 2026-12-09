@@ -65,6 +65,7 @@ dispatch-monitor dispatch-brief.sh
 dispatch-monitor dispatchable-ready.sh
 dispatch-monitor do-not-repeat.sh
 dispatch-monitor task-owner.sh
+dispatch-monitor owner-gate.sh
 dispatch-monitor project-paused.sh
 dispatch-monitor resolve-max-agents.sh
 dispatch-monitor resource-gate.sh

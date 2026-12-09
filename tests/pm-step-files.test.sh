@@ -67,7 +67,7 @@ for w in 'No tick write under' 'whether
          'promotion by
    either human' '`/loopd:handoff`, step 0.95'"'"'s web queue' 'an in-flight task stays with the clone that dispatched' \
          'A `held-dep` line'; do
-  ok "…the core states: ${w%%$'\n'*}" "$(tr '\n' ' ' < "$CORE" | tr -s ' ' | grep -qF -- "$(printf '%s' "$w" | tr '\n' ' ' | tr -s ' ')" && echo yes || echo no)" yes
+  ok "…the core states: ${w%%$'\n'*}" "$(tr '\n' ' ' < "$CORE" | tr -s ' ' | grep -cF -- "$(printf '%s' "$w" | tr '\n' ' ' | tr -s ' ')" | tr -d ' ')" 1
 done
 ok "…and the old 'gates dispatch and nothing else' is gone" "$(has "$CORE" 'It gates dispatch and nothing else')" no
 ok "…and the rule is NOT restated in a step file" "$(grep -rlF -- "$RO" "$STEPS" | grep -c . | tr -d ' ')" 0

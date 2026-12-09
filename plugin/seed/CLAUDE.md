@@ -99,13 +99,12 @@ this file so product-repo sessions aren't told they are a control panel. -->
   repo**. `.tick-lock` (per clone, gitignored) backs the one-tick-at-a-time guarantee, but
   the lock catches the mistake; it does not make two loops on one clone a good idea.
 - **A bundle shared with another human**: each clones it and runs their own loop.
-  Set `ownerGithubUser` in `instance.config.local.json` (per-machine), **`defaultOwner`**
+  Set `ownerGithubUser` in `instance.config.local.json`, **`defaultOwner`**
   in the tracked config, and `owner:` on their projects — each loop then dispatches
   only its own human's tasks (`scripts/task-owner.sh`). Without `defaultOwner`, an
   unowned task is every clone's: correct for one human, a double dispatch for two.
-  Ownership gates dispatch, and another human's project is **read-only** for this clone's
-  tick, live or absent; `coverOwners` in the local file covers an absent colleague.
-  Details: `.loopd/SCHEMA.md` → "Ownership on a shared instance".
+  Their projects are **read-only** to your tick. Details: `.loopd/SCHEMA.md` → "Ownership on a shared
+  instance".
 
 ## Reporting progress
 Always link to the real artifacts; don't just name them. Links, keywords, commands,

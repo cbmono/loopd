@@ -105,6 +105,10 @@ plugin/scripts/pr-verdict-clearance.sh
 plugin/scripts/review-rounds.sh
 plugin/scripts/review-next.sh
 plugin/scripts/step4-hold.sh
+plugin/scripts/owner-gate.sh
+plugin/scripts/task-owner.sh
+plugin/scripts/lib/tick-ledger.sh
+plugin/scripts/lib/bounded-git.sh
 plugin/scripts/qa-dispatch.sh
 plugin/scripts/resolve-config.sh
 plugin/scripts/resolve-review-config.sh
