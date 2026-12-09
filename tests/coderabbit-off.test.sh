@@ -74,7 +74,7 @@ export PATH="$TMP/bin:$PATH"
 state() { # <none|stale|head|processing> — what CodeRabbit has left on PR 42
   printf '[{"sha":"%s"}]\n' "$H" > "$FIX/commits_json"; printf '[]\n' > "$FIX/reviews_json"; printf '[]\n' > "$FIX/comments_json"
   case "$1" in
-    stale|head)
+    head|stale)
       [ "$1" = head ] && c="$H" || { c="$X"; printf '[{"sha":"%s"},{"sha":"%s"}]\n' "$X" "$H" > "$FIX/commits_json"; }
       "$REAL_JQ" -n --arg c "$c" '[{user:{login:"coderabbitai[bot]"}, state:"COMMENTED", commit_id:$c,
         body:"**Actionable comments posted: 1**\n\nQuote it."}]' > "$FIX/reviews_json" ;;

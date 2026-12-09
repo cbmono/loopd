@@ -45,7 +45,9 @@ ok "tick-delta.sh and metrics.sh alone call the shim with the reviewer verb" \
 for f in scripts/tick-delta.sh scripts/metrics.sh; do
   ok "$f names itself as the caller" "$(grep -cE -- "--script $f reviewer " "$REPO/plugin/$f")" 1
 done
-for f in scripts/resolve-reviewer.sh scripts/review-next.sh scripts/review-clearance.sh scripts/review-rounds.sh hooks/review-request.sh; do
+ok "scripts/resolve-reviewer.sh asks the core directly for the CodeRabbit keys, never through the shim" \
+  "$(grep -cE 'core-(shim|shadow)\.sh' "$REPO/plugin/scripts/resolve-reviewer.sh")/$(grep -cE '"\$here/loopd-python"|"\$here/\.\./core"' "$REPO/plugin/scripts/resolve-reviewer.sh")" 0/2
+for f in scripts/review-next.sh scripts/review-clearance.sh scripts/review-rounds.sh hooks/review-request.sh; do
   ok "$f names no shim, resolver or core" "$(grep -cE 'core-(shim|shadow)\.sh|loopd-python|plugin/core|/\.\./core' "$REPO/plugin/$f")" 0
 done
 ok "required-checks.sh names them only as gate files" \
