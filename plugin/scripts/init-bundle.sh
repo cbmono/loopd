@@ -2856,11 +2856,25 @@ if [ "$FIRST_STAMP" = no ] && [ -z "${LOOPD_INIT_PASS:-}${AI_BRIDGE_INIT_PASS:-}
   fi
 fi
 
-# 5a. merge=union for the append-only logs; nothing staged (shared-bundle-two-clone-defects/task-003, D13).
+# 5a. merge=union for the append-only logs, upstream's file adopted first; nothing staged
+# (shared-bundle-two-clone-defects/task-003 D13, task-009).
 UNION=no
-[ ! -f "$BIN_DIR/lib/union-merge.sh" ] || { . "$BIN_DIR/lib/union-merge.sh" && UNION=yes; }
+[ ! -f "$BIN_DIR/lib/union-merge.sh" ] || { . "$BIN_DIR/lib/union-merge.sh" && . "$BIN_DIR/lib/bounded-git.sh" && UNION=yes; }
+ga_adopt() { # <file>: the upstream's copy replaces one that holds nothing but its lines and ours
+  local up inst="$TARGET"
+  [ "$(git -C "$TARGET" rev-parse --show-toplevel 2>/dev/null)" = "$(cd "$TARGET" && pwd -P)" ] || return 0
+  git -C "$TARGET" rev-parse --verify --quiet '@{u}' >/dev/null || return 0
+  up="$(mktemp "${TMPDIR:-/tmp}/loopd-ga.XXXXXX")" || return 0
+  bounded_git 20 fetch --quiet >/dev/null 2>&1 || :
+  git -C "$TARGET" cat-file blob '@{u}:.gitattributes' >"$up" 2>/dev/null && ! cmp -s "$up" "$1" \
+    && { [ ! -e "$1" ] || { printf '%s\n' "$UNION_NOTE"; union_lines; cat "$up"; } \
+      | awk 'NR == FNR { a[$0]; next } !($0 in a) { exit 1 }' - "$1"; } \
+    && cp "$up" "$1" && echo "  adopt .gitattributes (the upstream's)"
+  rm -f "$up"
+}
 ga_add() { # <file> <label>; stdin: the lines it must carry
   local l added=0
+  [ -e "$1" ] || { printf '%s\n' "$UNION_NOTE" >"$1" && added=1; }
   while IFS= read -r l; do
     grep -qxF -- "$l" "$1" 2>/dev/null && continue
     [ ! -s "$1" ] || [ -z "$(tail -c 1 "$1")" ] || printf '\n' >>"$1"
@@ -2868,7 +2882,7 @@ ga_add() { # <file> <label>; stdin: the lines it must carry
   done
   [ "$added" = 0 ] || echo "  wrote $2 (merge=union for the append-only logs)"
 }
-[ "$UNION" = no ] || union_lines | ga_add "$TARGET/.gitattributes" .gitattributes
+[ "$UNION" = no ] || { ga_adopt "$TARGET/.gitattributes"; union_lines | ga_add "$TARGET/.gitattributes" .gitattributes; }
 
 # 5b. The plugin version this stamp ran with, tracked with the rest of the record. The
 # banner's Update row compares it with the installed plugin and names /<plugin>:init when

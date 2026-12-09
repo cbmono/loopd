@@ -130,6 +130,7 @@ output-style|ambiguous|no
 clean-copy-rule|ambiguous|no
 script-rules|idempotent|yes
 tick-lock|human|yes
+ledger-union|ambiguous|yes
 orphan-processes|human|yes
 memory-stale|human|no
 ts-lsp-binary|human|no
@@ -1169,6 +1170,24 @@ check_tick_lock() {
        note "a long tick is not a dead one. If you decide it is dead, YOU release it:"
        hint "yours, not fix's: bash $sh release --instance $ROOT" ;;
   esac
+  return "$_warned"
+}
+
+# =========================================================================================
+# ledger-union (ambiguous)
+# =========================================================================================
+# The current ledger shard merges as a union of lines, counting the lines ledger-fold.sh
+# adds through core.attributesFile (shared-bundle-two-clone-defects/task-009, Q9).
+check_ledger_union() {
+  _warned=0
+  local shard v a
+  git_ok "$ROOT" && [ -f "$BIN/lib/union-merge.sh" ] && [ -f "$BIN/lib/tick-ledger.sh" ] || return 0
+  . "$BIN/lib/union-merge.sh" && . "$BIN/lib/tick-ledger.sh" || return 0
+  shard="$(tick_ledger_target "$ROOT")" && [ "$shard" != "$AB_LEDGER" ] || return 0
+  a="$(mktemp "${TMPDIR:-/tmp}/loopd-welcome.XXXXXX")" || return 0
+  v="$( (cd "$ROOT" && union_attrs "$a") && git -C "$ROOT" -c core.attributesFile="$a" check-attr merge -- "$shard" | sed 's/.*: //')"
+  rm -f "$a"
+  [ "$v" = union ] || warn "$shard merges as '${v:-unknown}', not union — a .gitattributes line overrides it; drop that line, then /${PLUGIN_NAME}:update"
   return "$_warned"
 }
 

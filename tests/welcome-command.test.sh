@@ -169,8 +169,9 @@ for phrase in "always use the pm-loop" "always defer to subagents"; do
 done
 # Every row in the list produced a line, including the ones with nothing wrong. "Empty
 # output is a valid, reported answer" is the criterion; silence is the failure — except
-# clean-copy-rule, silent by design on a bundle with no .claude/settings.json (§9b).
-n_rows="$(bash "$SH" check --list | grep -vc '^clean-copy-rule')"
+# clean-copy-rule, silent by design on a bundle with no .claude/settings.json (§9b), and
+# ledger-union, silent while the shard merges as union (§9e).
+n_rows="$(bash "$SH" check --list | grep -vc -e '^clean-copy-rule' -e '^ledger-union')"
 n_lines="$(printf '%s\n' "$OUT" | grep -cE '^(⚠|✓)')"
 ok "every row reported a verdict line"                     "$([ "$n_lines" -ge "$n_rows" ] && echo yes || echo no)" yes
 ok "…including the 'nothing to convert' one"               "$(printf '%s\n' "$OUT" | grep -c 'no symlinks outside repos/' | tr -d ' ')" 1
@@ -815,6 +816,21 @@ ok "no prune-state.sh: an UNKNOWN verdict" \
 INSTN="$TMP/instnogit"; mkdir -p "$INSTN/$AB_DIR"; echo '{}' > "$INSTN/instance.config.json"
 ok "prune-state.sh exits 2: an UNKNOWN verdict" \
   "$(bash "$SH" check --instance "$INSTN" --template "$TPL" 2>&1 | grep -c '^✓ state prune: UNKNOWN — prune-state.sh exited 2$' | tr -d ' ')" 1
+
+# =======================================================================================
+echo "== 9e. ledger-union — the current ledger shard merges as union, counting ledger-fold.sh's lines =="
+# =======================================================================================
+INSTU="$TMP/instu"; mkinstance "$INSTU"; mkdir -p "$INSTU/$AB_LEDGER_DIR"
+lu() { TICK_LEDGER_NOW=2026-12-09T00:00:00Z bash "$SH" check --instance "$INSTU" --template "$TPL" 2>&1 | grep -e 'ledger-union' -e 'merges as'; }
+ok "the row is ambiguous tier, on the banner path"       "$(bash "$SH" check --list | grep -c '^ledger-union	ambiguous	yes$' | tr -d ' ')" 1
+ok "no in-tree line: ledger-fold.sh's lines union it, nothing printed" "$(lu)" ""
+printf '%s merge=binary\n' "$AB_LEDGER_DIR/*.md" > "$INSTU/.gitattributes"
+ok "an overriding line: one warning naming the shard and the fix" \
+  "$(lu)" "⚠ $AB_LEDGER_DIR/2026-12.md merges as 'binary', not union — a .gitattributes line overrides it; drop that line, then /${PN}:update"
+: > "$INSTU/$AB_LEDGER"
+ok "a flat-ledger bundle: nothing printed"               "$(lu)" ""
+rm -f "$INSTU/$AB_LEDGER"; rm -rf "$INSTU/.git"
+ok "outside git: nothing printed"                        "$(lu)" ""
 
 # =======================================================================================
 echo "== 10. it ships like every other script here =="

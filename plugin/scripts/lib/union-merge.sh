@@ -1,14 +1,16 @@
 # union-merge.sh — sourced: the append-only logs every clone appends to merge as a union of lines.
 #   union_lines [<kb prefix>]       the `merge=union` lines: the bundle's own, or a knowledge mount's (prefix "" or "knowledge/")
+#   UNION_NOTE                       the comment a created .gitattributes opens with
 #   union_attrs <file> [<kb prefix>] those lines after the global attributes file, for `git -c core.attributesFile=<file>`
 #   union_only <attrs file>          stdin paths -> the ones git does NOT union-merge here
 #   union_set_aside <commit> <list> [<pathspec>]  removes each untracked .gitattributes <commit> adds byte-identical,
 #                                    appending `<blob>\t<path>` to <list>
 #   union_put_back <list>            restores each one still absent
-# Reasoning: shared-bundle-two-clone-defects/task-003 (D13, D14).
+# Reasoning: shared-bundle-two-clone-defects/task-003 (D13, D14), task-009.
+UNION_NOTE="# merge=union keeps every clone's lines; safe only for append-only files."
 union_lines() {
   if [ $# -eq 0 ]; then
-    printf '%s merge=union\n' "$AB_LEDGER_DIR/*.md" "$AB_LEDGER" "knowledge/log/*.md" "knowledge/log.md"
+    printf '%s merge=union\n' "$AB_LEDGER_DIR/*.md" "$AB_LEDGER" "knowledge/log/*.md" "knowledge/log.md" "projects/*/log.md"
   else
     printf '%s merge=union\n' "/${1}log/*.md" "/${1}log.md"
   fi

@@ -202,6 +202,48 @@ ARGS=--verbose run "$REAL"
 ok "--verbose: the full report, well past 15"   "$([ "$(printf '%s\n' "$OUT" | wc -l)" -gt 15 ] && echo yes || echo no)" yes
 ok "…with the check headings and keep lines"    "$([ "$(grep -c '^── \|^  keep ' <<<"$OUT")" -gt 15 ] && echo yes || echo no)" yes
 
+echo "== two clones update: the stamp is committed, upstream's .gitattributes adopted, both push =="
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TMP/gitconfig"
+git config --global user.name tester; git config --global user.email tester@example.com; git config --global init.defaultBranch main
+for v in 3.0.0 3.0.1; do cp -R "$TPL/plugin" "$CACHE/$PN/$v"; echo "$v" >"$CACHE/$PN/$v/VERSION"; done
+SEED="$TMP/seed" RMT="$TMP/remote.git" OLD4='.loopd/log/*.md merge=union
+.loopd/log.md merge=union
+knowledge/log/*.md merge=union
+knowledge/log.md merge=union'
+git init -q --bare "$RMT"; mkdir -p "$SEED"; git init -q "$SEED"; echo '{}' >"$SEED/instance.config.json"
+CLAUDE_CONFIG_DIR="$CFG" bash "$CACHE/$PN/3.0.0/scripts/init-bundle.sh" "$SEED" >/dev/null 2>&1 </dev/null
+rm -f "$SEED/.gitattributes"; git -C "$SEED" add -A; git -C "$SEED" commit -qm seed; git -C "$SEED" push -q "$RMT" HEAD:main
+git clone -q "$RMT" "$TMP/ca"; git clone -q "$RMT" "$TMP/cb"
+printf '%s\n' "$OLD4" >"$TMP/cb/.gitattributes"
+registry "$REG" "$PN@$PMK|user|3.0.0|$CACHE/$PN/3.0.0|"; registry "$AFTER" "$PN@$PMK|user|3.0.1|$CACHE/$PN/3.0.1|"
+run "$TMP/ca"
+ok "clone A: one stamp commit, not pushed"      "$(grep -c '^committed the stamp: 2 file(s), not pushed$' <<<"$OUT")|$(git -C "$TMP/ca" log -1 --format='%an %s')" "1|project-manager chore: stamp $PN 3.0.1"
+ok "…it carries .gitattributes and VERSION"     "$(git -C "$TMP/ca" show --name-only --format= HEAD | sort | tr '\n' ' ')" ".gitattributes .loopd/seed-base/VERSION "
+ok "…the tree is clean"                         "$(git -C "$TMP/ca" status --porcelain)" ""
+ok "…a created file opens with the append-only note" "$(head -1 "$TMP/ca/.gitattributes")" "# merge=union keeps every clone's lines; safe only for append-only files."
+ok "clone A pushes"                             "$(bash "$TPL/plugin/scripts/push-commit.sh" "$TMP/ca" 2>&1; echo $?)" 0
+registry "$REG" "$PN@$PMK|user|3.0.0|$CACHE/$PN/3.0.0|"
+run "$TMP/cb"
+ok "clone B adopts the upstream's file over its older lines" "$(cmp -s "$TMP/ca/.gitattributes" "$TMP/cb/.gitattributes" && echo same)|$(grep -c '^committed the stamp' <<<"$OUT")" "same|1"
+ok "…and its push-commit.sh exits 0, not 4"     "$(bash "$TPL/plugin/scripts/push-commit.sh" "$TMP/cb" 2>&1; echo $?)" 0
+ok "…its tree is clean and level with the remote" "$(git -C "$TMP/cb" status --porcelain)|$(git -C "$TMP/cb" rev-list --count '@{u}...HEAD')" "|0"
+h="$(git -C "$TMP/cb" rev-parse HEAD)"; registry "$REG" "$PN@$PMK|user|3.0.0|$CACHE/$PN/3.0.0|"
+run "$TMP/cb"
+ok "a re-run that writes nothing commits nothing" "$(git -C "$TMP/cb" rev-parse HEAD)|$(grep -c 'committed' <<<"$OUT")" "$h|0"
+echo 0 >"$TMP/cb/.loopd/seed-base/VERSION"; git -C "$TMP/cb" commit -qam "test: an older stamp"
+h="$(git -C "$TMP/cb" rev-parse HEAD)"; git -C "$TMP/cb" checkout -q --detach
+registry "$REG" "$PN@$PMK|user|3.0.0|$CACHE/$PN/3.0.0|"
+run "$TMP/cb"
+ok "a detached HEAD: one not-committed line, exit 0" "$RC|$(grep -c '^not committed: HEAD is detached$' <<<"$OUT")|$(git -C "$TMP/cb" rev-parse HEAD)" "0|1|$h"
+git -C "$TMP/cb" checkout -q main; bash "$TPL/plugin/scripts/tick-lock.sh" acquire --instance "$TMP/cb" >/dev/null 2>&1
+registry "$REG" "$PN@$PMK|user|3.0.0|$CACHE/$PN/3.0.0|"
+run "$TMP/cb"
+ok "a held tick lock: not committed, exit 0"     "$RC|$(grep -c '^not committed: a tick holds the lock$' <<<"$OUT")|$(git -C "$TMP/cb" rev-parse HEAD)" "0|1|$h"
+U="$TMP/unborn"; mkdir -p "$U"; git init -q "$U"; echo '{}' >"$U/instance.config.json"
+registry "$REG" "$PN@$PMK|user|3.0.0|$CACHE/$PN/3.0.0|"
+run "$U"
+ok "an unborn HEAD: not committed, nothing staged" "$RC|$(grep -c '^not committed: no commit yet$' <<<"$OUT")|$(git -C "$U" diff --cached --name-only | wc -l | tr -d ' ')" "0|1|0"
+
 echo
 echo "update-plugin.test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]

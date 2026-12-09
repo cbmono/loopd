@@ -28,20 +28,28 @@ commit_all() { git -C "$1" add -A && git -C "$1" commit -qm "$2"; }
 WANT='.loopd/log/*.md merge=union
 .loopd/log.md merge=union
 knowledge/log/*.md merge=union
-knowledge/log.md merge=union'
+knowledge/log.md merge=union
+projects/*/log.md merge=union'
+NOTE="# merge=union keeps every clone's lines; safe only for append-only files."
 
 echo "== init-bundle.sh writes the root .gitattributes, keeps what is there, and is idempotent =="
 export TICK_LEDGER_NOW=2026-12-09T00:00:00Z
 I="$TMP/fresh"; mkdir -p "$I"; git init -q "$I"; printf '*.png binary\n' >"$I/.gitattributes"
 bash "$SCRIPTS/init-bundle.sh" --verbose "$I" </dev/null >"$TMP/init.out" 2>&1
-ok "the four lines follow the line already there" "$(cat "$I/.gitattributes")" "*.png binary
+ok "the five lines follow the line already there, no note" "$(cat "$I/.gitattributes")" "*.png binary
 $WANT"
 ok "…reported once"                               "$(grep -c '^  wrote .gitattributes (merge=union' "$TMP/init.out")" 1
-ok "…git reads a shard and a KB log as union"     "$(attr "$I" .loopd/log/2026-12.md) $(attr "$I" knowledge/log.md)" "union union"
+ok "…git reads a shard, a KB log and a project log as union" "$(attr "$I" .loopd/log/2026-12.md) $(attr "$I" knowledge/log.md) $(attr "$I" projects/p/log.md)" "union union union"
 ok "…the file is not ignored, so it can be tracked" "$(git -C "$I" check-ignore -q .gitattributes && echo ignored || echo tracked)" tracked
 cp "$I/.gitattributes" "$TMP/ga1"
 bash "$SCRIPTS/init-bundle.sh" --verbose "$I" </dev/null >"$TMP/init.out" 2>&1
 ok "a second stamp changes nothing and says nothing" "$(cmp -s "$TMP/ga1" "$I/.gitattributes" && echo same)$(grep -c 'wrote .gitattributes' "$TMP/init.out")" same0
+N="$TMP/nofile"; mkdir -p "$N"; git init -q "$N"
+bash "$SCRIPTS/init-bundle.sh" --verbose "$N" </dev/null >/dev/null 2>&1
+ok "a created .gitattributes opens with the append-only note" "$(cat "$N/.gitattributes")" "$NOTE
+$WANT"
+cp "$N/.gitattributes" "$TMP/ga2"; bash "$SCRIPTS/init-bundle.sh" --verbose "$N" </dev/null >/dev/null 2>&1
+ok "…a second stamp leaves it byte-identical"   "$(cmp -s "$TMP/ga2" "$N/.gitattributes" && echo same)" same
 
 echo
 echo "== a mounted knowledge/ repo gets the lines relative to the mount =="
@@ -55,7 +63,8 @@ kb_bundle() { # <dir>
   bash "$SCRIPTS/init-bundle.sh" --verbose "$1" </dev/null >"$TMP/init-kb.out" 2>&1
 }
 KA="$TMP/ka"; kb_bundle "$KA"
-ok "knowledge/.gitattributes carries the mount-relative lines" "$(cat "$KA/knowledge/.gitattributes" 2>&1)" "/log/*.md merge=union
+ok "knowledge/.gitattributes carries the mount-relative lines" "$(cat "$KA/knowledge/.gitattributes" 2>&1)" "$NOTE
+/log/*.md merge=union
 /log.md merge=union"
 KW() { git --git-dir="$1/.loopd/kb.git" --work-tree="$1/knowledge" "${@:2}"; }
 ok "…the KB repo reads its shard and its flat log as union" "$(KW "$KA" check-attr merge -- log/2026-12.md log.md | sed 's/.*: //' | tr '\n' ' ')" "union union "
@@ -103,6 +112,17 @@ S="$(git --git-dir="$TMP/r1.git" show main:.loopd/log/2026-12.md)"
 ok "…the pushed shard holds both lines"           "$(grep -cE 'open: (a1|b1)$' <<<"$S")" 2
 ok "…and knowledge/log.md both lines"             "$(git --git-dir="$TMP/r1.git" show main:knowledge/log.md | grep -cE '^- from (a|b)$')" 2
 ok "…with no .gitattributes anywhere"             "$(git --git-dir="$TMP/r1.git" ls-tree --name-only main .gitattributes)$(ls "$TMP/r1-b/.gitattributes" 2>/dev/null)" ""
+
+
+echo
+echo "== two clones append two tick lines each to one shard: B's ledger-fold.sh pull keeps all four =="
+new_remote r8
+for n in 1 2; do append r8-a .loopd/log/2026-12.md "* TICK 2026-12-09T0$n:00:00Z by a open: a$n"; append r8-b .loopd/log/2026-12.md "* TICK 2026-12-09T0$n:30:00Z by b open: b$n"; done
+commit_all "$TMP/r8-a" a; git -C "$TMP/r8-a" push -q; commit_all "$TMP/r8-b" b
+bash "$SCRIPTS/ledger-fold.sh" pull "$TMP/r8-b" 2>"$TMP/err"; rc=$?
+ok "ledger-fold.sh pull exits 0"                  "$rc:$(cat "$TMP/err")" "0:"
+ok "…the shard holds every line from both clones, no marker" "$(grep -cE 'open: (a1|a2|b1|b2)$' "$TMP/r8-b/.loopd/log/2026-12.md")$(grep -c '<<<<<<<' "$TMP/r8-b/.loopd/log/2026-12.md")" 40
+ok "…no rebase left behind"                       "$(ls -d "$TMP/r8-b/.git/rebase-"* 2>/dev/null | wc -l | tr -d ' ')" 0
 
 mkdir -p "$TMP/nounion"; cp -R "$SCRIPTS/." "$TMP/nounion/"
 sed 's|^union_attrs "\$WORK/attributes"|: >"$WORK/attributes"|' "$SCRIPTS/ledger-fold.sh" >"$TMP/nounion/ledger-fold.sh"
@@ -159,6 +179,20 @@ printf '%s\n' "$WANT" >"$TMP/r7-a/.gitattributes"; commit_all "$TMP/r7-a" a; git
 printf 'mine\n' >"$TMP/r7-b/.gitattributes"; append r7-b projects/p.md 'b'; git -C "$TMP/r7-b" commit -qam b
 ok "a DIFFERENT untracked .gitattributes still stops it: exit 4" "$(bash "$SCRIPTS/push-commit.sh" "$TMP/r7-b" >/dev/null 2>&1; echo $?)" 4
 ok "…and is left as it was"                       "$(cat "$TMP/r7-b/.gitattributes")" mine
+
+echo
+echo "== init adopts the upstream's .gitattributes before it writes =="
+new_remote r9
+printf '%s\n' "$NOTE" "$WANT" >"$TMP/r9-a/.gitattributes"; commit_all "$TMP/r9-a" a; git -C "$TMP/r9-a" push -q
+printf '%s\n' '.loopd/log/*.md merge=union' >"$TMP/r9-b/.gitattributes"
+bash "$SCRIPTS/init-bundle.sh" --verbose "$TMP/r9-b" </dev/null >"$TMP/init.out" 2>&1
+ok "a file holding only union lines becomes the upstream's" "$(cmp -s "$TMP/r9-a/.gitattributes" "$TMP/r9-b/.gitattributes" && echo same)|$(grep -c '^  adopt .gitattributes' "$TMP/init.out")" "same|1"
+new_remote r10
+printf '%s\n' "$NOTE" "$WANT" >"$TMP/r10-a/.gitattributes"; commit_all "$TMP/r10-a" a; git -C "$TMP/r10-a" push -q
+printf '*.png binary\n' >"$TMP/r10-b/.gitattributes"
+bash "$SCRIPTS/init-bundle.sh" --verbose "$TMP/r10-b" </dev/null >"$TMP/init.out" 2>&1
+ok "a file with a line of its own is kept, the lines appended" "$(cat "$TMP/r10-b/.gitattributes")|$(grep -c '^  adopt' "$TMP/init.out")" "*.png binary
+$WANT|0"
 
 echo
 echo "pass=$pass fail=$fail"
