@@ -42,7 +42,8 @@ adding them before their clone runs a loop.
    report — it is the handoff.
 5. **Touch nothing else.** Status is not yours (a handoff is not a promotion, a
    block, or a close), `AWAITING.md` is derived, and dispatch decisions belong to
-   the loops. Ownership gates dispatch only — either human may still promote.
+   the loops. Ownership gates dispatch and makes the project read-only for the other
+   clone's tick; either human may still promote, and this command is the human's own.
 
 ## Commit
 

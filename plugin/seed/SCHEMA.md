@@ -125,7 +125,7 @@ autonomy: gated | <mode>              # optional (default gated). gated = the hu
 clis: [ <name>, ... ]                 # optional: external CLIs/integrations this project's agents may use (e.g. render, supabase). A declaration — agents still verify a CLI works before relying on it. `/new-project` never asks for it — an explicit clis= flag is recorded, on either kind.
 browser: off | claude-for-chrome      # optional (default off). claude-for-chrome = agents may drive the browser via the claude-in-chrome tools when present — background role agents included, each with its OWN tab group (not the human's tabs), so navigate explicitly. GRANTING IT GIVES AGENTS READ ACCESS TO EVERY SITE THIS HUMAN IS LOGGED INTO in that browser; browser WRITES ask first unless the project's autonomy delegates them, which is what makes granting it defensible. Absent tools = degrade, don't fail. Writes follow the project's autonomy (AUTONOMY.md). See "Browser access" below.
 inputs: later | now                   # optional (default now). later = the human will add input files to `sources/` before work should start: refine skips the project's drafts and AWAITING.md shows one `📥 inputs` row, until `sources/` holds a file other than README.md — then the next tick sets `inputs: now` and refines from them — or the human sets `now`. Gates REFINEMENT only. Read and written only by project-inputs.sh, which checks file PRESENCE, never contents.
-owner: <github-username>              # optional: which human's work this project is, on an instance shared by more than one. A GitHub USERNAME, never an email. Absent ⇒ nobody in particular, so it is this clone's — see "Ownership on a shared instance" below. Gates DISPATCH only, never promotion.
+owner: <github-username>              # optional: which human's work this project is, on an instance shared by more than one. A GitHub USERNAME, never an email. Absent ⇒ nobody in particular, so it is this clone's — see "Ownership on a shared instance" below. Gates dispatch and makes the project read-only for any other clone's tick; never promotion.
 retain: true                          # optional (default absent = false). Closeout KEEPS this project's folder instead of `git rm -r`-ing it. Governs the FOLDER ONLY — not the tasks, not the status: a retained project still ends `status: done` with every task terminal. See "Project & objective completion" below.
 deliverable_paths:                    # WRITTEN BY CLOSEOUT, not by hand. Bundle-relative paths, resolved once from each task's `artifacts:` and verified on disk at closeout. `[ ]` means closeout looked and found none.
   - "/projects/<slug>/deliverables/<file>"
@@ -283,7 +283,7 @@ original_request: "<what the human asked for, verbatim, on one line>"   # option
 kind: build | research                # inherits the project's kind if omitted
 status: draft                         # initial state; see lifecycle below
 assignee:                             # BUILD: role slug set by PM (software-engineer | devops-engineer | qa-reviewer). RESEARCH: usually empty (human-driven)
-owner: <github-username>              # optional: overrides the project's `owner` for this one task, on a shared instance. Absent ⇒ the project's owner; absent there too ⇒ this clone's. See "Ownership on a shared instance". Gates DISPATCH only, never promotion. Omit the key entirely when the project's owner is right — an empty value reads as absent, and a placeholder would read as a declared owner.
+owner: <github-username>              # optional: overrides the project's `owner` for this one task, on a shared instance. Absent ⇒ the project's owner; absent there too ⇒ this clone's. See "Ownership on a shared instance". Gates this task's dispatch; the project's owner decides its other writes. Omit the key entirely when the project's owner is right — an empty value reads as absent, and a placeholder would read as a declared owner.
 model:                                # optional: override model routing — a tier (light|standard|deep|apex) or any raw model alias (e.g. haiku|sonnet|opus). PM resolves tiers via instance.config.json and passes aliases verbatim.
 target_repo: <org>/<repo>             # BUILD only: inherits project default if omitted
 objective: /objectives/<slug>.md
@@ -682,7 +682,7 @@ title: <service name>
 description: <one line>
 repo: <org>/<repo>                # owning repo (or monorepo); lowercase, no .git, no URL — validate-bundle.sh warns otherwise
 path: services/<name>             # path within a monorepo, if applicable
-owner:                            # team / person, optional. FREE TEXT and read by nothing — unrelated to the `owner` that gates dispatch on a Project/Task (see "Ownership on a shared instance").
+owner:                            # team / person, optional. FREE TEXT and read by nothing — unrelated to the `owner` that gates the tick on a Project/Task (see "Ownership on a shared instance").
 stack: [ <framework>, <orm>, ... ]
 runtime: node-<major>
 status: active | deprecated
@@ -1209,16 +1209,43 @@ knowledge base, purely descriptive, and nothing reads it. The dispatch gate read
 the two never meet. Don't unify them: one is a routing note about a system, the other
 is a machine-compared identity.
 
-**It gates DISPATCH, not promotion.** `scripts/task-owner.sh <task-path>` is the
-resolver, and **exit 0 is the only clearance**: the loop dispatches a `ready` build
-task only when it exits 0, and leaves anything else alone. It does **not** gate
-`draft → ready`: a shared board means either human may promote any task, whoever
-owns it, and gating promotion would be gating the wrong verb. Nor does it gate
-commits, the KB, or `/close-project`.
+**Ownership no longer gates dispatch only: a project owned by another human is
+read-only for this clone's tick.** `scripts/task-owner.sh <task-path>` is the resolver, and
+**exit 0 is the only clearance**: the loop dispatches a `ready` build task only when it
+exits 0. Beyond dispatch, **no tick write lands under `projects/<slug>/` of a project
+`task-owner.sh <project.md>` answers exit 1 for**, whether that owner looks live or absent —
+refine, answer folds, critiques, `design.md`, holds, reflects, reclaims, the promotion
+stamp and the close proposal included. Exit 2 is read-only on **both** clones and a repair
+row for both humans. **The unit is the project**: its owner's clone writes every
+project-level file; a task owned by another human inside it gates only that human's
+dispatch. `scripts/owner-gate.sh --write <task, project or PR>` is the one seam the tick
+and its writers (`reclaim-worktree.sh`, `step4-hold.sh`, `rebase-pr.sh`, a PR comment, a
+yolo merge) run first; `tick-delta.sh` drops every owed line of such a project, so its work
+never wakes this clone. `session-sweep.sh` still stops a session on this machine whatever
+task it serves, and skips only the task-document writes.
+
+**What stays open:** promotion (`draft → ready`) by either human; every human-started
+command — `answer.sh`, `reply.sh`, `answer.sh --grant`, `/loopd:add-task`,
+`/loopd:close-project`, `/loopd:handoff` and the tick's web queue — because each is the
+human's own write; an unowned project (no `owner:`, no `defaultOwner`), as before; and an
+in-flight task stays with the clone that dispatched it until it is terminal, then the
+project owner's clone takes over. **`coverOwners`** (`instance.config.local.json` only,
+"Per-machine config overrides") opens every tick write for a named owner while
+`owner-gate.sh` reads them absent — never dispatch, never recovery of a session this machine
+cannot list. **Remove it when that owner returns.** A task whose `depends_on` names another
+owner's unfinished task is reported as a held dependency every tick — a `held-dep` digest
+line and a `⏸ waits` row — and `coverOwners` is the only override.
+
+**Liveness is read only for that cover and for the report.** `owner-gate.sh` reads the
+tick ledger at `origin/<branch>` after a bounded fetch: live while it holds an open entry
+by that owner with no close, at any age, or a `* TICK <ts> by <login>` line within the
+tracked `ownerLiveMinutes` (absent ⇒ 60); no origin, a failed fetch or an unreadable
+ledger is live. **Known limit:** a clone that cannot push looks absent to the other.
 
 **The loop still sees and reports the other human's work** — that is the entire
 point of sharing. Only `AWAITING.md` narrows: it queues decisions *this* human can
-act on. Someone else's tasks appear in the tick report, not in the queue.
+act on. Someone else's tasks appear in the tick report (`theirs` lines) and on the board,
+read-only, not in the queue.
 
 **It is not a lock.** Git is not a lock, and neither is this. It stops two loops
 double-dispatching the *same* task. It does not stop two loops acting in the same

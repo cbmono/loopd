@@ -4,6 +4,8 @@
 it on its `steps:` line (`project-manager.md` → "Step files"). Every rule in the core
 prompt still binds here — both authority gates, the ownership gate, the UNKNOWN rule.
 
+Skip another owner's project: core gate 3.
+
 5. **Reflect merges.** For `in-review` tasks, check the PR(s): when **all** of a
    task's PRs are **merged** → `status: done`, then **reclaim that one task's worktree**
    with `${CLAUDE_PLUGIN_ROOT}/scripts/reclaim-worktree.sh <task-path>` (below).
