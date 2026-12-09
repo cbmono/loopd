@@ -28,8 +28,8 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/rebase-pr-test.XXXXXX")" || exit 1
 [ -n "$TMP" ] && [ -d "$TMP" ] || { echo "rebase-pr.test: mktemp -d failed" >&2; exit 1; }
 trap 'rm -rf "$TMP"' EXIT INT TERM
 
-ORIGIN="$TMP/origin.git"; WORK="$TMP/work"; FIX="$TMP/fix"
-mkdir -p "$TMP/bin" "$FIX" "$TMP/home"
+ORIGIN="$TMP/origin.git"; WORK="$TMP/work"; FIX="$TMP/fix"; INST="$TMP/inst"
+mkdir -p "$TMP/bin" "$FIX" "$TMP/home" "$INST"
 export HOME="$TMP/home" GIT_CONFIG_NOSYSTEM=1
 
 cat > "$TMP/bin/gh" <<STUB
@@ -58,7 +58,7 @@ oref() { git -C "$ORIGIN" rev-parse refs/heads/feat 2>/dev/null || echo none; }
 oshow() { git -C "$ORIGIN" show "refs/heads/feat:$1" 2>/dev/null || true; }
 
 pr_json() { # <state> <head-oid> <fork?> [mergeable] [mergeStateStatus]
-  printf '{"state":"%s","baseRefName":"main","headRefName":"feat","headRefOid":"%s","isCrossRepository":%s,"mergeable":"%s","mergeStateStatus":"%s"}\n' \
+  printf '{"state":"%s","baseRefName":"main","headRefName":"feat","headRefOid":"%s","isCrossRepository":%s,"mergeable":"%s","mergeStateStatus":"%s","url":"https://github.com/acme/demo/pull/1"}\n' \
     "$1" "$2" "$3" "${4:-CONFLICTING}" "${5:-DIRTY}" > "$FIX/pr_json"
 }
 
@@ -88,7 +88,10 @@ scenario() {
   pr_json OPEN "$(g rev-parse refs/heads/feat)" false
 }
 
-run() { OUT="$("$SCRIPT" 1 --repo acme/demo --dir "$WORK" "$@" 2>&1)"; RC=$?; }
+run() { OUT="$(cd "$INST" && "$SCRIPT" 1 --repo acme/demo --dir "$WORK" "$@" 2>&1)"; RC=$?; }
+FORGE="$INST/.loopd/.forge/tick-20261209T120000Z-ab12"
+cached() { mkdir -p "$FORGE"; printf '{}' > "$FORGE/github.com_acme_demo_1.json"; printf '{}' > "$FORGE/github.com_acme_demo_2.json"; }
+held() { ls "$FORGE" 2>/dev/null | tr '\n' ' '; }
 
 echo "== the script answers about itself before any host is involved =="
 "$SCRIPT" --self-test >/dev/null 2>&1; ok "--self-test exits 0" "$?" 0
@@ -197,6 +200,15 @@ ok "a PR that does not conflict is refused (exit 5)" "$RC" 5
 pr_json OPEN "$(g rev-parse refs/heads/feat)" false UNKNOWN UNKNOWN; run
 ok "an UNKNOWN mergeability is a hold (exit 2)" "$RC" 2
 ok "…and all five left origin's branch alone" "$(oref)" "$BEFORE"
+
+echo "== the tick's own push drops that PR's forge cache entry, and only on a push =="
+scenario feat_counter main_counter
+cached; run --dry-run
+ok "--dry-run keeps both entries" "$(held)" "github.com_acme_demo_1.json github.com_acme_demo_2.json "
+pr_json OPEN 0000000000000000000000000000000000000000 false; run
+ok "a stale lease (exit 6) keeps both entries" "$RC $(held)" "6 github.com_acme_demo_1.json github.com_acme_demo_2.json "
+pr_json OPEN "$(g rev-parse refs/heads/feat)" false; run
+ok "a push drops PR 1's entry and keeps PR 2's" "$RC $(held)" "0 github.com_acme_demo_2.json "
 
 echo "== an already-rebased PR is a no-op, not a push =="
 seed

@@ -162,14 +162,15 @@ git -C "$DIR" rev-parse --git-dir >/dev/null 2>&1 || {
   echo "rebase-pr: $DIR is not a git repository — cannot answer" >&2; exit 2; }
 
 meta="$(gh pr view "$PR" ${REPO_SLUG:+--repo "$REPO_SLUG"} \
-  --json state,baseRefName,headRefName,headRefOid,isCrossRepository,mergeable,mergeStateStatus \
+  --json state,baseRefName,headRefName,headRefOid,isCrossRepository,mergeable,mergeStateStatus,url \
   2>/dev/null)" || meta=""
 [ -n "$meta" ] || { echo "rebase-pr: PR $PR metadata unreadable — cannot answer" >&2; exit 2; }
-read -r state base head lease cross mergeable merge_state <<EOF
+read -r state base head lease cross mergeable merge_state url <<EOF
 $(printf '%s' "$meta" | jq -r '[.state, .baseRefName, .headRefName, .headRefOid,
   (if .isCrossRepository then "fork" else "same" end),
   (if (.mergeable // "") == "" then "UNKNOWN" else .mergeable end),
-  (if (.mergeStateStatus // "") == "" then "UNKNOWN" else .mergeStateStatus end)] | @tsv' 2>/dev/null)
+  (if (.mergeStateStatus // "") == "" then "UNKNOWN" else .mergeStateStatus end),
+  (.url // "")] | @tsv' 2>/dev/null)
 EOF
 [ -n "${lease:-}" ] || { echo "rebase-pr: PR $PR metadata incomplete — cannot answer" >&2; exit 2; }
 
@@ -314,6 +315,7 @@ git -C "$WT" push --force-with-lease="refs/heads/${head}:${lease}" \
   origin "HEAD:refs/heads/$head" >/dev/null 2>&1 || {
   echo "rebase-pr: push refused — the lease on $head no longer holds. Nothing changed" >&2
   echo "        on the remote; re-ask next tick." >&2; exit 6; }
+[ -z "${url:-}" ] || bash "$(dirname "${BASH_SOURCE[0]}")/forge-cache.sh" drop "$url" 2>/dev/null
 
 printf 'rebase-pr: PR %s rebased onto %s and pushed as %s. CI verifies it.\n' \
   "$PR" "$base" "$(git -C "$WT" rev-parse HEAD)"
