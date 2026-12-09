@@ -198,6 +198,11 @@ bash "$SCRIPTS/init-bundle.sh" --verbose "$TMP/r10-b" </dev/null >"$TMP/init.out
 ok "offline: the adopt is skipped in one line"    "$(grep -c '^  skip  adopt .gitattributes (the fetch failed)$' "$TMP/init.out")" 1
 ok "no upstream: skipped in one line"              "$(bash "$SCRIPTS/init-bundle.sh" --verbose "$N" </dev/null 2>&1 | grep -c '^  skip  adopt .gitattributes (no upstream)$')" 1
 
+new_remote r12
+printf '%s\n' "$WANT" >"$TMP/r12-b/.gitattributes"
+bash "$SCRIPTS/init-bundle.sh" --verbose "$TMP/r12-b" </dev/null >"$TMP/init.out" 2>&1
+ok "an earlier stamp's untracked lines: nothing added, still committed" "$(grep -c 'wrote .gitattributes' "$TMP/init.out")|$(git -C "$TMP/r12-b" ls-files .gitattributes)|$(git -C "$TMP/r12-b" status --porcelain -- .gitattributes)" "0|.gitattributes|"
+
 echo
 echo "== both clones stamp before either pushes: one file, both push =="
 new_remote r11

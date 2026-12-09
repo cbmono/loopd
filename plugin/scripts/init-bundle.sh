@@ -3062,11 +3062,13 @@ in_git() { (cd "$TARGET" && "$@"); }
 stamp_commit() {
   local why="" st p h hv wv paths=() mine=() keep=() local_=() owed real
   real="$(cd "$TARGET" && pwd -P)"
-  [ "$STAMP_GIT" = yes ] && [ "$UNION" = yes ] || return 0
-  owed="$(in_git git rev-parse --path-format=absolute --git-path loopd-stamp-owed 2>/dev/null)" || return 0
+  [ "$STAMP_GIT" = yes ] || return 0
+  owed="$(in_git git rev-parse --path-format=absolute --git-path loopd-stamp-owed 2>/dev/null)" && [ "$UNION" = yes ] \
+    || { rm -f "$STAMP_BEFORE"; return 0; }
   stamp_dirt >"$STAMP_BEFORE.after"
   while IFS=$'\t' read -r st p; do
     case "$st:$p" in
+      *:instance.config.json) ;;
       *:"$AB_DIR"/seed-base/*) paths+=("$p") ;;
       *:.gitattributes)
         grep -qxF -- "$(union_lines | head -1)" "$TARGET/$p" 2>/dev/null || continue
