@@ -5,7 +5,7 @@ import subprocess
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal, Protocol
+from typing import Literal, Protocol, get_args
 
 Tool = Literal["git", "claude"]
 
@@ -27,6 +27,8 @@ class Effects(Protocol):
 
 class RealEffects:
     def run(self, tool: Tool, args: Sequence[str], cwd: Path | None = None) -> Completed:
+        if tool not in get_args(Tool):
+            raise ValueError(f"effects: the core runs only {', '.join(get_args(Tool))}, not {tool}")
         done = subprocess.run([tool, *args], cwd=cwd, capture_output=True, text=True, check=False)
         return Completed(done.returncode, done.stdout, done.stderr)
 

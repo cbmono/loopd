@@ -30,6 +30,7 @@ ALLOW="plugin/scripts/merge-queue.sh|decides yolo merge order: holds a merge whi
 plugin/scripts/session-handoff.sh|writes the heads field on a hand-off note, which merge-hold.sh holds a merge on (AUTONOMY.md precondition 6)
 plugin/scripts/yolo-default.sh|decides which open questions the loop clears without the human, emptying the list delegated promotion keys on (AUTONOMY.md, its Questions section)
 tests/prompt-budget.test.sh|holds the prompt byte ceilings, raised only by the owner; the prompt files it budgets are not gate files
+plugin/data/verbs.tsv|the verb registry: deny-destructive.sh refuses an agent each script in its hook column, and plugin/core, which no walk follows, refuses each human verb
 plugin/core/|a prefix: every core file is gated whatever imports it, because a static walk cannot see a lazy import (docs/loopd-core-adr.md)
 plugin/scripts/loopd-python|picks the interpreter every core run uses, so an edit to it changes what runs plugin/core (loopd-core task-002 Q13)"
 

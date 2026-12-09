@@ -124,6 +124,7 @@ plugin/scripts/pr-states.sh
 plugin/scripts/dependent-prs.sh
 plugin/scripts/yolo-default.sh
 plugin/hooks/deny-destructive.sh
+plugin/data/verbs.tsv
 plugin-yolo/companion/AUTONOMY.md
 tests/prompt-budget.test.sh
 plugin/core/
