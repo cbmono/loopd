@@ -108,16 +108,18 @@ ok "…and is refused" "$(w https://github.com/o/r/pull/12)" 1
 ok "owner/repo#n resolves the same way" "$(w o/r#12)" 1
 ok "a PR no task names is writable" "$(w o/r#1)" 0
 for a in https://github.com/o/r/pull/12/ https://github.com/o/r/pull/12/files 'https://github.com/o/r/pull/12#issuecomment-1' \
-         http://github.com/o/r/pull/12 o/r/pull/12 'https://github.com/O/R/pull/12?w=1'; do
+         http://github.com/o/r/pull/12 o/r/pull/12 'https://github.com/O/R/pull/12?w=1' https://github.com/o/r/pull/0012; do
   ok "PR shape $a resolves to their task" "$(gate --write "$a" | cut -f1,3 | tr '\t' ' ') $(w "$a")" "theirs-absent $TB 1"
 done
 ok "a PR no task names is writable with a trailing path too" "$(w https://github.com/o/r/pull/1/files)" 0
-for a in projects/theirs projects/theirs/ projects/theirs/tasks "$A/projects/theirs" projects/theirs/notes.md; do
+for a in projects/theirs projects/theirs/ projects/theirs/tasks "$A/projects/theirs" projects/theirs/notes.md projects/theirs/pull/1 projects/theirs/no/such/x.md; do
   ok "project path $a decides by their project.md" "$(gate --write "$a" | cut -f1,3 | tr '\t' ' ') $(w "$a")" "theirs-absent projects/theirs/project.md 1"
 done
 ok "my project directory is writable" "$(w projects/mine)" 0
 ok "a non-task file in my project is writable" "$(w projects/mine/design.md)" 0
-for a in '' 12 '#12' o/r#12/files projects projects/ README.md ../a/projects/theirs/project.md "$TMP/elsewhere/x.md" not/a/pr; do
+ln -s ../../theirs/tasks/task-001-b.md "$A/projects/mine/tasks/task-009-link.md"
+for a in '' 12 '#12' o/r#12/files projects projects/ README.md 'projects/theirs#1' ../a/projects/theirs/project.md "$TMP/elsewhere/x.md" not/a/pr \
+         o/r/pull/0 o/r/pull/12345678901 projects/mine/tasks/task-009-link.md; do
   ok "unparsed argument '$a' is refused" "$(gate --write "$a" | cut -f1) $(w "$a")" "theirs-live 1"
 done
 loc '"coverOwners": [ "example-user-008" ]'

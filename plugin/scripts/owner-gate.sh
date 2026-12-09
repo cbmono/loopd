@@ -84,11 +84,13 @@ verdict() { # <path> -> $verdict $owner
 }
 
 prkey() { # <PR URL, owner/repo/pull/n or owner/repo#n> -> owner/repo/pull/n; 1 when it is no PR shape
-  local k="$1"
+  local k="$1" n
   case "$k" in http://*|https://*) k="${k#*://}"; k="${k#*/}" ;; esac
   [[ "$k" =~ ^([^/#?[:space:]]+)/([^/#?[:space:]]+)(/pull/|#)([0-9]+)([/#?].*)?$ ]] || return 1
   [ "${BASH_REMATCH[3]}" = /pull/ ] || [ -z "${BASH_REMATCH[5]}" ] || return 1
-  printf '%s/%s/pull/%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[4]}"
+  n="${BASH_REMATCH[4]}"; n="${n#"${n%%[!0]*}"}"
+  [ -n "$n" ] && [ "${#n}" -le 10 ] || return 1
+  printf '%s/%s/pull/%s\n' "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "$n"
 }
 
 prtasks() { # <owner/repo/pull/n> -> the task documents whose `pr:` names it
@@ -104,8 +106,10 @@ prtasks() { # <owner/repo/pull/n> -> the task documents whose `pr:` names it
 unit() { # <path> -> the instance-relative task document, else the project.md of the project it sits in; - outside projects/<slug>/
   local d s slug
   case "$1" in ''|*..*) echo -; return ;; esac
+  [ ! -L "$1" ] || { echo -; return; }
   if [ -d "$1" ]; then d="$(cd "$1" 2>/dev/null && pwd -P)"
-  else d="$(cd "$(dirname "$1")" 2>/dev/null && pwd -P)/$(basename "$1")"; fi
+  elif d="$(cd "$(dirname "$1")" 2>/dev/null && pwd -P)"; then d="$d/$(basename "$1")"
+  else case "$1" in projects/?*) d="$inst/$1" ;; *) d="$1" ;; esac; fi
   case "$d" in "$inst"/projects/?*) s="${d#"$inst"/projects/}" ;; *) echo -; return ;; esac
   slug="${s%%/*}"
   case "${s#"$slug"/}" in tasks/*/*) ;; tasks/?*.md) echo "projects/$s"; return ;; esac
@@ -123,7 +127,8 @@ writable() { # <task or project path> -> $verdict $owner of the unit that decide
 refused=0
 for p in "${paths[@]}"; do
   if [ "$write" = 0 ]; then verdict "$p"; printf '%s\t%s\t%s\n' "$verdict" "${owner:--}" "$p"; continue; fi
-  if k="$(prkey "$p")"; then ts="$(prtasks "$k")"; else ts="$(unit "$p")"; fi
+  ts="$(unit "$p")"
+  [ "$ts" != - ] || ! k="$(prkey "$p")" || ts="$(prtasks "$k")"
   [ "$ts" != - ] || { printf 'theirs-live\t-\t%s\n' "$p"; refused=1; continue; }
   [ -n "$ts" ] || { printf 'mine\t-\t%s\n' "$p"; continue; }
   while IFS= read -r t; do
