@@ -37,6 +37,8 @@
     "coderabbitRounds": {"type": ["integer"], "absent": 1, "file": "tracked",
       "doc": {"label": "`coderabbitRounds` / `qaRounds`", "absent": "**1** review round each", "note": "a merge policy every clone must agree on"}},
     "qaRounds": {"type": ["integer"], "absent": 1, "file": "tracked"},
+    "coderabbitUntil": {"type": ["string"], "absent": null, "file": "tracked",
+      "doc": {"absent": "CodeRabbit is never turned off by date; a repo's `reviewers` entry `\"coderabbit\": false` still turns it off there", "note": "a merge policy every clone must agree on"}},
     "reviewers": {"type": ["object"], "absent": null, "file": "tracked", "seeded": false,
       "doc": {"absent": "detection: CodeRabbit on repo evidence, else `qa-reviewer`", "note": "which reviewer a repo gets is a fact about the repo"}},
     "reviewFixMaxLines": {"type": ["integer"], "absent": 300, "file": "tracked",

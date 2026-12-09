@@ -197,7 +197,10 @@ signature". Never on a PR body.
      account** (`--reviewer <your login>`), never for a hosted vendor, because a vendor
      comment quoting a diff that contains the string would otherwise declare itself
      reviewed.
-   - **d. Genuinely no integration** (and the CLI is installed) — run
+   - **d. Genuinely no integration** (and the CLI is installed, and
+     `${CLAUDE_PLUGIN_ROOT}/scripts/resolve-reviewer.sh --coderabbit <org>/<repo>` prints `on`;
+     `off` — `coderabbitUntil` or the repo's `reviewers` entry — means no CLI run, step 4 is
+     the route, and exit 2 means stop: say it is unresolved) — run
      `coderabbit review --base <default-branch> --type committed --agent` (detect the
      default branch — don't hardcode `main`: `git symbolic-ref --short
      refs/remotes/origin/HEAD | sed 's@^origin/@@'`, fallback `main`). This matches the

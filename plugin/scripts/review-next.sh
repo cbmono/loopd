@@ -6,11 +6,13 @@
 #   Usage: review-next.sh <pr> [--repo <o>/<n>] [--head <sha>] [--record <task-doc>] [--instance <bundle>] [--clear | --merge-row <task-path>]
 #          review-next.sh --decide rc=<0-8> class=<placeholder|declined|-> crr=<n> qar=<n> \
 #                         crd=<n> qad=<n> qlast=<none|pass|fail|unknown> qhead=<yes|no> qrec=<yes|no> thr=<n|unknown> \
-#                         rk=<coderabbit|configured|qa> rl=<login> req=<no|yes|expired>
+#                         rk=<coderabbit|configured|qa> rl=<login> req=<no|yes|expired> cr=<on|off>
 #
 # Exit 0 decided · 2 unknown input (stdout still `hold`). The same answer under gated and yolo.
 # rk, rl: resolve-reviewer.sh's kind and login. req (configured only): its trigger at this head is
 # absent, younger or older than reviewerWaitMinutes, by host times; REVIEW_NEXT_NOW (epoch) overrides now.
+# cr (qa only): `resolve-reviewer.sh --coderabbit`. off never asks CodeRabbit, yet its review at the head
+# clears and a PR it already reviewed or is processing keeps its CodeRabbit state.
 # A --head of 7-39 hex is expanded to the PR's head it prefixes; anything else not 40 hex is unknown.
 # merge-path needs thr=0 (review-clearance.sh --threads; absent/unknown holds). --merge-row: build-awaiting.sh's
 # arguments, one per line — `--merge`, `--held` (merge-hold.sh: 1 live or hand-off, 2 unknown) and `--note` — or nothing (1, 2);
@@ -26,13 +28,14 @@ unset CDPATH
 
 decide() {
   local rc="" class="-" crr="" qar="" crd="" qad="" qlast="none" qhead="no" qrec="no" thr="unknown" kv
-  local rk="coderabbit" rl="" req="no" rn
+  local rk="coderabbit" rl="" req="no" cr="on" noask="" rn
   for kv in "$@"; do
     case "$kv" in
       rc=*) rc="${kv#*=}" ;; class=*) class="${kv#*=}" ;; crr=*) crr="${kv#*=}" ;;
       qar=*) qar="${kv#*=}" ;; crd=*) crd="${kv#*=}" ;; qad=*) qad="${kv#*=}" ;;
       qlast=*) qlast="${kv#*=}" ;; qhead=*) qhead="${kv#*=}" ;; qrec=*) qrec="${kv#*=}" ;;
       thr=*) thr="${kv#*=}" ;; rk=*) rk="${kv#*=}" ;; rl=*) rl="${kv#*=}" ;; req=*) req="${kv#*=}" ;;
+      cr=*) cr="${kv#*=}" ;;
       *) echo "review-next: unknown fact '$kv'" >&2; echo hold; return 2 ;;
     esac
   done
@@ -45,6 +48,11 @@ decide() {
   case "$rk:$req" in coderabbit:no|qa:no|configured:no|configured:yes|configured:expired) ;;
     *) echo "review-next: rk must be coderabbit|configured|qa, and req no|yes|expired (configured only)" >&2; echo hold; return 2 ;; esac
   case "$rl" in *[!A-Za-z0-9-]*) echo "review-next: rl must be a login" >&2; echo hold; return 2 ;; esac
+  case "$rk:$cr" in *:on|qa:off|configured:off) ;;
+    *) echo "review-next: cr must be on, or off with rk qa|configured" >&2; echo hold; return 2 ;; esac
+  if [ "$rk:$cr" = qa:off ] && { [ "$crd" -ge 1 ] || case "$rc" in 0|1|5) true ;; *) false ;; esac; }; then
+    rk=coderabbit; noask=yes
+  fi
   rn="CodeRabbit"; [ "$rk" != configured ] || [ -z "$rl" ] || rn="$rl"
 
   # NEXT_KIND is the merge-path kind --clear acts on: review (at the head), qa-head (a QA pass at
@@ -78,6 +86,8 @@ decide() {
   elif [ "$req" = expired ] && [ "$crd" -lt "$crr" ] && case "$rc" in 3|4|8) true ;; *) false ;; esac; then
     [ "$qar" -eq 0 ] && [ "$qad" -eq 0 ] && { say hold "$rn has not reviewed within reviewerWaitMinutes of its trigger and qaRounds is 0: hold for the human"; return 0; }
     qa="$rn has not reviewed within reviewerWaitMinutes of its trigger at this head"
+  elif [ -n "$noask" ] && [ "$crd" -lt "$crr" ] && case "$rc" in 3|4|8) true ;; *) false ;; esac; then
+    qa="CodeRabbit is off, so its next round is not asked"
   elif [ "$qad" -ge 1 ] || [ "$qrec" = yes ]; then qa="QA rounds already began on this PR"
   fi
 
@@ -191,6 +201,13 @@ qar="$(bash "$D/resolve-review-config.sh" --instance "$inst" qaRounds)" || unkno
 rv="$(bash "$D/resolve-reviewer.sh" --instance "$inst" "$nwo" 2>/dev/null)" || unknown "the reviewer of $nwo is unresolved (resolve-reviewer.sh)"
 rk="${rv%%$'\t'*}"; rl="${rv#*$'\t'}"; trig="${rl#*$'\t'}"; rl="${rl%%$'\t'*}"
 case "$rk" in coderabbit|qa) rl="" ;; configured) ;; *) unknown "resolve-reviewer.sh answered '$rk'" ;; esac
+cr=on
+if [ "$rk" = qa ]; then
+  cr="$(bash "$D/resolve-reviewer.sh" --instance "$inst" --coderabbit "$nwo" 2>/dev/null)" \
+    || unknown "whether CodeRabbit is off for $nwo is unresolved (resolve-reviewer.sh --coderabbit)"
+  cr="${cr%%$'\t'*}"
+  case "$cr" in on|off) ;; *) unknown "resolve-reviewer.sh --coderabbit answered '$cr'" ;; esac
+fi
 
 # On a configured repo a CodeRabbit review at the head still counts; its refusal does not.
 REC=(); [ -n "$record" ] && REC=(--record "$record")
@@ -201,7 +218,7 @@ fi
 class="$(printf '%s\n' "$out" | sed -n 's/^class: //p' | head -n 1)"
 case "$rc" in 7|2) [ -z "$mrow" ] || [ "$rc" = 7 ] || unknown "review-clearance.sh exit 2 at the head"
   [ -z "$clear$mrow" ] || hold "review-clearance.sh exit $rc at the head"
-  decided rc="$rc" crr="$crr" qar="$qar" crd=0 qad=0 rk="$rk" rl="$rl" ;; esac
+  decided rc="$rc" crr="$crr" qar="$qar" crd=0 qad=0 rk="$rk" rl="$rl" cr="$cr" ;; esac
 
 crd="$("$D/review-rounds.sh" "$num" --for coderabbit --repo "$nwo" --instance "$inst" 2>/dev/null)"
 [ $? -le 1 ] || unknown "${rl:-CodeRabbit} round count unreadable"
@@ -248,7 +265,7 @@ case $? in 0|6) thr="$(printf '%s\n' "$tout" | sed -n 's/^threads: //p' | head -
 case "$thr" in ''|*[!0-9]*) thr=unknown ;; esac
 
 facts=(rc="$rc" class="${class:--}" crr="$crr" qar="$qar" crd="$crd" qad="$qad" \
-       qlast="$qlast" qhead="$qhead" qrec="$qrec" thr="$thr" rk="$rk" rl="$rl" req="$req")
+       qlast="$qlast" qhead="$qhead" qrec="$qrec" thr="$thr" rk="$rk" rl="$rl" req="$req" cr="$cr")
 [ -n "$clear$mrow" ] || decided "${facts[@]}"
 
 # --- --merge-row: the 🔀 row's whole --merge value, or nothing --------------------------------

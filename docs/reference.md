@@ -485,6 +485,7 @@ runs `normalise-config.sh`, which reports a key in the wrong file.
 | `commitAttribution` | `claude` — target-repo commits keep the `Co-Authored-By: Claude` trailer; `none` drops it | either; local wins |
 | `externalReviewer` | the CodeRabbit CLI | tracked — it names where code may be sent |
 | `coderabbitRounds` / `qaRounds` | **1** review round each | tracked — a merge policy every clone must agree on |
+| `coderabbitUntil` | CodeRabbit is never turned off by date; a repo's `reviewers` entry `"coderabbit": false` still turns it off there | tracked — a merge policy every clone must agree on |
 | `reviewers` | detection: CodeRabbit on repo evidence, else `qa-reviewer` | tracked — which reviewer a repo gets is a fact about the repo |
 | `reviewFixMaxLines` | **300** | tracked |
 | `awaiting` | **on** — `.loopd/AWAITING.md` is created on any stamp that finds it missing | tracked |
