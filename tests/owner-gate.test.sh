@@ -3,7 +3,7 @@
 # owner-gate.test.sh — owner-gate.sh's verdict per path (`mine`, `theirs-live`, `theirs-absent`) from
 # task-owner.sh's `owner:` field and the other owner's tick lines at origin/<branch>: a recent line, an
 # open entry with no close at any age, the tracked `ownerLiveMinutes` (absent ⇒ 60), and every unknown
-# (no origin, a failed fetch, task-owner.sh exit 2, `--offline`) reading `theirs-live`.
+# (no origin, a failed fetch, an unreadable ledger, task-owner.sh exit 2, `--offline`) reading `theirs-live`.
 # Two clones of one bare origin; clone A never pulls. Exit 0 pass, 1 fail, 2 setup.
 set -uo pipefail
 
@@ -77,6 +77,11 @@ ok "ownerLiveMinutes 120 makes the 90-minute line live" "$(v "$TB")" "theirs-liv
 printf '{ "defaultOwner": "%s" }\n' "$ME" > "$A/instance.config.json"
 
 echo "== every unknown reads theirs-live =="
+ok "the same 90-minute line reads theirs-absent while the ledger is readable" "$(v "$TB")" "theirs-absent $THEM"
+GIT -C "$A" config --unset-all remote.origin.fetch
+GIT -C "$A" update-ref -d refs/remotes/origin/main
+ok "a fetch that succeeds with origin/<branch> unresolvable is theirs-live" "$(v "$TB")" "theirs-live $THEM"
+ok "…and that fetch did succeed" "$(GIT -C "$A" fetch -q origin main >/dev/null 2>&1; echo $?)" 0
 GIT -C "$A" remote set-url origin "$TMP/gone.git"
 ok "a failed fetch is theirs-live" "$(v "$TB")" "theirs-live $THEM"
 GIT -C "$A" remote remove origin
