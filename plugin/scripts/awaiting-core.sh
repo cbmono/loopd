@@ -39,8 +39,13 @@ cp "$json" "$snap" 2>/dev/null || exit 0
 stored "$snap" > "$snap.bash" 2>/dev/null; rc=$?
 
 if [ "$mode" = on ]; then
-  "$py" -I -X "pycache_prefix=$pyc" "$HERE/../core" --instance "$inst" render "$snap" > "$snap.core" 2>/dev/null </dev/null
-  case "$?" in
+  "$py" -I -X "pycache_prefix=$pyc" "$HERE/../core" --instance "$inst" render "$snap" > "$snap.core" 2>/dev/null </dev/null &
+  pid=$!
+  ( sleep 2; kill -9 "$pid" 2>/dev/null ) >/dev/null 2>&1 &
+  dog=$!
+  wait "$pid" 2>/dev/null; x=$?
+  kill "$dog" 2>/dev/null
+  case "$x" in
     0|1) python3 - "$json" "$snap" "$snap.core" <<'PY' 2>/dev/null
 import json, os, sys
 page, snap, core = sys.argv[1:4]
