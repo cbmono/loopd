@@ -179,7 +179,7 @@ ok "nothing but a shadowed cfg() wrapper, tick-delta.sh, lib/core-state.sh or aw
 hosts() { # <tree> — the gate scripts that reach the render runner
   local s
   for s in promote answer add-task unblock reply; do
-    reach "$1" "plugin/scripts/$s.sh" | grep -qx 'plugin/scripts/awaiting-core.sh' && echo "$s.sh"
+    [ "$(reach "$1" "plugin/scripts/$s.sh" | grep -cx 'plugin/scripts/awaiting-core.sh')" -eq 0 ] || echo "$s.sh"
   done
 }
 ok "core.render's calls are hosted in awaiting-core.sh, which tick-end.sh reaches" \
