@@ -87,8 +87,11 @@ fi
 
 if [ "$deferred" -eq 1 ] && [ "$held" -eq 1 ] && branch="$(git -C "$inst" symbolic-ref --short HEAD 2>/dev/null)"; then
   out="$(bash "$HERE/ledger-fold.sh" pull "$inst" origin "$branch" --stash 2>&1)"; rc=$?
-  if [ "$rc" -eq 0 ]; then echo "pull: synced — deferred until the lock was held"
-  else echo "pull: still deferred (ledger-fold.sh exit $rc)"; fi
+  case "$rc" in
+    0) echo "pull: synced — deferred until the lock was held" ;;
+    5) echo "pull: synced — the uncommitted edits were not restored" ;;
+    *) echo "pull: still deferred (ledger-fold.sh exit $rc)" ;;
+  esac
   [ -z "$out" ] || printf '%s\n' "$out" | sed 's/^/  /'
   why="$(conflicted)" && { printf '%s\n' "$why"; fail "the tree is conflicted after the deferred pull"; }
 fi

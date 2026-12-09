@@ -213,8 +213,9 @@ not be the instance directory itself.
 `--rebase`
 before it re-derives anything and pushes after it commits, whenever the bundle has a
 remote — so neither human runs git by hand for the loop's own work. A dirty tree
-**defers** that pull to the end of the tick rather than blocking it, because concurrent
-agents share one working tree here and a sibling mid-write is normal.
+**defers** that pull until the tick holds its lock, then pulls through a stash and puts the
+uncommitted edits back, because concurrent agents share one working tree here and a
+sibling mid-write is normal.
 
 Two things it deliberately does not do. **A conflict stops the tick** rather than being
 auto-resolved — conflicted task documents are contested state between two humans, and a

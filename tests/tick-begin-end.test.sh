@@ -99,6 +99,8 @@ ok "the lock is taken: exit 0, pulled, entry opened" "$RC|$(has "$OUT" 'pull: sy
 ok "…the dirty edit is back, no stash entry left" "$(tail -n1 "$B/projects/a.md")|$(git -C "$B" status --porcelain --untracked-files=no -- projects/a.md | cut -c1-2)|$(stashes)" "dirty| M|0"
 fresh; peer theirs projects/a.md; echo dirty >> "$B/projects/a.md"; H0="$(git -C "$B" rev-parse HEAD)"; begin
 ok "a dirty path the peer also changed: still deferred, nothing stashed or pulled, the tick goes on" "$RC|$(has "$OUT" 'pull: still deferred (ledger-fold.sh exit 4)')|$(tail -n1 "$B/projects/a.md")|$(git -C "$B" rev-parse HEAD)|$(stashes)" "0|yes|dirty|$H0|0"
+fresh; peer x projects/x.md; echo dirty >> "$B/projects/a.md"; FOLD_RC=5 begin
+ok "a deferred pull that kept its stash entry: synced, not still deferred, the entry named" "$RC|$(has "$OUT" 'pull: synced — the uncommitted edits were not restored')|$(has "$OUT" 'still deferred')|$(has "$OUT" 'stash entry abc123')" "0|yes|no|yes"
 . "$S/lib/sync-report.sh"
 fresh; echo aside >> "$B/projects/a.md"; KEPT="$(git -C "$B" stash create "$SYNC_STASH_MARK 2026-12-06T11:00:00Z")"
 git -C "$B" stash store -m "On main: $SYNC_STASH_MARK 2026-12-06T11:00:00Z" "$KEPT"; git -C "$B" checkout -q -- projects/a.md; begin
