@@ -152,7 +152,9 @@
 # than its last triage or refine receipt (rebake_owed), outside a paused or inputs-waiting project
 # (`check` is a DELTA on one, so a clean tree never idles past it; `record` never writes
 # it), a `fold owed <task>` line per draft with a ` --- `-answered `open_questions` entry (any
-# label; same `check`/`record` rule), a `design owed <project>/design.md` line per non-research
+# label; same `check`/`record` rule), a `resume owed <task>` line per answered hand-off no
+# tagged note delivered, folded or not (handoff_owed, on disk; same rule; it names step 4),
+# a `design owed <project>/design.md` line per non-research
 # project with a refined draft, no unrefined one and no design.md (same rule; never paused or
 # inputs-waiting), a `close due <project.md>` line per all-terminal project past
 # `closeAfterDays` — the only projects step 6 acts on — and every open PR's host facts — so step 1's N
@@ -641,6 +643,46 @@ answered_open() { # <file> -> 0 answered · 1 not · 2 cannot run · 3 unparseab
   grep -qF -- ' --- ' <<<"$parsed"
 }
 perr() { sed -n '1s/^fold-answers: //p' "$PERR" 2>/dev/null; }
+# `session-handoff.sh --owed` read from disk alone, without the session's state, which step 4
+# still asks it for: the latest hand-off names the task's session, its `Q<n>: do:` entry is
+# answered in either list, and no delivery note follows it. What `--owed` refuses (a chore,
+# a QA `done`/`accept`, no `* DISPATCH` role, a replaced session) is not owed here either.
+handoff_owed() { # <task> -> 0 owed · 1 not; a list the parser cannot read is owed
+  local sid open ans
+  case "$(fmfirst "$1" status | tr -d "\"'")" in done|cancelled) return 1 ;; esac
+  sid="$(fmfirst "$1" session | sed 's/#.*$//' | tr -d "\"' \r")"; [ -n "$sid" ] || return 1
+  open="$(bash "$FOLD" --list "$1" open_questions 2>/dev/null)" || return 0
+  ans="$(bash "$FOLD" --list "$1" answered_questions 2>/dev/null)" || return 0
+  python3 - "$1" "$sid" "$open" "$ans" "$(fmfirst "$1" assignee | sed 's/#.*$//' | tr -d "\"' \r")" <<'PY'
+import re, sys
+path, sid, open_q, answered, assignee = sys.argv[1:6]
+notes, last = open(path, encoding="utf-8").read().split("\n"), None
+for i, l in enumerate(notes):
+    m = re.search(r"needs handed off ([0-9a-f-]+) · hand-off ([0-9a-f]{8}-[0-9a-f]{8}) · (Q\d+)", l)
+    if m:
+        last = (i, m.group(1), m.group(2), m.group(3))
+if not last:
+    sys.exit(1)
+i, uuid, hid, q = last
+if uuid.split("-")[0] != sid.split("-")[0]:
+    sys.exit(1)
+delivered = r"\b(woke|resumed|dispatched) [0-9a-f-]{8,} for hand-off " + re.escape(hid) + r"(?![0-9a-f-])"
+if any(re.search(delivered + r"|\bresume launched\b|\bspawned; session id unresolved\b", l) for l in notes[i + 1:]):
+    sys.exit(1)
+for e in answered.splitlines() + open_q.splitlines():
+    body = re.sub(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z(?: by [^\n]*?)? · ", "", e, count=1)
+    head, sep, ans = body.rpartition(" --- ")
+    if not (body.startswith(q + ": do: ") and hid in body and sep and ans.strip()):
+        continue
+    if body.startswith(q + ": do: chore "):
+        sys.exit(1)
+    roles = [m.group(1) for m in (re.match(r"\* DISPATCH \S+ · ([^ ·]+) ·", l) for l in notes[:i]) if m]
+    qa = roles and roles[-1] == "qa-reviewer"
+    sys.exit(1 if not roles or (qa and (not assignee or ans.strip() in ("done", "accept"))) else 0)
+sys.exit(1)
+PY
+  [ $? != 1 ]
+}
 
 # NO DIRECTORY IS NOT AN EMPTY LINE. `steps:` with nothing after it means "this tick has
 # work for no step"; a tick-steps directory the walk cannot find means the opposite, and
@@ -816,6 +858,10 @@ fingerprint() { # <probe|digest>
         esac
         # An answered hand-off owes its task a resume (step 4), whatever the status.
         [ "$ao" = 0 ] && { step2=1; grep -qF 'needs handed off' "$f" && step4=1; }
+      fi
+      # Folded at answer time, so `ao` never sees it: owed until a tagged note delivers it.
+      if [ "$cmd" != record ] && grep -qF 'needs handed off' "$f" && handoff_owed "$f"; then
+        printf 'resume owed %s\n' "${f#"$inst"/}"; step4=1
       fi
       case "$st" in in-progress|in-review|blocked)
         sid="$(fmfirst "$f" session | sed 's/#.*$//' | tr -d "\"' \r")"
@@ -1215,6 +1261,12 @@ case "$cmd" in
     if [ -n "$fo" ]; then
       n="$(printf '%s\n' "$fo" | wc -l | tr -d ' ')"
       echo "DELTA: fold owed $(head -n1 <<<"$fo")$([ "$n" -gt 1 ] && echo " (+$((n - 1)) more)") — an answered question; step 2 owes its fold."
+      exit 1
+    fi
+    rs="$(printf '%s\n' "$FP" | sed -n 's/^resume owed //p')"
+    if [ -n "$rs" ]; then
+      n="$(printf '%s\n' "$rs" | wc -l | tr -d ' ')"
+      echo "DELTA: resume owed $(head -n1 <<<"$rs")$([ "$n" -gt 1 ] && echo " (+$((n - 1)) more)") — an answered hand-off; step 4 owes its round."
       exit 1
     fi
     ro="$(printf '%s\n' "$FP" | sed -n 's/^refine owed //p')"
