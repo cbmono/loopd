@@ -150,9 +150,8 @@ day-14 read (task-013) names it and reads it there.
   repo, each answered as `<repo>\t<exit>\t<line>`) shadow it.
 - **CodeRabbit off (coderabbit-optional-reviewers task-002, its Q1).** The rule lives in the
   core alone: `coderabbitUntil` and a `reviewers` entry's `coderabbit`. When either is set,
-  `resolve-reviewer.sh` — and so its four gate callers and the `review-request.sh` hook — asks
-  the core directly, whatever `core.reviewer` says, before the detection cache, passing today
-  as `--today` (`RESOLVE_REVIEWER_TODAY` overrides it). With neither set it never calls the
+  `resolve-reviewer.sh` — and so its four gate callers — asks the core directly, whatever
+  `core.reviewer` says, before the detection cache, passing today as `--today` (`RESOLVE_REVIEWER_TODAY` overrides it). With neither set it never calls the
   core. Set with no Python 3.15 or newer, it exits 2 and `/loopd:welcome check` warns: a gate
   holds rather than silently ignoring the key.
 - The seed ships `core.reviewer` as `off`. A bundle stamped before that has no entry, which
