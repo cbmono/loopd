@@ -3,8 +3,8 @@
 #   well-specified.sh <task-doc> | --info-only <project.md>
 # Three checks, each printed `<check>: ok` or `<check>: <why>`: design (design.md
 # `inputs_hash:` equals design-inputs.sh's), decisions (the project's `decisions:` is empty,
-# every D<n> acknowledged; under yolo with an empty yoloKeepGuards an unanswered D<n> is
-# information and only an answered-but-unfolded one counts), trigger (the newest refine line
+# every D<n> acknowledged; under yolo with no guard kept (yolo-keep-guards.sh) an unanswered
+# D<n> is information and only an answered-but-unfolded one counts), trigger (the newest refine line
 # declares `trigger: …` and it does not name `heavily-inferred`). --info-only <project.md>
 # answers only whether that project's unanswered D<n> are information: exit 0 yes, 1 no.
 # Exit 0 all three pass · 1 one fails · 2 usage or unreadable. Exit 0 is the only clearance.
