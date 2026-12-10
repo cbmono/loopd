@@ -29,7 +29,7 @@ root="$(pwd -P)"; [ -f "$root/instance.config.json" ] || { echo "yolo-promote: r
 self="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." 2>/dev/null && pwd -P)" || exit 2
 
 core="$(cd "$core" 2>/dev/null && pwd -P)" || refuse "no core plugin root at $core"
-for s in promote-permit.sh yolo-promote-path.sh verified-facts.sh commit-as.sh; do
+for s in promote-permit.sh yolo-promote-path.sh commit-as.sh; do
   [ -f "$core/scripts/$s" ] || refuse "core's $s is missing under $core, so no promotion can be permitted"
 done
 located="$(bash "$core/scripts/yolo-promote-path.sh" --bundle "$root" 2>/dev/null)" || located=""
@@ -39,8 +39,6 @@ located="$(bash "$core/scripts/yolo-promote-path.sh" --bundle "$root" 2>/dev/nul
 [ -f "$task" ] || refuse "$task: no task document there"
 abs="$(cd "$(dirname "$task")" && pwd -P)/$(basename "$task")"; name="$(basename "$abs" .md)"
 [ -z "$(git -C "$root" status --porcelain -- "$abs" 2>/dev/null)" ] || refuse "$name has uncommitted changes"
-facts="$(bash "$core/scripts/verified-facts.sh" --instance "$root" "$abs" 2>/dev/null)"
-[ "$facts" = verified ] || refuse "$name: its Verified facts read \`${facts:-unknown}\`, not \`verified\`"
 why="$(bash "$core/scripts/promote-permit.sh" --bundle "$root" --role project-manager "$abs" 2>&1)" || refuse "${why:-promote-permit.sh refused}"
 
 stamp="* promoted $(date -u +%Y-%m-%dT%H:%M:%SZ) · yolo-promote.sh"

@@ -78,19 +78,20 @@ operator's allow rule names), never by basename and never through `bash`; it wri
 because no human decided it, and commits both as `project-manager`.
 
 **Core's `${CLAUDE_PLUGIN_ROOT}/scripts/promote-permit.sh` decides, and `commit-as.sh` asks it
-again for every added `status: ready` from a role other than `human`.** It permits only when
+again for every added `status: ready` from a role other than `human`, on the staged blob, where
+the staged change must be exactly the script's: `status: ready` plus its note.** It permits only when
 the project's `autonomy:` at the committed HEAD is `yolo`, this file carries `promotes: yolo`,
 `yoloKeepGuards` does not list `gate`, `task-owner.sh` clears the task, the draft is `draft`
 at HEAD, and `${CLAUDE_PLUGIN_ROOT}/scripts/yolo-clean.sh <task-doc>` exits 0:
 `acceptance_criteria` filled, `open_questions` **empty**, a `## Verified facts` section
-(`yolo-promote.sh` also needs the facts check below to read `verified`), a ran critique receipt
+(and the facts check below reading `verified`), a ran critique receipt
 in `advisor_notes`, and `well-specified.sh <task-doc>` exit 0 — design.md current, every
 project `D<n>` acknowledged (with `yoloKeepGuards` empty an unanswered one is information and
 only an answered-but-unfolded one counts), no heavily-inferred trigger.
 
 **Only the top-level tick promotes.** `deny-destructive.sh` refuses `yolo-promote.sh` to a role
 agent, a subagent, the main thread and a copy at any other path, and any `commit-as.sh` run
-that would commit an added `ready` under an agent role outside the tick. **Only a human
+run as `project-manager` outside the tick, or under another agent role with an added `ready`. **Only a human
 writes `autonomy:`**: `commit-as.sh` refuses every other role a change to it.
 
 **A draft the loop did not promote keeps its promote row.** The row goes only because the

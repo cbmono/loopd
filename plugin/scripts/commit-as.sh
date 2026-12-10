@@ -461,14 +461,14 @@ if [ "$role" != "human" ]; then
   violations=""
   # Fail CLOSED if git errors: an empty list would let a promotion through unchecked.
   # Read through the selected index, so a sibling agent's staged promotion is not judged here.
-  if ! staged_list="$(gitx diff --cached --name-only -z -- projects | tr '\0' '\n')"; then
+  if ! staged_list="$(gitx diff --cached --name-only -z -- ':(top)projects' | tr '\0' '\n')"; then
     echo "error: could not list staged files (git diff failed) — refusing to commit as" >&2
     echo "       role '$role' (fail closed). Fix the repo state and retry." >&2
     exit 3
   fi
   while IFS= read -r staged_file; do
     [ -n "$staged_file" ] || continue
-    if ! staged_diff="$(gitx diff --cached -U0 -- ":(literal)$staged_file")" || [ -z "$staged_diff" ]; then
+    if ! staged_diff="$(gitx diff --cached -U0 -- ":(top,literal)$staged_file")" || [ -z "$staged_diff" ]; then
       violations="${violations}  - ${staged_file} (its staged diff could not be read)
 "
       continue
@@ -488,7 +488,13 @@ EOF2
     done <<<"$violations"
     why="its staged diff could not be read"
     if [ "$unread" = 0 ]; then
-      why="$(bash "$(dirname "${BASH_SOURCE[0]:-$0}")/promote-permit.sh" --bundle "$repo_root" --role "$role" "${permit_files[@]}" 2>&1)" && why=""
+      permit="$(dirname "${BASH_SOURCE[0]:-$0}")/promote-permit.sh"
+      if why="$(GIT_INDEX_FILE="${selected_index:-$(git rev-parse --path-format=absolute --git-path index)}" \
+        bash "$permit" --bundle "$repo_root" --role "$role" --staged "${permit_files[@]}" 2>&1)"; then
+        why=""
+      else
+        why="${why:-promote-permit.sh refused without a reason}"
+      fi
     fi
     if [ -n "$why" ]; then
       echo "error: role '$role' may not promote these tasks to 'ready':" >&2
@@ -502,7 +508,7 @@ EOF2
   fi
 
   # autonomy: a human-only write (absent reads as gated)
-  if ! pm_list="$(gitx diff --cached --no-renames --diff-filter=AM --name-only -z -- 'projects/*/project.md' | tr '\0' '\n')"; then
+  if ! pm_list="$(gitx diff --cached --no-renames --diff-filter=AM --name-only -z -- ':(top)projects/*/project.md' | tr '\0' '\n')"; then
     echo "error: could not list staged project files — refusing to commit as role '$role' (fail closed)." >&2
     exit 3
   fi

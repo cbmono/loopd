@@ -1974,10 +1974,12 @@ EOF
 # role agent or the main thread could forge the loop's promotion. Only the top-level tick
 # (`<plugin>:project-manager`, no `agent_id`) runs either, and the script only on the `pwd -P` path
 # yolo-promote-path.sh prints, never by basename, so a bundle-local copy is refused too.
+# Outside the tick a `commit-as.sh project-manager` (or a role not spelled literally) is refused on
+# that token alone, since an earlier stage of the same command can stage the `ready` after this reads.
 # NARROW ENOUGH TO KEEP: reading, staging or testing the script passes (its stage's command word is
-# a reader), and so do `commit-as.sh human` and any commit-as.sh run with no added `ready` in the
-# paths it names (the whole index for `--all-staged`), read from the payload `cwd` and the bundle root.
-_yp_reader() { case "$1" in cat|head|tail|less|more|grep|egrep|fgrep|rg|ag|wc|git|ls|sed|awk|diff|cp|mv|chmod|stat|file|shellcheck|readlink|realpath|basename|dirname|shasum|sha256sum|md5|echo|printf|test|'['|find|open|code|vim|nano|claude) return 0 ;; esac; return 1; }
+# a reader), and so do `commit-as.sh human` and a commit-as.sh run under any other literal role with
+# no added `ready` in the paths it names (the whole index for `--all-staged`).
+_yp_reader() { case "$1" in cat|head|tail|less|more|grep|egrep|fgrep|rg|ag|wc|git|ls|sed|awk|diff|cp|mv|chmod|stat|file|shellcheck|readlink|realpath|basename|dirname|shasum|sha256sum|md5|echo|printf|test|'['|find|open|code|vim|nano) return 0 ;; esac; return 1; }
 _yp_runs() { # <stage> <script basename> -> 0 when a token of a non-reader stage names it
   local w c
   c="$(first_word "$1")" || return 1
@@ -1986,6 +1988,16 @@ _yp_runs() { # <stage> <script basename> -> 0 when a token of a non-reader stage
 $(tokens_of "$1")
 EOT
   return 1
+}
+_yp_role() { # <stage> -> the role token after commit-as.sh
+  local w seen=0
+  while IFS= read -r w; do
+    [ "$seen" = 1 ] && { printf '%s' "$w"; return 0; }
+    [ "${w##*/}" = commit-as.sh ] && seen=1
+  done <<EOT
+$(tokens_of "$1")
+EOT
+  return 0
 }
 _yp_ready_staged() { # <stage> -> 0 when the paths a commit-as.sh run names carry an added `ready`
   local w seen=0 dash=0 all=0 role="" ready='^\+status:[[:space:]]*["'"'"']?ready["'"'"']?[[:space:]]*(#.*)?$'
@@ -2011,7 +2023,7 @@ EOT
 }
 rule_yolo_promote() {
   case "$1" in *yolo-promote.sh*|*commit-as.sh*) ;; *) return 1 ;; esac
-  local stage first tick=0 want=""
+  local stage first role tick=0 want=""
   [ -z "$AGENT_ID" ] && [ -n "$PLUGIN_NAME" ] && [ "$AGENT_TYPE" = "$PLUGIN_NAME:project-manager" ] && tick=1
   while IFS= read -r stage; do
     [ -n "$stage" ] || continue
@@ -2026,7 +2038,13 @@ rule_yolo_promote() {
       return 0
     fi
     [ "$tick" = 1 ] && continue
-    if _yp_runs "$stage" commit-as.sh && _yp_ready_staged "$stage"; then
+    _yp_runs "$stage" commit-as.sh || continue
+    role="$(_yp_role "$stage")"
+    if [ "$role" = project-manager ] || ! [[ "$role" =~ ^[a-z][a-z0-9-]*$ ]]; then
+      printf 'Outside the top-level `%s:project-manager` tick, `commit-as.sh` may not run as `%s`: an earlier stage of this command could stage an added `status: ready`, and only the tick promotes (through `yolo-promote.sh`). Commit under your own role, spelled out; the owner promotes with `prom`.' "${PLUGIN_NAME:-<plugin>}" "${role:-an unnamed role}"
+      return 0
+    fi
+    if _yp_ready_staged "$stage"; then
       printf 'This `commit-as.sh` run would commit an added `status: ready` under an agent role, and only the top-level tick promotes (through `yolo-promote.sh`). Commit your own paths without the promotion; the owner promotes with `prom`, or commits it as `human` in their own session.'
       return 0
     fi

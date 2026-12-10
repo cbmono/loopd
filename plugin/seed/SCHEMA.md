@@ -1086,7 +1086,8 @@ paragraph) — there is no third way for the loop to acquire either:
 1. **Promote `draft → ready`** — the only way work enters execution. By default the PM never sets `ready`;
    under `yolo` the top-level tick runs the companion's `yolo-promote.sh`, which `promote-permit.sh`,
    `yolo-clean.sh`, `well-specified.sh` and `commit-as.sh` re-check, and `deny-destructive.sh`'s
-   `yolo_promote` refuses it, and an agent role's commit of an added `ready`, to every other session.
+   `yolo_promote` refuses it, any `commit-as.sh project-manager` and an agent role's commit of an added
+   `ready` to every other session.
    `scripts/promote.sh <task-doc>...` promotes several in one commit as the human; `deny-destructive.sh`'s
    `agent_commits_as_human` refuses it, `answer.sh`, `unblock.sh` and `commit-as.sh human` run directly in any
    session with an `agent_type`, the tick included.
