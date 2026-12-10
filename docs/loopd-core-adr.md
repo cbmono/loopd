@@ -4,7 +4,8 @@
 - **Base commit:** every "today" figure below was measured at `c118545f` (`origin/main`, 2026-12-07)
   unless it names another source.
 - **Merge rule:** every PR that touches `plugin/core/` is a gate-file PR (D11), so the owner
-  merges core PRs; none self-merges under `autonomy: yolo`.
+  merges core PRs. Since 2026-12-10 a `yolo` project's loop may merge one, on the terms of
+  `AUTONOMY.md` → "A gate-file PR"; it never merges a PR touching the core that section lists.
 
 The `D<n>` numbers are the project's recorded decisions; the `Q<n>` numbers are this ADR's
 answered questions. Both live in the project bundle, not in this repo.

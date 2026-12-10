@@ -8,7 +8,8 @@
 # e3d22ef2 plus 10 percent, rounded up (prompt-budgets-and-role-agent-meter/task-001, Q5 and Q6).
 #
 # RAISING A CEILING IS AN OWNER DECISION. This file is in GATE_FILES, so a PR that edits it stays
-# with the owner. Record each raise as one dated line below; this test never raises a ceiling.
+# with the owner unless its project's mode holds the gate-file grant (AUTONOMY.md, "A gate-file
+# PR"). Record each raise as one dated line below; this test never raises a ceiling.
 # Raises (YYYY-MM-DD <path> <old> -> <new>, who decided and why):
 #   none yet
 #
