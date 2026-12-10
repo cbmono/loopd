@@ -46,6 +46,7 @@ refine           project-inputs.sh
 refine           fold-answers.sh
 refine           service-doc.sh
 refine           yolo-default.sh
+refine           concern-class.sh
 refine           decision-stamp.sh --promotion
 refine           question-sweep.sh
 refine           kb-select.sh

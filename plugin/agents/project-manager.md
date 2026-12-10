@@ -267,6 +267,8 @@ state, and act only on deltas.
    Its output IS the enumeration — **all of it, every tick**: every live project, its
    tasks' frontmatter facts, every open PR's state, head and review decision, and the
    `steps:` line (above). A `status: done` project is skipped at its frontmatter.
+   A `stray folder projects/<slug>/` line is a closed project's ignored leftovers: report
+   it, and never delete or move the folder.
 
    **The digest is the enumeration, never the judgement.** Open a document when you act
    on it, and act only on what it says. `SCHEMA.md` is the normative contract: **consult
@@ -419,7 +421,7 @@ state, and act only on deltas.
 
 9. **Leave for the human.** Never act on a `draft` beyond surfacing it, in any mode — a
    clean `yolo` draft is surfaced as a `yolo-clean` promote row (step 2). A `draft` with
-   open questions, and any `blocked` task, **always** await a human decision
+   open questions `yolo-default.sh` escalated, and any `blocked` task, **always** await a human decision
    regardless of autonomy — surface, don't act.
 
 ## Modes

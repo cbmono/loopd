@@ -68,12 +68,16 @@ There is **no partial variant, on purpose.** `yolo` is all-out. Don't reintroduc
 ask-first carve-out on top of it — carving out the browser while the loop self-merges is
 inconsistent.
 
-**Under `yolo` the loop also takes a critique concern's recommendation** instead of asking:
-it records it as a `D<n>` review row you overturn by answering it, and names it in the
-tick's close line. Questions with no recommendation, a role agent's question, and anything
-the critic classed as a gate you keep, spend, credentials, deleting data, overturning your
-answer or "ask the human" still wait for you. The rule is `AUTONOMY.md` → "Questions under
-`yolo`"; the reasoning is [pm-design](pm-design.md#step-2).
+**Under `yolo` the loop also takes every open question's recommendation** instead of
+asking, whatever its class and whoever raised it (the critic, refine, a role agent): it
+records it as a `D<n>` review row naming the class, which you overturn by answering it,
+and names it in the tick's close line. A question with no recommendation still waits for
+you, and so does one whose recommendation is only to ask you. **`yoloKeepGuards` is the
+opt-out**: a list in the tracked `instance.config.json` (absent ⇒ nothing kept) of the
+classes that still reach you — `gate`, `spend`, `credential`, `deletion`, `overturn`,
+`ask-human`, `none`, plus `unclassed`, `pre-mortem`, `paraphrase` and `qa-disagreement`.
+Only you commit it: `commit-as.sh` refuses any agent role a change to it. The rule is
+`AUTONOMY.md` → "Questions under `yolo`"; the reasoning is [pm-design](pm-design.md#step-2).
 
 Pair it with the slow drift check below ([The audit counter-metric](#the-audit-counter-metric)).
 
