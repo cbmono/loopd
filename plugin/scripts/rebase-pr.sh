@@ -7,7 +7,8 @@
 #          rebase-pr.sh --self-test
 #
 #   0 rebased and pushed (or already current)   4 a resolution failed its own check
-#   1 usage                                     5 refused (fork, base, closed, not CONFLICTING)
+#   1 usage                                     5 refused (fork, base, closed, not CONFLICTING,
+#                                                 another owner's task: `owner-gate.sh --write`)
 #   2 cannot answer (no gh, UNKNOWN state)      6 lease stale — the remote head moved
 #   3 UNCLASSIFIED CONFLICT — an agent round; names the file
 #
@@ -174,6 +175,13 @@ $(printf '%s' "$meta" | jq -r '[.state, .baseRefName, .headRefName, .headRefOid,
 EOF
 [ -n "${lease:-}" ] || { echo "rebase-pr: PR $PR metadata incomplete — cannot answer" >&2; exit 2; }
 
+og="$(dirname "${BASH_SOURCE[0]:-$0}")/owner-gate.sh"; inst="${CLAUDE_PROJECT_DIR:-}"
+[ -n "$inst" ] && [ -f "$inst/instance.config.json" ] \
+  || { inst="$PWD"; while [ "$inst" != / ] && [ ! -f "$inst/instance.config.json" ]; do inst="$(dirname "$inst")"; done; }
+if [ -f "$inst/instance.config.json" ] \
+   && ! { [ -n "$url" ] && bash "$og" --instance "$inst" --offline --write "$url" >/dev/null 2>&1; }; then
+  echo "rebase-pr: refuse — PR $PR is another owner's task (owner-gate.sh --write)" >&2; exit 5
+fi
 [ "$state" = "OPEN" ] || { echo "rebase-pr: refuse — PR $PR is $state, not OPEN" >&2; exit 5; }
 [ "$cross" = "same" ] || { echo "rebase-pr: refuse — PR $PR has a FORK head; a lease push" >&2
   echo "        needs write access this tick does not have" >&2; exit 5; }

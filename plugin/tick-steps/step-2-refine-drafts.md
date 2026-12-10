@@ -4,6 +4,8 @@
 it on its `steps:` line (`project-manager.md` → "Step files"). Every rule in the core
 prompt still binds here — both authority gates, the ownership gate, the UNKNOWN rule.
 
+Skip another owner's project: core gate 3.
+
 2. **A digest line `unparseable <path> <reason>` is a document the parser refused**, and the
    digest skipped it. Repair that list (`<reason>` is `fold-answers.sh`'s) before anything
    else in the document, and say which file in the tick report; `check` reads no tick IDLE

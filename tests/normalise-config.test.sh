@@ -132,6 +132,7 @@ d["org"] = "wrong-org"
 d["maxAgentMinutes"] = 120
 d["roleMinutes"] = {"project-manager": 200}
 d["reclaimIgnoreOk"] = ["target"]
+d["coverOwners"] = ["example-user-008"]
 d["coderabbitRounds"] = 2
 d["continueAfterTasks"] = 16
 d["continueAfterDays"] = 20
@@ -147,6 +148,7 @@ ok "…and so is a shared fact like org"               "$(finding MISPLACED org)
 ok "a local maxAgentMinutes is NOT misplaced"        "$(finding MISPLACED maxAgentMinutes)" no
 ok "…nor a local roleMinutes"                        "$(finding MISPLACED roleMinutes)" no
 ok "…nor a local reclaimIgnoreOk"                    "$(finding MISPLACED reclaimIgnoreOk)" no
+ok "…nor a local coverOwners (task-004 D4)"          "$(finding MISPLACED coverOwners)" no
 # SCHEMA marks these three shared facts, so a local copy is misplaced.
 ok "a local coderabbitRounds is MISPLACED"           "$(finding MISPLACED coderabbitRounds)" yes
 ok "…and so is continueAfterTasks"                   "$(finding MISPLACED continueAfterTasks)" yes

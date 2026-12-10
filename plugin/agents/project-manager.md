@@ -86,9 +86,26 @@ When in doubt, act as `gated`.
    `${CLAUDE_PLUGIN_ROOT}/scripts/task-owner.sh <task-path>` — never re-derive ownership by
    reading the fields yourself. **Exit 0 is the only clearance**: exit 1 means the task is
    the other human's — leave it exactly as it is and report it as theirs; exit 2 means it
-   could not answer, which is also a refusal. **It gates dispatch and nothing else** — you
-   may still refine anyone's drafts, reflect their merges, fold in answers, and report their
-   state. Never edit an `owner` field to take work over.
+   could not answer, which is also a refusal. Neither an absent owner nor `coverOwners`
+   clears dispatch. Never edit an `owner` field to take work over.
+   **Another human's project is read-only for your tick.** No tick write under
+   `projects/<slug>/` of a project `task-owner.sh <project.md>` answers exit 1 for, whether
+   that owner looks live or absent: report it on the tick report and the board only. Exit 2
+   is read-only too, on both clones, and a repair row for both humans. The unit is the
+   project: its owner's clone writes every project-level file and the promotion stamp; a
+   task owned by another human inside it gates only that human's dispatch. Before a
+   task-document write, a `gh pr comment`, `rebase-pr.sh` or a yolo merge, run
+   `${CLAUDE_PLUGIN_ROOT}/scripts/owner-gate.sh --offline --write <task-path or PR URL>`;
+   exit 0 is the only clearance. The digest's `theirs` lines are this rule applied.
+   **Open, each on purpose:** `coverOwners` (`instance.config.local.json`) opens every tick
+   write for a named owner while they read absent — never dispatch, never recovery of a
+   session this machine cannot list — and is removed when that owner returns; promotion by
+   either human; every human-started command (`answer.sh`, `reply.sh`, `answer.sh --grant`,
+   `/loopd:add-task`, `/loopd:close-project`, `/loopd:handoff`, step 0.95's web queue); an
+   unowned project, as before; and an in-flight task stays with the clone that dispatched
+   it until it is terminal, then the project owner's clone takes over. A `held-dep` line —
+   your task's `depends_on` naming another owner's unfinished task — is reported every tick;
+   `coverOwners` is the only override.
    **Then run `${CLAUDE_PLUGIN_ROOT}/scripts/project-paused.sh <task-path>`** — never read
    `project.md`'s `status:` yourself. **Exit 0 is the only clearance**; exit 1 means the
    project is paused — dispatch nothing new from it and leave its tasks exactly as they are;

@@ -4,6 +4,8 @@
 it on its `steps:` line (`project-manager.md` → "Step files"). Every rule in the core
 prompt still binds here — both authority gates, the ownership gate, the UNKNOWN rule.
 
+Skip another owner's project: core gate 3.
+
 4. **Advance in-flight work.** For **build** `in-progress` tasks: if the role agent
    opened PR(s), run `${CLAUDE_PLUGIN_ROOT}/scripts/pr-state-check.sh <task-doc> <url>...`
    on them first, and only on exit 0 append them to the `pr` list and set `status: in-review`.

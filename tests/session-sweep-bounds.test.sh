@@ -229,6 +229,19 @@ for f in "$STEP5" "$PM" "$REPO/plugin/evals/pm-usage-unknown-never-zero/prompt.m
   ok "${f#"$REPO"/} lists the stalled class" "$(grep -q '\*\*stalled\*\*\|stopped … stalled' "$f" && echo yes)" yes
 done
 
+echo "== ANOTHER OWNER'S TASK: its session is stopped, its task document untouched (task-004 Q5) =="
+cp "$B/instance.config.json" "$TMP/cfg.saved"
+printf '{ "worktreeRoot": "%s", "defaultOwner": "example-user-008" }\n' "$WT" > "$B/instance.config.json"
+printf '{ "ownerGithubUser": "example-user-007" }\n' > "$B/instance.config.local.json"
+fresh; sum0="$(cksum < "$T/task-011-s.md")"; rep="$(sweep)"
+ok "a stalled session on their task is stopped" "$(stops)" "$SID"
+ok "…with no stall count or note written" "$(cksum < "$T/task-011-s.md")" "$sum0"
+task task-003-b in-review b0590001; sum0="$(cksum < "$T/task-003-b.md")"
+mk "$TMP/main.spec"; rep="$(sweep)"
+ok "a busy session on their task is stopped, not handed off" "$(grep -c b0590001 "$STOPS"):$(grep -c '^handed-off b0590001' <<<"$rep")" "1:0"
+ok "…and its task document is untouched" "$(cksum < "$T/task-003-b.md")" "$sum0"
+cp "$TMP/cfg.saved" "$B/instance.config.json"; rm -f "$B/instance.config.local.json"
+
 echo "== the tick runs the sweep on every tick =="
 ok "step 5 names session-sweep.sh" "$(grep -c 'scripts/session-sweep.sh' "$STEP5" | tr -d ' ')" 1
 IDLE="$REPO/plugin/scripts/tick-idle.sh"

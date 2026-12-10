@@ -72,7 +72,7 @@ ok "no PM invariant is missing from project-manager.md" "$(printf '%s' "$P" | gr
 [ -z "$P" ] || printf '        %s\n' $P
 awk '/^## Authority boundaries/{s=1;next} s&&/^## /{s=0} !s' "$PM" > "$TMP/pm-cut.md"
 ok "cutting the authority section flips its invariants" "$(missing "$TMP/pm-cut.md" "$LIST" pm_rows | tr '\n' ' ')" \
-   "pm-never-ready pm-never-merge pm-own-work pm-owner-script pm-paused-script pm-autonomy-resolver pm-gated-default pm-one-call "
+   "pm-never-ready pm-never-merge pm-own-work pm-read-only pm-write-seam pm-owner-script pm-paused-script pm-autonomy-resolver pm-gated-default pm-one-call "
 STEP_ONLY='A task with no dispatch lines records `usage UNKNOWN`, never zero'
 printf 'planted\t%s\tpm every tick\n' "$STEP_ONLY" > "$TMP/pm-list.tsv"
 ok "CONTROL: the planted anchor is in a step file" "$(cat "$STEPS"/*.md | tr '\n' ' ' | tr -s ' ' | grep -cF "$STEP_ONLY" | tr -d ' ')" 1

@@ -56,6 +56,32 @@ for g in '**Never set a task to `ready`.**' '**Never merge a PR.**' \
   ok "…and it is NOT restated in a step file" \
      "$(grep -rlF -- "$g" "$STEPS" | grep -c . | tr -d ' ')" 0
 done
+# task-004/task-008: another owner's project is read-only, stated once in the core as a path rule,
+# pointed at (under 60 characters, never restated) from the four steps that write.
+RO="**Another human's project is read-only for your tick.**"; PTR="Skip another owner's project: core gate 3."
+ok "gate 3: another human's project is read-only" "$(has "$CORE" "$RO")" yes
+for w in 'No tick write under' 'whether
+   that owner looks live or absent' 'Exit 2
+   is read-only too, on both clones' 'The unit is the
+   project' 'owner-gate.sh --offline --write' '`coverOwners` (`instance.config.local.json`) opens every tick' \
+         'promotion by
+   either human' '`/loopd:handoff`, step 0.95'"'"'s web queue' 'an in-flight task stays with the clone that dispatched' \
+         'A `held-dep` line'; do
+  ok "…the core states: ${w%%$'\n'*}" "$(tr '\n' ' ' < "$CORE" | tr -s ' ' | grep -cF -- "$(printf '%s' "$w" | tr '\n' ' ' | tr -s ' ')" | tr -d ' ')" 1
+done
+ok "…and the old 'gates dispatch and nothing else' is gone" "$(has "$CORE" 'It gates dispatch and nothing else')" no
+ok "…and the rule is NOT restated in a step file" "$(grep -rlF -- "$RO" "$STEPS" | grep -c . | tr -d ' ')" 0
+for n in 2-refine-drafts 4-advance 5-reflect-merges 6-close-projects; do
+  ok "step-$n.md points at it in one line under 60 characters" \
+     "$(grep -cxF -- "$PTR" "$STEPS/step-$n.md" | tr -d ' '):$([ "${#PTR}" -lt 60 ] && echo short)" "1:short"
+done
+SCH="$REPO/plugin/seed/SCHEMA.md"
+ok "SCHEMA.md: ownership no longer gates dispatch only" "$(has "$SCH" '**Ownership no longer gates dispatch only: a project owned by another human is')" yes
+ok "SCHEMA.md: …read-only for this clone's tick" "$(has "$SCH" "read-only for this clone's tick.**")" yes
+for f in "$REPO/plugin/seed/CLAUDE.md" "$REPO/plugin/skills/handoff/SKILL.md" "$REPO/plugin/skills/dispatch/tick-brief.md" "$SCH"; do
+  ok "${f#"$REPO"/} no longer says ownership gates dispatch only" \
+     "$(tr '\n' ' ' < "$f" | tr -s ' ' | grep -cE 'Ownership gates (\*\*)?dispatch only|It gates (\*\*)?dispatch only|Gates DISPATCH only|It gates DISPATCH, not promotion' | tr -d ' ')" 0
+done
 # The four every-tick sections stay too — each is either a gate or runs on every tick.
 ok "step 2.5 (the promotion stamp) is in the core" "$(has "$CORE" '2.5. **Stamp promotions')" yes
 ok "step 9 (leave for the human) is in the core"   "$(has "$CORE" '9. **Leave for the human.**')" yes

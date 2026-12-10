@@ -52,6 +52,7 @@ FIXTURES="$TMP/gh-fixtures"
 TASKS="$INSTANCE/projects/demo/tasks"
 
 mkdir -p "$REPOS" "$WTROOT" "$OUTSIDE" "$TASKS" "$TMP/bin" "$TMP/nogh"
+printf -- '---\ntype: Project\nstatus: active\n---\n' > "$INSTANCE/projects/demo/project.md"
 
 cat > "$INSTANCE/instance.config.json" <<JSON
 {
@@ -498,7 +499,7 @@ assert "G12 …and the .env survives"   "$(yes_if test -f "$WT_ENV/.env")"
 # it does not, the assertion above proves nothing about the guard.
 MUTANT="$TMP/reclaim-no-g12.sh"
 awk '/^# --- G12:/ { skip=1 } /^# --- G13:/ { skip=0 } !skip' "$RECLAIM" > "$MUTANT"
-for f in bundle-paths.sh kb-words.sh service-doc.sh; do ln -sf "$(dirname "$RECLAIM")/$f" "$TMP/$f"; done
+for f in bundle-paths.sh kb-words.sh service-doc.sh owner-gate.sh task-owner.sh lib; do ln -sf "$(dirname "$RECLAIM")/$f" "$TMP/$f"; done
 ln -sf "$(dirname "$RECLAIM")/plugin-name.sh"  "$TMP/plugin-name.sh"
 assert "the mutant really dropped G12"  \
   "$(no_if grep -q 'IGNORED content' "$MUTANT")"

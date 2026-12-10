@@ -4,6 +4,8 @@
 it on its `steps:` line (`project-manager.md` → "Step files"). Every rule in the core
 prompt still binds here — both authority gates, the ownership gate, the UNKNOWN rule.
 
+Skip another owner's project: core gate 3.
+
 6. **Close completed projects (propose only — human-gated).** For each project the digest
    names on a `close due <project.md>` line — its tasks **all** terminal (`done`/`cancelled`)
    and `closeAfterDays` (5 when absent) past since the last went terminal (`SCHEMA.md` →

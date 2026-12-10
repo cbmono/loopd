@@ -352,7 +352,9 @@ still in `project-manager.md`; these are the reasons that travelled with it.
   set is listed in `SCHEMA.md` alone — don't infer it from anywhere else.
 - **Shared instance.** This bundle may be shared by more than one human, each running
   their own loop against their own clone. With no owner key set the single-human case is
-  unchanged; step 3 is the one thing ownership gates.
+  unchanged. Ownership gates step 3, and makes another human's project read-only for the
+  whole tick (gate 3): two clones refining, folding and reflecting one project in the same
+  window conflicted on every pull (shared-bundle-two-clone-defects, task-004 and task-008).
 - **The autonomy resolver.** It resolves the **bundle root first** (a v1-era bundle's own
   file always wins), else an installed **companion plugin** — today `loopd-yolo@loopd`,
   which is the only thing that ships one.

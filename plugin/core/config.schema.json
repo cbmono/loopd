@@ -84,6 +84,8 @@
     "kbSweepIntervalHours": {"type": ["integer"], "absent": 24, "file": "tracked"},
     "reviewerWaitMinutes": {"type": ["integer"], "absent": 60, "file": "tracked"},
     "ownerLiveMinutes": {"type": ["integer"], "absent": 60, "file": "tracked"},
+    "coverOwners": {"type": ["array"], "absent": null, "file": "local", "seeded": false, "trackedIgnored": true,
+      "doc": {"absent": "no cover: another owner's project stays read-only for this clone's tick", "note": "remove it when that owner returns"}},
     "codeWorkspace": {"type": ["boolean"], "absent": true, "file": "tracked"},
     "roles": {"type": ["array"], "absent": null, "file": "tracked"}
   }

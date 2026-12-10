@@ -355,6 +355,24 @@ mine() { # <task-path>
   ( cd "$inst" && bash "$HERE/task-owner.sh" "$1" ) >/dev/null 2>&1
 }
 
+# A `⏸ waits` row per `depends_on` entry of a live task of mine naming another owner's unfinished
+# task: only their clone moves it, and `coverOwners` is the only override (task-004, task-008 Q5).
+held_deps() { # <file> <rel> <title>
+  local d t o
+  while IFS= read -r d; do
+    case "$d" in ''|*..*) continue ;; /projects/*/tasks/*.md|projects/*/tasks/*.md) t="/${d#/}" ;;
+      *[!A-Za-z0-9._-]*) continue ;; *) t="${2%/tasks/*}/tasks/${d%.md}.md" ;; esac
+    [ -f "$inst$t" ] || continue
+    case "$(fmfirst "$inst$t" status)" in done*|cancelled*) continue ;; esac
+    o="$( cd "$inst" && bash "$HERE/owner-gate.sh" --offline "${t#/}" 2>/dev/null)" || continue
+    case "${o%%$'\t'*}" in mine|covered) continue ;; esac
+    o="${o#*$'\t'}"
+    add "⏸" waits "" "$3" "$2" "waits on [$(basename "$t" .md)]($t), ${o%%$'\t'*}'s unfinished task — only their clone moves it; \`coverOwners\` in \`instance.config.local.json\` is the override"
+  done <<EOF
+$(entries "$1" depends_on || true)
+EOF
+}
+
 # A paused project keeps its `merge` rows and nothing else: only the human merges, and a PR
 # that finished during the pause must not wait for the resume. Exit 1 is the only skip.
 paused() { # <path under projects/<slug>/>
@@ -494,7 +512,7 @@ row_hash=(); row_rec=(); row_handoff=(); cur_hash=""; cur_handoff=""
 cur_grant_status=""; DEFER=' · deferred by grant'
 node_lines=""; node=0
 sev_of() { case "$1" in grant) echo 0 ;; unblock) echo 1 ;; do) echo 2 ;; answer) echo 3 ;; review) echo 4 ;;
-                        prom) echo 5 ;; merge) echo 6 ;; held) echo 6 ;; close) echo 7 ;; continue) echo 8 ;; inputs) echo 9 ;;
+                        prom) echo 5 ;; merge) echo 6 ;; held) echo 6 ;; waits) echo 6 ;; close) echo 7 ;; continue) echo 8 ;; inputs) echo 9 ;;
                         *) echo 10 ;; esac; }
 old_row() { # <verb> <link> -> OLD, the first unused old row's index, or -1
   local i; OLD=-1
@@ -683,6 +701,7 @@ EOF
         pk="$(parked_text "$f")"
         add "⛔" unblock "" "$t" "$rel" "${pk:-${trail:-$DEF_UNBLOCK}}" ;;
     esac
+    [ "$st" != ready ] || held_deps "$f" "$rel" "$t"
   done
   cur_grant=""
 

@@ -67,9 +67,12 @@
 #                           `papercuts.sh due` or `kb-sweep-due.sh --cached` saying due is a DELTA.
 #   task <path> <status>    every task's status — a move to/from any status is a delta.
 #   theirs <path> <status> <owner>
-#                           in place of `task` for an in-flight task `owner-gate.sh --offline` calls not
-#                           `mine`: no session, PR, hold or `unmonitored` fact, and no owed step, for it.
-#                           A not-`mine` done task has no `reclaim owed`, a not-`mine` project no `close due`.
+#                           in place of `task` for an in-flight task `owner-gate.sh --offline` calls neither
+#                           `mine` nor `covered`, and for every other task of such a project (its owner): no
+#                           session, PR, hold or `unmonitored` fact and no owed line (fold, refine, redraw,
+#                           design, critique, reclaim, close due, a decision) for it. A `covered` task keeps
+#                           its PR facts and no session fact: this machine cannot list that session.
+#   held-dep <task> <dep> <owner>  (digest) a ready task's `depends_on` names another owner's unfinished task.
 #   unresolved-owner <path> a path whose owner task-owner.sh cannot resolve (its exit 2): not `mine`, so nothing
 #                           is owed on it, and `check` is a DELTA naming it in either fingerprint, never IDLE.
 #   unmonitored <path> <why>  an `in-progress` task with no `session:`, or one not
@@ -766,7 +769,7 @@ fingerprint() { # <probe|digest>
   [ -f "$inst/$AB_AWAITING" ]   && printf 'queue present\n'    || printf 'queue absent\n'
   [ -f "$inst/$AB_SNAPSHOT" ] && printf 'snapshot present\n' || printf 'snapshot absent\n'
 
-  local p d pst f st prs live="" nready=0 urls="" rvurls=" " ntask nterm closable="" cdue="" cdv wtp sid sids="" ipsids="" dl redraw mapped b inw rc r rel bad="" held prel ao nref unref why
+  local p d pst f st prs live="" nready=0 urls="" rvurls=" " ntask nterm closable="" cdue="" cdv wtp sid sids="" ipsids="" dl redraw mapped b inw rc r rel bad="" held prel ao nref unref why pw poo tov
   skip() { # <instance-relative path> <reason>
     case "$bad" in *"|$1|"*) return 0 ;; esac
     bad="$bad|$1|"; step2=1
@@ -784,8 +787,18 @@ fingerprint() { # <probe|digest>
     row="$(bash "$OGATE" --instance "$inst" --offline "$1" 2>"$PERR")" \
       || { cause "owner-gate.sh could not answer for $1: $(head -n1 "$PERR")"; return 1; }
     IFS=$'\t' read -r ov oo _ <<<"$row"
-    case "$ov" in mine|theirs-live|theirs-absent) ;; *) cause "owner-gate.sh answered no verdict for $1"; return 1 ;; esac
+    case "$ov" in mine|covered|theirs-live|theirs-absent) ;; *) cause "owner-gate.sh answered no verdict for $1"; return 1 ;; esac
     [ "$ov" = mine ] || [ "$oo" != - ] || printf 'unresolved-owner %s\n' "$1"
+  }
+  held_deps() { # <task> <project dir/> -> `held-dep <task> <dep> <owner>` per another owner's unfinished dependency
+    local e t
+    while IFS= read -r e; do
+      case "$e" in ''|*..*) continue ;; /projects/*/tasks/*.md|projects/*/tasks/*.md) t="${e#/}" ;; *[!A-Za-z0-9._-]*) continue ;; *) t="${2#"$inst"/}tasks/${e%.md}.md" ;; esac
+      [ -f "$inst/$t" ] || continue
+      case "$(sed -n 's/^status:[[:space:]]*\([A-Za-z-]*\).*/\1/p' "$inst/$t" | head -n1)" in done|cancelled) continue ;; esac
+      whose "$t" || return 1
+      case "$ov" in mine|covered) ;; *) printf 'held-dep %s %s %s\n' "${1#"$inst"/}" "$t" "$oo" ;; esac
+    done <<<"$(fmlist "$1" depends_on text | sed 's/^depends_on://; s/#.*//; s/^[[:space:]]*-//' | tr -d "[]\"'" | tr ', ' '\n\n')"
   }
   for d in "$inst"/projects/*/; do
     [ -d "$d" ] || continue
@@ -803,10 +816,12 @@ fingerprint() { # <probe|digest>
     # tick and write-snapshot.sh already apply: nothing in a done project can need a
     # tick, and the point is the read that never happens.
     [ "$pst" = "done" ] && continue
+    whose "projects/$(basename "$d")/project.md" || return 1
+    pw=1; poo="$oo"; case "$ov" in mine|covered) ;; *) pw=0 ;; esac
     inw="$(inputs_state "$p")"
     [ "$mode" = digest ] && [ "$inw" != ready ] && printf 'inputs %s projects/%s/project.md\n' "$inw" "$(basename "$d")"
-    [ "$inw" = arrived ] && step2=1
-    if grep -q '^decisions:' "$p"; then
+    [ "$inw" = arrived ] && [ "$pw" = 1 ] && step2=1
+    if [ "$pw" = 1 ] && grep -q '^decisions:' "$p"; then
       dl="$(bash "$FOLD" --list "$p" decisions 2>"$PERR")"; rc=$?
       case $rc in
         0) ;;
@@ -827,12 +842,20 @@ fingerprint() { # <probe|digest>
       # `unset` fact — a record built on a hole would let the next check "match" it.
       [ -r "$f" ] || { cause "unreadable ${f#"$inst"/}"; return 1; }
       st="$(sed -n 's/^status:[[:space:]]*\([A-Za-z-]*\).*/\1/p' "$f" | head -n1)"
-      case "$st" in in-progress|in-review|blocked)
-        whose "${f#"$inst"/}" || return 1
-        if [ "$ov" != mine ]; then
-          printf 'theirs %s %s %s\n' "${f#"$inst"/}" "$st" "$oo"
-          ntask=$((ntask + 1)); continue
-        fi ;;
+      tov=mine
+      case "$st" in
+        in-progress|in-review|blocked)
+          whose "${f#"$inst"/}" || return 1; tov="$ov"
+          case "$ov" in mine|covered) ;; *)
+            printf 'theirs %s %s %s\n' "${f#"$inst"/}" "$st" "$oo"
+            ntask=$((ntask + 1)); continue ;;
+          esac ;;
+        *) if [ "$pw" = 0 ]; then
+             printf 'theirs %s %s %s\n' "${f#"$inst"/}" "${st:-unset}" "$poo"
+             [ "$st" = ready ] && nready=1
+             ntask=$((ntask + 1)); case "$st" in done|cancelled) nterm=$((nterm + 1)) ;; esac
+             continue
+           fi ;;
       esac
       if [ "$mode" = digest ]; then
         printf 'task %s status=%s kind=%s assignee=%s deps=%s q=%s crit=%s wt=%s\n'           "${f#"$inst"/}" "${st:-unset}"           "$(fmfirst "$f" kind | grep -oE '^[A-Za-z-]+' || printf -- -)"           "$(fmfirst "$f" assignee | grep -oE '^[A-Za-z0-9._-]+' || printf -- -)"           "$(fmcount "$f" depends_on)" "$(fmcount "$f" open_questions)"           "$([ "$(fmcount "$f" acceptance_criteria)" -gt 0 ] && echo yes || echo no)"           "$([ -n "$(fmfirst "$f" worktree)" ] && echo yes || echo no)"
@@ -879,14 +902,14 @@ fingerprint() { # <probe|digest>
       # Step 5's reclaim retry: nothing else on disk moves while an own-session refusal waits.
       if [ "$st" = "done" ] && wtp="$(fmfirst "$f" worktree)" && [ -n "$wtp" ] && [ -d "$wtp" ] \
          && ! grep -qF 'worktree retained:' "$f"; then
-        whose "${f#"$inst"/}" || return 1
-        [ "$ov" = mine ] && { printf 'reclaim owed %s\n' "${f#"$inst"/}"; step5=1; }
+        printf 'reclaim owed %s\n' "${f#"$inst"/}"; step5=1
       fi
       ntask=$((ntask + 1))
       case "${st:-unset}" in done|cancelled) nterm=$((nterm + 1)) ;; esac
       if [ "$mode" = digest ]; then
         case "${st:-unset}" in
-          ready)     nready=1; ready_held "$f" "$d" && step3=1 ;;
+          ready)     nready=1; ready_held "$f" "$d" && step3=1
+                     [ "$(fmcount "$f" depends_on)" = 0 ] || held_deps "$f" "$d" || return 1 ;;
           in-review) step5=1 ;;
         esac
         # An answered hand-off owes its task a resume (step 4), whatever the status.
@@ -898,9 +921,10 @@ fingerprint() { # <probe|digest>
       fi
       case "$st" in in-progress|in-review|blocked)
         sid="$(fmfirst "$f" session | sed 's/#.*$//' | tr -d "\"' \r")"
+        [ "$tov" = covered ] && sid=""
         case "$sid" in '') ;; *[!A-Za-z0-9-]*) cause "malformed session: on ${f#"$inst"/}"; return 1 ;; *) sids="$sids $sid" ;; esac
         if [ "$st" = in-progress ]; then
-          [ -n "$sid" ] && ipsids="$ipsids $sid=${f#"$inst"/}" || printf 'unmonitored %s no-session\n' "${f#"$inst"/}"
+          [ -n "$sid" ] && ipsids="$ipsids $sid=${f#"$inst"/}" || [ "$tov" = covered ] || printf 'unmonitored %s no-session\n' "${f#"$inst"/}"
         fi ;;
       esac
       if [ "$st" = "in-review" ] || [ "$st" = "in-progress" ]; then
@@ -914,10 +938,8 @@ $prs"
         live="$live$st ${f#"$inst"/} ${sid:--} $(printf '%s' "$prs" | tr '\n' ' ')"$'\n' ;;
       esac
     done
-    if [ "$ntask" -gt 0 ] && [ "$ntask" = "$nterm" ]; then
-      whose "$prel" || return 1
-      [ "$ov" = mine ] && closable="$closable $(basename "$d")"
-    fi
+    [ "$ntask" -gt 0 ] && [ "$ntask" = "$nterm" ] && [ "$pw" = 1 ] && closable="$closable $(basename "$d")"
+    [ "$pw" = 1 ] || continue
     [ "$redraw" = 1 ] && { printf 'redraw owed %s\n' "${d#"$inst"/}design.md"; step2=1; }
     # Every draft refined and no design.md is owed work too (2026-11-18: a build project's
     # drafts were refined in one pass, and IDLE ticks never drew its design). Never recorded.

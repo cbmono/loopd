@@ -38,8 +38,10 @@ Three rules this spawn adds, each because the launcher reads nothing but your le
   exit 1 (someone else's) and exit 2 (cannot answer) both refuse. Resolution: task
   `owner:` → project `owner:` → tracked `defaultOwner` → unowned; then compare against
   this clone's `ownerGithubUser` (local file first). `defaultOwner` is **not** locally
-  overridable. **With none of them set, every task is this clone's.** It gates
-  **dispatch only** — never promotion, never a commit, never the KB — and it is not a
+  overridable. **With none of them set, every task is this clone's.** Another human's
+  project is **read-only** for this tick, live or absent: no write under its
+  `projects/<slug>/`, and `owner-gate.sh --write` runs before a task-document write, a PR
+  comment, `rebase-pr.sh` or a merge. Never promotion or a human-started command; not a
   lock. `AWAITING.md` is the one artifact that narrows to this human's decisions; the
   tick report still names the other human's work.
 - **The tick syncs the bundle around its own work — when there is a remote.** It pulls
