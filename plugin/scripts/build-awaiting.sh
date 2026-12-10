@@ -39,7 +39,8 @@
 # a word boundary, with the PR and run references it names linked. It renders on a done task
 # too until it is answered: jobs left for after the merge are the point of it. A
 # `Q<n>: do: chore hand-off <id> …` entry renders the same row. So does a
-# `Q<n>: do: deploy …` entry (reflect-deploy.sh), as its own text and never a hand-off.
+# `Q<n>: do: deploy …` entry (reflect-deploy.sh) and a `Q<n>: do: slack post …` entry
+# (slack-trigger.sh), each as its own text and never a hand-off.
 #
 # A `close` row, like `continue`, renders only where `mine` clears the project.md, so it
 # FAILS CLOSED: an `owner:` on a clone with no ownerGithubUser (task-owner.sh 1), or a
@@ -304,7 +305,7 @@ handoffs_of() { # <file> <rel> <title> -> one 👉 row per unanswered hand-off o
   while IFS= read -r e; do
     case "$e" in
       *' --- '*) continue ;;
-      Q[0-9]*': do: deploy '*|Q[0-9]*': do: '*'hand-off '*) do_row "$e" "$1" "$2" "$3" ;;
+      Q[0-9]*': do: deploy '*|Q[0-9]*': do: slack post '*|Q[0-9]*': do: '*'hand-off '*) do_row "$e" "$1" "$2" "$3" ;;
     esac
   done <<EOF
 $(entries "$1" open_questions || true)
@@ -638,7 +639,7 @@ for pm in "$inst"/projects/*/project.md; do
     case "$st" in
       done|cancelled)
         nterm=$((nterm + 1))
-        if grep -qE 'hand-off |: do: deploy ' "$f" && mine "$f"; then
+        if grep -qE 'hand-off |: do: (deploy|slack post) ' "$f" && mine "$f"; then
           n0=${#row_txt[@]}; add_node "$f" "$rel" "$slug"; handoffs_of "$f" "$rel" "$(title_of "$f")"
           [ "${#row_txt[@]}" -gt "$n0" ] && owed=1
         fi
@@ -663,7 +664,7 @@ for pm in "$inst"/projects/*/project.md; do
       case "$e" in *' --- '*) continue ;; esac
       qn=$((qn + 1))
       case "$e" in
-        Q[0-9]*': do: deploy '*|Q[0-9]*': do: '*'hand-off '*) do_row "$e" "$f" "$rel" "$t"; continue ;;
+        Q[0-9]*': do: deploy '*|Q[0-9]*': do: slack post '*|Q[0-9]*': do: '*'hand-off '*) do_row "$e" "$f" "$rel" "$t"; continue ;;
       esac
       r="$(rec_of "$f" "$e")"; rh="${r%%$'\x1f'*}"; r="${r#*$'\x1f'}"
       [ -z "$rh" ] || rh="$(qlabel "$e")=$rh"

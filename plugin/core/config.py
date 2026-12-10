@@ -27,6 +27,9 @@ FILES = {"tracked": LAYERS[:1], "local": LAYERS[1:], "either": LAYERS}
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 LOGIN = re.compile(r"[A-Za-z0-9\u017f\u212a-]+(\[[Bb][Oo][Tt]\])?")
 TRIGGER = re.compile(r"@[A-Za-z0-9-]+(\[bot\])?( [^\x00-\x1f\x7f-\x9f]{1,200})?")
+SLACK = re.compile(r"slack:(#[a-z0-9][a-z0-9._-]{0,79})")
+SECRET = frozenset({"slackToken"})
+MASK = "***"
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 QA = "qa\tqa-reviewer\t-\n"
@@ -88,9 +91,9 @@ def dump(cfg: dict[str, object], src: dict[str, Source]) -> str:
                 if v[ek] is None:
                     continue
                 leaf = where[ek] if isinstance(where, dict) else where
-                out.append(f"{leaf}\t{k}\t{ek}\t{flat(render(v[ek]))}")
+                out.append(f"{leaf}\t{k}\t{ek}\t{MASK if k in SECRET else flat(render(v[ek]))}")
         elif v is not None:
-            out.append(f"{where}\t{k}\t\t{flat(render(v))}")
+            out.append(f"{where}\t{k}\t\t{MASK if k in SECRET else flat(render(v))}")
     return "".join(line + "\n" for line in out)
 
 
@@ -129,6 +132,8 @@ def resolve(fx: Effects, instance: Path, args: Sequence[str]) -> tuple[int, str]
         val = val[entry]
     elif isinstance(where, dict):
         where = "merged"
+    if key in SECRET:
+        val = MASK
     if mode == "source":
         return (0, f"{where}\t{flat(render(val))}\n")
     if mode == "json":
@@ -206,7 +211,7 @@ def one(item: object) -> str:
     rounds = item.get("rounds")
     if not isinstance(login, str) or not LOGIN.fullmatch(login):
         return ""
-    if not isinstance(trigger, str) or not TRIGGER.fullmatch(trigger):
+    if not isinstance(trigger, str) or not (TRIGGER.fullmatch(trigger) or SLACK.fullmatch(trigger)):
         return ""
     if not all(v is None or positive(v) for v in (wait, rounds)):
         return ""
@@ -230,6 +235,13 @@ def listed(items: object) -> tuple[int, str]:
     if len(logins) != len(items) or len(set(logins)) != len(logins):
         return (2, "")
     return (0, "".join(rows))
+
+
+def channels(fx: Effects, instance: Path, repo: str) -> list[str]:
+    code, out = configured(fx, instance, repo)
+    rows = [line.split("\t") for line in out.splitlines()] if code == 0 else []
+    found = [SLACK.fullmatch(row[2]) for row in rows if len(row) > 2]
+    return [m.group(1) for m in found if m]
 
 
 def until(value: object) -> date | None:

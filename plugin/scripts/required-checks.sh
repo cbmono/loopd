@@ -116,6 +116,7 @@ plugin/scripts/qa-dispatch.sh
 plugin/scripts/resolve-config.sh
 plugin/scripts/resolve-review-config.sh
 plugin/scripts/resolve-reviewer.sh
+plugin/scripts/slack-state.sh
 plugin/scripts/bundle-paths.sh
 plugin/scripts/merge-hold.sh
 plugin/scripts/lib/critique-receipt.sh

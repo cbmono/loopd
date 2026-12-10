@@ -4,7 +4,7 @@
 # coderabbit-optional-reviewers work to re-run: plugin/scripts/review-next.sh with
 # coderabbitRounds 0 and on a repo resolving to qa (its answer word, the `@coderabbitai review`
 # comments it posts and the CodeRabbit CLI runs it makes), and plugin/scripts/resolve-reviewer.sh
-# and plugin/core on a 2-reviewer list (a row each since task-003) and a trigger with no @ mention (exit 2).
+# and plugin/core on a 2-reviewer list (a row each since task-003) a trigger with no @ mention (exit 2), and a `slack:#<channel>` trigger (a row since task-004).
 # No Python 3.15: the core rows SKIP by name locally and fail in CI. Exit 0 = all pass.
 set -uo pipefail
 
@@ -152,11 +152,12 @@ core "…and the core agrees" "$LISTED"
 tick yes "$TWO"
 ok "…and review-next.sh, with neither asked at the head, answers request-review" "$ans rc=$rc" "request-review rc=0"
 ok "…posting 0 comments" "$posts" 0
-for trig in "slack:#reviews" "please review"; do
-  resolved "$("$REAL_JQ" -n --arg t "$trig" '{reviewers: {"acme/widgets": {login: "example-user-007", trigger: $t}}}')"
-  ok "trigger '$trig' (no @ mention) -> resolve-reviewer.sh exit 2" "$sh_out" " rc=2"
-  core "…plugin/core reviewer --configured exit 2" " rc=2"
-done
+resolved '{"reviewers": {"acme/widgets": {"login": "example-user-007", "trigger": "slack:#reviews"}}}'
+ok "trigger 'slack:#reviews' resolves since task-004 (posted by slack-trigger.sh)" "$sh_out" "configured example-user-007 slack:#reviews rc=0"
+core "…and the core agrees" "configured example-user-007 slack:#reviews rc=0"
+resolved '{"reviewers": {"acme/widgets": {"login": "example-user-007", "trigger": "please review"}}}'
+ok "trigger 'please review' (no @ mention) -> resolve-reviewer.sh exit 2" "$sh_out" " rc=2"
+core "…plugin/core reviewer --configured exit 2" " rc=2"
 
 echo
 echo "reviewer-baseline.test: $pass passed, $fail failed"

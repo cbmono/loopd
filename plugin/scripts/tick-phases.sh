@@ -83,6 +83,7 @@ dispatch-monitor review-clearance.sh
 dispatch-monitor review-next.sh   --record
 dispatch-monitor review-rounds.sh
 dispatch-monitor resolve-reviewer.sh
+dispatch-monitor slack-trigger.sh
 dispatch-monitor required-checks.sh
 dispatch-monitor merge-hold.sh
 dispatch-monitor step4-hold.sh

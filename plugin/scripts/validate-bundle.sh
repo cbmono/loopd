@@ -480,6 +480,11 @@ if [[ $CHANGED -eq 1 || ${#NAMED[@]} -gt 0 ]]; then
   FILE_LIST="$(printf '%s\n' ${scope[@]+"${scope[@]}"} | sort -u | grep -Fxf <(printf '%s\n' "$FILE_LIST") - || true)"
 fi
 
+# --- a credential in the tracked config (SCHEMA.md → "Per-machine config overrides") ---
+if [[ ${#NAMED[@]} -eq 0 ]] && grep -Eqs '"slackToken"[[:space:]]*:[[:space:]]*"' instance.config.json; then
+  fail "instance.config.json" "slackToken is a credential and is never tracked — move it to instance.config.local.json or LOOPD_SLACK_TOKEN, and rotate it: this file's history keeps the value"
+fi
+
 while IFS= read -r file; do
   [[ -n "$file" ]] || continue
   rel="${file#./}"

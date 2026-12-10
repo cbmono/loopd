@@ -5,7 +5,8 @@
 # trigger from the tracked config when the PR already has a comment carrying it (CONVENTIONS.md →
 # "Ask for the independent review once, at the head you consider final"). Selector, `--repo` and
 # body come from that one `gh` invocation; one `gh pr view` read per matching call; comments by a
-# bot or a configured reviewer login are not counted. Never runs detection.
+# bot or a configured reviewer login are not counted. Never runs detection. A body carrying a configured
+# `slack:#<channel>` trigger is reported too: that trigger is slack-trigger.sh's post, never a comment.
 # An unreadable PR, and every plumbing failure, is silent. Outside a bundle or a worktree
 # `link-repos.sh` marked: silent. The report is JSON on stdout; exit 0 always.
 # Reasoning: all-code-is-slop-lessons/task-011. Verified by tests/review-request-hook.test.sh.
@@ -33,11 +34,11 @@ fi
 [ -f "$INSTANCE_ROOT/instance.config.json" ] || exit 0
 
 payload="$(cat 2>/dev/null || true)"
-case "$payload" in *@*\ *) ;; *) exit 0 ;; esac
+case "$payload" in *@*\ *|*slack:#*) ;; *) exit 0 ;; esac
 command -v jq >/dev/null 2>&1 || exit 0
 rv="$(jq -c '[.reviewers // {} | objects | .[] | (arrays | .[]), (objects | .reviewers // . | if type == "array" then .[] else . end)
   | objects | select((.login | type) == "string" and (.trigger | type) == "string"
-           and (.trigger | test("\\A@[A-Za-z0-9-]+(\\[bot\\])?( [^[:cntrl:]]{1,200})?\\z")))]
+           and (.trigger | test("\\A(@[A-Za-z0-9-]+(\\[bot\\])?( [^[:cntrl:]]{1,200})?|slack:#[a-z0-9][a-z0-9._-]{0,79})\\z")))]
   | {t: (["@coderabbitai review"] + map(.trigger) | unique), l: map(.login | ascii_downcase | sub("\\[bot\\]$"; ""))}' \
   "$INSTANCE_ROOT/instance.config.json" 2>/dev/null)" || rv=""
 [ -n "$rv" ] || rv='{"t":["@coderabbitai review"],"l":[]}'
@@ -77,6 +78,11 @@ target="$(printf '%s' "$payload" | jq -r --arg rv "$rv" '
 [ -n "$target" ] || exit 0
 sel="${target%%|*}"; rest="${target#*|}"; repo="${rest%%|*}"; trig="${rest#*|}"
 case "$sel$repo" in *[!A-Za-z0-9_./:#-]*) exit 0 ;; esac
+report() {
+  jq -n --arg r "$1" '{systemMessage: $r, hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $r}}'
+  exit 0
+}
+case "$trig" in slack:#*) report "\`$trig\` is a Slack reviewer trigger, never a PR comment: run \`slack-trigger.sh <pr> --repo <org>/<repo> --task <task-doc>\`, which posts to the channel once per PR (step-4-advance.md → \"What next on a PR\"). Not refused." ;; esac
 cwd="$(printf '%s' "$payload" | jq -r '.cwd // "" | strings' 2>/dev/null)" || cwd=""
 [ -d "$cwd" ] || cwd="$PWD"
 
@@ -89,8 +95,4 @@ n="$(printf '%s' "$comments" | jq -r --arg t "$trig" --arg rv "$rv" '
 case "$n" in ''|0|*[!0-9]*) exit 0 ;; esac
 
 msg="This PR already carries $n \`$trig\` comment(s); this call adds another. CONVENTIONS.md → \"Ask for the independent review once, at the head you consider final\": once per PR, never after a fix commit — ask again only when a rewrite invalidated the review. Not refused."
-jq -n --arg r "$msg" '{
-  systemMessage: $r,
-  hookSpecificOutput: { hookEventName: "PreToolUse", additionalContext: $r }
-}'
-exit 0
+report "$msg"

@@ -1,15 +1,25 @@
-"""The one port for side effects: git, claude, gh and the filesystem, with a replayable fake."""
+"""The one port for side effects: git, claude, gh, the filesystem and one Slack post, with a
+replayable fake. The Slack token is read inside the port and reaches no argument, tape or result."""
 
 import contextlib
 import fcntl
+import json
 import os
+import re
 import subprocess
+import urllib.request
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol, get_args
 
 Tool = Literal["git", "claude", "gh"]
+SLACK_API = "https://slack.com/api/chat.postMessage"
+SLACK_ENV = "LOOPD_SLACK_TOKEN"
+SLACK_KEY = "slackToken"
+SLACK_LOCAL = "instance.config.local.json"
+SLACK_ERROR = re.compile(r"[a-z0-9_]{1,60}")
+NO_CREDENTIAL = 3
 
 
 @dataclass(frozen=True)
@@ -29,6 +39,8 @@ class Effects(Protocol):
     def write(self, path: Path, text: str) -> None: ...
 
     def remove(self, path: Path) -> None: ...
+
+    def slack(self, instance: Path, channel: str, text: str) -> Completed: ...
 
 
 class RealEffects:
@@ -64,10 +76,41 @@ class RealEffects:
         with contextlib.suppress(FileNotFoundError):
             path.unlink()
 
+    def slack(self, instance: Path, channel: str, text: str) -> Completed:
+        token = os.environ.get(SLACK_ENV) or self._slack_token(instance)
+        if not token:
+            return Completed(NO_CREDENTIAL, "", "no Slack credential on this machine")
+        request = urllib.request.Request(
+            SLACK_API,
+            data=json.dumps({"channel": channel, "text": text}).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {token}",
+                "Content-Type": "application/json; charset=utf-8",
+            },
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=10) as answer:
+                doc = json.loads(answer.read())
+        except OSError, ValueError:
+            return Completed(1, "", "the Slack call failed")
+        if isinstance(doc, dict) and doc.get("ok") is True:
+            return Completed(0, "", "")
+        why = doc.get("error") if isinstance(doc, dict) else None
+        known = isinstance(why, str) and SLACK_ERROR.fullmatch(why) and token not in why
+        return Completed(1, "", f"Slack answered {why}" if known else "Slack answered not ok")
+
+    def _slack_token(self, instance: Path) -> str:
+        try:
+            doc = json.loads(self.read(instance / SLACK_LOCAL) or "null")
+        except OSError, ValueError:
+            return ""
+        token = doc.get(SLACK_KEY) if isinstance(doc, dict) else None
+        return token if isinstance(token, str) else ""
+
 
 @dataclass(frozen=True)
 class Call:
-    op: Literal["run", "read", "append", "write", "remove"]
+    op: Literal["run", "read", "append", "write", "remove", "slack"]
     args: tuple[str, ...]
     result: Completed | str | None
 
@@ -104,6 +147,11 @@ class Recording:
     def remove(self, path: Path) -> None:
         self.inner.remove(path)
         self.tape.append(Call("remove", (str(path),), None))
+
+    def slack(self, instance: Path, channel: str, text: str) -> Completed:
+        done = self.inner.slack(instance, channel, text)
+        self.tape.append(Call("slack", (str(instance), channel, text), done))
+        return done
 
 
 class ReplayMismatch(Exception):
@@ -156,3 +204,9 @@ class Replay:
 
     def remove(self, path: Path) -> None:
         self._next("remove", (str(path),))
+
+    def slack(self, instance: Path, channel: str, text: str) -> Completed:
+        result = self._next("slack", (str(instance), channel, text)).result
+        if not isinstance(result, Completed):
+            raise ReplayMismatch(f"call {self.at - 1}: a Slack post holds no completed call")
+        return result
