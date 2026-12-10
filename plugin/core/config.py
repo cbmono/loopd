@@ -1,12 +1,13 @@
 """resolve-config.sh's raw answer, no defaults applied, and the reviewer registry: the tracked
-`reviewers` entry as resolve-reviewer.sh --configured answers it, and whether CodeRabbit is off
-for a repo (`coderabbitUntil`, a `reviewers` entry's `coderabbit`). The key list is
-config.schema.json."""
+`reviewers` entry as resolve-reviewer.sh --configured answers it, its order `mode`, whether each
+listed reviewer's trigger can run here, the next reviewer `first` mode asks, and whether
+CodeRabbit is off for a repo (`coderabbitUntil`, a `reviewers` entry's `coderabbit`). The key list
+is config.schema.json."""
 
 import json
 import re
 import string
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Literal
@@ -33,6 +34,8 @@ MASK = "***"
 DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 LOWER = str.maketrans(string.ascii_uppercase, string.ascii_lowercase)
 QA = "qa\tqa-reviewer\t-\n"
+MODES = ("all", "first")
+STATE = re.compile(r"([A-Za-z0-9-]+):([0-8]):(no|yes|expired|spent|unrunnable)")
 
 Mode = Literal["value", "source", "json", "dump"]
 Source = str | dict[str, str]
@@ -193,9 +196,15 @@ def configured(fx: Effects, instance: Path, repo: str) -> tuple[int, str]:
     if flag is not None and not isinstance(flag, bool):
         return (2, "")
     if "reviewers" in entry:
-        return (
-            listed(entry["reviewers"]) if entry.keys() <= {"coderabbit", "reviewers"} else (2, "")
-        )
+        mode = entry.get("mode", "all")
+        items = entry["reviewers"]
+        if not entry.keys() <= {"coderabbit", "reviewers", "mode"} or mode not in MODES:
+            return (2, "")
+        if "mode" in entry and isinstance(items, list) and len(items) < 2:
+            return (2, "")
+        return listed(items)
+    if "mode" in entry:
+        return (2, "")
     if flag is not None and entry.keys() <= {"coderabbit"}:
         return (0, QA) if flag is False else (1, "")
     row = one(entry)
@@ -229,7 +238,8 @@ def listed(items: object) -> tuple[int, str]:
     if not isinstance(items, list) or not items:
         return (2, "")
     rows = [
-        one(item) if isinstance(item, dict) and "coderabbit" not in item else "" for item in items
+        one(item) if isinstance(item, dict) and not item.keys() & {"coderabbit", "mode"} else ""
+        for item in items
     ]
     logins = [row.split("\t")[1] for row in rows if row]
     if len(logins) != len(items) or len(set(logins)) != len(logins):
@@ -242,6 +252,59 @@ def channels(fx: Effects, instance: Path, repo: str) -> list[str]:
     rows = [line.split("\t") for line in out.splitlines()] if code == 0 else []
     found = [SLACK.fullmatch(row[2]) for row in rows if len(row) > 2]
     return [m.group(1) for m in found if m]
+
+
+def order(fx: Effects, instance: Path, repo: str) -> tuple[int, str]:
+    code, _ = configured(fx, instance, repo)
+    if code == 1:
+        return (0, "all\n")
+    if code:
+        return (code, "")
+    entry = entry_of(fx, instance, repo)[1]
+    mode = entry.get("mode", "all") if isinstance(entry, dict) else "all"
+    return (0, f"{mode}\n")
+
+
+def runnable(fx: Effects, instance: Path, repo: str) -> tuple[int, str]:
+    code, out = configured(fx, instance, repo)
+    if code:
+        return (code, "")
+    rows = [line.split("\t") for line in out.splitlines() if line.startswith("configured\t")]
+    ready = fx.slack_ready(instance) if any(SLACK.fullmatch(row[2]) for row in rows) else True
+    return (
+        0,
+        "".join(
+            f"{row[1]}\tno\tno Slack credential on this machine\n"
+            if SLACK.fullmatch(row[2]) and not ready
+            else f"{row[1]}\tyes\t-\n"
+            for row in rows
+        ),
+    )
+
+
+def first(states: Sequence[str]) -> tuple[int, str]:
+    found = [STATE.fullmatch(s) for s in states]
+    rows = [(m.group(1), m.group(2), m.group(3)) for m in found if m]
+    if len(rows) != len(states) or len(rows) < 2:
+        return (4, "")
+
+    def named(word: str, keep: Callable[[str, str], bool]) -> str:
+        hit = [login for login, rc, req in rows if keep(rc, req)]
+        return f"{word}\t{' '.join(hit)}\n" if hit else ""
+
+    for word, keep in (
+        ("clear", lambda rc, req: rc == "0"),
+        ("threads", lambda rc, req: rc == "6"),
+        ("unread", lambda rc, req: rc == "2"),
+        ("last-round", lambda rc, req: req == "spent"),
+    ):
+        if said := named(word, keep):
+            return (0, said)
+    for login, rc, req in rows:
+        if rc == "5" or req in ("expired", "unrunnable"):
+            continue
+        return (0, f"{'wait' if rc == '1' or req == 'yes' else 'ask'}\t{login}\n")
+    return (0, named("gone", lambda rc, req: True))
 
 
 def until(value: object) -> date | None:
@@ -277,6 +340,7 @@ def coderabbit(fx: Effects, instance: Path, repo: str, today: date) -> tuple[int
 
 def reviewer(fx: Effects, instance: Path, args: Sequence[str]) -> tuple[int, str]:
     flags = {"--configured": False, "--each": False, "--coderabbit": False}
+    flags |= {"--mode": False, "--runnable": False}
     repos: list[str] = []
     today = datetime.now(UTC).date()
     rest = list(args)
@@ -293,6 +357,8 @@ def reviewer(fx: Effects, instance: Path, args: Sequence[str]) -> tuple[int, str
             if day is None:
                 return (4, "")
             today = day
+        elif arg == "--next":
+            return first(rest) if not repos and not any(flags.values()) else (4, "")
         elif arg in flags:
             flags[arg] = True
         elif arg.startswith("-"):
@@ -300,9 +366,15 @@ def reviewer(fx: Effects, instance: Path, args: Sequence[str]) -> tuple[int, str
         else:
             repos.append(arg)
     if flags["--coderabbit"]:
-        if len(repos) > 1 or flags["--configured"] or flags["--each"]:
+        if len(repos) > 1 or sum(flags.values()) != 1:
             return (4, "")
         return coderabbit(fx, instance, repos[0] if repos else "", today)
+    if flags["--mode"] or flags["--runnable"]:
+        if len(repos) != 1 or sum(flags.values()) != 1:
+            return (4, "")
+        if not REPO.fullmatch(repos[0]):
+            return (4, "")
+        return (order if flags["--mode"] else runnable)(fx, instance, repos[0])
     if flags["--each"]:
         rows = [(repo, *configured(fx, instance, repo)) for repo in repos]
         return (0, "".join(f"{repo}\t{code}\t{out.rstrip('\n')}\n" for repo, code, out in rows))
