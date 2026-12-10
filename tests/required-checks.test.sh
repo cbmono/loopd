@@ -502,6 +502,16 @@ if [ "$HAVE_JQ" = 1 ] && "$(dirname "$SCRIPT")/loopd-python" --no-write >/dev/nu
   expect "...the first listed login alone -> clear" 0
   setup; checks "pass	Build"; declared "Build"; listed coderabbitai
   expect "...no listed login, only CodeRabbit -> no clearance (--clear unread here)" 2
+  W="$TMP/wrapped"; mkdir -p "$W/scripts"
+  for f in "$(dirname "$SCRIPT")"/*; do ln -s "$f" "$W/scripts/$(basename "$f")"; done
+  ln -s "$(dirname "$SCRIPT")/../core" "$W/core"; rm "$W/scripts/review-clearance.sh"
+  { echo '#!/usr/bin/env bash'; echo 'case " $* " in *" --reviewer example-bot "*) exit 2 ;; esac'
+    printf 'exec %q "$@"\n' "$(dirname "$SCRIPT")/review-clearance.sh"; } > "$W/scripts/review-clearance.sh"
+  chmod +x "$W/scripts/review-clearance.sh"
+  setup; checks "pass	Build"; declared "Build"; listed example-bot[bot] example-user-008
+  SCRIPT="$W/scripts/required-checks.sh" expect "a first list, the first login unreadable (2), the second reviewed -> clear" 0
+  setup; checks "pass	Build"; declared "Build"; listed coderabbitai
+  SCRIPT="$W/scripts/required-checks.sh" expect "...the first login unreadable (2), no other review -> unknown" 2
   printf '{}\n' > "$CLAUDE_PROJECT_DIR/instance.config.json"
 elif [ -n "${GITHUB_ACTIONS:-}" ]; then printf '  FAIL  a reviewers list: no Python 3.15 — required in CI\n'; fail=$((fail+1))
 else printf '  SKIP  a reviewers list: no Python 3.15 or newer\n'; fi

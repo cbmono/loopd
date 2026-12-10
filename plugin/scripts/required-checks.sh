@@ -526,17 +526,19 @@ else
     case "$cfg_logins" in *[[:space:]]*)
       cfg_mode="$("$(dirname "${BASH_SOURCE[0]:-$0}")/resolve-reviewer.sh" --mode "$nwo" 2>/dev/null)" || cfg_mode=unknown ;; esac
   fi
-  crc=1; first_rc=""
+  crc=1; first_rc=""; first_threads=""; first_unread=""
   for cfg_login in $cfg_logins; do
     if clearance_for --reviewer "$cfg_login"; then crc=0; else crc=$?; fi
     case "$cfg_mode:$crc" in
       all:0) ;;
-      all:*|first:0|first:2|first:7) break ;;
+      all:*|first:0|first:7) break ;;
+      first:6) first_threads=6 ;;
+      first:2) first_unread=2 ;;
       first:*) first_rc="${first_rc:-$crc}" ;;
       *) crc=2; break ;;
     esac
   done
-  [ "$crc" -eq 0 ] || [ -z "$first_rc" ] || case "$crc" in 2|7) ;; *) crc="$first_rc" ;; esac
+  [ "$cfg_mode" != first ] || case "$crc" in 0|7) ;; *) crc="${first_threads:-${first_unread:-$first_rc}}" ;; esac
   case "$cfg_logins" in *[[:space:]]*) ;; *)
     if [ "$crc" -ne 0 ]; then if clearance_for; then crc=0; else crc=$?; fi; fi ;; esac
   [ "$crc" -eq 0 ] || past_last "$crc" || refuse_clearance "no independent review clears PR $pr" "$crc"
