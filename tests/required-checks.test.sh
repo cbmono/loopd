@@ -395,6 +395,21 @@ setup; checks "pass	Build" "pass	CodeRabbit"; declared "Build" "CodeRabbit"
 reviewer_pr "$CR_CLEAN"
 expect "required reviewer check + a real review -> clear" 0
 
+# A reviewers list: every listed login at the head, and no other review stands in for one.
+if [ "$HAVE_JQ" = 1 ] && "$(dirname "$SCRIPT")/loopd-python" --no-write >/dev/null 2>&1; then
+  printf '%s\n' '{"reviewers": {"acme/widgets": [{"login": "example-bot[bot]", "trigger": "@example-bot review"},
+    {"login": "example-user-008", "trigger": "@example-user-008 review"}]}}' > "$CLAUDE_PROJECT_DIR/instance.config.json"
+  listed() { jq -n --arg h "$HEAD_SHA" '[$ARGS.positional[] | {user:{login:.}, state:"COMMENTED", commit_id:$h,
+    body:"**Actionable comments posted: 0**"}]' --args "$@" > "$FIX/reviews_json"; }
+  setup; checks "pass	Build"; declared "Build"; listed example-bot[bot] example-user-008
+  expect "a reviewers list, both logins reviewed the head -> clear" 0
+  setup; checks "pass	Build"; declared "Build"; listed example-bot[bot] coderabbitai
+  expect "...one listed login and CodeRabbit -> no clearance (--clear unread here)" 2
+  says   "  ...naming the missing reviewer" "example-user-008"
+  printf '{}\n' > "$CLAUDE_PROJECT_DIR/instance.config.json"
+elif [ -n "${GITHUB_ACTIONS:-}" ]; then printf '  FAIL  a reviewers list: no Python 3.15 — required in CI\n'; fail=$((fail+1))
+else printf '  SKIP  a reviewers list: no Python 3.15 or newer\n'; fi
+
 # THE OTHER WAY A GREEN CHECK AND A REAL REVIEW STILL DO NOT CLEAR: SCHEMA.md clause 9.
 # The same recorded review that clears one case above, with a reviewer-authored thread left
 # unresolved — the sibling answers 6, and this gate refuses. The advice is what makes 6

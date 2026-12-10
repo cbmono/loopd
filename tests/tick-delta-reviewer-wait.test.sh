@@ -193,5 +193,16 @@ prk "$(cm T0 owner 0 "$TRIG")" "$(cm P1 alice 30 '@dave-bot please review')"
 jq -c --arg h "$(iso 20)" '.data.repository.pullRequest.commits.nodes[0].commit.committedDate = $h' "$GHDIR/pr" > "$GHDIR/pr.t" && mv "$GHDIR/pr.t" "$GHDIR/pr"
 at 61; ok "(c) exact trigger at an old head, paraphrase at the new: from the exact" "$(waits)" "wait-expired $URL T0;"
 
+echo "== a reviewers list: each reviewer waits its own waitMinutes =="
+if "$S/loopd-python" --no-write >/dev/null 2>&1; then
+  cfg '[{ "login": "example-bot[bot]", "trigger": "@example-bot review", "waitMinutes": 10 },
+        { "login": "example-user-008", "trigger": "@example-user-008 review", "waitMinutes": 60 }]'
+  prk "$(cm TB owner 0 '@example-bot review')" "$(cm TU owner 0 '@example-user-008 review')"
+  at 30; ok "waits 10 and 60 at minute 30: only the first expires" "$(waits)" "wait-expired $URL TB;"
+  at 61; ok "…both at minute 61" "$(waits)" "wait-expired $URL TB;wait-expired $URL TU;"
+  cfg '{ "login": "dave-bot", "trigger": "@dave-bot review" }'
+elif [ -n "${GITHUB_ACTIONS:-}" ]; then printf '  FAIL  a reviewers list: no Python 3.15 — required in CI\n'; fail=$((fail+1))
+else printf '  SKIP  a reviewers list: no Python 3.15 or newer\n'; fi
+
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
