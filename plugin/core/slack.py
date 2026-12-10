@@ -1,6 +1,7 @@
 """The Slack reviewer trigger: one post of a PR's title and URL per channel, recorded on the PR
 by a hidden marker comment that only a login of this bundle may author. The marker is written
-before the post, so a failed post is never repeated: it leaves a second marker and exit 1."""
+before the post, so a failed post is never repeated: it leaves a second marker and exit 1, and
+`state` answers `owed` with that marker's time."""
 
 import json
 import re
@@ -127,11 +128,11 @@ def run(fx: Effects, instance: Path, args: Sequence[str]) -> tuple[int, str]:
         return (2, "")
     at, kind = max(pull.marks, default=("", "none"))
     done = answered(fx, task, repo, num, channel)
+    epoch = int(datetime.fromisoformat(at).timestamp()) if at else 0
     if kind == "asked":
-        epoch = int(datetime.fromisoformat(at).timestamp())
         return (0, f"asked\t{epoch}\n" if mode == "state" else "already\n")
     if mode == "state":
-        return (0, "answered\n" if done else f"{kind}\n")
+        return (0, "answered\n" if done else f"owed\t{epoch}\n" if epoch else f"{kind}\n")
     if done:
         url = add(fx, pull, ASKED.format(channel))
         return (0, f"answered\t{url}\n") if url else (2, "")
