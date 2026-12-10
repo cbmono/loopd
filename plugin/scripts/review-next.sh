@@ -15,7 +15,7 @@
 # timed from that script's marker on the PR (slack-state.sh), across heads; a failed post holds (req yes) until its `do` entry is answered, in first mode until its wait has passed.
 # crr: a configured non-CodeRabbit login's own cap — its `rounds`, else coderabbitRounds, else 1 where that is 0.
 # rv=<login>:<rc>:<req> per listed reviewer, req `spent` past its own cap with no review at the head.
-# mode=first (resolve-reviewer.sh --mode): any listed review at the head clears, and plugin/core's `reviewer --next` picks
+# mode=first (resolve-reviewer.sh --mode): any listed review at the head clears, and resolve-reviewer.sh --next picks
 # whom to ask in list order, passing one expired, failed-and-expired (Slack `owed`) or `unrunnable` (--runnable `no`).
 # cr (qa only): off where only the off rule made the repo qa — never an explicit "qa" entry. off never asks
 # CodeRabbit, yet its review at the head clears and a PR it reviewed or is processing keeps its CodeRabbit state.
@@ -122,11 +122,9 @@ decide() {
     return 1
   }
   firsted() {
-    local py nx who t
-    py="$("$HERE/loopd-python" 2>/dev/null)" && [ -f "$HERE/../core/__main__.py" ] \
-      && nx="$("$py" -I -X "pycache_prefix=${XDG_CACHE_HOME:-${HOME:-}/.cache}/loopd/pycache" "$HERE/../core" \
-                 reviewer --next $rvs </dev/null 2>/dev/null)" \
-      || { echo "review-next: plugin/core could not pick the next reviewer (reviewer --next)" >&2; echo hold; return 2; }
+    local nx who t
+    nx="$(bash "$HERE/resolve-reviewer.sh" --next $rvs 2>/dev/null)" \
+      || { echo "review-next: resolve-reviewer.sh --next could not pick the next reviewer" >&2; echo hold; return 2; }
     who="${nx#*$'\t'}"
     case "$nx" in
       clear$'\t'*) say merge-path "$who reviewed the head" review ;;

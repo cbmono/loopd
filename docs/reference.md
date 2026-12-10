@@ -486,7 +486,7 @@ runs `normalise-config.sh`, which reports a key in the wrong file.
 | `externalReviewer` | the CodeRabbit CLI | tracked — it names where code may be sent |
 | `coderabbitRounds` / `qaRounds` | **1** review round each | tracked — a merge policy every clone must agree on |
 | `coderabbitUntil` | CodeRabbit is never turned off by date; a repo's `reviewers` entry `"coderabbit": false` still turns it off there | tracked — a merge policy every clone must agree on |
-| `reviewers` | detection: CodeRabbit on repo evidence, else `qa-reviewer`; a list of `{login, trigger, waitMinutes, rounds}` requires every one at the head; a trigger `slack:#<channel>` is posted to Slack once per PR, never commented, and its `login` takes the form `<GitHub login>-qa`, written literally | tracked — which reviewer a repo gets is a fact about the repo |
+| `reviewers` | detection: CodeRabbit on repo evidence, else `qa-reviewer`; a list of `{login, trigger, waitMinutes, rounds}` requires every one at the head, and `{"mode": "first", "reviewers": [...]}` asks one at a time in list order and clears on any listed review at the head (`mode` absent or `all` is every one); a trigger `slack:#<channel>` is posted to Slack once per PR, never commented, and its `login` takes the form `<GitHub login>-qa`, written literally | tracked — which reviewer a repo gets is a fact about the repo |
 | `slackToken` | the `LOOPD_SLACK_TOKEN` environment variable, else no Slack post: a `slack:#<channel>` reviewer trigger writes one `do` row for the owner | **local only** — a credential: never tracked, never printed (`resolve-config.sh` answers `***`) |
 | `reviewFixMaxLines` | **300** | tracked |
 | `awaiting` | **on** — `.loopd/AWAITING.md` is created on any stamp that finds it missing | tracked |

@@ -5,21 +5,23 @@
 #   Usage: resolve-reviewer.sh [--instance DIR] [--configured] <org>/<repo>
 #          resolve-reviewer.sh [--instance DIR] --coderabbit [<org>/<repo>]
 #          resolve-reviewer.sh [--instance DIR] --mode|--runnable <org>/<repo>
+#          resolve-reviewer.sh --next <login>:<rc>:<req>...
 #
 # Prints `<kind> <login> <trigger>`, tab-separated: `configured …` from the tracked `reviewers` key (a row per
 # listed reviewer, a 4th field its waitMinutes and a 5th its rounds, the 4th `-` if unset), `qa qa-reviewer -`
 # where CodeRabbit is off, else `coderabbit coderabbitai @coderabbitai review` on repo evidence, else `qa qa-reviewer -`.
 # `--configured`: the entry alone, no network. `--coderabbit`: `on|off <why>`, no repo = the bundle. `--mode`: `all` or
 # `first`, the order of a `{"mode", "reviewers"}` entry. `--runnable`: `<login> yes|no <why>` per configured row, a `slack:`
-# trigger `no` without this machine's credential; exit 3 where plugin/core cannot run. `coderabbitUntil`, a list, or an entry's
-# `coderabbit`, `reviewers`, `mode`, `waitMinutes`, `rounds` or `slack:#<channel>` trigger (posted by slack-trigger.sh,
+# trigger `no` without this machine's credential; exit 3 where plugin/core cannot run. `--next`: review-next.sh's `rv=`
+# states of a `first` list, no config read: `clear|threads|unread|last-round|gone <login>…` or `ask|wait <login>`.
+# `coderabbitUntil`, a list, or an entry's `coderabbit`, `reviewers`, `mode`, `waitMinutes`, `rounds` or `slack:#<channel>` trigger (posted by slack-trigger.sh,
 # never commented): plugin/core answers, today from RESOLVE_REVIEWER_TODAY. Exit 0 · 1 none · 2 unknown · 4 usage.
 # No --instance: $CLAUDE_PROJECT_DIR, $PWD or a marked worktree's bundle. SCHEMA.md → "Per-machine config overrides".
 set -uo pipefail
 unset CDPATH
 
-inst=""; repo=""; only=""; cr=""; ask=""
-usage() { echo "resolve-reviewer: $1 (usage: resolve-reviewer.sh [--instance DIR] [--configured|--coderabbit|--mode|--runnable] <org>/<repo>)" >&2; exit 4; }
+inst=""; repo=""; only=""; cr=""; ask=""; nexts=()
+usage() { echo "resolve-reviewer: $1 (usage: resolve-reviewer.sh [--instance DIR] [--configured|--coderabbit|--mode|--runnable] <org>/<repo> | --next <state>...)" >&2; exit 4; }
 unknown() { echo "resolve-reviewer: unknown: $1" >&2; exit 2; }
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -27,13 +29,15 @@ while [ $# -gt 0 ]; do
     --configured) only=yes; shift ;;
     --coderabbit) cr=yes; shift ;;
     --mode|--runnable) ask="$1"; shift ;;
-    -h|--help) sed -n '3,17p' "$0"; exit 0 ;;
+    --next) ask=--next; shift; nexts=("$@"); break ;;
+    -h|--help) sed -n '3,19p' "$0"; exit 0 ;;
     -*) usage "unknown flag $1" ;;
     *) [ -z "$repo" ] || usage "one repo at most"; repo="$1"; shift ;;
   esac
 done
-[ "$(printf '%s\n' "$only" "$cr" "$ask" | grep -c .)" -le 1 ] || usage "--configured, --coderabbit, --mode and --runnable are exclusive"
-{ [ -n "$cr" ] && [ -z "$repo" ]; } || printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' \
+[ "$(printf '%s\n' "$only" "$cr" "$ask" | grep -c .)" -le 1 ] || usage "--configured, --coderabbit, --mode, --runnable and --next are exclusive"
+[ "$ask" != --next ] || [ -z "$repo$inst" ] || usage "--next takes states only"
+[ "$ask" = --next ] || { [ -n "$cr" ] && [ -z "$repo" ]; } || printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' \
   || usage "not <org>/<repo>: '$repo'"
 command -v jq >/dev/null 2>&1 || unknown "jq is required"
 
@@ -54,28 +58,34 @@ if [ -z "$inst" ]; then
   fi
 fi
 
-cfg="$inst/instance.config.json"
-[ -r "$cfg" ] || unknown "$cfg is unreadable"
 self="${BASH_SOURCE[0]:-$0}"
 [ -L "$self" ] && self="$(readlink "$self" 2>/dev/null || printf '%s' "$self")"
 here="$(cd "$(dirname "$self")" 2>/dev/null && pwd)" && [ -f "$here/bundle-paths.sh" ] \
   || unknown "bundle-paths.sh not found beside this script"
 
-new="$(jq -rs '.[0] | objects | .coderabbitUntil != null or ([.reviewers | objects | .[]
-  | type == "array" or (type == "object" and (has("coderabbit") or has("reviewers") or has("mode") or has("waitMinutes") or has("rounds")
-      or ((.trigger | type) == "string" and (.trigger | startswith("slack:")))))] | any)' "$cfg" 2>/dev/null)"
+cfg="$inst/instance.config.json"
+if [ "$ask" = --next ]; then new=true
+else
+  [ -r "$cfg" ] || unknown "$cfg is unreadable"
+  new="$(jq -rs '.[0] | objects | .coderabbitUntil != null or ([.reviewers | objects | .[]
+    | type == "array" or (type == "object" and (has("coderabbit") or has("reviewers") or has("mode") or has("waitMinutes") or has("rounds")
+        or ((.trigger | type) == "string" and (.trigger | startswith("slack:")))))] | any)' "$cfg" 2>/dev/null)"
+fi
 if [ "$new" = true ]; then
   py="$("$here/loopd-python" 2>/dev/null)" || { [ "$ask" != --runnable ] || exit 3; false; } \
     || unknown "only plugin/core reads coderabbitUntil and a reviewers list, coderabbit, waitMinutes or rounds: no Python 3.15 or newer (loopd-python exit $?)"
   [ -f "$here/../core/__main__.py" ] || { [ "$ask" != --runnable ] || exit 3; false; } || unknown "only plugin/core reads coderabbitUntil and a reviewers list, coderabbit, waitMinutes or rounds, and plugin/core is missing"
   set -- --today "${RESOLVE_REVIEWER_TODAY:-$(date -u +%Y-%m-%d)}"
   if [ -n "$cr" ]; then set -- "$@" --coderabbit; elif [ -n "$only" ]; then set -- "$@" --configured
+  elif [ "$ask" = --next ]; then set -- --next ${nexts[@]+"${nexts[@]}"}
   elif [ -n "$ask" ]; then set -- "$@" "$ask"; fi
   ans="$("$py" -I -X "pycache_prefix=${XDG_CACHE_HOME:-${HOME:-}/.cache}/loopd/pycache" "$here/../core" \
     --instance "$inst" reviewer "$@" ${repo:+"$repo"} </dev/null 2>/dev/null)"
   case $? in
     0) printf '%s\n' "$ans"; exit 0 ;;
     1) [ -z "$only$ask" ] || exit 1 ;;
+    4) [ "$ask" != --next ] || usage "--next wants two or more <login>:<0-8>:<no|yes|expired|spent|unrunnable>"
+       unknown "plugin/core could not read the reviewers or coderabbitUntil key in $cfg" ;;
     *) unknown "plugin/core could not read the reviewers or coderabbitUntil key in $cfg" ;;
   esac
 elif [ -n "$cr" ]; then
