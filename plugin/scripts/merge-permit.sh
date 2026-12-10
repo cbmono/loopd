@@ -17,6 +17,8 @@ RESOLVE_AUTONOMY="$HERE/resolve-autonomy.sh"
 RECEIPT="$HERE/clearance-receipt.sh"
 HOLD="$HERE/merge-hold.sh"
 DEPS="$HERE/dependent-prs.sh"
+OWNER="$HERE/owning-project.sh"
+GRANT="$HERE/gate-file-grant.sh"
 
 # The tick, and nothing else. `review-clearance.sh` exit 0 is precondition 2's first half
 # and the qa-reviewer earns one on nearly every reviewed PR, so without this a
@@ -59,34 +61,11 @@ autonomy_file="$("$RESOLVE_AUTONOMY" --bundle "$bundle" 2>/dev/null)" || autonom
   refuse "no AUTONOMY.md — the yolo companion is not installed, so every project is \`gated\`"
 
 # 2. Which project owns this PR? Read from the BUNDLE's task documents — a pull request
-# cannot raise the autonomy of the project reviewing it. Only the frontmatter `pr:` field
-# counts; a task that merely mentions a PR in its prose owns nothing.
-repo_re="$(printf '%s' "$repo" | sed 's/[.+*?^$|]/\\&/g')"
-names_pr() { # <task doc> — 0 when its `pr:` field carries this PR's URL
-  awk '/^---[[:space:]]*$/ { fm++; if (fm == 2) exit; next }
-       fm == 1 && /^[A-Za-z_][A-Za-z0-9_-]*:/ { inpr = ($0 ~ /^pr:/) }
-       fm == 1 && inpr { print }' "$1" 2>/dev/null \
-    | grep -Eq "/$repo_re/pull/$pr([^0-9]|$)"
-}
-
-modes=""; owners=""
-for task in "$bundle"/projects/*/tasks/*.md; do
-  [ -f "$task" ] || continue
-  names_pr "$task" || continue
-  proj="${task%/tasks/*}"
-  case " $owners " in *" ${proj##*/} "*) continue ;; esac
-  owners="${owners:+$owners }${proj##*/}"
-  mode="$(sed -n 's/^autonomy:[[:space:]]*["'"'"']*\([A-Za-z0-9_-]*\).*/\1/p' "$proj/project.md" 2>/dev/null | head -1)"
-  [ -n "$mode" ] || mode="gated"
-  mode="$(printf '%s' "$mode" | tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz')"
-  case " $modes " in *" $mode "*) ;; *) modes="${modes:+$modes }$mode" ;; esac
-done
-
-[ -n "$owners" ] || refuse "no task document in this bundle names $repo#$pr, so no owning project resolves"
-case "$modes" in
-  *" "*) refuse "$repo#$pr is named by projects in different autonomy modes ($owners: $modes) — refusing rather than taking the first match" ;;
-esac
-mode="$modes"
+# cannot raise the autonomy of the project reviewing it. owning-project.sh is the one resolver.
+[ -x "$OWNER" ] || refuse "owning-project.sh is missing, so no owning project can be resolved"
+own="$("$OWNER" --bundle "$bundle" --repo "$repo" --pr "$pr" 2>/dev/null)" \
+  || refuse "${own:-no owning project resolves for $repo#$pr}"
+mode="${own%%$'\t'*}"; owners="${own#*$'\t'}"
 
 # 3. Does that mode DELEGATE THE MERGE, per the capability file itself? Nothing in the
 # call, the environment or the PR can assert it.
@@ -104,6 +83,13 @@ fi
 unrev=(); [ "$mode" = yolo ] && unrev=(--unreviewed)
 receipt_err="$("$RECEIPT" verify ${unrev[@]+"${unrev[@]}"} --criteria --bundle "$bundle" --repo "$repo" --pr "$pr" --head "$head" 2>&1)" \
   || refuse "${receipt_err:-no clearance record for $repo#$pr at $head}"
+
+# 4b. A receipt marking a GATE_FILES hit is the gate-file merge (AUTONOMY.md, "A gate-file PR").
+if "$RECEIPT" gate-files --bundle "$bundle" --repo "$repo" --pr "$pr" --head "$head" 2>/dev/null; then
+  [ -x "$GRANT" ] || refuse "gate-file-grant.sh is missing, so the gate-file merge cannot be decided"
+  grant_err="$("$GRANT" verify --bundle "$bundle" --repo "$repo" --pr "$pr" 2>/dev/null)" \
+    || refuse "$repo#$pr edits merge-gate files — ${grant_err:-gate-file-grant.sh could not answer}; the human merges"
+fi
 
 # 5. No live role session and no hand-off open at this head (AUTONOMY.md precondition 6).
 [ -x "$HOLD" ] || refuse "merge-hold.sh is missing, so no session or hand-off hold can be read"

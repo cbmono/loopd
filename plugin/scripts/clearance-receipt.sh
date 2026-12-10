@@ -4,17 +4,20 @@
 # were checked against, so the PreToolUse hook can read them OFFLINE.
 #
 #   clearance-receipt.sh record <script> [--kind internal|external] [--fail [--at YYYY-MM-DDTHH:MM:SSZ]] --repo O/R --pr N --head SHA [--bundle DIR]
+#   clearance-receipt.sh record required-checks.sh --gate-files --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record pr-body-clearance.sh --criteria M --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record review-next.sh --unreviewed last-round|qa-head|qa-zero|zero-zero --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record merge-hold.sh --hold clear|live|hand-off|concern|unknown --mark M --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record dependent-prs.sh --dependents clear|dependent|unknown --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh verify [--unreviewed] [--criteria] --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh path   --repo O/R --pr N --head SHA [--bundle DIR]
+#   clearance-receipt.sh gate-files --repo O/R --pr N --head SHA [--bundle DIR]
 #
 # Exit: 0 recorded / complete / printed · 1 absent or incomplete · 2 usage, or no bundle.
 # `record` never fails a caller: outside a bundle it exits 0 having written nothing.
 # An `--unreviewed` line is read only by `verify --unreviewed` (merge-permit.sh, `yolo` only).
 # `verify --criteria` also needs the pr-body-clearance.sh pass to carry `criteria=0` (precondition 3).
+# `gate-files`: 0 when the required-checks.sh pass at this head is marked `gate-files`, else 1.
 # Reasoning: ai-bridge-v3/task-044, loopd-papercuts/task-010, loopd-papercuts/task-005.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
@@ -28,15 +31,15 @@ CHECKER="pr-verdict-clearance.sh"
 KEEP_DAYS=14
 
 usage() {
-  sed -n '5,13p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '5,15p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
 mode="${1:-}"; [ $# -gt 0 ] && shift
-script=""; kind=""; result=pass; unrev=""; stamp=""; mark=""; crit=""
+script=""; kind=""; result=pass; unrev=""; stamp=""; mark=""; crit=""; gate=""
 case "$mode" in
   record) script="${1:-}"; [ -n "$script" ] || usage; shift ;;
-  verify|path) ;;
+  verify|path|gate-files) ;;
   *) usage ;;
 esac
 
@@ -69,6 +72,7 @@ while [ $# -gt 0 ]; do
         verify) crit=yes; shift ;;
         *) usage ;;
       esac ;;
+    --gate-files) [ "$mode" = record ] && [ "$script" = required-checks.sh ] || usage; gate=" gate-files"; shift ;;
     --mark)   [ "$mode" = record ] && [ $# -ge 2 ] || usage; mark="$(printf '%s' "$2" | tr -c 'A-Za-z0-9.,-' '-')"; shift 2 ;;
     -h|--help) usage ;;
     *) usage ;;
@@ -80,6 +84,7 @@ done
 # Only a fail line may carry --at: a backdated pass or a forward-dated waiver line clears.
 [ -z "$stamp" ] || [ "$result" = fail ] || usage
 [ "$mode" != record ] || [ -z "$crit" ] || [ "$result" = pass ] || usage
+[ -z "$gate" ] || [ "$result" = pass ] || usage
 case "$repo" in */*) ;; *) usage ;; esac
 case "$pr" in ''|*[!0-9]*) usage ;; esac
 [ -n "$head" ] || usage
@@ -112,6 +117,13 @@ case "$mode" in
   path)
     printf '%s\n' "$file"
     [ -f "$file" ]
+    exit $?
+    ;;
+
+  gate-files)
+    [ -f "$file" ] && grep -qx "head $head" "$file" || exit 1
+    awk '$1 == "pass" && $2 == "required-checks.sh" { for (i = 4; i <= NF; i++) if ($i == "gate-files") f = 1 } END { exit !f }' \
+      "$file" 2>/dev/null
     exit $?
     ;;
 
@@ -182,7 +194,7 @@ EOF
       [ -f "$file" ] && awk '$1 ~ /^(pass|fail|last-round|qa-head|qa-zero|zero-zero|clear|live|hand-off|concern|dependent|unknown)$/ &&
         !($2 == s && ($4 == "external" ? "external" : "internal") == k)' \
         s="$script" k="${kind:-internal}" "$file"
-      printf '%s %s %s%s\n' "$result" "$script" "$stamp" "${kind:+ $kind}${mark:+ $mark}${crit:+ $crit}"
+      printf '%s %s %s%s\n' "$result" "$script" "$stamp" "${kind:+ $kind}${mark:+ $mark}${crit:+ $crit}$gate"
     } > "$tmp" 2>/dev/null && mv -f "$tmp" "$file" 2>/dev/null
     rm -f "$tmp" 2>/dev/null
     find "$dir" -type f -mtime "+$KEEP_DAYS" -delete 2>/dev/null
