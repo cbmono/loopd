@@ -10,6 +10,7 @@ from typing import Literal
 import awaiting
 import config
 import forge
+import slack
 import state
 from effects import Effects
 
@@ -105,6 +106,10 @@ def forge_verb(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> 
     return Result(*forge.lines(fx, instance, args[1:]))
 
 
+def slack_verb(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Result:
+    return Result(*slack.run(fx, instance, args))
+
+
 def read_state(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Result:
     return Result(*state.dump_all(fx, args))
 
@@ -126,4 +131,5 @@ VERBS: dict[str, Verb] = {
     "state": Verb(read_only=True, run=read_state),
     "render": Verb(read_only=True, run=render),
     "export": Verb(read_only=False, run=export),
+    "slack": Verb(read_only=False, run=slack_verb),
 }
