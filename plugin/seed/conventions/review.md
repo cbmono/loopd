@@ -10,7 +10,8 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
   everything it made you change, get CI green, and only then post
   the repo's review trigger** — the third field `resolve-reviewer.sh <org>/<repo>` prints:
   `@coderabbitai review` for CodeRabbit, else the repo's `reviewers` entry's trigger — a list prints a
-  row per reviewer, and the tick posts each trigger `review-next.sh` names, once per head. With
+  row per reviewer, and the tick posts each trigger `review-next.sh` names, once per head, waiting on each
+  for its `waitMinutes`, else `reviewerWaitMinutes`. With
   CodeRabbit off — `coderabbitUntil` on or after its date, or the entry's `"coderabbit": false` —
   it prints `qa qa-reviewer -`: post nothing; a CodeRabbit review already at the head still counts. A review of a head that moves ten minutes later is a spent
   review that clears nothing — `review-clearance.sh` answers **exit 4 (stale)** for it,
