@@ -2017,11 +2017,12 @@ rule_yolo_promote() {
     [ -n "$stage" ] || continue
     if _yp_runs "$stage" yolo-promote.sh; then
       if [ "$tick" = 1 ]; then
-        [ -n "$want" ] || want="$(bash "${CLAUDE_PLUGIN_ROOT:-${_self%/hooks/*}}/scripts/yolo-promote-path.sh" --bundle "$INSTANCE_ROOT" 2>/dev/null | head -n1)"
-        first="$(tokens_of "$stage" | head -n1)"
-        [ -n "$want" ] && [ "$first" = "$want" ] && continue
+        [ -n "$want" ] || want="$(bash "${CLAUDE_PLUGIN_ROOT:-${_self%/hooks/*}}/scripts/yolo-promote-path.sh" --bundle "$INSTANCE_ROOT" 2>/dev/null | tr '\n' ' ')"
+        first="$(tokens_of "$stage" | head -n3 | tr '\n' ' ')"
+        [ "$(tokens_of "$stage" | wc -l | tr -d ' ')" = 4 ] && [ -n "${want// }" ] \
+          && [ "$first" = "${want%% *} --core ${want#* }" ] && continue
       fi
-      printf '`yolo-promote.sh` writes `ready` for the loop, so only the top-level `%s:project-manager` tick runs it, and only as the companion path `yolo-promote-path.sh` prints (no `bash` in front, no copy). Leave the draft on its promote row: the owner types `prom`.' "${PLUGIN_NAME:-<plugin>}"
+      printf '`yolo-promote.sh` writes `ready` for the loop, so only the top-level `%s:project-manager` tick runs it, and only as `<script> --core <root> <task-doc>` on the two paths `yolo-promote-path.sh` prints (no `bash` in front, no copy). Leave the draft on its promote row: the owner types `prom`.' "${PLUGIN_NAME:-<plugin>}"
       return 0
     fi
     [ "$tick" = 1 ] && continue

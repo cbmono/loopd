@@ -28,13 +28,13 @@ done
 root="$(pwd -P)"; [ -f "$root/instance.config.json" ] || { echo "yolo-promote: run from a bundle root" >&2; exit 2; }
 self="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." 2>/dev/null && pwd -P)" || exit 2
 
-for s in promote-permit.sh resolve-autonomy.sh verified-facts.sh commit-as.sh; do
+core="$(cd "$core" 2>/dev/null && pwd -P)" || refuse "no core plugin root at $core"
+for s in promote-permit.sh yolo-promote-path.sh verified-facts.sh commit-as.sh; do
   [ -f "$core/scripts/$s" ] || refuse "core's $s is missing under $core, so no promotion can be permitted"
 done
-resolved="$(bash "$core/scripts/resolve-autonomy.sh" --bundle "$root" 2>/dev/null)" || resolved=""
-resolved="$(cd "$(dirname "$resolved")" 2>/dev/null && pwd -P)/$(basename "$resolved")"
-[ "$resolved" = "$self/companion/AUTONOMY.md" ] || \
-  refuse "resolve-autonomy.sh resolves ${resolved:-no AUTONOMY.md}, not this companion's, so this copy may not promote"
+located="$(bash "$core/scripts/yolo-promote-path.sh" --bundle "$root" 2>/dev/null)" || located=""
+[ "$located" = "$self/scripts/yolo-promote.sh"$'\n'"$core" ] || \
+  refuse "core's yolo-promote-path.sh does not resolve this copy and $core, so this copy may not promote"
 
 [ -f "$task" ] || refuse "$task: no task document there"
 abs="$(cd "$(dirname "$task")" && pwd -P)/$(basename "$task")"; name="$(basename "$abs" .md)"

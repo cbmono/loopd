@@ -29,7 +29,8 @@ enforcement hook would fire it twice in every session on the machine.
 
 **The tick runs `yolo-promote.sh` in auto mode, so it needs one operator allow rule**, which
 `/loopd:init` prints and never writes (a plugin does not grant itself a bypass):
-`Bash(<that pwd -P path> *)` in the bundle's `.claude/settings.local.json`. It names one
+`Bash(<script> --core <core root> *)`, both on the `pwd -P` paths `yolo-promote-path.sh` prints, in the
+bundle's `.claude/settings.local.json`. It names one
 version, so add it again after each `loopd-yolo` update; `/loopd:welcome check` says when it
 is missing. Without it the auto-mode classifier judges each call, and a refused promotion
 leaves the draft on the owner's promote row.

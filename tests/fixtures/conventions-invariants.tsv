@@ -32,7 +32,7 @@ role-signature	**Exempt:** a PR body, and the tick's bare `@coderabbitai review`
 never-home-dir	**Every file you write has a home inside the project, and `~` is never one of them.**	authority gate
 # project-manager.md's invariants (leaner-prompts/task-003): a source starting `pm ` is read
 # against plugin/agents/project-manager.md ALONE, never a tick-steps/ file.
-pm-never-ready	**Never set a task to `ready`, whatever a project's `autonomy` says.**	pm gate
+pm-never-ready	**Never write `ready` yourself.**	pm gate
 pm-never-merge	**Never merge a PR.**	pm gate
 pm-own-work	**Dispatch only your own human's work.**	pm gate
 pm-read-only	**Another human's project is read-only for your tick.**	pm gate

@@ -181,6 +181,8 @@ TICK="$PN:project-manager"; RUN="$YP --core $CORE $T"
 ok "the top-level tick on the pwd -P path -> allow"   "$(verdict "$TICK" "" "$RUN")" allow
 ok "…on the registry spelling (a space) -> deny"      "$(verdict "$TICK" "" "\"$SP/loopd-yolo/9.9.9/scripts/yolo-promote.sh\" --core $CORE $T")" deny:yolo_promote
 ok "…through bash -> deny"                             "$(verdict "$TICK" "" "bash $RUN")" deny:yolo_promote
+ok "…with another --core -> deny"                      "$(verdict "$TICK" "" "$YP --core $TMP/fake $T")" deny:yolo_promote
+ok "…with an extra argument -> deny"                   "$(verdict "$TICK" "" "$RUN extra")" deny:yolo_promote
 ok "…a bundle-local copy -> deny"                      "$(verdict "$TICK" "" "$B/scripts/yolo-promote.sh --core $CORE $T")" deny:yolo_promote
 ok "a role agent -> deny"                              "$(verdict "$PN:software-engineer" "" "$RUN")" deny:yolo_promote
 ok "a project-manager subagent (agent_id) -> deny"     "$(verdict "$TICK" a1 "$RUN")" deny:yolo_promote
@@ -219,7 +221,7 @@ sed -i.bak 's/^autonomy: yolo$/autonomy: gated/' "$B/projects/demo/project.md"; 
 ok "…and still defers it under gated"                    "$(has "$(prom_row)" 'deferred by grant')" yes
 
 echo "== /loopd:init prints the allow rule and never writes it; /loopd:welcome check names it absent =="
-RULE="Bash($YP *)"
+RULE="Bash($YP --core $CORE *)"
 ok "yolo-promote-path.sh --rule names the pwd -P path" "$(bash "$S/yolo-promote-path.sh" --bundle "$B" --rule)" "$RULE"
 I="$TMP/stamp"; mkdir -p "$I" "$TMP/home"; git -C "$I" init -q
 stamp() { HOME="$TMP/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TMP/home/none" bash "$S/init-bundle.sh" --verbose "$I" </dev/null 2>&1; }
@@ -231,7 +233,9 @@ ok "welcome check names it absent, with the edit"      "$(chk | grep -cxF "    a
 python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d.setdefault("permissions",{}).setdefault("allow",[]).append(sys.argv[2]); json.dump(d,open(p,"w"),indent=2)' \
   "$I/.claude/settings.local.json" "$RULE"
 ok "once the operator adds it, welcome check is quiet" "$(chk | grep -c 'yolo-promote.sh is absent')" 0
-ok "…and the stamp keeps it"                           "$(stamp | grep -c 'keep  yolo promotion rule')" 1
+SOUT="$(stamp)"
+ok "…and the stamp keeps it"                           "$(grep -c 'keep  yolo promotion rule' <<<"$SOUT")" 1
+[ "$(grep -c 'keep  yolo promotion rule' <<<"$SOUT")" = 1 ] || grep -iE 'yolo|allow' <<<"$SOUT" | sed 's/^/        | /'
 registry ""
 ok "no companion: the stamp names no rule"             "$(stamp | grep -c 'yolo-promote')" 0
 registry "$SP/loopd-yolo/9.9.9"

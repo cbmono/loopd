@@ -1097,7 +1097,8 @@ fi
 
 # 1e'. THE YOLO PROMOTION RULE — printed, never written: a plugin does not grant itself a bypass.
 yp_rc=0; yp_rule="$(bash "$BIN_DIR/yolo-promote-path.sh" --bundle "$TARGET" --rule 2>/dev/null)" || yp_rc=$?
-if [ "$yp_rc" = 0 ] && grep -qF "\"$yp_rule\"" "$AL_FILE" "$TARGET/.claude/settings.json" 2>/dev/null; then
+yp_have="$(bg_list "$AL_FILE" allow; bg_list "$TARGET/.claude/settings.json" allow)"
+if [ "$yp_rc" = 0 ] && grep -qxF -- "$yp_rule" <<<"$yp_have"; then
   echo "  keep  yolo promotion rule (.claude/settings.local.json already allows yolo-promote.sh)"
 elif [ "$yp_rc" = 0 ]; then
   echo "  note  the tick promotes yolo-clean drafts through the yolo companion's yolo-promote.sh; this stamp never"

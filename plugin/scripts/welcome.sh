@@ -1160,7 +1160,17 @@ check_script_rules() {
   local y=0 r=0 yr yrc=0
   _warned=0
   yr="$(bash "$BIN/yolo-promote-path.sh" --bundle "$ROOT" --rule 2>/dev/null)" || yrc=$?
-  if [ "$yrc" = 0 ] && ! grep -qF "\"$yr\"" "$ROOT/.claude/settings.local.json" "$ROOT/.claude/settings.json" 2>/dev/null; then
+  if [ "$yrc" = 0 ] && command -v python3 >/dev/null 2>&1 && ! python3 - "$yr" "$ROOT/.claude/settings.local.json" "$ROOT/.claude/settings.json" <<'PY' 2>/dev/null
+import json,sys
+for p in sys.argv[2:]:
+    try: d=json.load(open(p))
+    except Exception: continue
+    perms=d.get("permissions") if isinstance(d,dict) else None
+    allow=perms.get("allow") if isinstance(perms,dict) else None
+    if isinstance(allow,list) and sys.argv[1] in allow: sys.exit(0)
+sys.exit(1)
+PY
+  then
     warn "script rules: the rule for the installed loopd-yolo's yolo-promote.sh is absent, so the auto-mode classifier judges each promotion"
     printf '    absent  %s\n' "$yr"
     hint "add it to permissions.allow in .claude/settings.local.json (never written for you); after a loopd-yolo update, replace the old version's"
