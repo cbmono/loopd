@@ -12,8 +12,10 @@
 #                             other mode runs one only when a changed path names it
 #   --jobs N                  harnesses in parallel; `# serial` runs alone. Default: half the
 #                             CPUs locally (LOOPD_TEST_JOBS overrides), all of them under --ci
-#   --shard I/N               run the Ith of N consecutive parts of the selection: the
-#                             parts are disjoint, in file order, and together are all of it
+#   --shard I/N               run the Ith of N consecutive parts of the selection, cut by
+#                             harness-seconds (tests/harness-seconds.tsv): the parts are
+#                             disjoint, in file order, and together are all of it
+#   --plan N                  print each of N parts' harness count and weighted seconds, run nothing
 #   --gate                    the verdict over a sharded run, from SHARD_RESULT and
 #                             SHARD_REPORTS: exit 1 unless every shard succeeded and
 #                             together they ran the whole selection
@@ -93,13 +95,20 @@ HARNESS_TIMEOUT_DEEP="${HARNESS_TIMEOUT_DEEP:-1800}"
 SUITE_BUDGET_S="${SUITE_BUDGET_S:-2000}"
 HARNESS_WARN_S="${HARNESS_WARN_S:-300}"
 
-usage() { sed -n '3,28p' "$0" | sed 's/^#\{1,\} \{0,1\}//'; }
+# The shard cut's weights: `<seconds><TAB>tests/<name>.test.sh`, one line per harness, from one
+# full CI run. An unlisted harness weighs the median, a listed one that is gone is ignored, and
+# no file at all is an even cut by count. Regenerate from a green full run on main:
+#   gh run view <run-id> --repo cbmono/loopd --log | sed -nE 's/.*-- (tests\/[^ ]+\.test\.sh) took ([0-9]+)s.*/\2\t\1/p' | LC_ALL=C sort -t "$(printf '\t')" -k2,2 -u > tests/harness-seconds.tsv
+WEIGHTS="tests/harness-seconds.tsv"
+
+usage() { sed -n '3,30p' "$0" | sed 's/^#\{1,\} \{0,1\}//'; }
 
 mode=changed
 base=""
 jobs=""
 one=""
 shard=""
+plan=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --all)     mode=all ;;
@@ -111,6 +120,9 @@ while [ $# -gt 0 ]; do
     --shard)   shift; shard="${1:-}"
                [ -n "$shard" ] || { echo "run.sh: --shard wants I/N with 1 <= I <= N, got no value" >&2; usage >&2; exit 2; } ;;
     --gate)    mode=gate ;;
+    --plan)    shift; plan="${1:-}"
+               case "$plan" in ''|0|*[!0-9]*) echo "run.sh: --plan wants a shard count N >= 1, got '${1:-}'" >&2; exit 2 ;; esac
+               shard="1/$plan" ;;
     --run-one) shift; one="${1:-}"; mode=run-one ;;   # internal: one harness, for the pool
     --base)    shift; base="${1:-}" ;;
     -h|--help) usage; exit 0 ;;
@@ -403,14 +415,45 @@ for f in "${files[@]}"; do
   kept+=("$f")
 done
 selected="${#kept[@]}"
-serial=(); par=(); files=(); at=0
+serial=(); par=(); files=()
+# The cut: the smallest cap any consecutive split into shard_n parts can keep under, filled
+# greedily in file order, leaving at least one harness for each shard still to come.
+cut_shards() { # <N> <weights file> < harness list -> "<shard> <weight> <harness>" per line
+  awk -v N="$1" -v W="$2" '
+    BEGIN { while ((getline l < W) > 0) { split(l, a, "\t"); if (a[1] ~ /^[0-9]+$/ && a[2] != "") w[a[2]] = a[1] + 0 } }
+    { f[++n] = $0; if ($0 in w) v[++m] = w[$0] }
+    function parts(cap,   i, s, acc) { s = 1; acc = 0
+      for (i = 1; i <= n; i++) { if (acc > 0 && acc + x[i] > cap) { s++; acc = 0 } acc += x[i] }
+      return s }
+    END {
+      if (n == 0) exit
+      for (i = 2; i <= m; i++) for (j = i; j > 1 && v[j-1] > v[j]; j--) { t = v[j]; v[j] = v[j-1]; v[j-1] = t }
+      med = (m == 0) ? 1 : (m % 2 ? v[(m+1)/2] : int((v[m/2] + v[m/2+1]) / 2))
+      tot = 0; mx = 0
+      for (i = 1; i <= n; i++) { x[i] = (f[i] in w) ? w[f[i]] : med; tot += x[i]; if (x[i] > mx) mx = x[i] }
+      if (tot == 0) { for (i = 1; i <= n; i++) print int((i - 1) * N / n) + 1, 0, f[i]; exit }
+      lo = mx; hi = tot
+      while (lo < hi) { mid = int((lo + hi) / 2); if (parts(mid) <= N) hi = mid; else lo = mid + 1 }
+      s = 1; acc = 0
+      for (i = 1; i <= n; i++) {
+        if (i > 1 && s < N && ((acc > 0 && acc + x[i] > lo) || n - i + 1 <= N - s)) { s++; acc = 0 }
+        acc += x[i]; print s, x[i], f[i]
+      }
+    }'
+}
 if [ "$selected" -gt 0 ]; then
-  for f in "${kept[@]}"; do
-    at=$((at + 1))
-    [ $(( (at - 1) * shard_n / selected + 1 )) -eq "$shard_i" ] || continue
+  cutlist="$(printf '%s\n' "${kept[@]}" | cut_shards "$shard_n" "$WEIGHTS")"
+  if [ -n "$plan" ]; then
+    awk -v N="$shard_n" '{ c[$1]++; s[$1] += $2 } END { for (i = 1; i <= N; i++) printf "shard %d/%d: %d harness(es), %d weighted seconds\n", i, N, c[i], s[i] }' <<<"$cutlist"
+    exit 0
+  fi
+  heavy=""
+  while read -r s_i s_w f; do
+    [ "$s_i" -eq "$shard_i" ] || continue
     files+=("$f")
-    if declares serial "$f"; then serial+=("$f"); else par+=("$f"); fi
-  done
+    if declares serial "$f"; then serial+=("$f"); else heavy="${heavy}${s_w} ${f}"$'\n'; fi
+  done <<<"$cutlist"
+  while read -r _ f; do [ -z "$f" ] || par+=("$f"); done <<<"$(printf '%s' "$heavy" | sort -s -k1,1nr)"
 fi
 
 [ "$iced_skipped" -eq 0 ] || echo "== $iced_skipped '# iced' harness(es) not run: their subject is on hold and no changed path names them — tests/run.sh --iced and the nightly workflow run them =="
