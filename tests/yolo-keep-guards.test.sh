@@ -130,8 +130,7 @@ echo "== …and every other commit goes through =="
 setup "$(cfg '["gate"]')"
 ok "an agent edits another key, the list unchanged"       "$(pm '{"authorEmail": "t@example.com", "maxPrLoc": 900, "yoloKeepGuards": ["gate"]}')" 'allow ["gate"]'
 setup "$(cfg '["gate", "spend"]')"
-ok "an agent reformats the list, the value unchanged"     "$(pm '{"authorEmail": "t@example.com", "yoloKeepGuards": [ "gate",
-  "spend" ]}')" 'allow ["gate", "spend"]'
+ok "an agent reformats the list, the value unchanged"     "$(pm "$(printf '{"authorEmail": "t@example.com",\n  "yoloKeepGuards": [ "gate",\n    "spend" ]}')")" 'allow ["gate", "spend"]'
 setup "$(cfg)"
 ok "an agent edits a config with no key"                  "$(pm '{"authorEmail": "t@example.com", "maxPrLoc": 900}')" "allow absent"
 setup
