@@ -158,7 +158,7 @@ case "$mode" in
     if [ -n "$sess" ]; then
       state="$(bash "$HERE/agent-sessions.sh" state "$sess" 2>/dev/null)" || { echo "park-session: agent-sessions.sh state $sess unknown, nothing written" >&2; exit 2; }
       live=""
-      case "$state" in working|blocked) live="$state" ;; esac
+      case "$state" in done|gone|stopped|completed|cancelled|failed|error|exited) ;; *) live="$state" ;; esac
       if [ -z "$live" ]; then
         bash "$HERE/agent-sessions.sh" worker "$sess" >/dev/null 2>&1; wrc=$?
         case $wrc in 0) live=worker ;; 1) ;; *) echo "park-session: agent-sessions.sh worker $sess unknown, nothing written" >&2; exit 2 ;; esac

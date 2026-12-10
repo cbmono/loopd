@@ -118,6 +118,16 @@ ok "a live session refuses: exit 1, blocked, session back: working" "$rc|$(fm j 
 mkdir -p "$B/.loopd"; : > "$TMP/aw.md"; bash "$SC/build-awaiting.sh" --instance "$B" --out "$TMP/aw.md" >/dev/null 2>&1
 ok "…and the row says session back, with no fresh-round recommendation" \
    "$(grep '\[j\]' "$TMP/aw.md" | grep -c 'parked: session back: working · \[r#7\]')|$(grep '\[j\]' "$TMP/aw.md" | grep -c recommended)" "1|0"
+for st in idle waiting; do
+  task "j$st" ready "[]" "$P"$'\n'"$R"$'\n'; listing "$SID" "$st"
+  bash "$PS" recheck "$T/j$st.md" >/dev/null; rc=$?
+  ok "a session reading $st is live (D45): exit 1, blocked, session back: $st" "$rc|$(fm "j$st" status)|$(grep -c " parked: session back: $st on $SID" "$T/j$st.md")" "1|blocked|1"
+done
+for st in $(sed -n 's/^TERMINAL="\(.*\)"$/\1/p' "$SC/agent-sessions.sh"); do
+  task jt ready "[]" "$P"$'\n'"$R"$'\n'; listing "$SID" "$st"
+  bash "$PS" recheck "$T/jt.md" >/dev/null; rc=$?
+  ok "a session agent-sessions.sh calls terminal ($st) is not live: exit 0, ready" "$rc|$(fm jt status)" "0|ready"
+done
 listing "$SID" done
 task k ready "[]" "$P"$'\n'"$R"$'\n'; echo "$URL merged" > "$S/list.merged"
 bash "$PS" recheck "$T/k.md" >/dev/null; rc=$?
