@@ -956,6 +956,21 @@ anything a human could answer, which is why it alone is stopped without one — 
 other `waitingFor` prompt would park a fresh round too, so it stays the human's — once per round, and a second
 stall goes to `stall-counter.sh`.
 
+**A lost session is parked `blocked`, PR or not.** On 2026-12-09 two tasks lost their
+sessions (an account switch, a usage limit) with draft PRs open; step 4 left them
+`in-progress` because a PR existed, `build-awaiting.sh` rows only `blocked`, and
+`AWAITING.md` read "Nothing needs you". So `park-session.sh park` parks a `ready` or
+`in-progress` task with an empty `pr:` whatever its branch holds (an `in-review` task keeps
+its review and merge path), writing one note:
+`- <read time> parked: agent-sessions.sh full exit <1|2> on <session>[ · <pr url> <draft|open> · checks <pass|fail|pending|unknown>]`
+(` · pr unknown` when the list could not be read). The unblock row uses it only while it is
+the newest of the task's blockers — after the last `unblocked —` stamp and any stall
+escalation — so a later block never shows a stale PR. The owner's unblock is the fresh
+round: the tick never re-dispatches a lost session on its own, because an account switch
+can bring it back and two agents would push to one branch. That is also why
+`park-session.sh recheck` runs before that round: a live session re-parks it as
+`session back: <state>`, a merged PR goes `in-review`, a closed one stays `blocked`.
+
 **Why a recorded `blocked` is the tick's, and an unrecorded one is not.** Measured
 2026-10-15 on CLI 2.1.296: a session whose turn ended normally, with a final message
 addressed to the human, is also `blocked` — its job record (`~/.claude/jobs/<id>/state.json`)

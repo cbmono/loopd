@@ -101,6 +101,20 @@ ok "…and the unblock is committed"           "$(git -C "$B" log -1 --format=%s
 ok "…and it reached the remote"              "$(git -C "$B.git" log -1 --format=%s main)" "docs: unblock task-001-x"
 
 echo
+echo "== PARKED: a lost session's task returns to ready on its kept branch, and step 3 can dispatch it =="
+B="$(fixture parked blocked)"
+sed -i.bak 's#^status: blocked$#status: blocked\nkind: build\nworktree: /wt/task-001-x\nbranch: fix/task-001-x#' "$B/$TASK_REL" && rm -f "$B/$TASK_REL.bak"
+printf -- '- 2026-12-09T12:00:00Z parked: agent-sessions.sh full exit 2 on abc · https://github.com/o/r/pull/7 draft · checks fail\n' >> "$B/$TASK_REL"
+printf -- '---\ntype: Project\ntitle: "P"\nkind: build\nstatus: active\n---\n' > "$B/projects/p/project.md"
+git -C "$B" add -A && git -C "$B" commit -qm parked && git -C "$B" push -q
+OUT="$(run "$B" 2>&1)"
+ok "the show path names the parked note as the blocker" "$(printf '%s' "$OUT" | grep -c '^Last blocker: - .* parked: .*pull/7 draft · checks fail$')" 1
+OUT="$(run "$B" --decision fresh round 2>&1)"; RC=$?
+ok "the owner's unblock exits 0 and the task is ready" "$RC|$(field "$B" status)" "0|ready"
+ok "…with worktree: and branch: unchanged" "$(field "$B" worktree)|$(field "$B" branch)" "/wt/task-001-x|fix/task-001-x"
+ok "…and dispatchable-ready.sh lists it" "$(bash "$REPO/plugin/scripts/dispatchable-ready.sh" --instance "$B")" "/$TASK_REL"
+
+echo
 echo "== RETRY: a failed write leaves no note behind, so a retry records the decision once =="
 B="$(fixture retry blocked)"
 D="$B/$(dirname "$TASK_REL")"
