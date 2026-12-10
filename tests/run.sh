@@ -447,11 +447,13 @@ if [ "$selected" -gt 0 ]; then
     awk -v N="$shard_n" '{ c[$1]++; s[$1] += $2 } END { for (i = 1; i <= N; i++) printf "shard %d/%d: %d harness(es), %d weighted seconds\n", i, N, c[i], s[i] }' <<<"$cutlist"
     exit 0
   fi
-  while read -r s_i _ f; do
+  heavy=""
+  while read -r s_i s_w f; do
     [ "$s_i" -eq "$shard_i" ] || continue
     files+=("$f")
-    if declares serial "$f"; then serial+=("$f"); else par+=("$f"); fi
+    if declares serial "$f"; then serial+=("$f"); else heavy="${heavy}${s_w} ${f}"$'\n'; fi
   done <<<"$cutlist"
+  while read -r _ f; do [ -z "$f" ] || par+=("$f"); done <<<"$(printf '%s' "$heavy" | sort -s -k1,1nr)"
 fi
 
 [ "$iced_skipped" -eq 0 ] || echo "== $iced_skipped '# iced' harness(es) not run: their subject is on hold and no changed path names them — tests/run.sh --iced and the nightly workflow run them =="
