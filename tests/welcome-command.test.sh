@@ -883,7 +883,7 @@ ok "a stray folder ⇒ one line printing the --stray command" \
    "$(sout | grep -c '^⚠ stray folder projects/gone/: .*close-project-folder.sh gone --stray --apply$')" 1
 mkdir -p "$SI/projects/held/tasks"; : > "$SI/projects/held/tasks/t.md"
 ok "a still-refused folder ⇒ one line: commit it or restore its project.md, never moved" \
-   "$(sout | grep -c '^⚠ projects/held/ has no readable project.md and its work is tracked, untracked or a task document: commit it or restore its project.md — never moved by loopd$')" 1
+   "$(sout | grep -c '^⚠ projects/held/ has no readable project.md and its work is tracked, untracked or a task document: commit it or restore its project.md — never moved by '"$PN"'$')" 1
 ok "…each folder one line, the live project none" "$(sout | grep -c '^⚠')/$(sout | grep -c 'projects/live')" 2/0
 
 printf '\npass=%s fail=%s\n' "$pass" "$fail"

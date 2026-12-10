@@ -1569,7 +1569,7 @@ check_stray_folders() {
     if stray_folder "$ROOT" "$s"; then
       warn "stray folder projects/$s/: a closed project's ignored leftovers — move them: cd $ROOT && bash $BIN/close-project-folder.sh $s --stray --apply"
     else
-      warn "projects/$s/ has no readable project.md and its work is tracked, untracked or a task document: commit it or restore its project.md — never moved by loopd"
+      warn "projects/$s/ has no readable project.md and its work is tracked, untracked or a task document: commit it or restore its project.md — never moved by ${PLUGIN_NAME}"
     fi
   done
   [ "$n" -gt 0 ] || good "projects/ folders: none stray, none without a project.md"
