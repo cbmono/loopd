@@ -367,8 +367,8 @@ FX="$TMP/fx"; mkdir -p "$FX" && G init -q --bare -b main "$FX/remote.git"
 B="$FX/b"; mkdir -p "$B" && cd "$B" || exit 2
 mk() { mkdir -p "$(dirname "$1")"; printf -- '---\ntype: %s\ntitle: x\nstatus: %s\ntimestamp: 2026-01-01T00:00:00Z\n%s---\nbody\n' "$2" "$3" "${4:-}" > "$1"; }
 proj() { mk "projects/$1/project.md" Project active; mk "projects/$1/tasks/task-001-a.md" Task done; }
-echo '{}' > instance.config.json; printf 'tmp/\n' > .gitignore
-for p in alpha beta gamma delta epsilon solo; do proj "$p"; done
+echo '{}' > instance.config.json; printf 'tmp/\n.env\nlocal/\n' > .gitignore
+for p in alpha beta gamma delta epsilon solo zeta eta; do proj "$p"; done
 mk projects/keep/project.md Project active
 mk projects/keep/tasks/task-001-k.md Task ready 'depends_on: [ /projects/gamma/tasks/task-001-a.md ]
 '
@@ -451,6 +451,31 @@ ok "…and no push"                                  "$(remote_head)" "$remote_b
 echo rerun > tmp/close-project/mode; close gamma; rb validate gamma
 ok "…while a re-run's refusal restores nothing"    "$([ -f projects/gamma/project.md ] && echo yes || echo no)" no
 G reset -q --hard HEAD
+
+# D33, D41, D42: ignored leftovers stay through validate, and commit moves them with --stray.
+snap() { ( cd "$1" && find . | LC_ALL=C sort && find . -type f -exec cksum {} + | LC_ALL=C sort ); }
+rb preflight gamma
+mkdir -p projects/gamma/deliverables/local; echo s > projects/gamma/.env; echo png > projects/gamma/deliverables/local/a.png
+close gamma; rb validate gamma
+ok "a refused batch restores the project with its ignored files" \
+  "$RC:$([ -f projects/gamma/project.md ] && cat projects/gamma/.env projects/gamma/deliverables/local/a.png | tr '\n' ' ')" "1:s png "
+G reset -q --hard HEAD; rm -rf projects/gamma/.env projects/gamma/deliverables
+rb preflight zeta eta
+mkdir -p projects/zeta/deliverables/local projects/eta tmp/closed-projects/eta
+echo z > projects/zeta/.env; echo png > projects/zeta/deliverables/local/a.png; echo e > projects/eta/.env
+close zeta eta; rb validate zeta eta
+ok "the leftovers are still in place after validate" "$RC:$(cat projects/zeta/.env)" "0:z"
+eta_before="$(snap projects/eta)"; chmod 555 tmp/closed-projects/eta
+rb commit zeta eta
+chmod 755 tmp/closed-projects/eta
+ok "commit moves the leftovers and exits 0, a refused move included" "$RC" 0
+ok "…both commits kept"                            "$(G log -2 --skip=1 --format=%s | tr '\n' '|')" "chore: close eta project|chore: close zeta project|"
+ok "…zeta's folder is gone, its files under tmp/closed-projects/" \
+  "$([ -e projects/zeta ] && echo there || echo gone):$(cat tmp/closed-projects/zeta/*/.env tmp/closed-projects/zeta/*/deliverables/local/a.png | tr '\n' ' ')" "gone:z png "
+ok "…printing MOVED lines and the count"           "$(grep -c -e '^  MOVED  projects/zeta/.env$' -e 'tmp/closed-projects/ holds 1 moved folder' <<<"$OUT" | tr -d ' ')" 2
+ok "…eta's refused move is printed"                "$(grep -c 'move refused for eta: the commit is kept' <<<"$OUT" | tr -d ' ')" 1
+ok "…and leaves its folder byte-identical"         "$(snap projects/eta)" "$eta_before"
+rm -rf projects/eta
 
 # D14: if commit k fails, stop with no push, name what committed, and re-run per slug.
 rb preflight delta epsilon

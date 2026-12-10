@@ -137,7 +137,8 @@ ts-lsp-binary|human|no
 state-prune|human|no
 agent-budget|human|no
 python-core|note|no
-gate-file-merges|note|no'
+gate-file-merges|note|no
+stray-folders|note|no'
 
 # =========================================================================================
 # ARGUMENTS
@@ -1553,6 +1554,27 @@ check_gate_file_merges() {
   p="$(bash "$r" projects --bundle "$ROOT" 2>/dev/null)" || return 0
   good "gate-file merges: the loop merges a gate-file PR of $(printf '%s' "$p" | tr '\n' ' ' | sed 's/ $//') itself, outside the $(bash "$r" core 2>/dev/null | grep -c .) core paths \`${r##*/} core\` lists"
   return 0
+}
+
+# stray-folders (note): project.md-less projects/ folders, judged by lib/stray-folder.sh.
+check_stray_folders() {
+  _warned=0
+  local d s p n=0
+  . "$BIN/lib/stray-folder.sh" || { good "projects/ folders: UNKNOWN — lib/stray-folder.sh did not load"; return 0; }
+  for d in "$ROOT"/projects/*/; do
+    [ -d "$d" ] || continue
+    s="$(basename "$d")"; p="$d/project.md"
+    [ -f "$p" ] && [ -r "$p" ] && continue
+    n=$((n + 1))
+    if stray_folder "$ROOT" "$s"; then
+      warn "stray folder projects/$s/: a closed project's ignored leftovers — move them: cd $ROOT && bash $BIN/close-project-folder.sh $s --stray --apply"
+    else
+      warn "projects/$s/ has no readable project.md and its work is tracked, untracked or a task document: commit it or restore its project.md — never moved by ${PLUGIN_NAME}"
+    fi
+  done
+  [ "$n" -gt 0 ] || good "projects/ folders: none stray, none without a project.md"
+  note "tmp/closed-projects/: $(find "$ROOT/tmp/closed-projects" -mindepth 2 -maxdepth 2 -type d 2>/dev/null | grep -c . | tr -d ' ') moved folder(s), nothing prunes them"
+  [ "$n" -eq 0 ]
 }
 
 # =========================================================================================

@@ -5,7 +5,7 @@
 #   Usage: close-batch.sh state <slug>                   # fresh | marked | committed
 #          close-batch.sh preflight <slug>... [-- <path>...]
 #          close-batch.sh validate <slug>... [-- <path>...]
-#          close-batch.sh commit <slug>... [-- <path>...]
+#          close-batch.sh commit <slug>... [-- <path>...]    # then moves leftovers: --stray
 #   <path>: a dependent projects/*/tasks/*.md or projects/*/phases/*.md, nothing wider.
 # Exit: 0 go · 1 refused, named on stdout · 2 usage, or not a bundle root
 # Reasoning: session-friction/task-006; tests/close-project-launcher.test.sh drives it.
@@ -125,6 +125,12 @@ commit)
       || { echo "refused: the kb: closeout commit failed; committed: ${done_[*]:-none}; nothing pushed."; exit 1; }
     echo "committed kb: closeout: $(git rev-parse --short HEAD)"
   fi
+  for s in ${done_[@]+"${done_[@]}"}; do
+    [ -d "projects/$s" ] && [ ! -L "projects/$s" ] || continue
+    if [ -e "projects/$s/project.md" ] || [ -L "projects/$s/project.md" ]; then continue; fi
+    bash "$here/close-project-folder.sh" "$s" --stray --apply 2>&1 \
+      || echo "move refused for $s: the commit is kept and projects/$s/ is unchanged — fix the cause, then run close-project-folder.sh $s --stray --apply"
+  done
   ;;
 esac
 exit 0

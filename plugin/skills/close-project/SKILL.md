@@ -430,7 +430,9 @@ is, while the log entry still names the human who decided.
    **Do not `git rm` or `rm` the folder by hand.** That one command is the whole
    folder step, and it reads `retain:` from `project.md` to decide which of the two
    outcomes it is. It deletes files, so its scope is fixed in a tested script rather
-   than improvised here: without `retain:` it `git rm -r`s the folder as before; with
+   than improvised here: without `retain:` it `git rm -r`s the folder and leaves its
+   ignored files (a `.env`, `deliverables/local/`) where they are, printing each as a
+   `would MOVE` line, so a refused batch restores the project with them; with
    `retain: true` it stamps `deliverable_paths:` into `project.md` (each task's
    `artifacts:`, verified on disk) and prunes only `tmp/`/`temp/`, `.DS_Store` and
    **non-markdown** files under `sources/` — never `deliverables/`, never `tasks/`,
@@ -467,7 +469,10 @@ is, while the log entry still names the human who decided.
    — that folder only, so `git log -- projects/<slug>/` still finds it — then one
    `kb: closeout <slugs>` commit takes every dirty shared path: `<ledger>`,
    `projects/CLOSED.md`, `objectives/`, `knowledge/`, `.loopd/upstream-proposals.md` and
-   the dependents you named. If commit k fails it stops, names the slugs committed and the
+   the dependents you named. It then moves each committed folder's ignored leftovers to
+   `tmp/closed-projects/<slug>/<UTC stamp>/` with `close-project-folder.sh <slug> --stray --apply`
+   and prints its `MOVED` lines and count; a refused move is printed and the commit kept —
+   report it with the command it names. If commit k fails it stops, names the slugs committed and the
    rest, and nothing is pushed: report it — the re-run marker above finishes the rest.
    **Authored `project-manager`, never `human`**: `human` is the one role
    every guard trusts (it skips the promotion-authority check and the explicit-path requirement), and
