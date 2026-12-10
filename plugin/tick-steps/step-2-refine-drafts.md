@@ -95,7 +95,9 @@ Skip another owner's project: core gate 3.
    `prom`. Under `yolo`, step 8's render marks that row `yolo-clean` when the build draft
    clears what the loop used to promote on — facts not `unverified` or `stale`, a design drawn, a ran critique
    receipt and `${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh <task-doc>` exit 0 (design.md's
-   `inputs_hash:` current, the project's `decisions:` empty, no `heavily-inferred` trigger).
+   `inputs_hash:` current, the project's `decisions:` empty — with `yoloKeepGuards` empty an
+   unanswered `D<n>` is information and only an answered-but-unfolded one counts — no
+   `heavily-inferred` trigger).
    The mark is a hint: the main session never promotes on it unprompted. A task whose notes
    already carry `* <ISO 8601> early promote: critiques running` (written by an older loop)
    is still read by `merge-hold.sh` and `tick-delta.sh`. **Every refine line of a build draft
@@ -342,7 +344,7 @@ Skip another owner's project: core gate 3.
    default by answering its `D<n>` — the decision fold above.
    **A `DELTA` naming a task that cleared a question citing a `D<n>` its project does not
    record**: `--add` that `D<n>` to `decisions:` from the cleared entry and name it in the
-   close line, so the owner gets its review row.
+   close line, so the owner can overturn it (a review row only with `yoloKeepGuards` non-empty).
    Never add context to a task doc only to satisfy a reviewer —
    only when a human or the implementing agent needs it. The critique sets no status,
    gates no `draft → ready`, and leaves the human's promotion gate exactly where it was —

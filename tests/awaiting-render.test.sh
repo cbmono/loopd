@@ -207,6 +207,30 @@ ok "a trailer replaces the questions, once, never their recommendations" \
 ok "…and on a grant row"         "$(row_is '* 🧰 **grant** — [Recs](/projects/demo/tasks/task-001-a.md) · pick a colour and a font (Q2 recommended: yes, with brew)')" 1
 ok "…and the trailer is never printed twice" "$(grep -c 'font.*pick a colour' "$R/$AB_AWAITING" | tr -d ' ')" 0
 ok "one reader of the block: fold-answers.sh --block" "$(grep -c 'fold-answers.sh" --block' "$SH" | tr -d ' ')" 1
+
+echo
+echo "== under yolo, an unanswered D<n> is information: no review row unless yoloKeepGuards is non-empty =="
+Y="$TMP/yolo"
+yolo_bundle() { # <project autonomy> [yoloKeepGuards json]
+  rm -rf "$Y"; inst "$Y"; : > "$Y/$AB_AWAITING"; : > "$Y/AUTONOMY.md"
+  printf '{ "org": "demo"%s }\n' "${2:+, \"yoloKeepGuards\": $2}" > "$Y/instance.config.json"
+  printf -- '---\ntype: Project\ntitle: "Demo"\nstatus: active\nautonomy: %s\ndecisions:\n  - "D1: yolo default (task-001) [class: none]: x → y"\n  - "D2: no cache"\n---\n' \
+    "$1" > "$Y/projects/demo/project.md"
+  git -C "$Y" init -q; git -C "$Y" add instance.config.json
+  git -C "$Y" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false -c core.hooksPath=/dev/null commit -qm c
+  CLAUDE_CONFIG_DIR="$TMP/yolo-cfg" bash "$SH" --instance "$Y" >/dev/null 2>&1
+}
+reviews() { grep -c '👀 \*\*review\*\*' "$Y/$AB_AWAITING" | tr -d ' '; }
+yolo_bundle yolo
+ok "yolo, empty yoloKeepGuards: no review row, a yolo default or not" "$(reviews)" 0
+sed -i.bak 's/x → y"$/x → y --- use z"/' "$Y/projects/demo/project.md"
+ok "…an answer still owes the decision fold" \
+   "$(CLAUDE_CONFIG_DIR="$TMP/yolo-cfg" bash "$REPO/plugin/scripts/tick-delta.sh" digest --instance "$Y" 2>/dev/null | grep -c '^decision answered projects/demo/' | tr -d ' ')" 1
+yolo_bundle yolo '["gate"]'
+ok "yoloKeepGuards non-empty: today's review rows" "$(reviews)" 2
+yolo_bundle gated
+ok "a gated project: today's review rows" "$(reviews)" 2
+
 long="$(printf 'word%.0s ' $(seq 1 60))"
 task "$R" task-001-a "Recs" draft '"x"' '"Q1: which colour?"'
 { printf '\n## Question details\n'; block Q1 "$long"; } >> "$R/projects/demo/tasks/task-001-a.md"

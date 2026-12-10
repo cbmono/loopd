@@ -48,7 +48,8 @@
 # `👉 do` row: closing it would set `status: done` and drop that row from the page.
 # A `👀 review` row — one per unanswered `D<n>` in project.md's `decisions:` — passes the
 # same two gates, and sorts before `prom` without withholding it. It ends
-# `(recommended: ok)`: the D<n> is the recommendation, and ` --- ok` takes it.
+# `(recommended: ok)`: the D<n> is the recommendation, and ` --- ok` takes it. None renders
+# where `well-specified.sh --info-only` says the project's D<n> are information (yolo).
 # A second `👀 review` row, one per gate-file PR the tick merged, links the PR and lasts until
 # an update changes the running plugin's VERSION; it has no reply token.
 #
@@ -708,7 +709,8 @@ EOF
   done
   cur_grant=""
 
-  if [ "$held" = 0 ] && grep -q '^decisions:' "$pm" && mine "$pm"; then
+  d_info=0; [ "$yolo_on" = 1 ] && [ "$cur_yolo" = 1 ] && bash "$HERE/well-specified.sh" --info-only "$pm" && d_info=1
+  if [ "$held" = 0 ] && [ "$d_info" = 0 ] && grep -q '^decisions:' "$pm" && mine "$pm"; then
     dlist="$(entries "$pm" decisions)" || fail3 "cannot read decisions in ${pm#"$inst"}"
     add_node "$pm" "${pm#"$inst"}" "$slug"
     while IFS= read -r e; do

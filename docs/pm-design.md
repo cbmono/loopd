@@ -764,9 +764,10 @@ self-report:
 - **The critic emits the class**, ` [class: <tag>]` on each concern, and triage may raise it,
   never lower it: the script compares the escalated entry with its `advisor_notes` receipt.
   Anything untagged, unreadable or not `none` escalates — there is no keyword match to miss.
-- **A taken default is a `D<n>`**, not an answer: it gets the review row every decision
-  gets, the entry is cleared citing it with no human login, and the owner overturns it
-  through the decision fold. `tick-delta.sh check` reports a cleared entry whose `D<n>` is
+- **A taken default is a `D<n>`**, not an answer: under yolo it is information (no review
+  row, not counted by `well-specified.sh`) unless `yoloKeepGuards` is non-empty, the entry
+  is cleared citing it with no human login, and the owner overturns it through the
+  decision fold. `tick-delta.sh check` reports a cleared entry whose `D<n>` is
   not recorded.
 - **A `D<n>` the loop took is not an answer the human gave**, so it settles no later concern
   and re-asking it is not an overturn; one the owner answered with anything but `ok` is.
