@@ -6,7 +6,8 @@
 # dangerous shape — every word shared but the interpreter, the calling context or the
 # harness — and each must also be the NEAREST item at a high score, or refusing it would
 # prove nothing. Byte-identity is asserted on runs that FOUND a duplicate, ignored files and
-# a mounted KB's own gitdir included, the core shadow's .core-diff/ excluded. ok() compares actual to expected.
+# a mounted KB's own gitdir included, the core shadow's .core-diff/ excluded. ok() compares
+# actual to expected.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
