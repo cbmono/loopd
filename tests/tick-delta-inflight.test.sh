@@ -168,7 +168,7 @@ left() { # <what> <expected run> — a previous tick's stalled heads, then this 
   ok "…so stop-ids selects nothing as stalled" "$(awk '$4 == "stalled"' <<<"$(AB_SESSIONS_LISTING="$FIXTURE" bash "$S/agent-sessions.sh" stop-ids "$B" 2>/dev/null)" | wc -l | tr -d ' ')" 0
   eval "$4"
 }
-left "a walk failing before the PR read" rc:2 'mkdir "$B/projects/q"' 'rmdir "$B/projects/q"'
+left "a walk failing before the PR read" rc:2 'mkdir -p "$B/projects/q/tasks"; : > "$B/projects/q/tasks/t.md"' 'rm -rf "$B/projects/q"'
 left "a dirty tree's early DELTA" rc:1 'printf x >> "$B/projects/p/project.md"' 'GIT -C "$B" checkout -q -- projects'
 stall; bash "$TD" check --instance "$B" >/dev/null 2>&1; bash "$TD" record --instance "$B" >/dev/null 2>&1
 ok "record removes the tick's heads" "$(ls "$B/$AB_TICK_START/heads" 2>/dev/null | wc -l | tr -d ' ')" 0
