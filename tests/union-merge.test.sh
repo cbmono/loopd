@@ -216,5 +216,30 @@ ok "…one .gitattributes: B's equals the remote's"  "$(git --git-dir="$TMP/r11.
 ok "…only the two files naming the clone's own path stay uncommitted" "$(git -C "$TMP/r11-b" status --porcelain | tr '\n' ' ')|$(grep -c "^  not committed: .claude/settings.json acme.code-workspace (names this clone's own path)$" "$TMP/init-b.out")" "?? .claude/settings.json ?? acme.code-workspace |1"
 
 echo
+echo "== both unpushed, DIFFERENT files: A fresh; B holds an earlier stamp's untracked lines (r13) or a committed hand-written one (r14) =="
+for r in r13 r14; do
+  new_remote "$r"
+  printf '%s\n' "$WANT" >"$TMP/$r-b/.gitattributes"
+done
+printf '%s\n' '*.png binary' >>"$TMP/r14-b/.gitattributes"; commit_all "$TMP/r14-b" "hand-written attributes"
+for r in r13 r14; do
+  for c in a b; do bash "$SCRIPTS/init-bundle.sh" "$TMP/$r-$c" </dev/null >"$TMP/init-$c.out" 2>&1; done
+  ok "$r: the two committed files differ"           "$(git -C "$TMP/$r-a" show HEAD:.gitattributes | cmp -s - "$TMP/$r-b/.gitattributes" || echo differ)" differ
+  bash "$SCRIPTS/push-commit.sh" "$TMP/$r-a" 2>"$TMP/err"; rc=$?
+  ok "$r: A pushes"                                  "$rc:$(cat "$TMP/err")" "0:"
+  bash "$SCRIPTS/push-commit.sh" "$TMP/$r-b" 2>"$TMP/err"; rc=$?
+  ok "$r: B pushes after it, exit 0, no rebase left" "$rc:$(cat "$TMP/err")|$(ls -d "$TMP/$r-b/.git/rebase-"* 2>/dev/null)" "0:|"
+  ok "$r: …B's .gitattributes equals the remote's"   "$(git --git-dir="$TMP/$r.git" show main:.gitattributes | cmp -s - "$TMP/$r-b/.gitattributes" && echo same)" same
+  git -C "$TMP/$r-a" pull -q --ff-only 2>/dev/null
+  ok "$r: …A fast-forwards to the same file"         "$(cmp -s "$TMP/$r-a/.gitattributes" "$TMP/$r-b/.gitattributes" && echo same)" same
+done
+ok "r13: the result is A's file, the note first"   "$(head -1 "$TMP/r13-b/.gitattributes")|$(tail -n +2 "$TMP/r13-b/.gitattributes")" "# merge=union keeps every clone's lines; safe only for append-only files.|$WANT"
+append r13-a .gitattributes '*.pdf binary'; commit_all "$TMP/r13-a" a; git -C "$TMP/r13-a" push -q
+append r13-b .gitattributes '*.zip binary'; commit_all "$TMP/r13-b" b
+bash "$SCRIPTS/push-commit.sh" "$TMP/r13-b" 2>"$TMP/err"; rc=$?
+ok "…but both editing a tracked one still stops: exit 4, rebase aborted" "$rc|$(ls -d "$TMP/r13-b/.git/rebase-"* 2>/dev/null)|$(tail -n 1 "$TMP/r13-b/.gitattributes")" "4||*.zip binary"
+ok "r14: B's hand-written line is kept, after A's" "$(tail -n 1 "$TMP/r14-b/.gitattributes")|$(grep -c 'merge=union$' "$TMP/r14-b/.gitattributes")" "*.png binary|4"
+
+echo
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
