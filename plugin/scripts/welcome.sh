@@ -1171,9 +1171,9 @@ for p in sys.argv[2:]:
 sys.exit(1)
 PY
   then
-    warn "script rules: the rule for the installed loopd-yolo's yolo-promote.sh is absent, so the auto-mode classifier judges each promotion"
+    warn "script rules: the rule for the installed yolo companion's yolo-promote.sh is absent, so the auto-mode classifier judges each promotion"
     printf '    absent  %s\n' "$yr"
-    hint "add it to permissions.allow in .claude/settings.local.json (never written for you); after a loopd-yolo update, replace the old version's"
+    hint "add it to permissions.allow in .claude/settings.local.json (never written for you); after a companion update, replace the old version's"
     y=1
   fi
   _check_script_rules || r=$?

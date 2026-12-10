@@ -71,7 +71,7 @@ promotes: yolo
 
 That line is the declaration core reads, exactly as written. **The tick promotes a clean
 `kind: build` draft itself, in step 2, and only through the one script this companion ships:
-`scripts/yolo-promote.sh`.** It runs on the path
+`yolo-promote.sh`.** It runs on the path
 `${CLAUDE_PLUGIN_ROOT}/scripts/yolo-promote-path.sh` prints (`pwd -P`, the spelling the
 operator's allow rule names), never by basename and never through `bash`; it writes
 `status: ready` and a `* promoted <ISO 8601> · yolo-promote.sh` note, with no `by <login>`

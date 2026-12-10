@@ -175,7 +175,7 @@ verdict() { # <agent_type or empty> <agent_id or empty> <command>
       + (if $a == "" then {} else {agent_type: $a} end) + (if $i == "" then {} else {agent_id: $i} end)' \
     | CLAUDE_PROJECT_DIR="$B" CLAUDE_PLUGIN_ROOT="$CORE" bash "$HOOK" 2>/dev/null)"
   [ -n "$out" ] || { printf allow; return; }
-  printf 'deny:%s' "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$out" | sed -n 's/.*rule `\([a-z0-9_]*\)`.*/\1/p' | head -n1)"
+  printf 'deny:%s' "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$out" | grep -o 'rule `[a-z0-9_]*`' | tr -d '`' | sed -n '1s/^rule //p')"
 }
 TICK="$PN:project-manager"; RUN="$YP --core $CORE $T"
 ok "the top-level tick on the pwd -P path -> allow"   "$(verdict "$TICK" "" "$RUN")" allow
