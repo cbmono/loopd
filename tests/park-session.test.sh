@@ -123,6 +123,9 @@ for st in idle waiting; do
   bash "$PS" recheck "$T/j$st.md" >/dev/null; rc=$?
   ok "a session reading $st is live (D45): exit 1, blocked, session back: $st" "$rc|$(fm "j$st" status)|$(grep -c " parked: session back: $st on $SID" "$T/j$st.md")" "1|blocked|1"
 done
+task jx ready "[]" "$P"$'\n'"$R"$'\n'; listing "$SID" "On Hold · x"
+bash "$PS" recheck "$T/jx.md" >/dev/null; rc=$?
+ok "a state outside [a-z]+ is live and written as session back: live" "$rc|$(fm jx status)|$(grep -c " parked: session back: live on $SID" "$T/jx.md")|$(grep -c 'On Hold' "$T/jx.md")" "1|blocked|1|0"
 for st in $(sed -n 's/^TERMINAL="\(.*\)"$/\1/p' "$SC/agent-sessions.sh"); do
   task jt ready "[]" "$P"$'\n'"$R"$'\n'; listing "$SID" "$st"
   bash "$PS" recheck "$T/jt.md" >/dev/null; rc=$?
