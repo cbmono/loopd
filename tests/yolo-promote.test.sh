@@ -162,8 +162,14 @@ mkdir -p "$B/projects/new"; printf -- '---\ntype: Project\ntitle: "N"\nautonomy:
 ok "project-manager adding a yolo project -> 3"  "$(cd "$B" && bash "$CA" project-manager m --stage -- projects/new/project.md >/dev/null 2>&1; echo $?)" 3
 printf -- '---\ntype: Project\ntitle: "N"\nautonomy: gated\n---\n' > "$B/projects/new/project.md"
 ok "…a gated one -> 0"                           "$(cd "$B" && bash "$CA" project-manager m --stage -- projects/new/project.md >/dev/null 2>&1; echo $?)" 0
+mkdir -p "$B/projects/owed"; printf -- '---\ntype: Project\ntitle: "O"\n---\n' > "$B/projects/owed/project.md"
+ok "the scaffold: project-manager adding one with no autonomy: -> 0" "$(cd "$B" && bash "$CA" project-manager m --stage -- projects/owed/project.md >/dev/null 2>&1; echo $?)" 0
+printf -- '---\ntype: Project\ntitle: "O"\nautonomy: yolo\n---\n' > "$B/projects/owed/project.md"
+ok "…its owed autonomy: yolo from project-manager -> 3" "$(cd "$B" && bash "$CA" project-manager m --stage -- projects/owed/project.md >/dev/null 2>&1; echo $?)" 3
+ok "…and from human -> 0"                        "$(cd "$B" && bash "$CA" human m --stage -- projects/owed/project.md >/dev/null 2>&1; echo $?)" 0
 NP="$REPO/plugin/skills/new-project/SKILL.md"
-ok "/loopd:new-project commits project.md as human" "$(grep -c 'commit-as.sh human "feat: add <slug> project"' "$NP")" 1
+ok "/loopd:new-project's launcher commits the owed autonomy: as human" "$(grep -c 'commit-as.sh human "chore: set <slug> autonomy to <mode>" --stage -- projects/<slug>/project.md' "$NP")" 1
+ok "…and its scaffold agent reports it owed"     "$(grep -c '`autonomy owed: <mode>` when step 7 committed' "$NP")" 1
 
 echo "== deny-destructive.sh: yolo_promote, both directions =="
 HOOK="$CORE/hooks/deny-destructive.sh"

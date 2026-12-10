@@ -4,8 +4,8 @@
 # session and dispatches; every write, the validator, the commit and the step-8 review
 # belong to one background project-manager that reports once.
 #
-# Same shape as close-project-launcher.test.sh, with its own allowlist of SIX operations
-# (all-code-is-slop-lessons/task-024). Every absence check is paired with a fixture it fails.
+# Same shape as close-project-launcher.test.sh, with its own allowlist of SEVEN operations
+# (all-code-is-slop-lessons/task-024; the seventh, the autonomy commit, yolo-means-yolo/task-004). Every absence check is paired with a fixture it fails.
 #
 # ok() follows this directory's convention: it compares actual to expected.
 set -uo pipefail
@@ -38,21 +38,21 @@ in_brief()    { grep -qF -- "$1" <<<"$(brief_of "$SKILL" | flat)" && echo yes ||
 ok "both halves are present" \
   "$([ -n "$(launcher_of "$SKILL")" ] && [ -n "$(brief_of "$SKILL")" ] && echo yes || echo no)" yes
 
-# --- the allowlist of six ---
+# --- the allowlist of seven ---
 section() { awk '/^## The launcher reads nothing else/{p=1;next} p&&/^#/{p=0} p' "$1"; }
 in_section() { grep -qF -- "$1" <<<"$(section "$SKILL" | flat)" && echo yes || echo no; }
 count_ops() { section "$1" | grep -c -E '^[0-9]+\. ' | tr -d ' '; }
-ok "the allowlist is exactly six operations" "$(count_ops "$SKILL")" 6
+ok "the allowlist is exactly seven operations" "$(count_ops "$SKILL")" 7
 for op in '**The arguments**' '**The issue fetch**' '**The slug probe**' '**The question**' \
-          '**The target repo**' '**The merge preflight**'; do
+          '**The target repo**' '**The merge preflight**' '**The autonomy commit**'; do
   ok "…names $op" "$(in_section "$op")" yes
 done
 ok "…the form is the arguments' operation"   "$(in_section 'new-project-form.sh')" yes
 ok "…step 4a's resolve-autonomy.sh is on it" "$(in_section '`resolve-autonomy.sh` with its disclosure lines')" yes
 ok "…step 4b's preflight is on it"           "$(in_section "step 4b's lines for the chosen mode")" yes
 ok "…and everything else is the agent's"     "$(in_section 'is the scaffold agent')" yes
-printf -- '## The launcher reads nothing else\n\n1. a\n2. b\n3. c\n4. d\n5. e\n6. f\n7. a quick look at SCHEMA.md\n\n## Next\n' > "$TMP/seventh.md"
-ok "…and a SEVENTH operation fails the count" "$(count_ops "$TMP/seventh.md")" 7
+printf -- '## The launcher reads nothing else\n\n1. a\n2. b\n3. c\n4. d\n5. e\n6. f\n7. g\n8. a quick look at SCHEMA.md\n\n## Next\n' > "$TMP/eighth.md"
+ok "…and an EIGHTH operation fails the count" "$(count_ops "$TMP/eighth.md")" 8
 
 # --- one contract, three launchers ------------------------------------------------
 ok "new-project points at both siblings" \
@@ -97,7 +97,8 @@ ok "--no-commit travels in the brief"      "$(in_launcher '`--no-commit` and `--
 
 # --- the commit is the agent's ---
 ok "step 7 commits as project-manager"     "$(in_brief 'commit-as.sh project-manager "feat: add <slug> project"')" yes
-ok "…never as human"                       "$(grep -c 'commit-as.sh human' "$SKILL" | tr -d ' ')" 0
+ok "…never as human"                       "$(brief_of "$SKILL" | grep -c 'commit-as.sh human' | tr -d ' ')" 0
+ok "only the launcher's autonomy commit is human" "$(launcher_of "$SKILL" | grep -c 'commit-as.sh human' | tr -d ' ')" 1
 
 # --- step 8 and the one report ---
 ok "the review runs in the agent's foreground" "$(in_brief 'in your own foreground')" yes
@@ -121,8 +122,9 @@ ok "the form's cancel is the launcher's"   "$(in_launcher 'the launcher runs it 
 for s in commit-as push-commit validate-bundle write-snapshot; do
   ok "the brief runs $s.sh" \
     "$(brief_of "$SKILL" | grep -cF "\${CLAUDE_PLUGIN_ROOT}/scripts/$s.sh" | awk '{print ($1>0)?"yes":"no"}')" yes
-  ok "…and the launcher does not" \
-    "$(launcher_of "$SKILL" | grep -cF "\${CLAUDE_PLUGIN_ROOT}/scripts/$s.sh" | tr -d ' ')" 0
+  case "$s" in commit-as|push-commit) want=1 ;; *) want=0 ;; esac
+  ok "…and the launcher only for the autonomy commit" \
+    "$(launcher_of "$SKILL" | grep -cF "\${CLAUDE_PLUGIN_ROOT}/scripts/$s.sh" | tr -d ' ')" "$want"
 done
 printf -- '## Launcher\n\nrun ${CLAUDE_PLUGIN_ROOT}/scripts/commit-as.sh human x\n\n## The scaffold agent'"'"'s brief\n\nbody\n' > "$TMP/leaky.md"
 ok "the split checker sees a leaked command" \
