@@ -101,7 +101,8 @@
 #   wait-expired <url> <comment id>
 #                           an OPEN PR on an `in-review` task whose repo has a `configured`
 #                           reviewer (resolve-reviewer.sh --configured, exit 2 ⇒ exit 2), whose
-#                           wait is reviewerWaitMinutes old with no later review by that login.
+#                           wait is its waitMinutes, else reviewerWaitMinutes, old with no later review
+#                           by that login; a reviewers list asks the PR read once per reviewer.
 #                           It starts at the newest of the last 20 comments that is its trigger
 #                           (`own` ones too), else the newest not `own`; the id names it: a wait
 #                           ending with time alone is a DELTA once per crossing.
@@ -722,34 +723,39 @@ own_ids() { # <pr url> -> the ids `own` recorded on it, space-separated; nothing
   printf '%s' "${ids# }"
 }
 WCACHE=$'\n'; WAITM=""
-wait_login() { # <owner>/<repo> -> sets WLOGIN (configured reviewer's login, `-` for none or `qa`) and WTRIG (its trigger); 1 unreadable
+wait_login() { # <owner>/<repo> -> WROWS (`<login>\t<trigger>\t<waitMinutes>` per configured reviewer, `-\t\t` for none or `qa`), WLOGIN and WTRIG its first; 1 unreadable
   local k l rc
   k="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
-  case "$WCACHE" in *$'\n'"$k"$'\t'*) l="${WCACHE#*$'\n'"$k"$'\t'}"; l="${l%%$'\n'*}"; WLOGIN="${l%%$'\t'*}"; WTRIG="${l#*$'\t'}"; return 0 ;; esac
-  l=-$'\t'
-  if grep -qs '"reviewers"' "$inst/instance.config.json"; then
-    l="$(bash "$SHIM" --instance "$inst" --script scripts/tick-delta.sh reviewer --configured "$1" -- \
-           bash "$RESOLVE_REVIEWER" --instance "$inst" --configured "$1" 2>"$PERR")"; rc=$?
-    case $rc in
-      0) case "$l" in configured$'\t'*$'\t'*) l="${l#*$'\t'}" ;; *) l=-$'\t' ;; esac ;;
-      1) l=-$'\t' ;;
-      *) cause "resolve-reviewer.sh exit $rc for $1: $(head -n1 "$PERR")"; return 1 ;;
-    esac
-  fi
-  WCACHE="$WCACHE$k"$'\t'"$l"$'\n'; WLOGIN="${l%%$'\t'*}"; WTRIG="${l#*$'\t'}"
+  case "$WCACHE" in *$'\n'"$k"$'\t'*) l="${WCACHE#*$'\n'"$k"$'\t'}"; l="${l%%$'\n'*}" ;;
+    *)
+      l=-$'\t'$'\t'
+      if grep -qs '"reviewers"' "$inst/instance.config.json"; then
+        l="$(bash "$SHIM" --instance "$inst" --script scripts/tick-delta.sh reviewer --configured "$1" -- \
+               bash "$RESOLVE_REVIEWER" --instance "$inst" --configured "$1" 2>"$PERR")"; rc=$?
+        case $rc in
+          0) l="$(printf '%s\n' "$l" | awk -F '\t' '$1 == "configured" { printf "%s%s\t%s\t%s", (n++ ? "\036" : ""), $2, $3, ($4 == "-" ? "" : $4) }')"
+             [ -n "$l" ] || l=-$'\t'$'\t' ;;
+          1) l=-$'\t'$'\t' ;;
+          *) cause "resolve-reviewer.sh exit $rc for $1: $(head -n1 "$PERR")"; return 1 ;;
+        esac
+      fi
+      WCACHE="$WCACHE$k"$'\t'"$l"$'\n' ;;
+  esac
+  WROWS="$(printf '%s' "$l" | tr '\036' '\n')"
+  IFS=$'\t' read -r WLOGIN WTRIG _ <<<"$WROWS"
 }
-wait_expired() { # <url> <login> "<comment id> <comment epoch> <review login> <review epoch>" -> appends to $wout
-  local cid cat rl rat now
+wait_expired() { # <url> <login> "<comment id> <comment epoch> <review login> <review epoch>" [<wait minutes>] -> appends to $wout
+  local cid cat rl rat now w="${4:-}"
   read -r cid cat rl rat <<<"$3"
   case "$cat" in ''|*[!0-9]*) return 0 ;; esac
   case "$rat" in ''|*[!0-9]*) ;; *) [ "$rl" = "$2" ] && [ "$rat" -gt "$cat" ] && return 0 ;; esac
-  if [ -z "$WAITM" ]; then
+  if [ -z "$w" ] && [ -z "$WAITM" ]; then
     WAITM="$(bash "$REVIEW_CONFIG" --instance "$inst" reviewerWaitMinutes 2>"$PERR")" \
       || { cause "resolve-review-config.sh could not read reviewerWaitMinutes: $(head -n1 "$PERR")"; return 1; }
   fi
   now="${TICK_DELTA_NOW:-$(date +%s)}"
   case "$now" in ''|*[!0-9]*) cause "TICK_DELTA_NOW is not an epoch: $now"; return 1 ;; esac
-  [ $((now - cat)) -ge $((WAITM * 60)) ] && wout="${wout}wait-expired $1 $cid"$'\n'
+  [ $((now - cat)) -ge $((${w:-$WAITM} * 60)) ] && wout="${wout}wait-expired $1 $cid"$'\n'
   return 0
 }
 
@@ -972,7 +978,7 @@ $prs"
   # failure on any one PR poisons the whole fingerprint — better no answer than a match
   # built on a hole.
   # Read before the sessions: `stop-ids` takes its PR heads from this read (the `stalled` class).
-  local u line host owner repo num hst hsha prout="" heads="" rest wout="" rows="" rv tg asks=()
+  local u line host owner repo num hst hsha prout="" heads="" rest wout="" rows="" rv tg wm i wrow asks=()
   for u in $(printf '%s\n' "$urls" | grep . | sort -u); do
     if [ "$cmd" = record ]; then
       line="$(U="$u" awk '$1 == "pr" && $2 == ENVIRON["U"] { print; exit }' "$START" 2>/dev/null)"
@@ -984,9 +990,9 @@ $prs"
     command -v gh >/dev/null 2>&1 || { cause "gh not found, and $u is open"; return 1; }
     IFS=/ read -r host owner repo _ num <<<"${u#https://}"
     case "$num" in ''|*[!0-9]*) cause "bad PR URL $u"; return 1 ;; esac
-    rv=-; tg=
-    wait_login "$owner/$repo" >/dev/null && { rv="$WLOGIN"; tg="$WTRIG"; }
-    asks+=("$u" "$rv" "$tg" "$(own_ids "$u")")
+    if wait_login "$owner/$repo" >/dev/null; then
+      while IFS=$'\t' read -r rv tg _; do asks+=("$u" "$rv" "$tg" "$(own_ids "$u")"); done <<<"$WROWS"
+    else asks+=("$u" - "" "$(own_ids "$u")"); fi
   done
   if [ "${#asks[@]}" -gt 0 ]; then
     rows="$(bash "$SHIM" --instance "$inst" --script scripts/tick-delta.sh forge lines \
@@ -1006,7 +1012,13 @@ $prs"
     prout="${prout}pr $u ${line%%$'\t'*}"$'\n'
     case "$hst $rvurls" in "OPEN "*" $u "*)
       wait_login "$owner/$repo" || return 1
-      [ "$WLOGIN" = - ] || { wait_expired "$u" "$WLOGIN" "${rest#*$'\t'}" || return 1; } ;;
+      i=0
+      while IFS=$'\t' read -r rv tg wm; do
+        i=$((i + 1)); [ "$rv" != - ] || continue
+        wrow="$(U="$u" I="$i" awk -F '\t' '$1 == ENVIRON["U"] && ++n == ENVIRON["I"] { sub(/^[^\t]*\t/, ""); print; exit }' <<<"$rows")"
+        case "$wrow" in ""|CAUSE$'\t'*) cause "the PR read answered no row for $rv on $u"; return 1 ;; esac
+        wrow="${wrow#*$'\t'}"; wait_expired "$u" "$rv" "${wrow#*$'\t'}" "$wm" || return 1
+      done <<<"$WROWS" ;;
     esac
   done
   if [ "$cmd" != record ] && mkdir -p "$(dirname "$HEADS")" 2>/dev/null; then

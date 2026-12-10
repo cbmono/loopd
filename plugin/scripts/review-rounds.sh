@@ -4,6 +4,7 @@
 # and may it be dispatched again?
 #
 #   Usage: review-rounds.sh <pr> --for coderabbit|qa [--last|--commits|--verdicts] [--repo <o>/<n>] [--instance <bundle>]
+#          [--reviewer <login>]   (coderabbit only: one configured `reviewers` login)
 #
 # The mechanism behind `CONVENTIONS.md` → "TWO ROUNDS, THEN THE HUMAN DECIDES": one PR ran
 # EIGHT review rounds and, with its siblings, ~70% of a week's budget while the cap was prose.
@@ -63,7 +64,9 @@
 # HOW EACH REVIEWER IS REPLAYED:
 #
 #   * `coderabbit`: a plain `review-clearance.sh <pr>` run per candidate, or
-#     `--reviewer <login>` where the repo has a configured `reviewers` login.
+#     `--reviewer <login>` per configured `reviewers` login, a round where any of them clears.
+#     `--reviewer` counts that one login. A configured non-CodeRabbit login's cap is its own
+#     `rounds`, else `coderabbitRounds`, else 1 where that is 0; a list without it keeps `coderabbitRounds`.
 #   * `qa`: `review-clearance.sh <pr> --reviewer <login>` per candidate — the sibling's
 #     route B over the `okf-verdict v1` trailer. The candidate logins are the accounts that
 #     published an artifact whose raw body contains the literal `okf-verdict`. THAT
@@ -155,18 +158,19 @@ unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 usage() {
-  echo "Usage: $(basename "$0") <pr> --for coderabbit|qa [--last|--commits|--verdicts] [--repo <owner>/<name>] [--instance <bundle>] [--cache <dir>]" >&2
+  echo "Usage: $(basename "$0") <pr> --for coderabbit|qa [--last|--commits|--verdicts] [--repo <owner>/<name>] [--instance <bundle>] [--cache <dir>] [--reviewer <login>]" >&2
   echo "       exit 0 under that reviewer's cap, 1 at or past it, 2 cannot answer" >&2
   exit 2
 }
 
-pr=""; repo=""; for=""; last=""; inst=""; cache=""
+pr=""; repo=""; for=""; last=""; inst=""; cache=""; only=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --repo)     repo="${2:-}"; [ -n "$repo" ] || usage; shift 2 ;;
     --for)      for="${2:-}"; [ -n "$for" ] || usage; shift 2 ;;
     --instance) inst="${2:-}"; [ -n "$inst" ] || usage; shift 2 ;;
     --cache)    cache="${2:-}"; [ -d "$cache" ] || usage; shift 2 ;;
+    --reviewer) only="$(printf '%s' "${2:-}" | tr '[:upper:]' '[:lower:]')"; only="${only%\[bot\]}"; [ -n "$only" ] || usage; shift 2 ;;
     --last)     last=yes; shift ;;
     --commits)  last=all; shift ;;
     --verdicts) last=verdicts; shift ;;
@@ -179,7 +183,7 @@ done
 [ -n "$pr" ] || usage
 case "$for" in
   coderabbit) cap_key=coderabbitRounds ;;
-  qa)         cap_key=qaRounds ;;
+  qa)         cap_key=qaRounds; [ -z "$only" ] || usage ;;
   *) echo "error: --for coderabbit|qa is required" >&2; usage ;;
 esac
 
@@ -197,7 +201,7 @@ CAP="$(bash "$(dirname "${BASH_SOURCE[0]:-$0}")/resolve-review-config.sh" --inst
 }
 
 cfile=""
-case "$pr" in *[!0-9]*) ;; *) [ -n "$cache" ] && [ -n "$repo" ] && [ -z "$last" ] && cfile="$cache/${repo%%/*}__${repo#*/}__$pr.json" ;; esac
+case "$pr" in *[!0-9]*) ;; *) [ -z "$only" ] && [ -n "$cache" ] && [ -n "$repo" ] && [ -z "$last" ] && cfile="$cache/${repo%%/*}__${repo#*/}__$pr.json" ;; esac
 if [ -n "$cfile" ] && rounds="$(jq -er --arg f "$for" 'select(.rounds_state == "MERGED") | .rounds[$f] | numbers' "$cfile" 2>/dev/null)"; then
   printf '%s\n' "$rounds"
   [ "$rounds" -lt "$CAP" ] && { echo "ok: PR $pr ($repo) merged with $rounds $for round(s) (cached); $cap_key is $CAP." >&2; exit 0; }
@@ -281,11 +285,20 @@ RV=()
 if [ -f "$inst/instance.config.json" ]; then
   line="$(bash "$(dirname "${BASH_SOURCE[0]:-$0}")/resolve-reviewer.sh" --instance "$inst" --configured "$nwo" 2>/dev/null)"
   case "$?" in
-    0) case "$line" in "configured	"*) line="${line#configured	}"; RV=(--reviewer "${line%%	*}") ;; esac ;;
+    0) for l in $(printf '%s\n' "$line" | awk -F '\t' '$1 == "configured" { print $2 }'); do RV+=("$l"); done
+       row="$(printf '%s\n' "$line" | awk -F '\t' -v o="$only" -v n="${#RV[@]}" '$1 == "configured" && ($2 == o || (o == "" && n == 1))')" ;;
     1) ;;
     *) echo "error: the reviewers entry for $nwo in $inst is unreadable — refusing (fail closed)" >&2
        exit 2 ;;
   esac
+fi
+if [ -n "$only" ]; then
+  [ -n "${row:-}" ] || { echo "error: $only is not a configured reviewers login of $nwo — refusing (fail closed)" >&2; exit 2; }
+  RV=("$only")
+fi
+if [ "$for" = coderabbit ] && [ -n "${row:-}" ]; then
+  IFS=$'\t' read -r _ l _ _ rr <<<"$row"
+  case "$l" in coderabbit*) ;; *) cap_key="the rounds of $l"; CAP="${rr:-$CAP}"; [ "$CAP" -ge 1 ] || CAP=1 ;; esac
 fi
 
 # --- the candidate commits, from the host and only from the host --------------
@@ -426,11 +439,13 @@ while IFS= read -r sha; do
   # `--no-merge-check`: a conflict today does not un-happen a review at commit X. Left on,
   # exit 7 lands in the `*` arm and "this PR conflicts" becomes "the rounds are unknown".
   rc=1
-  [ "$for" = coderabbit ] && {
+  [ "$for" = coderabbit ] && for l in ${RV[@]+"${RV[@]}"} ""; do
+    [ -n "$l" ] || [ "${#RV[@]}" -eq 0 ] || break
     OKF_ROUNDS_HEAD="$sha" CLAUDE_PROJECT_DIR="$inst" PATH="$BIN:$PATH" \
-      "$CLEARANCE" "$pr" ${R[@]+"${R[@]}"} ${RV[@]+"${RV[@]}"} --no-merge-check >/dev/null 2>&1
+      "$CLEARANCE" "$pr" ${R[@]+"${R[@]}"} ${l:+--reviewer "$l"} --no-merge-check >/dev/null 2>&1
     rc=$?
-  }
+    case "$rc" in 0|6|2) break ;; esac
+  done
   # 5 AND 8 ARE REFUSALS, LISTED HERE BESIDE THE OTHERS BECAUSE OMITTING EITHER IS A LIVE
   # BUG, NOT A CONSERVATIVE DEFAULT. The sibling splits its refusal into transient (1),
   # terminal (5) and skipped-because-nobody-asked (8); NO round happened at that commit in

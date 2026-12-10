@@ -4,7 +4,7 @@
 # coderabbit-optional-reviewers work to re-run: plugin/scripts/review-next.sh with
 # coderabbitRounds 0 and on a repo resolving to qa (its answer word, the `@coderabbitai review`
 # comments it posts and the CodeRabbit CLI runs it makes), and plugin/scripts/resolve-reviewer.sh
-# and plugin/core on a 2-reviewer list and a trigger with no @ mention (both exit 2 today).
+# and plugin/core on a 2-reviewer list (a row each since task-003) and a trigger with no @ mention (exit 2).
 # No Python 3.15: the core rows SKIP by name locally and fail in CI. Exit 0 = all pass.
 set -uo pipefail
 
@@ -46,6 +46,7 @@ case "${1:-} ${2:-}" in
                    *) printf '%s' '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}' \
                         | "$REAL_JQ" -c --slurpfile p "$FIX/pr_json" '.data.repository.pullRequest.headRefOid //= $p[0].headRefOid'; exit 0 ;; esac ;;
   *) case "${2:-}" in
+       */activity*) src="$FIX/activity_json" ;;
        */pulls/*/commits*) src="$FIX/commits_json" ;;
        */pulls/*/reviews*) src="$FIX/reviews_json" ;;
        */issues/*/comments*) src="$FIX/comments_json" ;;
@@ -63,6 +64,7 @@ export PATH="$TMP/bin:$PATH"
   isCrossRepository:false, author:{login:"dev"}, mergeable:"MERGEABLE", mergeStateStatus:"CLEAN", commits:[]}' > "$FIX/pr_json"
 printf '[{"sha":"%s"}]\n' "$H" > "$FIX/commits_json"
 printf '[]\n' > "$FIX/reviews_json"; printf '[]\n' > "$FIX/comments_json"
+printf '[{"after":"%s","timestamp":"2020-06-01T00:00:00Z"}]\n' "$H" > "$FIX/activity_json"
 detect() { # <yes|no> — does the repo carry CodeRabbit evidence (a .coderabbit.yaml)?
   "$REAL_JQ" -n --arg y "$1" '{data:{repository:{yaml:(if $y == "yes" then {__typename:"Blob"} else null end),
     yml:null, pullRequests:{nodes:[]}}}}' > "$FIX/detect_json"
@@ -142,11 +144,13 @@ resolved "$ONE"
 ok "one {login, trigger} object resolves (the 0 path is live)" "$sh_out" "configured example-user-008 @example-user-008 review rc=0"
 core "…and the core agrees" "configured example-user-008 @example-user-008 review rc=0"
 resolved "$TWO"
-ok "a 2-reviewer list -> resolve-reviewer.sh exit 2, nothing printed" "$sh_out" " rc=2"
-ok "…--configured exit 2 too" "$cf_out" " rc=2"
-core "…plugin/core reviewer --configured exit 2" " rc=2"
+LISTED="configured example-user-007 @example-user-007 review
+configured example-user-008 @example-user-008 review rc=0"
+ok "a 2-reviewer list -> resolve-reviewer.sh prints a row per reviewer" "$sh_out" "$LISTED"
+ok "…--configured the same" "$cf_out" "$LISTED"
+core "…and the core agrees" "$LISTED"
 tick yes "$TWO"
-ok "…and review-next.sh holds on it as unknown input" "$ans rc=$rc" "hold rc=2"
+ok "…and review-next.sh, with neither asked at the head, answers request-review" "$ans rc=$rc" "request-review rc=0"
 ok "…posting 0 comments" "$posts" 0
 for trig in "slack:#reviews" "please review"; do
   resolved "$("$REAL_JQ" -n --arg t "$trig" '{reviewers: {"acme/widgets": {login: "example-user-007", trigger: $t}}}')"

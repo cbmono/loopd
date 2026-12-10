@@ -9,7 +9,9 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
   below because it is what makes that one cheap: **self-review your own diff first, push
   everything it made you change, get CI green, and only then post
   the repo's review trigger** — the third field `resolve-reviewer.sh <org>/<repo>` prints:
-  `@coderabbitai review` for CodeRabbit, else the repo's `reviewers` entry's trigger. With
+  `@coderabbitai review` for CodeRabbit, else the repo's `reviewers` entry's trigger — a list prints a
+  row per reviewer, and the tick posts each trigger `review-next.sh` names, once per head, waiting on each
+  for its `waitMinutes`, else `reviewerWaitMinutes`. With
   CodeRabbit off — `coderabbitUntil` on or after its date, or the entry's `"coderabbit": false` —
   it prints `qa qa-reviewer -`: post nothing; a CodeRabbit review already at the head still counts. A review of a head that moves ten minutes later is a spent
   review that clears nothing — `review-clearance.sh` answers **exit 4 (stale)** for it,
@@ -186,7 +188,8 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
 ### TWO ROUNDS, THEN THE HUMAN DECIDES
 
 - **TWO ROUNDS, THEN THE HUMAN DECIDES. This is a hard cap** — per reviewer, set by
-  `coderabbitRounds` and `qaRounds` in `instance.config.json` (**1** each when absent).
+  `coderabbitRounds` and `qaRounds` in `instance.config.json` (**1** each when absent). A configured
+  non-CodeRabbit `reviewers` login carries its own `rounds`, else `coderabbitRounds`, else 1 where that is 0.
   The heading keeps the cap's original number because agents and scripts cite it by name;
   the number in force is whatever those two keys say.
   A reviewer's job is to evaluate the diff **against the task's `acceptance_criteria`**.

@@ -284,3 +284,46 @@ def test_a_coderabbit_field_that_is_not_a_boolean_is_unknown(tmp_path: Path, val
 )
 def test_coderabbit_usage_is_exit_4(tmp_path: Path, args: list[str]) -> None:
     assert off(tmp_path, {}, *args) == (4, "")
+
+
+BOT = {"login": "example-bot[bot]", "trigger": "@example-bot review", "waitMinutes": 10}
+BOT_ROW = "configured\texample-bot\t@example-bot review\t10\n"
+
+
+def test_a_list_prints_one_row_per_reviewer_with_its_wait(tmp_path: Path) -> None:
+    assert entry(tmp_path, [BOT, ENTRY]) == (0, BOT_ROW + FOUND)
+    assert entry(tmp_path, [ENTRY]) == (0, FOUND)
+    assert entry(tmp_path, {**ENTRY, "waitMinutes": 5}) == (0, FOUND.rstrip("\n") + "\t5\n")
+
+
+def test_rounds_is_a_fifth_field_its_wait_a_dash_when_absent(tmp_path: Path) -> None:
+    assert entry(tmp_path, [{**BOT, "rounds": 2}]) == (0, BOT_ROW.rstrip("\n") + "\t2\n")
+    assert entry(tmp_path, {**ENTRY, "rounds": 3}) == (0, FOUND.rstrip("\n") + "\t-\t3\n")
+
+
+def test_a_wrapper_carries_the_flag_and_the_list(tmp_path: Path) -> None:
+    wrapped = {"coderabbit": False, "reviewers": [BOT, ENTRY]}
+    assert entry(tmp_path, wrapped) == (0, BOT_ROW + FOUND)
+    assert off(tmp_path, {"reviewers": {REPO: wrapped}}, REPO) == (0, "off\treviewers entry\n")
+    assert entry(tmp_path, {"coderabbit": False}) == (0, QA)
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        [],
+        [ENTRY, "qa"],
+        [ENTRY, {**ENTRY, "login": "EXAMPLE-USER-007[bot]"}],
+        [{**ENTRY, "coderabbit": False}],
+        [{**ENTRY, "waitMinutes": 0}],
+        [{**ENTRY, "waitMinutes": True}],
+        [{**ENTRY, "waitMinutes": "10"}],
+        [{**ENTRY, "rounds": 0}],
+        [{**ENTRY, "rounds": False}],
+        {"reviewers": []},
+        {"reviewers": [ENTRY], "login": "x"},
+        {"coderabbit": False, "reviewers": ENTRY},
+    ],
+)
+def test_a_malformed_list_is_unknown(tmp_path: Path, value: object) -> None:
+    assert entry(tmp_path, value) == (2, "")

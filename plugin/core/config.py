@@ -180,20 +180,56 @@ def configured(fx: Effects, instance: Path, repo: str) -> tuple[int, str]:
         return (code, "")
     if entry == "qa":
         return (0, QA)
+    if isinstance(entry, list):
+        return listed(entry)
     if not isinstance(entry, dict):
         return (2, "")
     flag = entry.get("coderabbit")
     if flag is not None and not isinstance(flag, bool):
         return (2, "")
+    if "reviewers" in entry:
+        return (
+            listed(entry["reviewers"]) if entry.keys() <= {"coderabbit", "reviewers"} else (2, "")
+        )
     if flag is not None and entry.keys() <= {"coderabbit"}:
         return (0, QA) if flag is False else (1, "")
-    login = entry.get("login")
-    trigger = entry.get("trigger")
+    row = one(entry)
+    return (0, row) if row else (2, "")
+
+
+def one(item: object) -> str:
+    if not isinstance(item, dict):
+        return ""
+    login = item.get("login")
+    trigger = item.get("trigger")
+    wait = item.get("waitMinutes")
+    rounds = item.get("rounds")
     if not isinstance(login, str) or not LOGIN.fullmatch(login):
-        return (2, "")
+        return ""
     if not isinstance(trigger, str) or not TRIGGER.fullmatch(trigger):
+        return ""
+    if not all(v is None or positive(v) for v in (wait, rounds)):
+        return ""
+    row = f"configured\t{login.translate(LOWER).removesuffix('[bot]')}\t{trigger}"
+    if rounds is not None:
+        return f"{row}\t{wait or '-'}\t{rounds}\n"
+    return row + "\n" if wait is None else f"{row}\t{wait}\n"
+
+
+def positive(v: object) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 1
+
+
+def listed(items: object) -> tuple[int, str]:
+    if not isinstance(items, list) or not items:
         return (2, "")
-    return (0, f"configured\t{login.translate(LOWER).removesuffix('[bot]')}\t{trigger}\n")
+    rows = [
+        one(item) if isinstance(item, dict) and "coderabbit" not in item else "" for item in items
+    ]
+    logins = [row.split("\t")[1] for row in rows if row]
+    if len(logins) != len(items) or len(set(logins)) != len(logins):
+        return (2, "")
+    return (0, "".join(rows))
 
 
 def until(value: object) -> date | None:
