@@ -725,9 +725,9 @@ own_ids() { # <pr url> -> the ids `own` recorded on it, space-separated; nothing
   done
   printf '%s' "${ids# }"
 }
-WCACHE=$'\n'; WAITM=""
-wait_login() { # <owner>/<repo> -> WROWS (`<login>\t<trigger>\t<waitMinutes>` per configured reviewer, `-\t\t` for none or `qa`; a `slack:#<channel>` trigger as slack-trigger.sh's marker comment), WLOGIN and WTRIG its first; 1 unreadable
-  local k l rc
+WCACHE=$'\n'; WAITM=""; WMODES=$'\n'
+wait_login() { # <owner>/<repo> -> WROWS (`<login>\t<trigger>\t<waitMinutes>` per configured reviewer, `-\t\t` for none or `qa`; a `slack:#<channel>` trigger as slack-trigger.sh's marker comment), WLOGIN and WTRIG its first, WMODE all|first; 1 unreadable
+  local k l rc m
   k="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
   case "$WCACHE" in *$'\n'"$k"$'\t'*) l="${WCACHE#*$'\n'"$k"$'\t'}"; l="${l%%$'\n'*}" ;;
     *)
@@ -747,6 +747,14 @@ wait_login() { # <owner>/<repo> -> WROWS (`<login>\t<trigger>\t<waitMinutes>` pe
   esac
   WROWS="$(printf '%s' "$l" | tr '\036' '\n')"
   IFS=$'\t' read -r WLOGIN WTRIG _ <<<"$WROWS"
+  WMODE=all
+  case "$l" in *$'\036'*)
+    case "$WMODES" in *$'\n'"$k="*) m="${WMODES#*$'\n'"$k="}"; WMODE="${m%%$'\n'*}" ;;
+      *) WMODE="$(bash "$RESOLVE_REVIEWER" --instance "$inst" --mode "$1" 2>"$PERR")" \
+           || { cause "resolve-reviewer.sh --mode failed for $1: $(head -n1 "$PERR")"; return 1; }
+         WMODES="$WMODES$k=$WMODE"$'\n' ;;
+    esac ;;
+  esac
 }
 wait_expired() { # <url> <login> "<comment id> <comment epoch> <review login> <review epoch>" [<wait minutes>] -> appends to $wout
   local cid cat rl rat now w="${4:-}"
@@ -1040,6 +1048,9 @@ $prs"
         i=$((i + 1)); [ "$rv" != - ] || continue
         wrow="$(U="$u" I="$i" awk -F '\t' '$1 == ENVIRON["U"] && ++n == ENVIRON["I"] { sub(/^[^\t]*\t/, ""); print; exit }' <<<"$rows")"
         case "$wrow" in ""|CAUSE$'\t'*) cause "the PR read answered no row for $rv on $u"; return 1 ;; esac
+        if [ "$WMODE" = first ]; then
+          [ "$(printf '%s' "${wrow%%$'\t'*}" | sed -n 's/.* comments=\([^:]*\):.*/\1/p')" != "$(printf '%s' "${wrow##*$'\t'}" | cut -d' ' -f1)" ] || continue
+        fi
         wrow="${wrow#*$'\t'}"; wait_expired "$u" "$rv" "${wrow#*$'\t'}" "$wm" || return 1
       done <<<"$WROWS" ;;
     esac

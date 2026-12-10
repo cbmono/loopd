@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # slack-trigger.sh — a `reviewers` entry's `slack:#<channel>` trigger: plugin/core posts the PR's title and
 # URL to that channel at most once per PR, else ONE `Q<n>: do: slack post …` entry is filed on the task.
-#   slack-trigger.sh <pr-number> --repo <o>/<n> --task <task-doc> [--instance DIR]
-# Prints `posted|already|answered|draft|closed <#channel>` or `owed Q<n> <#channel>` per channel; slack-state.sh
+#   slack-trigger.sh <pr-number> --repo <o>/<n> --task <task-doc> [--channel '#<channel>'] [--instance DIR]
+# Prints `posted|already|answered|draft|closed <#channel>` or `owed Q<n> <#channel>` per channel, or for --channel alone; slack-state.sh
 # reads. A post is never retried; a marker comment it wrote is recorded with `tick-delta.sh own`. No Python 3.15, no credential and a failed post all file the `do` entry.
 # Exit: 0 · 1 a `do` entry is open · 2 unknown (the PR, plugin/core or the task is unreadable) · 4 usage.
 set -uo pipefail
@@ -10,12 +10,12 @@ unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 usage() { sed -n '4p' "$0" >&2; exit 4; }
-pr=""; repo=""; task=""; inst=""
+pr=""; repo=""; task=""; inst=""; only=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --repo|--task|--instance)
+    --repo|--task|--instance|--channel)
       [ $# -ge 2 ] && [ -n "$2" ] || usage
-      case "$1" in --repo) repo="$2" ;; --task) task="$2" ;; --instance) inst="$2" ;; esac
+      case "$1" in --repo) repo="$2" ;; --task) task="$2" ;; --instance) inst="$2" ;; --channel) only="$2" ;; esac
       shift 2 ;;
     -*) usage ;;
     *) [ -z "$pr" ] || usage; pr="$1"; shift ;;
@@ -29,6 +29,10 @@ done
 command -v python3 >/dev/null 2>&1 || { echo "slack-trigger: python3 is required" >&2; exit 2; }
 chans="$(bash "$HERE/slack-state.sh" channels --repo "$repo" --instance "$inst")" || exit 2
 [ -n "$chans" ] || { echo "slack-trigger: no slack: trigger is configured for $repo" >&2; exit 4; }
+if [ -n "$only" ]; then
+  printf '%s\n' "$chans" | grep -qxF -- "$only" || { echo "slack-trigger: $only is not a slack: trigger of $repo" >&2; exit 4; }
+  chans="$only"
+fi
 
 core() { # <channel> -> plugin/core's post; 3 where it cannot run
   local py

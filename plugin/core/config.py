@@ -262,7 +262,7 @@ def order(fx: Effects, instance: Path, repo: str) -> tuple[int, str]:
         return (code, "")
     entry = entry_of(fx, instance, repo)[1]
     mode = entry.get("mode", "all") if isinstance(entry, dict) else "all"
-    return (0, f"{mode}\n")
+    return (0, f"{mode}\n") if mode in MODES else (2, "")
 
 
 def runnable(fx: Effects, instance: Path, repo: str) -> tuple[int, str]:
