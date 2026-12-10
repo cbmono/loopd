@@ -3,7 +3,7 @@ name: answer
 disable-model-invocation: true
 description: Answer the PM's pending open_questions interactively — gather the unanswered questions (all projects, one project, or one task), ask them one at a time, then record each through answer.sh (clearing them), then acknowledge or overturn each unanswered D<n> decision. Under a mode that delegates answering it stays the owner's override. Given a blocked task, take your one decision and return it to ready. In-session convenience instead of editing each task file by hand.
 argument-hint: "[<project-slug> | projects/<slug> | [--shown <hash>] <task path> [Q<n>] <n | more | later | text> | <project.md> D<n> <ok | --text overturn> | <project.md> D<a>-D<b> ok | --batch-file <path> | <blocked task path> [<decision>]]  omit for every project"
-allowed-tools: Bash(pwd), Bash(ls:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/decision-stamp.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh status:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/task-owner.sh:*), Read, Write, Glob, Grep, AskUserQuestion
+allowed-tools: Bash(pwd), Bash(ls:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/decision-stamp.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh status:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/task-owner.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh --info-only:*), Read, Write, Glob, Grep, AskUserQuestion
 ---
 
 Answer the Project Manager's pending `open_questions` **interactively**, instead of
@@ -125,8 +125,10 @@ committed as you. Exit 3 and 4 read as above. It never dispatches: the next tick
 4. **Decisions.** Then list every unanswered `D<n>` in scope: the entries of each in-scope
    `project.md`'s `decisions:` with no text after a final ` --- ` — with a task scope only those
    naming that task's id, with a project or no scope all of them — and only projects for which
-   `${CLAUDE_PLUGIN_ROOT}/scripts/task-owner.sh <project.md>` exits 0 (this clone's owner's).
-   `D<n>: yolo default (…)` entries first. Ask each with `AskUserQuestion`: `ok` (Recommended)
+   `${CLAUDE_PLUGIN_ROOT}/scripts/task-owner.sh <project.md>` exits 0 (this clone's owner's)
+   and `${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh --info-only <project.md>` does not
+   (under `yolo` with `yoloKeepGuards` empty a `D<n>` is information, asked only when named:
+   `<project.md> D<n> <ok | --text overturn>` above). `D<n>: yolo default (…)` entries first. Ask each with `AskUserQuestion`: `ok` (Recommended)
    and `overturn`, taking the overturn's text as free text. A `yolo default (<task>)` entry
    whose concern (the text before ` → `) that task's `answered_questions` already holds
    `by <login>` is flagged as stale and offers `overturn` first. Record each with

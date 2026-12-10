@@ -76,7 +76,8 @@ Core's `build-awaiting.sh` marks the row `yolo-clean` only when all of these hol
 `acceptance_criteria` filled, `open_questions` **empty**, facts not `unverified` or
 `stale`, a design drawn, a ran critique receipt in `advisor_notes`, and core's
 `${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh <task-doc>` exits 0 — design.md current,
-every project `D<n>` acknowledged, no heavily-inferred trigger. Anything with an open
+every project `D<n>` acknowledged (with `yoloKeepGuards` empty an unanswered one is
+information and only an answered-but-unfolded one counts), no heavily-inferred trigger. Anything with an open
 question gets no promote row: the loop empties that list only by the rule in "Questions
 under `yolo`", and every question that rule escalates waits for the human. A task an older
 loop promoted early still has its merge held until a ran receipt lands (core's step 2,
@@ -99,7 +100,8 @@ waits for the human as before. Never take one on a reading of this section.
 `auto` records the recommendation as a `D<n>` in the project's `decisions:`, shaped
 `D<n>: yolo default (<task>) [class: <tag|unclassed>]: <question> → <recommendation> — …`,
 clears the entry citing that `D<n>` with no human login, and the tick's close line names
-it `yolo default: <task> D<n>`. The `D<n>` renders a review row; **the owner overturns it
+it `yolo default: <task> D<n>`. The `D<n>` is information: with `yoloKeepGuards` empty no
+`D<n>` renders a review row, a non-empty list restores the row; **the owner overturns it
 by answering that `D<n>`** with anything but `ok`, and the tick folds the overturn as it
 does any decision.
 
