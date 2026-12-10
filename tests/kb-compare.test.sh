@@ -6,7 +6,7 @@
 # dangerous shape — every word shared but the interpreter, the calling context or the
 # harness — and each must also be the NEAREST item at a high score, or refusing it would
 # prove nothing. Byte-identity is asserted on runs that FOUND a duplicate, ignored files and
-# a mounted KB's own gitdir included. ok() compares actual to expected.
+# a mounted KB's own gitdir included, the core shadow's .core-diff/ excluded. ok() compares actual to expected.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,7 +28,7 @@ ok() {
   else printf '  FAIL  %-66s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi
 }
 has() { grep -qF -- "$2" <<<"$1" && echo yes || echo no; }
-kbsum() { ( cd "$1" && find knowledge "$AB_DIR" -type f -exec cksum {} + 2>/dev/null | LC_ALL=C sort ); }
+kbsum() { ( cd "$1" && find knowledge "$AB_DIR" -path "$AB_DIR/.core-diff" -prune -o -type f -exec cksum {} + 2>/dev/null | LC_ALL=C sort ); }
 kbdiff() { LC_ALL=C comm -3 <(printf '%s\n' "$1") <(printf '%s\n' "$2") | awk '{ print "  kbdiff: " $NF }' | LC_ALL=C sort -u >&2; }
 same() { if [ "$1" = "$2" ]; then echo yes; else kbdiff "$1" "$2"; echo no; fi; }
 code() { grep -vE '^[[:space:]]*#' "$1"; }
