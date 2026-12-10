@@ -20,6 +20,7 @@ close-project-folder.sh writing --apply removes or freezes a project folder
 comment-check.sh read-only
 commit-as.sh writing commits and pushes the bundle
 commit-shape.sh read-only
+concern-class.sh read-only
 continue-checkpoint.sh read-only
 control.sh writing halt, gate and steer write the kill-switch state its hook reads
 core-shadow.sh writing appends the shadow record under .loopd/.core-diff
@@ -157,3 +158,4 @@ whats-up.sh writing reaches tick-lock.sh and agent-sessions.sh, which write the 
 wording-notes.sh read-only
 write-snapshot.sh writing writes SNAPSHOT.json, which the board and the pane mod read
 yolo-default.sh writing --apply records a D<n> in project.md and clears the task's entry through fold-answers.sh
+yolo-keep-guards.sh read-only

@@ -57,6 +57,8 @@ Skip another owner's project: core gate 3.
    `## Question details` (`SCHEMA.md` → "Question details"): choose the recommendation,
    list it first under `Options:`, and write `Depth 1`, `Depth 2` and `Depth 3` once,
    now — nothing calls a model at answer time; otherwise leave it a clean `draft`.
+   **Each `Q<n>` you raise goes through `yolo-default.sh --apply`, as an escalated concern
+   does** (the approach critique's rule below).
    Write a `Deadline: <ISO 8601>` line into the block only from a deadline the owner gave in
    the request or an answer, never on your own.
    **No login, no browser-reproduction criterion.** For an app with no known login, refine
@@ -238,7 +240,8 @@ Skip another owner's project: core gate 3.
    `success_criteria`, `decisions:` and `acknowledged_decisions:`; design.md's diagram and
    `pre_mortem:`; every task's title, `acceptance_criteria` and `answered_questions`; and
    the ask to label `pre-mortem:` any concern that restates design.md's `pre_mortem:`.
-   Each concern is recorded exactly as the critic ended it, its ` [class: <tag>]` included.
+   Each concern is recorded as the critic ended it, its ` [class: <tag>]` checked by the
+   approach critique's `concern-class.sh` rule below.
    **The receipt is `project.md` `advisor_notes`, each entry ending ` · saw: <task ids>`**
    — the ids the brief carried, space-separated: one entry per concern,
    `<ISO 8601> · <the concern, as a question> · saw: …`, or one
@@ -287,7 +290,14 @@ Skip another owner's project: core gate 3.
    never `# Notes`** — which `SCHEMA.md` defines as deliberately not a gate: it
    does not block promotion, puts no row in `AWAITING.md`, and no validator reads it.
    One entry per concern, `<ISO 8601> · <the concern, as a question>`, ending with the
-   ` [class: <tag>]` the critic gave it, unchanged; you triage the
+   ` [class: <tag>]` the critic gave it, unchanged. **A brief names no tag vocabulary of
+   its own**: the critic's file holds the class list, and a severity is the finding's
+   leading word, never its class. **Before you record, run
+   `${CLAUDE_PLUGIN_ROOT}/scripts/concern-class.sh "<concern>"...` on the findings**: exit 1
+   names each one whose class is missing or outside the list — re-ask the critic once for
+   those classes alone, then record what
+   `${CLAUDE_PLUGIN_ROOT}/scripts/concern-class.sh --untag "<concern>"...` prints, a class
+   still bad becoming ` [class: untagged]`. You triage the
    list in the tick it returns in, before step 8 — one read after step 8 is triaged next tick. **A line under its `## Refactor opportunities` heading is not a
    concern**: record it with `${CLAUDE_PLUGIN_ROOT}/scripts/refactor-backlog.sh add --repo
    <target_repo> --path <p> --what <t> --why <t> --by plan-architect`, never in the task. **The triage — your decision, not the critique's findings — writes
@@ -316,9 +326,15 @@ Skip another owner's project: core gate 3.
    records it, class tag included>`**, with its `### Q<n>` block. You may replace the tag
    with a stricter class, never with `none`. **Then run
    `${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh --apply <task-doc> "<entry>"` on each
-   entry you escalated, in the same tick.** `auto <recommendation>` means the installed
+   entry you escalated, in the same tick — and on every other `Q<n>` with a `### Q<n>`
+   block that is open on the task: a question you raised in refine, one a role agent
+   raised, whatever its class, `pre-mortem:` and `paraphrase:` concerns included.** The
+   script decides, never the entry's prefix: without the companion's
+   `takes-any-recommendation` line it takes only a `[class: none]` critique concern, and a
+   guard in `yoloKeepGuards` (tracked config; absent ⇒ none kept) still escalates.
+   `auto <recommendation>` means the installed
    mode delegates it and the script has recorded it — a `D<n>` in the project's
-   `decisions:`, the entry cleared citing it: bake the recommendation in as you would an
+   `decisions:` naming the class, the entry cleared citing it: bake the recommendation in as you would an
    answer, its `* <ISO 8601> refine:` line included, and name it in the close line as
    `yolo default: <task> D<n>`, the second line the script printed. `escalate <reason>` leaves the entry for the human; exit 3 is a
    failed record, reported and retried next tick. **Never take a recommendation any other

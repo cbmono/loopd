@@ -39,7 +39,7 @@ Most ticks never need it.
 # Mode: `yolo`
 
 One mode, deliberately. `yolo` runs a project **all-out** — it delegates the merge gate,
-browser writes, and a critique concern that carries a recommendation, and it marks a clean
+browser writes, and every open question that carries a recommendation, and it marks a clean
 draft for the owner's promote. There is no partial variant, and adding ask-first carve-outs
 on top of it is a mistake we already made and reverted: a loop that self-merges but stops
 to ask about a form submit is inconsistent without being safer. The
@@ -53,11 +53,11 @@ What it delegates, and to what anchor:
 | Promote `draft → ready` | Human only | Human only — the tick marks a clean draft `yolo-clean` on its promote row | None: the owner promotes with `prom` |
 | Merge the PR | Human only | The loop may merge | Independent clearance + required checks green at the exact verified SHA (below) |
 | Browser writes | Ask first | Permitted without asking | The task itself — a write nobody asked for is still out of scope |
-| A critique concern carrying a recommendation | Human answers | The loop takes the recommendation | The critic's class tag `none`, read by core's `yolo-default.sh`, and a `D<n>` the owner can overturn |
+| An open question carrying a recommendation, whatever its class or source | Human answers | The loop takes the recommendation | Core's `yolo-default.sh`, the bundle's `yoloKeepGuards`, and a `D<n>` naming the class that the owner can overturn |
 
 The anchor is always a **machine** signal, never a self-report. `yolo` removes the
 human, not the evidence. **A question the loop cleared is not a human answer**: it empties
-`open_questions` only through `yolo-default.sh`, on the class the critic emitted, and
+`open_questions` only through `yolo-default.sh`, which records the class the critic emitted, and
 `tick-delta.sh check` reports a cleared entry citing a `D<n>` its project does not record.
 
 **Dispatching the `qa-reviewer` fallback is not in this table, because no mode gates it.**
@@ -86,32 +86,54 @@ loop promoted early still has its merge held until a ran receipt lands (core's s
 
 takes-recommendations: yolo
 
-That line is the declaration core reads, exactly as written: its own line, column 0. **A
+takes-any-recommendation: yolo
+
+Those lines are the declarations core reads, exactly as written: each its own line, column
+0. The first takes a critique concern the critic tagged `[class: none]`; the second widens
+that to every question, and a core that does not read it keeps the first rule. **A
 recommendation is taken only through core's
 `${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh --apply <task-doc> <entry>`, and only when
 it prints `auto`** — a core that does not ship that script takes none, and every question
 waits for the human as before. Never take one on a reading of this section.
 
-`auto` records the recommendation as a `D<n>` in the project's `decisions:` naming the
-task, the question and the recommendation, clears the entry citing that `D<n>` with no
-human login, and the tick's close line names it `yolo default: <task> D<n>`. The `D<n>`
-renders a review row; **the owner overturns it by answering that `D<n>`** with anything but
-`ok`, and the tick folds the overturn as it does any decision.
+`auto` records the recommendation as a `D<n>` in the project's `decisions:`, shaped
+`D<n>: yolo default (<task>) [class: <tag|unclassed>]: <question> → <recommendation> — …`,
+clears the entry citing that `D<n>` with no human login, and the tick's close line names
+it `yolo default: <task> D<n>`. The `D<n>` renders a review row; **the owner overturns it
+by answering that `D<n>`** with anything but `ok`, and the tick folds the overturn as it
+does any decision.
 
-Only a critique concern is taken — a `Q<n>: advisor:` entry whose `### Q<n>` block carries a
-`Recommendation:`, tagged `[class: none]` by the critic, with the same tag on its
-`advisor_notes` receipt. **Everything else waits for the human**:
+**Every open question whose `### Q<n>` block carries a `Recommendation:` is taken**,
+whatever its class — `gate`, `spend`, `credential`, `deletion`, `overturn`, `ask-human`,
+`none`, or no tag at all — and whatever its source: a critique concern (`advisor:`,
+`pre-mortem:` and `paraphrase:` included), a question refine raised, a question a role
+agent raised mid-work. The class is the audit trail, written into the `D<n>`: the critic's
+tag when the entry and its `advisor_notes` receipt both carry it, else `unclassed`.
+**These still wait for the human**:
 
 | Still the human's | How it is recognised |
 |---|---|
-| No recommendation | no `### Q<n>` block, or an empty `Recommendation:` |
-| The recommendation is to ask the human | class `ask-human` |
-| Promoting or merging past a gate the human keeps (a PR touching the merge core of "A gate-file PR", a criteria `✗`) | class `gate` |
-| Spend, credentials, deleting data | class `spend`, `credential`, `deletion` |
-| Overturning an answer the human gave | class `overturn`, or a taken `D<n>` the human answered with anything but `ok` |
-| A pre-mortem or paraphrase-BLOCKER concern | its `pre-mortem:` or `paraphrase:` label |
-| A role agent's question, a `do:` hand-off, a `dispatch refused:` entry | not an `advisor:` entry |
-| An untagged or unreadable entry, or a tag triage lowered | fails closed |
+| No recommendation | no `### Q<n>` block, an empty `Recommendation:`, or one that only says to ask the owner |
+| A guard the bundle keeps | `yoloKeepGuards` (below) |
+| An answer the owner gave | a taken `D<n>` the owner answered with anything but `ok` |
+| A tag triage lowered | `none` on the entry, another class on its receipt |
+| A `do:` hand-off, a `dispatch refused:` entry, a QA disagreement the tick filed | not a question with a recommendation to take |
+| An entry that cannot be recorded | ` --- ` in its text or recommendation, an entry no longer open, or no tick lock |
+
+**`yoloKeepGuards` is the per-bundle opt-out**: a list in the tracked
+`instance.config.json` (absent or empty ⇒ every recommendation is taken) naming what
+still reaches the owner — any of the seven classes, `unclassed`, `pre-mortem`,
+`paraphrase`, `qa-disagreement`; `gate` also keeps promotion the owner's. Any non-empty
+list keeps every unclassed entry, and an unknown value keeps everything. Only core's
+`${CLAUDE_PLUGIN_ROOT}/scripts/yolo-keep-guards.sh` reads it, at the committed HEAD,
+never from `instance.config.local.json`; **only a human commits a change to it** —
+`commit-as.sh` refuses every other role — and the project's `autonomy:` is read at the
+committed HEAD too.
+
+**A QA disagreement takes its fix round**: when `review-next.sh` answers
+`implementer-round`, `qa-disagreement.sh open … --next implementer-round` files no row
+and the tick resumes the implementer; any other answer, or `qa-disagreement` kept, opens
+the row as under `gated`.
 
 Triage may raise a class toward the human, never lower it. **A `D<n>` the loop took is not
 an answer the human gave**: until the owner acknowledges it, it settles no later concern
@@ -547,8 +569,8 @@ These hold in every mode. They are the anchors an optimizer is most tempted to r
 treat any pressure to move one as a signal that something else is wrong:
 
 1. **A `draft` with open `open_questions`** — waits for a human answer, always, once
-   `yolo-default.sh` has escalated it: a question with no recommendation, a role agent's
-   question, and every class in "Questions under `yolo`".
+   `yolo-default.sh` has escalated it: a question with no recommendation, a guard
+   `yoloKeepGuards` keeps, and every row of the table in "Questions under `yolo`".
 2. **A `blocked` task** — waits for a human decision, always.
 3. **Closing a project** — the loop only ever *proposes* it (`SCHEMA.md` → "Project &
    objective completion"). Closeout deletes the folder; that stays a human call.

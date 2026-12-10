@@ -3,10 +3,10 @@
 # qa-disagreement.sh — file a QA disagreement as ONE `Q<n>:` entry on the task doc, which
 # AWAITING.md renders from disk, and clear it once it no longer describes the head.
 #
-#   Usage: qa-disagreement.sh open  <task-doc> --pr <url> --head <sha> --checker <sha|-> --criteria <n[,n]>
+#   Usage: qa-disagreement.sh open  <task-doc> --pr <url> --head <sha> --checker <sha|-> --criteria <n[,n]> [--next <review-next.sh's answer>]
 #          qa-disagreement.sh clear <task-doc> [--pr <url> --head <sha>]
-#
-# open: 0 written, already open, or answered at this head (`written|exists|answered Q<n>`) ·
+# open: 0 written, already open, or answered at this head (`written|exists|answered Q<n>`), or `fix-round:`,
+# nothing written: --next is implementer-round and `yolo-default.sh --guard qa-disagreement` prints `auto` ·
 # 1 not written: the task is not in-review or the checker's commit is not the head ·
 # 2 usage or unreadable · 3 write failed.
 # clear: 0 (`cleared: <n>`) · 2 · 3. Reasoning: step-4-advance.md, "Compare the two tables".
@@ -20,13 +20,13 @@ command -v python3 >/dev/null 2>&1 || { echo "qa-disagreement: python3 is requir
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 case "$cmd" in open|clear) ;; *) usage ;; esac
 task="${1:-}"; [ -n "$task" ] && [ -r "$task" ] || usage; shift
-pr=""; head=""; checker=""; criteria=""
+pr=""; head=""; checker=""; criteria=""; next=""
 while [ $# -gt 0 ]; do
   [ $# -ge 2 ] && [ -n "$2" ] || usage
   case "$1" in
     --pr) pr="$2" ;; --head) head="$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')" ;;
     --checker) checker="$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')" ;;
-    --criteria) criteria="$2" ;; *) usage ;;
+    --criteria) criteria="$2" ;; --next) next="$2" ;; *) usage ;;
   esac
   shift 2
 done
@@ -65,6 +65,9 @@ q="$(printf '%s\n' "$open_q" | grep -F -- "$key" | grep -oE '^Q[0-9]+' | head -1
 q="$(bash "$HERE/fold-answers.sh" --list "$task" answered_questions 2>/dev/null | grep -F -- "$key" \
      | grep -vF ' --- cleared: ' | grep -oE 'Q[0-9]+: QA disagreement' | grep -oE '^Q[0-9]+' | head -1)"
 [ -z "$q" ] || { echo "answered: $q"; exit 0; }
+if [ "$next" = implementer-round ] && bash "$HERE/yolo-default.sh" --guard qa-disagreement "$task" >/dev/null 2>&1; then
+  echo "fix-round: the mode takes the fix round, no row filed"; exit 0
+fi
 
 # The highest number in use anywhere, as session-handoff.sh numbers a hand-off.
 qn="$( { printf '%s\n' "$open_q"; bash "$HERE/fold-answers.sh" --list "$task" answered_questions
