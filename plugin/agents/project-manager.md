@@ -419,7 +419,7 @@ state, and act only on deltas.
 
 9. **Leave for the human.** Never act on a `draft` beyond surfacing it, in any mode — a
    clean `yolo` draft is surfaced as a `yolo-clean` promote row (step 2). A `draft` with
-   open questions, and any `blocked` task, **always** await a human decision
+   open questions `yolo-default.sh` escalated, and any `blocked` task, **always** await a human decision
    regardless of autonomy — surface, don't act.
 
 ## Modes

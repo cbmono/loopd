@@ -138,7 +138,8 @@ if not rec or (anyrec and ASK.match(rec)):
 if " --- " in text or " --- " in rec:
     out("escalate", "unrecordable")
 guards = [cls] + sorted(set(r for r in receipts if r and r != cls)) + ([head] if head else [])
-kept = subprocess.run(["bash", keep, "--instance", inst] + guards, stdout=subprocess.PIPE, universal_newlines=True)
+kept = subprocess.run(["bash", keep, "--instance", inst] + guards, stdin=subprocess.DEVNULL,
+                      stdout=subprocess.PIPE, universal_newlines=True)
 if kept.returncode == 1:
     out("escalate", kept.stdout.split()[-1])
 if kept.returncode != 0:

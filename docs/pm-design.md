@@ -753,7 +753,13 @@ escalated concern still parked its task behind a question whose recommended opti
 then picked (14 across five tasks, 2026-11-28/29). The rule lives in the companion's
 `AUTONOMY.md` ("Questions under `yolo`"), declared by one line, `takes-recommendations:
 <mode>`; core names no mode and asks `yolo-default.sh`, which answers `auto` or `escalate`
-for one entry. Three choices keep it from being a self-report:
+for one entry. **Since 2026-12-10 a second line, `takes-any-recommendation: <mode>`, widens
+that to every open question with a recommendation** — any class, any source — on the
+owner's decision that yolo means yolo: the class becomes the audit trail in the `D<n>`,
+and the tracked, human-only `yoloKeepGuards` list is the per-bundle way back to the old
+guards. Without the second line the three choices below hold as written; with it the
+first decides only what `yoloKeepGuards` keeps. Three choices keep it from being a
+self-report:
 
 - **The critic emits the class**, ` [class: <tag>]` on each concern, and triage may raise it,
   never lower it: the script compares the escalated entry with its `advisor_notes` receipt.

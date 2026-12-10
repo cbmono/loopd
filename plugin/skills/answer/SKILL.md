@@ -88,9 +88,9 @@ committed as you. Exit 3 and 4 read as above. It never dispatches: the next tick
    running; retry /loopd:answer after it." and stop.
 1. **Gather.** Within the scope above, collect every task with a non-empty
    `open_questions` list. For each entry (numbered `Q1:`, `Q2:`, …) record the task path
-   + question text. **Every** entry, `advisor:` concerns the installed mode would take
+   + question text. **Every** entry, the ones the installed mode would take
    included: you were asked, so the seed's leave-it-to-the-tick exception does not apply.
-   For each `advisor:` entry run `${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh <task path> "<entry>"`
+   For each entry, whatever its prefix, run `${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh <task path> "<entry>"`
    and note whether it printed `auto` or `escalate no-tick-lock` (delegated).
 2. **Ask.** Present them with `AskUserQuestion`, one question per call, in task order so
    the context is clear. **Just before each `Q<n>`, run `answer.sh --show <task path> Q<n>`**

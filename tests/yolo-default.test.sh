@@ -213,6 +213,8 @@ ok "a receipted class is the audit trail"                 "$(record "Q1: advisor
 ok "a refine question is recorded unclassed"              "$(record "Q1: which cache backend?" "")" "D1: yolo default (task-001) [class: unclassed]"
 ok "a tag with no receipt is unclassed too"               "$(record "Q1: advisor: $C [class: gate]" "")" "D1: yolo default (task-001) [class: unclassed]"
 ok "…and so is a severity written as the class"           "$(record "Q1: advisor: $C [class: major]" "$N [class: major]")" "D1: yolo default (task-001) [class: unclassed]"
+ok "…and the untagged the tick records after its re-ask"  "$(record "Q1: advisor: $C [class: untagged]" "$N [class: untagged]")" "D1: yolo default (task-001) [class: unclassed]"
+ok "…which the old companion still escalates"             "$(OLD=1 with "Q1: advisor: $C [class: untagged]" "$N [class: untagged]")" "escalate untagged"
 ok "the old companion's record carries the class as well" "$(OLD=1 record "$E" "$N [class: none]")" "D1: yolo default (task-001) [class: none]"
 
 echo "== only under the tick lock =="

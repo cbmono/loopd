@@ -127,6 +127,8 @@ plugin/scripts/handoff-evidence.py
 plugin/scripts/pr-states.sh
 plugin/scripts/dependent-prs.sh
 plugin/scripts/yolo-default.sh
+plugin/scripts/yolo-keep-guards.sh
+plugin/scripts/concern-class.sh
 plugin/hooks/deny-destructive.sh
 plugin/data/verbs.tsv
 plugin-yolo/companion/AUTONOMY.md

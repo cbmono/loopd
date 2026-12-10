@@ -149,7 +149,7 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
 - **Agent-raised questions go to the owner one at a time**, each from
   `scripts/answer.sh --show <task-doc> Q<n>` just before, recommendation first, recorded
   with `--shown <hash>` (exit 7: re-ask once) — **never answered on the owner's behalf** but
-  by the typed all-at-once line. Else only an `advisor:` concern that
+  by the typed all-at-once line. Else only an entry that
   `scripts/yolo-default.sh <task-doc> <entry>` prints `auto` or `escalate no-tick-lock` for
   is the tick's unless the owner asked (`/loopd:answer`).
 - **A `- #N` list's reply opening with `ok appr ans q prom prm mrg cncl del` goes to
