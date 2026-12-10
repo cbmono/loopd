@@ -447,10 +447,10 @@ build "$TMP/weighted"; WC="$TMP/weighted/work"; rm -f "$WC"/tests/*.test.sh
 for h in a b c d e f g h; do printf '#!/usr/bin/env bash\necho "pass=1 fail=0"\n' > "$WC/tests/w-$h.test.sh"; done
 ( cd "$WC" && git add -A && git commit -qm weighted ) >/dev/null 2>&1
 weigh() { printf '%s\n' "$@" | tr ' ' '\t' > "$WC/tests/harness-seconds.tsv"; }
-wplan() { ( cd "$WC" && bash tests/run.sh --all --plan "$1" 2>&1 | grep '^shard ' ); }
-wcut() { # <N> -> every shard's harnesses, shard by shard
-  local i; for i in $(seq 1 "$1"); do ( cd "$WC" && bash tests/run.sh --all --shard "$i/$1" 2>&1 ); done; }
-WFULL="$(ran "$( cd "$WC" && bash tests/run.sh --all 2>&1 )")"
+wrun() { ( cd "$WC" && GITHUB_OUTPUT="" GITHUB_STEP_SUMMARY="" bash tests/run.sh "$@" 2>&1 ); }
+wplan() { wrun --all --plan "$1" | grep '^shard '; }
+wcut() { local i; for i in $(seq 1 "$1"); do wrun --all --shard "$i/$1"; done; }
+WFULL="$(ran "$(wrun --all)")"
 for wcase in unequal missing zero heavy none; do
   rm -f "$WC/tests/harness-seconds.tsv"
   case "$wcase" in
@@ -469,9 +469,9 @@ weigh "40 tests/w-a.test.sh" "30 tests/w-c.test.sh" "7 tests/w-gone.test.sh"
 assert "an unlisted harness weighs the median, a gone one nothing" "$([ "$(wplan 1)" = 'shard 1/1: 8 harness(es), 280 weighted seconds' ] && echo 0 || echo 1)"
 WP="$(wplan 12)"
 assert "fewer harnesses than shards: one each, the rest empty"     "$([ "$(grep -c ': 1 harness(es)' <<<"$WP")/$(grep -c ': 0 harness(es)' <<<"$WP")" = 8/4 ] && echo 0 || echo 1)"
-WE="$( cd "$WC" && bash tests/run.sh --all --shard 12/12 2>&1 )"
+WE="$(wrun --all --shard 12/12)"
 assert "…and an empty shard says so and runs nothing"             "$([ -z "$(ran "$WE")" ] && [ "$(has "$WE" 'fell to this shard')" = 0 ] && echo 0 || echo 1)"
-( cd "$WC" && bash tests/run.sh --all --plan 0 >/dev/null 2>&1 ); WP_RC=$?
+wrun --all --plan 0 >/dev/null; WP_RC=$?
 assert "--plan 0 is refused at exit 2"                            "$([ "$WP_RC" -eq 2 ] && echo 0 || echo 1)"
 RP="$(cd "$REPO" && bash tests/run.sh --all --plan 6 2>&1 | grep '^shard ')"
 RMAX="$(awk '{ if ($5 > m) m = $5 } END { print m + 0 }' <<<"$RP")"; RSUM="$(awk '{ s += $5 } END { print s + 0 }' <<<"$RP")"
