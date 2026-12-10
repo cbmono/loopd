@@ -42,6 +42,8 @@ class Effects(Protocol):
 
     def slack(self, instance: Path, channel: str, text: str) -> Completed: ...
 
+    def slack_ready(self, instance: Path) -> bool: ...
+
 
 class RealEffects:
     def run(self, tool: Tool, args: Sequence[str], cwd: Path | None = None) -> Completed:
@@ -99,6 +101,9 @@ class RealEffects:
         known = isinstance(why, str) and SLACK_ERROR.fullmatch(why) and token not in why
         return Completed(1, "", f"Slack answered {why}" if known else "Slack answered not ok")
 
+    def slack_ready(self, instance: Path) -> bool:
+        return bool(os.environ.get(SLACK_ENV) or self._slack_token(instance))
+
     def _slack_token(self, instance: Path) -> str:
         try:
             doc = json.loads(self.read(instance / SLACK_LOCAL) or "null")
@@ -110,7 +115,7 @@ class RealEffects:
 
 @dataclass(frozen=True)
 class Call:
-    op: Literal["run", "read", "append", "write", "remove", "slack"]
+    op: Literal["run", "read", "append", "write", "remove", "slack", "slack_ready"]
     args: tuple[str, ...]
     result: Completed | str | None
 
@@ -152,6 +157,11 @@ class Recording:
         done = self.inner.slack(instance, channel, text)
         self.tape.append(Call("slack", (str(instance), channel, text), done))
         return done
+
+    def slack_ready(self, instance: Path) -> bool:
+        ready = self.inner.slack_ready(instance)
+        self.tape.append(Call("slack_ready", (str(instance),), "yes" if ready else "no"))
+        return ready
 
 
 class ReplayMismatch(Exception):
@@ -210,3 +220,6 @@ class Replay:
         if not isinstance(result, Completed):
             raise ReplayMismatch(f"call {self.at - 1}: a Slack post holds no completed call")
         return result
+
+    def slack_ready(self, instance: Path) -> bool:
+        return self._next("slack_ready", (str(instance),)).result == "yes"

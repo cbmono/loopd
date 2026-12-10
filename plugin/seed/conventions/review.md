@@ -13,7 +13,8 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
   row per reviewer, and the tick posts each trigger `review-next.sh` names, once per head (a `slack:#<channel>`
   trigger is never a comment: `slack-trigger.sh` posts it to Slack once per PR with the per-machine `slackToken`,
   or files one `do` row, and its reviewer's `login` is the literal `<GitHub login>-qa` account), waiting on each
-  for its `waitMinutes`, else `reviewerWaitMinutes`. With
+  for its `waitMinutes`, else `reviewerWaitMinutes` — or, under the entry's `"mode": "first"`, one at a time in list
+  order, the first review at the head from any of them clearing it, and `qa-reviewer` the implicit last. With
   CodeRabbit off — `coderabbitUntil` on or after its date, or the entry's `"coderabbit": false` —
   it prints `qa qa-reviewer -`: post nothing; a CodeRabbit review already at the head still counts. A review of a head that moves ten minutes later is a spent
   review that clears nothing — `review-clearance.sh` answers **exit 4 (stale)** for it,
