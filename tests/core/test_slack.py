@@ -178,9 +178,9 @@ def test_a_failed_post_is_never_retried_and_waits_for_its_answer(tmp_path: Path)
     assert [c["body"] for c in fx.comments] == [ASKED, OWED]
     fx.answer = Completed(0, "", "")
     assert go(fx, tmp_path, "post", "--task", str(task)) == (1, "owed\n")
-    assert go(fx, tmp_path, "state", "--task", str(task)) == (0, "owed\n")
+    assert go(fx, tmp_path, "state", "--task", str(task)) == (0, f"owed\t{epoch(2)}\n")
     task.write_text(f'---\nanswered_questions:\n{DONE} — x --- done"\n---\n', encoding="utf-8")
-    assert go(fx, tmp_path, "state") == (0, "owed\n")
+    assert go(fx, tmp_path, "state") == (0, f"owed\t{epoch(2)}\n")
     assert go(fx, tmp_path, "state", "--task", str(task)) == (0, "answered\n")
     assert go(fx, tmp_path, "post", "--task", str(task)) == (0, f"answered\t{URL}#issuecomment-3\n")
     assert go(fx, tmp_path, "state", "--task", str(task)) == (0, f"asked\t{epoch(3)}\n")
@@ -195,10 +195,10 @@ def test_an_open_do_entry_is_not_an_answer(tmp_path: Path) -> None:
     fx.comment(OWED, fx.viewer)
     task = tmp_path / "task.md"
     task.write_text(f'---\nopen_questions:\n{DONE} — x; answer done"\n---\n', encoding="utf-8")
-    assert go(fx, tmp_path, "state", "--task", str(task)) == (0, "owed\n")
+    assert go(fx, tmp_path, "state", "--task", str(task)) == (0, f"owed\t{epoch(2)}\n")
     other = DONE.replace("/pull/7 ", "/pull/70 ")
     task.write_text(f'---\nanswered_questions:\n{other} — x --- done"\n---\n', encoding="utf-8")
-    assert go(fx, tmp_path, "state", "--task", str(task)) == (0, "owed\n")
+    assert go(fx, tmp_path, "state", "--task", str(task)) == (0, f"owed\t{epoch(2)}\n")
 
 
 def test_an_unreadable_pr_or_an_unconfigured_channel_posts_nothing(tmp_path: Path) -> None:

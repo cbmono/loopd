@@ -6,15 +6,18 @@
 #   Usage: review-next.sh <pr> [--repo <o>/<n>] [--head <sha>] [--record <task-doc>] [--instance <bundle>] [--clear | --merge-row <task-path>]
 #          review-next.sh --decide rc=<0-8> class=<placeholder|declined|-> crr=<n> qar=<n> \
 #                         crd=<n> qad=<n> qlast=<none|pass|fail|unknown> qhead=<yes|no> qrec=<yes|no> thr=<n|unknown> \
-#                         rk=<coderabbit|configured|qa> rl=<login> req=<no|yes|expired> cr=<on|off>
+#                         rk=<coderabbit|configured|qa|list> rl=<login> req=<no|yes|expired> cr=<on|off> [mode=all|first rv=…]
 #
 # Exit 0 decided · 2 unknown input (stdout still `hold`). The same answer under gated and yolo.
 # rk, rl: resolve-reviewer.sh's kind and login. req (configured only): its trigger at this head is
 # absent, younger or older than reviewerWaitMinutes, by host times; REVIEW_NEXT_NOW (epoch) overrides now.
 # A `slack:#<channel>` trigger is never commented: its `trigger:` line on stderr is slack-trigger.sh's to run, and req is
-# timed from that script's marker on the PR (slack-state.sh), across heads; a failed post holds (req yes) until its `do` entry is answered.
+# timed from that script's marker on the PR (slack-state.sh), across heads; a failed post holds (req yes) until its `do` entry is answered, in first mode until its wait has passed.
 # crr: a configured non-CodeRabbit login's own cap — its `rounds`, else coderabbitRounds, else 1 where that is 0.
-# rv=<login>:<rc>:<req> per listed reviewer, req `spent` past its own cap with no review at the head.
+# rv=<login>:<rc>:<req> per listed reviewer, req `spent` past its own cap with no review at the head; in first mode only
+# after a round ran, a cap of 0 with no round `expired`.
+# mode=first (resolve-reviewer.sh --mode): any listed review at the head clears, and resolve-reviewer.sh --next picks
+# whom to ask in list order, passing one expired, failed-and-expired (Slack `owed`) or `unrunnable` (--runnable `no`).
 # cr (qa only): off where only the off rule made the repo qa — never an explicit "qa" entry. off never asks
 # CodeRabbit, yet its review at the head clears and a PR it reviewed or is processing keeps its CodeRabbit state.
 # A --head of 7-39 hex is expanded to the PR's head it prefixes; anything else not 40 hex is unknown.
@@ -32,14 +35,14 @@ unset CDPATH
 
 decide() {
   local rc="" class="-" crr="" qar="" crd="" qad="" qlast="none" qhead="no" qrec="no" thr="unknown" kv
-  local rk="coderabbit" rl="" req="no" cr="on" noask="" rn rvs=""
+  local rk="coderabbit" rl="" req="no" cr="on" noask="" rn rvs="" mode="all"
   for kv in "$@"; do
     case "$kv" in
       rc=*) rc="${kv#*=}" ;; class=*) class="${kv#*=}" ;; crr=*) crr="${kv#*=}" ;;
       qar=*) qar="${kv#*=}" ;; crd=*) crd="${kv#*=}" ;; qad=*) qad="${kv#*=}" ;;
       qlast=*) qlast="${kv#*=}" ;; qhead=*) qhead="${kv#*=}" ;; qrec=*) qrec="${kv#*=}" ;;
       thr=*) thr="${kv#*=}" ;; rk=*) rk="${kv#*=}" ;; rl=*) rl="${kv#*=}" ;; req=*) req="${kv#*=}" ;;
-      cr=*) cr="${kv#*=}" ;;
+      cr=*) cr="${kv#*=}" ;; mode=*) mode="${kv#*=}" ;;
       rv=*) rvs="$rvs ${kv#rv=}" ;;
       *) echo "review-next: unknown fact '$kv'" >&2; echo hold; return 2 ;;
     esac
@@ -54,11 +57,12 @@ decide() {
     *) echo "review-next: rk must be coderabbit|configured|qa|list, and req no|yes|expired (configured only)" >&2; echo hold; return 2 ;; esac
   local v nrv=0
   for v in $rvs; do
-    [[ "$v" =~ ^[A-Za-z0-9-]+:[0-8]:(no|yes|expired|spent)$ ]] || nrv=-99; nrv=$((nrv + 1))
+    [[ "$v" =~ ^[A-Za-z0-9-]+:[0-8]:(no|yes|expired|spent|unrunnable)$ ]] || nrv=-99; nrv=$((nrv + 1))
   done
   { [ "$rk" = list ] && { [ "$nrv" -ge 2 ] || case "$rc" in 2|7) [ "$nrv" -eq 0 ] ;; *) false ;; esac; }; } \
     || { [ "$rk" != list ] && [ "$nrv" -eq 0 ]; } || { echo "review-next: rk=list needs two or more rv=<login>:<0-8>:<no|yes|expired|spent>, and rv needs rk=list" >&2; echo hold; return 2; }
   case "$rl" in *[!A-Za-z0-9-]*) echo "review-next: rl must be a login" >&2; echo hold; return 2 ;; esac
+  case "$mode:$rk" in all:*|first:list) ;; *) echo "review-next: mode must be all, or first with rk=list" >&2; echo hold; return 2 ;; esac
   case "$rk:$cr" in *:on|qa:off|configured:off) ;;
     *) echo "review-next: cr must be on, or off with rk qa|configured" >&2; echo hold; return 2 ;; esac
   if [ "$rk:$cr" = qa:off ] && { [ "$crd" -ge 1 ] || case "$rc" in 0|1|5) true ;; *) false ;; esac; }; then
@@ -88,7 +92,7 @@ decide() {
         0:*) ;;
         6:*) threads="$threads $l" ;;
         2:*) unread="$unread $l" ;;
-        5:*|*:expired|*:spent) gone="$gone $l" ;;
+        5:*|*:expired|*:spent|*:unrunnable) gone="$gone $l" ;;
         [348]:no) need="$need $l" ;;
         *) waiting="$waiting $l" ;;
       esac
@@ -102,22 +106,44 @@ decide() {
       done
       say request-review "no review at this head from$need: post each one's trigger once"; return
     fi
-    if [ -n "$gone" ]; then
-      [ "$qar" -gt 0 ] || { say hold "${gone# } not reviewed at this head within its wait or rounds and qaRounds is 0: hold for the human"; return; }
-      [ "$qlast" != unknown ] || { say hold "QA round $qad is inconclusive or unreadable (open threads?); surface it"; return; }
-      if [ "$qhead" = yes ]; then
-        [ "$qlast" = pass ] || { say implementer-round "QA round $qad found problems at the head, no fix yet"; return; }
-      elif [ "$qrec" = yes ]; then say hold "a QA round is in flight at this head"; return
-      elif [ "$qad" -ge "$qar" ]; then say hold "QA reached qaRounds ($qar) and$gone has no review at this head: hold for the human"; return
-      else say dispatch-qa "${gone# } not reviewed at this head within its wait or rounds: one qa-reviewer round replaces it"; return; fi
-    fi
+    [ -z "$gone" ] || replaced "$gone" || return
     [ -z "$waiting" ] || { say hold "asked at this head and not reviewed yet:$waiting"; return; }
     if [ -n "$gone" ]; then say merge-path "every listed reviewer reviewed the head or QA passed it for$gone" qa-head
     else say merge-path "every listed reviewer reviewed the head" review; fi
   }
+  replaced() { # <" login…"> — 0 once QA passed the head for them, else 1 after saying the answer
+    [ "$qar" -gt 0 ] || { say hold "${1# } not reviewed at this head within its wait or rounds and qaRounds is 0: hold for the human"; return 1; }
+    [ "$qlast" != unknown ] || { say hold "QA round $qad is inconclusive or unreadable (open threads?); surface it"; return 1; }
+    if [ "$qhead" = yes ]; then
+      [ "$qlast" = pass ] || { say implementer-round "QA round $qad found problems at the head, no fix yet"; return 1; }
+      return 0
+    elif [ "$qrec" = yes ]; then say hold "a QA round is in flight at this head"
+    elif [ "$qad" -ge "$qar" ]; then say hold "QA reached qaRounds ($qar) and$1 has no review at this head: hold for the human"
+    else say dispatch-qa "${1# } not reviewed at this head within its wait or rounds: one qa-reviewer round replaces it"; fi
+    return 1
+  }
+  firsted() {
+    local nx who t
+    nx="$(bash "$HERE/resolve-reviewer.sh" --next $rvs 2>/dev/null)" \
+      || { echo "review-next: resolve-reviewer.sh --next could not pick the next reviewer" >&2; echo hold; return 2; }
+    who="${nx#*$'\t'}"
+    case "$nx" in
+      clear$'\t'*) say merge-path "$who reviewed the head" review ;;
+      threads$'\t'*) say implementer-round "threads of $who are open at the head (exit 6): address them, then merge" ;;
+      unread$'\t'*) say hold "reviewer state of $who is unreadable (exit 2)" "" reviewer-unread ;;
+      last-round$'\t'*) say merge-path "past $who's last round" last-round-coderabbit ;;
+      wait$'\t'*) say hold "asked and not reviewed yet: $who" ;;
+      ask$'\t'*) t="$(printf '%s\n' "${LIST_TRIG:-}" | awk -F '\t' -v l="$who" '$1 == l { print $2; exit }')"
+        [ -z "$t" ] || echo "review-next: trigger: $t" >&2
+        say request-review "no review at this head; $who is the first available in list order: post its trigger once" ;;
+      gone$'\t'*) ! replaced " $who" || say merge-path "QA passed the head for $who" qa-head ;;
+      *) echo "review-next: reviewer --next answered '$nx'" >&2; echo hold; return 2 ;;
+    esac
+  }
   [ "$rc" = 7 ] && { say rebase-round "the PR conflicts (exit 7)"; return 0; }
   [ "$rc" = 2 ] && { say hold "reviewer state unreadable (exit 2)" "" reviewer-unread; return 0; }
   [ "$rc" = 6 ] && { say implementer-round "$rn's threads are open at the head (exit 6): address them, then merge"; return 0; }
+  [ "$rk" != list ] || [ "$mode" != first ] || { firsted; return; }
   [ "$rk" != list ] || { listed; return 0; }
   if [ "$rk" = qa ]; then
     [ "$qar" -eq 0 ] && { say hold "the repo resolves to qa-reviewer and qaRounds is 0: hold for the human"; return 0; }
@@ -173,6 +199,7 @@ decide() {
   return 0
 }
 
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 if [ "${1:-}" = "--decide" ]; then shift; decide "$@"; exit $?; fi
 
 pr=""; repo=""; head=""; record=""; inst=""; clear=""; mrow=""
@@ -228,7 +255,7 @@ if [ -z "$inst" ]; then
   if [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ -f "$CLAUDE_PROJECT_DIR/instance.config.json" ]; then inst="$CLAUDE_PROJECT_DIR"
   else inst="$PWD"; while [ "$inst" != / ] && [ ! -f "$inst/instance.config.json" ]; do inst="$(dirname "$inst")"; done; fi
 fi
-D="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+D="$HERE"
 R=(); [ -n "$repo" ] && R=(--repo "$repo")
 
 meta="$(gh pr view "$pr" ${R[@]+"${R[@]}"} --json url,number,headRefOid,headRefName,headRepository,headRepositoryOwner,baseRefName \
@@ -264,12 +291,17 @@ cap() { # <login> <rounds field> -> the login's round cap
   case "$1" in coderabbit*) echo "$crr" ;; *) [ "${2:-$crr}" -ge 1 ] && echo "${2:-$crr}" || echo 1 ;; esac
 }
 case "$rk" in coderabbit|qa) rl="" ;; configured) ;; *) unknown "resolve-reviewer.sh answered '$rk'" ;; esac
-LIST_TRIG=""
+LIST_TRIG=""; MODE=all; RUN=""
 if [ "$(printf '%s\n' "$rv" | grep -c .)" -gt 1 ]; then
   LIST_TRIG="$(printf '%s\n' "$rv" | awk -F '\t' '$1 == "configured" { print $2 "\t" $3 "\t" ($4 == "" ? "-" : $4) "\t" $5 }')"
   [ "$(printf '%s\n' "$LIST_TRIG" | grep -c .)" = "$(printf '%s\n' "$rv" | grep -c .)" ] \
     || unknown "resolve-reviewer.sh answered a list with a row that is not configured"
   rk=list; rl=""
+  MODE="$(bash "$D/resolve-reviewer.sh" --instance "$inst" --mode "$nwo" 2>/dev/null)" || unknown "the order of $nwo's reviewers is unresolved (resolve-reviewer.sh --mode)"
+  case "$MODE" in all) ;; first)
+    RUN="$(bash "$D/resolve-reviewer.sh" --instance "$inst" --runnable "$nwo" 2>/dev/null)" \
+      || unknown "whether $nwo's reviewers can run here is unresolved (resolve-reviewer.sh --runnable)" ;;
+    *) unknown "resolve-reviewer.sh --mode answered '$MODE'" ;; esac
 fi
 ONE_TRIG=""; [ "$rk" != configured ] || case "$trig" in slack:*) ONE_TRIG="$trig" ;; esac
 cr=on
@@ -306,8 +338,8 @@ fi
 # req: has the tick asked a configured reviewer at this head, and how long ago? Host times only:
 # a trigger comment counts when posted no earlier than the head's first recorded push.
 t0=""; cm=""; ex=""
-asked() { # <trigger> <wait minutes, empty for reviewerWaitMinutes> -> ASKED=no|yes|expired
-  local w="$2" iso='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' ref hnwo pushed st
+asked() { # <trigger> <wait minutes, empty for reviewerWaitMinutes> [any: a trigger at any head] -> ASKED=no|yes|expired
+  local w="$2" p iso='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' ref hnwo pushed st
   [ -n "$w" ] || { w="$(bash "$D/resolve-review-config.sh" --instance "$inst" reviewerWaitMinutes)" || unknown "reviewerWaitMinutes unreadable"; }
   case "$1" in slack:*)
     st="$(bash "$D/slack-state.sh" "$num" --repo "$nwo" --channel "${1#slack:}" --instance "$inst" ${record:+--task "$record"} 2>/dev/null)" \
@@ -315,6 +347,7 @@ asked() { # <trigger> <wait minutes, empty for reviewerWaitMinutes> -> ASKED=no|
     case "$st" in
       none|answered) ASKED=no ;;
       owed) ASKED=yes ;;
+      "owed "*[0-9]) ASKED=yes; [ "$MODE" != first ] || [ $(( ${REVIEW_NEXT_NOW:-$(date +%s)} - ${st#owed } )) -lt $((w * 60)) ] || ASKED=expired ;;
       "asked "*[0-9]) ASKED=expired; [ $(( ${REVIEW_NEXT_NOW:-$(date +%s)} - ${st#asked } )) -ge $((w * 60)) ] || ASKED=yes ;;
       *) unknown "slack-state.sh answered '$st'" ;;
     esac
@@ -332,7 +365,8 @@ asked() { # <trigger> <wait minutes, empty for reviewerWaitMinutes> -> ASKED=no|
       "$inst/instance.config.json" 2>/dev/null)" || unknown "the configured reviewer logins are unreadable"
     cm="$(gh api "/repos/$nwo/issues/$num/comments?per_page=100" --paginate 2>/dev/null)" || unknown "the PR's comments are unreadable"
   fi
-  ASKED="$(printf '%s' "$cm" | jq -rs --arg t "$1" --arg p "$t0" --argjson ex "$ex" --argjson w "$w" \
+  p="$t0"; [ "${3:-}" != any ] || p=""
+  ASKED="$(printf '%s' "$cm" | jq -rs --arg t "$1" --arg p "$p" --argjson ex "$ex" --argjson w "$w" \
     --argjson now "${REVIEW_NEXT_NOW:-$(date +%s)}" '
     [.[][] | select((.body // "") | contains($t))
      | select((.user.login // "") as $u | ($u | test("coderabbit|\\[bot\\]$"; "i") | not)
@@ -353,7 +387,12 @@ if [ "$rk" = list ] && [ "$rc" = 3 ]; then
     case "$r" in 3|4|8)
       n="$("$D/review-rounds.sh" "$num" --for coderabbit --reviewer "$l" --repo "$nwo" --instance "$inst" 2>/dev/null)"
       [ $? -le 1 ] && [[ "$n" =~ ^[0-9]+$ ]] || unknown "$l round count unreadable"
-      if [ "$n" -ge "$(cap "$l" "$lr")" ]; then ASKED=spent; else asked "$t" "$w"; fi ;;
+      c="$(cap "$l" "$lr")"
+      if [ "$n" -ge "$c" ] && { [ "$MODE" != first ] || [ "$n" -ge 1 ]; }; then ASKED=spent
+      elif [ "$MODE" = first ] && [ "$c" -eq 0 ]; then ASKED=expired
+      elif [ "$MODE" = first ] && printf '%s\n' "$RUN" | grep -qx "$l"$'\t'"no"$'\t'".*"; then ASKED=unrunnable
+      elif [ "$MODE" = first ] && [ "$n" = 0 ]; then asked "$t" "$w" any
+      else asked "$t" "$w"; fi ;;
       1) asked "$t" "$w" ;;
     esac
     RVS+=("rv=$l:$r:$ASKED")
@@ -377,7 +416,7 @@ case $? in 0|6) thr="$(printf '%s\n' "$tout" | sed -n 's/^threads: //p' | head -
 case "$thr" in ''|*[!0-9]*) thr=unknown ;; esac
 
 facts=(rc="$rc" class="${class:--}" crr="$crr" qar="$qar" crd="$crd" qad="$qad" \
-       qlast="$qlast" qhead="$qhead" qrec="$qrec" thr="$thr" rk="$rk" rl="$rl" req="$req" cr="$cr" ${RVS[@]+"${RVS[@]}"})
+       qlast="$qlast" qhead="$qhead" qrec="$qrec" thr="$thr" rk="$rk" rl="$rl" req="$req" cr="$cr" mode="$MODE" ${RVS[@]+"${RVS[@]}"})
 [ -n "$clear$mrow" ] || decided "${facts[@]}"
 
 # --- --merge-row: the 🔀 row's whole --merge value, or nothing --------------------------------

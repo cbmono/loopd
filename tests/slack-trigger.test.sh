@@ -5,7 +5,7 @@
 # missing credential, a failed post or no Python 3.15 files ONE `do` entry and retries nothing,
 # review-next.sh times the reviewer from the marker across heads and counts it only at the head,
 # the token is read from the local file or LOOPD_SLACK_TOKEN and printed nowhere, and the request
-# hook reports the trigger commented on a PR. gh is a PATH stub; Slack is a Python double put in
+# hook reports the trigger commented on a PR; first mode posts one --channel at a time. gh is a PATH stub; Slack is a Python double put in
 # front of plugin/core through LOOPD_PYTHON, so nothing leaves the machine.
 # No Python 3.15: every row SKIPs by name locally and fails in CI. Exit 0 = all pass.
 set -uo pipefail
@@ -262,6 +262,26 @@ ok "slack-trigger.sh files the entry, with no marker and no post" "$(LOOPD_PYTHO
 rc=1/1//0"
 ok "…once" "$(LOOPD_PYTHON="$TMP/none" post)/$(entries '')" "owed Q1 #pr-reviews
 rc=1/1"
+
+echo "== first mode: one Slack reviewer asked at a time, in list order =="
+SECOND='{"login": "example-user-009", "trigger": "slack:#pr-second", "waitMinutes": 30}'
+FM="{$PEOPLE, \"reviewers\": {\"acme/widgets\": {\"mode\": \"first\", \"reviewers\": [$ONE, $SECOND]}}}"
+post_ch() { "$S/slack-trigger.sh" 42 --repo acme/widgets --task "$T" --channel "$1" --instance "$B" 2>>"$TMP/out.log" | tee -a "$TMP/out.log"; echo "rc=${PIPESTATUS[0]}"; }
+fresh "$FM"
+ok "tick 1 names the first channel only" "$(at 1)$(triggers)" "request-reviewslack:#pr-reviews|"
+ok "--channel posts that channel alone" "$(post_ch '#pr-reviews')/$(posts)/$("$REAL_JQ" -r .channel "$SLACK_LOG")" "posted #pr-reviews
+rc=0/1/#pr-reviews"
+ok "…a channel the repo does not list is usage" "$(post_ch '#elsewhere')" "rc=4"
+ok "inside its wait -> hold" "$(at 20)$(triggers)" hold
+ok "past its wait from its marker -> the second channel" "$(at 32)$(triggers)" "request-reviewslack:#pr-second|"
+fresh "$FM"
+ok "a failed post files its do row" "$(SLACK_ANSWER='{"ok":false,"error":"channel_not_found"}' post_ch '#pr-reviews')" "owed Q1 #pr-reviews
+rc=1"
+ok "…holds inside its wait (Q5)" "$(at 20)$(triggers)" hold
+ok "…and passes to the next once its wait has run out" "$(at 32)$(triggers)" "request-reviewslack:#pr-second|"
+fresh "$FM" '{}'
+ok "no credential: both pass at once (D8) -> dispatch-qa" "$(at 1)$(triggers)" dispatch-qa
+ok "…with no do entry and no post" "$(entries '')/$(posts)" "0/0"
 
 echo "== in a list, beside a comment trigger =="
 fresh "{$PEOPLE, \"reviewers\": {\"acme/widgets\": [{\"login\": \"example-bot[bot]\", \"trigger\": \"@example-bot review\"}, $ONE]}}"
