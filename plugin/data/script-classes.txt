@@ -127,6 +127,8 @@ service-doc.sh read-only
 session-handoff.sh writing runs claude stop and files a hand-off note; --evidence marks a wait through step4-hold.sh
 session-sweep.sh writing runs claude stop
 session-usage.sh writing --settle fills a task doc's usage line
+slack-state.sh writing reaches loopd-python, which caches the interpreter path; the bundle and the PR are only read
+slack-trigger.sh writing posts a PR to Slack and a marker comment on it, and writes a do question into a task doc
 spawn-preflight.sh read-only
 stall-counter.sh writing writes stall_count on a task doc
 status-line.sh writing writes counts.json through counts.sh

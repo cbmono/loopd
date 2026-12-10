@@ -23,11 +23,12 @@ ok() { # <name> <actual> <expected>
   if [ "$2" = "$3" ]; then printf '  PASS  %-72s (%s)\n' "$1" "$2"; pass=$((pass+1))
   else printf '  FAIL  %-72s got [%s], want [%s]\n' "$1" "$2" "$3"; fail=$((fail+1)); fi
 }
-unset LOOPD_PYTHON LOOPD_SLACK_TOKEN
+unset LOOPD_SLACK_TOKEN
 PY="$("$S/loopd-python" --no-write 2>/dev/null)" || {
-  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "  FAIL  no Python 3.15 or newer — required in CI"; exit 1; fi
-  echo "  SKIP  every row: no Python 3.15 or newer, and only plugin/core posts to Slack"; exit 0
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "  FAIL  no Python 3.15 or newer — required in CI"; echo "slack-trigger.test: pass=0 fail=1"; exit 1; fi
+  echo "  SKIP  every row: no Python 3.15 or newer, and only plugin/core posts to Slack"; echo "slack-trigger.test: pass=0 fail=0"; exit 0
 }
+unset LOOPD_PYTHON
 
 REAL_JQ="$(command -v jq)"
 export FIX="$TMP/fix" XDG_CACHE_HOME="$TMP/xdg"; mkdir -p "$FIX" "$TMP/bin"
@@ -285,8 +286,6 @@ ok "a comment carrying it is reported" "$(hook "$(call "gh pr comment 42 --repo 
 ok "an ordinary comment is not" "$(hook "$(call "gh pr comment 42 --repo acme/widgets --body 'see #pr-reviews in slack'")")" ""
 S4="$REPO/plugin/tick-steps/step-4-advance.md"
 ok "step 4 runs slack-trigger.sh for it instead" "$(grep -c 'A trigger that starts `slack:` is never a comment.*scripts/slack-trigger.sh <n> --repo <org>/<repo> --task <task-doc>' "$S4" | tr -d ' ')" 1
-ok "the wake reads the marker as that reviewer's trigger" \
-  "$(grep -c 'if ($3 ~ /^slack:#/) $3 = "<!-- loopd:slack-trigger " substr($3, 7) " -->"' "$S/tick-delta.sh" | tr -d ' ')" 1
 
 echo
 echo "slack-trigger.test: pass=$pass fail=$fail"

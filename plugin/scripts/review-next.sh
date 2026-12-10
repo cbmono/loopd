@@ -12,7 +12,7 @@
 # rk, rl: resolve-reviewer.sh's kind and login. req (configured only): its trigger at this head is
 # absent, younger or older than reviewerWaitMinutes, by host times; REVIEW_NEXT_NOW (epoch) overrides now.
 # A `slack:#<channel>` trigger is never commented: its `trigger:` line on stderr is slack-trigger.sh's to run, and req is
-# timed from that script's marker on the PR, across heads; a failed post holds (req yes) until its `do` entry is answered.
+# timed from that script's marker on the PR (slack-state.sh), across heads; a failed post holds (req yes) until its `do` entry is answered.
 # crr: a configured non-CodeRabbit login's own cap — its `rounds`, else coderabbitRounds, else 1 where that is 0.
 # rv=<login>:<rc>:<req> per listed reviewer, req `spent` past its own cap with no review at the head.
 # cr (qa only): off where only the off rule made the repo qa — never an explicit "qa" entry. off never asks
@@ -247,11 +247,14 @@ nwo="$(printf '%s' "$url" | sed -E 's#^https?://[^/]+/([^/]+/[^/]+)/pull/[0-9]+.
 crr="$(bash "$D/resolve-review-config.sh" --instance "$inst" coderabbitRounds)" || unknown "coderabbitRounds unreadable"
 qar="$(bash "$D/resolve-review-config.sh" --instance "$inst" qaRounds)" || unknown "qaRounds unreadable"
 rv="$(bash "$D/resolve-reviewer.sh" --instance "$inst" "$nwo" 2>/dev/null)" || {
-  chans="$(bash "$D/slack-trigger.sh" channels "$num" --repo "$nwo" --instance "$inst" 2>/dev/null)"
-  if [ -z "$clear$mrow" ] && [ -n "$chans" ] && ! "$D/loopd-python" --no-write >/dev/null 2>&1; then
-    for c in $chans; do echo "review-next: trigger: slack:$c" >&2; done
-    echo "review-next: plugin/core cannot run here (no Python 3.15 or newer), so the Slack trigger of $nwo is slack-trigger.sh's do row" >&2
-    echo request-review; exit 0
+  chans="$(bash "$D/slack-state.sh" channels --repo "$nwo" --instance "$inst" 2>/dev/null)"
+  if [ -z "$clear$mrow" ] && [ -n "$chans" ]; then
+    bash "$D/slack-state.sh" "$num" --repo "$nwo" --channel "${chans%%$'\n'*}" --instance "$inst" >/dev/null 2>&1
+    if [ $? = 3 ]; then
+      for c in $chans; do echo "review-next: trigger: slack:$c" >&2; done
+      echo "review-next: the typed core cannot run here (no Python 3.15 or newer), so the Slack trigger of $nwo is slack-trigger.sh's do row" >&2
+      echo request-review; exit 0
+    fi
   fi
   unknown "the reviewer of $nwo is unresolved (resolve-reviewer.sh)"
 }
@@ -307,13 +310,13 @@ asked() { # <trigger> <wait minutes, empty for reviewerWaitMinutes> -> ASKED=no|
   local w="$2" iso='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' ref hnwo pushed st
   [ -n "$w" ] || { w="$(bash "$D/resolve-review-config.sh" --instance "$inst" reviewerWaitMinutes)" || unknown "reviewerWaitMinutes unreadable"; }
   case "$1" in slack:*)
-    st="$(bash "$D/slack-trigger.sh" state "$num" --repo "$nwo" --channel "${1#slack:}" --instance "$inst" ${record:+--task "$record"} 2>/dev/null)" \
+    st="$(bash "$D/slack-state.sh" "$num" --repo "$nwo" --channel "${1#slack:}" --instance "$inst" ${record:+--task "$record"} 2>/dev/null)" \
       || unknown "the Slack trigger marker of ${1#slack:} on $nwo#$num is unreadable"
     case "$st" in
       none|answered) ASKED=no ;;
       owed) ASKED=yes ;;
       "asked "*[0-9]) ASKED=expired; [ $(( ${REVIEW_NEXT_NOW:-$(date +%s)} - ${st#asked } )) -ge $((w * 60)) ] || ASKED=yes ;;
-      *) unknown "slack-trigger.sh state answered '$st'" ;;
+      *) unknown "slack-state.sh answered '$st'" ;;
     esac
     return ;;
   esac

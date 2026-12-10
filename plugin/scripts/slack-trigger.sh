@@ -2,24 +2,20 @@
 # slack-trigger.sh — a `reviewers` entry's `slack:#<channel>` trigger: plugin/core posts the PR's title and
 # URL to that channel at most once per PR, else ONE `Q<n>: do: slack post …` entry is filed on the task.
 #   slack-trigger.sh <pr-number> --repo <o>/<n> --task <task-doc> [--instance DIR]
-#   slack-trigger.sh state <pr-number> --repo <o>/<n> --channel '#<channel>' [--task <task-doc>] [--instance DIR]
-#   slack-trigger.sh channels <pr-number> --repo <o>/<n> [--instance DIR]   # the repo's channels, jq alone
-# Prints `posted|already|answered|draft|closed <#channel>` or `owed Q<n> <#channel>` per channel; `state` prints
-# `none`, `owed`, `answered` or `asked <epoch>`. A post is never retried; a marker comment it wrote is recorded
-# with `tick-delta.sh own`. No Python 3.15, no credential and a failed post all file the `do` entry.
+# Prints `posted|already|answered|draft|closed <#channel>` or `owed Q<n> <#channel>` per channel; slack-state.sh
+# reads. A post is never retried; a marker comment it wrote is recorded with `tick-delta.sh own`. No Python 3.15, no credential and a failed post all file the `do` entry.
 # Exit: 0 · 1 a `do` entry is open · 2 unknown (the PR, plugin/core or the task is unreadable) · 4 usage.
 set -uo pipefail
 unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-usage() { sed -n '4,6p' "$0" >&2; exit 4; }
-mode=post; case "${1:-}" in state|channels) mode="$1"; shift ;; esac
-pr=""; repo=""; task=""; inst=""; chan=""
+usage() { sed -n '4p' "$0" >&2; exit 4; }
+pr=""; repo=""; task=""; inst=""
 while [ $# -gt 0 ]; do
   case "$1" in
-    --repo|--task|--instance|--channel)
+    --repo|--task|--instance)
       [ $# -ge 2 ] && [ -n "$2" ] || usage
-      case "$1" in --repo) repo="$2" ;; --task) task="$2" ;; --instance) inst="$2" ;; --channel) chan="$2" ;; esac
+      case "$1" in --repo) repo="$2" ;; --task) task="$2" ;; --instance) inst="$2" ;; esac
       shift 2 ;;
     -*) usage ;;
     *) [ -z "$pr" ] || usage; pr="$1"; shift ;;
@@ -29,29 +25,17 @@ done
 [ -n "$inst" ] || inst="${CLAUDE_PROJECT_DIR:-$PWD}"
 [ -f "$inst/instance.config.json" ] || usage
 
-core() { # <state|post> <channel> -> plugin/core's answer; 3 where it cannot run
+[ -n "$task" ] && [ -f "$task" ] && [ -r "$task" ] || usage
+command -v python3 >/dev/null 2>&1 || { echo "slack-trigger: python3 is required" >&2; exit 2; }
+chans="$(bash "$HERE/slack-state.sh" channels --repo "$repo" --instance "$inst")" || exit 2
+[ -n "$chans" ] || { echo "slack-trigger: no slack: trigger is configured for $repo" >&2; exit 4; }
+
+core() { # <channel> -> plugin/core's post; 3 where it cannot run
   local py
   py="$("$HERE/loopd-python" 2>/dev/null)" && [ -f "$HERE/../core/__main__.py" ] || return 3
   "$py" -I -X "pycache_prefix=${XDG_CACHE_HOME:-${HOME:-}/.cache}/loopd/pycache" "$HERE/../core" \
-    --instance "$inst" slack "$1" "$repo" "$pr" "$2" ${task:+--task "$task"} </dev/null 2>/dev/null
+    --instance "$inst" slack post "$repo" "$pr" "$1" --task "$task" </dev/null 2>/dev/null
 }
-
-if [ "$mode" = state ]; then
-  [ -n "$chan" ] || usage
-  out="$(core state "$chan")" && [ -n "$out" ] || exit 2
-  printf '%s\n' "$out" | tr '\t' ' '
-  exit 0
-fi
-
-[ "$mode" = channels ] || { [ -n "$task" ] && [ -f "$task" ] && [ -r "$task" ]; } || usage
-command -v jq >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 || { echo "slack-trigger: jq and python3 are required" >&2; exit 2; }
-chans="$(jq -r --arg r "$repo" '[.reviewers // {} | objects | to_entries[]
-  | select((.key | ascii_downcase) == ($r | ascii_downcase)) | .value
-  | (arrays | .[]), (objects | .reviewers // . | if type == "array" then .[] else . end)
-  | objects | .trigger | strings | select(test("\\Aslack:#[a-z0-9][a-z0-9._-]{0,79}\\z")) | ltrimstr("slack:")]
-  | unique | .[]' "$inst/instance.config.json" 2>/dev/null)" || exit 2
-[ "$mode" != channels ] || { [ -z "$chans" ] || printf '%s\n' "$chans"; exit 0; }
-[ -n "$chans" ] || { echo "slack-trigger: no slack: trigger is configured for $repo" >&2; exit 4; }
 
 file_entry() { # <channel> <why> <pr url> -> Q<n>, the entry and its block written in one move
   local qn q tmp
@@ -106,7 +90,7 @@ owe() { # <channel> <why> <marker urls> — one `do` entry per PR and channel fo
   echo "owed $q $1"; [ "$ret" = 2 ] || ret=1
 }
 for c in $chans; do
-  out="$(core post "$c")"; rc=$?
+  out="$(core "$c")"; rc=$?
   word="$(printf '%s' "$out" | cut -f1)"; urls="$(printf '%s' "$out" | cut -s -f2)"
   for u in $urls; do bash "$HERE/tick-delta.sh" own "$task" "$u" --instance "$inst" >/dev/null 2>&1 || true; done
   case "$rc:$word" in

@@ -200,6 +200,10 @@ if "$S/loopd-python" --no-write >/dev/null 2>&1; then
   prk "$(cm TB owner 0 '@example-bot review')" "$(cm TU owner 0 '@example-user-008 review')"
   at 30; ok "waits 10 and 60 at minute 30: only the first expires" "$(waits)" "wait-expired $URL TB;"
   at 61; ok "…both at minute 61" "$(waits)" "wait-expired $URL TB;wait-expired $URL TU;"
+  cfg '{ "login": "example-bot[bot]", "trigger": "slack:#pr-reviews", "waitMinutes": 10 }'
+  prk "$(cm TS owner 0 '<!-- loopd:slack-trigger #pr-reviews -->')" "$(cm TX owner 5 'slack:#pr-reviews')"
+  at 9; ok "a slack: trigger waits from slack-trigger.sh's marker: not yet at minute 9" "$(waits)" ""
+  at 11; ok "…expired at minute 11, from the marker and no other comment" "$(waits)" "wait-expired $URL TS;"
   cfg '{ "login": "dave-bot", "trigger": "@dave-bot review" }'
 elif [ -n "${GITHUB_ACTIONS:-}" ]; then printf '  FAIL  a reviewers list: no Python 3.15 — required in CI\n'; fail=$((fail+1))
 else printf '  SKIP  a reviewers list: no Python 3.15 or newer\n'; fi
