@@ -11,6 +11,8 @@
 # Exit 0 decided · 2 unknown input (stdout still `hold`). The same answer under gated and yolo.
 # rk, rl: resolve-reviewer.sh's kind and login. req (configured only): its trigger at this head is
 # absent, younger or older than reviewerWaitMinutes, by host times; REVIEW_NEXT_NOW (epoch) overrides now.
+# A `slack:#<channel>` trigger is never commented: its `trigger:` line on stderr is slack-trigger.sh's to run, and req is
+# timed from that script's marker on the PR, across heads; a failed post holds (req yes) until its `do` entry is answered.
 # crr: a configured non-CodeRabbit login's own cap — its `rounds`, else coderabbitRounds, else 1 where that is 0.
 # rv=<login>:<rc>:<req> per listed reviewer, req `spent` past its own cap with no review at the head.
 # cr (qa only): off where only the off rule made the repo qa — never an explicit "qa" entry. off never asks
@@ -154,7 +156,8 @@ decide() {
     case "$rc" in 3|4|8)
       if [ "$crd" -ge "$crr" ]; then say merge-path "past $rn's last round ($crd of $crr)" last-round-coderabbit
       elif [ "$req" = yes ]; then say hold "$rn was asked at this head and has not reviewed yet (exit $rc)"
-      else say request-review "no $rn review at this head (exit $rc): post its trigger"; fi
+      else [ -z "${ONE_TRIG:-}" ] || echo "review-next: trigger: $ONE_TRIG" >&2
+        say request-review "no $rn review at this head (exit $rc): post its trigger"; fi
       return 0 ;;
     esac
   fi
@@ -243,7 +246,15 @@ nwo="$(printf '%s' "$url" | sed -E 's#^https?://[^/]+/([^/]+/[^/]+)/pull/[0-9]+.
 
 crr="$(bash "$D/resolve-review-config.sh" --instance "$inst" coderabbitRounds)" || unknown "coderabbitRounds unreadable"
 qar="$(bash "$D/resolve-review-config.sh" --instance "$inst" qaRounds)" || unknown "qaRounds unreadable"
-rv="$(bash "$D/resolve-reviewer.sh" --instance "$inst" "$nwo" 2>/dev/null)" || unknown "the reviewer of $nwo is unresolved (resolve-reviewer.sh)"
+rv="$(bash "$D/resolve-reviewer.sh" --instance "$inst" "$nwo" 2>/dev/null)" || {
+  chans="$(bash "$D/slack-trigger.sh" channels "$num" --repo "$nwo" --instance "$inst" 2>/dev/null)"
+  if [ -z "$clear$mrow" ] && [ -n "$chans" ] && ! "$D/loopd-python" --no-write >/dev/null 2>&1; then
+    for c in $chans; do echo "review-next: trigger: slack:$c" >&2; done
+    echo "review-next: plugin/core cannot run here (no Python 3.15 or newer), so the Slack trigger of $nwo is slack-trigger.sh's do row" >&2
+    echo request-review; exit 0
+  fi
+  unknown "the reviewer of $nwo is unresolved (resolve-reviewer.sh)"
+}
 IFS=$'\t' read -r rk rl trig wm rr <<<"$rv"
 [ "$wm" != - ] || wm=""
 cap() { # <login> <rounds field> -> the login's round cap
@@ -257,6 +268,7 @@ if [ "$(printf '%s\n' "$rv" | grep -c .)" -gt 1 ]; then
     || unknown "resolve-reviewer.sh answered a list with a row that is not configured"
   rk=list; rl=""
 fi
+ONE_TRIG=""; [ "$rk" != configured ] || case "$trig" in slack:*) ONE_TRIG="$trig" ;; esac
 cr=on
 if [ "$rk" = qa ]; then
   cr="$(bash "$D/resolve-reviewer.sh" --instance "$inst" --coderabbit "$nwo" 2>/dev/null)" \
@@ -292,8 +304,19 @@ fi
 # a trigger comment counts when posted no earlier than the head's first recorded push.
 t0=""; cm=""; ex=""
 asked() { # <trigger> <wait minutes, empty for reviewerWaitMinutes> -> ASKED=no|yes|expired
-  local w="$2" iso='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' ref hnwo pushed
+  local w="$2" iso='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' ref hnwo pushed st
   [ -n "$w" ] || { w="$(bash "$D/resolve-review-config.sh" --instance "$inst" reviewerWaitMinutes)" || unknown "reviewerWaitMinutes unreadable"; }
+  case "$1" in slack:*)
+    st="$(bash "$D/slack-trigger.sh" state "$num" --repo "$nwo" --channel "${1#slack:}" --instance "$inst" ${record:+--task "$record"} 2>/dev/null)" \
+      || unknown "the Slack trigger marker of ${1#slack:} on $nwo#$num is unreadable"
+    case "$st" in
+      none|answered) ASKED=no ;;
+      owed) ASKED=yes ;;
+      "asked "*[0-9]) ASKED=expired; [ $(( ${REVIEW_NEXT_NOW:-$(date +%s)} - ${st#asked } )) -ge $((w * 60)) ] || ASKED=yes ;;
+      *) unknown "slack-trigger.sh state answered '$st'" ;;
+    esac
+    return ;;
+  esac
   if [ -z "$t0" ]; then
     ref="$(printf '%s' "$meta" | cut -f4)"; hnwo="$(printf '%s' "$meta" | cut -f5)"
     [ -n "$ref" ] && case "$hnwo" in ?*/?*) true ;; *) false ;; esac || unknown "the PR's head branch is unreadable"

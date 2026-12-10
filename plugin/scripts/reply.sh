@@ -243,7 +243,7 @@ answer_rows() { # <target index>
     if [ "${T_rv[$k]}" = grant ]; then
       [ "$q" = "${T_label[$k]}" ] || continue
     else
-      case "$e" in Q[0-9]*': do: deploy '*|Q[0-9]*': do: '*'hand-off '*) continue ;; esac
+      case "$e" in Q[0-9]*': do: deploy '*|Q[0-9]*': do: slack post '*|Q[0-9]*': do: '*'hand-off '*) continue ;; esac
       if [ -z "$q" ]; then
         T_extra[$k]="${T_extra[$k]}$id"$'\t'"ans"$'\t'"refused: an unnumbered entry takes its answer in words; use /$PLUGIN_NAME:answer"$'\n'; continue
       fi

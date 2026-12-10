@@ -726,7 +726,7 @@ own_ids() { # <pr url> -> the ids `own` recorded on it, space-separated; nothing
   printf '%s' "${ids# }"
 }
 WCACHE=$'\n'; WAITM=""
-wait_login() { # <owner>/<repo> -> WROWS (`<login>\t<trigger>\t<waitMinutes>` per configured reviewer, `-\t\t` for none or `qa`), WLOGIN and WTRIG its first; 1 unreadable
+wait_login() { # <owner>/<repo> -> WROWS (`<login>\t<trigger>\t<waitMinutes>` per configured reviewer, `-\t\t` for none or `qa`; a `slack:#<channel>` trigger as slack-trigger.sh's marker comment), WLOGIN and WTRIG its first; 1 unreadable
   local k l rc
   k="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
   case "$WCACHE" in *$'\n'"$k"$'\t'*) l="${WCACHE#*$'\n'"$k"$'\t'}"; l="${l%%$'\n'*}" ;;
@@ -736,7 +736,8 @@ wait_login() { # <owner>/<repo> -> WROWS (`<login>\t<trigger>\t<waitMinutes>` pe
         l="$(bash "$SHIM" --instance "$inst" --script scripts/tick-delta.sh reviewer --configured "$1" -- \
                bash "$RESOLVE_REVIEWER" --instance "$inst" --configured "$1" 2>"$PERR")"; rc=$?
         case $rc in
-          0) l="$(printf '%s\n' "$l" | awk -F '\t' '$1 == "configured" { printf "%s%s\t%s\t%s", (n++ ? "\036" : ""), $2, $3, ($4 == "-" ? "" : $4) }')"
+          0) l="$(printf '%s\n' "$l" | awk -F '\t' '$1 == "configured" { if ($3 ~ /^slack:#/) $3 = "<!-- loopd:slack-trigger " substr($3, 7) " -->"
+                 printf "%s%s\t%s\t%s", (n++ ? "\036" : ""), $2, $3, ($4 == "-" ? "" : $4) }')"
              [ -n "$l" ] || l=-$'\t'$'\t' ;;
           1) l=-$'\t'$'\t' ;;
           *) cause "resolve-reviewer.sh exit $rc for $1: $(head -n1 "$PERR")"; return 1 ;;

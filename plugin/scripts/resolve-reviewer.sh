@@ -9,8 +9,8 @@
 # listed reviewer, a 4th field its waitMinutes and a 5th its rounds, the 4th `-` if unset), `qa qa-reviewer -`
 # where CodeRabbit is off, else `coderabbit coderabbitai @coderabbitai review` on repo evidence, else `qa qa-reviewer -`.
 # `--configured`: the entry alone, no network. `--coderabbit`: `on|off <why>`, no repo = the bundle.
-# `coderabbitUntil`, a list, or an entry's `coderabbit`, `reviewers`, `waitMinutes` or `rounds`: plugin/core
-# answers, today from RESOLVE_REVIEWER_TODAY. Exit 0 · 1 none · 2 unknown · 4 usage.
+# `coderabbitUntil`, a list, or an entry's `coderabbit`, `reviewers`, `waitMinutes`, `rounds` or `slack:#<channel>`
+# trigger (posted by slack-trigger.sh, never commented): plugin/core answers, today from RESOLVE_REVIEWER_TODAY. Exit 0 · 1 none · 2 unknown · 4 usage.
 # No --instance: $CLAUDE_PROJECT_DIR, $PWD or a marked worktree's bundle. SCHEMA.md → "Per-machine config overrides".
 set -uo pipefail
 unset CDPATH
@@ -58,7 +58,8 @@ here="$(cd "$(dirname "$self")" 2>/dev/null && pwd)" && [ -f "$here/bundle-paths
   || unknown "bundle-paths.sh not found beside this script"
 
 new="$(jq -rs '.[0] | objects | .coderabbitUntil != null or ([.reviewers | objects | .[]
-  | type == "array" or (type == "object" and (has("coderabbit") or has("reviewers") or has("waitMinutes") or has("rounds")))] | any)' "$cfg" 2>/dev/null)"
+  | type == "array" or (type == "object" and (has("coderabbit") or has("reviewers") or has("waitMinutes") or has("rounds")
+      or ((.trigger | type) == "string" and (.trigger | startswith("slack:")))))] | any)' "$cfg" 2>/dev/null)"
 if [ "$new" = true ]; then
   py="$("$here/loopd-python" 2>/dev/null)" \
     || unknown "only plugin/core reads coderabbitUntil and a reviewers list, coderabbit, waitMinutes or rounds: no Python 3.15 or newer (loopd-python exit $?)"

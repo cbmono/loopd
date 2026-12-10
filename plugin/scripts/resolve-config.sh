@@ -6,6 +6,7 @@
 #          resolve-config.sh [--instance DIR] --source <key> [<entry>]
 #          resolve-config.sh [--instance DIR] --json <key> [<entry>]
 #          resolve-config.sh [--instance DIR] --dump
+# `slackToken` is a credential: every mode answers `***` for it, never the value (plugin/core/effects.py reads it).
 #
 # WHY IT EXISTS, AND WHY IT IS NOT A FOURTH READER. `instance.config.local.json` is read
 # first and `instance.config.json` second, per KEY, with a dict value present in both
@@ -95,6 +96,7 @@ inst, mode, key, entry = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
 # data rather than as two open() calls so "the same two files in the same order" is one
 # line to read and one line to change.
 LAYERS = (("tracked", "instance.config.json"), ("local", "instance.config.local.json"))
+SECRET = {"slackToken"}
 
 cfg = {}   # key -> merged value
 src = {}   # key -> "tracked"/"local", or {entry: "tracked"/"local"} for a merged dict
@@ -112,6 +114,8 @@ for origin, name in LAYERS:
         # anyone actually writes is a PARTIAL one — a single agent moved to a cheaper
         # tier. A wholesale replace would silently drop every other agent's tier, so a
         # one-line local file would change seven agents' models, six of them by accident.
+        if k in SECRET and v is not None:
+            v = "***"
         if isinstance(v, dict) and isinstance(cfg.get(k), dict):
             cfg[k] = {**cfg[k], **v}
             merged = dict(src.get(k) or {})
