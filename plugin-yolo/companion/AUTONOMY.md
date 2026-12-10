@@ -39,8 +39,8 @@ Most ticks never need it.
 # Mode: `yolo`
 
 One mode, deliberately. `yolo` runs a project **all-out** — it delegates the merge gate,
-browser writes, and every open question that carries a recommendation, and it marks a clean
-draft for the owner's promote. There is no partial variant, and adding ask-first carve-outs
+browser writes, every open question that carries a recommendation, and the promotion of a
+clean build draft. There is no partial variant, and adding ask-first carve-outs
 on top of it is a mistake we already made and reverted: a loop that self-merges but stops
 to ask about a form submit is inconsistent without being safer. The
 questions that still reach the human ("Questions under `yolo`") are not such a carve-out:
@@ -50,7 +50,7 @@ What it delegates, and to what anchor:
 
 | Gate | Under `gated` | Under `yolo` | Anchor that replaces the human |
 |---|---|---|---|
-| Promote `draft → ready` | Human only | Human only — the tick marks a clean draft `yolo-clean` on its promote row | None: the owner promotes with `prom` |
+| Promote `draft → ready` | Human only | The tick promotes a `yolo-clean` build draft | Core's `promote-permit.sh` and `yolo-clean.sh`, re-checked at the commit (below) |
 | Merge the PR | Human only | The loop may merge | Independent clearance + required checks green at the exact verified SHA (below) |
 | Browser writes | Ask first | Permitted without asking | The task itself — a write nobody asked for is still out of scope |
 | An open question carrying a recommendation, whatever its class or source | Human answers | The loop takes the recommendation | Core's `yolo-default.sh`, the bundle's `yoloKeepGuards`, and a `D<n>` naming the class that the owner can overturn |
@@ -67,21 +67,41 @@ every mode" below.
 
 ## Promotion under `yolo`
 
-**The tick never writes `ready`.** It leaves a clean **`kind: build`** draft as an
-AWAITING promote row marked `yolo-clean`, and the owner promotes it by typing `prom` —
-through the same promotion script as any other row. The main session never promotes a
-`yolo-clean` row unprompted: promote is never inferred.
+promotes: yolo
 
-Core's `build-awaiting.sh` marks the row `yolo-clean` only when all of these hold:
-`acceptance_criteria` filled, `open_questions` **empty**, facts not `unverified` or
-`stale`, a design drawn, a ran critique receipt in `advisor_notes`, and core's
-`${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh <task-doc>` exits 0 — design.md current,
-every project `D<n>` acknowledged (with `yoloKeepGuards` empty an unanswered one is
-information and only an answered-but-unfolded one counts), no heavily-inferred trigger.
-Anything with an open question gets no promote row: the loop empties that list only by
-the rule in "Questions under `yolo`", and every question that rule escalates waits for the human. A task an older
-loop promoted early still has its merge held until a ran receipt lands (core's step 2,
-"A concern that lands after promotion").
+That line is the declaration core reads, exactly as written. **The tick promotes a clean
+`kind: build` draft itself, in step 2, and only through the one script this companion ships:
+`scripts/yolo-promote.sh`.** It runs on the path
+`${CLAUDE_PLUGIN_ROOT}/scripts/yolo-promote-path.sh` prints (`pwd -P`, the spelling the
+operator's allow rule names), never by basename and never through `bash`; it writes
+`status: ready` and a `* promoted <ISO 8601> · yolo-promote.sh` note, with no `by <login>`
+because no human decided it, and commits both as `project-manager`.
+
+**Core's `${CLAUDE_PLUGIN_ROOT}/scripts/promote-permit.sh` decides, and `commit-as.sh` asks it
+again for every added `status: ready` from a role other than `human`.** It permits only when
+the project's `autonomy:` at the committed HEAD is `yolo`, this file carries `promotes: yolo`,
+`yoloKeepGuards` does not list `gate`, `task-owner.sh` clears the task, the draft is `draft`
+at HEAD, and `${CLAUDE_PLUGIN_ROOT}/scripts/yolo-clean.sh <task-doc>` exits 0:
+`acceptance_criteria` filled, `open_questions` **empty**, a `## Verified facts` section
+(`yolo-promote.sh` also needs `verified-facts.sh` to read `verified`), a ran critique receipt
+in `advisor_notes`, and `well-specified.sh <task-doc>` exit 0 — design.md current, every
+project `D<n>` acknowledged (with `yoloKeepGuards` empty an unanswered one is information and
+only an answered-but-unfolded one counts), no heavily-inferred trigger.
+
+**Only the top-level tick promotes.** `deny-destructive.sh` refuses `yolo-promote.sh` to a role
+agent, a subagent, the main thread and a copy at any other path, and any `commit-as.sh` run
+that would commit an added `ready` under an agent role outside the tick. **Only a human
+writes `autonomy:`**: `commit-as.sh` refuses every other role a change to it.
+
+**A draft the loop did not promote keeps its promote row.** The row goes only because the
+status became `ready`; a refusal renders it `yolo promote refused: <why>`, and the owner
+promotes with `prom` as under `gated`. A grant does not mark that row `deferred by grant`.
+Where this file lacks the line, `yoloKeepGuards` lists `gate`, or the companion is an older
+one without the script, the tick promotes nothing and the row reads `yolo-clean` for the
+owner's `prom`. Anything with an open question gets no promote row: the loop empties that
+list only by the rule in "Questions under `yolo`", and every question that rule escalates
+waits for the human. A task an older loop promoted early still has its merge held until a
+ran receipt lands (core's step 2, "A concern that lands after promotion").
 
 ## Questions under `yolo`
 
@@ -144,7 +164,8 @@ is held: outside a tick the script prints `escalate no-tick-lock` and writes not
 
 **Nor without verified facts.** `${CLAUDE_PLUGIN_ROOT}/scripts/verified-facts.sh <task-doc>`
 `missing`, `stale` and `unknown` mark the promote row `unverified` or `stale` instead of
-`yolo-clean`. Under `gated` nothing here blocks the human; the row is only marked.
+`yolo-clean`, and the tick promotes none of them. Under `gated` nothing here blocks the
+human; the row is only marked.
 
 **`kind: research` rows are never marked `yolo-clean`.** They are human-driven by definition
 (`SCHEMA.md`), so `yolo` is near-inert on a research project — expected, not a bug.

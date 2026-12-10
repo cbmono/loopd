@@ -506,10 +506,16 @@ EOF2
     echo "error: could not list staged project files — refusing to commit as role '$role' (fail closed)." >&2
     exit 3
   fi
+  fm_autonomy() { awk 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit } /^autonomy:/ { sub(/^autonomy:[ \t]*/, ""); sub(/[ \t]+#.*/, ""); gsub(/["\047 \r]/, ""); print; exit }' <<<"$1"; }
   while IFS= read -r pm_file; do
     [ -n "$pm_file" ] || continue
-    a_head="$(git show "HEAD:$pm_file" 2>/dev/null | awk 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit } /^autonomy:/ { sub(/^autonomy:[ \t]*/, ""); sub(/[ \t]+#.*/, ""); gsub(/["\047 \r]/, ""); print; exit }')"
-    a_index="$(gitx show ":$pm_file" 2>/dev/null | awk 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit } /^autonomy:/ { sub(/^autonomy:[ \t]*/, ""); sub(/[ \t]+#.*/, ""); gsub(/["\047 \r]/, ""); print; exit }')"
+    blob="$(git show "HEAD:$pm_file" 2>/dev/null)" || blob=""
+    a_head="$(fm_autonomy "$blob")"
+    if ! blob="$(gitx show ":$pm_file" 2>/dev/null)"; then
+      echo "error: could not read the staged $pm_file — refusing to commit as role '$role' (fail closed)." >&2
+      exit 3
+    fi
+    a_index="$(fm_autonomy "$blob")"
     if [ "${a_head:-gated}" != "${a_index:-gated}" ]; then
       echo "error: role '$role' may not change autonomy: in $pm_file (committed: ${a_head:-gated}," >&2
       echo "       staged: ${a_index:-gated}). A project's autonomy grants the loop promote, answer" >&2

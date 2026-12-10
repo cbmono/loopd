@@ -1,0 +1,220 @@
+#!/usr/bin/env bash
+#
+# yolo-promote.test.sh — the loop's promotion of a yolo-clean draft: core's promote-permit.sh,
+# yolo-clean.sh and yolo-promote-path.sh, the companion's plugin-yolo/scripts/yolo-promote.sh,
+# commit-as.sh's two guards (an added `ready`, an `autonomy:` change), deny-destructive.sh's
+# `yolo_promote` rule and build-awaiting.sh's promote row. Both directions for each.
+#
+# The plugins are COPIED into a fixture cache tree with a registry, so resolve-autonomy.sh reads
+# them as installed; verified-facts.sh's network read is stubbed by $VF in the copied core.
+# ok() compares actual to expected, in that argument order.
+set -uo pipefail
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+. "$REPO/tests/tools/plugin-name.sh"
+. "$REPO/plugin/scripts/bundle-paths.sh"
+command -v jq >/dev/null 2>&1 || { echo "SKIP: jq not installed (the hook requires it)"; exit 0; }
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/yolopromote.XXXXXX")" || exit 2
+TMP="$(cd "$TMP" && pwd -P)"
+trap 'rm -rf "$TMP"' EXIT
+
+pass=0; fail=0
+ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-66s (%s)\n' "$1" "$2"; pass=$((pass+1))
+       else printf '  FAIL  %-66s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi; }
+has() { grep -qF -- "$2" <<<"$1" && echo yes || echo no; }
+
+# ------------------------------------------------------------------------------ the fixture
+CACHE="$TMP/cfg/plugins/cache/$PMK"
+CORE="$CACHE/$PN/9.9.9"; CO="$CACHE/loopd-yolo/9.9.9"
+mkdir -p "$CORE" "$CO" "$TMP/cfg/plugins"
+cp -R "$REPO/plugin/." "$CORE/"; cp -R "$REPO/plugin-yolo/." "$CO/"
+mv "$CORE/scripts/verified-facts.sh" "$CORE/scripts/verified-facts.real.sh"
+cat > "$CORE/scripts/verified-facts.sh" <<'EOF'
+#!/usr/bin/env bash
+case " $* " in *" --presence "*) exec bash "$(dirname "$0")/verified-facts.real.sh" "$@" ;; esac
+echo "${VF:-verified}"; [ "${VF:-verified}" = verified ]
+EOF
+# The registry records a profile spelling WITH A SPACE that symlinks to the real cache, as a
+# profile install does (docs/spikes/yolo-unknowns.md §3).
+mkdir -p "$TMP/Profile Dir"; ln -s "$TMP/cfg/plugins" "$TMP/Profile Dir/plugins"
+SP="$TMP/Profile Dir/plugins/cache/$PMK"
+registry() { # <companion installPath, or empty for none>
+  { printf '{\n  "version": 2,\n  "plugins": {\n    "%s@%s": [\n      { "scope": "user",\n        "installPath": "%s" }\n    ]' "$PN" "$PMK" "$SP/$PN/9.9.9"
+    [ -z "$1" ] || printf ',\n    "loopd-yolo@%s": [\n      { "scope": "user",\n        "installPath": "%s" }\n    ]' "$PMK" "$1"
+    printf '\n  }\n}\n'; } > "$TMP/cfg/plugins/installed_plugins.json"
+}
+registry "$SP/loopd-yolo/9.9.9"
+export CLAUDE_CONFIG_DIR="$TMP/cfg"
+S="$CORE/scripts"; YP="$CO/scripts/yolo-promote.sh"
+
+RAN='"2026-12-01T10:00:00Z · advisor: approach critique — no concerns"'
+bundle() { # <dir> [autonomy] — a committed yolo bundle holding one yolo-clean build draft
+  local d="$1"
+  rm -rf "$d"; mkdir -p "$d/projects/demo/tasks" "$d/$AB_DIR"
+  printf '{ "org": "demo" }\n' > "$d/instance.config.json"; printf '# SCHEMA\n' > "$d/$AB_SCHEMA"
+  printf -- '---\ntype: Project\ntitle: "Demo"\nkind: build\nautonomy: %s\ntarget_repo: o/r\nstatus: active\n---\n' "${2:-yolo}" \
+    > "$d/projects/demo/project.md"
+  { printf -- '---\ntype: Task\ntitle: "Yolo draft"\nkind: build\ntarget_repo: o/r\nstatus: draft\n'
+    printf 'acceptance_criteria: [ "x" ]\nopen_questions: [ ]\nadvisor_notes: [ %s ]\n---\n\n# Context\n' "$RAN"
+    printf '\n## Verified facts (as of o/r@%s)\n\n- a.sh · exists\n' "$(printf 'a%.0s' $(seq 40))"
+    printf '\n# Notes\n\n* 2026-12-01T09:00:00Z refine: drafted · trigger: none\n'; } > "$d/projects/demo/tasks/task-001-a.md"
+  printf -- '---\ntype: Design\ninputs_hash: %s\n---\n' "$(bash "$S/design-inputs.sh" "$d/projects/demo")" > "$d/projects/demo/design.md"
+  git -C "$d" init -q; git -C "$d" config user.name tester; git -C "$d" config user.email t@example.com
+  git -C "$d" add -A; git -C "$d" commit -qm init
+}
+B="$TMP/b"; T=projects/demo/tasks/task-001-a.md
+permit() { (cd "$B" && bash "$S/promote-permit.sh" --bundle "$B" --role "${ROLE:-project-manager}" "$T" 2>&1); }
+prc() { permit >/dev/null; echo $?; }
+
+echo "== promote-permit.sh: a yolo-clean draft is permitted, and every missing condition refuses =="
+bundle "$B"
+ok "a yolo-clean draft on a yolo project with promotes: yolo -> 0" "$(prc)" 0
+ok "yolo-clean.sh clears it"                     "$(bash "$S/yolo-clean.sh" "$B/$T" >/dev/null; echo $?)" 0
+ok "any role but project-manager -> 1"           "$(ROLE=software-engineer prc)" 1
+grep -v '^promotes: yolo$' "$CO/companion/AUTONOMY.md" > "$TMP/a.md"; cp "$CO/companion/AUTONOMY.md" "$TMP/a.keep"; cp "$TMP/a.md" "$CO/companion/AUTONOMY.md"
+ok "AUTONOMY.md without promotes: yolo -> 1"     "$(prc)" 1
+ok "…naming the line"                            "$(has "$(permit)" 'promotes: yolo')" yes
+cp "$TMP/a.keep" "$CO/companion/AUTONOMY.md"
+registry ""
+ok "no companion installed -> 1"                 "$(prc)" 1
+registry "$SP/loopd-yolo/9.9.9"
+mv "$YP" "$TMP/yp.keep"
+ok "a companion that ships no yolo-promote.sh -> 1" "$(prc)" 1
+mv "$TMP/yp.keep" "$YP"
+cp "$CO/companion/AUTONOMY.md" "$B/AUTONOMY.md"
+ok "a bundle-root AUTONOMY.md (no script ships with it) -> 1" "$(prc)" 1
+rm -f "$B/AUTONOMY.md"
+printf '{ "org": "demo", "yoloKeepGuards": ["gate"] }\n' > "$B/instance.config.json"; git -C "$B" commit -qam guards
+ok "yoloKeepGuards lists gate -> 1"              "$(prc)" 1
+printf '{ "org": "demo", "yoloKeepGuards": ["spend"] }\n' > "$B/instance.config.json"; git -C "$B" commit -qam guards2
+ok "…another class only -> 0"                    "$(prc)" 0
+bundle "$B" gated
+ok "a gated project -> 1"                        "$(prc)" 1
+bundle "$B"; sed -i.bak 's/^autonomy: yolo$/autonomy: gated/' "$B/projects/demo/project.md"; git -C "$B" commit -qam gated; mv "$B/projects/demo/project.md.bak" "$B/projects/demo/project.md"
+ok "yolo only in the working tree, gated at HEAD -> 1" "$(prc)" 1
+bundle "$B"; printf '{ "ownerGithubUser": "example-user-008" }\n' > "$B/instance.config.local.json"
+sed -i.bak 's/^kind: build$/kind: build\nowner: example-user-007/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam owner
+ok "a draft another human owns (task-owner.sh) -> 1" "$(prc)" 1
+printf '{ "ownerGithubUser": "example-user-007" }\n' > "$B/instance.config.local.json"
+ok "…and one this clone owns -> 0"               "$(prc)" 0
+bundle "$B"; sed -i.bak 's/^advisor_notes: .*/advisor_notes: [ ]/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam nocrit
+ok "no ran critique receipt (not yolo-clean) -> 1" "$(prc)" 1
+ok "…named by yolo-clean.sh"                     "$(has "$(permit)" 'not yolo-clean: no ran critique receipt')" yes
+bundle "$B"; sed -i.bak 's/^open_questions: .*/open_questions: [ "Q1: which?" ]/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam q
+ok "an open question -> 1"                       "$(prc)" 1
+bundle "$B"; sed -i.bak 's/^status: draft$/status: blocked/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam blk
+ok "status at HEAD is not draft -> 1"            "$(prc)" 1
+bundle "$B"; mv "$S/yolo-clean.sh" "$TMP/yc.keep"
+ok "a core missing yolo-clean.sh -> 1"           "$(prc)" 1
+mv "$TMP/yc.keep" "$S/yolo-clean.sh"
+
+echo "== yolo-promote-path.sh: the pwd -P spelling, never the registry's =="
+LOC="$(bash "$S/yolo-promote-path.sh" --bundle "$B")"
+ok "it prints the companion script on the space-free real path" "$(sed -n 1p <<<"$LOC")" "$YP"
+ok "…and core's root on that spelling"           "$(sed -n 2p <<<"$LOC")" "$CORE"
+cp "$CO/companion/AUTONOMY.md" "$B/AUTONOMY.md"
+ok "a bundle-root AUTONOMY.md -> exit 1"         "$(bash "$S/yolo-promote-path.sh" --bundle "$B" >/dev/null; echo $?)" 1
+rm -f "$B/AUTONOMY.md"
+
+echo "== yolo-promote.sh: promotes through the permit, stamps without by <login> =="
+bundle "$B"
+out="$(cd "$B" && bash "$YP" --core "$CORE" "$T" 2>&1)"; rc=$?
+ok "a yolo-clean draft is promoted -> 0"         "$rc" 0
+ok "…status: ready is committed"                 "$(git -C "$B" show HEAD:"$T" | grep -c '^status: ready$')" 1
+ok "…as project-manager"                         "$(git -C "$B" log -1 --format=%an)" project-manager
+ok "…with a promoted stamp and no by <login>"    "$(grep -cE '^\* promoted [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z · yolo-promote\.sh$' "$B/$T")" 1
+ok "…the stamp sits in # Notes after the refine line" "$(tail -n1 "$B/$T" | cut -c1-11)" "* promoted "
+ok "…and the tree is clean"                      "$(git -C "$B" status --porcelain | wc -l | tr -d ' ')" 0
+promote_rc() { (cd "$B" && bash "${2:-$YP}" --core "${1:-$CORE}" "$T" >/dev/null 2>&1); echo $?; }
+bundle "$B"
+ok "a missing core -> 1, nothing written"        "$(promote_rc "$TMP/nowhere")|$(grep -c '^status: draft$' "$B/$T")" "1|1"
+mkdir -p "$B/local/scripts" "$B/local/companion"; cp "$YP" "$B/local/scripts/"; cp "$CO/companion/AUTONOMY.md" "$B/local/companion/"
+ok "a bundle-local copy -> 1, nothing written"   "$(promote_rc "$CORE" "$B/local/scripts/yolo-promote.sh")|$(grep -c '^status: draft$' "$B/$T")" "1|1"
+rm -rf "$B/local"
+mv "$YP" "$TMP/yp.keep"
+ok "a missing script: the tick has nothing to run" "$(bash "$S/yolo-promote-path.sh" --bundle "$B" >/dev/null; echo $?)" 1
+mv "$TMP/yp.keep" "$YP"
+ok "stale Verified facts -> 1, nothing written"  "$(VF=stale promote_rc)|$(grep -c '^status: draft$' "$B/$T")" "1|1"
+bundle "$B" gated
+ok "a gated project -> 1, nothing written"       "$(promote_rc)|$(grep -c '^status: draft$' "$B/$T")|$(git -C "$B" status --porcelain | wc -l | tr -d ' ')" "1|1|0"
+
+echo "== commit-as.sh: an added ready from an agent role only where the permit says so =="
+CA="$S/commit-as.sh"
+bundle "$B"; sed -i.bak 's/^status: draft$/status: ready/' "$B/$T"; rm -f "$B/$T.bak"
+ok "project-manager, a permitted yolo-clean draft -> committed" "$(cd "$B" && bash "$CA" project-manager m --stage -- "$T" >/dev/null 2>&1; echo $?)" 0
+bundle "$B" gated; sed -i.bak 's/^status: draft$/status: ready/' "$B/$T"; rm -f "$B/$T.bak"
+ok "project-manager on a gated project -> 3"     "$(cd "$B" && bash "$CA" project-manager m --stage -- "$T" >/dev/null 2>&1; echo $?)" 3
+ok "…naming the permit's reason"                 "$(has "$(cd "$B" && bash "$CA" project-manager m --stage -- "$T" 2>&1)" 'promote-permit.sh: task-001-a: its project is `gated`')" yes
+ok "…and human commits it"                       "$(cd "$B" && bash "$CA" human m --stage -- "$T" >/dev/null 2>&1; echo $?)" 0
+bundle "$B"; sed -i.bak 's/^status: draft$/status: ready/' "$B/$T"; rm -f "$B/$T.bak"
+ok "software-engineer, even on a clean yolo draft -> 3" "$(cd "$B" && bash "$CA" software-engineer m --stage -- "$T" >/dev/null 2>&1; echo $?)" 3
+
+echo "== commit-as.sh: autonomy: is a human-only write =="
+P=projects/demo/project.md
+bundle "$B" gated; sed -i.bak 's/^autonomy: gated$/autonomy: yolo/' "$B/$P"; rm -f "$B/$P.bak"
+ok "project-manager raising gated to yolo -> 3"  "$(cd "$B" && bash "$CA" project-manager m --stage -- "$P" >/dev/null 2>&1; echo $?)" 3
+ok "…and human -> 0"                             "$(cd "$B" && bash "$CA" human m --stage -- "$P" >/dev/null 2>&1; echo $?)" 0
+sed -i.bak 's/^autonomy: yolo$/autonomy: gated/' "$B/$P"; rm -f "$B/$P.bak"
+ok "project-manager lowering yolo to gated -> 3" "$(cd "$B" && bash "$CA" project-manager m --stage -- "$P" >/dev/null 2>&1; echo $?)" 3
+bundle "$B"; sed -i.bak 's/^title: "Demo"$/title: "Demo 2"/' "$B/$P"; rm -f "$B/$P.bak"
+ok "project-manager editing another line -> 0"   "$(cd "$B" && bash "$CA" project-manager m --stage -- "$P" >/dev/null 2>&1; echo $?)" 0
+mkdir -p "$B/projects/new"; printf -- '---\ntype: Project\ntitle: "N"\nautonomy: yolo\n---\n' > "$B/projects/new/project.md"
+ok "project-manager adding a yolo project -> 3"  "$(cd "$B" && bash "$CA" project-manager m --stage -- projects/new/project.md >/dev/null 2>&1; echo $?)" 3
+printf -- '---\ntype: Project\ntitle: "N"\nautonomy: gated\n---\n' > "$B/projects/new/project.md"
+ok "…a gated one -> 0"                           "$(cd "$B" && bash "$CA" project-manager m --stage -- projects/new/project.md >/dev/null 2>&1; echo $?)" 0
+NP="$REPO/plugin/skills/new-project/SKILL.md"
+ok "/loopd:new-project commits project.md as human" "$(grep -c 'commit-as.sh human "feat: add <slug> project"' "$NP")" 1
+
+echo "== deny-destructive.sh: yolo_promote, both directions =="
+HOOK="$CORE/hooks/deny-destructive.sh"
+bundle "$B"
+verdict() { # <agent_type or empty> <agent_id or empty> <command>
+  local out
+  out="$(jq -n --arg d "$B" --arg a "$1" --arg i "$2" --arg c "$3" '{session_id: "s", cwd: $d, permission_mode: "auto",
+      hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "t", tool_input: {command: $c}}
+      + (if $a == "" then {} else {agent_type: $a} end) + (if $i == "" then {} else {agent_id: $i} end)' \
+    | CLAUDE_PROJECT_DIR="$B" CLAUDE_PLUGIN_ROOT="$CORE" bash "$HOOK" 2>/dev/null)"
+  [ -n "$out" ] || { printf allow; return; }
+  printf 'deny:%s' "$(jq -r '.hookSpecificOutput.permissionDecisionReason' <<<"$out" | sed -n 's/.*rule `\([a-z0-9_]*\)`.*/\1/p' | head -n1)"
+}
+TICK="$PN:project-manager"; RUN="$YP --core $CORE $T"
+ok "the top-level tick on the pwd -P path -> allow"   "$(verdict "$TICK" "" "$RUN")" allow
+ok "…on the registry spelling (a space) -> deny"      "$(verdict "$TICK" "" "\"$SP/loopd-yolo/9.9.9/scripts/yolo-promote.sh\" --core $CORE $T")" deny:yolo_promote
+ok "…through bash -> deny"                             "$(verdict "$TICK" "" "bash $RUN")" deny:yolo_promote
+ok "…a bundle-local copy -> deny"                      "$(verdict "$TICK" "" "$B/scripts/yolo-promote.sh --core $CORE $T")" deny:yolo_promote
+ok "a role agent -> deny"                              "$(verdict "$PN:software-engineer" "" "$RUN")" deny:yolo_promote
+ok "a project-manager subagent (agent_id) -> deny"     "$(verdict "$TICK" a1 "$RUN")" deny:yolo_promote
+ok "the main thread -> deny"                           "$(verdict "" "" "$RUN")" deny:yolo_promote
+ok "a role agent reading it -> allow"                  "$(verdict "$PN:software-engineer" "" "grep -n status $YP && git add plugin-yolo/scripts/yolo-promote.sh")" allow
+ok "…or running its harness -> allow"                  "$(verdict "$PN:software-engineer" "" "bash tests/yolo-promote.test.sh")" allow
+sed -i.bak 's/^status: draft$/status: ready/' "$B/$T"; rm -f "$B/$T.bak"
+FORGE="bash $CA project-manager m --stage -- $T"
+ok "a role agent's commit-as.sh project-manager with a ready -> deny" "$(verdict "$PN:software-engineer" "" "$FORGE")" deny:yolo_promote
+ok "…the main thread's -> deny"                        "$(verdict "" "" "$FORGE")" deny:yolo_promote
+ok "…staged, under --all-staged -> deny"               "$(git -C "$B" add "$T"; verdict "$PN:software-engineer" "" "bash $CA project-manager m --all-staged")" deny:yolo_promote
+ok "the top-level tick's -> allow (the permit decides)" "$(verdict "$TICK" "" "$FORGE")" allow
+ok "the main thread's commit-as.sh human -> allow"     "$(verdict "" "" "bash $CA human m --stage -- $T")" allow
+git -C "$B" reset -q; git -C "$B" checkout -q -- "$T"
+ok "a role commit with no ready in its paths -> allow" "$(verdict "$PN:software-engineer" "" "$FORGE")" allow
+
+echo "== build-awaiting.sh: the prom row under yolo, refused and granted =="
+BA="$S/build-awaiting.sh"
+prom_row() { : > "$B/$AB_AWAITING"; bash "$BA" --instance "$B" >/dev/null 2>&1; grep '\*\*prom\*\*.*\[Yolo draft\]' "$B/$AB_AWAITING" | sed 's/.*) · //'; }
+bundle "$B"
+ok "a permitted yolo-clean draft still rows until it is ready" "$(prom_row)" "yolo-clean · refined & clean · [design](/projects/demo/design.md)"
+printf '{ "org": "demo", "yoloKeepGuards": ["gate"] }\n' > "$B/instance.config.json"; git -C "$B" commit -qam g
+ok "gate kept: the owner's yolo-clean row, as before"    "$(prom_row)" "yolo-clean · refined & clean · [design](/projects/demo/design.md)"
+bundle "$B"; printf '{ "ownerGithubUser": "example-user-008", "defaultOwner": "example-user-008" }\n' > "$B/instance.config.local.json"
+sed -i.bak 's/^kind: build$/kind: build\nowner: example-user-007/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam o
+rm -f "$B/instance.config.local.json"; printf '{ "org": "demo", "defaultOwner": "example-user-007" }\n' > "$B/instance.config.json"
+sed -i.bak '/^owner:/d' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam o2
+mv "$S/task-owner.sh" "$TMP/to.keep"
+ok "a refused promotion renders the row with its reason" "$(has "$(prom_row)" 'yolo promote refused: task-owner.sh is missing, so the promotion cannot be decided · refined & clean')" yes
+mv "$TMP/to.keep" "$S/task-owner.sh"
+bundle "$B"; sed -i.bak 's/^# Notes$/# Notes\n\n- 2026-12-01T09:30:00Z by tester: grant — promote it when clean/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam grant
+ok "a grant does not defer the row under yolo"           "$(has "$(prom_row)" 'deferred by grant')" no
+sed -i.bak 's/^autonomy: yolo$/autonomy: gated/' "$B/projects/demo/project.md"; rm -f "$B/projects/demo/project.md.bak"; git -C "$B" commit -qam gated
+ok "…and still defers it under gated"                    "$(has "$(prom_row)" 'deferred by grant')" yes
+
+printf '\npass=%d fail=%d\n' "$pass" "$fail"
+[ "$fail" -eq 0 ]

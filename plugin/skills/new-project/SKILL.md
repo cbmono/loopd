@@ -351,9 +351,10 @@ commit.
    the per-agent helper, naming **every** path steps 5 and 6 touched — the scaffold
    and its registration belong in one commit, or the tree records a project that
    nothing links to:
-   `${CLAUDE_PLUGIN_ROOT}/scripts/commit-as.sh project-manager "feat: add <slug> project" --stage -- projects/<slug> <ledger> objectives/<objective>.md`
-   (drop `objectives/<objective>.md` where there is no objective). **Author it as
-   `project-manager`, never `human`**: `human` is the role every guard trusts. The root and
+   `${CLAUDE_PLUGIN_ROOT}/scripts/commit-as.sh human "feat: add <slug> project" --stage -- projects/<slug> <ledger> objectives/<objective>.md`
+   (drop `objectives/<objective>.md` where there is no objective). **Author it as `human`,
+   from this main thread**: `project.md` carries the `autonomy:` line, which only a human
+   writes (`commit-as.sh` refuses every other role a change to it). The root and
    per-project `index.md` are **not** in that list — they are derived and gitignored,
    so `git add` skips them and naming them would only produce a confusing "nothing
    staged" refusal.
