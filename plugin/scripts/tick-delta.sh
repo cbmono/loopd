@@ -79,8 +79,9 @@
 #                           a folder with no project.md (absent, not unreadable), no tracked file, no
 #                           tasks/*.md and no untracked non-ignored file (lib/stray-folder.sh): a closed
 #                           project's ignored leftovers. Skipped before the owner is asked; a DELTA
-#                           when it appears, IDLE once recorded. Any other project.md-less folder, or a
-#                           git read error, is exit 2. The tick reports it and never moves the folder.
+#                           when it appears, IDLE once recorded. Any other project.md-less folder, an
+#                           unreadable one, or a git read error, is exit 2. The tick reports it and
+#                           never moves the folder.
 #   unmonitored <path> <why>  an `in-progress` task with no `session:`, or one not
 #                           `working`/`blocked`: an immediate DELTA, step 4 owes its recovery.
 #   pr <url> <state> <head> <decision> merge=<mergeable>/<mss> threads=<n> reviews=<n>:<id>:<state> comments=<id>:<login> status=<json>
@@ -812,9 +813,9 @@ fingerprint() { # <probe|digest>
     p="$d/project.md"
     stray_folder "$inst" "$(basename "$d")"; rc=$?
     case $rc in
-      0) printf 'stray folder projects/%s/\n' "$(basename "$d")"; continue ;;
+      0) printf 'stray folder projects/%s/\n' "$(oneline "$(basename "$d")")"; continue ;;
       1) ;;
-      *) cause "git ls-files failed on projects/$(basename "$d")/ — a folder with no project.md cannot be judged"; return 1 ;;
+      *) cause "projects/$(basename "$d")/ cannot be read (the folder, or git ls-files) — it cannot be judged stray or live"; return 1 ;;
     esac
     # A project directory whose project.md is missing or unreadable poisons the walk —
     # its tasks would otherwise silently vanish from the fingerprint, which is the

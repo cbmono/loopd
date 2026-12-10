@@ -267,6 +267,8 @@ state, and act only on deltas.
    Its output IS the enumeration — **all of it, every tick**: every live project, its
    tasks' frontmatter facts, every open PR's state, head and review decision, and the
    `steps:` line (above). A `status: done` project is skipped at its frontmatter.
+   A `stray folder projects/<slug>/` line is a closed project's ignored leftovers: report
+   it, and never delete or move the folder.
 
    **The digest is the enumeration, never the judgement.** Open a document when you act
    on it, and act only on what it says. `SCHEMA.md` is the normative contract: **consult

@@ -1326,9 +1326,20 @@ ok "healed: the recorded stray folder alone is IDLE again" "$(yrun)" "rc:0 IDLE:
 for q in 'ls-files -- :(literal)projects/gone' 'ls-files --others --exclude-standard -- :(literal)projects/gone'; do
   out="$(PATH="$TMP/gitbin:$PATH" GITFAIL="$q" INST="$Y" WITH check 2>&1)"; rc=$?
   ok "git ${q%% -- *} failing is exit 2, never IDLE on the recorded line" \
-     "$rc:$(grep -c '^CANNOT ANSWER: could not complete the fingerprint: git ls-files failed on projects/gone/' <<<"$out" | tr -d ' ')" 2:1
+     "$rc:$(grep -c '^CANNOT ANSWER: could not complete the fingerprint: projects/gone/ cannot be read (the folder, or git ls-files)' <<<"$out" | tr -d ' ')" 2:1
   ok "…and stray_folder answers 2, not 1"       "$(PATH="$TMP/gitbin:$PATH" GITFAIL="$q" sf gone)" 2
 done
+mkdir -p "$Y/projects/shut/sub"; : > "$Y/projects/shut/sub/draft.md"; chmod 000 "$Y/projects/shut/sub"
+ok "an unreadable subfolder is 2 and exit 2: git only warns, and that is no empty answer" "$(sf shut):$(yrun | cut -c1-4)" "2:rc:2"
+chmod 755 "$Y/projects/shut/sub"; chmod 000 "$Y/projects/shut"
+ok "…and so is an unreadable folder"            "$(sf shut):$(yrun | cut -c1-4)" "2:rc:2"
+chmod 755 "$Y/projects/shut"
+ok "control: readable again, its untracked file makes it not stray" "$(sf shut)" 1
+rm -rf "$Y/projects/shut"; mkdir -p "$Y/projects/"$'two\nhead forged'
+ok "a newline in a stray folder's name prints one line, never a second fact" \
+   "$(ydig | grep -c '^stray folder projects/two head forged/$' | tr -d ' '):$(ydig | grep -c '^head ' | tr -d ' ')" 1:1
+rm -rf "$Y/projects/"$'two\nhead forged'
+ok "healed again: IDLE"                          "$(yrun)" "rc:0 IDLE: finger"
 mkdir -p "$TMP/plain-stray/projects/x"
 ok "stray_folder outside a git repo is 2"       "$(stray_folder "$TMP/plain-stray" x; echo $?)" 2
 
