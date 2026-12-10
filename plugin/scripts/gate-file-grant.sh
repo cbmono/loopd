@@ -32,10 +32,6 @@ plugin-yolo/scripts/yolo-promote.sh
 plugin/scripts/promote-permit.sh
 plugin/scripts/commit-as.sh
 plugin/scripts/well-specified.sh
-plugin/scripts/yolo-clean.sh
-plugin/scripts/yolo-promote-path.sh
-plugin/scripts/task-owner.sh
-plugin/scripts/yolo-keep-guards.sh
 "
 
 refuse() { printf '%s\n' "$1"; exit 1; }

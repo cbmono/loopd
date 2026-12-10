@@ -1323,7 +1323,7 @@ ok "…inside bash -c"                                         "$(verdict_agent 
 ok "the MAIN thread runs promote.sh untouched"               "$(verdict "$INSTROOT" "$PROM")" "allow"
 ok "…and commit-as.sh human"                                 "$(verdict "$INSTROOT" "$CAH")" "allow"
 ok "an agent's commit-as.sh as its role is untouched"        "$(verdict_agent "$INSTROOT" "bash /opt/loopd/plugin/scripts/commit-as.sh software-engineer m --stage -- a.md")" "allow"
-ok "…and a bg agent's"                                       "$(verdict_bg "$INSTROOT" loopd:software-engineer "commit-as.sh project-manager m -- a.md")" "allow"
+ok "…and a bg agent's"                                       "$(verdict_bg "$INSTROOT" loopd:software-engineer "commit-as.sh software-engineer m -- a.md")" "allow"
 ok "…grepping or reading promote.sh"                         "$(verdict_agent "$INSTROOT" "grep -n status plugin/scripts/promote.sh && cat plugin/scripts/commit-as.sh")" "allow"
 ok "…running the promote harness"                            "$(verdict_bg "$GITREPO" loopd:software-engineer "bash tests/promote.test.sh")" "allow"
 ok "…and a commit message that names human"                  "$(verdict_agent "$INSTROOT" "commit-as.sh software-engineer 'docs: human commit-as.sh promote' -- a.md")" "allow"

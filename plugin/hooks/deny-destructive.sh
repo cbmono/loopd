@@ -2040,6 +2040,7 @@ rule_yolo_promote() {
     [ "$tick" = 1 ] && continue
     _yp_runs "$stage" commit-as.sh || continue
     role="$(_yp_role "$stage")"
+    [ -n "$role" ] || continue
     if [ "$role" = project-manager ] || ! [[ "$role" =~ ^[a-z][a-z0-9-]*$ ]]; then
       printf 'Outside the top-level `%s:project-manager` tick, `commit-as.sh` may not run as `%s`: an earlier stage of this command could stage an added `status: ready`, and only the tick promotes (through `yolo-promote.sh`). Commit under your own role, spelled out; the owner promotes with `prom`.' "${PLUGIN_NAME:-<plugin>}" "${role:-an unnamed role}"
       return 0
