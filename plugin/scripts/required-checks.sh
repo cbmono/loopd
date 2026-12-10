@@ -142,6 +142,8 @@ plugin/scripts/yolo-clean.sh
 plugin/scripts/yolo-promote-path.sh
 plugin/scripts/commit-as.sh
 plugin/scripts/well-specified.sh
+plugin/scripts/verified-facts.sh
+plugin/scripts/design-inputs.sh
 tests/prompt-budget.test.sh
 plugin/core/
 plugin/scripts/loopd-python

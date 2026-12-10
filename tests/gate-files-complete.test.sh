@@ -18,6 +18,8 @@
 #     clearance-receipt.sh's REQUIRED and CHECKER name the scripts whose receipt it verifies,
 #     resolved in its own directory. Either reads as stale (a failure) when it stops parsing.
 #   - ALLOW: a GATE_FILES entry justified outside the walk, with its reason.
+#   - CALLS: a gate file the walk enters only through the callees named, with its reason; a
+#     named callee its refs() no longer shows reads as stale.
 #   - also here, because both files are gate files: step-4-advance.md and AUTONOMY.md precondition
 #     5 state the yolo unknown-hold rule (a merge row on the first exit 2, the reason in the close).
 # Usage: gate-files-complete.test.sh [<tree>] — checks <tree> alone, exit 1 on a gap.
@@ -36,7 +38,9 @@ plugin/data/verbs.tsv|the verb registry: deny-destructive.sh refuses an agent ea
 plugin/core/|a prefix: every core file is gated whatever imports it, because a static walk cannot see a lazy import (docs/loopd-core-adr.md)
 plugin/scripts/loopd-python|picks the interpreter every core run uses, so an edit to it changes what runs plugin/core (loopd-core task-002 Q13)
 plugin/scripts/forge-pr.sh|the bash twin of core forge: the PR read every core.forge flag value falls back to (D3, docs/loopd-core-adr.md)
-plugin/scripts/forge-cache.sh|drops a forge tick-cache entry on the tick's own write, so no stale entry outlives it (D23, docs/loopd-core-adr.md)"
+plugin/scripts/forge-cache.sh|drops a forge tick-cache entry on the tick's own write, so no stale entry outlives it (D23, docs/loopd-core-adr.md)
+plugin-yolo/scripts/yolo-promote.sh|the one script that writes ready for the loop (AUTONOMY.md, Promotion under yolo); the hook pins it by the path yolo-promote-path.sh prints, which no directory expression shows"
+CALLS="plugin/scripts/commit-as.sh|plugin/scripts/promote-permit.sh plugin/scripts/yolo-keep-guards.sh|its promotion and autonomy: checks; the KB index and AWAITING rerender after a commit decide nothing a merge or promotion reads"
 
 mapped() { # <tree> <file> — targets reached by a lookup no directory expression shows
   local tree="$1" f="$2" w n=0
@@ -105,6 +109,16 @@ refs() { # <tree> <file> — repo-relative paths the file names through a direct
   done
 }
 
+called() { # <tree> <file> — refs(), or only the CALLS callees named for <file>
+  local named c r
+  named="$(printf '%s\n' "$CALLS" | awk -F'|' -v f="$2" '$1 == f { print $2 }')"
+  [ -n "$named" ] || { refs "$1" "$2"; return; }
+  r="$(refs "$1" "$2")"
+  for c in $named; do
+    grep -Fxq "$c" <<<"$r" && echo "$c" || echo "MAP-STALE $2: CALLS names $c, which it no longer reaches"
+  done
+}
+
 norm() { # collapse . and .. in a relative path; empty when it climbs out of the tree
   local out="" seg IFS=/
   for seg in $1; do
@@ -127,10 +141,9 @@ walk() { # <tree> — every file reached from ROOTS and the ALLOW entries, one p
     grep -Fxq "$f" <<<"$seen" && continue
     seen="$seen"$'\n'"$f"
     case "$f" in *.sh) ;; *) continue ;; esac
-    queue="$queue $(refs "$tree" "$f" | tr '\n' ' ')"
     while IFS= read -r m; do
       case "$m" in '') ;; MAP-STALE*) echo "$m" ;; *) queue="$queue $m" ;; esac
-    done <<<"$(mapped "$tree" "$f")"
+    done <<<"$(called "$tree" "$f"; mapped "$tree" "$f")"
   done
   printf '%s\n' "$seen" | grep -v '^$'
 }
@@ -189,6 +202,14 @@ ok "the same tree with b.sh listed passes" "$rc" 0
 fixture "$TMP/extra" plugin/hooks/deny-destructive.sh plugin/scripts/merge-permit.sh plugin/scripts/a.sh plugin/scripts/b.sh plugin/scripts/c.sh
 out="$(bash "$0" "$TMP/extra")"; rc=$?
 ok "an entry nothing reaches is named unjustified" "$(grep -c '^UNJUSTIFIED plugin/scripts/c.sh' <<<"$out")" 1
+fixture "$TMP/calls" plugin/hooks/deny-destructive.sh plugin/scripts/merge-permit.sh plugin/scripts/a.sh plugin/scripts/b.sh \
+  plugin/scripts/commit-as.sh plugin/scripts/promote-permit.sh
+printf '%s\n' '#!/usr/bin/env bash' 'HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"' '"$HERE/promote-permit.sh"' '"$HERE/c.sh"' \
+  > "$TMP/calls/plugin/scripts/commit-as.sh"
+echo '#!/usr/bin/env bash' > "$TMP/calls/plugin/scripts/promote-permit.sh"
+out="$(bash "$0" "$TMP/calls")"
+ok "a CALLS file's unnamed callee is not a gap" "$(grep -c 'plugin/scripts/c.sh' <<<"$out")" 0
+ok "a CALLS callee it no longer reaches reads as stale" "$(grep -c '^MAP-STALE plugin/scripts/commit-as.sh: CALLS names plugin/scripts/yolo-keep-guards.sh' <<<"$out")" 1
 
 echo "== this repo =="
 reached="$(walk "$REPO")"
