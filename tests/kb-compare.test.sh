@@ -30,7 +30,7 @@ ok() {
 }
 has() { grep -qF -- "$2" <<<"$1" && echo yes || echo no; }
 kbsum() { ( cd "$1" && find knowledge "$AB_DIR" -path "$AB_DIR/.core-diff" -prune -o -type f -exec cksum {} + 2>/dev/null | LC_ALL=C sort ); }
-kbdiff() { LC_ALL=C comm -3 <(printf '%s\n' "$1") <(printf '%s\n' "$2") | awk '{ print "  kbdiff: " $NF }' | LC_ALL=C sort -u >&2; }
+kbdiff() { LC_ALL=C comm -3 <(printf '%s\n' "$1" | LC_ALL=C sort) <(printf '%s\n' "$2" | LC_ALL=C sort) | awk '{ print "  kbdiff: " $NF }' | LC_ALL=C sort -u >&2; }
 same() { if [ "$1" = "$2" ]; then echo yes; else kbdiff "$1" "$2"; echo no; fi; }
 code() { grep -vE '^[[:space:]]*#' "$1"; }
 
