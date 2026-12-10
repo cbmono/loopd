@@ -948,7 +948,9 @@ EOF
 # =========================================================================================
 # CHECK 6b — review-config (ambiguous): a review-round key the resolver refuses, or a CodeRabbit
 # key (`coderabbitUntil`, an entry's `coderabbit`) that is malformed or has no plugin/core to read
-# it. Ambiguous for the `maxPrLoc` reason; `review-rounds.sh` and `review-next.sh` hold meanwhile.
+# it; per `reviewers` entry, a reviewer `resolve-reviewer.sh --runnable` says cannot run, an entry it
+# cannot read, or (`--fetch` only) CodeRabbit off where the default branch still requires a CodeRabbit check.
+# Ambiguous for the `maxPrLoc` reason; `review-rounds.sh` and `review-next.sh` hold meanwhile.
 # =========================================================================================
 check_review_config() {
   _warned=0
@@ -973,7 +975,83 @@ check_review_config() {
   else
     warn "CodeRabbit on or off is unresolved: ${out#resolve-reviewer: unknown: }"
   fi
+  local repo run rc rows login can why trig name
+  while IFS= read -r repo; do
+    [ -n "$repo" ] || continue
+    run="$(bash "$BIN/resolve-reviewer.sh" --instance "$ROOT" --runnable "$repo" 2>/dev/null)"; rc=$?
+    case "$rc" in
+      0) rows="$(bash "$BIN/resolve-reviewer.sh" --instance "$ROOT" --configured "$repo" 2>/dev/null)"
+         while IFS=$'\t' read -r login can why; do
+           [ "$can" = no ] || continue
+           trig="$(printf '%s\n' "$rows" | awk -F '\t' -v l="$login" '$1 == "configured" && $2 == l { print $3; exit }')"
+           warn "reviewer $login on $repo cannot be asked here: ${trig:-its trigger} — ${why:-no reason given}"
+         done <<< "$run" ;;
+      1) ;;
+      3) warn "reviewers of $repo cannot be asked here: only plugin/core reads that entry, and it cannot run (no Python 3.15 or newer)" ;;
+      *) out="$(bash "$BIN/resolve-reviewer.sh" --instance "$ROOT" --configured "$repo" 2>&1 >/dev/null)"
+         warn "reviewers entry for $repo is unresolved: ${out#resolve-reviewer: unknown: }" ;;
+    esac
+    [ "$(bash "$BIN/resolve-reviewer.sh" --instance "$ROOT" --coderabbit "$repo" 2>/dev/null | cut -f1)" = off ] || continue
+    if [ "$FETCH" -ne 1 ]; then
+      note "$repo: CodeRabbit is off; check --fetch reads whether its branch protection still requires a CodeRabbit check"
+      continue
+    fi
+    if ! safe_nwo "$repo"; then
+      warn "CodeRabbit is off for a reviewers key that is not <owner>/<repo> ('$(printf '%s\n' "$repo" | clean_line)'), so its branch protection is not read"
+      continue
+    fi
+    out="$(required_on_default "$repo")"; rc=$?
+    case "$rc" in
+      1) note "$repo: CodeRabbit is off; whether its branch protection still requires a CodeRabbit check is unknown (gh could not read it)"
+         continue ;;
+      2) note "$repo: CodeRabbit is off; part of its required checks could not be read (gh), so a CodeRabbit check there may go unseen" ;;
+      3) warn "CodeRabbit is off for $repo, but its default branch name is not one welcome passes to gh, so whether it still requires a CodeRabbit check is unknown"
+         continue ;;
+    esac
+    while IFS=$'\t' read -r src name; do
+      [ -n "$name" ] || continue
+      case "$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')" in *coderabbit*) ;; *) continue ;; esac
+      bash "$BIN/review-clearance.sh" --match-check "$name" >/dev/null 2>&1 || continue
+      warn "CodeRabbit is off for $repo, but its default branch still requires the check '$name' (from $src), so its PRs hold for the human"
+    done <<< "$(printf '%s\n' "$out" | awk -F '\t' 'NF == 2 && !seen[$2]++')"
+  done < <(jq -r '.reviewers | objects | keys[]' "$ROOT/instance.config.json" 2>/dev/null)
   return "$_warned"
+}
+
+safe_nwo() {
+  [[ "$1" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || return 1
+  case "/$1/" in */./*|*/../*) return 1 ;; esac
+}
+
+clean_line() { LC_ALL=C tr -d '\000-\011\013-\037\177' | cut -c1-120; }
+
+tag_lines() { [ -n "$2" ] && printf '%s\n' "$2" | clean_line | awk -v s="$1" 'NF { print s "\t" $0 }'; return 0; }
+
+required_on_default() {
+  command -v gh >/dev/null 2>&1 || return 1
+  local owner="${1%%/*}" name="${1#*/}" raw branch classic rules="" declared="" err part=0
+  raw="$(gh api graphql -f query='query($o:String!,$n:String!){repository(owner:$o,name:$n){defaultBranchRef{name branchProtectionRule{requiredStatusCheckContexts}}}}' \
+    -f o="$owner" -f n="$name" 2>/dev/null)" || return 1
+  branch="$(printf '%s' "$raw" | jq -er '.data.repository.defaultBranchRef.name' 2>/dev/null)" || return 1
+  [[ "$branch" =~ ^[A-Za-z0-9._/-]+$ && "$branch" != *..* ]] || return 3
+  classic="$(printf '%s' "$raw" | jq -r '.data.repository.defaultBranchRef.branchProtectionRule.requiredStatusCheckContexts // [] | .[]' 2>/dev/null)" || return 1
+  if ! raw="$(gh api "repos/$owner/$name/rules/branches/$branch" 2>/dev/null)" \
+     || ! rules="$(printf '%s' "$raw" | jq -r '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' 2>/dev/null)"; then
+    rules=""; part=1
+  fi
+  if [ -z "$classic$rules" ] && [ "$part" -eq 0 ]; then
+    err="$(mktemp "${TMPDIR:-/tmp}/${PLUGIN_NAME}-welcome.XXXXXX")" || return 1
+    if raw="$(gh api -X GET -H "Accept: application/vnd.github.raw" "repos/$owner/$name/contents/.github/required-checks.txt" -f ref="$branch" 2>"$err")"; then
+      declared="$(printf '%s\n' "$raw" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v -e '^#' -e '^$')"
+    elif ! tail -n 1 "$err" | grep -Eq '^gh: .*\(HTTP 404\)$'; then
+      part=1
+    fi
+    rm -f "$err"
+  fi
+  tag_lines "its branch protection rule" "$classic"
+  tag_lines "a ruleset" "$rules"
+  tag_lines ".github/required-checks.txt" "$declared"
+  return $((part * 2))
 }
 
 # =========================================================================================
