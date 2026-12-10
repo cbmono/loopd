@@ -1702,7 +1702,9 @@ closeout agent:
 
    **Without `retain:`** — `git rm -r projects/<slug>/`, and the same command appends
    the project's entry to **`projects/CLOSED.md`**, committed in the batch's
-   `kb: closeout` commit right after the closing one. **Git history +
+   `kb: closeout` commit right after the closing one. Its ignored files (a `.env`,
+   `deliverables/local/`) stay through validation; `close-batch.sh commit` then moves them,
+   never deletes them, to `tmp/closed-projects/<slug>/<UTC stamp>/`, which nothing prunes. **Git history +
    the KB are the record — there is still no `archive/`; what replaces it is an INDEX,
    not a copy.** The full task→PR→Finding trail stays recoverable via `git`. Reversible
    with `git revert`, but treated as final.

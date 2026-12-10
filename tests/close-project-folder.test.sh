@@ -45,7 +45,7 @@ TMP="$(cd "$TMP" && pwd)"
 trap 'rm -rf "$TMP"' EXIT
 
 pass=0; fail=0
-assert() { if [[ "$2" == 0 ]]; then printf '  PASS  %s\n' "$1"; pass=$((pass+1));
+assert() { if [[ "$2" =~ ^0+$ ]]; then printf '  PASS  %s\n' "$1"; pass=$((pass+1));
            else printf '  FAIL  %s\n' "$1"; fail=$((fail+1)); fi; }
 yes_if()  { if "$@" >/dev/null 2>&1; then echo 0; else echo 1; fi; }
 no_if()   { if "$@" >/dev/null 2>&1; then echo 1; else echo 0; fi; }
@@ -417,17 +417,97 @@ assert "index.md + a gitignored .env: exits 0"        "$(eq "$RC" 0)"
 assert "…index.md is removed"                         "$(gone "$P/index.md")"
 assert "….env is STILL THERE"                         "$(exists "$P/.env")"
 assert "…so is the untracked tmp/"                    "$(exists "$P/tmp/$PII_NAME")"
-assert "…and the folder is not removed"               "$(exists "$P")"
-assert "…the notice names .env"                       "$(has 'projects/adoption/.env' "$OUT")"
-assert "…and asks a human to inspect it"              "$(has 'inspect and remove by hand' "$OUT")"
-assert "…tmp/ is listed by directory and count"       "$(has 'projects/adoption/tmp/ (3 entries, contents not listed)' "$OUT")"
-assert "…and no filename from inside it is printed"   "$(hasnt "$PII_NAME" "$OUT")"
+assert "…and the folder is not removed yet"           "$(exists "$P")"
+assert "…the notice names close-batch.sh commit as what moves them" "$(has 'keeps these until close-batch.sh commit moves them to tmp/closed-projects/adoption/' "$OUT")"
+assert "….env as a would MOVE line"                   "$(has 'would MOVE projects/adoption/.env' "$OUT")"
+assert "…tmp/ by directory and count"                 "$(has 'would MOVE projects/adoption/tmp/ (2 files, contents not listed)' "$OUT")"
+assert "…no filename from inside it is printed"       "$(hasnt "$PII_NAME" "$OUT")"
+assert "…and nobody is asked to remove anything by hand" "$(hasnt 'inspect and remove by hand' "$OUT")"
 
-left_instance projects/adoption/index.md
+left_instance projects/adoption/index.md projects/adoption/tmp
+echo 'TOKEN=x' > "$P/.env"
 run "$ROOT" adoption
 assert "report-only with an untracked index: exits 0" "$(eq "$RC" 0)"
 assert "…index.md still exists"                       "$(exists "$P/index.md")"
 assert "…and it says it would remove it"              "$(has 'would remove projects/adoption/index.md' "$OUT")"
+assert "…with a would MOVE line for the .env"         "$(has 'would MOVE projects/adoption/.env' "$OUT")"
+
+echo "== --stray: a closed project's ignored leftovers move out of projects/, byte-identical =="
+snap() { ( cd "$1" && find . -path ./.git -prune -o -print | LC_ALL=C sort && find . -path ./.git -prune -o -type f -exec cksum {} + | LC_ALL=C sort ); }
+CP="$ROOT/tmp/closed-projects"
+left_instance projects/adoption/index.md projects/adoption/tmp
+printf '%s\n' 'tmp/' '.env' '/projects/*/index.md' '.DS_Store' 'local/' > "$ROOT/.gitignore"
+( cd "$ROOT" && git_c rm -rq --cached -- projects/adoption/.DS_Store projects/adoption/deliverables/.DS_Store && git_c add .gitignore && git_c commit -qm ignore ) >/dev/null 2>&1
+mkdir -p "$P/deliverables/local"
+printf 'TOKEN=x\n' > "$P/.env"; printf 'mac\0meta' > "$P/deliverables/.DS_Store"; printf '\211PNG\r\n' > "$P/deliverables/local/shot.png"
+mkdir -p "$TMP/orig" && cp "$P/.env" "$P/deliverables/.DS_Store" "$P/deliverables/local/shot.png" "$TMP/orig/"
+run "$ROOT" adoption --apply
+( cd "$ROOT" && git_c commit -qm "chore: close adoption project" ) >/dev/null 2>&1
+LOOPD_CLOSE_STAMP=20261210T000000Z run "$ROOT" adoption --stray
+assert "report-only --stray: exits 0 and moves nothing" "$(eq "$RC" 0)$(exists "$P/.env")"
+assert "…printing would MOVE lines"                    "$(has 'would MOVE projects/adoption/.env' "$OUT")"
+D1="$CP/adoption/20261210T000000Z"
+LOOPD_CLOSE_STAMP=20261210T000000Z run "$ROOT" adoption --stray --apply
+assert "--stray --apply after the commit: exits 0"     "$(eq "$RC" 0)"
+assert "…projects/adoption/ is gone"                   "$(gone "$P")"
+assert "…the ignored .env arrives byte-identical"      "$(yes_if cmp "$TMP/orig/.env" "$D1/.env")"
+assert "…the deliverables/ .DS_Store too, moved not deleted" "$(yes_if cmp "$TMP/orig/.DS_Store" "$D1/deliverables/.DS_Store")"
+assert "…and the deliverables/local/ PNG"              "$(yes_if cmp "$TMP/orig/shot.png" "$D1/deliverables/local/shot.png")"
+assert "…paths kept, so the tmp/ files are there"      "$(exists "$D1/tmp/$PII_NAME")"
+assert "…a MOVED line per file elsewhere"              "$(has 'MOVED  projects/adoption/.env' "$OUT")"
+assert "…deliverables/local/ by directory and count"   "$(has 'MOVED  projects/adoption/deliverables/local/ (1 file, contents not listed)' "$OUT")"
+assert "…tmp/ by directory and count"                  "$(has 'MOVED  projects/adoption/tmp/ (2 files, contents not listed)' "$OUT")"
+assert "…no filename from tmp/ or deliverables/local/" "$(hasnt "$PII_NAME" "$OUT")$(hasnt 'shot.png' "$OUT")"
+assert "…its last line names tmp/closed-projects/ and its count" "$(has 'tmp/closed-projects/ holds 1 moved folder(s)' "$(tail -n1 <<<"$OUT")")"
+assert "…a '*' .gitignore was written there"           "$(eq "$(cat "$CP/.gitignore")" '*')"
+assert "…and git ignores the destination"              "$(yes_if git -C "$ROOT" check-ignore -q "tmp/closed-projects/adoption/20261210T000000Z/.env")"
+mkdir -p "$P"; printf 'TOKEN=second\n' > "$P/.env"
+LOOPD_CLOSE_STAMP=20261210T000000Z run "$ROOT" adoption --stray --apply
+assert "a second close in the same second takes a -2 suffix" "$(eq "$RC" 0)$(eq "$(cat "$CP/adoption/20261210T000000Z-2/.env")" 'TOKEN=second')"
+assert "…and keeps the first"                          "$(yes_if cmp "$TMP/orig/.env" "$D1/.env")"
+assert "…the count is two, .gitignore excluded"        "$(has 'holds 2 moved folder(s)' "$OUT")"
+
+echo "== --stray: an index.md-only folder skips the destination =="
+mkdir -p "$ROOT/projects/other"; echo derived > "$ROOT/projects/other/index.md"
+run "$ROOT" other --stray --apply
+assert "index.md only: exits 0, folder gone"           "$(eq "$RC" 0)$(gone "$ROOT/projects/other")"
+assert "…a PRUNE line"                                 "$(has 'PRUNE  projects/other/index.md' "$OUT")"
+assert "…no destination made, count unchanged"         "$(gone "$CP/other")$(has 'holds 2 moved folder(s)' "$OUT")"
+
+echo "== --stray refuses a folder the shared predicate does not call stray, changing nothing =="
+mkdir -p "$TMP/gitbin"
+printf '#!/usr/bin/env bash\ncase "$*" in *ls-files*) exit 128 ;; esac\nexec %q "$@"\n' "$(command -v git)" > "$TMP/gitbin/git"; chmod +x "$TMP/gitbin/git"
+refusal() { # <name> <setup> [PATH prefix]
+  local before; mkdir -p "$ROOT/projects/held"; echo 'TOKEN=x' > "$ROOT/projects/held/.env"; eval "$2"
+  before="$(snap "$ROOT")"
+  RC=0; OUT="$( cd "$ROOT" && PATH="${3:-}$PATH" bash "$SCRIPT" held --stray --apply 2>&1 )" || RC=$?
+  assert "refused, $1: non-zero, tree byte-identical" "$( [[ $RC -ne 0 ]] && echo 0 || echo 1)$(eq "$(snap "$ROOT")" "$before")"
+  rm -rf "$ROOT/projects/held"; ( cd "$ROOT" && git_c rm -rq --cached --ignore-unmatch -- projects/held && git_c commit -qm unheld ) >/dev/null 2>&1
+}
+refusal "an untracked non-ignored file" ': > "$ROOT/projects/held/notes.txt"'
+refusal "a tasks/x.md" 'mkdir -p "$ROOT/projects/held/tasks"; : > "$ROOT/projects/held/tasks/x.md"'
+refusal "a tracked file" ': > "$ROOT/projects/held/design.md"; ( cd "$ROOT" && git_c add projects/held/design.md && git_c commit -qm t ) >/dev/null 2>&1'
+refusal "a dangling-symlink project.md" 'ln -s nowhere "$ROOT/projects/held/project.md"'
+refusal "a forced git error" ':' "$TMP/gitbin:"
+mkdir -p "$ROOT/projects/held"; echo 'TOKEN=x' > "$ROOT/projects/held/.env"
+run "$ROOT" held --stray --apply
+assert "control: the same folder with only its .env moves" "$(eq "$RC" 0)$(gone "$ROOT/projects/held")"
+
+echo "== --stray: every destination check runs before anything moves =="
+mkdir -p "$P"; echo 'TOKEN=x' > "$P/.env"
+chmod 555 "$CP/adoption"; before="$(snap "$ROOT")"
+run "$ROOT" adoption --stray --apply
+assert "an unwritable destination: non-zero, nothing moved" "$( [[ $RC -ne 0 ]] && echo 0 || echo 1)$(eq "$(snap "$ROOT")" "$before")"
+assert "…naming why"                                   "$(has 'is not writable' "$OUT")"
+chmod 755 "$CP/adoption"
+NI="$TMP/notignored"; rm -rf "$NI"; mkdir -p "$NI/projects/x" "$NI/tmp/closed-projects"
+echo '{}' > "$NI/instance.config.json"; printf '.env\n' > "$NI/.gitignore"; printf '!*\n' > "$NI/tmp/closed-projects/.gitignore"
+( cd "$NI" && git init -q . && git_c add .gitignore instance.config.json && git_c commit -qm i ) >/dev/null 2>&1
+echo 'TOKEN=x' > "$NI/projects/x/.env"; before="$(snap "$NI")"
+run "$NI" x --stray --apply
+assert "a '!*' .gitignore there: refused, nothing moved" "$( [[ $RC -ne 0 ]] && echo 0 || echo 1)$(eq "$(snap "$NI")" "$before")"
+assert "…never overwritten"                            "$(eq "$(cat "$NI/tmp/closed-projects/.gitignore")" '!*')"
+assert "…naming why"                                   "$(has 'git does not ignore' "$OUT")"
 
 echo "== the closeout PROSE routes to this script, and invents no status value =="
 # The steps around this script are prose an agent executes, which cannot be driven from

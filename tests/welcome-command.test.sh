@@ -866,5 +866,25 @@ ok "yolo in the working tree only ⇒ no line" "$(gout | grep -c .)" 0
 gsave; rm -f "$GI/AUTONOMY.md"
 ok "a yolo project, no AUTONOMY.md (companion uninstalled) ⇒ no line" "$(gout | grep -c .)" 0
 
+echo
+echo "== stray-folders: each project.md-less projects/ folder, one line, from lib/stray-folder.sh =="
+SI="$TMP/stray-inst"; mkdir -p "$SI/projects/live" "$SI/tmp/closed-projects/old/20260101T000000Z"
+printf '{}\n' > "$SI/instance.config.json"; printf '.env\n' > "$SI/.gitignore"
+printf -- '---\ntype: Project\n---\n' > "$SI/projects/live/project.md"
+git -C "$SI" init -q >/dev/null 2>&1
+git -C "$SI" add -A >/dev/null 2>&1; git -C "$SI" -c user.email=t@example.com -c user.name=t commit -q -m fixture >/dev/null 2>&1
+sout() { CLAUDE_CONFIG_DIR="$TMP/stray-cfg" bash "$SH" check --style plain --instance "$SI" --template "$TPL" 2>&1 \
+  | grep -e 'stray folder projects/' -e 'has no readable project.md' -e '^✓ projects/ folders' -e 'tmp/closed-projects/: '; }
+ok "the row is stray-folders|note|no" "$(bash "$SH" check --list | grep -c "^stray-folders	note	no$")" 1
+ok "none ⇒ one line saying so, and the tmp/closed-projects/ count" \
+   "$(sout | tr '\n' '|')" "✓ projects/ folders: none stray, none without a project.md|    tmp/closed-projects/: 1 moved folder(s), nothing prunes them|"
+mkdir -p "$SI/projects/gone"; echo x > "$SI/projects/gone/.env"
+ok "a stray folder ⇒ one line printing the --stray command" \
+   "$(sout | grep -c '^⚠ stray folder projects/gone/: .*close-project-folder.sh gone --stray --apply$')" 1
+mkdir -p "$SI/projects/held/tasks"; : > "$SI/projects/held/tasks/t.md"
+ok "a still-refused folder ⇒ one line: commit it or restore its project.md, never moved" \
+   "$(sout | grep -c '^⚠ projects/held/ has no readable project.md and its work is tracked, untracked or a task document: commit it or restore its project.md — never moved by loopd$')" 1
+ok "…each folder one line, the live project none" "$(sout | grep -c '^⚠')/$(sout | grep -c 'projects/live')" 2/0
+
 printf '\npass=%s fail=%s\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -5,6 +5,8 @@
 #
 #   Usage: close-project-folder.sh <slug>            # report only
 #          close-project-folder.sh <slug> --apply    # do it
+#          close-project-folder.sh <slug> --stray [--apply]
+#                                  # move a stray folder's ignored files to tmp/closed-projects/
 #
 # WHY THIS IS A SCRIPT AND NOT A PARAGRAPH IN /close-project. Every other closeout step
 # is prose an agent executes, and that is fine for editing a log entry. This step
@@ -82,13 +84,15 @@ set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 APPLY=0
+STRAY=0
 SLUG=""
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --apply) APPLY=1 ;;
+    --stray) STRAY=1 ;;
     -h|--help) sed -n '2,/^set -euo/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
-    -*) echo "usage: $0 <slug> [--apply]" >&2; exit 2 ;;
-    *) [[ -z "$SLUG" ]] || { echo "usage: $0 <slug> [--apply]" >&2; exit 2; }; SLUG="$1" ;;
+    -*) echo "usage: $0 <slug> [--stray] [--apply]" >&2; exit 2 ;;
+    *) [[ -z "$SLUG" ]] || { echo "usage: $0 <slug> [--stray] [--apply]" >&2; exit 2; }; SLUG="$1" ;;
   esac
   shift
 done
@@ -97,7 +101,7 @@ ab_is_bundle . || {
   echo "close-project-folder: run from a control-panel instance root (instance.config.json)." >&2
   exit 2
 }
-[[ -n "$SLUG" ]] || { echo "usage: $0 <slug> [--apply]" >&2; exit 2; }
+[[ -n "$SLUG" ]] || { echo "usage: $0 <slug> [--stray] [--apply]" >&2; exit 2; }
 
 # The slug becomes an argument to `rm -rf` and `git rm -r`, so it is validated as a
 # single directory NAME rather than trusted as a path: no separators, no `..`, no
@@ -110,6 +114,113 @@ case "$SLUG" in
 esac
 
 PROJ="projects/$SLUG"
+CP_ROOT="tmp/closed-projects"
+note() { printf '  %-6s %s\n' "$1" "$2"; }
+
+# ---------------------------------------------------------------- leftovers
+leftovers() {
+  local idx=""
+  if [[ -f "$PROJ/index.md" && ! -L "$PROJ/index.md" ]]; then idx="$PROJ/index.md"; fi
+  { git -c core.quotePath=false ls-files --others -- ":(literal)$PROJ" 2>/dev/null || true; } | { grep -vxF -- "${idx:-/}" || true; } | sort
+}
+
+move_lines() { # <label> — paths on stdin
+  awk -v p="$PROJ/" -v label="$1" '
+    { r = substr($0, length(p) + 1); k = "" }
+    r ~ /^deliverables\/local\// { k = p "deliverables/local/" }
+    k == "" {
+      n = split(r, c, "/"); s = p
+      for (i = 1; i < n; i++) { s = s c[i] "/"; if (tolower(c[i]) == "tmp" || tolower(c[i]) == "temp") { k = s; break } }
+    }
+    k == "" { printf "  %-6s %s\n", label, $0; next }
+    !(k in cnt) { order[++m] = k }
+    { cnt[k]++ }
+    END {
+      for (i = 1; i <= m; i++)
+        printf "  %-6s %s (%d file%s, contents not listed)\n", label, order[i], cnt[order[i]], (cnt[order[i]] == 1 ? "" : "s")
+    }
+  '
+}
+
+closed_count_line() {
+  local n
+  n="$(find "$CP_ROOT" -mindepth 2 -maxdepth 2 -type d 2>/dev/null | grep -c . || true)"
+  echo "close-project-folder: $CP_ROOT/ holds $n moved folder(s) — nothing prunes it; remove one by hand once you have checked it."
+}
+
+# ---------------------------------------------------------------- --stray
+if [[ $STRAY -eq 1 ]]; then
+  . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/stray-folder.sh" || exit 2
+  if [[ ! -e "$PROJ" && ! -L "$PROJ" ]]; then
+    echo "close-project-folder: no $PROJ/ — nothing to move."
+    exit 0
+  fi
+  [[ ! -L "$PROJ" ]] || { echo "close-project-folder: $PROJ is a symlink — refusing; nothing moved." >&2; exit 1; }
+  rc=0; stray_folder . "$SLUG" || rc=$?
+  case $rc in
+    0) ;;
+    1) echo "close-project-folder: $PROJ/ is not a stray folder — it holds a project.md, a tracked file, a tasks/*.md or an untracked file that is not ignored. Commit it or restore its project.md; loopd never moves it." >&2
+       exit 1 ;;
+    *) echo "close-project-folder: $PROJ/ cannot be read (the folder, or git ls-files) — refusing; nothing moved." >&2
+       exit 2 ;;
+  esac
+  IDX=""
+  if [[ -f "$PROJ/index.md" && ! -L "$PROJ/index.md" ]]; then IDX="$PROJ/index.md"; fi
+  echo "close-project-folder: $SLUG — a stray folder (no project.md, ignored files only)."
+  if [[ -z "$(find "$PROJ" -mindepth 1 ! -path "${IDX:-/}" -print 2>/dev/null | head -n1)" ]]; then
+    if [[ $APPLY -eq 1 ]]; then
+      if [[ -n "$IDX" ]]; then rm -f -- "$IDX"; note "PRUNE" "$IDX (derived — the tick regenerates it)"; fi
+      rmdir -- "$PROJ" || { echo "close-project-folder: could not remove $PROJ/." >&2; exit 1; }
+      note "REMOVE" "$PROJ/ (nothing left to move)"
+      closed_count_line
+    else
+      if [[ -n "$IDX" ]]; then note "PRUNE" "would remove $IDX (derived — the tick regenerates it)"; fi
+      note "REMOVE" "would remove $PROJ/ (nothing left to move)"
+      closed_count_line
+      ab_say_run "Apply it with:" close-project-folder.sh "$SLUG" --stray --apply
+    fi
+    exit 0
+  fi
+  STAMP="${LOOPD_CLOSE_STAMP:-$(date -u +%Y%m%dT%H%M%SZ)}"
+  case "$STAMP" in *[!A-Za-z0-9]*|"") echo "close-project-folder: '$STAMP' is not a stamp." >&2; exit 2 ;; esac
+  dest_for() {
+    local d="$CP_ROOT/$SLUG/$STAMP" n=1
+    while [[ -e "$d" || -L "$d" ]]; do n=$((n+1)); d="$CP_ROOT/$SLUG/$STAMP-$n"; done
+    printf '%s' "$d"
+  }
+  LEFT="$(leftovers)"
+  if [[ $APPLY -eq 0 ]]; then
+    printf '%s\n' "$LEFT" | { grep . || true; } | move_lines "would MOVE"
+    note "INTO" "$(dest_for)/"
+    if [[ -n "$IDX" ]]; then note "PRUNE" "would remove $IDX (derived — the tick regenerates it)"; fi
+    closed_count_line
+    ab_say_run "Apply it with:" close-project-folder.sh "$SLUG" --stray --apply
+    exit 0
+  fi
+  refuse() { echo "close-project-folder: refusing to move $PROJ/ — $1; nothing moved." >&2; exit 1; }
+  for d in tmp "$CP_ROOT" "$CP_ROOT/$SLUG"; do
+    [[ ! -L "$d" ]] || refuse "$d is a symlink"
+  done
+  mkdir -p -- "$CP_ROOT" 2>/dev/null || refuse "cannot create $CP_ROOT/"
+  if [[ ! -e "$CP_ROOT/.gitignore" && ! -L "$CP_ROOT/.gitignore" ]]; then
+    printf '*\n' > "$CP_ROOT/.gitignore" 2>/dev/null || refuse "cannot write $CP_ROOT/.gitignore"
+  fi
+  DEST="$(dest_for)"
+  git check-ignore -q -- "$DEST" 2>/dev/null || refuse "git does not ignore $DEST/, so a moved .env could be committed"
+  [[ -w projects && -w "$PROJ" ]] || refuse "projects/ or $PROJ/ is not writable"
+  mkdir -p -- "$CP_ROOT/$SLUG" 2>/dev/null || refuse "cannot create $CP_ROOT/$SLUG/"
+  [[ -w "$CP_ROOT/$SLUG" ]] || refuse "$CP_ROOT/$SLUG/ is not writable"
+  mv -- "$PROJ" "$DEST" || refuse "the rename to $DEST/ failed"
+  printf '%s\n' "$LEFT" | { grep . || true; } | move_lines "MOVED"
+  note "INTO" "$DEST/"
+  if [[ -n "$IDX" ]]; then
+    rm -f -- "$DEST/index.md"
+    note "PRUNE" "$IDX (derived — the tick regenerates it)"
+  fi
+  closed_count_line
+  exit 0
+fi
+
 [[ -f "$PROJ/project.md" ]] || {
   echo "close-project-folder: no $PROJ/project.md — nothing to close." >&2
   exit 2
@@ -278,7 +389,6 @@ rewrite_closed_entry() { # <stanza, or empty to remove it>
 # ---------------------------------------------------------------- report helpers
 stamped=0; missing=0; pruned_files=0; pruned_dirs=0
 LOG_BITS=""
-note()  { printf '  %-6s %s\n' "$1" "$2"; }
 logbit() { LOG_BITS="$LOG_BITS${LOG_BITS:+, }$1"; }
 
 RETAIN="$(field "$PROJ/project.md" retain | tr '[:upper:]' '[:lower:]')"
@@ -341,32 +451,21 @@ if [[ "$RETAIN" != "true" ]]; then
       fi
     fi
     # -f because closeout has just written `status: done` into a file that is about to
-    # stop existing; that edit is deliberately discarded with the folder. Untracked
-    # files are a different matter: `git rm` leaves them, and this script does NOT
-    # delete them behind a human's back — it reports that they are there.
+    # stop existing; that edit is deliberately discarded with the folder. Ignored files
+    # stay until `close-batch.sh commit` moves them with `--stray`, so a refused batch
+    # restores the project with them.
     git rm -r -q -f -- "$PROJ"
     prune_handoffs
-    # The ONE exception, by name: the tick regenerates index.md and the bundle ignores
-    # it. Never widen this to a class — "all ignored files" includes a closed project's .env.
+    # The ONE deletion, by name: the tick regenerates index.md and the bundle ignores it.
+    # Never widen this to a class — "all ignored files" includes a closed project's .env.
     if [[ -f "$PROJ/index.md" && ! -L "$PROJ/index.md" ]]; then
       rm -f -- "$PROJ/index.md"
       note "PRUNE" "$PROJ/index.md (derived — the tick regenerates it)"
     fi
     rmdir -- "$PROJ" 2>/dev/null || true
     if [[ -e "$PROJ" ]]; then
-      note "LEFT" "$PROJ/ still holds untracked files — inspect and remove by hand:"
-      while IFS= read -r p; do
-        [[ -n "$p" ]] || continue
-        if [[ -d "$p" ]]; then
-          n="$(find "$p" -mindepth 1 2>/dev/null | grep -c . || true)"
-          if [[ "$n" == 1 ]]; then unit="entry"; else unit="entries"; fi
-          note "" "$p/ ($n $unit, contents not listed)"
-        else
-          note "" "$p"
-        fi
-      done <<EOF
-$(find "$PROJ" -mindepth 1 \( -type d \( -iname tmp -o -iname temp \) -prune -print \) -o \( ! -type d -print \) 2>/dev/null | sort || true)
-EOF
+      note "LEFT" "$PROJ/ keeps these until close-batch.sh commit moves them to $CP_ROOT/$SLUG/<UTC stamp>/:"
+      leftovers | move_lines "would MOVE"
     fi
     echo "---"
     echo "close-project-folder: $SLUG removed (staged). Commit it with the roll-up edits."
@@ -378,6 +477,7 @@ EOF
     if [[ -f "$PROJ/index.md" ]] && ! git ls-files --error-unmatch -- "$PROJ/index.md" >/dev/null 2>&1; then
       note "PRUNE" "would remove $PROJ/index.md (derived — the tick regenerates it)"
     fi
+    leftovers | move_lines "would MOVE"
     echo "---"
     echo "close-project-folder: report only — nothing changed."
     ab_say_run "Apply it with:" close-project-folder.sh "$SLUG" --apply

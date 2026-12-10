@@ -43,6 +43,8 @@ EXPECTED="plugin/scripts/bundle-paths.sh|migrate-bundle.sh --layout-only --apply
 plugin/scripts/bundle-paths.sh|migrate-bundle.sh --layout-only --apply
 plugin/scripts/close-project-folder.sh|close-project-folder.sh \"\$SLUG\" --apply
 plugin/scripts/close-project-folder.sh|close-project-folder.sh \"\$SLUG\" --apply
+plugin/scripts/close-project-folder.sh|close-project-folder.sh \"\$SLUG\" --stray --apply
+plugin/scripts/close-project-folder.sh|close-project-folder.sh \"\$SLUG\" --stray --apply
 plugin/scripts/commit-as.sh|kb-sync.sh commit --role \"\$role\" --message \"\\\"\$message\\\"\" -- '<path>...'
 plugin/scripts/control.sh|commit-as.sh human \"\\\"chore: record halt of \$id\\\"\" -- \"\$ledger\"
 plugin/scripts/control.sh|control.sh clear \"\$id\"
