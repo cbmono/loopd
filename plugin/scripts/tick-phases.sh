@@ -55,6 +55,9 @@ refine           resolve-effort.sh plan-architect
 refine           verified-facts.sh
 refine           question-dedupe.sh
 refine           well-specified.sh
+refine           yolo-clean.sh
+refine           yolo-promote-path.sh
+refine           yolo-promote.sh
 refine           refactor-backlog.sh plan-architect
 refine           agent:plan-architect
 refine           read:step-2-refine-drafts.md

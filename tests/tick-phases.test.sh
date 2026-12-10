@@ -244,6 +244,7 @@ row_case "$S/refactor-backlog.sh add --repo a/b --path p --what w --why y --by c
 row_case "$S/refactor-backlog.sh list"            UNKNOWN
 row_case "$S/question-dedupe.sh /b/t.md e"        refine
 row_case "$S/well-specified.sh /b/t.md"           refine
+row_case "/c/loopd-yolo/9/scripts/yolo-promote.sh --core /c/loopd/9 /b/t.md" refine
 row_case "$S/pr-state-check.sh /b/t.md u"         dispatch-monitor
 row_case "$S/tick-idle.sh --tick-id t"            entry
 row_case "$S/merge-line.sh u h"                   render

@@ -83,7 +83,7 @@ the project's `autonomy:` at the committed HEAD is `yolo`, this file carries `pr
 `yoloKeepGuards` does not list `gate`, `task-owner.sh` clears the task, the draft is `draft`
 at HEAD, and `${CLAUDE_PLUGIN_ROOT}/scripts/yolo-clean.sh <task-doc>` exits 0:
 `acceptance_criteria` filled, `open_questions` **empty**, a `## Verified facts` section
-(`yolo-promote.sh` also needs `verified-facts.sh` to read `verified`), a ran critique receipt
+(`yolo-promote.sh` also needs the facts check below to read `verified`), a ran critique receipt
 in `advisor_notes`, and `well-specified.sh <task-doc>` exit 0 — design.md current, every
 project `D<n>` acknowledged (with `yoloKeepGuards` empty an unanswered one is information and
 only an answered-but-unfolded one counts), no heavily-inferred trigger.
