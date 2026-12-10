@@ -91,7 +91,7 @@ only an answered-but-unfolded one counts), no heavily-inferred trigger.
 
 **Only the top-level tick promotes.** `deny-destructive.sh` refuses `yolo-promote.sh` to a role
 agent, a subagent, the main thread and a copy at any other path, and any `commit-as.sh` run
-run as `project-manager` outside the tick, or under another agent role with an added `ready`. **Only a human
+as `project-manager` outside the tick, or under another agent role with an added `ready`. **Only a human
 writes `autonomy:`**: `commit-as.sh` refuses every other role a change to it.
 
 **A draft the loop did not promote keeps its promote row.** The row goes only because the
