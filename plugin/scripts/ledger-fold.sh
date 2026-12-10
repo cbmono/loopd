@@ -2,7 +2,8 @@
 # ledger-fold.sh — moves a flat tick ledger ($AB_LEDGER) into its monthly shards ($AB_LEDGER_DIR).
 #
 #   ledger-fold.sh pull <root> [<remote> <branch>] [--stash]   git pull --rebase; the logs merge as a union of lines
-#       (lib/union-merge.sh), a modify/delete on the flat ledger alone is folded, anything else aborted.
+#       (lib/union-merge.sh), a modify/delete on the flat ledger alone is folded, an add/add on a .gitattributes
+#       becomes the upstream's file plus each line only the replayed commit has, anything else aborted.
 #       --stash: dirty tracked paths go to a named stash entry first and come back after
 #   ledger-fold.sh migrate <root>   /loopd:init: clean, unlocked, up to date ⇒ split, commit, push
 #   ledger-fold.sh heal <root>      the tick: a flat file beside shards is folded and committed
@@ -188,6 +189,16 @@ fold_conflict() {
   echo $(($(wc -l <"$WORK/assigned") - $(wc -l <"$WORK/skipped"))) >>"$WORK/folded"
 }
 
+fold_attributes() {
+  local st p
+  git ls-files -u | awk -F'\t' '{ split($1, a, " "); s[$2] = s[$2] a[3] } END { for (k in s) print s[k] "\t" k }' |
+    while IFS=$'\t' read -r st p; do
+      case "$st:/$p" in 23:*/.gitattributes) ;; *) continue ;; esac
+      { git cat-file blob ":2:$p" | awk 1; git cat-file blob ":3:$p" | awk 'NR == FNR { a[$0]; next } !($0 in a)' <(git cat-file blob ":2:$p") -; } >"$WORK/ga" \
+        && cp "$WORK/ga" "$p" && git add -- "$p" || return 1
+    done
+}
+
 only_ledger_conflict() {
   local u
   u="$(git ls-files -u | awk -F'\t' '{ split($1, a, " "); p[$2] = p[$2] a[3] } END { for (k in p) print p[k] "\t" k }')"
@@ -209,7 +220,7 @@ do_pull() {
     in_rebase || { cat "$WORK/err" >&2; die 4 "the pull refused before rebasing — nothing changed"; }
     own_rebase || die 3 "a rebase this command did not start is in progress — left alone"
     while in_rebase; do
-      if ! only_ledger_conflict || ! fold_conflict; then
+      if ! fold_attributes || { [ -n "$(git ls-files -u)" ] && { ! only_ledger_conflict || ! fold_conflict; }; }; then
         cat "$WORK/err" >&2
         git ls-files -u | cut -f2 | sort -u | sed 's/^/ledger-fold: conflict: /' >&2
         git rebase --abort >/dev/null 2>&1

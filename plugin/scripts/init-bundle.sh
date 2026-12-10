@@ -597,6 +597,18 @@ if [ -f "$TARGET/$AB_LEDGER" ] && [ -f "$BIN_DIR/ledger-fold.sh" ]; then
   esac
 fi
 
+# What was dirty before this stamp wrote anything: step 9 commits only this run's writes.
+stamp_dirt() { # "<path>\t<blob>" per changed or untracked path
+  local e p
+  git -C "$TARGET" status --porcelain=v1 -z --untracked-files=all --no-renames 2>/dev/null | while IFS= read -r -d '' e; do
+    p="${e:3}"; printf '%s\t%s\n' "$p" "$(git -C "$TARGET" hash-object -- "$TARGET/$p" 2>/dev/null || echo -)"
+  done | LC_ALL=C sort || :
+}
+STAMP_GIT=no STAMP_BEFORE=""
+if [ "$MODE" = install ] && [ "$(git -C "$TARGET" rev-parse --show-toplevel 2>/dev/null || :)" = "$(cd "$TARGET" && pwd -P)" ]; then
+  STAMP_GIT=yes; STAMP_BEFORE="$(mktemp "${TMPDIR:-/tmp}/loopd-stamp.XXXXXX")" && stamp_dirt >"$STAMP_BEFORE" || STAMP_GIT=no
+fi
+
 # STEP 0 — convert first, so the seed step can fill a path a link used to occupy.
 convert_bundle
 
@@ -2856,11 +2868,28 @@ if [ "$FIRST_STAMP" = no ] && [ -z "${LOOPD_INIT_PASS:-}${AI_BRIDGE_INIT_PASS:-}
   fi
 fi
 
-# 5a. merge=union for the append-only logs; nothing staged (shared-bundle-two-clone-defects/task-003, D13).
+# 5a. merge=union for the append-only logs, upstream's file adopted first; step 9 commits it
+# (shared-bundle-two-clone-defects/task-003, task-009).
 UNION=no
-[ ! -f "$BIN_DIR/lib/union-merge.sh" ] || { . "$BIN_DIR/lib/union-merge.sh" && UNION=yes; }
+[ ! -f "$BIN_DIR/lib/union-merge.sh" ] || { . "$BIN_DIR/lib/union-merge.sh" && . "$BIN_DIR/lib/bounded-git.sh" && UNION=yes; }
+only_ours() { # stdin: every line is blank, the note or a union line
+  N="$UNION_NOTE" U="$(union_lines)" awk 'BEGIN { a[ENVIRON["N"]]; k = split(ENVIRON["U"], l, "\n"); for (i = 1; i <= k; i++) a[l[i]] }
+    $0 != "" && !($0 in a) { exit 1 }'
+}
+ga_adopt() { # <file>: the upstream's copy replaces one holding none but our lines
+  local up inst="$TARGET"
+  if [ "$STAMP_GIT" = no ] || ! git -C "$TARGET" rev-parse --verify --quiet '@{u}' >/dev/null; then
+    echo "  skip  adopt .gitattributes (no upstream)"; return 0
+  fi
+  bounded_git 20 fetch --quiet >/dev/null 2>&1 || { echo "  skip  adopt .gitattributes (the fetch failed)"; return 0; }
+  up="$(mktemp "${TMPDIR:-/tmp}/loopd-ga.XXXXXX")" || return 0
+  git -C "$TARGET" cat-file blob '@{u}:.gitattributes' >"$up" 2>/dev/null && ! cmp -s "$up" "$1" && { [ ! -e "$1" ] || only_ours <"$1"; } \
+    && cp "$up" "$1" && echo "  adopt .gitattributes (the upstream's)"
+  rm -f "$up"
+}
 ga_add() { # <file> <label>; stdin: the lines it must carry
   local l added=0
+  [ -e "$1" ] || { printf '%s\n' "$UNION_NOTE" >"$1" && added=1; }
   while IFS= read -r l; do
     grep -qxF -- "$l" "$1" 2>/dev/null && continue
     [ ! -s "$1" ] || [ -z "$(tail -c 1 "$1")" ] || printf '\n' >>"$1"
@@ -2868,7 +2897,7 @@ ga_add() { # <file> <label>; stdin: the lines it must carry
   done
   [ "$added" = 0 ] || echo "  wrote $2 (merge=union for the append-only logs)"
 }
-[ "$UNION" = no ] || union_lines | ga_add "$TARGET/.gitattributes" .gitattributes
+[ "$UNION" = no ] || { ga_adopt "$TARGET/.gitattributes"; union_lines | ga_add "$TARGET/.gitattributes" .gitattributes; }
 
 # 5b. The plugin version this stamp ran with, tracked with the rest of the record. The
 # banner's Update row compares it with the installed plugin and names /<plugin>:init when
@@ -3026,3 +3055,60 @@ if [ -f "$BIN_DIR/kb-sync.sh" ] && [ "$KB_CONFIGURED" = yes ]; then
     ab_say_run "      then:" kb-sync.sh commit --message '"<message>"' -- '<path>...'
   fi
 fi
+
+# 9. The stamp's own writes, one commit by name, never pushed; under a live tick the tick's close
+# commits them (shared-bundle-two-clone-defects/task-009, D23 superseding D13).
+in_git() { (cd "$TARGET" && "$@"); }
+stamp_commit() {
+  local why="" st p h hv wv paths=() mine=() keep=() local_=() owed real
+  real="$(cd "$TARGET" && pwd -P)"
+  [ "$STAMP_GIT" = yes ] || return 0
+  owed="$(in_git git rev-parse --path-format=absolute --git-path loopd-stamp-owed 2>/dev/null)" && [ "$UNION" = yes ] \
+    || { rm -f "$STAMP_BEFORE"; return 0; }
+  stamp_dirt >"$STAMP_BEFORE.after"
+  while IFS=$'\t' read -r st p; do
+    case "$st:$p" in
+      *:instance.config.json) ;;
+      *:"$AB_DIR"/seed-base/*) paths+=("$p") ;;
+      *:.gitattributes)
+        grep -qxF -- "$(union_lines | head -1)" "$TARGET/$p" 2>/dev/null || continue
+        if { git -C "$TARGET" cat-file blob "HEAD:$p" 2>/dev/null || :; } | awk 'FILENAME == ARGV[1] { a[$0]; next } !($0 in a)' - "$TARGET/$p" | only_ours
+        then paths+=("$p"); else mine+=("$p"); fi ;;
+      new:*) if grep -qF -e "$TARGET" -e "$real" -- "$TARGET/$p" 2>/dev/null; then local_+=("$p"); else paths+=("$p"); fi ;;
+      changed:*) mine+=("$p") ;;
+    esac
+  done < <(awk -F '\t' 'FILENAME == ARGV[1] { b[$1] = $2; next }
+    { print (!($1 in b) ? "new" : b[$1] != $2 ? "changed" : "same") "\t" $1 }' "$STAMP_BEFORE" "$STAMP_BEFORE.after")
+  rm -f "$STAMP_BEFORE" "$STAMP_BEFORE.after"
+  hv="$(git -C "$TARGET" cat-file blob "HEAD:$AB_DIR/seed-base/VERSION" 2>/dev/null || :)"
+  wv="$(cat "$TARGET/$AB_DIR/seed-base/VERSION" 2>/dev/null || :)"
+  if [ -n "$hv" ] && [ -n "$wv" ] && awk -v a="$wv" -v b="$hv" 'BEGIN { na = split(a, x, "."); nb = split(b, y, ".")
+       for (i = 1; i <= (na > nb ? na : nb); i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 }; exit 1 }'; then
+    echo "  not committed: $AB_DIR/seed-base/ — VERSION $wv is older than HEAD's $hv"
+    for p in ${paths[@]+"${paths[@]}"}; do case "$p" in "$AB_DIR"/seed-base/*) ;; *) keep+=("$p") ;; esac; done
+    paths=(${keep[@]+"${keep[@]}"})
+  fi
+  [ "${#mine[@]}" -eq 0 ] || echo "  not committed: ${mine[*]} (dirty before the stamp)"
+  [ "${#local_[@]}" -eq 0 ] || echo "  not committed: ${local_[*]} (names this clone's own path)"
+  if [ -d "$TARGET/$AB_DIR/kb.git" ] && grep -qxF -- "$(union_lines "" | head -1)" "$TARGET/knowledge/.gitattributes" 2>/dev/null; then
+    h="$(git hash-object -- "$TARGET/knowledge/.gitattributes")"
+    for p in .gitattributes knowledge/.gitattributes; do
+      [ "$(git --git-dir="$TARGET/$AB_DIR/kb.git" rev-parse --quiet --verify "HEAD:$p" 2>/dev/null)" != "$h" ] || h=""
+    done
+    [ -z "$h" ] || grep -qxF knowledge/.gitattributes "$owed" 2>/dev/null || {
+      echo knowledge/.gitattributes >>"$owed"; echo "  note  knowledge/.gitattributes is committed by the next tick's close (kb-sync.sh)"; }
+  fi
+  [ "${#paths[@]}" -gt 0 ] || return 0
+  if ! git -C "$TARGET" rev-parse --verify --quiet HEAD >/dev/null; then why="no commit yet"
+  elif ! git -C "$TARGET" symbolic-ref --quiet HEAD >/dev/null; then why="HEAD is detached"
+  elif in_git test -d "$(in_git git rev-parse --git-path rebase-merge)" || in_git test -d "$(in_git git rev-parse --git-path rebase-apply)"; then
+    why="a rebase is in progress"
+  elif . "$BIN_DIR/lib/tick-running.sh" && { tick_running "$TARGET"; [ $? -eq 1 ]; }; then
+    printf '%s\n' "${paths[@]}" >>"$owed"; why="a tick is running; its close commits them"
+  fi
+  [ -z "$why" ] || { echo "  not committed: ${#paths[@]} stamp file(s), $why"; return 0; }
+  if in_git bash "$BIN_DIR/commit-as.sh" project-manager "chore: stamp $PLUGIN_NAME $(cat "$PLUGIN_ROOT/VERSION" 2>/dev/null || :)" --stage -- "${paths[@]}" >/dev/null 2>&1
+  then echo "  commit  ${#paths[@]} stamp file(s), not pushed"
+  else echo "  not committed: commit-as.sh refused"; fi
+}
+stamp_commit || :

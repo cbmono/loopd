@@ -202,6 +202,52 @@ ARGS=--verbose run "$REAL"
 ok "--verbose: the full report, well past 15"   "$([ "$(printf '%s\n' "$OUT" | wc -l)" -gt 15 ] && echo yes || echo no)" yes
 ok "…with the check headings and keep lines"    "$([ "$(grep -c '^── \|^  keep ' <<<"$OUT")" -gt 15 ] && echo yes || echo no)" yes
 
+echo "== two clones update: init commits the stamp, adopts upstream's .gitattributes, both push =="
+export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TMP/gitconfig"
+git config --global user.name tester; git config --global user.email tester@example.com; git config --global init.defaultBranch main
+for v in 3.0.0 3.0.1; do cp -R "$TPL/plugin" "$CACHE/$PN/$v"; echo "$v" >"$CACHE/$PN/$v/VERSION"; done
+SEED="$TMP/seed" RMT="$TMP/remote.git" OLD4='.loopd/log/*.md merge=union
+.loopd/log.md merge=union
+knowledge/log/*.md merge=union
+knowledge/log.md merge=union'
+git init -q --bare "$RMT"; mkdir -p "$SEED"; git init -q "$SEED"; echo '{ "group": "acme" }' >"$SEED/instance.config.json"
+CLAUDE_CONFIG_DIR="$CFG" bash "$CACHE/$PN/3.0.0/scripts/init-bundle.sh" "$SEED" >/dev/null 2>&1 </dev/null
+rm -f "$SEED/.gitattributes"; git -C "$SEED" add -A; git -C "$SEED" commit -qm seed; git -C "$SEED" push -q "$RMT" HEAD:main
+git clone -q "$RMT" "$TMP/ca"; git clone -q "$RMT" "$TMP/cb"
+printf '%s\n' "$OLD4" >"$TMP/cb/.gitattributes"
+up() { registry "$REG" "$PN@$PMK|user|3.0.0|$CACHE/$PN/3.0.0|"; registry "$AFTER" "$PN@$PMK|user|${1:-3.0.1}|$CACHE/$PN/${1:-3.0.1}|"; run "$2"; }
+up 3.0.1 "$TMP/ca"
+ok "clone A: one stamp commit, not pushed"      "$(grep -c '^  commit  2 stamp file(s), not pushed$' <<<"$OUT")|$(git -C "$TMP/ca" log -1 --format='%an %s')" "1|project-manager chore: stamp $PN 3.0.1"
+ok "…it carries .gitattributes and VERSION"     "$(git -C "$TMP/ca" show --name-only --format= HEAD | sort | tr '\n' ' ')" ".gitattributes .loopd/seed-base/VERSION "
+ok "…the tree is clean"                         "$(git -C "$TMP/ca" status --porcelain)" ""
+ok "…a created file opens with the append-only note" "$(head -1 "$TMP/ca/.gitattributes")" "# merge=union keeps every clone's lines; safe only for append-only files."
+ok "clone A pushes"                             "$(bash "$TPL/plugin/scripts/push-commit.sh" "$TMP/ca" 2>&1; echo $?)" 0
+up 3.0.1 "$TMP/cb"
+ok "clone B adopts the upstream's file over its older lines" "$(cmp -s "$TMP/ca/.gitattributes" "$TMP/cb/.gitattributes" && echo same)|$(grep -c '^  commit  2 stamp file(s)' <<<"$OUT")" "same|1"
+ok "…and its push-commit.sh exits 0, not 4"     "$(bash "$TPL/plugin/scripts/push-commit.sh" "$TMP/cb" 2>&1; echo $?)" 0
+ok "…level with the remote"                     "$(git -C "$TMP/cb" rev-list --count '@{u}...HEAD')" 0
+h="$(git -C "$TMP/cb" rev-parse HEAD)"; up 3.0.1 "$TMP/cb"
+ok "a re-run that writes nothing commits nothing" "$(git -C "$TMP/cb" rev-parse HEAD)|$(grep -c 'committed\|  commit ' <<<"$OUT")" "$h|0"
+grep -vxF '/.loopd/.tick-lock.claim' "$TMP/cb/.gitignore" >"$TMP/gi" && cp "$TMP/gi" "$TMP/cb/.gitignore"; echo mine >>"$TMP/cb/CLAUDE.md"
+echo 0 >"$TMP/cb/.loopd/seed-base/VERSION"; git -C "$TMP/cb" commit -qm "test: an older stamp" -- .loopd/seed-base/VERSION
+h="$(git -C "$TMP/cb" rev-parse HEAD)"; up 3.0.1 "$TMP/cb"
+ok "a path the human had dirty before is refused, by name" "$(grep -c '^  not committed: .gitignore (dirty before the stamp)$' <<<"$OUT")|$(git -C "$TMP/cb" show --name-only --format= HEAD | tr '\n' ' ')" "1|.loopd/seed-base/VERSION "
+ok "…a dirty file the stamp did not touch is left alone" "$(git -C "$TMP/cb" status --porcelain -- CLAUDE.md .gitignore | tr '\n' ' ')" " M .gitignore  M CLAUDE.md "
+h="$(git -C "$TMP/cb" rev-parse HEAD)"; registry "$REG" "$PN@$PMK|user|3.0.0|$CACHE/$PN/3.0.0|"; registry "$AFTER" "$PN@$PMK|user|3.0.0|$CACHE/$PN/3.0.0|"; run "$TMP/cb"
+ok "an older plugin never commits its VERSION"  "$(grep -c "^  not committed: .loopd/seed-base/ — VERSION 3.0.0 is older than HEAD's 3.0.1$" <<<"$OUT")|$(git -C "$TMP/cb" rev-parse HEAD)" "1|$h"
+git -C "$TMP/cb" checkout -q -- .loopd/seed-base .gitignore CLAUDE.md
+echo 0 >"$TMP/cb/.loopd/seed-base/VERSION"; git -C "$TMP/cb" commit -qm "test: an older stamp" -- .loopd/seed-base/VERSION
+h="$(git -C "$TMP/cb" rev-parse HEAD)"; git -C "$TMP/cb" checkout -q --detach; up 3.0.1 "$TMP/cb"
+ok "a detached HEAD: one not-committed line, exit 0" "$RC|$(grep -c '^  not committed: 1 stamp file(s), HEAD is detached$' <<<"$OUT")|$(git -C "$TMP/cb" rev-parse HEAD)" "0|1|$h"
+git -C "$TMP/cb" checkout -q main; mkdir "$TMP/cb/.git/rebase-merge"; up 3.0.1 "$TMP/cb"
+ok "a rebase in progress: not committed, exit 0" "$RC|$(grep -c '^  not committed: 1 stamp file(s), a rebase is in progress$' <<<"$OUT")|$(git -C "$TMP/cb" rev-parse HEAD)" "0|1|$h"
+rmdir "$TMP/cb/.git/rebase-merge"; bash "$TPL/plugin/scripts/tick-lock.sh" acquire --instance "$TMP/cb" >/dev/null 2>&1
+OWED="$(git -C "$TMP/cb" rev-parse --path-format=absolute --git-path loopd-stamp-owed)"; up 3.0.1 "$TMP/cb"
+ok "a live tick: not committed, owed to its close" "$RC|$(grep -c '^  not committed: 1 stamp file(s), a tick is running; its close commits them$' <<<"$OUT")|$(git -C "$TMP/cb" rev-parse HEAD)|$(cat "$OWED")" "0|1|$h|.loopd/seed-base/VERSION"
+U="$TMP/unborn"; mkdir -p "$U"; git init -q "$U"; echo '{}' >"$U/instance.config.json"
+up 3.0.1 "$U"
+ok "an unborn HEAD: not committed, nothing staged" "$RC|$(grep -c '^  not committed: [0-9]* stamp file(s), no commit yet$' <<<"$OUT")|$(git -C "$U" diff --cached --name-only | wc -l | tr -d ' ')" "0|1|0"
+
 echo
 echo "update-plugin.test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
