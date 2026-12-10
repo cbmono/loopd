@@ -442,6 +442,42 @@ assert "an empty --shard is refused at exit 2, not run as the whole suite" \
 ( cd "$A/work" && bash tests/run.sh --all --shard >/dev/null 2>&1 ); ES_RC=$?
 assert "…and so is --shard with no value at all"               "$([ "$ES_RC" -eq 2 ] && echo 0 || echo 1)"
 
+echo "== the weighted cut: disjoint, consecutive and complete under any weights =="
+build "$TMP/weighted"; WC="$TMP/weighted/work"; rm -f "$WC"/tests/*.test.sh
+for h in a b c d e f g h; do printf '#!/usr/bin/env bash\necho "pass=1 fail=0"\n' > "$WC/tests/w-$h.test.sh"; done
+( cd "$WC" && git add -A && git commit -qm weighted ) >/dev/null 2>&1
+weigh() { printf '%s\n' "$@" | tr ' ' '\t' > "$WC/tests/harness-seconds.tsv"; }
+wplan() { ( cd "$WC" && bash tests/run.sh --all --plan "$1" 2>&1 | grep '^shard ' ); }
+wcut() { # <N> -> every shard's harnesses, shard by shard
+  local i; for i in $(seq 1 "$1"); do ( cd "$WC" && bash tests/run.sh --all --shard "$i/$1" 2>&1 ); done; }
+WFULL="$(ran "$( cd "$WC" && bash tests/run.sh --all 2>&1 )")"
+for wcase in unequal missing zero heavy none; do
+  rm -f "$WC/tests/harness-seconds.tsv"
+  case "$wcase" in
+    unequal) weigh "40 tests/w-a.test.sh" "5 tests/w-b.test.sh" "30 tests/w-c.test.sh" "1 tests/w-d.test.sh" "22 tests/w-e.test.sh" "9 tests/w-f.test.sh" "3 tests/w-g.test.sh" "17 tests/w-h.test.sh" ;;
+    missing) weigh "40 tests/w-a.test.sh" "30 tests/w-c.test.sh" "7 tests/w-gone.test.sh" ;;
+    zero)    weigh "0 tests/w-a.test.sh" "0 tests/w-b.test.sh" "12 tests/w-c.test.sh" "0 tests/w-d.test.sh" "0 tests/w-e.test.sh" "0 tests/w-f.test.sh" "0 tests/w-g.test.sh" "0 tests/w-h.test.sh" ;;
+    heavy)   weigh "1 tests/w-a.test.sh" "1 tests/w-b.test.sh" "100 tests/w-c.test.sh" "1 tests/w-d.test.sh" "1 tests/w-e.test.sh" "1 tests/w-f.test.sh" "1 tests/w-g.test.sh" "1 tests/w-h.test.sh" ;;
+  esac
+  WU="$(ran "$(wcut 3)")"
+  assert "$wcase weights: no harness ran in two of three shards"    "$([ -z "$(sort <<<"$WU" | uniq -d)" ] && echo 0 || echo 1)"
+  assert "…and in shard order they are the unsharded list, in file order" "$([ "$WU" = "$WFULL" ] && [ -n "$WU" ] && echo 0 || echo 1)"
+done
+weigh "1 tests/w-a.test.sh" "1 tests/w-b.test.sh" "100 tests/w-c.test.sh" "1 tests/w-d.test.sh" "1 tests/w-e.test.sh" "1 tests/w-f.test.sh" "1 tests/w-g.test.sh" "1 tests/w-h.test.sh"
+assert "a harness heavier than a share is a shard of its own"     "$(has "$(wplan 3)" 'shard 2/3: 1 harness(es), 100 weighted seconds')"
+weigh "40 tests/w-a.test.sh" "30 tests/w-c.test.sh" "7 tests/w-gone.test.sh"
+assert "an unlisted harness weighs the median, a gone one nothing" "$([ "$(wplan 1)" = 'shard 1/1: 8 harness(es), 280 weighted seconds' ] && echo 0 || echo 1)"
+WP="$(wplan 12)"
+assert "fewer harnesses than shards: one each, the rest empty"     "$([ "$(grep -c ': 1 harness(es)' <<<"$WP")/$(grep -c ': 0 harness(es)' <<<"$WP")" = 8/4 ] && echo 0 || echo 1)"
+WE="$( cd "$WC" && bash tests/run.sh --all --shard 12/12 2>&1 )"
+assert "…and an empty shard says so and runs nothing"             "$([ -z "$(ran "$WE")" ] && [ "$(has "$WE" 'fell to this shard')" = 0 ] && echo 0 || echo 1)"
+( cd "$WC" && bash tests/run.sh --all --plan 0 >/dev/null 2>&1 ); WP_RC=$?
+assert "--plan 0 is refused at exit 2"                            "$([ "$WP_RC" -eq 2 ] && echo 0 || echo 1)"
+RP="$(cd "$REPO" && bash tests/run.sh --all --plan 6 2>&1 | grep '^shard ')"
+RMAX="$(awk '{ if ($5 > m) m = $5 } END { print m + 0 }' <<<"$RP")"; RSUM="$(awk '{ s += $5 } END { print s + 0 }' <<<"$RP")"
+assert "the checked-in weights cut six shards within 1.3x of the mean (max $RMAX of $RSUM)" \
+  "$([ "$RSUM" -gt 0 ] && [ $((RMAX * 6 * 10)) -le $((RSUM * 13)) ] && echo 0 || echo 1)"
+
 echo "== --gate: one verdict over the shards — every one succeeded, nothing left unrun =="
 gate() { ( cd "$A/work" && SHARD_RESULT="$1" SHARD_REPORTS="$2" SUITE_BUDGET_S="${3:-2000}" bash tests/run.sh --gate 2>&1 ); }
 REPORTS="$(sed 's/^shard_[0-9]*=//' "$SH" | tr '\n' ';')"

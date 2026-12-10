@@ -18,7 +18,7 @@ tests/run.sh --all            # all of them — CI's job; locally only when a hu
 tests/run.sh --all --jobs 4   # the pool is half the CPUs locally (LOOPD_TEST_JOBS overrides), every CPU under --ci
 tests/run.sh --deep           # ONLY the `# deep` harnesses: they spawn the claude CLI and cost money
 tests/run.sh --iced           # ONLY the `# iced` harnesses: a subject on hold (today: the board)
-tests/run.sh --all --shard 2/6  # the second of six consecutive parts of the selection: what one CI runner takes
+tests/run.sh --all --shard 2/6  # the second of six consecutive parts, cut by harness-seconds: what one CI runner takes
 bash tests/<one>.test.sh      # still fine while you iterate on one harness
 ```
 
@@ -87,8 +87,12 @@ fell to says so and counts as zero. Measured **4m 30s** from run creation to the
 46253837903). **The parts are consecutive in file order on purpose**: every sixth harness
 balanced better (the heaviest shard 14% over an even share, against 29%), but it put each
 harness beside neighbours it never had in one job, and one such run failed a harness the
-diff did not touch (run 46251343207, attempt 4; cause not established). The split is by
-count, not by weight. The shard count is in the workflow three times and
+diff did not touch (run 46251343207, attempt 4; cause not established). **The split is by
+weight, still consecutive** (since 2026-12-10): `tests/harness-seconds.tsv` holds each
+harness's seconds from one full CI run, an unlisted harness weighs the median, and every shard
+computes the same cut — the smallest cap a consecutive split can keep under. By count, shard 6
+carried 1,556-2,637 harness-seconds against 655-1,293 elsewhere; `tests/run.sh --all --plan 6`
+prints the weighted parts, and `tests/run.sh`'s header holds the regenerate command. The shard count is in the workflow three times and
 `tests/ci-workflow.test.sh` fails when they disagree.
 **Each harness is also bounded in wall clock** (`HARNESS_TIMEOUT`, 600s; 1800s under
 `--deep`): the pool replays nothing until every worker is done, so a harness that never
