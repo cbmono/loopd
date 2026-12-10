@@ -145,7 +145,7 @@ while read -r squash auto sha repo op; do
   [ "$state" = MERGED ] || { failed "$url" "$repo" "$num" "the post-merge read says $state"; continue; }
   sha="$(tr 'A-F' 'a-f' <<<"$sha")"
   [ "${head#"$sha"}" != "$head" ] || { failed "$url" "$repo" "$num" "the merged head $head is not the pinned $sha"; continue; }
-  if bash "$SC/clearance-receipt.sh" gate-files --bundle "$root" --repo "$repo" --pr "$num" --head "$head" 2>/dev/null; then
+  if bash "$SC/clearance-receipt.sh" gate-files --bundle "$root" --repo "$repo" --pr "$num" --head "$head" >/dev/null 2>&1; then
     gate_merged "$url" "$repo" "$num" "$head"
   fi
   [ "$mark" = - ] || continue

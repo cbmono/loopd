@@ -373,10 +373,10 @@ loop merges a PR that edits `GATE_FILES` on the same seven preconditions as any 
 merge**, with no per-project key and nothing else to set. Core's
 `${CLAUDE_PLUGIN_ROOT}/scripts/gate-file-grant.sh` is the one reader of the grant. It grants
 only while every project owning the PR is in this mode in its `project.md` frontmatter **at
-the bundle's committed HEAD**, so an uncommitted edit grants nothing. `required-checks.sh`
-then goes on to every other check and marks its receipt `gate-files`; the hook asks the
-grant again for a marked receipt when the merge command runs, so a project set back to
-`gated` loses it at once.
+the bundle's committed HEAD**, and only while the working tree agrees, so an uncommitted
+edit grants nothing. `required-checks.sh` then goes on to every other check and names the
+gate paths on its receipt; the hook asks the grant again for those paths when the merge
+command runs, so a project set back to `gated` loses it at once.
 
 **The core that decides the merge is never the loop's, in any mode.** A PR touching one of
 these stays exit 4, the human's:

@@ -4,7 +4,7 @@
 # were checked against, so the PreToolUse hook can read them OFFLINE.
 #
 #   clearance-receipt.sh record <script> [--kind internal|external] [--fail [--at YYYY-MM-DDTHH:MM:SSZ]] --repo O/R --pr N --head SHA [--bundle DIR]
-#   clearance-receipt.sh record required-checks.sh --gate-files --repo O/R --pr N --head SHA [--bundle DIR]
+#   clearance-receipt.sh record required-checks.sh --gate-files P[,P...] --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record pr-body-clearance.sh --criteria M --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record review-next.sh --unreviewed last-round|qa-head|qa-zero|zero-zero --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record merge-hold.sh --hold clear|live|hand-off|concern|unknown --mark M --repo O/R --pr N --head SHA [--bundle DIR]
@@ -17,7 +17,8 @@
 # `record` never fails a caller: outside a bundle it exits 0 having written nothing.
 # An `--unreviewed` line is read only by `verify --unreviewed` (merge-permit.sh, `yolo` only).
 # `verify --criteria` also needs the pr-body-clearance.sh pass to carry `criteria=0` (precondition 3).
-# `gate-files`: 0 when the required-checks.sh pass at this head is marked `gate-files`, else 1.
+# `gate-files`: 0 printing the GATE_FILES paths the required-checks.sh pass at this head marks, one
+# per line, else 1.
 # Reasoning: ai-bridge-v3/task-044, loopd-papercuts/task-010, loopd-papercuts/task-005.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
@@ -72,7 +73,10 @@ while [ $# -gt 0 ]; do
         verify) crit=yes; shift ;;
         *) usage ;;
       esac ;;
-    --gate-files) [ "$mode" = record ] && [ "$script" = required-checks.sh ] || usage; gate=" gate-files"; shift ;;
+    --gate-files)
+      [ "$mode" = record ] && [ "$script" = required-checks.sh ] && [ $# -ge 2 ] && [ -n "$2" ] || usage
+      case "$2" in *[!A-Za-z0-9._/,-]*) usage ;; esac
+      gate=" gate-files=$2"; shift 2 ;;
     --mark)   [ "$mode" = record ] && [ $# -ge 2 ] || usage; mark="$(printf '%s' "$2" | tr -c 'A-Za-z0-9.,-' '-')"; shift 2 ;;
     -h|--help) usage ;;
     *) usage ;;
@@ -122,8 +126,8 @@ case "$mode" in
 
   gate-files)
     [ -f "$file" ] && grep -qx "head $head" "$file" || exit 1
-    awk '$1 == "pass" && $2 == "required-checks.sh" { for (i = 4; i <= NF; i++) if ($i == "gate-files") f = 1 } END { exit !f }' \
-      "$file" 2>/dev/null
+    awk '$1 == "pass" && $2 == "required-checks.sh" { for (i = 4; i <= NF; i++) if ($i ~ /^gate-files=./) { f = 1; print substr($i, 12) } }
+         END { exit !f }' "$file" 2>/dev/null | tr ',' '\n' | grep .
     exit $?
     ;;
 

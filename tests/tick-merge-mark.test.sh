@@ -115,7 +115,7 @@ GM="$B/$AB_GATE_MERGES/o_r_7"
 gnotes() { grep -c "loop merged gate-file PR $URL at $HEAD40\$" "$T" | tr -d ' '; }
 gmark() { [ -e "$GM" ] && echo mark || echo none; }
 greset() { reset; rm -rf "${B:?}/$AB_GATE_MERGES" "${B:?}/$AB_RECEIPTS"; }
-gmarked() { bash "$SC/clearance-receipt.sh" record required-checks.sh --gate-files --bundle "$B" --repo o/r --pr 7 --head "$HEAD40"; }
+gmarked() { bash "$SC/clearance-receipt.sh" record required-checks.sh --gate-files plugin/scripts/step4-hold.sh --bundle "$B" --repo o/r --pr 7 --head "$HEAD40"; }
 greset; bash "$SC/clearance-receipt.sh" record required-checks.sh --bundle "$B" --repo o/r --pr 7 --head "$HEAD40"
 ok "the tick's merge, a receipt with no gate mark: marker only" "$(run "$MERGE"):$(posts):$(gnotes):$(gmark)" "0:1:0:none"
 greset; gmarked

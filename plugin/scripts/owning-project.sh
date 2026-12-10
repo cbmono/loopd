@@ -8,8 +8,8 @@
 #
 # Prints `<mode><TAB><owning project slugs>`; `--modes` prints `<mode><TAB><slug>` per project.
 # Only a task's frontmatter `pr:` owns a PR, and only project.md's frontmatter `autonomy:` sets
-# the mode (absent: `gated`). `--committed` reads that frontmatter at the bundle's committed HEAD,
-# where an unreadable project.md is `gated`.
+# the mode (absent: `gated`). `--committed` lists and reads every task and project.md at the
+# bundle's committed HEAD instead of its working tree; an unreadable project.md is `gated`.
 # Exit: 0 one mode · 1 no owner, or owners in different modes, one line saying why · 2 usage.
 # Reasoning: loopd-orchestration-cost-and-consistency/task-013. Verified by tests/subagent-merge-yolo.test.sh.
 set -uo pipefail
@@ -36,9 +36,9 @@ fi
 
 repo_re="$(printf '%s' "$repo" | sed 's/[.+*?^$|]/\\&/g')"
 names_pr() { # <task doc> — 0 when its `pr:` field carries this PR's URL
-  awk '/^---[[:space:]]*$/ { fm++; if (fm == 2) exit; next }
+  doc "$1" | awk '/^---[[:space:]]*$/ { fm++; if (fm == 2) exit; next }
        fm == 1 && /^[A-Za-z_][A-Za-z0-9_-]*:/ { inpr = ($0 ~ /^pr:/) }
-       fm == 1 && inpr { print }' "$1" 2>/dev/null \
+       fm == 1 && inpr { print }' 2>/dev/null \
     | grep -Eq "/$repo_re/pull/$pr([^0-9]|$)"
 }
 mode_of() { # stdin: a project.md -> its frontmatter `autonomy:`, lower-cased
@@ -49,35 +49,39 @@ mode_of() { # stdin: a project.md -> its frontmatter `autonomy:`, lower-cased
     | tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz'
 }
 
+doc() { # <bundle-relative path> -> its content, from HEAD under --committed
+  if [ -n "$committed" ]; then git -C "$bundle" show "HEAD:./$1" 2>/dev/null
+  else cat "$bundle/$1" 2>/dev/null; fi
+}
+docs() { # project|task -> each projects/<slug>/project.md or projects/<slug>/tasks/<name>.md, from HEAD under --committed
+  { if [ -n "$committed" ]; then git -C "$bundle" ls-tree -r --name-only HEAD -- projects 2>/dev/null
+    else (cd "$bundle" && find projects -mindepth 2 -maxdepth 3 \( -type f -o -type l \) 2>/dev/null); fi; } \
+    | awk -F/ -v k="$1" 'k == "project" ? (NF == 3 && $3 == "project.md") : (NF == 4 && $3 == "tasks" && $4 ~ /\.md$/)' \
+    | LC_ALL=C sort
+}
 project_mode() { # <slug> -> its mode, `gated` when it names none
   local m
-  if [ -n "$committed" ]; then
-    m="$(git -C "$bundle" show "HEAD:./projects/$1/project.md" 2>/dev/null | mode_of)"
-  else
-    m="$(mode_of < "$bundle/projects/$1/project.md" 2>/dev/null)"
-  fi
+  m="$(doc "projects/$1/project.md" | mode_of)"
   printf '%s' "${m:-gated}"
 }
 
 if [ -n "$all" ]; then
-  for proj in "$bundle"/projects/*/project.md; do
-    [ -f "$proj" ] || continue
+  while IFS= read -r proj; do
     slug="${proj%/project.md}"; slug="${slug##*/}"
     printf '%s\t%s\n' "$(project_mode "$slug")" "$slug"
-  done
+  done < <(docs project)
   exit 0
 fi
 
 modes=""; owners=""
-for task in "$bundle"/projects/*/tasks/*.md; do
-  [ -f "$task" ] || continue
+while IFS= read -r task; do
   names_pr "$task" || continue
   proj="${task%/tasks/*}"; slug="${proj##*/}"
   case " $owners " in *" $slug "*) continue ;; esac
   owners="${owners:+$owners }$slug"
   mode="$(project_mode "$slug")"
   case " $modes " in *" $mode "*) ;; *) modes="${modes:+$modes }$mode" ;; esac
-done
+done < <(docs task)
 
 [ -n "$owners" ] || {
   echo "no task document in this bundle names $repo#$pr, so no owning project resolves"; exit 1; }

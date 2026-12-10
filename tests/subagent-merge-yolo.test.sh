@@ -669,14 +669,14 @@ gcommit() { git -C "$BUNDLE" add -A >/dev/null 2>&1; git -C "$BUNDLE" -c user.em
 gate_autonomy() { autonomy_on; printf 'merges-gate-files: yolo\n' >> "$BUNDLE/AUTONOMY.md"; }
 gate_rec() { # <pr> — the receipt a granted gate-file run of required-checks.sh leaves
   record_all "$1" "$SHA"
-  "$RECEIPT" record required-checks.sh --gate-files --bundle "$BUNDLE" --repo "$NWO" --pr "$1" --head "$SHA"
+  "$RECEIPT" record required-checks.sh --gate-files plugin/scripts/step4-hold.sh --bundle "$BUNDLE" --repo "$NWO" --pr "$1" --head "$SHA"
 }
 gwhy() { "$PERMIT" --bundle "$BUNDLE" --repo "$NWO" --pr "$1" --head "$SHA" --role "$PM" 2>&1; }
 gate_autonomy; project gate-proj yolo 240; gcommit
 GM="gh pr merge --squash --match-head-commit $SHA 240"
 forget; gate_rec 240
 ok "the receipt marks the gate-file hit" \
-   "$("$RECEIPT" gate-files --bundle "$BUNDLE" --repo "$NWO" --pr 240 --head "$SHA"; echo $?)" 0
+   "$("$RECEIPT" gate-files --bundle "$BUNDLE" --repo "$NWO" --pr 240 --head "$SHA" >/dev/null; echo $?)" 0
 ok "the tick, a marked receipt, yolo at the committed HEAD ⇒ permitted" "$(verdict "$GM" "$PM")" allow
 ok "…the main thread ⇒ refused" "$(verdict "$GM" '')" "deny:subagent_merge"
 for r in project-manager "evil:project-manager" "ai-bridge:project-manager"; do
@@ -728,18 +728,37 @@ OWNER="$REPO/plugin/scripts/owning-project.sh"
 ok "owning-project.sh: one yolo owner" \
    "$("$OWNER" --bundle "$BUNDLE" --repo "$NWO" --pr 240)" "yolo	gate-proj"
 ok "…no owner ⇒ 1" "$("$OWNER" --bundle "$BUNDLE" --repo "$NWO" --pr 999 >/dev/null 2>&1; echo $?)" 1
-ok "…a bundle with no commit reads gated under --committed" \
-   "$("$OWNER" --bundle "$(res "$TMP/bundle")" --repo "$NWO" --pr 226 --committed | cut -f1)" gated
+ok "…a bundle with no commit owns nothing under --committed" \
+   "$("$OWNER" --bundle "$(res "$TMP/bundle")" --repo "$NWO" --pr 226 --committed >/dev/null; echo $?)" 1
 ok "merge-permit.sh resolves through it and keeps no second copy" \
    "$(grep -c 'owning-project.sh' "$PERMIT")/$(grep -c 'projects/\*/tasks' "$PERMIT")" "3/0"
-ok "verify ⇒ 0" "$("$GRANT" verify --bundle "$BUNDLE" --repo "$NWO" --pr 240 >/dev/null 2>&1; echo $?)" 0
+ok "the receipt names the gate paths it marks" \
+   "$("$RECEIPT" gate-files --bundle "$BUNDLE" --repo "$NWO" --pr 240 --head "$SHA")" plugin/scripts/step4-hold.sh
+ok "verify is gone: the merge asks check with the receipt's paths" \
+   "$("$GRANT" verify --bundle "$BUNDLE" --repo "$NWO" --pr 240 >/dev/null 2>&1; echo $?)/$(grep -c '"$GRANT" check' "$PERMIT")" 2/1
+forget; record_all 240 "$SHA"
+"$RECEIPT" record required-checks.sh --gate-files plugin/scripts/step4-hold.sh,plugin/scripts/merge-permit.sh \
+  --bundle "$BUNDLE" --repo "$NWO" --pr 240 --head "$SHA"
+ok "a receipt naming a core path ⇒ refused at merge time" "$(verdict "$GM" "$PM")" "deny:subagent_merge"
+ok "--gate-files with a space or no value is a usage error" \
+   "$("$RECEIPT" record required-checks.sh --gate-files 'a b' --bundle "$BUNDLE" --repo "$NWO" --pr 240 --head "$SHA" >/dev/null 2>&1; echo $?)/$("$RECEIPT" record required-checks.sh --gate-files --bundle "$BUNDLE" --repo "$NWO" --pr 240 --head "$SHA" >/dev/null 2>&1; echo $?)" 2/2
+forget; gate_rec 240
+mkdir -p "$BUNDLE/projects/gate-extra/tasks"
+printf -- '---\ntype: Project\nautonomy: yolo\n---\n' > "$BUNDLE/projects/gate-extra/project.md"
+printf -- '---\ntype: Task\npr: [ https://github.com/%s/pull/240 ]\n---\n' "$NWO" > "$BUNDLE/projects/gate-extra/tasks/task-001.md"
+ok "an owner in the working tree only ⇒ refused" \
+   "$(verdict "$GM" "$PM")/$(gwhy 240 | grep -c 'differ from the bundle')" "deny:subagent_merge/1"
+ok "…owning-project.sh --committed lists tasks at HEAD" \
+   "$("$OWNER" --bundle "$BUNDLE" --repo "$NWO" --pr 240 --committed)" "yolo	gate-proj"
+rm -rf "$BUNDLE/projects/gate-extra"
+ok "…and removing it permits the merge again" "$(verdict "$GM" "$PM")" allow
 ok "check with a covered path ⇒ 0" \
    "$("$GRANT" check --bundle "$BUNDLE" --repo "$NWO" --pr 240 plugin/scripts/step4-hold.sh >/dev/null 2>&1; echo $?)" 0
 ok "check with a core path ⇒ 1" \
    "$("$GRANT" check --bundle "$BUNDLE" --repo "$NWO" --pr 240 plugin/scripts/step4-hold.sh plugin/scripts/merge-permit.sh >/dev/null 2>&1; echo $?)" 1
 ok "check with no path ⇒ usage" "$("$GRANT" check --bundle "$BUNDLE" --repo "$NWO" --pr 240 >/dev/null 2>&1; echo $?)" 2
 ok "record --gate-files from another script is a usage error" \
-   "$("$RECEIPT" record review-clearance.sh --gate-files --bundle "$BUNDLE" --repo "$NWO" --pr 240 --head "$SHA" >/dev/null 2>&1; echo $?)" 2
+   "$("$RECEIPT" record review-clearance.sh --gate-files plugin/scripts/step4-hold.sh --bundle "$BUNDLE" --repo "$NWO" --pr 240 --head "$SHA" >/dev/null 2>&1; echo $?)" 2
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"

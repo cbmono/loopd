@@ -84,10 +84,11 @@ unrev=(); [ "$mode" = yolo ] && unrev=(--unreviewed)
 receipt_err="$("$RECEIPT" verify ${unrev[@]+"${unrev[@]}"} --criteria --bundle "$bundle" --repo "$repo" --pr "$pr" --head "$head" 2>&1)" \
   || refuse "${receipt_err:-no clearance record for $repo#$pr at $head}"
 
-# 4b. A receipt marking a GATE_FILES hit is the gate-file merge (AUTONOMY.md, "A gate-file PR").
-if "$RECEIPT" gate-files --bundle "$bundle" --repo "$repo" --pr "$pr" --head "$head" 2>/dev/null; then
+# 4b. A receipt naming GATE_FILES paths is the gate-file merge (AUTONOMY.md, "A gate-file PR").
+if gate_paths="$("$RECEIPT" gate-files --bundle "$bundle" --repo "$repo" --pr "$pr" --head "$head" 2>/dev/null)"; then
   [ -x "$GRANT" ] || refuse "gate-file-grant.sh is missing, so the gate-file merge cannot be decided"
-  grant_err="$("$GRANT" verify --bundle "$bundle" --repo "$repo" --pr "$pr" 2>/dev/null)" \
+  gp=(); while IFS= read -r g; do gp+=("$g"); done <<<"$gate_paths"
+  grant_err="$("$GRANT" check --bundle "$bundle" --repo "$repo" --pr "$pr" "${gp[@]}" 2>/dev/null)" \
     || refuse "$repo#$pr edits merge-gate files — ${grant_err:-gate-file-grant.sh could not answer}; the human merges"
 fi
 

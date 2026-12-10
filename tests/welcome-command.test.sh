@@ -169,9 +169,10 @@ for phrase in "always use the pm-loop" "always defer to subagents"; do
 done
 # Every row in the list produced a line, including the ones with nothing wrong. "Empty
 # output is a valid, reported answer" is the criterion; silence is the failure — except
-# clean-copy-rule, silent by design on a bundle with no .claude/settings.json (§9b), and
-# ledger-union, silent while the shard merges as union (§9e).
-n_rows="$(bash "$SH" check --list | grep -vc -e '^clean-copy-rule' -e '^ledger-union')"
+# clean-copy-rule, silent by design on a bundle with no .claude/settings.json (§9b),
+# ledger-union, silent while the shard merges as union (§9e), and gate-file-merges, silent
+# where no project holds the grant.
+n_rows="$(bash "$SH" check --list | grep -vc -e '^clean-copy-rule' -e '^ledger-union' -e '^gate-file-merges')"
 n_lines="$(printf '%s\n' "$OUT" | grep -cE '^(⚠|✓)')"
 ok "every row reported a verdict line"                     "$([ "$n_lines" -ge "$n_rows" ] && echo yes || echo no)" yes
 ok "…including the 'nothing to convert' one"               "$(printf '%s\n' "$OUT" | grep -c 'no symlinks outside repos/' | tr -d ' ')" 1

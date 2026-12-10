@@ -4,14 +4,13 @@
 # reader of that grant, and the holder of the core it never covers.
 #
 #   gate-file-grant.sh check  --repo O/R --pr N [--bundle DIR] <gate path the PR changes>...
-#   gate-file-grant.sh verify --repo O/R --pr N [--bundle DIR]
 #   gate-file-grant.sh projects [--bundle DIR]     the projects whose mode holds the grant; 1 when none
 #   gate-file-grant.sh core                        the paths no mode's grant covers
 #
-# `verify`: the AUTONOMY.md resolve-autonomy.sh prints carries `merges-gate-files: <mode>` for the
-# one mode every owning project has in its frontmatter at the bundle's committed HEAD.
-# `check` (required-checks.sh): `verify`, and no path is in CORE. No `--bundle`: $CLAUDE_PROJECT_DIR,
-# then the first ancestor of $PWD that is a bundle root.
+# `check`: no path is in CORE, owning-project.sh gives the same owners and mode at the bundle's
+# committed HEAD as in its working tree, and the AUTONOMY.md resolve-autonomy.sh prints carries
+# `merges-gate-files: <mode>` for that mode. No `--bundle`: $CLAUDE_PROJECT_DIR, then the first
+# ancestor of $PWD that is a bundle root.
 # Exit: 0 granted · 1 refused, one line saying why · 2 usage. Every unknown refuses.
 # Reasoning: loopd-orchestration-cost-and-consistency/task-013. Verified by tests/subagent-merge-yolo.test.sh.
 set -uo pipefail
@@ -32,11 +31,11 @@ plugin-yolo/companion/AUTONOMY.md
 "
 
 refuse() { printf '%s\n' "$1"; exit 1; }
-usage() { sed -n '6,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '6,8p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 mode="${1:-}"; [ $# -gt 0 ] && shift
 case "$mode" in
-  check|verify|projects) ;;
+  check|projects) ;;
   core) [ $# -eq 0 ] || usage; grep . <<<"$CORE"; exit 0 ;;
   *) usage ;;
 esac
@@ -93,6 +92,8 @@ if [ "$mode" = projects ]; then
 fi
 own="$("$OWNER" --bundle "$bundle" --repo "$repo" --pr "$pr" --committed 2>/dev/null)" \
   || refuse "${own:-no owning project resolves for $repo#$pr}"
+[ "$("$OWNER" --bundle "$bundle" --repo "$repo" --pr "$pr" 2>/dev/null)" = "$own" ] || \
+  refuse "the owners and mode of $repo#$pr in the working tree differ from the bundle's committed HEAD (\`$own\`)"
 pmode="${own%%$'\t'*}"; owners="${own#*$'\t'}"
 
 grep -qFx -- "merges-gate-files: $pmode" "$autonomy_file" || \

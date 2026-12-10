@@ -340,6 +340,7 @@ for f in plugin/scripts/required-checks.sh plugin/scripts/step4-hold.sh plugin/c
   gate_case "yolo project, PR edits $f -> clear" 0
   says   "  ...and says the mode lets the loop merge it" "lets the loop merge it"
   is     "  ...and its receipt marks the gate-file hit" "$(marked)" 0
+  is     "  ...naming the gate path" "$("$RECEIPT" gate-files --bundle "$GB" --repo acme/widgets --pr 42 --head "$HEAD_SHA" 2>/dev/null)" "$f"
 done
 gate_bundle yolo; setup; checks "pass	Build"; declared "Build"; diff_files "src/app.ts"
 gate_case "yolo project, no gate file -> clear" 0
