@@ -94,7 +94,8 @@ mkinstance() {
 # and with $TPL that is `git pull` against the real checkout and the network. The copy
 # carries no `.git`, so that row reports "not a git checkout" and reaches nothing.
 SRC="$TMP/tplcopy"; mkdir -p "$SRC"
-( cd "$TPL" && tar cf - --exclude .git . ) | ( cd "$SRC" && tar xf - )
+( cd "$TPL" && tar cf - --exclude .git --exclude ./tmp --exclude ./plugin/evals/results --exclude ./.claude/worktrees . ) | ( cd "$SRC" && tar xf - )
+[ ! -e "$SRC/tmp" ] || { echo "welcome-command.test: the template copy holds tmp/ — a TMPDIR under the checkout would nest it one level per run" >&2; exit 2; }
 [ -f "$SRC/plugin/scripts/init-bundle.sh" ] || { echo "welcome-command.test: the template copy is missing install.sh" >&2; exit 2; }
 
 # =======================================================================================
