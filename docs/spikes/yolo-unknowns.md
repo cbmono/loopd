@@ -1,6 +1,6 @@
 # Spike: four unknowns before yolo promotion
 
-**Measured 2026-12-10, Claude Code 2.1.340, macOS, loopd 4.30.0 (`7f0ea3b5`).** Every probe
+**Measured 2026-12-10, Claude Code 2.1.340, macOS, loopd at 4.30.0 (`7f0ea3b5`).** Every probe
 ran in a throwaway bundle under the PR's scratch directory: a `claude -p --permission-mode
 auto --model sonnet` session, `--setting-sources project` so no user or bundle rule took
 part, the rule under test passed with `--settings`, and `--debug-file` beside it. No
@@ -104,8 +104,8 @@ mode drops. Every tick runs in auto mode.
 
 - **task-004**: the rule it prints for `yolo-promote.sh` uses the space-free real path
   with no wildcard inside the path, and the tick calls the script by that spelling.
-- **No task yet** for the general defect (the wildcard pair, and stale rules nothing
-  removes). It is raised as a question on this task.
+- **task-007** for the general defect: `/loopd:init` writes only exact-path rules for
+  every plugin root, and reports stale plugin rules with the edit to make.
 
 ## 4 — Why does `plan-architect` write a severity as the class? The brief asks for one
 
