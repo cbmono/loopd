@@ -433,6 +433,7 @@ these stays exit 4, the human's:
 | `plugin/scripts/resolve-autonomy.sh`, this file | whether a mode exists, and what it delegates |
 | `plugin/scripts/clearance-receipt.sh` | the record the hook reads |
 | `plugin/scripts/gate-file-grant.sh`, `plugin/scripts/owning-project.sh` | this grant |
+| `yolo-promote.sh`, `promote-permit.sh`, `commit-as.sh`, `well-specified.sh`, `yolo-clean.sh`, `yolo-promote-path.sh`, `task-owner.sh`, `yolo-keep-guards.sh` | whether a draft is promoted |
 | `.github/required-checks.txt` | the declared list, wherever it is the source (precondition 1) |
 
 After such a merge core's `tick-merge-mark.sh` hook appends one `# Notes` line to the task,

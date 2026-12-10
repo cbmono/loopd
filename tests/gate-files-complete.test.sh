@@ -229,7 +229,8 @@ ok "every core path is a GATE_FILES entry" "$(grep -cvxF -f <(gates "$REPO") <<<
 for f in plugin/scripts/gate-file-grant.sh plugin/scripts/owning-project.sh plugin/scripts/merge-permit.sh \
          plugin/scripts/resolve-autonomy.sh plugin/scripts/clearance-receipt.sh plugin/hooks/deny-destructive.sh \
          plugin-yolo/companion/AUTONOMY.md plugin-yolo/scripts/yolo-promote.sh plugin/scripts/promote-permit.sh \
-         plugin/scripts/commit-as.sh plugin/scripts/well-specified.sh; do
+         plugin/scripts/commit-as.sh plugin/scripts/well-specified.sh plugin/scripts/yolo-clean.sh \
+         plugin/scripts/yolo-promote-path.sh plugin/scripts/task-owner.sh plugin/scripts/yolo-keep-guards.sh; do
   ok "the core holds $f" "$(grep -cxF "$f" <<<"$core")" 1
 done
 ok "AUTONOMY.md declares the grant on its own line" "$(grep -cx 'merges-gate-files: yolo' "$REPO/plugin-yolo/companion/AUTONOMY.md")" 1

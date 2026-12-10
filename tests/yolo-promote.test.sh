@@ -233,6 +233,7 @@ ok "…with the role behind a variable -> deny"      "$(verdict "$PN:software-en
 ok "the main thread's commit-as.sh project-manager, no ready anywhere -> deny" "$(verdict "" "" "$FORGE")" deny:yolo_promote
 ok "a role agent's own role with no ready in its paths -> allow" "$(verdict "$PN:software-engineer" "" "bash $CA software-engineer m --stage -- $T")" allow
 ok "…after an edit in the same command -> allow (commit-as.sh asks the permit)" "$(verdict "$PN:software-engineer" "" "$SED && bash $CA software-engineer m --stage -- $T")" allow
+ok "…piping its role through xargs -> deny"         "$(verdict "$PN:software-engineer" "" "echo project-manager m --all-staged | xargs bash $CA")" deny:yolo_promote
 ok "a role agent spawning a session to run it -> deny" "$(verdict "$PN:software-engineer" "" "claude -p --agent $TICK $RUN")" deny:yolo_promote
 
 echo "== build-awaiting.sh: the prom row under yolo, refused and granted =="

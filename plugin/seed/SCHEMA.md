@@ -1109,8 +1109,8 @@ line. `scripts/gate-file-grant.sh` is the one reader: it takes the owning projec
 `autonomy` from `project.md`'s frontmatter at the bundle's committed HEAD, through
 `scripts/owning-project.sh`, the resolver `merge-permit.sh` shares. **It never covers the
 core that decides the merge** — `deny-destructive.sh`, `merge-permit.sh`,
-`resolve-autonomy.sh`, `clearance-receipt.sh`, `gate-file-grant.sh`, `owning-project.sh`
-and `AUTONOMY.md` — nor `.github/required-checks.txt` where it is the source. A PR touching
+`resolve-autonomy.sh`, `clearance-receipt.sh`, `gate-file-grant.sh`, `owning-project.sh`,
+`AUTONOMY.md` and what decides a promotion (`yolo-promote-path.sh`, `yolo-keep-guards.sh`, …) — nor `.github/required-checks.txt` where it is the source. A PR touching
 one, a `gated` project, an absent `AUTONOMY.md`, an unresolved bundle and owning projects in
 different modes all keep exit 4: the human merges. Each gate-file PR the loop merged shows
 one `👀 review` row in `AWAITING.md` until `/loopd:update` installs a different version.

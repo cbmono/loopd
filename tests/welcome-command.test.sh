@@ -858,7 +858,7 @@ ok "the row is gate-file-merges|note|no" "$(bash "$SH" check --list | grep -c "^
 gproj alpha yolo; gproj beta gated; gcap; gsave
 ok "a yolo project and the capability file ⇒ one line" "$(gout | grep -c .)" 1
 ok "…naming the project, the core list and nothing gated" \
-   "$(gout)" "✓ gate-file merges: the loop merges a gate-file PR of alpha itself, outside the 11 core paths \`gate-file-grant.sh core\` lists"
+   "$(gout)" "✓ gate-file merges: the loop merges a gate-file PR of alpha itself, outside the 15 core paths \`gate-file-grant.sh core\` lists"
 gproj alpha gated; gsave
 ok "every project gated ⇒ no line" "$(gout | grep -c .)" 0
 gproj alpha yolo
