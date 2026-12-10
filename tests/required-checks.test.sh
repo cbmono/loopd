@@ -492,6 +492,16 @@ if [ "$HAVE_JQ" = 1 ] && "$(dirname "$SCRIPT")/loopd-python" --no-write >/dev/nu
   setup; checks "pass	Build"; declared "Build"; listed example-bot[bot] coderabbitai
   expect "...one listed login and CodeRabbit -> no clearance (--clear unread here)" 2
   says   "  ...naming the missing reviewer" "example-user-008"
+  setup; checks "pass	Build"; declared "Build"; listed example-user-008
+  expect "...the second listed login alone -> no clearance" 2
+  printf '%s\n' '{"reviewers": {"acme/widgets": {"mode": "first", "reviewers": [{"login": "example-bot[bot]", "trigger": "@example-bot review"},
+    {"login": "example-user-008", "trigger": "@example-user-008 review"}]}}}' > "$CLAUDE_PROJECT_DIR/instance.config.json"
+  setup; checks "pass	Build"; declared "Build"; listed example-user-008
+  expect "a first list, the second listed login alone reviewed the head -> clear" 0
+  setup; checks "pass	Build"; declared "Build"; listed example-bot[bot]
+  expect "...the first listed login alone -> clear" 0
+  setup; checks "pass	Build"; declared "Build"; listed coderabbitai
+  expect "...no listed login, only CodeRabbit -> no clearance (--clear unread here)" 2
   printf '{}\n' > "$CLAUDE_PROJECT_DIR/instance.config.json"
 elif [ -n "${GITHUB_ACTIONS:-}" ]; then printf '  FAIL  a reviewers list: no Python 3.15 — required in CI\n'; fail=$((fail+1))
 else printf '  SKIP  a reviewers list: no Python 3.15 or newer\n'; fi

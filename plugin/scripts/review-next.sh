@@ -389,9 +389,9 @@ if [ "$rk" = list ] && [ "$rc" = 3 ]; then
       n="$("$D/review-rounds.sh" "$num" --for coderabbit --reviewer "$l" --repo "$nwo" --instance "$inst" 2>/dev/null)"
       [ $? -le 1 ] && [[ "$n" =~ ^[0-9]+$ ]] || unknown "$l round count unreadable"
       if [ "$n" -ge "$(cap "$l" "$lr")" ]; then ASKED=spent
+      elif [ "$MODE" = first ] && printf '%s\n' "$RUN" | grep -qx "$l"$'\t'"no"$'\t'".*"; then ASKED=unrunnable
       elif [ "$MODE" = first ] && [ "$n" = 0 ]; then asked "$t" "$w" any
-      else asked "$t" "$w"; fi
-      [ "$ASKED$MODE" != nofirst ] || ! printf '%s\n' "$RUN" | grep -qx "$l"$'\t'"no"$'\t'".*" || ASKED=unrunnable ;;
+      else asked "$t" "$w"; fi ;;
       1) asked "$t" "$w" ;;
     esac
     RVS+=("rv=$l:$r:$ASKED")
