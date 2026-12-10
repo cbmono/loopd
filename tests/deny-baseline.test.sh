@@ -1463,6 +1463,11 @@ ok "…and commit-as.sh human"                   "$(verdict_bg "$WTREE" "$PN:sof
 rm -rf "$INSTROOT/projects/p18" "$WTREE/sub18" "$WORK/wt-link18"
 rm -f "$MARKER"
 
+echo "== yolo_promote: only the top-level tick runs yolo-promote.sh (both directions: tests/yolo-promote.test.sh)"
+ok "a role agent running yolo-promote.sh is refused" \
+   "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "/opt/loopd-yolo/scripts/yolo-promote.sh --core /opt/loopd a.md")" "deny:yolo_promote"
+ok "…reading it is not"                        "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "grep -n status plugin-yolo/scripts/yolo-promote.sh")" "allow"
+
 # EVERY RULE MUST BE EXERCISED HERE. Without this, a rule added to `RULES` and never tested
 # is exactly the false comfort this baseline exists to avoid — it ships, it is documented,
 # and nobody has ever seen it fire.

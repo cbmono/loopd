@@ -1976,7 +1976,7 @@ EOF
 # yolo-promote-path.sh prints, never by basename, so a bundle-local copy is refused too.
 # NARROW ENOUGH TO KEEP: reading, staging or testing the script passes (its stage's command word is
 # a reader), and so do `commit-as.sh human` and any commit-as.sh run with no added `ready` in the
-# paths it names (the whole index for `--all-staged`).
+# paths it names (the whole index for `--all-staged`), read from the payload `cwd` and the bundle root.
 _yp_reader() { case "$1" in cat|head|tail|less|more|grep|egrep|fgrep|rg|ag|wc|git|ls|sed|awk|diff|cp|mv|chmod|stat|file|shellcheck|readlink|realpath|basename|dirname|shasum|sha256sum|md5|echo|printf|test|'['|find|open|code|vim|nano|claude) return 0 ;; esac; return 1; }
 _yp_runs() { # <stage> <script basename> -> 0 when a token of a non-reader stage names it
   local w c
@@ -1999,11 +1999,15 @@ _yp_ready_staged() { # <stage> -> 0 when the paths a commit-as.sh run names carr
 $(tokens_of "$1")
 EOT
   [ "$role" = human ] && return 1
-  if [ "$all" = 1 ]; then
-    git -C "$CWD" diff --cached -U0 2>/dev/null | grep -qE "$ready"; return
-  fi
-  [ "${#paths[@]}" -gt 0 ] || return 1
-  { git -C "$CWD" diff --cached -U0 -- "${paths[@]}"; git -C "$CWD" diff HEAD -U0 -- "${paths[@]}"; } 2>/dev/null | grep -qE "$ready"
+  local d
+  for d in "$CWD" "$INSTANCE_ROOT"; do
+    if [ "$all" = 1 ]; then
+      git -C "$d" diff --cached -U0 2>/dev/null | grep -qE "$ready" && return 0
+    elif [ "${#paths[@]}" -gt 0 ]; then
+      { git -C "$d" diff --cached -U0 -- "${paths[@]}"; git -C "$d" diff HEAD -U0 -- "${paths[@]}"; } 2>/dev/null | grep -qE "$ready" && return 0
+    fi
+  done
+  return 1
 }
 rule_yolo_promote() {
   case "$1" in *yolo-promote.sh*|*commit-as.sh*) ;; *) return 1 ;; esac

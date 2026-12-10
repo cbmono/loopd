@@ -106,7 +106,7 @@ echo "== wiring =="
 ok "step 2 names it for a yolo-clean promote row" "$(grep -c 'well-specified.sh <task-doc>' "$S2" | awk '$1>0{print "yes"}')" yes
 ok "…and never promotes, in any mode" "$(grep -c 'Never promote a draft, in any mode' "$S2")" 1
 ok "…the early promote note is only read, for older tasks" "$(grep -c 'early promote: critiques running` (written by an older loop)' "$S2")" 1
-ok "build-awaiting.sh runs it for the yolo-clean mark" "$(grep -c 'well-specified.sh" "$1"' "$REPO/plugin/scripts/build-awaiting.sh")" 1
+ok "yolo-clean.sh runs it for the yolo-clean mark" "$(grep -c 'well-specified.sh" "$1"' "$REPO/plugin/scripts/yolo-clean.sh")" 1
 ok "…and for its review rows" "$(grep -c 'well-specified.sh" --info-only' "$REPO/plugin/scripts/build-awaiting.sh")" 1
 ok "/loopd:answer asks no info-only D<n> unnamed" "$(grep -c 'well-specified.sh --info-only <project.md>' "$REPO/plugin/skills/answer/SKILL.md")" 1
 ok "AUTONOMY.md Promotion under yolo names it" \

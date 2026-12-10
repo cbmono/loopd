@@ -170,7 +170,7 @@ HOOK="$CORE/hooks/deny-destructive.sh"
 bundle "$B"
 verdict() { # <agent_type or empty> <agent_id or empty> <command>
   local out
-  out="$(jq -n --arg d "$B" --arg a "$1" --arg i "$2" --arg c "$3" '{session_id: "s", cwd: $d, permission_mode: "auto",
+  out="$(jq -n --arg d "${VCWD:-$B}" --arg a "$1" --arg i "$2" --arg c "$3" '{session_id: "s", cwd: $d, permission_mode: "auto",
       hook_event_name: "PreToolUse", tool_name: "Bash", tool_use_id: "t", tool_input: {command: $c}}
       + (if $a == "" then {} else {agent_type: $a} end) + (if $i == "" then {} else {agent_id: $i} end)' \
     | CLAUDE_PROJECT_DIR="$B" CLAUDE_PLUGIN_ROOT="$CORE" bash "$HOOK" 2>/dev/null)"
@@ -191,6 +191,8 @@ sed -i.bak 's/^status: draft$/status: ready/' "$B/$T"; rm -f "$B/$T.bak"
 FORGE="bash $CA project-manager m --stage -- $T"
 ok "a role agent's commit-as.sh project-manager with a ready -> deny" "$(verdict "$PN:software-engineer" "" "$FORGE")" deny:yolo_promote
 ok "…the main thread's -> deny"                        "$(verdict "" "" "$FORGE")" deny:yolo_promote
+mkdir -p "$TMP/wt"; git -C "$TMP/wt" init -q
+ok "…a role agent's from another repo after a cd -> deny" "$(VCWD="$TMP/wt" verdict "$PN:software-engineer" "" "cd $B && $FORGE")" deny:yolo_promote
 ok "…staged, under --all-staged -> deny"               "$(git -C "$B" add "$T"; verdict "$PN:software-engineer" "" "bash $CA project-manager m --all-staged")" deny:yolo_promote
 ok "the top-level tick's -> allow (the permit decides)" "$(verdict "$TICK" "" "$FORGE")" allow
 ok "the main thread's commit-as.sh human -> allow"     "$(verdict "" "" "bash $CA human m --stage -- $T")" allow
@@ -215,6 +217,24 @@ bundle "$B"; sed -i.bak 's/^# Notes$/# Notes\n\n- 2026-12-01T09:30:00Z by tester
 ok "a grant does not defer the row under yolo"           "$(has "$(prom_row)" 'deferred by grant')" no
 sed -i.bak 's/^autonomy: yolo$/autonomy: gated/' "$B/projects/demo/project.md"; rm -f "$B/projects/demo/project.md.bak"; git -C "$B" commit -qam gated
 ok "…and still defers it under gated"                    "$(has "$(prom_row)" 'deferred by grant')" yes
+
+echo "== /loopd:init prints the allow rule and never writes it; /loopd:welcome check names it absent =="
+RULE="Bash($YP *)"
+ok "yolo-promote-path.sh --rule names the pwd -P path" "$(bash "$S/yolo-promote-path.sh" --bundle "$B" --rule)" "$RULE"
+I="$TMP/stamp"; mkdir -p "$I" "$TMP/home"; git -C "$I" init -q
+stamp() { HOME="$TMP/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TMP/home/none" bash "$S/init-bundle.sh" --verbose "$I" </dev/null 2>&1; }
+SOUT="$(stamp)"
+ok "the stamp prints the rule"                         "$(grep -cxF "          $RULE" <<<"$SOUT")" 1
+ok "…and writes it nowhere"                            "$(grep -rlF "$RULE" "$I/.claude" 2>/dev/null | wc -l | tr -d ' ')" 0
+chk() { CLAUDE_PLUGIN_ROOT="$CORE" bash "$S/welcome.sh" check --instance "$I" 2>&1; }
+ok "welcome check names it absent, with the edit"      "$(chk | grep -cxF "    absent  $RULE")/$(chk | grep -c 'add it to permissions.allow in .claude/settings.local.json')" "1/1"
+python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d.setdefault("permissions",{}).setdefault("allow",[]).append(sys.argv[2]); json.dump(d,open(p,"w"),indent=2)' \
+  "$I/.claude/settings.local.json" "$RULE"
+ok "once the operator adds it, welcome check is quiet" "$(chk | grep -c 'yolo-promote.sh is absent')" 0
+ok "…and the stamp keeps it"                           "$(stamp | grep -c 'keep  yolo promotion rule')" 1
+registry ""
+ok "no companion: the stamp names no rule"             "$(stamp | grep -c 'yolo-promote')" 0
+registry "$SP/loopd-yolo/9.9.9"
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

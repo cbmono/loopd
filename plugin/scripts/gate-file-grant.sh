@@ -28,6 +28,10 @@ plugin/scripts/clearance-receipt.sh
 plugin/scripts/gate-file-grant.sh
 plugin/scripts/owning-project.sh
 plugin-yolo/companion/AUTONOMY.md
+plugin-yolo/scripts/yolo-promote.sh
+plugin/scripts/promote-permit.sh
+plugin/scripts/commit-as.sh
+plugin/scripts/well-specified.sh
 "
 
 refuse() { printf '%s\n' "$1"; exit 1; }

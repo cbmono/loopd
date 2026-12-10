@@ -1157,6 +1157,20 @@ PY
 # `/<plugin>:update` re-stamps only the bundle it ran in, so every other bundle reads stale at
 # its next session start. Never writes; a space-free root gets the version-wild pair.
 check_script_rules() {
+  local y=0 r=0 yr yrc=0
+  _warned=0
+  yr="$(bash "$BIN/yolo-promote-path.sh" --bundle "$ROOT" --rule 2>/dev/null)" || yrc=$?
+  if [ "$yrc" = 0 ] && ! grep -qF "\"$yr\"" "$ROOT/.claude/settings.local.json" "$ROOT/.claude/settings.json" 2>/dev/null; then
+    warn "script rules: the rule for the installed loopd-yolo's yolo-promote.sh is absent, so the auto-mode classifier judges each promotion"
+    printf '    absent  %s\n' "$yr"
+    hint "add it to permissions.allow in .claude/settings.local.json (never written for you); after a loopd-yolo update, replace the old version's"
+    y=1
+  fi
+  _check_script_rules || r=$?
+  [ "$y" = 0 ] || return 1
+  return "$r"
+}
+_check_script_rules() {
   _warned=0
   local have local_have out rc ver absent stale n_want n_absent n_stale
   [ -f "$BIN/script-rules.sh" ] || return 0

@@ -136,6 +136,12 @@ plugin/scripts/concern-class.sh
 plugin/hooks/deny-destructive.sh
 plugin/data/verbs.tsv
 plugin-yolo/companion/AUTONOMY.md
+plugin-yolo/scripts/yolo-promote.sh
+plugin/scripts/promote-permit.sh
+plugin/scripts/yolo-clean.sh
+plugin/scripts/yolo-promote-path.sh
+plugin/scripts/commit-as.sh
+plugin/scripts/well-specified.sh
 tests/prompt-budget.test.sh
 plugin/core/
 plugin/scripts/loopd-python

@@ -121,7 +121,7 @@ acknowledged_decisions: [ "<ISO 8601> by <login> · <entry verbatim>", ... ]   #
 advisor_notes: [ "<ISO 8601> · <the concern, as a question> · saw: <task ids>", ... ]   # optional, PM-managed, BUILD only: the `plan-architect` PROJECT critique's receipts (tick step 2), each ending ` · saw: <task ids>` — one entry per concern, or `<ISO 8601> · advisor: project critique — no concerns · saw: …`, or `<ISO 8601> · advisor: project critique — not run (<reason>) · saw: …`. NOT A GATE, as on a Task. Unlike a Task's, entries STAY after triage: the newest one's `saw:` list is what the rerun rule reads. Triage is one `* <ISO 8601> triage: …` line under the project's `# Notes`; a concern dated after the newest such line is untriaged, which `tick-delta.sh check` reports. Escalation goes to the named tasks' `open_questions`, never to `decisions:`.
 target_repo: <org>/<repo>             # BUILD only: default repo for this project's tasks (<org> from instance.config.json). Omit for research.
 deliverables: [ "<artifact>", ... ]   # RESEARCH only: what this project produces, e.g. "tech landscape per domain (md)", "exec summary deck (marp)"
-autonomy: gated | <mode>              # optional (default gated). gated = the human promotes `ready` AND merges — both gates absolute. The human promotes in every mode. Any other value names a delegated-authority mode defined in `AUTONOMY.md`, and is INERT unless that file exists (absent ⇒ gated). See "Delegated authority" below.
+autonomy: gated | <mode>              # optional (default gated). gated = the human promotes `ready` AND merges — both gates absolute. Under `yolo` the tick promotes a `yolo-clean` draft through the companion's `yolo-promote.sh`. Only a human writes this line (`commit-as.sh`). Any other value names a delegated-authority mode defined in `AUTONOMY.md`, and is INERT unless that file exists (absent ⇒ gated). See "Delegated authority" below.
 clis: [ <name>, ... ]                 # optional: external CLIs/integrations this project's agents may use (e.g. render, supabase). A declaration — agents still verify a CLI works before relying on it. `/new-project` never asks for it — an explicit clis= flag is recorded, on either kind.
 browser: off | claude-for-chrome      # optional (default off). claude-for-chrome = agents may drive the browser via the claude-in-chrome tools when present — background role agents included, each with its OWN tab group (not the human's tabs), so navigate explicitly. GRANTING IT GIVES AGENTS READ ACCESS TO EVERY SITE THIS HUMAN IS LOGGED INTO in that browser; browser WRITES ask first unless the project's autonomy delegates them, which is what makes granting it defensible. Absent tools = degrade, don't fail. Writes follow the project's autonomy (AUTONOMY.md). See "Browser access" below.
 inputs: later | now                   # optional (default now). later = the human will add input files to `sources/` before work should start: refine skips the project's drafts and AWAITING.md shows one `📥 inputs` row, until `sources/` holds a file other than README.md — then the next tick sets `inputs: now` and refines from them — or the human sets `now`. Gates REFINEMENT only. Read and written only by project-inputs.sh, which checks file PRESENCE, never contents.
@@ -886,8 +886,8 @@ No `provenance:` and no `status:` — each line carries who found it and whether
 draft ──│ HUMAN promotes │──► ready ──► in-progress ⇄ in-review ──► done
                                             └─ changes requested ─┘
 
-  · `HUMAN promotes` in every mode; `yolo` only marks a clean draft's promote row
-    `yolo-clean` (see "Delegated authority")
+  · `HUMAN promotes`; under `yolo` the tick promotes a `yolo-clean` build draft through
+    the companion's `yolo-promote.sh` (see "Delegated authority")
   · a `draft` with non-empty open_questions is blocked on a human answer
   · any active state ⇄ blocked     (returns to its prior status when cleared)
   · any state ──► cancelled        (terminal: abandoned / superseded / decided-against)
@@ -1083,7 +1083,10 @@ deterministic check covers.
 **Two human authorities** keep this semi-autonomous. Both are the human's **by default**,
 and each is the human's **absolutely** unless a project explicitly delegates it (next
 paragraph) — there is no third way for the loop to acquire either:
-1. **Promote `draft → ready`** — the only way work enters execution. By default the PM never sets `ready`.
+1. **Promote `draft → ready`** — the only way work enters execution. By default the PM never sets `ready`;
+   under `yolo` the top-level tick runs the companion's `yolo-promote.sh`, which `promote-permit.sh`,
+   `yolo-clean.sh`, `well-specified.sh` and `commit-as.sh` re-check, and `deny-destructive.sh`'s
+   `yolo_promote` refuses it, and an agent role's commit of an added `ready`, to every other session.
    `scripts/promote.sh <task-doc>...` promotes several in one commit as the human; `deny-destructive.sh`'s
    `agent_commits_as_human` refuses it, `answer.sh`, `unblock.sh` and `commit-as.sh human` run directly in any
    session with an `agent_type`, the tick included.
@@ -1091,7 +1094,8 @@ paragraph) — there is no third way for the loop to acquire either:
 
 **Delegated authority (optional, and off by default).** A project's `autonomy` field
 (default `gated`) can hand the merge gate to the loop — replacing the human with a
-**machine** anchor, never a self-report. Promotion stays the human's in every mode. The available modes, their anchors, and
+**machine** anchor, never a self-report. Under `yolo` it hands over promotion too (`AUTONOMY.md` →
+"Promotion under `yolo`"). The available modes, their anchors, and
 their preconditions live in **`AUTONOMY.md`**, which is also the capability's on/off
 switch: **if no such file is found, there are no other modes and every project is `gated`
 no matter what its `autonomy` field says.** Read it only when a project's `autonomy` is
@@ -1152,7 +1156,8 @@ is the no-PII rule broken). Git history knows who authored the bundle commit; th
 a reader opens has to say it too, or a shared bundle's audit trail is a `git log`
 archaeology exercise. The four stamps: an `answered_questions` (or `acknowledged_decisions`) entry reads
 `<ISO 8601> by <login> · <the entry verbatim>`; a promotion `draft → ready` is stamped by
-the **next tick** as one `# Notes` line, `promoted <ISO 8601> by <login>`; a preview
+the **next tick** as one `# Notes` line, `promoted <ISO 8601> by <login>` (the loop's own
+promotion writes `promoted <ISO 8601> · yolo-promote.sh`, with no login); a preview
 approval is `preview approved <ISO 8601> by <login>` on the same list; and a project
 closeout's `log.md` entry, plus **every tick ledger line**, names the login the decision
 or the tick ran as (`* TICK <ISO 8601> by <login> …`). `scripts/decision-stamp.sh` is the
