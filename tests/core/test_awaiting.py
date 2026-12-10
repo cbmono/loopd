@@ -91,6 +91,7 @@ def test_two_qualifying_rows_have_one() -> None:
         row(9, "merge", "[r#3](https://github.com/o/r/pull/3) · wait for the deploy"),
         row(9, "do"),
         row(9, "held"),
+        row(9, "review", "the loop merged this gate-file PR at 0123456 (recommended: read it)"),
     ],
 )
 def test_each_exclusion_leaves_its_row_out(excluded: Row) -> None:
@@ -100,10 +101,10 @@ def test_each_exclusion_leaves_its_row_out(excluded: Row) -> None:
 
 def test_mixed_rows_group_by_verb_in_first_appearance_order_and_range_three_in_a_row() -> None:
     rows = [
-        row(4, "review"),
+        row(4, "review", "D1: no cache (recommended: ok)"),
         row(7, "answer", "Q1: x (recommended: y)", recommendation="y"),
         row(1, "prom"),
-        row(5, "review"),
+        row(5, "review", "D2: one queue (recommended: ok)"),
         row(2, "prom"),
         row(3, "prom", "refined · [design](/d.md) · they wait on nothing"),
         row(9, "merge", "[r#3](https://github.com/o/r/pull/3)", note="  > criteria: 1 ✗"),

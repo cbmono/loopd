@@ -109,6 +109,31 @@ reset; ok "a failed post-merge read: exit 1, the failure line" "$(GHREAD=fail ru
 reset; ok "MERGED at another head than the pinned one: exit 1, no post" "$(run "${MERGE/0123456789abcdef/fedcba9876543210}"):$(posts):$(fails)" "1:0:1"
 reset; rm -f "$T"; ok "a PR no task names: exit 1, no read, no post" "$(run "$MERGE"):$(reads):$(posts)" "1:0:0"
 
+echo "== a loop merge of a gate-file PR: one # Notes line and one mark; any other merge neither =="
+HEAD40=0123456789abcdef0123456789abcdef01234567
+GM="$B/$AB_GATE_MERGES/o_r_7"
+gnotes() { grep -c "loop merged gate-file PR $URL at $HEAD40\$" "$T" | tr -d ' '; }
+gmark() { [ -e "$GM" ] && echo mark || echo none; }
+greset() { reset; rm -rf "${B:?}/$AB_GATE_MERGES" "${B:?}/$AB_RECEIPTS"; }
+gmarked() { bash "$SC/clearance-receipt.sh" record required-checks.sh --gate-files --bundle "$B" --repo o/r --pr 7 --head "$HEAD40"; }
+greset; bash "$SC/clearance-receipt.sh" record required-checks.sh --bundle "$B" --repo o/r --pr 7 --head "$HEAD40"
+ok "the tick's merge, a receipt with no gate mark: marker only" "$(run "$MERGE"):$(posts):$(gnotes):$(gmark)" "0:1:0:none"
+greset; gmarked
+ok "the tick's merge, a gate-marked receipt: exit 0, the marker posted" "$(run "$MERGE"):$(posts)" "0:1"
+ok "…one # Notes line naming the PR and the head" "$(gnotes)" 1
+ok "…one mark: the PR, the head, this plugin's version" "$(cat "$GM" 2>/dev/null)" "$URL	$HEAD40	$(head -n1 "$REPO/plugin/VERSION")"
+ok "…in a directory that ignores itself" "$(cat "$B/$AB_GATE_MERGES/.gitignore" 2>/dev/null)" '*'
+cp "$TMP/comments.keep" "$TMP/comments"; run "$MERGE" >/dev/null
+ok "…a rerun adds no second line" "$(gnotes)" 1
+greset; gmarked
+ok "the human's merge of the same PR (another session): neither" \
+   "$(run "$MERGE" 99999999-2222-3333-4444-555555555555):$(gnotes):$(gmark)" "0:0:none"
+greset; gmarked
+ok "a marked PR the read does not say MERGED: neither" "$(GHSTATE=OPEN run "$MERGE"):$(gnotes):$(gmark)" "1:0:none"
+greset; gmarked; mkdir -p "$B/$AB_GATE_MERGES"; printf '%s\tabc\t0.0.1\n' "${URL%7}3" > "$B/$AB_GATE_MERGES/o_r_3"
+run "$MERGE" >/dev/null
+ok "a mark an earlier version wrote is dropped when the next is written" "$(ls "$B/$AB_GATE_MERGES" | tr '\n' ' ')" "o_r_7 "
+
 echo "== merge-marker.sh read =="
 printf '{"body":"%s"}' "$LINE" > "$TMP/comments"
 ok "a marker comment reads as its tick id" "$(bash "$SC/merge-marker.sh" read "$URL" 2>/dev/null)" "$URL MERGED 0123456789abcdef0123456789abcdef01234567 $TICK"

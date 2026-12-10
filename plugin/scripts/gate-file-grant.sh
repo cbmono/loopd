@@ -11,7 +11,7 @@
 # `check` (required-checks.sh): `verify`, and no path is in CORE. No `--bundle`: $CLAUDE_PROJECT_DIR,
 # then the first ancestor of $PWD that is a bundle root.
 # Exit: 0 granted · 1 refused, one line saying why · 2 usage. Every unknown refuses.
-# Reasoning: loopd-orchestration-cost-and-consistency/task-013. Verified by tests/gate-file-grant.test.sh.
+# Reasoning: loopd-orchestration-cost-and-consistency/task-013. Verified by tests/subagent-merge-yolo.test.sh.
 set -uo pipefail
 unset CDPATH
 

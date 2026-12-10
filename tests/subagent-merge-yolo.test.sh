@@ -660,5 +660,87 @@ read -r ypass yfail < "$YTALLY" 2>/dev/null || { ypass=0; yfail=1; }
 pass=$((pass + ypass)); fail=$((fail + yfail))
 
 echo
+echo "== a gate-file merge: the receipt's mark, the mode at the committed HEAD, the tick alone =="
+GRANT="$REPO/plugin/scripts/gate-file-grant.sh"
+mkdir -p "$TMP/gbundle"; BUNDLE="$(res "$TMP/gbundle")"
+printf '{}\n' > "$BUNDLE/instance.config.json"
+git -C "$BUNDLE" init -q >/dev/null 2>&1
+gcommit() { git -C "$BUNDLE" add -A >/dev/null 2>&1; git -C "$BUNDLE" -c user.email=t@example.com -c user.name=t commit -q -m fixture >/dev/null 2>&1; }
+gate_autonomy() { autonomy_on; printf 'merges-gate-files: yolo\n' >> "$BUNDLE/AUTONOMY.md"; }
+gate_rec() { # <pr> — the receipt a granted gate-file run of required-checks.sh leaves
+  record_all "$1" "$SHA"
+  "$RECEIPT" record required-checks.sh --gate-files --bundle "$BUNDLE" --repo "$NWO" --pr "$1" --head "$SHA"
+}
+gwhy() { "$PERMIT" --bundle "$BUNDLE" --repo "$NWO" --pr "$1" --head "$SHA" --role "$PM" 2>&1; }
+gate_autonomy; project gate-proj yolo 240; gcommit
+GM="gh pr merge --squash --match-head-commit $SHA 240"
+forget; gate_rec 240
+ok "the receipt marks the gate-file hit" \
+   "$("$RECEIPT" gate-files --bundle "$BUNDLE" --repo "$NWO" --pr 240 --head "$SHA"; echo $?)" 0
+ok "the tick, a marked receipt, yolo at the committed HEAD ⇒ permitted" "$(verdict "$GM" "$PM")" allow
+ok "…the main thread ⇒ refused" "$(verdict "$GM" '')" "deny:subagent_merge"
+for r in project-manager "evil:project-manager" "ai-bridge:project-manager"; do
+  ok "…the alias '$r' ⇒ refused" "$(verdict "$GM" "$r")" "deny:subagent_merge"
+done
+for r in "$PN:software-engineer" "$PN:qa-reviewer"; do
+  ok "…another role, '$r' ⇒ refused" "$(verdict "$GM" "$r")" "deny:subagent_merge"
+done
+ok "…a short SHA ⇒ refused" \
+   "$(verdict "gh pr merge --squash --match-head-commit ${SHA:0:7} 240" "$PM")" "deny:subagent_merge"
+ok "…no --match-head-commit ⇒ refused" "$(verdict 'gh pr merge --squash 240' "$PM")" "deny:subagent_merge"
+ok "…--merge in place of --squash ⇒ refused" \
+   "$(verdict "gh pr merge --merge --match-head-commit $SHA 240" "$PM")" "deny:subagent_merge"
+
+project gate-proj gated 240; gcommit
+ok "a receipt recorded under yolo, the project now gated ⇒ refused" "$(verdict "$GM" "$PM")" "deny:subagent_merge"
+project gate-proj yolo 240
+ok "…yolo again in the working tree only ⇒ refused" \
+   "$(verdict "$GM" "$PM")/$(gwhy 240 | grep -c 'committed HEAD')" "deny:subagent_merge/1"
+gcommit
+ok "…and committing it is what permits the merge" "$(verdict "$GM" "$PM")" allow
+
+project gate-twin gated 240; gcommit
+ok "a PR two projects own, one gated ⇒ refused" \
+   "$(verdict "$GM" "$PM")/$(gwhy 240 | grep -c 'different autonomy modes')" "deny:subagent_merge/1"
+rm -rf "$BUNDLE/projects/gate-twin"; gcommit
+ok "…and it was the second project" "$(verdict "$GM" "$PM")" allow
+
+autonomy_on
+ok "an AUTONOMY.md that does not declare the gate-file merge ⇒ refused" \
+   "$(verdict "$GM" "$PM")/$(gwhy 240 | grep -c 'edits merge-gate files')" "deny:subagent_merge/1"
+"$RECEIPT" record required-checks.sh --bundle "$BUNDLE" --repo "$NWO" --pr 240 --head "$SHA"
+ok "…while the same receipt without the mark is an ordinary merge ⇒ permitted" "$(verdict "$GM" "$PM")" allow
+gate_autonomy
+
+echo "== …and every other precondition still decides it =="
+for s in review-clearance.sh pr-body-clearance.sh pr-verdict-clearance.sh; do
+  forget; gate_rec 240
+  sed -i.bak "/ $s /d" "$BUNDLE/$AB_RECEIPTS/cbmono-ai-bridge__pr240__$SHA"
+  ok "a marked receipt with no $s pass ⇒ refused" "$(verdict "$GM" "$PM")" "deny:subagent_merge"
+done
+forget; CRIT=1; gate_rec 240; CRIT=0
+ok "a marked receipt with a criteria ✗ ⇒ refused" "$(verdict "$GM" "$PM")" "deny:subagent_merge"
+forget; gate_rec 240
+ok "…and the complete one is permitted" "$(verdict "$GM" "$PM")" allow
+
+echo "== gate-file-grant.sh and the resolver it shares with merge-permit.sh =="
+OWNER="$REPO/plugin/scripts/owning-project.sh"
+ok "owning-project.sh: one yolo owner" \
+   "$("$OWNER" --bundle "$BUNDLE" --repo "$NWO" --pr 240)" "yolo	gate-proj"
+ok "…no owner ⇒ 1" "$("$OWNER" --bundle "$BUNDLE" --repo "$NWO" --pr 999 >/dev/null 2>&1; echo $?)" 1
+ok "…a bundle with no commit reads gated under --committed" \
+   "$("$OWNER" --bundle "$(res "$TMP/bundle")" --repo "$NWO" --pr 226 --committed | cut -f1)" gated
+ok "merge-permit.sh resolves through it and keeps no second copy" \
+   "$(grep -c 'owning-project.sh' "$PERMIT")/$(grep -c 'projects/\*/tasks' "$PERMIT")" "3/0"
+ok "verify ⇒ 0" "$("$GRANT" verify --bundle "$BUNDLE" --repo "$NWO" --pr 240 >/dev/null 2>&1; echo $?)" 0
+ok "check with a covered path ⇒ 0" \
+   "$("$GRANT" check --bundle "$BUNDLE" --repo "$NWO" --pr 240 plugin/scripts/step4-hold.sh >/dev/null 2>&1; echo $?)" 0
+ok "check with a core path ⇒ 1" \
+   "$("$GRANT" check --bundle "$BUNDLE" --repo "$NWO" --pr 240 plugin/scripts/step4-hold.sh plugin/scripts/merge-permit.sh >/dev/null 2>&1; echo $?)" 1
+ok "check with no path ⇒ usage" "$("$GRANT" check --bundle "$BUNDLE" --repo "$NWO" --pr 240 >/dev/null 2>&1; echo $?)" 2
+ok "record --gate-files from another script is a usage error" \
+   "$("$RECEIPT" record review-clearance.sh --gate-files --bundle "$BUNDLE" --repo "$NWO" --pr 240 --head "$SHA" >/dev/null 2>&1; echo $?)" 2
+
+echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

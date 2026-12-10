@@ -9,7 +9,7 @@
 # project.md's frontmatter `autonomy:` sets the mode (absent: `gated`). `--committed` reads that
 # frontmatter at the bundle's committed HEAD, where an unreadable project.md is `gated`.
 # Exit: 0 one mode · 1 no owner, or owners in different modes, one line saying why · 2 usage.
-# Reasoning: loopd-orchestration-cost-and-consistency/task-013. Verified by tests/gate-file-grant.test.sh.
+# Reasoning: loopd-orchestration-cost-and-consistency/task-013. Verified by tests/subagent-merge-yolo.test.sh.
 set -uo pipefail
 unset CDPATH
 
