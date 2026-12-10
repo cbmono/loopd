@@ -76,6 +76,7 @@
 #
 # A task's newest `# Notes` grant (`answer.sh --grant`) trails each of its rows; it never adds,
 # drops or reorders a row. A grant is conditional, so it marks the `prom` row `deferred by grant`
+# (never where the tick promotes: a yolo project whose companion declares `promotes: yolo`)
 # and leaves its token out of the all-at-once line; a `mrg` row only for a grant whose line
 # records a status past `draft` (`(at <status>)`; none recorded ⇒ unmarked). Only a typed `prom`
 # or `mrg` acts.
@@ -96,7 +97,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/counts.sh" || exit 2
 . "$HERE/lib/rebake-owed.sh" || exit 2
-. "$HERE/lib/critique-receipt.sh" || exit 2
 . "$HERE/lib/parked-note.sh" || exit 2
 usage() { echo "Usage: $(basename "$0") [--instance DIR] [--out FILE] [--trailer PATH=TEXT]... [--merge PATH=LINK]... [--held PATH=WHY LINK]... [--note PATH=TEXT]... [--facts PATH=VERDICT]... [--carry [--touched PATH]... [--drop-merged PATH]...]" >&2; exit 2; }
 fail3() { echo "build-awaiting: $1" >&2; exit 3; }
@@ -492,13 +492,16 @@ design_mark() { # <task> <project.md> -> "no design yet · " or nothing
     || printf 'no design yet · '
 }
 
-# A yolo build draft that clears every precondition the loop used to promote on: the owner
-# still promotes it with `prom` (AUTONOMY.md → "Promotion under `yolo`").
-yolo_mark() { # <task> -> "yolo-clean · " or nothing
+# A yolo build draft yolo-clean.sh clears. Where the companion declares `promotes: yolo` the tick
+# promotes it in step 2, so a row still here names promote-permit.sh's refusal (AUTONOMY.md →
+# "Promotion under `yolo`"); elsewhere the owner promotes it with `prom`.
+yolo_mark() { # <task> -> "yolo-clean · ", "yolo promote refused: <why> · " or nothing
+  local why
   [ "$yolo_on" = 1 ] && [ "$cur_yolo" = 1 ] || return 0
-  [ "$(fmfirst "$1" kind | tr -d "\"'" | sed 's/[[:space:]]*$//')" = build ] || return 0
-  entries "$1" advisor_notes 2>/dev/null | grep . | grep -qvE "$CRITIQUE_NOT_RUN" || return 0
-  bash "$HERE/well-specified.sh" "$1" >/dev/null 2>&1 || return 0
+  bash "$HERE/yolo-clean.sh" "$1" >/dev/null 2>&1 || return 0
+  if [ "$yolo_promotes" = 1 ] && ! why="$(bash "$HERE/promote-permit.sh" --bundle "$inst" --role project-manager "$1" 2>&1)"; then
+    why="${why#"$(basename "$1" .md)": }"; printf 'yolo promote refused: %s · ' "${why:-promote-permit.sh could not answer}"; return 0
+  fi
   printf 'yolo-clean · '
 }
 
@@ -542,7 +545,7 @@ carried() { # <verb> <link> <fresh> <label>
 deferred() { # <verb> -> 0 when the task's grant defers this row's verb
   [ -n "$cur_grant" ] || return 1
   case "$1" in
-    prom) return 0 ;;
+    prom) [ "$yolo_promotes" = 1 ] && [ "$cur_yolo" = 1 ] && return 1; return 0 ;;
     merge) [ -n "$cur_grant_status" ] && [ "$cur_grant_status" != draft ] ;;
     *) return 1 ;;
   esac
@@ -610,7 +613,9 @@ parked_text() { # <task> -> the unblock row's text, or nothing
 # The `continue` row's sentence is the script's, not the model's: it carries the one line the
 # human pastes to answer, and a per-tick rewording would lose it.
 due="$(bash "$HERE/continue-checkpoint.sh" --instance "$inst" 2>/dev/null)" || due=""
-yolo_on=0; bash "$HERE/resolve-autonomy.sh" --bundle "$inst" >/dev/null 2>&1 && yolo_on=1
+yolo_on=0; yolo_promotes=0; ya="$(bash "$HERE/resolve-autonomy.sh" --bundle "$inst" 2>/dev/null)" && yolo_on=1
+[ "$yolo_on" = 1 ] && grep -qx 'promotes: yolo' "$ya" 2>/dev/null \
+  && bash "$HERE/yolo-keep-guards.sh" --instance "$inst" gate >/dev/null 2>&1 && yolo_promotes=1
 # Only an answered `held` holds the close row: a helper that fails shows it, as before the delay.
 close_held() { [ "$(bash "$HERE/close-delay.sh" --instance "$inst" "$1" 2>/dev/null | cut -f3)" = held ]; }
 
