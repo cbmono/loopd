@@ -490,6 +490,24 @@ EOF2
     echo "       the owner promotes it with 'prom'. If the human approved it, commit as 'human'." >&2
     exit 3
   fi
+
+  # yoloKeepGuards: a human-only write
+  if ! gitx diff --cached --quiet -- ":(top)instance.config.json"; then
+    keep_guards="$(dirname "${BASH_SOURCE[0]:-$0}")/yolo-keep-guards.sh"
+    kg_head="$(bash "$keep_guards" --instance "$repo_root" --parsed)" || kg_head=""
+    if [ -n "$selected_index" ]; then
+      kg_index="$(GIT_INDEX_FILE="$selected_index" bash "$keep_guards" --instance "$repo_root" --index --parsed)" || kg_index=""
+    else
+      kg_index="$(bash "$keep_guards" --instance "$repo_root" --index --parsed)" || kg_index=""
+    fi
+    [ -n "$kg_head" ] && [ -n "$kg_index" ] || { kg_head="unread (committed)"; kg_index="unread (staged)"; }
+    if [ "$kg_head" != "$kg_index" ]; then
+      echo "error: role '$role' may not change yoloKeepGuards in instance.config.json" >&2
+      echo "       (committed: $kg_head, staged: $kg_index). The list of guards a bundle keeps" >&2
+      echo "       human under yolo is a human-only write: commit it as 'human'." >&2
+      exit 3
+    fi
+  fi
 fi
 
 # 'human' commits under the person's configured git name; agents under the role.

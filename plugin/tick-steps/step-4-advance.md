@@ -12,6 +12,11 @@ Skip another owner's project: core gate 3.
    On exit 1 or 2 write neither: add each line it prints as a `# Notes` line,
    `in-review not written: <pr> <state>` (`CONVENTIONS.md` → "Write back the result"). If it
    reported a blocker or died, set `status: blocked` with a `# Notes` reason.
+   **A `Q<n>` a role agent left open mid-work goes through
+   `${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh --apply <task-doc> "<entry>"` first**, by
+   step 2's rule for an escalated concern, in whatever status the round left: `auto` also
+   writes the `* <ISO 8601> next round: D<n> <recommendation>` note and the task is resumed
+   with it, never left `blocked` on that question; `escalate` leaves it the owner's.
    **Research tasks have no PRs and no agent** — leave their human-set status alone;
    don't mark them `blocked` for lacking a PR.
 
@@ -458,7 +463,7 @@ Skip another owner's project: core gate 3.
      | Exit | What it found | What you do |
      |---|---|---|
      | **0** | both tables agree | Record it: post one comment on the PR naming the criteria count and the checker's login, with `gh pr comment`, then pass the URL it prints to `${CLAUDE_PLUGIN_ROOT}/scripts/tick-delta.sh own <task-doc> <url>` so the next check does not wake on it. Clearance continues on the trailer as usual. |
-     | **1** | a row the worker marked `✓` and the checker marked `FAIL` | **ROUTE.** Run `${CLAUDE_PLUGIN_ROOT}/scripts/qa-disagreement.sh open <task-doc>` followed by the words after `disagreement:` on its stdout: exit 0 is the ONE `Q<n>` entry `AWAITING.md` renders (written, or already there), or `answered:` when the human already answered it at this head, which files nothing again; exit 1 means the checker's table is not at the head, so surface the PR as a 🔴 item quoting **both rows** verbatim. Do not adjudicate it. When `review-next.sh` answered `implementer-round` for this PR, resume the implementer with the checker's FAIL rows (same task, same PR); otherwise re-dispatch neither agent. |
+     | **1** | a row the worker marked `✓` and the checker marked `FAIL` | **ROUTE.** Run `${CLAUDE_PLUGIN_ROOT}/scripts/qa-disagreement.sh open <task-doc>` followed by the words after `disagreement:` on its stdout, then `--next <review-next.sh's answer for this PR>`: exit 0 is the ONE `Q<n>` entry `AWAITING.md` renders (written, or already there), or `answered:` when the human already answered it at this head, which files nothing again, or `fix-round:` — **the installed mode takes the fix round** (`implementer-round`, and `yoloKeepGuards` — absent ⇒ nothing kept — does not list `qa-disagreement`), so no owner row is filed; exit 1 means the checker's table is not at the head, so surface the PR as a 🔴 item quoting **both rows** verbatim. Do not adjudicate it. When `review-next.sh` answered `implementer-round` for this PR, resume the implementer with the checker's FAIL rows (same task, same PR); otherwise re-dispatch neither agent. |
      | **3** | the checker's table is malformed — a row with no verdict, or no command | Re-dispatch the `qa-reviewer` for that PR (its round, not a new one). |
      | **4** | the checker posted under the PR author's own login, with no trailer matching a recorded QA dispatch at this head | **ROUTE**, and say which limit it is: one `gh` login cannot evidence a second principal, and only the dispatch record above stands in for one. |
      | **2** | unknown — no table, or the two cannot be aligned | **HOLD.** Unknown is not permission. |
@@ -466,7 +471,8 @@ Skip another owner's project: core gate 3.
      A task that left `in-review` with a `QA disagreement on` entry still open gets
      `${CLAUDE_PLUGIN_ROOT}/scripts/qa-disagreement.sh clear <task-doc>` with no PR, in the same tick.
      **Any exit code this table does not name HOLDS.** A disagreement is the human's: the whole
-     point of a checker is that nobody reconciles the two tables downstream of it.
+     point of a checker is that nobody reconciles the two tables downstream of it. A
+     `fix-round:` reconciles nothing: the implementer fixes and QA reads the new head.
      **Run it on EVERY in-review PR, external review or not**: exit 1 writes the fail line
      the merge receipt refuses on, whatever cleared the review. Where an EXTERNAL reviewer
      cleared the head (a `REVIEWERS` vendor, route A or C of `review-clearance.sh`), the
