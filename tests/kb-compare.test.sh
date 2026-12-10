@@ -29,6 +29,8 @@ ok() {
 }
 has() { grep -qF -- "$2" <<<"$1" && echo yes || echo no; }
 kbsum() { ( cd "$1" && find knowledge "$AB_DIR" -type f -exec cksum {} + 2>/dev/null | LC_ALL=C sort ); }
+kbdiff() { LC_ALL=C comm -3 <(printf '%s\n' "$1") <(printf '%s\n' "$2") | awk '{ print "  kbdiff: " $NF }' | LC_ALL=C sort -u >&2; }
+same() { if [ "$1" = "$2" ]; then echo yes; else kbdiff "$1" "$2"; echo no; fi; }
 code() { grep -vE '^[[:space:]]*#' "$1"; }
 
 doc() { # <file> <type> <provenance> <title> <description> <lesson-line(s)> [extra frontmatter]
@@ -195,6 +197,13 @@ ok "build-kb-index.sh does not carry it"  "$(grep -c 'kb-compare' "$REPO/plugin/
 ok "the cataloguer prompt does not carry it" "$(grep -c 'kb-compare' "$REPO/plugin/agents/cataloguer.md")" 0
 ok "no write verb in its code"            "$(code "$CMP" | grep -cE 'git (add|commit|mv|rm|checkout|pull|fetch)|mkdir|mktemp| > *"|>>|tee |sed -i|\bmv |\brm ')" 0
 
+echo "== criteria 1, 9: a byte-identity mismatch names its paths on stderr =="
+KA="$(printf '1 1 a\n2 2 b\n3 3 c')"; KB="$(printf '1 1 a\n9 2 b\n4 4 d')"
+ok "kbdiff names the changed, removed and added paths" "$(kbdiff "$KA" "$KB" 2>&1 | tr -d ' ' | tr '\n' ,)" "kbdiff:b,kbdiff:c,kbdiff:d,"
+ok "…on stderr alone"                    "$(kbdiff "$KA" "$KB" 2>/dev/null | wc -c | tr -d ' ')" 0
+ok "same says no on a mismatch, naming it" "$(same "$KA" "$KB" 2>&1 >/dev/null | grep -c 'kbdiff: d')/$(same "$KA" "$KB" 2>/dev/null)" 1/no
+ok "…and yes, silently, on a match"      "$(same "$KA" "$KA" 2>&1)" yes
+
 echo "== criteria 1, 9: a run that FINDS a duplicate writes nothing =="
 cp "$CD/cand-merge-wording.md" "$TMP/keep.md"
 BEFORE="$(kbsum "$D")"
@@ -203,7 +212,7 @@ ok "…which git status cannot see"             "$(git status --porcelain --igno
 out="$("$CMP" "$CD/cand-merge-wording.md" 2>/dev/null)"; rc=$?
 ok "it proposes the merge"  "$rc/$(grep -c '^merge · worktree-remove-drops-ignored-files · timestamp=.* · cand-merge-wording · merge: ' <<<"$out")" 0/1
 ok "…and names the KB HEAD it read" "$(grep -c "kb bundle@$HEAD12" <<<"$out")" 1
-ok "EVERY file under knowledge/ is byte-identical, ignored ones too" "$([ "$BEFORE" = "$(kbsum "$D")" ] && echo yes || echo no)" yes
+ok "EVERY file under knowledge/ is byte-identical, ignored ones too" "$(same "$BEFORE" "$(kbsum "$D")")" yes
 ok "…and so is the candidate"  "$(cmp -s "$TMP/keep.md" "$CD/cand-merge-wording.md" && echo yes || echo no)" yes
 
 echo "== criteria 1, 9: a mounted KB is read as it stands, never pulled =="
@@ -223,7 +232,7 @@ ok "the fingerprint descends the mount's own gitdir" "$(grep -c "$AB_DIR/kb.git/
 out="$(cd "$M" && "$CMP" "$CD/cand-merge-wording.md" 2>/dev/null)"; rc=$?
 ok "the run over the mount finds the duplicate" "$rc/$(grep -c '^merge · worktree-remove-drops-ignored-files' <<<"$out")" 0/1
 ok "…and names the mount HEAD it read"          "$(grep -c "kb mount@$MHEAD" <<<"$out")" 1
-ok "every file in the mount and its gitdir is byte-identical" "$([ "$MB" = "$(kbsum "$M")" ] && echo yes || echo no)" yes
+ok "every file in the mount and its gitdir is byte-identical" "$(same "$MB" "$(kbsum "$M")")" yes
 ok "…so it did not pull the newer remote item"  "$([ -e "$M/knowledge/findings/remote-only.md" ] && echo yes || echo no)" no
 
 echo "pass=$pass fail=$fail"
