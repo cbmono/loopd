@@ -30,7 +30,8 @@
 #   3  no required set could be resolved — the merge authority is NOT exercisable
 #      here (this is the signal AUTONOMY.md's preflight surfaces to the human)
 #   4  this PR edits the declared list or a file of the merge gate itself (GATE_FILES) —
-#      changing the gate is a human call
+#      changing the gate is a human call, unless gate-file-grant.sh grants the loop that
+#      merge (its owning project's mode, never its core list); the receipt then names the paths
 #
 # Where review-clearance refuses with 1, 3, 4, 5 or 8 and no reviewer owns a required check,
 # `review-next.sh --clear` may still clear the review half: after the last round, or with
@@ -90,6 +91,8 @@ DECLARED_PATH=".github/required-checks.txt"
 # An entry ending in / gates every path under it.
 GATE_FILES="
 plugin/scripts/merge-permit.sh
+plugin/scripts/owning-project.sh
+plugin/scripts/gate-file-grant.sh
 plugin/scripts/resolve-autonomy.sh
 plugin/scripts/plugin-name.sh
 plugin/.claude-plugin/plugin.json
@@ -206,10 +209,18 @@ if [ -z "$checks_only" ]; then
     $0 in exact { print; next }
     { for (p in pre) if (index($0, p) == 1) { print; next } }' <(printf '%s\n' "$GATE_FILES") -)"
 fi
+gate_mark=()
 if [ -n "$gate_hit" ]; then
-  echo "refuse: PR $pr edits the merge gate itself ($(printf '%s' "$gate_hit" | tr '\n' ' ' | sed 's/ $//'))" >&2
-  echo "        — a human decision. Surface it; do not auto-merge." >&2
-  exit 4
+  gate_list="$(printf '%s' "$gate_hit" | tr '\n' ' ' | sed 's/ $//')"
+  gate_paths=(); while IFS= read -r g; do gate_paths+=("$g"); done <<<"$gate_hit"
+  if grant_why="$("$(dirname "${BASH_SOURCE[0]:-$0}")/gate-file-grant.sh" check --repo "$nwo" --pr "$pr_num" "${gate_paths[@]}" 2>/dev/null)"; then
+    echo "note: PR $pr edits the merge gate itself ($gate_list) — its project's mode lets the loop merge it" >&2
+    gate_mark=(--gate-files "$(IFS=,; printf '%s' "${gate_paths[*]}")")
+  else
+    echo "refuse: PR $pr edits the merge gate itself ($gate_list)" >&2
+    echo "        — a human decision${grant_why:+: $grant_why}. Surface it; do not auto-merge." >&2
+    exit 4
+  fi
 fi
 
 # --- source 1: platform-required set ----------------------------------------
@@ -589,5 +600,5 @@ echo "ok: $count required check(s) pass, a review clears PR $pr, and its body ca
 
 # The clearance record the PreToolUse hook reads offline (ai-bridge-v3/task-044). Written
 # after the answer is decided, and silent on any failure: it cannot change that answer.
-"$RECEIPT" record required-checks.sh \
+"$RECEIPT" record required-checks.sh ${gate_mark[@]+"${gate_mark[@]}"} \
   --repo "$nwo" --pr "$pr_num" --head "$head_sha" >/dev/null 2>&1 || true

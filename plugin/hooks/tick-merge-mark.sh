@@ -6,7 +6,9 @@
 # head, or a second failed post appends `merge marker failed <pr> <tick-id>` to the `# Notes` of
 # each task naming the PR, and exits 1. A marker already there, another session, no tick id, no
 # bundle, or gh saying `was already merged` (a merge before the tick's): nothing, exit 0. Reads
-# the merge command and its output only; never decides or blocks it.
+# the merge command and its output only; never decides or blocks it. A merge confirmed at a head
+# whose receipt marks a GATE_FILES hit also appends `loop merged gate-file PR <url> at <head>` to
+# those `# Notes` and writes its AB_GATE_MERGES mark (url, head, this plugin's VERSION).
 # Reasoning: facts-from-code/task-007.
 # Verified by tests/tick-merge-mark.test.sh.
 set -uo pipefail
@@ -88,13 +90,14 @@ names_pr() { # <task doc> <owner/repo> <number> — 0 when its frontmatter `pr:`
     | grep -Eq "/$re/pull/$3([^0-9]|$)"
 }
 rc=0
-failed() { # <url> <owner/repo> <number> <why>
-  local line="merge marker failed $1 $tick" t n=0
+N=0
+note() { # <owner/repo> <number> <line> — once on the `# Notes` of each task naming the PR; N counts them
+  local t; N=0
   for t in "$root"/projects/*/tasks/*.md; do
-    [ -f "$t" ] && names_pr "$t" "$2" "$3" || continue
-    n=$((n + 1))
-    grep -qF -- "$line" "$t" && continue
-    NOTE="* $(date -u +%Y-%m-%dT%H:%M:%SZ) $line" awk '
+    [ -f "$t" ] && names_pr "$t" "$1" "$2" || continue
+    N=$((N + 1))
+    grep -qF -- "$3" "$t" && continue
+    NOTE="* $(date -u +%Y-%m-%dT%H:%M:%SZ) $3" awk '
       BEGIN { l = ENVIRON["NOTE"] }
       { L[NR] = $0 }
       END {
@@ -108,8 +111,20 @@ failed() { # <url> <owner/repo> <number> <why>
         for (i = e + 1; i <= NR; i++) print L[i]
       }' "$t" > "$t.$$" && mv "$t.$$" "$t" || rm -f "$t.$$"
   done
-  echo "tick-merge-mark: $line — $4 (task docs: $n)" >&2
+}
+failed() { # <url> <owner/repo> <number> <why>
+  local line="merge marker failed $1 $tick"
+  note "$2" "$3" "$line"
+  echo "tick-merge-mark: $line — $4 (task docs: $N)" >&2
   rc=1
+}
+gate_merged() { # <url> <owner/repo> <number> <head> — the tick merged a PR whose receipt marks a GATE_FILES hit
+  local dir="$root/$AB_GATE_MERGES" v m
+  note "$2" "$3" "loop merged gate-file PR $1 at $4"
+  v="$(head -n1 "$SC/../VERSION" 2>/dev/null | tr -cd '0-9A-Za-z.-')"; v="${v:-unknown}"
+  mkdir -p "$dir" 2>/dev/null && { [ -e "$dir/.gitignore" ] || printf '*\n' > "$dir/.gitignore"; } || return 0
+  for m in "$dir"/*; do [ -f "$m" ] && [ "$(cut -f3 "$m" 2>/dev/null)" != "$v" ] && rm -f "$m"; done
+  printf '%s\t%s\t%s\n' "$1" "$4" "$v" > "$dir/$(printf '%s' "$2" | tr -c 'A-Za-z0-9._-' '_')_$3"
 }
 
 while read -r squash auto sha repo op; do
@@ -130,6 +145,9 @@ while read -r squash auto sha repo op; do
   [ "$state" = MERGED ] || { failed "$url" "$repo" "$num" "the post-merge read says $state"; continue; }
   sha="$(tr 'A-F' 'a-f' <<<"$sha")"
   [ "${head#"$sha"}" != "$head" ] || { failed "$url" "$repo" "$num" "the merged head $head is not the pinned $sha"; continue; }
+  if bash "$SC/clearance-receipt.sh" gate-files --bundle "$root" --repo "$repo" --pr "$num" --head "$head" >/dev/null 2>&1; then
+    gate_merged "$url" "$repo" "$num" "$head"
+  fi
   [ "$mark" = - ] || continue
   text="$(bash "$SC/merge-marker.sh" line "$tick")" || { failed "$url" "$repo" "$num" "no marker text"; continue; }
   gh pr comment "$url" --body "$text" >/dev/null 2>&1 </dev/null \

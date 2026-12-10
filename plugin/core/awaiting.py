@@ -25,6 +25,7 @@ MARKED = re.compile(
     r"^(unverified|stale|no design yet) |(?<![^\W\d_])wait(?![^\W\d_])", re.I | re.M
 )
 ESCAPED = re.compile(r"([\\`*_\[\]()<>|~!#])")
+DECISION = re.compile(r"D\d+:")
 PULL = re.compile(r"https://github\.com/[\w.-]+/([\w.-]+)/pull/(\d+)")
 LINKED = re.compile(
     r"(?P<url>https?://[^\s<>]+)"
@@ -185,7 +186,7 @@ def token(row: Row) -> str | None:
             return None
         return "prom" if row.verb == "prom" else "mrg"
     if row.verb == "review":
-        return "ok"
+        return "ok" if DECISION.match(judged) else None
     if row.verb in ("answer", "grant") and row.recommendation is not None:
         return "ans"
     return None

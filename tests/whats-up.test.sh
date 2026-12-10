@@ -248,11 +248,14 @@ echo "== every row ends with its exact reply; a shared reply adds one combined l
 T="$TMP/tok"; mkdir -p "$T/.loopd"; echo '{}' > "$T/instance.config.json"
 { printf '## 🔴 Awaiting you (16)\n'
   i=0; for v in 🧰:grant ⛔:unblock 👉:do ❓:answer 👀:review ✅:prom ✅:prom ✅:prom ✅:approve 🔀:merge ⏸:held ✅:prom 🏁:close ⏳:continue 📥:inputs ✅:prom; do
-    i=$((i + 1)); printf '* %s **%s** #%d — [T](/projects/p/tasks/t.md) · x\n' "${v%%:*}" "${v#*:}" "$i"; done; } > "$T/.loopd/AWAITING.md"
+    i=$((i + 1)); d=""; [ "${v#*:}" = review ] && d=" · D1: y"
+    printf '* %s **%s** #%d — [T](/projects/p/tasks/t.md)%s · x\n' "${v%%:*}" "${v#*:}" "$i" "$d"; done; } > "$T/.loopd/AWAITING.md"
 out="$(cd "$T" && PATH="$TMP/stub:$PATH" bash "$S" 2>&1)"
 tail_of() { sed -n "s/^- #$1 .* · x//p" <<<"$out"; }
 ok "grant, unblock and answer rows end with ans" "$(tail_of 1)|$(tail_of 2)|$(tail_of 4)" ' `ans 1`| `ans 2`| `ans 4`'
 ok "a review row ends with ok"               "$(tail_of 5)" ' `ok 5`'
+ok "a review row with no D<n> ends with nothing" \
+   "$(sed 's/ · D1: y//' "$T/.loopd/AWAITING.md" > "$T/.loopd/A2" && mv "$T/.loopd/A2" "$T/.loopd/AWAITING.md"; cd "$T" && PATH="$TMP/stub:$PATH" bash "$S" 2>&1 | grep -c '^- #5 .* · x$')" 1
 ok "a prom row ends with prom"               "$(tail_of 6)" ' `prom 6`'
 ok "a legacy approve row ends with prom too" "$(tail_of 9)" ' `prom 9`'
 ok "merge ends with mrg, close with cls"     "$(tail_of 10)|$(tail_of 13)" ' `mrg 10`| `cls 13`'

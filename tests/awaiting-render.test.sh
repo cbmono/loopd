@@ -843,5 +843,29 @@ ok "yolo with only a not-run receipt: a plain row"         "$(yrow "$Y" "$TMP/yo
 Y="$TMP/y6"; yfx "$Y" yolo yes "$RAN"; printf '* 2026-12-01T11:00:00Z refine: more · trigger: heavily-inferred\n' >> "$Y/projects/demo/tasks/task-001-a.md"
 ok "yolo with well-specified.sh exit 1: a plain row"       "$(yrow "$Y" "$TMP/yolo-cfg")" "refined & clean · [design](/projects/demo/design.md)"
 
+echo
+echo "== one review row per gate-file PR the tick merged, until an update installs it =="
+GF="$TMP/gate-merges"; inst "$GF"; : > "$GF/$AB_AWAITING"
+printf -- '---\ntype: Project\ntitle: "Demo"\nstatus: active\ndecisions:\n  - "D1: no cache"\n---\n' > "$GF/projects/demo/project.md"
+GVER="$(head -n1 "$REPO/plugin/VERSION")"; GH40=0123456789abcdef0123456789abcdef01234567
+gmark() { # <pr> <version>
+  mkdir -p "$GF/$AB_GATE_MERGES"
+  printf 'https://github.com/demo/app/pull/%s\t%s\t%s\n' "$1" "$GH40" "$2" > "$GF/$AB_GATE_MERGES/demo_app_$1"
+}
+grows() { bash "$SH" --instance "$GF" >/dev/null 2>&1; grep -c 'the loop merged this gate-file PR' "$GF/$AB_AWAITING"; }
+ok "no mark ⇒ no row" "$(grows)" 0
+gmark 7 "$GVER"; gmark 8 "$GVER"
+ok "two PRs merged under the running version ⇒ two rows" "$(grows)" 2
+ok "the row links the PR, names the head and says what to do" \
+   "$(grep -cF '— [app#7](https://github.com/demo/app/pull/7) · the loop merged this gate-file PR at 0123456 (recommended: read it before `/loopd:update` installs it)' "$GF/$AB_AWAITING")" 1
+ok "…as a review row" "$(grep -c '^\* 👀 \*\*review\*\* #[0-9]* — \[app#[78]\]' "$GF/$AB_AWAITING")" 2
+GBLOCK="$(bash "$REPO/plugin/scripts/needs-you-block.sh" --instance "$GF" --rows-only 2>/dev/null)"
+ok "…that takes no reply token, while the D<n> row keeps its ok" \
+   "$(grep -c 'gate-file PR.*`ok [0-9]*`$' <<<"$GBLOCK")/$(grep -c 'D1: no cache.*`ok [0-9]*`$' <<<"$GBLOCK")" "0/1"
+gmark 8 0.0.1
+ok "a mark an earlier version wrote ⇒ its row is gone" "$(grows)" 1
+printf 'not-a-url\t%s\t%s\n' "$GH40" "$GVER" > "$GF/$AB_GATE_MERGES/junk"
+ok "a mark that names no pull request renders nothing" "$(grows)" 1
+
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

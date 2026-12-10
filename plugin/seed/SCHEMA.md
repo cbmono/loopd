@@ -1098,6 +1098,18 @@ no matter what its `autonomy` field says.** Read it only when a project's `auton
 something other than `gated` — most ticks never need it. Either way the human opts in per
 project at creation; no agent escalates it.
 
+**A PR that edits the merge gate's own files (`GATE_FILES` in `scripts/required-checks.sh`)
+follows the mode too**, where `AUTONOMY.md` declares it with a `merges-gate-files: <mode>`
+line. `scripts/gate-file-grant.sh` is the one reader: it takes the owning project's
+`autonomy` from `project.md`'s frontmatter at the bundle's committed HEAD, through
+`scripts/owning-project.sh`, the resolver `merge-permit.sh` shares. **It never covers the
+core that decides the merge** — `deny-destructive.sh`, `merge-permit.sh`,
+`resolve-autonomy.sh`, `clearance-receipt.sh`, `gate-file-grant.sh`, `owning-project.sh`
+and `AUTONOMY.md` — nor `.github/required-checks.txt` where it is the source. A PR touching
+one, a `gated` project, an absent `AUTONOMY.md`, an unresolved bundle and owning projects in
+different modes all keep exit 4: the human merges. Each gate-file PR the loop merged shows
+one `👀 review` row in `AWAITING.md` until `/loopd:update` installs a different version.
+
 **There are exactly TWO places that file can be, and `scripts/resolve-autonomy.sh` is the
 one reader of both.** Nothing else may re-derive this; a second reader is a second answer
 to "may the loop merge without a human".

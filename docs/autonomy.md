@@ -125,6 +125,7 @@ The merge gate's first precondition is `scripts/required-checks.sh <pr>`.
 | a declared name no check reports | drift, not absence — refuse |
 | missing, pending or **skipped** | refuse |
 | the PR itself edits the list | a human decision — never auto-merged |
+| the PR edits a merge-gate file (`GATE_FILES`) | exit 4, a human decision — unless the owning project's mode holds the gate-file grant (`gate-file-grant.sh`; `AUTONOMY.md` → "A gate-file PR"), which never covers the core that decides the merge |
 | a required name that is a **reviewer's own check** | not settled by its bucket — handed to `review-clearance.sh` (below) |
 
 Declare only checks that **always run**. Configuring real branch protection later needs

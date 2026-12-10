@@ -169,9 +169,10 @@ for phrase in "always use the pm-loop" "always defer to subagents"; do
 done
 # Every row in the list produced a line, including the ones with nothing wrong. "Empty
 # output is a valid, reported answer" is the criterion; silence is the failure — except
-# clean-copy-rule, silent by design on a bundle with no .claude/settings.json (§9b), and
-# ledger-union, silent while the shard merges as union (§9e).
-n_rows="$(bash "$SH" check --list | grep -vc -e '^clean-copy-rule' -e '^ledger-union')"
+# clean-copy-rule, silent by design on a bundle with no .claude/settings.json (§9b),
+# ledger-union, silent while the shard merges as union (§9e), and gate-file-merges, silent
+# where no project holds the grant.
+n_rows="$(bash "$SH" check --list | grep -vc -e '^clean-copy-rule' -e '^ledger-union' -e '^gate-file-merges')"
 n_lines="$(printf '%s\n' "$OUT" | grep -cE '^(⚠|✓)')"
 ok "every row reported a verdict line"                     "$([ "$n_lines" -ge "$n_rows" ] && echo yes || echo no)" yes
 ok "…including the 'nothing to convert' one"               "$(printf '%s\n' "$OUT" | grep -c 'no symlinks outside repos/' | tr -d ' ')" 1
@@ -843,6 +844,27 @@ ok "the welcome skill ships"                                "$(yn test -f "$CMD"
 # instance, whoever owns it.
 ok "…and neither file hardcodes an org or a clone path" \
   "$(grep -c -E 'cbmono|/Users/|github\.com' "$SH" "$CMD" | awk -F: '{s+=$2} END {print s+0}')" 0
+
+echo
+echo "== gate-file-merges: one line where the loop holds that merge, none otherwise =="
+GI="$TMP/gate-inst"; mkdir -p "$GI/projects/alpha" "$GI/projects/beta"
+printf '{}\n' > "$GI/instance.config.json"
+git -C "$GI" init -q >/dev/null 2>&1
+gproj() { printf -- '---\ntype: Project\ntitle: "%s"\nautonomy: %s\n---\n' "$1" "$2" > "$GI/projects/$1/project.md"; }
+gsave() { git -C "$GI" add -A >/dev/null 2>&1; git -C "$GI" -c user.email=t@example.com -c user.name=t commit -q -m fixture >/dev/null 2>&1; }
+gcap() { printf '# Mode: `yolo`\n## Merge under `yolo`\nmerges-gate-files: yolo\n' > "$GI/AUTONOMY.md"; }
+gout() { CLAUDE_CONFIG_DIR="$TMP/gate-cfg" bash "$SH" check --style plain --instance "$GI" --template "$TPL" 2>&1 | grep '^✓ gate-file merges: '; }
+ok "the row is gate-file-merges|note|no" "$(bash "$SH" check --list | grep -c "^gate-file-merges	note	no$")" 1
+gproj alpha yolo; gproj beta gated; gcap; gsave
+ok "a yolo project and the capability file ⇒ one line" "$(gout | grep -c .)" 1
+ok "…naming the project, the core list and nothing gated" \
+   "$(gout)" "✓ gate-file merges: the loop merges a gate-file PR of alpha itself, outside the 7 core paths \`gate-file-grant.sh core\` lists"
+gproj alpha gated; gsave
+ok "every project gated ⇒ no line" "$(gout | grep -c .)" 0
+gproj alpha yolo
+ok "yolo in the working tree only ⇒ no line" "$(gout | grep -c .)" 0
+gsave; rm -f "$GI/AUTONOMY.md"
+ok "a yolo project, no AUTONOMY.md (companion uninstalled) ⇒ no line" "$(gout | grep -c .)" 0
 
 printf '\npass=%s fail=%s\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
