@@ -13,6 +13,7 @@ set -uo pipefail
 unset CDPATH
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
+. "$HERE/lib/parked-note.sh" || exit 2
 usage() { sed -n '5,7p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "park-session: python3 is required" >&2; exit 2; }
 [ $# -ge 2 ] || usage
@@ -39,13 +40,6 @@ def notes():
     end = next((i for i in range(at + 1, len(lines)) if lines[i].startswith("# ")), len(lines))
     return [l for l in lines[at + 1:end] if l.strip()]
 PARK = re.compile(r"^[-*] (\S+) parked: ")
-def is_blocker(l):
-    return bool(PARK.match(l)) or l.startswith("- **Stalled ") or "resume launched; session id unresolved" in l
-def current():
-    last = None
-    for l in notes():
-        if re.match(r"^[-*] \S+ by [^:]+: unblocked — ", l) or is_blocker(l): last = l
-    return last if last and PARK.match(last) else None
 def returned():
     found = None
     for l in notes():
@@ -58,8 +52,6 @@ if op == "pr-empty":
     p = next((i for i in range(1, close) if lines[i].startswith("pr:")), None)
     items = [] if p is None else [lines[p][3:].strip().strip("[]").strip()] + [l for l in lines[p + 1:close] if re.match(r"\s+- ", l)]
     sys.exit(1 if any(x not in ("", "null", "~") for x in items) else 0)
-if op == "current":
-    c = current(); print(c or ""); sys.exit(0 if c else 1)
 if op == "returned":
     r = returned(); print(r or ""); sys.exit(0 if r else 1)
 if op == "write":  # <status> <note> [<pr-url>]
@@ -135,7 +127,7 @@ case "$mode" in
     write blocked "$line"; echo "$line" ;;
   note)
     [ $# -eq 0 ] || usage
-    doc_py current ;;
+    parked_note "$doc" ;;
   recheck)
     [ $# -eq 0 ] || usage
     st="$(doc_py field status)"; [ "${st%% *}" = ready ] || exit 0

@@ -90,8 +90,7 @@ X="- **Stalled 2/2 rounds on the same blocker** — CI red"
 task g blocked "[]" "$P"$'\n'
 ok "a parked note that is the newest blocker is current" "$(bash "$PS" note "$T/g.md")" "$P"
 task g blocked "[]" "$P"$'\n'"$U"$'\n'"$X"$'\n'
-ok "a parked note before an unblock and a stall escalation is stale" "$(bash "$PS" note "$T/g.md"; echo $?)" "
-1"
+ok "a parked note before an unblock and a stall escalation is stale" "$(bash "$PS" note "$T/g.md"; echo $?)" "1"
 
 echo "== 4. build-awaiting.sh: the unblock row (D49, D50) =="
 task h blocked "[]" "$P"$'\n'; task i blocked; task g blocked "[]" "$P"$'\n'"$U"$'\n'"$X"$'\n'

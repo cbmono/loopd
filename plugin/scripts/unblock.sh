@@ -4,7 +4,7 @@
 #
 #   Usage: unblock.sh [--instance DIR] [--no-publish] <task-doc> [--decision | --grant <words>...]
 #
-# No --decision: print the current `parked:` note (park-session.sh), else last_blocker, and the
+# No --decision: print the current `parked:` note (lib/parked-note.sh), else last_blocker, and the
 # escalation note, write nothing. With one: a
 # `# Notes` line stamped `by <login>`, stall_count 0, status ready, committed as the human.
 # --grant: only the `grant — (at <status>) …` line, on any status, committed and pushed the same way.
@@ -19,6 +19,7 @@ usage() { sed -n '5p' "$0" >&2; exit 2; }
 refuse() { echo "$*"; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "unblock: python3 is required" >&2; exit 2; }
 . "$HERE/lib/rerender-awaiting.sh" || exit 2
+. "$HERE/lib/parked-note.sh" || exit 2
 
 inst="."; doc=""; decided=0; kind=unblocked; words=(); nopub=0
 while [ $# -gt 0 ]; do
@@ -60,7 +61,7 @@ status="$(fm status)"
 
 if [ "$decided" -eq 0 ]; then
   echo "$task is blocked."
-  parked="$(bash "$HERE/park-session.sh" note "$doc" 2>/dev/null)" || parked=""
+  parked="$(parked_note "$doc" 2>/dev/null)" || parked=""
   echo "Last blocker: ${parked:-$(fm last_blocker)}"
   note="$(grep -E '^- \*\*Stalled [0-9]+/[0-9]+ rounds' "$doc" | tail -n1)"
   echo "Escalation: ${note:-none recorded}"
