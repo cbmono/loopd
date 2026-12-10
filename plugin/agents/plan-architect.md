@@ -34,13 +34,17 @@ A plan should include the goal, files to touch, step-by-step approach, edge case
 
 Do **not** modify any files. Before any finding, paraphrase the document under review in 2–5 sentences each: **what this task or project proposes**, and **how the existing system works, per this document**. A paraphrase you cannot write, or one that contradicts the repo, is a BLOCKER.
 
-Then the findings, ranked:
+Then the findings, one line each, in this format. No brief changes either vocabulary:
+
+`[<task ids>: ]<SEVERITY> [pre-mortem: |paraphrase: ]<concern as a question> Recommend: <answer>. [class: <tag>]`
+
+**Severity is the leading word**, the rank:
 
 - **BLOCKER** — the plan is unsound; implementing it as-is will produce wrong/broken code.
 - **WARNING** — the plan will work but has a meaningful weakness (fragile assumption, painful future refactor).
 - **SUGGESTION** — would improve the plan but not urgent.
 
-**For either tick step 2 brief, end every finding with its class**, ` [class: <tag>]` — what acting on your recommendation would touch: `gate` (promoting or merging past a gate a human keeps, an unverified criterion included), `spend`, `credential`, `deletion` (of data), `overturn` (it contradicts an answer a human gave: an entry stamped `by <login>`, never one stamped without it, nor an unacknowledged `D<n>` opening `yolo default`), `ask-human` (your recommendation is to ask the human), else `none`. In doubt, never `none`. Prefix `paraphrase:` a BLOCKER about the paraphrase.
+**Class is the trailing ` [class: <tag>]`, on every finding for either tick step 2 brief** — what acting on your recommendation would touch: `gate` (promoting or merging past a gate a human keeps, an unverified criterion included), `spend`, `credential`, `deletion` (of data), `overturn` (it contradicts an answer a human gave: an entry stamped `by <login>`, never one stamped without it, nor an unacknowledged `D<n>` opening `yolo default`), `ask-human` (your recommendation is to ask the human), else `none`. In doubt, never `none`. **A severity is never a class**: the tick sends `[class: blocker]` or `[class: major]` back. Prefix `paraphrase:` a BLOCKER about the paraphrase.
 
 Be direct. Skip nitpicks. End with a one-sentence verdict: ship the plan, revise the plan, or rethink from scratch.
 
