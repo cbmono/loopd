@@ -161,6 +161,8 @@ rc=2"
 ok "--decide: an unrunnable state passes to the next" \
   "$("$S/review-next.sh" --decide rc=3 crr=0 qar=1 crd=0 qad=0 thr=0 rk=list mode=first rv=a:3:unrunnable rv=b:3:no 2>&1 | tr '\n' ' ')" \
   "review-next: no review at this head; b is the first available in list order: post its trigger once request-review "
+ok "--decide: every reviewer gone and the QA round spent at an earlier head -> hold" \
+  "$("$S/review-next.sh" --decide rc=3 crr=0 qar=1 crd=0 qad=1 qhead=no thr=0 rk=list mode=first rv=a:3:expired rv=b:3:unrunnable 2>/dev/null)" hold
 
 echo "== tick-delta.sh times only an asked reviewer in first mode =="
 TB="$TMP/inst"; URL="https://github.com/example-org/example-repo/pull/1"
