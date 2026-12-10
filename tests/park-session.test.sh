@@ -83,6 +83,56 @@ for c in "in-review|[]" "in-progress|[$URL]" "blocked|[]"; do
 done
 ok "park takes only a full exit of 1 or 2" "$(bash "$PS" park "$T/a.md" 0 "$SID" 2>/dev/null; echo $?)" 2
 
+echo "== 2b. park reads only pr:'s own region =="
+taskl() { # <name> <pr line> [<pr block>] — later keys carry block lists
+  printf -- '---\ntype: Task\ntitle: "%s"\nstatus: in-progress\ntarget_repo: o/r\nworktree: /wt/%s\nbranch: fix/%s\n%s\n%sanswered_questions:\n  - "Q1: x --- y"\ndepends_on:\n  - task-001\nsession: %s\n---\n\n# Notes\n\n' \
+    "$1" "$1" "$1" "$2" "${3:+$3$'\n'}" "$SID" > "$T/$1.md"; }
+: > "$S/list.open"
+taskl ra 'pr: []'
+out="$(bash "$PS" park "$T/ra.md" 2 "$SID")"; rc=$?
+ok "pr: [] then answered_questions: and depends_on: lists parks" "$rc|$(fm ra status)|$(grep -c ' parked: ' "$T/ra.md")" "0|blocked|1"
+ok "…and leaves the later lists as they were" "$(grep -c '^  - "Q1: x --- y"$' "$T/ra.md")|$(grep -c '^  - task-001$' "$T/ra.md")" "1|1"
+for c in 'pr:|' 'pr: [""]|' "pr: ['']|" 'pr: [] # note|' 'pr:|  - ""' 'pr: null|' 'pr: [ "" ]  # https://github.com/o/r/pull/9|'; do
+  taskl rb "${c%%|*}" "${c#*|}"
+  bash "$PS" park "$T/rb.md" 2 "$SID" >/dev/null; rc=$?
+  ok "empty ${c%%|*} ${c#*|} parks" "$rc|$(fm rb status)" "0|blocked"
+done
+refuses() { # <label> <pr line> [<pr block>]
+  taskl rc "$2" "${3:-}"; local before; before="$(cksum < "$T/rc.md")"
+  bash "$PS" park "$T/rc.md" 2 "$SID" >/dev/null; local rc=$?
+  ok "$1 refuses, unchanged" "$rc|$([ "$(cksum < "$T/rc.md")" = "$before" ] && echo same)" "1|same"; }
+refuses "a block - <url>" 'pr:' "  - $URL"
+refuses "a flow [<url>]" "pr: [$URL]"
+refuses "a flow [\"\", <url>]" "pr: [\"\", \"$URL\"]"
+refuses "a block - \"\" then - <url>" 'pr:' "  - \"\""$'\n'"  - $URL"
+
+echo "== 2c. a gone session is parked, with or without a draft from branch: =="
+listing bbbbbbbb-0000-0000-0000-000000000000 done
+cat > "$S/list.all" <<EOF
+$URL OPEN
+EOF
+echo "$URL draft" > "$S/list.open"; echo pass > "$S/bucket"
+taskl ga 'pr: []'
+ok "the scenario: agent-sessions.sh full exit 2, check-dispatch.sh exit 5" \
+   "$(bash "$SC/agent-sessions.sh" full "$SID" >/dev/null 2>&1; echo $?)|$(bash "$SC/check-dispatch.sh" "$T/ga.md" >/dev/null 2>&1; echo $?)" "2|5"
+bash "$PS" park "$T/ga.md" 2 "$SID" >/dev/null; rc=$?
+ok "an unrecorded draft from branch: parks, the note names it draft with checks" \
+   "$rc|$(fm ga status)|$(grep -cE "$GRAMMAR" "$T/ga.md")|$(grep -c " $URL draft · checks pass$" "$T/ga.md")" "0|blocked|1|1"
+out="$(bash "$PS" note "$T/ga.md")"; rc=$?
+ok "…and note prints it" "$out|$rc" "$(grep -E "$GRAMMAR" "$T/ga.md")|0"
+: > "$S/list.all"; : > "$S/list.open"
+taskl gb 'pr: []'
+ok "the scenario: full exit 2, check-dispatch.sh exit 1" \
+   "$(bash "$SC/agent-sessions.sh" full "$SID" >/dev/null 2>&1; echo $?)|$(bash "$SC/check-dispatch.sh" "$T/gb.md" >/dev/null 2>&1; echo $?)" "2|1"
+bash "$PS" park "$T/gb.md" 2 "$SID" >/dev/null; rc=$?
+ok "an empty pr: and no PR from branch: parks with a PR-less note" \
+   "$rc|$(fm gb status)|$(grep -c " parked: agent-sessions.sh full exit 2 on $SID$" "$T/gb.md")" "0|blocked|1"
+mkdir -p "$B/.loopd"; : > "$B/.loopd/AWAITING.md"; : > "$TMP/aw.md"
+bash "$SC/build-awaiting.sh" --instance "$B" --out "$TMP/aw.md" >/dev/null 2>&1
+ok "…and renders the existing unblock row" \
+   "$(grep -c '^\* ⛔ \*\*unblock\*\* — \[gb\](/projects/p/tasks/gb.md) · blocked — run `/loopd:answer <task path>` with your decision$' "$TMP/aw.md")" 1
+listing "$SID" done
+
 echo "== 3. note: only a current parked note (D50) =="
 P="- 2026-12-09T12:00:00Z parked: agent-sessions.sh full exit 2 on $SID · $URL draft · checks fail"
 U="- 2026-12-09T13:00:00Z by example-user-007: unblocked — fresh round"

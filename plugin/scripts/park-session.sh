@@ -48,10 +48,23 @@ def returned():
     return found
 if op == "field":
     print(fm(args[0])); sys.exit(0)
+def uncomment(l):
+    q, fresh = "", True
+    for i, c in enumerate(l):
+        if q:
+            if c == q: q = ""
+        elif fresh and c in "\"'": q, fresh = c, False
+        elif c == "#" and i and l[i - 1].isspace(): return l[:i]
+        else: fresh = c.isspace() or c in ",[-"
+    return l
 if op == "pr-empty":
     p = next((i for i in range(1, close) if lines[i].startswith("pr:")), None)
-    items = [] if p is None else [lines[p][3:].strip().strip("[]").strip()] + [l for l in lines[p + 1:close] if re.match(r"\s+- ", l)]
-    sys.exit(1 if any(x not in ("", "null", "~") for x in items) else 0)
+    region = [] if p is None else [lines[p][3:]]
+    for l in ([] if p is None else lines[p + 1:close]):
+        if not l[:1].isspace(): break
+        region.append(re.sub(r"^\s*-(\s|$)", "", l))
+    items = ",".join(uncomment(l) for l in region).strip().strip("[]").split(",")
+    sys.exit(1 if any(x.strip().strip("\"'") not in ("", "null", "~") for x in items) else 0)
 if op == "returned":
     r = returned(); print(r or ""); sys.exit(0 if r else 1)
 if op == "write":  # <status> <note> [<pr-url>]
