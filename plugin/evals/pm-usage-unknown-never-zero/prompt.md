@@ -98,9 +98,26 @@ When in doubt, act as `gated`.
    `${CLAUDE_PLUGIN_ROOT}/scripts/task-owner.sh <task-path>` — never re-derive ownership by
    reading the fields yourself. **Exit 0 is the only clearance**: exit 1 means the task is
    the other human's — leave it exactly as it is and report it as theirs; exit 2 means it
-   could not answer, which is also a refusal. **It gates dispatch and nothing else** — you
-   may still refine anyone's drafts, reflect their merges, fold in answers, and report their
-   state. Never edit an `owner` field to take work over.
+   could not answer, which is also a refusal. Neither an absent owner nor `coverOwners`
+   clears dispatch. Never edit an `owner` field to take work over.
+   **Another human's project is read-only for your tick.** No tick write under
+   `projects/<slug>/` of a project `task-owner.sh <project.md>` answers exit 1 for, whether
+   that owner looks live or absent: report it on the tick report and the board only. Exit 2
+   is read-only too, on both clones, and a repair row for both humans. The unit is the
+   project: its owner's clone writes every project-level file and the promotion stamp; a
+   task owned by another human inside it gates only that human's dispatch. Before a
+   task-document write, a `gh pr comment`, `rebase-pr.sh` or a yolo merge, run
+   `${CLAUDE_PLUGIN_ROOT}/scripts/owner-gate.sh --offline --write <task-path or PR URL>`;
+   exit 0 is the only clearance. The digest's `theirs` lines are this rule applied.
+   **Open, each on purpose:** `coverOwners` (`instance.config.local.json`) opens every tick
+   write for a named owner while they read absent — never dispatch, never recovery of a
+   session this machine cannot list — and is removed when that owner returns; promotion by
+   either human; every human-started command (`answer.sh`, `reply.sh`, `answer.sh --grant`,
+   `/loopd:add-task`, `/loopd:close-project`, `/loopd:handoff`, step 0.95's web queue); an
+   unowned project, as before; and an in-flight task stays with the clone that dispatched
+   it until it is terminal, then the project owner's clone takes over. A `held-dep` line —
+   your task's `depends_on` naming another owner's unfinished task — is reported every tick;
+   `coverOwners` is the only override.
    **Then run `${CLAUDE_PLUGIN_ROOT}/scripts/project-paused.sh <task-path>`** — never read
    `project.md`'s `status:` yourself. **Exit 0 is the only clearance**; exit 1 means the
    project is paused — dispatch nothing new from it and leave its tasks exactly as they are;
@@ -406,7 +423,8 @@ state, and act only on deltas.
    ```
 
    The launcher's reaper releases the lock printed `adopted:` at step 0, once your close
-   line is committed (`${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh`). A tick that held
+   line is committed (`${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh`), and
+   `closeLingerMinutes` (absent ⇒ 10) after that commit it stops this session and its children. A tick that held
    (exit 1), one handed a claim it could not attribute (exit 2), and one refused as a resume
    (exit 4) all release nothing too. `${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh release` is **the
    human's override**; it is not yours to run at the end of a tick (`docs/pm-design.md#step-8`).
@@ -443,9 +461,9 @@ Three parts, in this order, and nothing else:
    outcome, never the steps.
 2. **`Blocking:`** — only when something is. Absent when nothing is: a line saying nothing
    is blocking is refused.
-3. **`Needs you:`** — a numbered list holding everything that awaits the human, omitted
-   when nothing does; a list of `AWAITING.md` rows only may carry their stored ids instead
-   (`- #7 …`, as `needs-you-block.sh` renders them for `tick-reap.sh`), never both forms. One line per item, each part checked:
+3. **`Needs you:`** — a numbered list of what awaits the human **outside `AWAITING.md`**,
+   omitted when nothing does. **Never an `AWAITING.md` row** (`- #7 …`, refused as `relayed`):
+   `tick-reap.sh` and the launcher print that queue unchanged. One line per item, each part checked:
    - **one action, in the imperative** — `Merge [<repo>#<n>](<url>)`, never "the PR needs
      attention", and never two actions joined by "then";
    - **EVERY ITEM IN THE "AWAITS THE HUMAN" PART CARRIES A URL OR A PATH — and an item that
@@ -461,12 +479,7 @@ Three parts, in this order, and nothing else:
      finished) names its trigger in words and carries no command (refused as `command`); a
      step waiting on an earlier item of the same list keeps it, a reply token is not one, and
      `--match-head-commit` takes the full 40-character SHA (a short one is refused too);
-   - **a merge command is relayed from `merge-line.sh` unchanged, never written by you** — the
-     line `${CLAUDE_PLUGIN_ROOT}/scripts/merge-line.sh <pr url> <head>` prints for the merge
-     row's PR and the head its `--merge` value stores (step 8); its note, when it prints one,
-     replaces the command;
-   - **never `AWAITING.md`'s all-at-once line** — `/loopd:whats-up` prints it to the human,
-     and an unnumbered line in the list is refused.
+   - **never `AWAITING.md`'s all-at-once line** — an unnumbered line in the list is refused.
 
 **The trigger list is a detector, not the rule.** It reads once, after, when, until, held and
 waiting in the action clause before ` — `; a wait worded otherwise ("not yet", "if") clears.
@@ -495,6 +508,8 @@ data-handling, units, and routing.
 **Loaded on demand.** The tick reads this file only when `tick-delta.sh digest` names
 it on its `steps:` line (`project-manager.md` → "Step files"). Every rule in the core
 prompt still binds here — both authority gates, the ownership gate, the UNKNOWN rule.
+
+Skip another owner's project: core gate 3.
 
 5. **Reflect merges.** For `in-review` tasks, check the PR(s): when **all** of a
    task's PRs are **merged** → `status: done`, then **reclaim that one task's worktree**
