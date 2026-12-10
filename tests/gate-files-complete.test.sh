@@ -191,13 +191,29 @@ ok "an entry nothing reaches is named unjustified" "$(grep -c '^UNJUSTIFIED plug
 echo "== this repo =="
 reached="$(walk "$REPO")"
 for f in plugin/scripts/resolve-autonomy.sh plugin/.claude-plugin/plugin.json .claude-plugin/marketplace.json \
-         plugin-yolo/companion/AUTONOMY.md plugin/scripts/bundle-paths.sh plugin/scripts/qa-dispatch.sh; do
+         plugin-yolo/companion/AUTONOMY.md plugin/scripts/bundle-paths.sh plugin/scripts/qa-dispatch.sh \
+         plugin/scripts/gate-file-grant.sh plugin/scripts/owning-project.sh; do
   ok "the walk reaches $f" "$(grep -cFx "$f" <<<"$reached")" 1
 done
 ok "the walk reaches no prompt file tests/prompt-budget.test.sh budgets" "$(grep -cE '^plugin/(agents|skills|tick-steps|seed)/' <<<"$reached")" 0
 out="$(check_tree "$REPO")"; rc=$?
 [ -z "$out" ] || printf '        %s\n' "$out"
 ok "every file the merge path reaches is in GATE_FILES, every entry justified" "$rc" 0
+
+echo "== the gate-file grant: its readers are gate files, and its core is never delegated =="
+core="$(bash "$REPO/plugin/scripts/gate-file-grant.sh" core)"
+ok "every core path is a GATE_FILES entry" "$(grep -cvxF -f <(gates "$REPO") <<<"$core")" 0
+for f in plugin/scripts/gate-file-grant.sh plugin/scripts/owning-project.sh plugin/scripts/merge-permit.sh \
+         plugin/scripts/resolve-autonomy.sh plugin/scripts/clearance-receipt.sh plugin/hooks/deny-destructive.sh \
+         plugin-yolo/companion/AUTONOMY.md; do
+  ok "the core holds $f" "$(grep -cxF "$f" <<<"$core")" 1
+done
+ok "AUTONOMY.md declares the grant on its own line" "$(grep -cx 'merges-gate-files: yolo' "$REPO/plugin-yolo/companion/AUTONOMY.md")" 1
+for f in plugin-yolo/companion/AUTONOMY.md plugin/seed/SCHEMA.md; do
+  for p in $core; do
+    ok "$f names core path ${p##*/}" "$(grep -cF -- "${p##*/}" "$REPO/$f" | awk '{ print ($1 > 0) }')" 1
+  done
+done
 
 echo "== a yolo merge unknown twice at one head is the owner's (D3): the rule is in both files the tick reads =="
 says() { tr -s '[:space:]' ' ' < "$1" | grep -cF -- "$2"; }

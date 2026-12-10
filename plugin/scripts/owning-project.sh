@@ -4,19 +4,22 @@
 # The ONE resolver merge-permit.sh and gate-file-grant.sh share.
 #
 #   owning-project.sh --bundle DIR --repo O/R --pr N [--committed]
+#   owning-project.sh --bundle DIR --modes [--committed]
 #
-# Prints `<mode><TAB><owning project slugs>`. Only a task's frontmatter `pr:` owns a PR, and only
-# project.md's frontmatter `autonomy:` sets the mode (absent: `gated`). `--committed` reads that
-# frontmatter at the bundle's committed HEAD, where an unreadable project.md is `gated`.
+# Prints `<mode><TAB><owning project slugs>`; `--modes` prints `<mode><TAB><slug>` per project.
+# Only a task's frontmatter `pr:` owns a PR, and only project.md's frontmatter `autonomy:` sets
+# the mode (absent: `gated`). `--committed` reads that frontmatter at the bundle's committed HEAD,
+# where an unreadable project.md is `gated`.
 # Exit: 0 one mode · 1 no owner, or owners in different modes, one line saying why · 2 usage.
 # Reasoning: loopd-orchestration-cost-and-consistency/task-013. Verified by tests/subagent-merge-yolo.test.sh.
 set -uo pipefail
 unset CDPATH
 
-bundle=""; repo=""; pr=""; committed=""
+bundle=""; repo=""; pr=""; committed=""; all=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --committed) committed=yes; shift ;;
+    --modes) all=yes; shift ;;
     --bundle|--repo|--pr)
       [ $# -ge 2 ] || { echo "owning-project: $1 needs a value" >&2; exit 2; }
       case "$1" in --bundle) bundle="$2" ;; --repo) repo="$2" ;; --pr) pr="$2" ;; esac
@@ -26,8 +29,10 @@ while [ $# -gt 0 ]; do
 done
 [ -n "$bundle" ] && [ -f "$bundle/instance.config.json" ] || {
   echo "owning-project: --bundle must name a bundle root" >&2; exit 2; }
-case "$repo" in */*) ;; *) echo "owning-project: --repo must be <owner>/<name>" >&2; exit 2 ;; esac
-case "$pr" in ''|*[!0-9]*) echo "owning-project: --pr must be a number" >&2; exit 2 ;; esac
+if [ -z "$all" ]; then
+  case "$repo" in */*) ;; *) echo "owning-project: --repo must be <owner>/<name>" >&2; exit 2 ;; esac
+  case "$pr" in ''|*[!0-9]*) echo "owning-project: --pr must be a number" >&2; exit 2 ;; esac
+fi
 
 repo_re="$(printf '%s' "$repo" | sed 's/[.+*?^$|]/\\&/g')"
 names_pr() { # <task doc> — 0 when its `pr:` field carries this PR's URL
@@ -44,6 +49,25 @@ mode_of() { # stdin: a project.md -> its frontmatter `autonomy:`, lower-cased
     | tr 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' 'abcdefghijklmnopqrstuvwxyz'
 }
 
+project_mode() { # <slug> -> its mode, `gated` when it names none
+  local m
+  if [ -n "$committed" ]; then
+    m="$(git -C "$bundle" show "HEAD:./projects/$1/project.md" 2>/dev/null | mode_of)"
+  else
+    m="$(mode_of < "$bundle/projects/$1/project.md" 2>/dev/null)"
+  fi
+  printf '%s' "${m:-gated}"
+}
+
+if [ -n "$all" ]; then
+  for proj in "$bundle"/projects/*/project.md; do
+    [ -f "$proj" ] || continue
+    slug="${proj%/project.md}"; slug="${slug##*/}"
+    printf '%s\t%s\n' "$(project_mode "$slug")" "$slug"
+  done
+  exit 0
+fi
+
 modes=""; owners=""
 for task in "$bundle"/projects/*/tasks/*.md; do
   [ -f "$task" ] || continue
@@ -51,12 +75,7 @@ for task in "$bundle"/projects/*/tasks/*.md; do
   proj="${task%/tasks/*}"; slug="${proj##*/}"
   case " $owners " in *" $slug "*) continue ;; esac
   owners="${owners:+$owners }$slug"
-  if [ -n "$committed" ]; then
-    mode="$(git -C "$bundle" show "HEAD:./projects/$slug/project.md" 2>/dev/null | mode_of)"
-  else
-    mode="$(mode_of < "$proj/project.md" 2>/dev/null)"
-  fi
-  [ -n "$mode" ] || mode="gated"
+  mode="$(project_mode "$slug")"
   case " $modes " in *" $mode "*) ;; *) modes="${modes:+$modes }$mode" ;; esac
 done
 

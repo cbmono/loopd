@@ -5,6 +5,8 @@
 #
 #   gate-file-grant.sh check  --repo O/R --pr N [--bundle DIR] <gate path the PR changes>...
 #   gate-file-grant.sh verify --repo O/R --pr N [--bundle DIR]
+#   gate-file-grant.sh projects [--bundle DIR]     the projects whose mode holds the grant; 1 when none
+#   gate-file-grant.sh core                        the paths no mode's grant covers
 #
 # `verify`: the AUTONOMY.md resolve-autonomy.sh prints carries `merges-gate-files: <mode>` for the
 # one mode every owning project has in its frontmatter at the bundle's committed HEAD.
@@ -30,10 +32,14 @@ plugin-yolo/companion/AUTONOMY.md
 "
 
 refuse() { printf '%s\n' "$1"; exit 1; }
-usage() { sed -n '6,7p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '6,9p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 mode="${1:-}"; [ $# -gt 0 ] && shift
-case "$mode" in check|verify) ;; *) usage ;; esac
+case "$mode" in
+  check|verify|projects) ;;
+  core) [ $# -eq 0 ] || usage; grep . <<<"$CORE"; exit 0 ;;
+  *) usage ;;
+esac
 bundle=""; repo=""; pr=""; paths=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -45,9 +51,13 @@ while [ $# -gt 0 ]; do
     *) [ "$mode" = check ] || usage; paths+=("$1"); shift ;;
   esac
 done
-case "$repo" in */*) ;; *) usage ;; esac
-case "$pr" in ''|*[!0-9]*) usage ;; esac
-[ "$mode" = verify ] || [ "${#paths[@]}" -gt 0 ] || usage
+if [ "$mode" = projects ]; then
+  [ -z "$repo$pr" ] || usage
+else
+  case "$repo" in */*) ;; *) usage ;; esac
+  case "$pr" in ''|*[!0-9]*) usage ;; esac
+fi
+[ "$mode" != check ] || [ "${#paths[@]}" -gt 0 ] || usage
 
 core_hit=""
 for p in ${paths[@]+"${paths[@]}"}; do
@@ -75,6 +85,12 @@ autonomy_file="$("$RESOLVE_AUTONOMY" --bundle "$bundle" 2>/dev/null)" || autonom
   refuse "no AUTONOMY.md — the yolo companion is not installed, so every project is \`gated\`"
 
 [ -x "$OWNER" ] || refuse "owning-project.sh is missing, so no owning project can be resolved"
+if [ "$mode" = projects ]; then
+  granted="$("$OWNER" --bundle "$bundle" --modes --committed 2>/dev/null | while IFS=$'\t' read -r pmode slug; do
+    grep -qFx -- "merges-gate-files: $pmode" "$autonomy_file" && printf '%s\n' "$slug"; done)"
+  [ -n "$granted" ] || refuse "no project is in a mode $autonomy_file lets merge a gate-file PR"
+  printf '%s\n' "$granted"; exit 0
+fi
 own="$("$OWNER" --bundle "$bundle" --repo "$repo" --pr "$pr" --committed 2>/dev/null)" \
   || refuse "${own:-no owning project resolves for $repo#$pr}"
 pmode="${own%%$'\t'*}"; owners="${own#*$'\t'}"

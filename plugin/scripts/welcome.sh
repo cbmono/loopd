@@ -136,7 +136,8 @@ memory-stale|human|no
 ts-lsp-binary|human|no
 state-prune|human|no
 agent-budget|human|no
-python-core|note|no'
+python-core|note|no
+gate-file-merges|note|no'
 
 # =========================================================================================
 # ARGUMENTS
@@ -1541,6 +1542,16 @@ check_python_core() {
     3) good "python 3.15+: none found"; note "$out" ;;
     *) good "python 3.15+: UNKNOWN — ${r##*/} exited $rc" ;;
   esac
+  return 0
+}
+
+# gate-file-merges (note): silent unless gate-file-grant.sh grants the merge to a project here.
+check_gate_file_merges() {
+  _warned=0
+  local r="$BIN/gate-file-grant.sh" p
+  [ -f "$r" ] || return 0
+  p="$(bash "$r" projects --bundle "$ROOT" 2>/dev/null)" || return 0
+  good "gate-file merges: the loop merges a gate-file PR of $(printf '%s' "$p" | tr '\n' ' ' | sed 's/ $//') itself, outside the $(bash "$r" core 2>/dev/null | grep -c .) core paths \`${r##*/} core\` lists"
   return 0
 }
 

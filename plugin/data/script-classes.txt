@@ -39,6 +39,7 @@ fold-answers.sh writing moves answered questions within a task doc
 fold-terminal-answers.sh writing rewrites done and cancelled task docs
 forge-cache.sh writing drop removes a PR's entry from the forge tick cache under .loopd/.forge
 forge-pr.sh read-only
+gate-file-grant.sh read-only
 index-kb.sh writing builds a codegraph index inside each product repo
 init-bundle.sh writing stamps the bundle, its settings and its git config
 kb-apply.sh writing applies a reflection report and commits it
@@ -70,6 +71,7 @@ new-project-form.sh writing keeps and removes the new-project form file
 normalise-config.sh writing --apply rewrites and stages the tracked config
 open-project-match.sh read-only
 owner-gate.sh writing fetches the bundle's origin branch for the liveness read
+owning-project.sh read-only
 papercuts.sh writing appends to knowledge/papercuts.md
 park-session.sh writing park and recheck write a task doc's status and one note
 plugin-name.sh read-only

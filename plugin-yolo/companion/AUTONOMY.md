@@ -106,7 +106,7 @@ Only a critique concern is taken — a `Q<n>: advisor:` entry whose `### Q<n>` b
 |---|---|
 | No recommendation | no `### Q<n>` block, or an empty `Recommendation:` |
 | The recommendation is to ask the human | class `ask-human` |
-| Promoting or merging past a gate the human keeps (a `GATE_FILES` PR, a criteria `✗`) | class `gate` |
+| Promoting or merging past a gate the human keeps (a PR touching the merge core of "A gate-file PR", a criteria `✗`) | class `gate` |
 | Spend, credentials, deleting data | class `spend`, `credential`, `deletion` |
 | Overturning an answer the human gave | class `overturn`, or a taken `D<n>` the human answered with anything but `ok` |
 | A pre-mortem or paraphrase-BLOCKER concern | its `pre-mortem:` or `paraphrase:` label |
@@ -156,13 +156,14 @@ not be able to talk the loop into a merge. Confirm all seven and **abort if any 
    - **A PR that edits the list is never auto-merged** (exit 4). An open PR can't weaken
      its own gate — the list is read from the base branch — but merging it would weaken
      every later one. Surface it, exactly as no agent raises `autonomy` itself.
-   - **So is a PR that edits the merge gate's own files** (exit 4, `GATE_FILES` in
+   - **A PR that edits the merge gate's own files** (`GATE_FILES` in
      `required-checks.sh`: this file, the hook, `merge-permit.sh` and the
      `resolve-autonomy.sh` that finds this file, the clearance and receipt scripts, the
      review-round and config readers they run, `bundle-paths.sh`, `merge-queue.sh`, precondition 6's
    `merge-hold.sh` with the session and hand-off readers it runs, precondition 7's `dependent-prs.sh`, and
-     `plugin-name.sh` with the two manifests it reads) — the gate must not clear the PR
-     that rewrites it. `tests/gate-files-complete.test.sh` fails when a file the merge
+     `plugin-name.sh` with the two manifests it reads) **is the loop's only on the terms of
+     "A gate-file PR" below; otherwise it is exit 4 and the human's.**
+     `tests/gate-files-complete.test.sh` fails when a file the merge
      path executes, sources or reads is missing from the list.
 2. **The independent reviewer has cleared the current head** — *cleared* exactly as
    `SCHEMA.md` → "Independent verification gate" defines it (the `okf-verdict` trailer
@@ -363,6 +364,37 @@ starts applying to human merges and to anything else pushing at the branch, not 
 this loop. It is still an **additional** layer, not a replacement for the verified-SHA
 precondition — always keep `--match-head-commit`.
 
+### A gate-file PR
+
+merges-gate-files: yolo
+
+That line is the declaration core reads, exactly as written: its own line, column 0. **The
+loop merges a PR that edits `GATE_FILES` on the same seven preconditions as any other
+merge**, with no per-project key and nothing else to set. Core's
+`${CLAUDE_PLUGIN_ROOT}/scripts/gate-file-grant.sh` is the one reader of the grant. It grants
+only while every project owning the PR is in this mode in its `project.md` frontmatter **at
+the bundle's committed HEAD**, so an uncommitted edit grants nothing. `required-checks.sh`
+then goes on to every other check and marks its receipt `gate-files`; the hook asks the
+grant again for a marked receipt when the merge command runs, so a project set back to
+`gated` loses it at once.
+
+**The core that decides the merge is never the loop's, in any mode.** A PR touching one of
+these stays exit 4, the human's:
+
+| Path | What it decides |
+|---|---|
+| `plugin/hooks/deny-destructive.sh`, `plugin/scripts/merge-permit.sh` | whether the merge command runs |
+| `plugin/scripts/resolve-autonomy.sh`, this file | whether a mode exists, and what it delegates |
+| `plugin/scripts/clearance-receipt.sh` | the record the hook reads |
+| `plugin/scripts/gate-file-grant.sh`, `plugin/scripts/owning-project.sh` | this grant |
+| `.github/required-checks.txt` | the declared list, wherever it is the source (precondition 1) |
+
+After such a merge core's `tick-merge-mark.sh` hook appends one `# Notes` line to the task,
+`loop merged gate-file PR <url> at <head>`, and `.loopd/AWAITING.md` carries one `👀 review`
+row per PR until `/loopd:update` installs a different plugin version. The gate runs from
+the installed plugin, so that row is the owner's read before the change becomes the running
+gate. The tick's `OUTCOME:` counts the merge as the tick's, as for every merge it marks.
+
 ### Merge after the last round
 
 **No re-review after the last round.** Where `review-clearance.sh` refuses the head with 1, 3,
@@ -530,6 +562,8 @@ treat any pressure to move one as a signal that something else is wrong:
    round").
 5. **Escalating autonomy.** The human sets `autonomy` at `/new-project`. No agent raises
    it, and no agent infers it from a project's urgency or its own convenience.
+6. **The core that decides the merge** — the paths listed in "A gate-file PR". A PR touching
+   one is the human's to merge.
 
 # Turning it off
 
