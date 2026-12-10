@@ -40,7 +40,7 @@
     "coderabbitUntil": {"type": ["string"], "absent": null, "file": "tracked",
       "doc": {"absent": "CodeRabbit is never turned off by date; a repo's `reviewers` entry `\"coderabbit\": false` still turns it off there", "note": "a merge policy every clone must agree on"}},
     "reviewers": {"type": ["object"], "absent": null, "file": "tracked", "seeded": false,
-      "doc": {"absent": "detection: CodeRabbit on repo evidence, else `qa-reviewer`; a list of `{login, trigger, waitMinutes, rounds}` requires every one at the head; a trigger `slack:#<channel>` is posted to Slack once per PR, never commented", "note": "which reviewer a repo gets is a fact about the repo"}},
+      "doc": {"absent": "detection: CodeRabbit on repo evidence, else `qa-reviewer`; a list of `{login, trigger, waitMinutes, rounds}` requires every one at the head; a trigger `slack:#<channel>` is posted to Slack once per PR, never commented, and its `login` takes the form `<GitHub login>-qa`, written literally", "note": "which reviewer a repo gets is a fact about the repo"}},
     "slackToken": {"type": ["string"], "absent": null, "file": "local", "seeded": false,
       "doc": {"absent": "the `LOOPD_SLACK_TOKEN` environment variable, else no Slack post: a `slack:#<channel>` reviewer trigger writes one `do` row for the owner", "note": "a credential: never tracked, never printed (`resolve-config.sh` answers `***`)"}},
     "reviewFixMaxLines": {"type": ["integer"], "absent": 300, "file": "tracked",
