@@ -949,7 +949,7 @@ EOF
 # CHECK 6b — review-config (ambiguous): a review-round key the resolver refuses, or a CodeRabbit
 # key (`coderabbitUntil`, an entry's `coderabbit`) that is malformed or has no plugin/core to read
 # it; per `reviewers` entry, a reviewer `resolve-reviewer.sh --runnable` says cannot run, an entry it
-# cannot read, or CodeRabbit off where the default branch still requires a CodeRabbit check (gh).
+# cannot read, or (`--fetch` only) CodeRabbit off where the default branch still requires a CodeRabbit check.
 # Ambiguous for the `maxPrLoc` reason; `review-rounds.sh` and `review-next.sh` hold meanwhile.
 # =========================================================================================
 check_review_config() {
@@ -992,31 +992,42 @@ check_review_config() {
          warn "reviewers entry for $repo is unresolved: ${out#resolve-reviewer: unknown: }" ;;
     esac
     [ "$(bash "$BIN/resolve-reviewer.sh" --instance "$ROOT" --coderabbit "$repo" 2>/dev/null | cut -f1)" = off ] || continue
-    if ! out="$(required_on_default "$repo")"; then
+    if [ "$FETCH" -ne 1 ]; then
+      note "$repo: CodeRabbit is off; check --fetch reads whether its branch protection still requires a CodeRabbit check"
+      continue
+    fi
+    out="$(required_on_default "$repo")"; rc=$?
+    if [ "$rc" -eq 1 ]; then
       note "$repo: CodeRabbit is off; whether its branch protection still requires a CodeRabbit check is unknown (gh could not read it)"
       continue
     fi
+    [ "$rc" -eq 2 ] && note "$repo: CodeRabbit is off; part of its required checks could not be read (gh), so a CodeRabbit check there may go unseen"
     while IFS= read -r name; do
       [ -n "$name" ] || continue
       case "$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')" in *coderabbit*) ;; *) continue ;; esac
       bash "$BIN/review-clearance.sh" --match-check "$name" >/dev/null 2>&1 || continue
       warn "CodeRabbit is off for $repo, but its branch protection still requires the check '$name', so its PRs hold for the human"
-    done <<< "$out"
+    done <<< "$(printf '%s\n' "$out" | sort -u)"
   done < <(jq -r '.reviewers | objects | keys[]' "$ROOT/instance.config.json" 2>/dev/null)
   return "$_warned"
 }
 
 required_on_default() {
   command -v gh >/dev/null 2>&1 || return 1
-  local owner="${1%%/*}" name="${1#*/}" raw
+  local owner="${1%%/*}" name="${1#*/}" raw branch part=0
   raw="$(gh api graphql -f query='query($o:String!,$n:String!){repository(owner:$o,name:$n){defaultBranchRef{name branchProtectionRule{requiredStatusCheckContexts}}}}' \
-    -F o="$owner" -F n="$name" 2>/dev/null)" || return 1
-  local branch
+    -f o="$owner" -f n="$name" 2>/dev/null)" || return 1
   branch="$(printf '%s' "$raw" | jq -er '.data.repository.defaultBranchRef.name' 2>/dev/null)" || return 1
   printf '%s' "$raw" | jq -r '.data.repository.defaultBranchRef.branchProtectionRule.requiredStatusCheckContexts // [] | .[]' 2>/dev/null || return 1
-  gh api "repos/$1/rules/branches/$branch" 2>/dev/null \
-    | jq -er '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' 2>/dev/null
-  case "${PIPESTATUS[0]}:${PIPESTATUS[1]}" in 0:0|0:4) return 0 ;; *) return 1 ;; esac
+  raw="$(gh api "repos/$1/rules/branches/$branch" 2>/dev/null)" \
+    && printf '%s' "$raw" | jq -r '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' 2>/dev/null \
+    || part=1
+  if raw="$(gh api -H "Accept: application/vnd.github.raw" "repos/$1/contents/.github/required-checks.txt?ref=$branch" 2>&1)"; then
+    printf '%s\n' "$raw" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v -e '^#' -e '^$'
+  else
+    case "$raw" in *"HTTP 404"*) ;; *) part=1 ;; esac
+  fi
+  return $((part * 2))
 }
 
 # =========================================================================================

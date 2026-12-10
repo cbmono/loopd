@@ -2,8 +2,9 @@
 #
 # welcome-reviewer-triggers.test.sh — /loopd:welcome check warns once per reviewer whose trigger this
 # bundle cannot run (a slack: trigger with no credential, an entry resolve-reviewer.sh exits 2 or 3 on)
-# and where CodeRabbit is off but the default branch still requires a CodeRabbit check; it never prints
-# the credential, exits 0, and with no `reviewers` key adds no line and no gh call. gh is a PATH stub.
+# and, with --fetch only, where CodeRabbit is off but the default branch still requires a CodeRabbit check
+# (classic protection, rulesets or .github/required-checks.txt); it never prints the credential, exits 0,
+# and with no `reviewers` key adds no line and no gh call. gh is a PATH stub.
 # No Python 3.15: the core rows SKIP by name locally and fail in CI. Exit 0 = all pass.
 set -uo pipefail
 
@@ -31,7 +32,12 @@ case "$*" in
     [ -f "$FIX/fail" ] && { echo "HTTP 403" >&2; exit 1; }
     printf '{"data":{"repository":{"defaultBranchRef":{"name":"main","branchProtectionRule":{"requiredStatusCheckContexts":%s}}}}}\n' \
       "$(cat "$FIX/contexts")"; exit 0 ;;
-  "api repos/"*"/rules/branches/"*) printf '%s\n' "$*" >> "$FIX/calls"; printf '[]\n'; exit 0 ;;
+  "api repos/"*"/rules/branches/"*) printf '%s\n' "$*" >> "$FIX/calls"
+    [ -f "$FIX/rulesfail" ] && { echo "HTTP 500" >&2; exit 1; }
+    cat "$FIX/rules" 2>/dev/null || printf '[]\n'; exit 0 ;;
+  *"/contents/.github/required-checks.txt"*) printf '%s\n' "$*" >> "$FIX/calls"
+    [ -f "$FIX/declared" ] && { cat "$FIX/declared"; exit 0; }
+    printf '{"message":"Not Found"}\n'; echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
 esac
 exit 1
 STUB
@@ -39,7 +45,7 @@ chmod +x "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH"
 
 B="$TMP/bundle"; mkdir -p "$B"
-check() { bash "$WELCOME" check --instance "$B" --style plain 2>/dev/null; }
+check() { bash "$WELCOME" check --instance "$B" --style plain "$@" 2>/dev/null; }
 cfg() { printf '%s\n' "$1" > "$B/instance.config.json"; rm -f "$FIX/calls"; }
 
 cfg '{"org": "acme"}'
@@ -82,18 +88,38 @@ ok "no plugin/core: 1 warning naming the repo" \
 
 cfg "{\"reviewers\": {\"acme/widgets\": {\"coderabbit\": false, \"reviewers\": [$U]}}}"
 printf '["build", "CodeRabbit"]\n' > "$FIX/contexts"
+ok "CodeRabbit off, no --fetch: no warning and no gh call" \
+  "$(check | grep -c '^⚠ CodeRabbit is off for'):$(cat "$FIX/calls" 2>/dev/null | wc -l | tr -d ' ')" 0:0
+ok "…nor on the SessionStart banner path" \
+  "$(check --only-problems --banner | grep -c 'CodeRabbit'):$(cat "$FIX/calls" 2>/dev/null | wc -l | tr -d ' ')" 0:0
 ok "CodeRabbit off, protection requires its check: 1 warning" \
-  "$(check | grep -c "^⚠ CodeRabbit is off for acme/widgets, but its branch protection still requires the check 'CodeRabbit'")" 1
+  "$(check --fetch | grep -c "^⚠ CodeRabbit is off for acme/widgets, but its branch protection still requires the check 'CodeRabbit'")" 1
+ok "…graphql variables passed as strings (-f)" "$(grep -c -- '-f o=acme -f n=widgets' "$FIX/calls")" 1
 printf '["build"]\n' > "$FIX/contexts"
-ok "…not required: 0 warnings" "$(check | grep -c '^⚠ CodeRabbit is off for')" 0
+ok "…not required: 0 warnings" "$(check --fetch | grep -c '^⚠ CodeRabbit is off for')" 0
+printf '[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"CodeRabbit"}]}}]\n' > "$FIX/rules"
+ok "…required by a ruleset: 1 warning" \
+  "$(check --fetch | grep -c "^⚠ CodeRabbit is off for acme/widgets, but its branch protection still requires the check 'CodeRabbit'")" 1
+printf '["CodeRabbit"]\n' > "$FIX/contexts"
+ok "…required by both: still 1 warning" "$(check --fetch | grep -c '^⚠ CodeRabbit is off for')" 1
+rm -f "$FIX/rules"; printf '["build"]\n' > "$FIX/contexts"
+printf '# merge gate\nbuild\n  CodeRabbit  \n' > "$FIX/declared"
+ok "…declared in .github/required-checks.txt: 1 warning" \
+  "$(check --fetch | grep -c "^⚠ CodeRabbit is off for acme/widgets, but its branch protection still requires the check 'CodeRabbit'")" 1
+rm -f "$FIX/declared"
+printf '["CodeRabbit"]\n' > "$FIX/contexts"; touch "$FIX/rulesfail"
+out="$(check --fetch)"
+ok "…rulesets unreadable: classic contexts still warn, plus a note" \
+  "$(printf '%s\n' "$out" | grep -c '^⚠ CodeRabbit is off for'):$(printf '%s\n' "$out" | grep -c 'part of its required checks could not be read')" 1:1
+rm -f "$FIX/rulesfail"
 touch "$FIX/fail"
-out="$(check)"
+out="$(check --fetch)"
 ok "…protection unreadable: a note, no warning" \
   "$(printf '%s\n' "$out" | grep -c '^⚠ CodeRabbit is off for'):$(printf '%s\n' "$out" | grep -c 'is unknown (gh could not read it)')" 0:1
 rm -f "$FIX/fail"
 cfg "{\"reviewers\": {\"acme/widgets\": [$U]}}"
 printf '["CodeRabbit"]\n' > "$FIX/contexts"
-ok "CodeRabbit on: protection never read" "$(check >/dev/null; cat "$FIX/calls" 2>/dev/null | wc -l | tr -d ' ')" 0
+ok "CodeRabbit on: protection never read" "$(check --fetch >/dev/null; cat "$FIX/calls" 2>/dev/null | wc -l | tr -d ' ')" 0
 
 echo
 echo "welcome-reviewer-triggers.test: $pass passed, $fail failed"
