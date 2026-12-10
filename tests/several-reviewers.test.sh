@@ -2,8 +2,9 @@
 #
 # several-reviewers.test.sh — a repo's `reviewers` entry as a list of {login, trigger, waitMinutes}:
 # resolve-reviewer.sh prints a row per reviewer, review-next.sh asks each once per head, times each
-# by its own wait, replaces the expired with one qa-reviewer round and answers merge-path only when
-# every listed login cleared the head; a config-only login clears like a vendor; review-rounds.sh,
+# by its own wait and its own `rounds`, replaces the expired or spent with one qa-reviewer round and
+# answers merge-path only when every listed login cleared the head; coderabbitRounds 0 skips no
+# configured non-CodeRabbit reviewer; a config-only login clears like a vendor; review-rounds.sh,
 # required-checks.sh and review-request.sh read every listed login. gh is a PATH stub.
 # No Python 3.15: every row SKIPs by name locally and fails in CI. Exit 0 = all pass.
 set -uo pipefail
@@ -108,10 +109,32 @@ ok "one cleared at the head, the other asked -> hold" "$(at 5)" hold
 reviewed example-user-008 "$H"
 ok "both cleared at the head -> merge-path" "$(at 5)" merge-path
 fresh; reviewed example-bot[bot] "$X"; reviewed example-user-008 "$H"
-ok "one review below the head -> request-review for it" "$(at 1)$(triggers)" "request-review@example-bot review|"
+ok "one review below the head, its one round spent -> dispatch-qa" "$(at 1)$(said 'example-bot not reviewed')" dispatch-qa1
+fresh "$(printf '%s\n' "$LIST" | "$REAL_JQ" '.reviewers["acme/widgets"][0] += {rounds: 2}')"
+reviewed example-bot[bot] "$X"; reviewed example-user-008 "$H"
+ok "…with rounds 2 on it -> request-review for it" "$(at 1)$(triggers)" "request-review@example-bot review|"
+fresh "$(printf '%s\n' "$LIST" | "$REAL_JQ" '.reviewers["acme/widgets"][0] += {rounds: 2}')"
+reviewed example-bot[bot] "$X"; reviewed example-user-008 "$X"
+ok "each counts its own rounds: bot 1 of 2 asked, user 1 of 1 spent" "$(at 1)$(triggers)$(said 'example-user-008 not reviewed')" \
+  "request-review@example-bot review|0"
+asked "@example-bot review" 2020-06-01T00:01:00Z
+ok "…bot asked -> dispatch-qa for the spent user alone" "$(at 2)$(said 'example-user-008 not reviewed')$(said 'example-bot example-user-008')" dispatch-qa10
 fresh "$(printf '%s\n' "$LIST" | "$REAL_JQ" '. + {coderabbitRounds: 0}')"
 ok "coderabbitRounds 0 still asks every listed reviewer" "$(at 1)$(triggers)" \
   "request-review@example-bot review|@example-user-008 review|"
+
+echo "== coderabbitRounds 0 skips no configured non-CodeRabbit reviewer, a single one included =="
+ONE='{"coderabbitRounds": 0, "qaRounds": 0, "reviewers": {"acme/widgets": {"login": "example-user-008", "trigger": "@example-user-008 review"}}}'
+fresh "$ONE"
+ok "a single reviewer, no review at the head -> request-review, never zero-zero" "$(at 1)" request-review
+ok "…--clear holds, no zero-zero waiver" "$(at 1 --clear; echo "rc=$?")" "rc=1"
+ok "…its round cap is 1, not coderabbitRounds 0" \
+  "$("$S/review-rounds.sh" 42 --for coderabbit --repo acme/widgets --instance "$B" >/dev/null 2>"$TMP/err"; echo $?)$(said 'the rounds of example-user-008 is 1')" 01
+fresh "$(printf '%s\n' "$ONE" | "$REAL_JQ" -c '.reviewers["acme/widgets"] += {rounds: 2}')"
+reviewed example-user-008 "$X"
+ok "rounds 2, one round below the head -> request-review" "$(at 1)" request-review
+fresh "$(printf '%s\n' "$ONE" | "$REAL_JQ" -c '.reviewers["acme/widgets"] = {login: "coderabbitai[bot]", trigger: "@coderabbitai review"} | .qaRounds = 1')"
+ok "a configured CodeRabbit login at coderabbitRounds 0 -> dispatch-qa, as before" "$(at 1)" dispatch-qa
 
 echo "== each reviewer's own wait; the expired replaced by one qa-reviewer round =="
 fresh; asked "@example-bot review" 2020-06-01T00:00:30Z; asked "@example-user-008 review" 2020-06-01T00:00:30Z
@@ -150,6 +173,10 @@ fresh; printf '[{"sha":"%s"},{"sha":"%s"}]\n' "$X" "$H" > "$FIX/commits_json"
 reviewed example-bot[bot] "$X"; reviewed example-user-008 "$H"
 ok "review-rounds.sh counts a round at each commit either cleared" \
   "$("$S/review-rounds.sh" 42 --for coderabbit --repo acme/widgets --instance "$B" 2>/dev/null)" 2
+ok "…--reviewer counts that login's rounds alone" \
+  "$("$S/review-rounds.sh" 42 --for coderabbit --reviewer 'example-bot[bot]' --repo acme/widgets --instance "$B" 2>/dev/null)" 1
+ok "…and refuses a login the entry does not list" \
+  "$("$S/review-rounds.sh" 42 --for coderabbit --reviewer example-user-007 --repo acme/widgets --instance "$B" >/dev/null 2>&1; echo $?)" 2
 HOOK="$REPO/plugin/hooks/review-request.sh"
 fresh; asked "@example-user-008 review" 2020-06-01T00:01:00Z
 "$REAL_JQ" '{comments: [.[] | {author: {login: .user.login}, body}]}' "$FIX/comments_json" > "$FIX/pr_json"

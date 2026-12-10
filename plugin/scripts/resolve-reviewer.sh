@@ -6,10 +6,10 @@
 #          resolve-reviewer.sh [--instance DIR] --coderabbit [<org>/<repo>]
 #
 # Prints `<kind> <login> <trigger>`, tab-separated: `configured …` from the tracked `reviewers` key (a row per
-# listed reviewer, a 4th field its waitMinutes), `qa qa-reviewer -` where CodeRabbit is off, else
-# `coderabbit coderabbitai @coderabbitai review` on repo evidence, else `qa qa-reviewer -`.
+# listed reviewer, a 4th field its waitMinutes and a 5th its rounds, the 4th `-` if unset), `qa qa-reviewer -`
+# where CodeRabbit is off, else `coderabbit coderabbitai @coderabbitai review` on repo evidence, else `qa qa-reviewer -`.
 # `--configured`: the entry alone, no network. `--coderabbit`: `on|off <why>`, no repo = the bundle.
-# `coderabbitUntil`, a list, or an entry's `coderabbit`, `reviewers` or `waitMinutes`: plugin/core
+# `coderabbitUntil`, a list, or an entry's `coderabbit`, `reviewers`, `waitMinutes` or `rounds`: plugin/core
 # answers, today from RESOLVE_REVIEWER_TODAY. Exit 0 · 1 none · 2 unknown · 4 usage.
 # No --instance: $CLAUDE_PROJECT_DIR, $PWD or a marked worktree's bundle. SCHEMA.md → "Per-machine config overrides".
 set -uo pipefail
@@ -58,11 +58,11 @@ here="$(cd "$(dirname "$self")" 2>/dev/null && pwd)" && [ -f "$here/bundle-paths
   || unknown "bundle-paths.sh not found beside this script"
 
 new="$(jq -rs '.[0] | objects | .coderabbitUntil != null or ([.reviewers | objects | .[]
-  | type == "array" or (type == "object" and (has("coderabbit") or has("reviewers") or has("waitMinutes")))] | any)' "$cfg" 2>/dev/null)"
+  | type == "array" or (type == "object" and (has("coderabbit") or has("reviewers") or has("waitMinutes") or has("rounds")))] | any)' "$cfg" 2>/dev/null)"
 if [ "$new" = true ]; then
   py="$("$here/loopd-python" 2>/dev/null)" \
-    || unknown "only plugin/core reads coderabbitUntil and a reviewers list, coderabbit or waitMinutes: no Python 3.15 or newer (loopd-python exit $?)"
-  [ -f "$here/../core/__main__.py" ] || unknown "only plugin/core reads coderabbitUntil and a reviewers list, coderabbit or waitMinutes, and plugin/core is missing"
+    || unknown "only plugin/core reads coderabbitUntil and a reviewers list, coderabbit, waitMinutes or rounds: no Python 3.15 or newer (loopd-python exit $?)"
+  [ -f "$here/../core/__main__.py" ] || unknown "only plugin/core reads coderabbitUntil and a reviewers list, coderabbit, waitMinutes or rounds, and plugin/core is missing"
   set -- --today "${RESOLVE_REVIEWER_TODAY:-$(date -u +%Y-%m-%d)}"
   if [ -n "$cr" ]; then set -- "$@" --coderabbit; elif [ -n "$only" ]; then set -- "$@" --configured; fi
   ans="$("$py" -I -X "pycache_prefix=${XDG_CACHE_HOME:-${HOME:-}/.cache}/loopd/pycache" "$here/../core" \

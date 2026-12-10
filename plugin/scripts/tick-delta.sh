@@ -733,7 +733,7 @@ wait_login() { # <owner>/<repo> -> WROWS (`<login>\t<trigger>\t<waitMinutes>` pe
         l="$(bash "$SHIM" --instance "$inst" --script scripts/tick-delta.sh reviewer --configured "$1" -- \
                bash "$RESOLVE_REVIEWER" --instance "$inst" --configured "$1" 2>"$PERR")"; rc=$?
         case $rc in
-          0) l="$(printf '%s\n' "$l" | awk -F '\t' '$1 == "configured" { printf "%s%s\t%s\t%s", (n++ ? "\036" : ""), $2, $3, $4 }')"
+          0) l="$(printf '%s\n' "$l" | awk -F '\t' '$1 == "configured" { printf "%s%s\t%s\t%s", (n++ ? "\036" : ""), $2, $3, ($4 == "-" ? "" : $4) }')"
              [ -n "$l" ] || l=-$'\t'$'\t' ;;
           1) l=-$'\t'$'\t' ;;
           *) cause "resolve-reviewer.sh exit $rc for $1: $(head -n1 "$PERR")"; return 1 ;;

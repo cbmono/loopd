@@ -11,6 +11,8 @@
 # Exit 0 decided · 2 unknown input (stdout still `hold`). The same answer under gated and yolo.
 # rk, rl: resolve-reviewer.sh's kind and login. req (configured only): its trigger at this head is
 # absent, younger or older than reviewerWaitMinutes, by host times; REVIEW_NEXT_NOW (epoch) overrides now.
+# crr: a configured non-CodeRabbit login's own cap — its `rounds`, else coderabbitRounds, else 1 where that is 0.
+# rv=<login>:<rc>:<req> per listed reviewer, req `spent` past its own cap with no review at the head.
 # cr (qa only): off where only the off rule made the repo qa — never an explicit "qa" entry. off never asks
 # CodeRabbit, yet its review at the head clears and a PR it reviewed or is processing keeps its CodeRabbit state.
 # A --head of 7-39 hex is expanded to the PR's head it prefixes; anything else not 40 hex is unknown.
@@ -50,10 +52,10 @@ decide() {
     *) echo "review-next: rk must be coderabbit|configured|qa|list, and req no|yes|expired (configured only)" >&2; echo hold; return 2 ;; esac
   local v nrv=0
   for v in $rvs; do
-    [[ "$v" =~ ^[A-Za-z0-9-]+:[0-8]:(no|yes|expired)$ ]] || nrv=-99; nrv=$((nrv + 1))
+    [[ "$v" =~ ^[A-Za-z0-9-]+:[0-8]:(no|yes|expired|spent)$ ]] || nrv=-99; nrv=$((nrv + 1))
   done
   { [ "$rk" = list ] && { [ "$nrv" -ge 2 ] || case "$rc" in 2|7) [ "$nrv" -eq 0 ] ;; *) false ;; esac; }; } \
-    || { [ "$rk" != list ] && [ "$nrv" -eq 0 ]; } || { echo "review-next: rk=list needs two or more rv=<login>:<0-8>:<no|yes|expired>, and rv needs rk=list" >&2; echo hold; return 2; }
+    || { [ "$rk" != list ] && [ "$nrv" -eq 0 ]; } || { echo "review-next: rk=list needs two or more rv=<login>:<0-8>:<no|yes|expired|spent>, and rv needs rk=list" >&2; echo hold; return 2; }
   case "$rl" in *[!A-Za-z0-9-]*) echo "review-next: rl must be a login" >&2; echo hold; return 2 ;; esac
   case "$rk:$cr" in *:on|qa:off|configured:off) ;;
     *) echo "review-next: cr must be on, or off with rk qa|configured" >&2; echo hold; return 2 ;; esac
@@ -84,7 +86,7 @@ decide() {
         0:*) ;;
         6:*) threads="$threads $l" ;;
         2:*) unread="$unread $l" ;;
-        5:*|*:expired) gone="$gone $l" ;;
+        5:*|*:expired|*:spent) gone="$gone $l" ;;
         [348]:no) need="$need $l" ;;
         *) waiting="$waiting $l" ;;
       esac
@@ -99,13 +101,13 @@ decide() {
       say request-review "no review at this head from$need: post each one's trigger once"; return
     fi
     if [ -n "$gone" ]; then
-      [ "$qar" -gt 0 ] || { say hold "${gone# } not reviewed within its wait at this head and qaRounds is 0: hold for the human"; return; }
+      [ "$qar" -gt 0 ] || { say hold "${gone# } not reviewed at this head within its wait or rounds and qaRounds is 0: hold for the human"; return; }
       [ "$qlast" != unknown ] || { say hold "QA round $qad is inconclusive or unreadable (open threads?); surface it"; return; }
       if [ "$qhead" = yes ]; then
         [ "$qlast" = pass ] || { say implementer-round "QA round $qad found problems at the head, no fix yet"; return; }
       elif [ "$qrec" = yes ]; then say hold "a QA round is in flight at this head"; return
       elif [ "$qad" -ge "$qar" ]; then say hold "QA reached qaRounds ($qar) and$gone has no review at this head: hold for the human"; return
-      else say dispatch-qa "${gone# } not reviewed within its wait at this head: one qa-reviewer round replaces it"; return; fi
+      else say dispatch-qa "${gone# } not reviewed at this head within its wait or rounds: one qa-reviewer round replaces it"; return; fi
     fi
     [ -z "$waiting" ] || { say hold "asked at this head and not reviewed yet:$waiting"; return; }
     if [ -n "$gone" ]; then say merge-path "every listed reviewer reviewed the head or QA passed it for$gone" qa-head
@@ -242,11 +244,15 @@ nwo="$(printf '%s' "$url" | sed -E 's#^https?://[^/]+/([^/]+/[^/]+)/pull/[0-9]+.
 crr="$(bash "$D/resolve-review-config.sh" --instance "$inst" coderabbitRounds)" || unknown "coderabbitRounds unreadable"
 qar="$(bash "$D/resolve-review-config.sh" --instance "$inst" qaRounds)" || unknown "qaRounds unreadable"
 rv="$(bash "$D/resolve-reviewer.sh" --instance "$inst" "$nwo" 2>/dev/null)" || unknown "the reviewer of $nwo is unresolved (resolve-reviewer.sh)"
-IFS=$'\t' read -r rk rl trig wm <<<"$rv"
+IFS=$'\t' read -r rk rl trig wm rr <<<"$rv"
+[ "$wm" != - ] || wm=""
+cap() { # <login> <rounds field> -> the login's round cap
+  case "$1" in coderabbit*) echo "$crr" ;; *) [ "${2:-$crr}" -ge 1 ] && echo "${2:-$crr}" || echo 1 ;; esac
+}
 case "$rk" in coderabbit|qa) rl="" ;; configured) ;; *) unknown "resolve-reviewer.sh answered '$rk'" ;; esac
 LIST_TRIG=""
 if [ "$(printf '%s\n' "$rv" | grep -c .)" -gt 1 ]; then
-  LIST_TRIG="$(printf '%s\n' "$rv" | awk -F '\t' '$1 == "configured" { print $2 "\t" $3 "\t" $4 }')"
+  LIST_TRIG="$(printf '%s\n' "$rv" | awk -F '\t' '$1 == "configured" { print $2 "\t" $3 "\t" ($4 == "" ? "-" : $4) "\t" $5 }')"
   [ "$(printf '%s\n' "$LIST_TRIG" | grep -c .)" = "$(printf '%s\n' "$rv" | grep -c .)" ] \
     || unknown "resolve-reviewer.sh answered a list with a row that is not configured"
   rk=list; rl=""
@@ -279,6 +285,7 @@ crd=0
 if [ "$rk" != list ]; then
   crd="$("$D/review-rounds.sh" "$num" --for coderabbit --repo "$nwo" --instance "$inst" 2>/dev/null)"
   [ $? -le 1 ] || unknown "${rl:-CodeRabbit} round count unreadable"
+  [ "$rk" != configured ] || crr="$(cap "$rl" "$rr")"
 fi
 
 # req: has the tick asked a configured reviewer at this head, and how long ago? Host times only:
@@ -314,10 +321,15 @@ if [ "$rk" = configured ] && [ "$crd" -lt "$crr" ] && case "$rc" in 3|4|8) true 
 fi
 RVS=()
 if [ "$rk" = list ] && [ "$rc" = 3 ]; then
-  while IFS=$'\t' read -r l t w; do
+  while IFS=$'\t' read -r l t w lr; do
     CLAUDE_PROJECT_DIR="$inst" "$D/review-clearance.sh" "$num" --repo "$nwo" --head "$head" --reviewer "$l" >/dev/null 2>&1
-    r=$?; ASKED=no
-    case "$r" in 1|3|4|8) asked "$t" "$w" ;; esac
+    r=$?; ASKED=no; [ "$w" != - ] || w=""
+    case "$r" in 3|4|8)
+      n="$("$D/review-rounds.sh" "$num" --for coderabbit --reviewer "$l" --repo "$nwo" --instance "$inst" 2>/dev/null)"
+      [ $? -le 1 ] && [[ "$n" =~ ^[0-9]+$ ]] || unknown "$l round count unreadable"
+      if [ "$n" -ge "$(cap "$l" "$lr")" ]; then ASKED=spent; else asked "$t" "$w"; fi ;;
+      1) asked "$t" "$w" ;;
+    esac
     RVS+=("rv=$l:$r:$ASKED")
   done <<<"$LIST_TRIG"
 fi

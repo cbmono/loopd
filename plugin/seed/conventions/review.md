@@ -188,7 +188,8 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
 ### TWO ROUNDS, THEN THE HUMAN DECIDES
 
 - **TWO ROUNDS, THEN THE HUMAN DECIDES. This is a hard cap** — per reviewer, set by
-  `coderabbitRounds` and `qaRounds` in `instance.config.json` (**1** each when absent).
+  `coderabbitRounds` and `qaRounds` in `instance.config.json` (**1** each when absent). A configured
+  non-CodeRabbit `reviewers` login carries its own `rounds`, else `coderabbitRounds`, else 1 where that is 0.
   The heading keeps the cap's original number because agents and scripts cite it by name;
   the number in force is whatever those two keys say.
   A reviewer's job is to evaluate the diff **against the task's `acceptance_criteria`**.

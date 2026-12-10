@@ -203,16 +203,21 @@ def one(item: object) -> str:
     login = item.get("login")
     trigger = item.get("trigger")
     wait = item.get("waitMinutes")
+    rounds = item.get("rounds")
     if not isinstance(login, str) or not LOGIN.fullmatch(login):
         return ""
     if not isinstance(trigger, str) or not TRIGGER.fullmatch(trigger):
         return ""
-    row = f"configured\t{login.translate(LOWER).removesuffix('[bot]')}\t{trigger}"
-    if wait is None:
-        return row + "\n"
-    if isinstance(wait, bool) or not isinstance(wait, int) or wait < 1:
+    if not all(v is None or positive(v) for v in (wait, rounds)):
         return ""
-    return f"{row}\t{wait}\n"
+    row = f"configured\t{login.translate(LOWER).removesuffix('[bot]')}\t{trigger}"
+    if rounds is not None:
+        return f"{row}\t{wait or '-'}\t{rounds}\n"
+    return row + "\n" if wait is None else f"{row}\t{wait}\n"
+
+
+def positive(v: object) -> bool:
+    return isinstance(v, int) and not isinstance(v, bool) and v >= 1
 
 
 def listed(items: object) -> tuple[int, str]:
