@@ -1006,7 +1006,6 @@ check_review_config() {
   return "$_warned"
 }
 
-# required_on_default <org>/<repo> — the required check names on the default branch: classic protection, then rulesets.
 required_on_default() {
   command -v gh >/dev/null 2>&1 || return 1
   local owner="${1%%/*}" name="${1#*/}" raw
