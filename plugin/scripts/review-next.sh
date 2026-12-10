@@ -14,7 +14,8 @@
 # A `slack:#<channel>` trigger is never commented: its `trigger:` line on stderr is slack-trigger.sh's to run, and req is
 # timed from that script's marker on the PR (slack-state.sh), across heads; a failed post holds (req yes) until its `do` entry is answered, in first mode until its wait has passed.
 # crr: a configured non-CodeRabbit login's own cap — its `rounds`, else coderabbitRounds, else 1 where that is 0.
-# rv=<login>:<rc>:<req> per listed reviewer, req `spent` past its own cap with no review at the head.
+# rv=<login>:<rc>:<req> per listed reviewer, req `spent` past its own cap with no review at the head; in first mode only
+# after a round ran, a cap of 0 with no round `expired`.
 # mode=first (resolve-reviewer.sh --mode): any listed review at the head clears, and resolve-reviewer.sh --next picks
 # whom to ask in list order, passing one expired, failed-and-expired (Slack `owed`) or `unrunnable` (--runnable `no`).
 # cr (qa only): off where only the off rule made the repo qa — never an explicit "qa" entry. off never asks
@@ -386,7 +387,9 @@ if [ "$rk" = list ] && [ "$rc" = 3 ]; then
     case "$r" in 3|4|8)
       n="$("$D/review-rounds.sh" "$num" --for coderabbit --reviewer "$l" --repo "$nwo" --instance "$inst" 2>/dev/null)"
       [ $? -le 1 ] && [[ "$n" =~ ^[0-9]+$ ]] || unknown "$l round count unreadable"
-      if [ "$n" -ge "$(cap "$l" "$lr")" ]; then ASKED=spent
+      c="$(cap "$l" "$lr")"
+      if [ "$n" -ge "$c" ] && { [ "$MODE" != first ] || [ "$n" -ge 1 ]; }; then ASKED=spent
+      elif [ "$MODE" = first ] && [ "$c" -eq 0 ]; then ASKED=expired
       elif [ "$MODE" = first ] && printf '%s\n' "$RUN" | grep -qx "$l"$'\t'"no"$'\t'".*"; then ASKED=unrunnable
       elif [ "$MODE" = first ] && [ "$n" = 0 ]; then asked "$t" "$w" any
       else asked "$t" "$w"; fi ;;
