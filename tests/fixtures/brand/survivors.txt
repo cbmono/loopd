@@ -150,7 +150,7 @@ prov	tests/subagent-resume-rule.test.sh
 instdir,frozen	tests/task-owner.test.sh
 prov,fname,frozen	tests/template-version.test.sh
 prov	tests/test-runner.test.sh
-prov	tests/tick-delta.test.sh
+prov	tests/tick-delta.lib.sh
 prov,instdir	tests/tick-lock.test.sh
 frozen,harness	tests/two-plugins.test.sh
 prov	tests/tools/fd-cliff.sh
