@@ -28,13 +28,14 @@ while [ $# -gt 0 ]; do
     --instance) [ $# -ge 2 ] || usage "--instance needs a directory"; inst="$2"; shift 2 ;;
     --configured) only=yes; shift ;;
     --coderabbit) cr=yes; shift ;;
-    --mode|--runnable) ask="$1"; shift ;;
-    --next) ask=--next; shift; nexts=("$@"); break ;;
+    --mode|--runnable|--next) case "$ask" in ""|"$1") ask="$1" ;; *) ask="$ask+$1" ;; esac
+      [ "$1" != --next ] || { shift; nexts=("$@"); break; }; shift ;;
     -h|--help) sed -n '3,19p' "$0"; exit 0 ;;
     -*) usage "unknown flag $1" ;;
     *) [ -z "$repo" ] || usage "one repo at most"; repo="$1"; shift ;;
   esac
 done
+case "$ask" in *+*) usage "--configured, --coderabbit, --mode, --runnable and --next are exclusive" ;; esac
 [ "$(printf '%s\n' "$only" "$cr" "$ask" | grep -c .)" -le 1 ] || usage "--configured, --coderabbit, --mode, --runnable and --next are exclusive"
 [ "$ask" != --next ] || [ -z "$repo$inst" ] || usage "--next takes states only"
 [ "$ask" = --next ] || { [ -n "$cr" ] && [ -z "$repo" ]; } || printf '%s' "$repo" | grep -Eq '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' \

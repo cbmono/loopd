@@ -136,6 +136,17 @@ rm -f "$B/instance.config.local.json"
 ok "…and no without one" "$(bash "$S/resolve-reviewer.sh" --instance "$B" --runnable acme/widgets | cut -f2 | tr '\n' ' ')" "no yes "
 ok "…exit 3 where plugin/core cannot run" "$(LOOPD_PYTHON="$TMP/none" bash "$S/resolve-reviewer.sh" --instance "$B" --runnable acme/widgets >/dev/null 2>&1; echo $?)" 3
 
+CRF="{\"coderabbitRounds\": 0, \"reviewers\": {\"acme/widgets\": {\"mode\": \"first\", \"reviewers\": [{\"login\": \"coderabbitai\", \"trigger\": \"@coderabbitai review\"}, $U]}}}"
+fresh "$CRF"
+ok "a listed coderabbitai with coderabbitRounds 0 and no round passes -> B asked" "$(at 1)$(triggers)" "request-review@example-user-008 review|"
+ok "…--clear does not clear the unreviewed head" "$(at 1 --clear >/dev/null; echo "rc=$?")" "rc=1"
+asked "@example-user-008 review" 2020-06-01T00:01:00Z
+ok "…then B past its wait -> dispatch-qa, coderabbitai never asked" "$(at 62)$(triggers)" dispatch-qa
+qa pass
+ok "…QA passed at the head -> merge-path" "$(at 70)$(triggers)" merge-path
+fresh "$CRF"; newhead; reviewed coderabbitai "$X"
+ok "coderabbitai reviewed the old head (a round ran) -> merge-path, its last round" "$(at 31)$(triggers)" merge-path
+
 echo "== a fix round: the spent reviewer proceeds as a single one does (Q6) =="
 fresh; newhead; reviewed example-bot[bot] "$X"
 ok "A reviewed the old head, a fix landed -> merge-path, B not asked" "$(at 31)$(triggers)" merge-path
@@ -155,12 +166,19 @@ for good in "first" "all"; do
   ok "mode $good on two reviewers -> exit 0, --mode $good" \
     "$(bash "$S/resolve-reviewer.sh" --instance "$B" acme/widgets >/dev/null 2>&1; echo $?) $(bash "$S/resolve-reviewer.sh" --instance "$B" --mode acme/widgets)" "0 $good"
 done
+for two in "--mode --runnable" "--runnable --mode" "--mode --coderabbit"; do
+  ok "$two together -> exit 4" "$(bash "$S/resolve-reviewer.sh" --instance "$B" $two acme/widgets >/dev/null 2>&1; echo $?)" 4
+done
+ok "--mode --next together -> exit 4" "$(bash "$S/resolve-reviewer.sh" --mode --next a:0:no b:3:no >/dev/null 2>&1; echo $?)" 4
+ok "--mode alone still answers" "$(bash "$S/resolve-reviewer.sh" --instance "$B" --mode acme/widgets)" all
 ok "a bare list is all" "$(printf '{"reviewers": {"acme/widgets": [%s, %s]}}\n' "$A" "$U" > "$B/instance.config.json"; bash "$S/resolve-reviewer.sh" --instance "$B" --mode acme/widgets)" all
 ok "--decide: mode=first needs rk=list" "$("$S/review-next.sh" --decide rc=3 crr=1 qar=1 crd=0 qad=0 rk=configured rl=x mode=first 2>/dev/null; echo "rc=$?")" "hold
 rc=2"
 ok "--decide: an unrunnable state passes to the next" \
   "$("$S/review-next.sh" --decide rc=3 crr=0 qar=1 crd=0 qad=0 thr=0 rk=list mode=first rv=a:3:unrunnable rv=b:3:no 2>&1 | tr '\n' ' ')" \
   "review-next: no review at this head; b is the first available in list order: post its trigger once request-review "
+ok "--decide: the first unreadable (2), the second reviewed -> merge-path, as the gate clears" \
+  "$("$S/review-next.sh" --decide rc=3 crr=1 qar=1 crd=0 qad=0 thr=0 rk=list mode=first rv=a:2:no rv=b:0:no 2>/dev/null)" merge-path
 ok "--decide: every reviewer gone and the QA round spent at an earlier head -> hold" \
   "$("$S/review-next.sh" --decide rc=3 crr=0 qar=1 crd=0 qad=1 qhead=no thr=0 rk=list mode=first rv=a:3:expired rv=b:3:unrunnable 2>/dev/null)" hold
 
