@@ -77,9 +77,9 @@ Core's `build-awaiting.sh` marks the row `yolo-clean` only when all of these hol
 `stale`, a design drawn, a ran critique receipt in `advisor_notes`, and core's
 `${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh <task-doc>` exits 0 — design.md current,
 every project `D<n>` acknowledged (with `yoloKeepGuards` empty an unanswered one is
-information and only an answered-but-unfolded one counts), no heavily-inferred trigger. Anything with an open
-question gets no promote row: the loop empties that list only by the rule in "Questions
-under `yolo`", and every question that rule escalates waits for the human. A task an older
+information and only an answered-but-unfolded one counts), no heavily-inferred trigger.
+Anything with an open question gets no promote row: the loop empties that list only by
+the rule in "Questions under `yolo`", and every question that rule escalates waits for the human. A task an older
 loop promoted early still has its merge held until a ran receipt lands (core's step 2,
 "A concern that lands after promotion").
 

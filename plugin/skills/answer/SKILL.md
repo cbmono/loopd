@@ -128,8 +128,8 @@ committed as you. Exit 3 and 4 read as above. It never dispatches: the next tick
    `${CLAUDE_PLUGIN_ROOT}/scripts/task-owner.sh <project.md>` exits 0 (this clone's owner's)
    and `${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh --info-only <project.md>` does not
    (under `yolo` with `yoloKeepGuards` empty a `D<n>` is information, asked only when named:
-   `<project.md> D<n> <ok | --text overturn>` above). `D<n>: yolo default (…)` entries first. Ask each with `AskUserQuestion`: `ok` (Recommended)
-   and `overturn`, taking the overturn's text as free text. A `yolo default (<task>)` entry
+   `<project.md> D<n> <ok | --text overturn>` above). `D<n>: yolo default (…)` entries first.
+   Ask each with `AskUserQuestion`: `ok` (Recommended) and `overturn`, taking the overturn's text as free text. A `yolo default (<task>)` entry
    whose concern (the text before ` → `) that task's `answered_questions` already holds
    `by <login>` is flagged as stale and offers `overturn` first. Record each with
    `${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh <project.md> D<n> ok`, or the overturn written
