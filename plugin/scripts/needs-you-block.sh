@@ -100,6 +100,7 @@ render() {
     for (r = 1; r <= NR; r++) {
       $0 = line[r]; t = ""
       if ($2 ~ /^\*\*[a-z]+\*\*$/) t = tok(substr($2, 3, length($2) - 4))
+      if (t == "ok" && $0 !~ / · D[0-9]+:/) t = ""
       if (noid == "yes") printf "- %s\n", unhead($0)
       else if (t == "") printf "- #%s %s\n", id[r], unhead(substr(unid("* " $0), 3))
       else printf "- #%s %s `%s %d`\n", id[r], unhead(substr(unid("* " $0), 3)), t, id[r]

@@ -48,6 +48,8 @@
 # A `👀 review` row — one per unanswered `D<n>` in project.md's `decisions:` — passes the
 # same two gates, and sorts before `prom` without withholding it. It ends
 # `(recommended: ok)`: the D<n> is the recommendation, and ` --- ok` takes it.
+# A second `👀 review` row, one per gate-file PR the tick merged, links the PR and lasts until
+# an update changes the running plugin's VERSION; it has no reply token.
 #
 # A build draft's `prom` row is marked `unverified` (no `## Verified facts`, or a facts
 # verdict of unknown) or `stale`. The verdict is verified-facts.sh's, passed in with --facts:
@@ -556,7 +558,7 @@ all_tok() { # <verb> <row text> -> its token in the all-at-once line, or nothing
   case "$1" in
     prom|merge) printf '%s' "$2" | grep -qiE '^(unverified|stale|no design yet) |(^|[^[:alpha:]])wait([^[:alpha:]]|$)' \
                   || { [ "$1" = prom ] && printf prom || printf mrg; } ;;
-    review) printf ok ;;
+    review) [[ ! "$2" =~ ^D[0-9]+: ]] || printf ok ;;
     answer|grant) [ "$all_rec" = 0 ] || printf ans ;;
   esac
 }
@@ -732,6 +734,18 @@ EOF
     add "⏳" continue "" "$(title_of "$pm")" "${pm#"$inst"}" \
       "$ckwho: should this continue? $ckwhy · yes ⇒ add \`continued: $ckrec\` to project.md · no ⇒ pause or close it"
   fi
+done
+
+# A `👀 review` row per gate-file PR the tick merged (tick-merge-mark.sh's AB_GATE_MERGES mark),
+# while the plugin that merged it is the one running. It carries no D<n> and takes no reply.
+gate_ver="$(head -n1 "$HERE/../VERSION" 2>/dev/null | tr -cd '0-9A-Za-z.-')"
+for m in "$inst/$AB_GATE_MERGES"/*; do
+  [ -f "$m" ] && IFS=$'\t' read -r gurl ghead gver < "$m" || continue
+  [ -n "$gate_ver" ] && [ "$gver" = "$gate_ver" ] && [[ "$ghead" =~ ^[0-9a-f]{40}$ ]] || continue
+  [[ "$gurl" =~ ^https://github\.com/[A-Za-z0-9._-]+/([A-Za-z0-9._-]+)/pull/([0-9]+)$ ]] || continue
+  add_node "$m" "$gurl" gate-merges
+  add "👀" review "" "${BASH_REMATCH[1]}#${BASH_REMATCH[2]}" "$gurl" \
+    "the loop merged this gate-file PR at ${ghead:0:7} (recommended: read it before \`/loopd:update\` installs it)"
 done
 
 order_rows() { # -> row indexes, one per line, in render order

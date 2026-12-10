@@ -309,6 +309,92 @@ expect "a path that only contains or resembles the prefix -> unaffected" 0
 setup; checks "pass	Build"; declared "Build"; diff_files "src/app.ts" "README.md"
 expect "PR touches unrelated files -> unaffected" 0
 
+# --- ...unless the owning project's mode lets the loop merge it ---------------
+GRANT="$(dirname "$SCRIPT")/gate-file-grant.sh"
+RECEIPT="$(dirname "$SCRIPT")/clearance-receipt.sh"
+GB="$TMP/gate-bundle"
+export CLAUDE_CONFIG_DIR="$TMP/cfg"
+gate_project() { # <slug> <autonomy> — a project whose task names acme/widgets#42
+  mkdir -p "$GB/projects/$1/tasks"
+  printf -- '---\ntype: Project\ntitle: "%s"\nautonomy: %s\n---\n' "$1" "$2" > "$GB/projects/$1/project.md"
+  printf -- '---\ntype: Task\ntitle: "t"\nstatus: in-review\npr: [ https://github.com/acme/widgets/pull/42 ]\n---\n' > "$GB/projects/$1/tasks/task-001.md"
+}
+gate_commit() { git -C "$GB" add -A >/dev/null 2>&1; git -C "$GB" -c user.email=t@example.com -c user.name=t commit -q -m fixture >/dev/null 2>&1; }
+gate_bundle() { # <autonomy> — a committed bundle with the capability file at its root
+  rm -rf "$GB"; mkdir -p "$GB"
+  printf '{}\n' > "$GB/instance.config.json"
+  printf '# Mode: `yolo`\n## Merge under `yolo`\nmerges-gate-files: yolo\n' > "$GB/AUTONOMY.md"
+  git -C "$GB" init -q >/dev/null 2>&1
+  gate_project p "$1"; gate_commit
+}
+gate_case() { # <name> <expected rc> — the gate run from inside the fixture bundle
+  local name="$1" want="$2"
+  CLAUDE_PROJECT_DIR="$GB" expect "$name" "$want"
+}
+marked() { "$RECEIPT" gate-files --bundle "$GB" --repo acme/widgets --pr 42 --head "$HEAD_SHA" >/dev/null 2>&1; echo $?; }
+is() { if [ "$2" = "$3" ]; then printf '  PASS  %-56s (%s)\n' "$1" "$2"; pass=$((pass+1))
+       else printf '  FAIL  %-56s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi; }
+
+for f in plugin/scripts/required-checks.sh plugin/scripts/step4-hold.sh plugin/core/config.schema.json; do
+  gate_bundle yolo; setup; checks "pass	Build"; declared "Build"; diff_files "src/app.ts" "$f"
+  gate_case "yolo project, PR edits $f -> clear" 0
+  says   "  ...and says the mode lets the loop merge it" "lets the loop merge it"
+  is     "  ...and its receipt marks the gate-file hit" "$(marked)" 0
+  is     "  ...naming the gate path" "$("$RECEIPT" gate-files --bundle "$GB" --repo acme/widgets --pr 42 --head "$HEAD_SHA" 2>/dev/null)" "$f"
+done
+gate_bundle yolo; setup; checks "pass	Build"; declared "Build"; diff_files "src/app.ts"
+gate_case "yolo project, no gate file -> clear" 0
+is     "  ...and its receipt carries no gate-file mark" "$(marked)" 1
+
+CORE="$(sed -n '/^CORE="$/,/^"$/p' "$GRANT" | grep -v '"')"
+is "the never-delegated core parses to 7 paths" "$(grep -c . <<<"$CORE")" 7
+for f in $CORE; do
+  gate_bundle yolo; setup; checks "pass	Build"; declared "Build"; diff_files "plugin/scripts/step4-hold.sh" "$f"
+  gate_case "yolo project, PR edits core $f -> human decision" 4
+  says   "  ...and names it" "$f decides the merge itself"
+  is     "  ...and no receipt is written" "$(marked)" 1
+  is     "  ...and it is a GATE_FILES entry" "$(grep -cxF "$f" <<<"$GATES")" 1
+done
+gate_bundle yolo; setup; checks "pass	Build"; declared "Build"; diff_files "src/app.ts" ".github/required-checks.txt"
+gate_case "yolo project, PR edits the declared list -> human decision" 4
+
+gate_bundle gated; setup; checks "pass	Build"; declared "Build"; diff_files "plugin/scripts/step4-hold.sh"
+gate_case "gated project, PR edits a gate file -> human decision" 4
+gate_bundle yolo; rm -f "$GB/AUTONOMY.md"; setup; checks "pass	Build"; declared "Build"; diff_files "plugin/scripts/step4-hold.sh"
+gate_case "yolo project, no AUTONOMY.md (companion uninstalled) -> human decision" 4
+gate_bundle yolo; printf '# Mode: `yolo`\n## Merge under `yolo`\n' > "$GB/AUTONOMY.md"
+setup; checks "pass	Build"; declared "Build"; diff_files "plugin/scripts/step4-hold.sh"
+gate_case "an AUTONOMY.md that does not declare the gate-file merge -> human decision" 4
+gate_bundle yolo; gate_project q gated; gate_commit
+setup; checks "pass	Build"; declared "Build"; diff_files "plugin/scripts/step4-hold.sh"
+gate_case "two owning projects, one gated -> human decision" 4
+says   "  ...and says the modes differ" "different autonomy modes"
+gate_bundle gated; gate_project p yolo
+setup; checks "pass	Build"; declared "Build"; diff_files "plugin/scripts/step4-hold.sh"
+gate_case "yolo in the working tree only, gated at the committed HEAD -> human decision" 4
+gate_bundle yolo; printf -- '---\ntype: Project\ntitle: "p"\n---\nautonomy: yolo\n' > "$GB/projects/p/project.md"; gate_commit
+setup; checks "pass	Build"; declared "Build"; diff_files "plugin/scripts/step4-hold.sh"
+gate_case "autonomy: yolo below the frontmatter -> human decision" 4
+gate_bundle yolo; rm -rf "$GB/projects"; gate_commit
+setup; checks "pass	Build"; declared "Build"; diff_files "plugin/scripts/step4-hold.sh"
+gate_case "no task names the PR -> human decision" 4
+setup; checks "pass	Build"; declared "Build"; diff_files "plugin/scripts/step4-hold.sh"
+out="$(cd "$TMP" && env -u CLAUDE_PROJECT_DIR "$SCRIPT" 42 2>&1)"; rc=$?
+is "no bundle resolves -> human decision" "$rc" 4
+
+# --- and every other precondition still decides a gate-file PR ----------------
+gate_bundle yolo; setup; checks "fail	Build"; declared "Build"; diff_files "plugin/scripts/step4-hold.sh"
+gate_case "yolo gate-file PR, required check failing -> refuse" 1
+is     "  ...and no receipt is written" "$(marked)" 1
+gate_bundle yolo; setup; checks "pass	Build"; declared "Build"; diff_files "plugin/scripts/step4-hold.sh"
+printf '[]\n' > "$FIX/reviews_json"
+gate_case "yolo gate-file PR, no review at the head -> refuse" 1
+is     "  ...and no receipt is written" "$(marked)" 1
+gate_bundle yolo; setup; checks "pass	Build"; declared "Build"; diff_files "plugin/scripts/step4-hold.sh"
+pr_body "no criteria table here"
+gate_case "yolo gate-file PR, body without its criteria table -> refuse" 1
+is     "  ...and no receipt is written" "$(marked)" 1
+
 setup; checks "pass	Build"; declared "Build"; : > "$FIX/diff_fails"
 expect "cannot list the PR's files -> refuse, not clear" 2
 
