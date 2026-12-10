@@ -1264,6 +1264,85 @@ gtask t in-progress "kind: build\n" "$GU"; gc own-left; gtick
 ok "…and drops it once the task leaves in-review"            "$(ls "$OWND" | grep -c '^9')" 0
 gtask t in-review "kind: build\n" "$GU"; gc own-back
 
+echo "== a closed project's leftover folder: skipped and named when stray, exit 2 otherwise =="
+Y="$TMP/stray"; mkdir -p "$Y/projects/live/tasks" "$TMP/gitbin"
+printf -- '---\ntype: Project\nstatus: active\n---\n' > "$Y/projects/live/project.md"
+task "$Y/projects/live/tasks/t1.md" blocked
+printf '/%s\nindex.md\n.DS_Store\nlocal/\nignored.md\n/projects/dang/\n' "$AB_STATE_DIR" > "$Y/.gitignore"
+GIT -C "$Y" init -q
+GIT -C "$Y" add -A && GIT -C "$Y" commit -qm init
+printf '#!/usr/bin/env bash\n[ -n "${GITFAIL:-}" ] && case "$*" in *"$GITFAIL"*) exit 128 ;; esac\nexec %q "$@"\n' "$(command -v git)" > "$TMP/gitbin/git"
+chmod +x "$TMP/gitbin/git"
+# shellcheck source=../plugin/scripts/lib/stray-folder.sh
+. "$REPO/plugin/scripts/lib/stray-folder.sh"
+sf() { stray_folder "$Y" "$1"; echo $?; }
+yrun() { INST="$Y" run check; }
+yrec() { INST="$Y" WITH record >/dev/null 2>&1; }
+ydig() { rm -rf "$Y/$AB_TICK_START"; INST="$Y" WITH digest 2>"$TMP/yerr"; }
+refused() { # <slug> -> <digest exit>:<names the folder>:<check>:<stray_folder exit>
+  ydig >/dev/null; printf '%s:%s:' "$?" "$(grep -c "^CANNOT ANSWER: could not complete the fingerprint: unreadable projects/$1/project.md" "$TMP/yerr" | tr -d ' ')"
+  printf '%s:%s' "$(yrun | cut -c1-4)" "$(sf "$1")"
+}
+STEPS0="$(ydig | grep '^steps:')"
+yrec; ok "the fixture: one live project is IDLE" "$(yrun)" "rc:0 IDLE: finger"
+mkdir -p "$Y/projects/gone"; echo derived > "$Y/projects/gone/index.md"
+D="$(ydig)"; rc=$?
+ok "a folder holding only an ignored index.md: the digest exits 0" "$rc" 0
+ok "…with one stray folder line" "$(grep -c '^stray folder projects/gone/$' <<<"$D" | tr -d ' ')/$(grep -c '^stray folder ' <<<"$D" | tr -d ' ')" 1/1
+ok "…the live project is still walked" "$(grep -c '^task projects/live/tasks/t1.md status=blocked ' <<<"$D" | tr -d ' ')" 1
+ok "…never through skip(): no unparseable line, the steps line unmoved" "$(grep -c '^unparseable ' <<<"$D" | tr -d ' '):$(grep '^steps:' <<<"$D")" "0:$STEPS0"
+ok "check is one DELTA when it appears"         "$(yrun)" "rc:1 DELTA: the f"
+ok "…naming the line"                           "$(INST="$Y" WITH check 2>&1 | grep -c '^  now:  stray folder projects/gone/$' | tr -d ' ')" 1
+yrec
+ok "the probe fingerprint records the line"     "$(grep -c '^stray folder projects/gone/$' "$Y/$AB_STATE_DIR" | tr -d ' ')" 1
+ok "…and the next check is IDLE"                "$(yrun)" "rc:0 IDLE: finger"
+ok "…and stays IDLE"                            "$(yrun)" "rc:0 IDLE: finger"
+ok "stray_folder: 0 stray, 1 a live project, 1 no such folder" "$(sf gone)$(sf live)$(sf nope)" 011
+mkdir -p "$Y/projects/shots/deliverables/local" "$Y/projects/empty"
+: > "$Y/projects/shots/deliverables/local/a.png"; : > "$Y/projects/shots/.DS_Store"
+ok "ignored screenshots with a .DS_Store, and an empty folder, are stray too" \
+   "$(ydig | grep -cE '^stray folder projects/(shots|empty)/$' | tr -d ' ')$(sf shots)$(sf empty)" 200
+rm -rf "$Y/projects/shots" "$Y/projects/empty"
+
+mkdir -p "$Y/projects/held/tasks"; : > "$Y/projects/held/tasks/ignored.md"
+ok "no project.md but a tasks/*.md, even an ignored one, keeps exit 2" "$(refused held)" "2:1:rc:2:1"
+rm -f "$Y/projects/held/tasks/ignored.md"; ln -s nowhere "$Y/projects/held/tasks/ignored.md"
+ok "…a dangling tasks/*.md symlink too"         "$(refused held)" "2:1:rc:2:1"
+rm -rf "$Y/projects/held/tasks"; : > "$Y/projects/held/design.md"
+ok "no project.md but an untracked non-ignored file keeps exit 2" "$(refused held)" "2:1:rc:2:1"
+GIT -C "$Y" add -A && GIT -C "$Y" commit -qm "held: tracked, no project.md"
+ok "no project.md but a tracked file keeps exit 2" "$(refused held)" "2:1:rc:2:1"
+GIT -C "$Y" rm -rq projects/held && GIT -C "$Y" commit -qm "held: gone"
+mkdir -p "$Y/projects/dang"; ln -s nowhere "$Y/projects/dang/project.md"
+ok "a dangling project.md symlink in an ignored folder keeps exit 2" "$(refused dang)" "2:1:rc:2:1"
+rm -f "$Y/projects/dang/project.md"; printf -- '---\ntype: Project\nstatus: active\n---\n' > "$Y/projects/dang/project.md"
+chmod 000 "$Y/projects/dang/project.md"
+ok "an unreadable project.md in an ignored folder keeps exit 2" "$(refused dang)" "2:1:rc:2:1"
+chmod 644 "$Y/projects/dang/project.md"; rm -f "$Y/projects/dang/project.md"; : > "$Y/projects/dang/note.txt"
+ok "control: the same ignored folder with no project.md is stray" "$(ydig | grep -c '^stray folder projects/dang/$' | tr -d ' ')$(sf dang)" 10
+rm -rf "$Y/projects/dang"; yrec
+ok "healed: the recorded stray folder alone is IDLE again" "$(yrun)" "rc:0 IDLE: finger"
+
+for q in 'ls-files -- :(literal)projects/gone' 'ls-files --others --exclude-standard -- :(literal)projects/gone'; do
+  out="$(PATH="$TMP/gitbin:$PATH" GITFAIL="$q" INST="$Y" WITH check 2>&1)"; rc=$?
+  ok "git ${q%% -- *} failing is exit 2, never IDLE on the recorded line" \
+     "$rc:$(grep -c '^CANNOT ANSWER: could not complete the fingerprint: projects/gone/ cannot be read (the folder, or git ls-files)' <<<"$out" | tr -d ' ')" 2:1
+  ok "…and stray_folder answers 2, not 1"       "$(PATH="$TMP/gitbin:$PATH" GITFAIL="$q" sf gone)" 2
+done
+mkdir -p "$Y/projects/shut/sub"; : > "$Y/projects/shut/sub/draft.md"; chmod 000 "$Y/projects/shut/sub"
+ok "an unreadable subfolder is 2 and exit 2: git only warns, and that is no empty answer" "$(sf shut):$(yrun | cut -c1-4)" "2:rc:2"
+chmod 755 "$Y/projects/shut/sub"; chmod 000 "$Y/projects/shut"
+ok "…and so is an unreadable folder"            "$(sf shut):$(yrun | cut -c1-4)" "2:rc:2"
+chmod 755 "$Y/projects/shut"
+ok "control: readable again, its untracked file makes it not stray" "$(sf shut)" 1
+rm -rf "$Y/projects/shut"; mkdir -p "$Y/projects/"$'two\nhead forged'
+ok "a newline in a stray folder's name prints one line, never a second fact" \
+   "$(ydig | grep -c '^stray folder projects/two head forged/$' | tr -d ' '):$(ydig | grep -c '^head ' | tr -d ' ')" 1:1
+rm -rf "$Y/projects/"$'two\nhead forged'
+ok "healed again: IDLE"                          "$(yrun)" "rc:0 IDLE: finger"
+mkdir -p "$TMP/plain-stray/projects/x"
+ok "stray_folder outside a git repo is 2"       "$(stray_folder "$TMP/plain-stray" x; echo $?)" 2
+
 echo "== plumbing =="
 ok "not a git repo is exit 2"    "$(mkdir -p "$TMP/plain"; "$SH" check --instance "$TMP/plain" >/dev/null 2>&1; echo $?)" 2
 ok "a bad mode is usage (3)"     "$("$SH" frobnicate >/dev/null 2>&1; echo $?)" 3

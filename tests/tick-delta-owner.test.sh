@@ -234,6 +234,28 @@ folded "owner: $THEM"
 ok "folded answer and another owner's, no resume owed, no step 4" "$(n '^resume owed'):$(grep '^steps:' <<<"$D" | grep -c 'step-4' | tr -d ' ')" 0:0
 rm -f "$A/projects/pa/tasks/task-002-ho.md"; GIT -C "$A" add -A && GIT -C "$A" commit -qm "drop hand-off"
 
+echo "== task-011: a close pulled from the other clone leaves a stray folder, on a two-owner bundle =="
+mkdir -p "$A/projects/px/tasks"; project px "$THEM"; task px/tasks/task-001-fin "done" - -
+printf 'projects/*/index.md\n' >> "$A/.gitignore"
+GIT -C "$A" add -A && GIT -C "$A" commit -qm "px: theirs" && GIT -C "$A" push -q origin main
+echo derived > "$A/projects/px/index.md"
+rec; D="$(dig)"; ok "the fixture: two owners, level with origin, is IDLE" "$(n "^theirs $RUN in-progress $THEM\$"):$(run)" "1:rc:0 IDLE: finger"
+K="$TMP/closer"; GIT clone -q -b main "$O" "$K"
+GIT -C "$K" rm -rq projects/px && GIT -C "$K" commit -qm "close px" && GIT -C "$K" push -q origin main
+GIT -C "$A" pull -q --ff-only origin main
+ok "the pulled close leaves only this clone's ignored index.md" "$(ls -A "$A/projects/px" | tr '\n' ' ')" "index.md "
+ok "…and its owner can no longer be resolved from a project.md" "$(bash "$S/owner-gate.sh" --instance "$A" --offline projects/px/project.md 2>&1 | cut -f1,2 | tr '\t' ' ')" "theirs-live -"
+rm -rf "$A/$AB_TICK_START"; D="$(bash "$TD" digest --instance "$A" 2>"$TMP/stray.err")"; rc=$?
+ok "this clone's digest exits 0" "$rc:$(grep -c 'CANNOT ANSWER' "$TMP/stray.err" | tr -d ' ')" 0:0
+ok "…with one stray folder line" "$(n '^stray folder projects/px/$')/$(n '^stray folder ')" 1/1
+ok "…and no unresolved-owner line: the folder is skipped before the owner is asked" "$(n '^unresolved-owner ')" 0
+ok "…the other projects are still walked" "$(n "^theirs $RUN in-progress $THEM\$")$(n '^task projects/pa/tasks/task-001-own.md ')" 11
+ok "check is a DELTA once" "$(run)" "rc:1 DELTA: the f"
+rec
+ok "…and the next check reads IDLE" "$(run)" "rc:0 IDLE: finger"
+ok "…and stays IDLE" "$(run)" "rc:0 IDLE: finger"
+rm -rf "$A/projects/px"
+
 echo "== Q10: origin ahead by tick-ledger files only is no DELTA =="
 GIT -C "$A" push -q origin main; rec
 GIT clone -q -b main "$O" "$C"
