@@ -996,37 +996,61 @@ check_review_config() {
       note "$repo: CodeRabbit is off; check --fetch reads whether its branch protection still requires a CodeRabbit check"
       continue
     fi
-    out="$(required_on_default "$repo")"; rc=$?
-    if [ "$rc" -eq 1 ]; then
-      note "$repo: CodeRabbit is off; whether its branch protection still requires a CodeRabbit check is unknown (gh could not read it)"
+    if ! safe_nwo "$repo"; then
+      warn "CodeRabbit is off for a reviewers key that is not <owner>/<repo> ('$(printf '%s\n' "$repo" | clean_line)'), so its branch protection is not read"
       continue
     fi
-    [ "$rc" -eq 2 ] && note "$repo: CodeRabbit is off; part of its required checks could not be read (gh), so a CodeRabbit check there may go unseen"
-    while IFS= read -r name; do
+    out="$(required_on_default "$repo")"; rc=$?
+    case "$rc" in
+      1) note "$repo: CodeRabbit is off; whether its branch protection still requires a CodeRabbit check is unknown (gh could not read it)"
+         continue ;;
+      2) note "$repo: CodeRabbit is off; part of its required checks could not be read (gh), so a CodeRabbit check there may go unseen" ;;
+      3) warn "CodeRabbit is off for $repo, but its default branch name is not one welcome passes to gh, so whether it still requires a CodeRabbit check is unknown"
+         continue ;;
+    esac
+    while IFS=$'\t' read -r src name; do
       [ -n "$name" ] || continue
       case "$(printf '%s' "$name" | tr '[:upper:]' '[:lower:]')" in *coderabbit*) ;; *) continue ;; esac
       bash "$BIN/review-clearance.sh" --match-check "$name" >/dev/null 2>&1 || continue
-      warn "CodeRabbit is off for $repo, but its branch protection still requires the check '$name', so its PRs hold for the human"
-    done <<< "$(printf '%s\n' "$out" | sort -u)"
+      warn "CodeRabbit is off for $repo, but its default branch still requires the check '$name' (from $src), so its PRs hold for the human"
+    done <<< "$(printf '%s\n' "$out" | awk -F '\t' 'NF == 2 && !seen[$2]++')"
   done < <(jq -r '.reviewers | objects | keys[]' "$ROOT/instance.config.json" 2>/dev/null)
   return "$_warned"
 }
 
+safe_nwo() {
+  [[ "$1" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || return 1
+  case "/$1/" in */./*|*/../*) return 1 ;; esac
+}
+
+clean_line() { LC_ALL=C tr -d '\000-\011\013-\037\177' | cut -c1-120; }
+
+tag_lines() { [ -n "$2" ] && printf '%s\n' "$2" | clean_line | awk -v s="$1" 'NF { print s "\t" $0 }'; return 0; }
+
 required_on_default() {
   command -v gh >/dev/null 2>&1 || return 1
-  local owner="${1%%/*}" name="${1#*/}" raw branch part=0
+  local owner="${1%%/*}" name="${1#*/}" raw branch classic rules="" declared="" err part=0
   raw="$(gh api graphql -f query='query($o:String!,$n:String!){repository(owner:$o,name:$n){defaultBranchRef{name branchProtectionRule{requiredStatusCheckContexts}}}}' \
     -f o="$owner" -f n="$name" 2>/dev/null)" || return 1
   branch="$(printf '%s' "$raw" | jq -er '.data.repository.defaultBranchRef.name' 2>/dev/null)" || return 1
-  printf '%s' "$raw" | jq -r '.data.repository.defaultBranchRef.branchProtectionRule.requiredStatusCheckContexts // [] | .[]' 2>/dev/null || return 1
-  raw="$(gh api "repos/$1/rules/branches/$branch" 2>/dev/null)" \
-    && printf '%s' "$raw" | jq -r '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' 2>/dev/null \
-    || part=1
-  if raw="$(gh api -H "Accept: application/vnd.github.raw" "repos/$1/contents/.github/required-checks.txt?ref=$branch" 2>&1)"; then
-    printf '%s\n' "$raw" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v -e '^#' -e '^$'
-  else
-    case "$raw" in *"HTTP 404"*) ;; *) part=1 ;; esac
+  [[ "$branch" =~ ^[A-Za-z0-9._/-]+$ && "$branch" != *..* ]] || return 3
+  classic="$(printf '%s' "$raw" | jq -r '.data.repository.defaultBranchRef.branchProtectionRule.requiredStatusCheckContexts // [] | .[]' 2>/dev/null)" || return 1
+  if ! raw="$(gh api "repos/$owner/$name/rules/branches/$branch" 2>/dev/null)" \
+     || ! rules="$(printf '%s' "$raw" | jq -r '.[] | select(.type == "required_status_checks") | .parameters.required_status_checks[].context' 2>/dev/null)"; then
+    rules=""; part=1
   fi
+  if [ -z "$classic$rules" ] && [ "$part" -eq 0 ]; then
+    err="$(mktemp "${TMPDIR:-/tmp}/${PLUGIN_NAME}-welcome.XXXXXX")" || return 1
+    if raw="$(gh api -X GET -H "Accept: application/vnd.github.raw" "repos/$owner/$name/contents/.github/required-checks.txt" -f ref="$branch" 2>"$err")"; then
+      declared="$(printf '%s\n' "$raw" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' | grep -v -e '^#' -e '^$')"
+    elif ! tail -n 1 "$err" | grep -Eq '^gh: .*\(HTTP 404\)$'; then
+      part=1
+    fi
+    rm -f "$err"
+  fi
+  tag_lines "its branch protection rule" "$classic"
+  tag_lines "a ruleset" "$rules"
+  tag_lines ".github/required-checks.txt" "$declared"
   return $((part * 2))
 }
 

@@ -30,12 +30,13 @@ cat > "$TMP/bin/gh" <<'STUB'
 case "$*" in
   *branchProtectionRule*) printf '%s\n' "$*" >> "$FIX/calls"
     [ -f "$FIX/fail" ] && { echo "HTTP 403" >&2; exit 1; }
-    printf '{"data":{"repository":{"defaultBranchRef":{"name":"main","branchProtectionRule":{"requiredStatusCheckContexts":%s}}}}}\n' \
-      "$(cat "$FIX/contexts")"; exit 0 ;;
+    printf '{"data":{"repository":{"defaultBranchRef":{"name":"%s","branchProtectionRule":{"requiredStatusCheckContexts":%s}}}}}\n' \
+      "$(cat "$FIX/branch" 2>/dev/null || echo main)" "$(cat "$FIX/contexts")"; exit 0 ;;
   "api repos/"*"/rules/branches/"*) printf '%s\n' "$*" >> "$FIX/calls"
     [ -f "$FIX/rulesfail" ] && { echo "HTTP 500" >&2; exit 1; }
     cat "$FIX/rules" 2>/dev/null || printf '[]\n'; exit 0 ;;
   *"/contents/.github/required-checks.txt"*) printf '%s\n' "$*" >> "$FIX/calls"
+    [ -f "$FIX/declfail" ] && { printf '{"message":"Forbidden"}\n'; echo "gh: Forbidden (HTTP 403)" >&2; exit 1; }
     [ -f "$FIX/declared" ] && { cat "$FIX/declared"; exit 0; }
     printf '{"message":"Not Found"}\n'; echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
 esac
@@ -93,30 +94,54 @@ ok "CodeRabbit off, no --fetch: no warning and no gh call" \
 ok "…nor on the SessionStart banner path" \
   "$(check --only-problems --banner | grep -c 'CodeRabbit'):$(cat "$FIX/calls" 2>/dev/null | wc -l | tr -d ' ')" 0:0
 ok "CodeRabbit off, protection requires its check: 1 warning" \
-  "$(check --fetch | grep -c "^⚠ CodeRabbit is off for acme/widgets, but its branch protection still requires the check 'CodeRabbit'")" 1
+  "$(check --fetch | grep -c "^⚠ CodeRabbit is off for acme/widgets, but its default branch still requires the check 'CodeRabbit' (from its branch protection rule)")" 1
 ok "…graphql variables passed as strings (-f)" "$(grep -c -- '-f o=acme -f n=widgets' "$FIX/calls")" 1
 printf '["build"]\n' > "$FIX/contexts"
 ok "…not required: 0 warnings" "$(check --fetch | grep -c '^⚠ CodeRabbit is off for')" 0
 printf '[{"type":"required_status_checks","parameters":{"required_status_checks":[{"context":"CodeRabbit"}]}}]\n' > "$FIX/rules"
-ok "…required by a ruleset: 1 warning" \
-  "$(check --fetch | grep -c "^⚠ CodeRabbit is off for acme/widgets, but its branch protection still requires the check 'CodeRabbit'")" 1
+ok "…required by a ruleset: 1 warning naming its source" \
+  "$(check --fetch | grep -c "^⚠ CodeRabbit is off for acme/widgets, but its default branch still requires the check 'CodeRabbit' (from a ruleset)")" 1
 printf '["CodeRabbit"]\n' > "$FIX/contexts"
 ok "…required by both: still 1 warning" "$(check --fetch | grep -c '^⚠ CodeRabbit is off for')" 1
 rm -f "$FIX/rules"; printf '["build"]\n' > "$FIX/contexts"
 printf '# merge gate\nbuild\n  CodeRabbit  \n' > "$FIX/declared"
-ok "…declared in .github/required-checks.txt: 1 warning" \
-  "$(check --fetch | grep -c "^⚠ CodeRabbit is off for acme/widgets, but its branch protection still requires the check 'CodeRabbit'")" 1
+ok "…declared but the platform requires checks: the file is not read" \
+  "$(check --fetch | grep -c '^⚠ CodeRabbit is off for'):$(grep -c 'required-checks.txt' "$FIX/calls")" 0:0
+printf '[]\n' > "$FIX/contexts"
+ok "…declared in .github/required-checks.txt, platform empty: 1 warning naming its source" \
+  "$(check --fetch | grep -c "^⚠ CodeRabbit is off for acme/widgets, but its default branch still requires the check 'CodeRabbit' (from .github/required-checks.txt)")" 1
+ok "…the ref is a parameter, not part of the path" "$(grep -c -- '-X GET .*contents/.github/required-checks.txt -f ref=main$' "$FIX/calls")" 1
+printf 'CodeRabbit\033[31m\r%0200d\n' 0 > "$FIX/declared"
+out="$(check --fetch)"
+ok "…control bytes stripped and the name cut to 120 characters" \
+  "$(printf '%s\n' "$out" | grep -c "$(printf '\033')"):$(printf '%s\n' "$out" | grep -c "check 'CodeRabbit\[31m0\{106\}' (from")" 0:1
 rm -f "$FIX/declared"
+out="$(check --fetch)"
+ok "…no declared file (404): neither a warning nor a note" \
+  "$(printf '%s\n' "$out" | grep -c -e '^⚠ CodeRabbit is off for' -e 'could not be read')" 0
+touch "$FIX/declfail"
+ok "…declared file unreadable (403): a partial-read note" "$(check --fetch | grep -c 'part of its required checks could not be read')" 1
+rm -f "$FIX/declfail"
+printf '["build"]\n' > "$FIX/contexts"
 printf '["CodeRabbit"]\n' > "$FIX/contexts"; touch "$FIX/rulesfail"
 out="$(check --fetch)"
 ok "…rulesets unreadable: classic contexts still warn, plus a note" \
   "$(printf '%s\n' "$out" | grep -c '^⚠ CodeRabbit is off for'):$(printf '%s\n' "$out" | grep -c 'part of its required checks could not be read')" 1:1
 rm -f "$FIX/rulesfail"
+printf '../../user\n' > "$FIX/branch"; rm -f "$FIX/calls"
+out="$(check --fetch)"
+ok "…a default branch name outside the gh-safe set: 1 warning, no path built from it" \
+  "$(printf '%s\n' "$out" | grep -c 'default branch name is not one welcome passes to gh'):$(grep -c 'rules/branches' "$FIX/calls")" 1:0
+rm -f "$FIX/branch"
 touch "$FIX/fail"
 out="$(check --fetch)"
 ok "…protection unreadable: a note, no warning" \
   "$(printf '%s\n' "$out" | grep -c '^⚠ CodeRabbit is off for'):$(printf '%s\n' "$out" | grep -c 'is unknown (gh could not read it)')" 0:1
 rm -f "$FIX/fail"
+cfg "{\"reviewers\": {\"acme/..\": {\"coderabbit\": false, \"reviewers\": [$U]}}}"
+out="$(check --fetch)"
+ok "a reviewers key that is not <owner>/<repo>: 1 warning and no gh call" \
+  "$(printf '%s\n' "$out" | grep -c 'reviewers key that is not <owner>/<repo>'):$(cat "$FIX/calls" 2>/dev/null | wc -l | tr -d ' ')" 1:0
 cfg "{\"reviewers\": {\"acme/widgets\": [$U]}}"
 printf '["CodeRabbit"]\n' > "$FIX/contexts"
 ok "CodeRabbit on: protection never read" "$(check --fetch >/dev/null; cat "$FIX/calls" 2>/dev/null | wc -l | tr -d ' ')" 0
