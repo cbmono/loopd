@@ -104,7 +104,13 @@ bundle "$B"; sed -i.bak 's/^open_questions: .*/open_questions: [ "Q1: which?" ]/
 ok "an open question -> 1"                       "$(prc)" 1
 bundle "$B"; sed -i.bak 's/^status: draft$/status: blocked/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam blk
 ok "status at HEAD is not draft -> 1"            "$(prc)" 1
-bundle "$B"; mv "$S/yolo-clean.sh" "$TMP/yc.keep"
+bundle "$B"
+ok "stale Verified facts -> 1 (the permit checks them)" "$(VF=stale prc)" 1
+sed -i.bak 's/^open_questions: .*/open_questions: [ "Q1: which?" ]/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" add "$T"; git -C "$B" show HEAD:"$T" > "$B/$T"
+ok "an open question staged, a clean working tree -> 1 (it reads the index)" "$(prc)" 1
+git -C "$B" reset -q -- "$T"
+ok "…unstaged again -> 0"                        "$(prc)" 0
+mv "$S/yolo-clean.sh" "$TMP/yc.keep"
 ok "a core missing yolo-clean.sh -> 1"           "$(prc)" 1
 mv "$TMP/yc.keep" "$S/yolo-clean.sh"
 
@@ -140,7 +146,12 @@ ok "a gated project -> 1, nothing written"       "$(promote_rc)|$(grep -c '^stat
 
 echo "== commit-as.sh: an added ready from an agent role only where the permit says so =="
 CA="$S/commit-as.sh"
+PROMOTED='* promoted 2026-12-10T20:00:00Z · yolo-promote.sh'
 bundle "$B"; sed -i.bak 's/^status: draft$/status: ready/' "$B/$T"; rm -f "$B/$T.bak"
+ok "project-manager, status: ready with no promoted note -> 3" "$(cd "$B" && bash "$CA" project-manager m --stage -- "$T" >/dev/null 2>&1; echo $?)" 3
+printf '%s\n' "$PROMOTED" >> "$B/$T"; printf 'x\n' >> "$B/$T"
+ok "…with the note and another added line -> 3"  "$(cd "$B" && bash "$CA" project-manager m --stage -- "$T" >/dev/null 2>&1; echo $?)" 3
+sed -i.bak '$d' "$B/$T"; rm -f "$B/$T.bak"
 ok "project-manager, a permitted yolo-clean draft -> committed" "$(cd "$B" && bash "$CA" project-manager m --stage -- "$T" >/dev/null 2>&1; echo $?)" 0
 bundle "$B" gated; sed -i.bak 's/^status: draft$/status: ready/' "$B/$T"; rm -f "$B/$T.bak"
 ok "project-manager on a gated project -> 3"     "$(cd "$B" && bash "$CA" project-manager m --stage -- "$T" >/dev/null 2>&1; echo $?)" 3
@@ -148,11 +159,20 @@ ok "…naming the permit's reason"                 "$(has "$(cd "$B" && bash "$C
 ok "…and human commits it"                       "$(cd "$B" && bash "$CA" human m --stage -- "$T" >/dev/null 2>&1; echo $?)" 0
 bundle "$B"; sed -i.bak 's/^status: draft$/status: ready/' "$B/$T"; rm -f "$B/$T.bak"
 ok "software-engineer, even on a clean yolo draft -> 3" "$(cd "$B" && bash "$CA" software-engineer m --stage -- "$T" >/dev/null 2>&1; echo $?)" 3
+git -C "$B" add "$T"
+ok "project-manager --all-staged from a project subdirectory -> 3" "$(cd "$B/projects/demo" && bash "$CA" project-manager m --all-staged >/dev/null 2>&1; echo $?)|$(git -C "$B" show HEAD:"$T" | grep -c '^status: ready$')" "3|0"
+printf '%s\n' "$PROMOTED" >> "$B/$T"; git -C "$B" add "$T"
+mv "$S/promote-permit.sh" "$TMP/pp.keep"; printf '#!/usr/bin/env bash\nexit 1\n' > "$S/promote-permit.sh"
+ok "a permit refusing with no output -> 3"       "$(cd "$B" && bash "$CA" project-manager m --stage -- "$T" >/dev/null 2>&1; echo $?)" 3
+mv "$TMP/pp.keep" "$S/promote-permit.sh"; git -C "$B" reset -q
 
 echo "== commit-as.sh: autonomy: is a human-only write =="
 P=projects/demo/project.md
 bundle "$B" gated; sed -i.bak 's/^autonomy: gated$/autonomy: yolo/' "$B/$P"; rm -f "$B/$P.bak"
 ok "project-manager raising gated to yolo -> 3"  "$(cd "$B" && bash "$CA" project-manager m --stage -- "$P" >/dev/null 2>&1; echo $?)" 3
+git -C "$B" add "$P"
+ok "…--all-staged from a project subdirectory -> 3, not committed" "$(cd "$B/projects/demo" && bash "$CA" project-manager m --all-staged >/dev/null 2>&1; echo $?)|$(git -C "$B" show HEAD:"$P" | grep -c '^autonomy: gated$')" "3|1"
+git -C "$B" reset -q
 ok "…and human -> 0"                             "$(cd "$B" && bash "$CA" human m --stage -- "$P" >/dev/null 2>&1; echo $?)" 0
 sed -i.bak 's/^autonomy: yolo$/autonomy: gated/' "$B/$P"; rm -f "$B/$P.bak"
 ok "project-manager lowering yolo to gated -> 3" "$(cd "$B" && bash "$CA" project-manager m --stage -- "$P" >/dev/null 2>&1; echo $?)" 3
@@ -205,7 +225,15 @@ ok "…staged, under --all-staged -> deny"               "$(git -C "$B" add "$T"
 ok "the top-level tick's -> allow (the permit decides)" "$(verdict "$TICK" "" "$FORGE")" allow
 ok "the main thread's commit-as.sh human -> allow"     "$(verdict "" "" "bash $CA human m --stage -- $T")" allow
 git -C "$B" reset -q; git -C "$B" checkout -q -- "$T"
-ok "a role commit with no ready in its paths -> allow" "$(verdict "$PN:software-engineer" "" "$FORGE")" allow
+SED="sed -i '' 's/status: draft/status: ready/' $T"
+ok "a role agent's commit-as.sh project-manager after an edit in the same command -> deny" "$(verdict "$PN:software-engineer" "" "$SED && $FORGE")" deny:yolo_promote
+ok "…after a git add in the same command, --all-staged -> deny" "$(verdict "$PN:software-engineer" "" "git add $T && bash $CA project-manager m --all-staged")" deny:yolo_promote
+ok "…from a project subdirectory after a cd -> deny" "$(verdict "$PN:software-engineer" "" "cd projects/demo/tasks && bash $CA project-manager m --stage -- task-001-a.md")" deny:yolo_promote
+ok "…with the role behind a variable -> deny"      "$(verdict "$PN:software-engineer" "" "r=project-manager; bash $CA \$r m --stage -- $T")" deny:yolo_promote
+ok "the main thread's commit-as.sh project-manager, no ready anywhere -> deny" "$(verdict "" "" "$FORGE")" deny:yolo_promote
+ok "a role agent's own role with no ready in its paths -> allow" "$(verdict "$PN:software-engineer" "" "bash $CA software-engineer m --stage -- $T")" allow
+ok "…after an edit in the same command -> allow (commit-as.sh asks the permit)" "$(verdict "$PN:software-engineer" "" "$SED && bash $CA software-engineer m --stage -- $T")" allow
+ok "a role agent spawning a session to run it -> deny" "$(verdict "$PN:software-engineer" "" "claude -p --agent $TICK $RUN")" deny:yolo_promote
 
 echo "== build-awaiting.sh: the prom row under yolo, refused and granted =="
 BA="$S/build-awaiting.sh"
