@@ -139,6 +139,7 @@ echo "== task-008: another owner's project is read-only, its owed lines dropped 
 pd() { # <owner or empty>
   printf -- '---\ntype: Project\nstatus: active\n%sdecisions:\n  - "D1: pick one --- ok"\n---\n' "${1:+owner: $1
 }" > "$A/projects/pd/project.md"
+  project pe "$1"; project pf "$1"
   GIT -C "$A" add -A && GIT -C "$A" commit -qm "pd: ${1:-mine}"
 }
 mkdir -p "$A/projects/pd/tasks"
@@ -146,13 +147,20 @@ printf -- '---\ntype: Task\nstatus: draft\n---\n' > "$A/projects/pd/tasks/task-0
 printf -- '---\ntype: Task\nstatus: draft\nopen_questions:\n  - "Q1: which? --- this one"\n---\n' > "$A/projects/pd/tasks/task-002-ans.md"
 printf -- '---\ntype: Task\nstatus: ready\nkind: research\n---\n' > "$A/projects/pd/tasks/task-003-up.md"
 printf -- '---\ntype: Task\nstatus: ready\nkind: research\ndepends_on: [ projects/pd/tasks/task-003-up.md ]\n---\n' > "$A/projects/pa/tasks/task-003-wait.md"
+mkdir -p "$A/projects/pe/tasks" "$A/projects/pf/tasks"
+printf -- '---\ntype: Design\ninputs_hash: 0000000000000000\ntasks:\n  - "api → task-001"\n---\n' > "$A/projects/pe/design.md"
+printf -- '---\ntype: Task\nstatus: done\nacceptance_criteria:\n  - "c"\n---\n' > "$A/projects/pe/tasks/task-002-unmapped.md"
+printf -- '---\ntype: Task\nstatus: draft\nacceptance_criteria:\n  - "c"\nopen_questions:\n  - "Q1: which?"\n---\n' > "$A/projects/pf/tasks/task-001-refined.md"
 pd ""; rec; D="$(dig)"
+ok "control: mine, a stale, unmapped, uncritiqued design.md owes all three" "$(grep -cE '^(redraw (owed|stale) projects/pe/design\.md|critique owed projects/pe/project\.md )' <<<"$D" | tr -d ' ')" 3
+ok "control: mine, refined drafts with no design.md owe one" "$(n '^design owed projects/pf/design.md')" 1
 ok "control: mine, a raw draft owes a refine" "$(n '^refine owed projects/pd/')" 1
 ok "control: mine, an answered draft owes a fold" "$(n '^fold owed projects/pd/')" 1
 ok "control: mine, an answered decision is owed" "$(n '^decision answered projects/pd/')" 1
 ok "control: mine, check is a DELTA" "$(run | cut -c1-4)" "rc:1"
 pd "$THEM"; rec; D="$(dig)"
 ok "no refine, fold or decision line for their project" "$(grep -cE '^(refine owed|fold owed|decision answered) projects/pd/' <<<"$D" | tr -d ' ')" 0
+ok "no redraw, design or critique line for their projects" "$(grep -cE '^(redraw (owed|stale)|design owed|critique owed) projects/p[ef]/' <<<"$D" | tr -d ' ')" 0
 ok "the report still names each of their tasks, read-only" "$(grep -cE "^theirs projects/pd/tasks/task-00[123]-[a-z]+\.md (draft|ready) $THEM\$" <<<"$D" | tr -d ' ')" 3
 ok "step 2 is not named for it" "$(grep '^steps:' <<<"$D" | grep -c 'step-2' | tr -d ' ')" 0
 ok "a dependency on their unfinished task is a held-dep line" "$(n "^held-dep projects/pa/tasks/task-003-wait.md projects/pd/tasks/task-003-up.md $THEM\$")" 1
@@ -169,7 +177,7 @@ ok "coverOwners: their in-flight task is a task line with its PR read" "$(n "^ta
 ok "coverOwners: no session fact for a session this machine cannot list" "$(n "^unmonitored $RUN")$(grep -c "$(u b2b20002)" <<<"$D" | tr -d ' ')" 00
 ok "coverOwners: the held dependency is open" "$(n '^held-dep ')" 0
 printf '{ "ownerGithubUser": "%s" }\n' "$ME" > "$A/instance.config.local.json"
-GIT -C "$A" rm -rq projects/pd projects/pa/tasks/task-003-wait.md && GIT -C "$A" commit -qm "pd: gone"
+GIT -C "$A" rm -rq projects/pd projects/pe projects/pf projects/pa/tasks/task-003-wait.md && GIT -C "$A" commit -qm "pd: gone"
 
 echo "== 004b: every writer refuses another owner's task (Q1, Q4, D15) =="
 : > "$CALLS"; GIT init -q "$TMP/clone"
