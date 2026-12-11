@@ -594,7 +594,8 @@ DEF_PARKED=' (recommended: unblock — fresh round on the kept branch)'
 PARKED_RE='^[-*] ([0-9T:Z-]+) parked: (agent-sessions\.sh full exit [12]|session back: [a-z]+|pr closed) on [^ ]+( · (https://github\.com/[A-Za-z0-9._-]+/([A-Za-z0-9._-]+)/pull/([0-9]+)) (draft|open|closed)( · checks (pass|fail|pending|unknown))?)?$'
 
 # A blocked task's current `parked:` note (lib/parked-note.sh) with a PR, or a session back, names
-# both on its unblock row; any other blocked task keeps DEF_UNBLOCK.
+# both on its unblock row; any other blocked task keeps DEF_UNBLOCK. A session whose
+# `session_profile:` this machine cannot read is unknown: its row recommends no unblock.
 parked_text() { # <task> -> the unblock row's text, or nothing
   local n ts cause pr="" st="" ck="" rec=""
   n="$(parked_note "$1" 2>/dev/null)" || return 0
@@ -602,6 +603,10 @@ parked_text() { # <task> -> the unblock row's text, or nothing
   ts="${BASH_REMATCH[1]}"; cause="${BASH_REMATCH[2]}"
   [ -n "${BASH_REMATCH[4]}" ] && pr=" · [${BASH_REMATCH[5]}#${BASH_REMATCH[6]}](${BASH_REMATCH[4]}) ${BASH_REMATCH[7]}"
   [ -n "${BASH_REMATCH[9]}" ] && ck=" · checks ${BASH_REMATCH[9]}"
+  if ! bash "$HERE/agent-sessions.sh" --profile-of "$1" profile >/dev/null 2>&1; then
+    printf 'parked: session unknown, its profile not readable here%s%s · read %s — do not unblock: it may still be running' "$pr" "$ck" "$ts"
+    return 0
+  fi
   case "$cause" in
     'agent-sessions.sh full exit '*) [ -n "$pr" ] || return 0; st="session gone"; rec="$DEF_PARKED" ;;
     'session back: '*|'pr closed') st="$cause" ;;

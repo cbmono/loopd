@@ -63,7 +63,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 usage() { sed -n '7,30p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "session-handoff: python3 is required" >&2; exit 2; }
 
-task=""; tasks=(); jobs="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs"; owed=0; busy=0; evidence=0
+task=""; tasks=(); jobs=""; owed=0; busy=0; evidence=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --jobs-dir) [ $# -ge 2 ] || usage; jobs="$2"; shift 2 ;;
@@ -106,6 +106,8 @@ fi
 [ -n "${tasks[*]+x}" ] && [ "${#tasks[@]}" = 1 ] || usage
 task="${tasks[0]}"
 [ -f "$task" ] && [ -r "$task" ] || { echo "session-handoff: no readable task document: $task" >&2; exit 2; }
+SESS=(bash "$HERE/agent-sessions.sh" --profile-of "$task")
+[ -n "$jobs" ] || jobs="$("${SESS[@]}" profile 2>/dev/null)/jobs"
 
 fm="$(awk 'NR==1 && $0!="---" {exit} /^---$/ {n++; if (n==2) exit; next} n==1' "$task")"
 . "$HERE/lib/core-state.sh" 2>/dev/null || { cs_begin() { :; }; cs_flush() { :; }; cs_read() { while [ "$1" != -- ]; do shift; done; shift; "$@"; }; }
@@ -124,7 +126,7 @@ TERMINAL=" done gone stopped completed cancelled failed error exited "
 # --- the owed round ---------------------------------------------------------------
 if [ "$owed" = 1 ]; then
   case "$status" in done|cancelled) echo "not-owed task-$status"; exit 1 ;; esac
-  state="$(bash "$HERE/agent-sessions.sh" state "$sid" 2>/dev/null)" || exit 2
+  state="$("${SESS[@]}" state "$sid" 2>/dev/null)" || exit 2
   case "$state" in stopped|done) ;; *) echo "not-owed session-$state"; exit 1 ;; esac
   open="$(bash "$HERE/fold-answers.sh" --list "$task" open_questions 2>/dev/null)" || exit 2
   answered="$(bash "$HERE/fold-answers.sh" --list "$task" answered_questions 2>/dev/null)" || exit 2
@@ -170,7 +172,7 @@ PY
 fi
 
 # --- the hand-off and the stop ------------------------------------------------------
-row="$(bash "$HERE/agent-sessions.sh" row "$sid" 2>/dev/null)"; rc=$?
+row="$("${SESS[@]}" row "$sid" 2>/dev/null)"; rc=$?
 case $rc in 0) ;; 3) row='{"state":"gone"}' ;; *) echo "session-handoff: cannot read session $sid" >&2; exit 2 ;; esac
 rec="$jobs/$short/state.json"; [ -f "$rec" ] || rec="$jobs/$sid/state.json"
 # -> `<state> <id|-> <uuid>`, the folded needs text, then each needs line folded; exit 2 unreadable.
@@ -215,11 +217,11 @@ EOF
 needs="$(printf '%s\n' "$info" | sed -n 2p)"; jobs_of="$(printf '%s\n' "$info" | sed -n '3,$p')"
 
 stop_it() { # -> 0 the stop landed, 3 it did not
-  claude stop "$short" >/dev/null 2>&1 </dev/null
-  local after; after="$(bash "$HERE/agent-sessions.sh" state "$sid" 2>/dev/null)" || after=unknown
+  "${SESS[@]}" stop "$short" >/dev/null 2>&1 </dev/null
+  local after; after="$("${SESS[@]}" state "$sid" 2>/dev/null)" || after=unknown
   # A `done` row that still holds its pid has not stopped, whatever it says.
   if [ "$live" = live ] && [ "$after" = done ]; then
-    after="$(bash "$HERE/agent-sessions.sh" row "$sid" 2>/dev/null \
+    after="$("${SESS[@]}" row "$sid" 2>/dev/null \
       | { bash "$HERE/agent-sessions.sh" alive - && echo done-live || echo done; })" || after=unknown
   fi
   case "$after" in stopped|done|gone) return 0 ;; esac

@@ -22,7 +22,8 @@
 # A committed close is released at `closeLingerMinutes` (absent 10) after the close commit's committer
 # date whatever the session is doing: it writes a `not run` receipt for each critique AB_TICK_START/critiques
 # lists with no entry since the spawn, then stops the session and its children (verdict `bound`;
-# dispatch-pass.sh records the fingerprint). Every release prints `unpushed:` when HEAD is ahead of its upstream.
+# dispatch-pass.sh records the fingerprint). Every read and stop of the session runs under the
+# lock's `session_profile:`; a session that profile cannot read lingers to the bound like a working one. Every release prints `unpushed:` when HEAD is ahead of its upstream.
 #
 # Exit: 0 nothing held, or reaped and released · 1 live, drop this fire (--wait: past budget)
 #       2 cannot tell, lock kept · 3 usage · 4 BLOCKED, lock kept · 5 --wait slice over, rerun
@@ -160,7 +161,7 @@ wanted_line() {
 
 # -> W (yes|no), KIDS (live in-flight tasks, or "unread"), JOB (the job record's own state)
 kids() {
-  local o; o="$(bash "$HERE/agent-sessions.sh" children "$session" 2>/dev/null)" || o=""
+  local o; o="$("${SESS[@]}" children "$session" 2>/dev/null)" || o=""
   W="$(sed -n 's/^waiting=\([a-z]*\) .*/\1/p' <<<"$o")"
   KIDS="$(sed -n 's/.* children=\([0-9a-z]*\) .*/\1/p' <<<"$o")"; JOB="${o##*job=}"
   case "$KIDS" in ''|*[!0-9]*) KIDS=unread ;; esac
@@ -189,7 +190,7 @@ release() { # <verdict> <close line>
   esac
   [ "$v" = bound ] && at_bound
   bash "$HERE/tick-lock.sh" release --instance "$inst" || { echo "tick-reap: could not release $LOCK" >&2; exit 2; }
-  [ "$stop" = no ] || claude stop "$short" >/dev/null 2>&1 </dev/null
+  [ "$stop" = no ] || "${SESS[@]}" stop "$short" >/dev/null 2>&1 </dev/null
   rm -f "$inst/$AB_TICK_START/critiques"
   rkind=full; tick_close_idle "$2" && rkind=idle
   cost
@@ -249,7 +250,7 @@ at_bound() {
 
 # <- the row's `status` ("idle" once the session's turn is over); empty when unreadable
 turn_status() {
-  bash "$HERE/agent-sessions.sh" row "$session" 2>/dev/null \
+  "${SESS[@]}" row "$session" 2>/dev/null \
     | sed -n 's/.*"status"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1
 }
 
@@ -283,7 +284,8 @@ assess() {
   [ -n "$session" ] || exit 0
   [ -n "$tick" ] || { echo "tick-reap: $LOCK records a session and no claimant — leaving it for a human" >&2; exit 2; }
   short="${session%%-*}"
-  state="$(bash "$HERE/agent-sessions.sh" state "$session" 2>/dev/null)" || state=unknown
+  SESS=(bash "$HERE/agent-sessions.sh"); p="$(field session_profile)"; [ -z "$p" ] || SESS+=(--profile "$p")
+  state="$("${SESS[@]}" state "$session" 2>/dev/null)" || state=unknown
   files="$(tick_ledger_files "$inst")"; frc=$?
   disk=unread; [ -n "$files" ] && { disk="$(tick_ledger_read "$inst" | tick_close_scan "$tick")" || disk=unread; }
   # The same call tick-lock.sh status reports FINISHED on, so no reader says RUNNING here.
@@ -291,8 +293,8 @@ assess() {
     # A bg session does not exit after its turn, and `state` reads `working` while it
     # stays resident (measured 2026-10-31: 40m past a committed close, three fires dropped). `status: idle` is the turn over, so stop it
     # as for `blocked` rather than hold the lock an hour. Anything else is still finishing, up to the bound.
-    if [ "$state" = working ]; then
-      if [ "$(turn_status)" = idle ]; then state=idle-after-close
+    if [ "$state" = working ] || [ "$state" = unknown ]; then
+      if [ "$state" = working ] && [ "$(turn_status)" = idle ]; then state=idle-after-close
       else linger || return 2; state=bound; release bound "$closed"; fi
     fi
     release closed "$closed"; return
@@ -305,7 +307,7 @@ assess() {
     case "$disk" in
       none) tick_ledger_read "$inst" | grep -F -- "$tick" >/dev/null && return 1
             live_kids && return 1
-            claude stop "$short" >/dev/null 2>&1 </dev/null; state=turn-over; ended ;;
+            "${SESS[@]}" stop "$short" >/dev/null 2>&1 </dev/null; state=turn-over; ended ;;
       unread)
         [ "$frc" -eq 0 ] && [ -z "$files" ] && why="the tick ledger is missing ($LOG, $inst/$AB_LEDGER_DIR/), so no entry can be ruled out" \
           || why="cannot read the tick ledger ($LOG, $inst/$AB_LEDGER_DIR/)"

@@ -34,6 +34,7 @@ Skip another owner's project: core gate 3.
    | `stopped` or `done` | either, after a hand-off | the human may have answered it: **`session-handoff.sh --owed` decides** (below, "A hand-off's round"). |
    | `gone` | absent | never started, or its record was removed. Same verdict as `done`+absent, and the same recovery. |
    | exit 2 | either | unknown, which is not "finished". Report it and change nothing. |
+   | exit 4 | either | unknown: the task's `session_profile:` is not readable from this profile. It may still be working — never park, unblock or re-dispatch on it. |
 
    **A `loopd-signal:` line changes the ORDER of this sweep and nothing else.** Where the
    signal mod is on (`/config` → `signal`, the default; `hooks/MODS.md`), a role agent's
@@ -204,7 +205,10 @@ Skip another owner's project: core gate 3.
    `${CLAUDE_PLUGIN_ROOT}/scripts/agent-sessions.sh full <the recorded session>`, then
    `${CLAUDE_PLUGIN_ROOT}/scripts/control.sh round <the UUID full printed>`, then
    `cd <worktree> && claude --bg --resume <the UUID full printed> '<the message>'`**,
-   and nothing else. `round` restarts the role session's `maxAgentMinutes` clock and
+   and nothing else. **Every `agent-sessions.sh` call here takes `--profile-of <task-path>`
+   first, `claude stop` is `agent-sessions.sh --profile-of <task-path> stop <id>`, and the
+   resume runs as `CLAUDE_CONFIG_DIR=<the task's session_profile:>`** when one is recorded,
+   so a session spawned under another profile is read, stopped and resumed there. `round` restarts the role session's `maxAgentMinutes` clock and
    repeat counter (nothing in the hook payload marks a new round, and without it the
    resumed round inherits the last one's elapsed time); it is a no-op on an unarmed
    bundle, and it leaves a `halt` or `gate` on that id standing until `control.sh clear`.
@@ -219,7 +223,8 @@ Skip another owner's project: core gate 3.
    2026-10-08/09). **A non-zero `full` is neither a resume nor a re-dispatch**: exit 1
    (more than one session matches) and exit 2 (none, or unknown) on a `gone` or ended
    session of a `ready`/`in-progress` task with an empty `pr:` run
-   `${CLAUDE_PLUGIN_ROOT}/scripts/park-session.sh park <task-doc> <n> <the recorded session>`.
+   `${CLAUDE_PLUGIN_ROOT}/scripts/park-session.sh park <task-doc> <n> <the recorded session>`;
+   exit 4 (its profile unreadable here) parks nothing.
    It lists PRs from `branch:`, reads their checks through `required-checks.sh --checks-only`
    and writes `status: blocked` plus one `parked:` note naming the PR, `draft`/`open` and the
    checks, so the unblock row names them; the owner's unblock starts a fresh round on the

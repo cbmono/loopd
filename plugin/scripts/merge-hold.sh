@@ -59,7 +59,7 @@ session_of() { # <task> -> clear | live | unknown
   [ -f "$saved" ] && [ -z "$(find "$saved" -mmin +"$FRESH_MINUTES" 2>/dev/null)" ] || { echo unknown; return; }
   want="$(awk -v k="$(ab_task_key "$1")" '$1 == k { print $2; exit }' "$(dirname "$saved")/marks" 2>/dev/null)"
   [ -n "$want" ] && [ "$want" = "$(mark "$1")" ] || { echo unknown; return; }
-  st="$(AB_SESSIONS_LISTING="$saved" bash "$HERE/agent-sessions.sh" states "$sid" 2>/dev/null)" || { echo unknown; return; }
+  st="$(AB_SESSIONS_LISTING="$saved" bash "$HERE/agent-sessions.sh" states --instance "$inst" "$sid" 2>/dev/null)" || { echo unknown; return; }
   read -r _ st _ <<<"$st"
   case "$st" in working|blocked) echo live ;; *) case "$TERMINAL" in *" $st "*) echo clear ;; *) echo unknown ;; esac ;; esac
 }
