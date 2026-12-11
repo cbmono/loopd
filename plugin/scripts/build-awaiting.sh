@@ -590,7 +590,9 @@ EOF
 profile_row() { # <task> <rel> <title>
   local sid
   case "$(fmfirst "$1" status)" in done|cancelled) return 0 ;; esac
-  sid="$(fmfirst "$1" session | tr -d "\"' ")"; [ -n "$sid" ] || return 0
+  sid="$(awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit }
+    fm && index($0, "session:") == 1 { sub(/^session:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, ""); gsub(/["\047 ]/, ""); print; exit }' "$1")"
+  [[ "$sid" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$ ]] || return 0
   bash "$HERE/agent-sessions.sh" --profile-of "$1" profile >/dev/null 2>&1; [ $? -eq 4 ] || return 0
   add "👉" do session "$3" "$2" "session ${sid%%-*} unknown: its recorded profile is gone or not usable on this clone, so it may still be running — once it is over, run \`agent-sessions.sh forget . $sid\` from the bundle root (recommended: check it under that profile first)"
 }
