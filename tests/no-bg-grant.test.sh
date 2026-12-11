@@ -218,7 +218,7 @@ import json,sys
 a=[r for r in json.load(open(sys.argv[1]))["permissions"]["allow"] if r.startswith("Bash(claude")]
 print(sum(r.count("*")==1 and r.endswith(" *)") and not set("\x27\"`") & set(r) for r in a))' "$L")" "$N"
 ok "the file parses as JSON" "$(yn python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$L")" yes
-ok "the script allowlist written beside it survives" "$(cnt -F '/scripts/*)"' "$L")" 2
+ok "the script allowlist written beside it survives" "$(cnt -F '"Bash('"$MK"'/scripts/bundle-paths.sh *)"' "$L")" 1
 ok "no trust key anywhere" "$(trust_written "$I")" 0
 BEFORE="$(cat "$L")"
 tty_stamp "" "$I"

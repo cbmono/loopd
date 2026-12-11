@@ -767,8 +767,13 @@ ok "…and both files byte-identical" \
 rm -f "$INST9/.claude/settings.json"
 
 OUT9f="$(chk "$MKC/9.9.9" "$INST9")"
-ok "the same settings on a space-free root: no finding"     "$(printf '%s\n' "$OUT9f" | grep -c '^⚠.*script rules' | tr -d ' ')" 0
-ok "…but a verdict line"                                    "$(printf '%s\n' "$OUT9f" | grep -c '^✓ script rules: the plugin root has no whitespace' | tr -d ' ')" 1
+ok "the same settings on a space-free root: the same finding, no verdict of good" \
+  "$(printf '%s\n' "$OUT9f" | grep -c "^⚠.*script rules: $n_ro of $n_ro read-only script rules for 9.9.9 are absent and 3 stale" | tr -d ' '):$(printf '%s\n' "$OUT9f" | grep -c '^✓ script rules' | tr -d ' ')" 1:0
+ok "…naming the exact rules on the logical space-free root" \
+  "$(printf '%s\n' "$OUT9f" | sed -n 's/^    absent  //p' | sort | cksum)" \
+  "$(printf '%s\n' "$RO9" | while IFS= read -r n; do printf 'Bash(%s/9.9.9/scripts/%s *)\n' "$MKC" "$n"; done | sort | cksum)"
+ok "…and the spaced-path pair as a note, never stale" \
+  "$(printf '%s\n' "$OUT9f" | grep -cxF "    script rules: 1 plugin rule(s) under ${SPR%/*}/*/ match nothing: remove from permissions.allow in .claude/settings.local.json" | tr -d ' ')" 1
 
 # The stamp is the other half: what check names is exactly what init-bundle.sh then changes.
 HOME="$TMP/home" CLAUDE_CONFIG_DIR="$TMP/home/.claude" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TMP/home/none" \

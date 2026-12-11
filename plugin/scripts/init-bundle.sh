@@ -1000,99 +1000,58 @@ EOF
 }
 
 # 1e. THE SCRIPT ALLOWLIST — into the gitignored .claude/settings.local.json, because the
-# rule is an absolute $HOME path. A space-free plugin root gets the version-wild pair, jq-free
-# and fail-closed like 1d. No rule matches a call by a path with whitespace, so such a root
-# gets one exact-version rule per read-only script of data/script-classes.txt on its
-# space-free real path (Claude Code 2.1.332), as script-rules.sh derives them for welcome.sh
-# check too. docs/operations.md -> "Per-instance settings".
+# rule is an absolute $HOME path: one exact-version rule per read-only script of
+# data/script-classes.txt, as script-rules.sh derives them for welcome.sh check too. Auto mode
+# drops a rule with a wildcard inside its path, so the version-wild pair an older stamp wrote is
+# removed. docs/operations.md -> "Per-instance settings".
 AL_FILE="$TARGET/.claude/settings.local.json"
-AL_OPEN='"allow"[[:space:]]*:[[:space:]]*\[[[:space:]]*$'
-al_mk="${PLUGIN_ROOT%/*}"
-case "${al_mk##*/}|${al_mk%/*/*}|$PLUGIN_ROOT" in
-  *'"'*|*'\'*|*'('*|*')'*) al_mk="" ;;
-  "$PLUGIN_NAME"\|*/plugins/cache\|*) ;;
-  *) al_mk="" ;;
-esac
-al_write() { # <missing entries, one per line> -> the rewritten file on stdout, or nothing
-  local body add
-  add="$1"
-  body="$(tr -d '[:space:]' < "$AL_FILE" 2>/dev/null)"
-  if [ -z "$body" ] || [ "$body" = "{}" ]; then
-    printf '{\n  "permissions": {\n    "allow": [\n%s\n    ]\n  }\n}\n' "$(printf '%s' "$add" | sed '$s/,$//')"
-  elif [ "$(grep -c "$AL_OPEN" "$AL_FILE")" = 1 ]; then
-    # Blank lines between `[` and `]` still mean an empty array, which takes the entries
-    # WITHOUT the trailing comma; a non-empty one keeps it, ahead of its first element.
-    if O="$AL_OPEN" awk '$0 ~ ENVIRON["O"] {
-           while ((getline) > 0) if ($0 !~ /^[[:space:]]*$/) exit !/^[[:space:]]*\]/
-           exit 0 }' "$AL_FILE"; then
-      add="$(printf '%s' "$add" | sed '$s/,$//')"
-    fi
-    O="$AL_OPEN" AL="$add" awk '{ print } $0 ~ ENVIRON["O"] { print ENVIRON["AL"] }' "$AL_FILE"
-  fi
-}
-al_have="$(bg_list "$AL_FILE" allow)" || al_have=""
+if command -v python3 >/dev/null 2>&1 || command -v jq >/dev/null 2>&1; then
+  al_have="$(bg_list "$AL_FILE" allow)" || al_have=""
+else
+  al_have="$(grep -o '"Bash([^"]*)"' "$AL_FILE" 2>/dev/null | sed 's/^"//; s/"$//')" || al_have=""
+fi
 al_rc=0; al_out="$(printf '%s\n' "$al_have" | bash "$BIN_DIR/script-rules.sh" "$PLUGIN_ROOT")" || al_rc=$?
 AL_ROOT="$(printf '%s\n' "$al_out" | awk -F'\t' '$1 == "root" { print $2; exit }')"
 if [ "$al_rc" = 3 ]; then
-  echo "  warn  script allowlist not written: the plugin's real path \`${al_out#bad?}\` holds whitespace, a shell metacharacter or a rule wildcard, so no exact rule can name it." >&2
-elif [ "$al_rc" = 4 ] || { [ "$al_rc" = 1 ] && [ -z "$al_mk" ]; }; then
+  echo "  warn  script allowlist not written: the plugin's path \`${al_out#bad?}\` holds whitespace, a shell metacharacter or a rule wildcard, so no exact rule can name it." >&2
+elif [ "$al_rc" = 4 ]; then
   echo "  skip  script allowlist (not run from a plugin cache install)"
 elif [ "$al_rc" = 0 ] || [ "$al_rc" = 5 ]; then
   al_ver="${AL_ROOT##*/}"
+  printf '%s\n' "$al_out" | awk -F'\t' '$1 == "unowned" { if (!($2 in n)) o[++k] = $2; n[$2]++ }
+    END { for (i = 1; i <= k; i++) printf "  note  %d plugin rule(s) under %s/ match nothing: remove from permissions.allow in .claude/settings.local.json\n", n[o[i]], o[i] }'
+  al_want="$(printf '%s\n' "$al_out" | awk -F'\t' '$1 == "want" { print $2 }')"
+  al_newer="$(printf '%s\n' "$al_out" | awk -F'\t' '$1 == "newer" { print $2 }')"
+  al_stale="$(printf '%s\n' "$al_out" | awk -F'\t' '$1 == "stale" { print $2 }')"
+  al_missing="$(printf '%s\n' "$al_want" | H="$al_have" awk '
+    BEGIN { n = split(ENVIRON["H"], h, "\n"); for (i = 1; i <= n; i++) got[h[i]] = 1 }
+    NF && !($0 in got)')"
+  al_tmp="$AL_FILE.allow.$$"
   if [ "$al_rc" = 5 ]; then
     echo "  warn  script allowlist not changed: $AL_ROOT/data/script-classes.txt is missing, empty, unparseable or names a script that is not there." >&2
+  elif [ -n "$al_newer" ]; then
+    echo "  keep  script allowlist: .claude/settings.local.json names a newer ${PLUGIN_NAME} than $al_ver, and an older stamp never replaces it:"
+    printf '%s\n' "$al_newer" | sed 's/^/          /'
+  elif [ -z "$al_missing$al_stale" ]; then
+    echo "  keep  script allowlist (.claude/settings.local.json already has the $al_ver rules)"
   elif ! command -v python3 >/dev/null 2>&1 && ! command -v jq >/dev/null 2>&1; then
     echo "  warn  script allowlist not changed: editing .claude/settings.local.json needs python3 or jq, and neither is here." >&2
-  else
-    al_want="$(printf '%s\n' "$al_out" | awk -F'\t' '$1 == "want" { print $2 }')"
-    al_newer="$(printf '%s\n' "$al_out" | awk -F'\t' '$1 == "newer" { print $2 }')"
-    al_stale="$(printf '%s\n' "$al_out" | awk -F'\t' '$1 == "stale" { print $2 }')"
-    al_missing="$(printf '%s\n' "$al_want" | while IFS= read -r r; do
-      bg_list "$AL_FILE" allow | grep -qxF -- "$r" || printf '%s\n' "$r"; done)"
-    al_tmp="$AL_FILE.allow.$$"
-    if [ -n "$al_newer" ]; then
-      echo "  keep  script allowlist: .claude/settings.local.json names a newer ${PLUGIN_NAME} than $al_ver, and an older stamp never replaces it:"
-      printf '%s\n' "$al_newer" | sed 's/^/          /'
-    elif [ -z "$al_missing$al_stale" ]; then
-      echo "  keep  script allowlist (.claude/settings.local.json already has the $al_ver rules)"
-    elif [ ! -L "$AL_FILE" ] && mkdir -p "$TARGET/.claude" && bg_write_json "$al_missing" "$al_stale" > "$al_tmp" \
-         && bg_verify "$al_tmp" "$al_want" "$al_stale" && mv "$al_tmp" "$AL_FILE" \
-         && bg_verify "$AL_FILE" "$al_want" "$al_stale"; then
-      echo "  wrote script allowlist into .claude/settings.local.json: $(printf '%s\n' "$al_missing" | grep -c .) read-only script rule(s) on $AL_ROOT/scripts/"
-      printf '%s\n' "$al_stale" | awk 'NF { print "  removed " $0 }'
-    else
-      rm -f "$al_tmp"
-      echo "  warn  script allowlist not written: no safe edit of $AL_FILE (it must parse as JSON)." >&2
-    fi
-  fi
-elif [ "$al_rc" != 1 ]; then
-  echo "  warn  script allowlist not changed: $BIN_DIR/script-rules.sh exited $al_rc." >&2
-else
-  al_missing=""
-  for r in "Bash($al_mk/*/scripts/*)" "Bash(bash $al_mk/*/scripts/*)"; do
-    grep -qF "\"$r\"" "$AL_FILE" 2>/dev/null || al_missing="${al_missing:+$al_missing
-}      \"$r\","
-  done
-  al_tmp="$AL_FILE.allow.$$"
-  if [ -z "$al_missing" ]; then
-    echo "  keep  script allowlist (.claude/settings.local.json already has both rules)"
-  elif [ ! -L "$AL_FILE" ] && mkdir -p "$TARGET/.claude" && al_write "$al_missing" > "$al_tmp" &&
-       [ -s "$al_tmp" ] &&
-       printf '%s\n' "$al_missing" | while IFS= read -r l; do grep -qF "${l%,}" "$al_tmp" || exit 1; done &&
-       { ! command -v python3 >/dev/null 2>&1 ||
-         python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$al_tmp" 2>/dev/null; } &&
-       mv "$al_tmp" "$AL_FILE"; then
-    echo "  wrote script allowlist into .claude/settings.local.json:"
-    printf '%s\n' "$al_missing" | sed 's/,$//'
+    printf '%s\n' "$al_stale" | awk 'NF { if (!h++) print "        Remove from permissions.allow by hand:"; print "          " $0 }' >&2
+    printf '%s\n' "$al_missing" | awk 'NF { if (!h++) print "        Add to permissions.allow by hand:"; print "          " $0 }' >&2
+  elif [ ! -L "$AL_FILE" ] && mkdir -p "$TARGET/.claude" && bg_write_json "$al_missing" "$al_stale" > "$al_tmp" \
+       && bg_verify "$al_tmp" "$al_want" "$al_stale" && mv "$al_tmp" "$AL_FILE" \
+       && bg_verify "$AL_FILE" "$al_want" "$al_stale"; then
+    echo "  wrote script allowlist into .claude/settings.local.json: $(printf '%s\n' "$al_missing" | grep -c .) read-only script rule(s) on $AL_ROOT/scripts/"
+    printf '%s\n' "$al_stale" | awk 'NF { print "  removed " $0 }'
   else
     rm -f "$al_tmp"
-    echo "  warn  script allowlist not written: no safe edit of $AL_FILE (a multi-line \"allow\": [ is the one shape edited)." >&2
-    echo "        Add to permissions.allow by hand:" >&2
-    printf '%s\n' "$al_missing" | sed 's/,$//' >&2
+    echo "  warn  script allowlist not written: no safe edit of $AL_FILE (it must parse as JSON)." >&2
   fi
-  if grep -qF '/scripts/*.sh:*)' "$AL_FILE" 2>/dev/null; then
+  if printf '%s\n' "$al_have" | grep -qF '/scripts/*.sh:*)'; then
     echo "  note  .claude/settings.local.json has a \`scripts/*.sh:*\` rule; that form matches nothing — drop it."
   fi
+else
+  echo "  warn  script allowlist not changed: $BIN_DIR/script-rules.sh exited $al_rc." >&2
 fi
 
 # 1e'. THE YOLO PROMOTION RULE — printed, never written: a plugin does not grant itself a bypass.
@@ -1211,7 +1170,13 @@ fi
 BIN_LINK="$CONFIG_DEST/plugins/$PLUGIN_NAME/bin"
 bin_prev="$(readlink "$BIN_LINK" 2>/dev/null || true)"
 bin_ok=1
-if [ -z "$al_mk" ]; then
+bin_mk="${PLUGIN_ROOT%/*}"
+case "${bin_mk##*/}|${bin_mk%/*/*}|$PLUGIN_ROOT" in
+  *'"'*|*'\'*|*'('*|*')'*) bin_mk="" ;;
+  "$PLUGIN_NAME"\|*/plugins/cache\|*) ;;
+  *) bin_mk="" ;;
+esac
+if [ -z "$bin_mk" ]; then
   bin_ok=0; echo "  skip  $BIN_LINK (not run from a plugin cache install)"
 elif [ "$bin_prev" = "$BIN_DIR" ]; then
   echo "  keep  $BIN_LINK -> $BIN_DIR"

@@ -1152,10 +1152,10 @@ PY
 # CHECK 6d — script-rules (idempotent, no repair here; banner:yes)
 # =========================================================================================
 # THE FACT: the bundle's settings allow every rule `init-bundle.sh` 1e would write for THIS
-# plugin root with whitespace, and settings.local.json, the one file 1e edits, holds none of the
-# ones it replaces. `script-rules.sh` derives both for the stamp and for this row.
+# plugin root, and settings.local.json, the one file 1e edits, holds none of the ones it
+# replaces. `script-rules.sh` derives both for the stamp and for this row.
 # `/<plugin>:update` re-stamps only the bundle it ran in, so every other bundle reads stale at
-# its next session start. Never writes; a space-free root gets the version-wild pair.
+# its next session start. Never writes; a rule that matches nothing is a note, never removed.
 check_script_rules() {
   local y=0 r=0 yr yrc=0
   _warned=0
@@ -1211,11 +1211,14 @@ PY
   local_have="$(printf '%s\n' "$have" | awk -F'\t' '$1 == "L" { print substr($0, 3) }')"
   have="$(printf '%s\n' "$have" | cut -f2-)"
   rc=0; out="$(printf '%s\n' "$local_have" | bash "$BIN/script-rules.sh" "$PLUGIN_ROOT")" || rc=$?
-  case "$rc" in
-    0) ;;
-    1) good "script rules: the plugin root has no whitespace, so the version-wild pair covers it"; return 0 ;;
-    *) note "script rules: not judged — script-rules.sh exited $rc (a stamp writes no exact rule either)"; return 0 ;;
+  case "$rc" in 0|5)
+    printf '%s\n' "$out" | awk -F'\t' '$1 == "unowned" { if (!($2 in n)) o[++k] = $2; n[$2]++ }
+      END { for (i = 1; i <= k; i++) print n[o[i]] "\t" o[i] }' |
+      while IFS=$'\t' read -r c p; do
+        note "script rules: $c plugin rule(s) under $p/ match nothing: remove from permissions.allow in .claude/settings.local.json"
+      done ;;
   esac
+  [ "$rc" = 0 ] || { note "script rules: not judged — script-rules.sh exited $rc (a stamp writes no exact rule either)"; return 0; }
   ver="$(printf '%s\n' "$out" | awk -F'\t' '$1 == "root" { n = split($2, p, "/"); print p[n]; exit }')"
   if printf '%s\n' "$out" | grep -q '^newer	'; then
     good "script rules: .claude/settings.local.json holds rules for a later ${PLUGIN_NAME} than $ver; a stamp from here keeps them"

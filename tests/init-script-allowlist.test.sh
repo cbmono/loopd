@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 #
-# init-script-allowlist.test.sh — plugin/scripts/init-bundle.sh writes the two
-# version-wild script rules into .claude/settings.local.json, once, and fails closed on a
-# shape it cannot edit; from a plugin root with whitespace, one exact-version rule per
-# read-only script on the space-free real path instead (§8-§14). The plugin is copied to a
-# cache-shaped path under a fixture HOME, because the rule is derived from where the running
-# init lives. Reasoning: task-016.
+# init-script-allowlist.test.sh — plugin/scripts/init-bundle.sh writes one exact-version rule
+# per read-only script into .claude/settings.local.json, on the logical plugin root (§1-§7), or
+# its space-free real path when the root has whitespace (§8-§14); never a wildcard inside a path.
+# A plugin rule that matches nothing is a note (§16). The plugin is copied to a cache-shaped path
+# under a fixture HOME, because the rule is derived from where the running init lives.
+# Reasoning: task-016.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -39,16 +39,39 @@ R1="Bash($MK/*/scripts/*)"; R2="Bash(bash $MK/*/scripts/*)"
 has() { grep -cF "\"$1\"" "$2" | tr -d ' '; }
 json() { python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$1"; }
 PY=$(command -v python3 >/dev/null 2>&1 && echo yes || echo no)
+LIST="$MK/9.9.9/data/script-classes.txt"
+RO="$(awk '$2 == "read-only" { print $1 }' "$LIST")"; WR="$(awk '$2 == "writing" { print $1 }' "$LIST")"
+N_RO="$(printf '%s\n' "$RO" | grep -c .)"
+rule() { printf 'Bash(%s/%s/scripts/%s *)' "$MK" "$1" "$2"; }
+want() { printf '%s\n' "$RO" | while read -r n; do printf 'Bash(%s/scripts/%s *)\n' "$1" "$n"; done; }
+allow() { python3 -c 'import json,sys; [print(a) for a in json.load(open(sys.argv[1]))["permissions"]["allow"]]' "$1"; }
+wild() { allow "$1" | grep -cE '^Bash\((bash )?[^ ]*\*[^ ]*/scripts/' | tr -d ' '; }
+mkfile() { # <file> <rule>... -> a settings.local.json allowing exactly those rules
+  mkdir -p "$(dirname "$1")"; f="$1"; shift
+  python3 -c 'import json,sys; json.dump({"permissions": {"allow": sys.argv[2:]}}, open(sys.argv[1], "w"), indent=2)' "$f" "$@"
+}
+NOPY="$TMP/nopy"; mkdir -p "$NOPY"
+( IFS=:; for d in $PATH; do
+    [ -d "$d" ] || continue
+    for f in "$d"/*; do
+      n="${f##*/}"; case "$n" in python3*) continue ;; esac
+      [ -x "$f" ] && [ ! -e "$NOPY/$n" ] && ln -s "$f" "$NOPY/$n"
+    done
+  done ) 2>/dev/null
+NOPJ="$TMP/nopj"; mkdir -p "$NOPJ"
+for f in "$NOPY"/*; do [ "${f##*/}" = jq ] || ln -s "$(readlink "$f")" "$NOPJ/${f##*/}"; done
 
-echo "== 1. a bundle with no settings.local.json gets both rules =="
+if [ "$PY" = no ]; then echo "  SKIP  §1-§7 need python3 to read the fixture JSON"; else
+echo "== 1. a space-free root: one exact rule per read-only script, no wildcard in a path =="
 I="$TMP/i1"; git init -q "$I"; stamp "$MK/9.9.9" "$I"; rc=$?
 L="$I/.claude/settings.local.json"
 ok "stamp exits 0" "$rc" 0
-ok "settings.local.json written" "$(yn test -f "$L")" yes
-ok "plain rule present once" "$(has "$R1" "$L")" 1
-ok "bash-prefixed twin present once" "$(has "$R2" "$L")" 1
-[ "$PY" = no ] || ok "the file parses as JSON" "$(yn json "$L")" yes
-ok "the stamp says it wrote them" "$(grep -c 'wrote script allowlist' "$TMP/out" | tr -d ' ')" 1
+ok "the file parses as JSON" "$(yn json "$L")" yes
+ok "one rule per read-only entry, nothing else" "$(allow "$L" | sort | cksum)" "$(want "$MK/9.9.9" | sort | cksum)"
+ok "…and the list has read-only entries to write" "$([ "$N_RO" -gt 10 ] && echo yes)" yes
+ok "0 rules with a * inside the path" "$(wild "$L")" 0
+ok "0 rules for any writing entry" "$(printf '%s\n' "$WR" | while read -r n; do allow "$L" | grep -F "/scripts/$n " ; done | grep -c .)" 0
+ok "the stamp says it wrote them" "$(grep -c "wrote script allowlist.*$N_RO read-only script rule" "$TMP/out" | tr -d ' ')" 1
 ok "the file is gitignored in the bundle" "$(yn git -C "$I" check-ignore -q --no-index .claude/settings.local.json)" yes
 
 echo "== 2. a second stamp adds nothing =="
@@ -70,70 +93,48 @@ cat > "$L" <<EOF
 }
 EOF
 stamp "$MK/9.9.9" "$I"
-ok "plain rule added" "$(has "$R1" "$L")" 1
-ok "twin added" "$(has "$R2" "$L")" 1
+ok "every exact rule added" "$(allow "$L" | grep -cF "$MK/9.9.9/scripts/")" "$N_RO"
 ok "the operator's entry is kept" "$(grep -cF '"Bash(git status)"' "$L" | tr -d ' ')" 1
-[ "$PY" = no ] || ok "the extended file parses as JSON" "$(yn json "$L")" yes
-ok "the dead *.sh:* rule is reported" "$(grep -c 'matches nothing' "$TMP/out" | tr -d ' ')" 1
+ok "the extended file parses as JSON" "$(yn json "$L")" yes
+ok "the dead *.sh:* rule is reported" "$(grep -c 'matches nothing — drop it' "$TMP/out" | tr -d ' ')" 1
 
-echo "== 4. a shape it cannot edit is left byte-identical and reported =="
-I="$TMP/i4"; mkdir -p "$I/.claude"; L="$I/.claude/settings.local.json"
-printf '{ "permissions": { "allow": [] } }\n' > "$L"; cp "$L" "$TMP/before"
+echo "== 4. a re-stamp removes the version-wild pair, one removed line each =="
+I="$TMP/i4"; L="$I/.claude/settings.local.json"; mkfile "$L" "$R1" "$R2" "Bash(git status)"
 stamp "$MK/9.9.9" "$I"
-ok "one-line allow array untouched" "$(yn cmp -s "$TMP/before" "$L")" yes
-ok "…and the rules are printed to add by hand" "$(grep -cF "$R1" "$TMP/out" | tr -d ' ')" 1
-ok "no temp file left behind" "$(ls "$I/.claude" | grep -c 'allow\.' | tr -d ' ')" 0
+ok "the pair is gone" "$(has "$R1" "$L")/$(has "$R2" "$L")" 0/0
+ok "0 wildcard-path plugin rules after the stamp" "$(wild "$L")" 0
+ok "one removed line each" "$(grep -cxF -e "  removed $R1" -e "  removed $R2" "$TMP/out" | tr -d ' ')" 2
+ok "every exact rule written" "$(allow "$L" | grep -cF "$MK/9.9.9/scripts/")" "$N_RO"
+ok "the operator's entry is kept" "$(has 'Bash(git status)' "$L")" 1
 
 echo "== 5. only a plugin-cache install writes a rule =="
 I="$TMP/i5"; mkdir -p "$I"; stamp "$TMP/checkout/plugin" "$I"
 ok "a checkout stamp writes no settings.local.json" "$(yn test -f "$I/.claude/settings.local.json")" no
 ok "…and says it skipped" "$(grep -c 'skip  script allowlist' "$TMP/out" | tr -d ' ')" 1
 
-echo "== 6. the shipped rules grant no spawn and no bypass =="
-ok "no claude --bg / bypassPermissions in what init writes" \
-  "$(grep -cE 'claude --bg|bypassPermissions' "$TMP/i1/.claude/settings.local.json" | tr -d ' ')" 0
-ok "the version is the only wildcard besides the script" \
-  "$(grep -oF "$TMP/home/.claude/plugins/cache/mk/${PN}/*/scripts/*)" "$TMP/i1/.claude/settings.local.json" | wc -l | tr -d ' ')" 2
+echo "== 6. a space-free root reached through a symlink names the logical root =="
+mkdir -p "$TMP/alt"; ln -s "$TMP/home/.claude/plugins" "$TMP/alt/plugins"
+LG="$TMP/alt/plugins/cache/mk/${PN}/9.9.9"
+ok "fixture: logical and real differ" "$(cd "$LG" && pwd -P)" "$MK/9.9.9"
+I="$TMP/i6"; L="$I/.claude/settings.local.json"; mkfile "$L" "$R1" "$R2"; stamp "$LG" "$I"
+ok "one rule per read-only entry on the logical root" "$(allow "$L" | sort | cksum)" "$(want "$LG" | sort | cksum)"
+ok "the real-path pair is removed" "$(grep -c '^  removed ' "$TMP/out" | tr -d ' ')" 2
+ok "no claude --bg / bypassPermissions in what init writes" "$(grep -cE 'claude --bg|bypassPermissions' "$L" | tr -d ' ')" 0
 
-echo "== 7. a multi-line EMPTY allow array is filled, valid, with python3 unavailable =="
-# No python3 means init's JSON check is skipped, so a malformed rewrite would replace a good
-# settings.local.json unchecked. That is what makes this shape a data-integrity case.
-NOPY="$TMP/nopy"; mkdir -p "$NOPY"
-( IFS=:; for d in $PATH; do
-    [ -d "$d" ] || continue
-    for f in "$d"/*; do
-      n="${f##*/}"; case "$n" in python3*) continue ;; esac
-      [ -x "$f" ] && [ ! -e "$NOPY/$n" ] && ln -s "$f" "$NOPY/$n"
-    done
-  done ) 2>/dev/null
-ok "no python3 on the fixture PATH" "$( (PATH="$NOPY"; yn command -v python3) )" no
-n7=0
-for blank in "blank line after [" "no blank line"; do
-  n7=$((n7+1)); I="$TMP/i7-$n7"; mkdir -p "$I/.claude"; L="$I/.claude/settings.local.json"
-  if [ "$blank" = "no blank line" ]; then
-    printf '{\n  "permissions": {\n    "allow": [\n    ],\n    "deny": []\n  }\n}\n' > "$L"
-  else
-    printf '{\n  "permissions": {\n    "allow": [\n\n    ]\n  }\n}\n' > "$L"
-  fi
-  stamp "$MK/9.9.9" "$I" "$STUB:$NOPY"; rc=$?
-  ok "stamp exits 0 ($blank)" "$rc" 0
-  ok "plain rule present once ($blank)" "$(has "$R1" "$L")" 1
-  ok "twin present once ($blank)" "$(has "$R2" "$L")" 1
-  ok "only the non-last entry keeps its comma ($blank)" "$(grep -c '",$' "$L" | tr -d ' ')" 1
-  [ "$PY" = no ] || ok "the filled file parses as JSON ($blank)" "$(yn json "$L")" yes
-done
+echo "== 7. neither python3 nor jq: warn, leave the pair, print the edit =="
+I="$TMP/i7"; L="$I/.claude/settings.local.json"; mkfile "$L" "$R1" "$R2"; cp "$L" "$TMP/before"
+stamp "$MK/9.9.9" "$I" "$STUB:$NOPJ"; rc=$?
+ok "no python3 or jq on the fixture PATH" "$( (PATH="$NOPJ"; command -v python3 jq | grep -c .) )" 0
+ok "stamp exits 0" "$rc" 0
+ok "file byte-identical" "$(yn cmp -s "$TMP/before" "$L")" yes
+ok "a warning names the missing tools" "$(grep -c 'needs python3 or jq' "$TMP/out" | tr -d ' ')" 1
+ok "the edit names both pair rules to remove" "$(sed -n '/Remove from permissions.allow/,/Add to/p' "$TMP/out" | grep -cxF -e "          $R1" -e "          $R2" | tr -d ' ')" 2
+ok "…and every exact rule to add" "$(sed -n '/Add to permissions.allow/,$p' "$TMP/out" | grep -cF "$MK/9.9.9/scripts/")" "$N_RO"
+fi
 
 SPD="$TMP/home/Library/Application Support/profile"; mkdir -p "$SPD"
 ln -s "$TMP/home/.claude/plugins" "$SPD/plugins"
 SP="$SPD/plugins/cache/mk/${PN}"
-LIST="$MK/9.9.9/data/script-classes.txt"
-RO="$(awk '$2 == "read-only" { print $1 }' "$LIST")"; WR="$(awk '$2 == "writing" { print $1 }' "$LIST")"
-rule() { printf 'Bash(%s/%s/scripts/%s *)' "$MK" "$1" "$2"; }
-allow() { python3 -c 'import json,sys; [print(a) for a in json.load(open(sys.argv[1]))["permissions"]["allow"]]' "$1"; }
-mkfile() { # <file> <rule>... -> a settings.local.json allowing exactly those rules
-  mkdir -p "$(dirname "$1")"; f="$1"; shift
-  python3 -c 'import json,sys; json.dump({"permissions": {"allow": sys.argv[2:]}}, open(sys.argv[1], "w"), indent=2)' "$f" "$@"
-}
 HAND1='Bash(git status)'; HAND2="Bash($MK/9.9.8/scripts/bundle-paths.sh)"
 HAND3="Bash($TMP/home/.claude/plugins/cache/other/${PN}/*/scripts/*)"
 OLD_SP1="Bash($SP/*/scripts/*)"; OLD_SP2="Bash(bash $SP/*/scripts/*)"
@@ -185,8 +186,6 @@ ok "…a newer rule for any script name holds it too" "$(yn cmp -s "$TMP/before"
 ok "…and the stamp says why" "$(grep -c 'names a newer' "$TMP/out" | tr -d ' ')" 1
 
 echo "== 12. neither python3 nor jq: skip with a warning =="
-NOPJ="$TMP/nopj"; mkdir -p "$NOPJ"
-for f in "$NOPY"/*; do [ "${f##*/}" = jq ] || ln -s "$(readlink "$f")" "$NOPJ/${f##*/}"; done
 I="$TMP/i12"; L="$I/.claude/settings.local.json"; mkfile "$L" "$OLD_SP1" "$OLD_SP2"; cp "$L" "$TMP/before"
 stamp "$SP/9.9.9" "$I" "$STUB:$NOPJ"
 ok "no python3 or jq on the fixture PATH" "$( (PATH="$NOPJ"; command -v python3 jq | grep -c .) )" 0
@@ -235,6 +234,27 @@ for via in "python3" "jq only"; do
   ok "unreadable, $via: file byte-identical" "$(yn cmp -s "$TMP/before" "$L")" yes
   ok "unreadable, $via: the stamp warns" "$(grep -c 'script allowlist not written: no safe edit' "$TMP/out" | tr -d ' ')" 1
 done
+
+echo "== 16. a plugin rule that matches nothing is a note, never removed =="
+GONE="/nonexistent-$$/.claude/plugins/cache/mk/${PN}/9.9.5"
+mkdir -p "$TMP/home/.claude/plugins/cache/other/${PN}/9.9.2"
+OTH="$TMP/home/.claude/plugins/cache/other/${PN}"
+U1="Bash($GONE/scripts/bundle-paths.sh *)"; U2="Bash(bash $GONE/scripts/bundle-paths.sh *)"
+U3="Bash($OTH/9.9.1/scripts/bundle-paths.sh *)"; LIVE="Bash($OTH/9.9.2/scripts/bundle-paths.sh *)"
+YO="Bash(/nonexistent-$$/.claude/plugins/cache/mk/${PN}-yolo/1.0.0/scripts/yolo-promote.sh *)"
+I="$TMP/i16"; L="$I/.claude/settings.local.json"; mkfile "$L" "$U1" "$U2" "$U3" "$LIVE" "$YO" "$(rule 9.9.8 bundle-paths.sh)"
+stamp "$MK/9.9.9" "$I"
+NOTE='plugin rule(s) under %s/ match nothing: remove from permissions.allow in .claude/settings.local.json'
+ok "absent foreign root: one note with its count" "$(grep -cxF "  note  2 $(printf "$NOTE" "$GONE")" "$TMP/out" | tr -d ' ')" 1
+ok "foreign older version: one note" "$(grep -cxF "  note  1 $(printf "$NOTE" "$OTH/9.9.1")" "$TMP/out" | tr -d ' ')" 1
+ok "two notes in all: a live foreign version and the yolo rule are not reported" "$(grep -c '^  note  .*match nothing: remove' "$TMP/out" | tr -d ' ')" 2
+for r in "$U1" "$U2" "$U3" "$LIVE" "$YO"; do ok "kept: ${r#"$TMP"}" "$(allow "$L" | grep -cxF -- "$r")" 1; done
+ok "own-prefix older version removed" "$(allow "$L" | grep -cxF -- "$(rule 9.9.8 bundle-paths.sh)")/$(grep -c '^  removed ' "$TMP/out" | tr -d ' ')" 0/1
+mkfile "$L" "$U3" "$(rule 9.10.0 merge-queue.sh)"; stamp "$MK/9.9.9" "$I"
+ok "beside a newer rule: the note still prints, before the keep" \
+  "$(grep -E -e '^  note  .*match nothing: remove' -e '^  keep  .*names a newer' "$TMP/out" | awk '{ printf "%s,", $1 }')" "note,keep,"
+cp "$LIST" "$TMP/list"; rm "$LIST"; stamp "$MK/9.9.9" "$I"; cp "$TMP/list" "$LIST"
+ok "a missing list: the note still prints" "$(grep -c '^  note  .*match nothing: remove' "$TMP/out" | tr -d ' ')/$(grep -c 'script-classes.txt is missing' "$TMP/out" | tr -d ' ')" 1/1
 fi
 
 echo

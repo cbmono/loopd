@@ -1727,27 +1727,36 @@ group's repos), put them in `.claude/settings.local.json` **in the instance**: i
 gitignored, layered on top, and never touches the template.
 
 **`/loopd:init` writes the plugin-script allowlist there**, from a plugin-cache install
-only: `Bash(<cache>/<marketplace>/loopd/*/scripts/*)` and its `bash `-prefixed twin,
-`$HOME` expanded, the version the only wildcard — once, and a file it cannot edit safely is
-left alone with the two lines printed. Measured on Claude Code 2.1.284 (task-016): a rule
-matches the command text, so it covers `<abs>/scripts/x.sh args` and never a `~` path, a
-`$(…)`-derived path, a `; echo "EXIT=$?"` tail, or a rule mixing a mid-pattern `*` with
-`:*` — `…/scripts/*.sh:*` matches nothing at all.
+only: **one exact-version rule per `read-only` script** of `plugin/data/script-classes.txt`,
+plain call form only — `Bash(<abs root>/scripts/<name>.sh *)`, `$HOME` expanded, on the
+logical root the tick types when it is space-free. **No rule ever carries a wildcard inside
+its path**: auto mode, which every tick runs in, drops such a rule at session start
+("Ignoring dangerous permission"; `docs/spikes/yolo-unknowns.md` § 3), so the version-wild pair
+`Bash(<cache>/<marketplace>/loopd/*/scripts/*)` and its `bash ` twin that earlier stamps wrote
+are removed, one `removed` line each. The cost, on a space-free root that had the pair: the
+`writing` scripts (`commit-as.sh`, `answer.sh`, `reply.sh` …) are the classifier's again, and
+a rule names one version, so **every bundle needs a re-stamp after a plugin update**.
+Measured on Claude Code 2.1.284 (task-016): a rule matches the command text, so it covers
+`<abs>/scripts/x.sh args` and never a `~` path, a `$(…)`-derived path, a `; echo "EXIT=$?"`
+tail, or a rule mixing a mid-pattern `*` with `:*` — `…/scripts/*.sh:*` matches nothing at all.
 
-**A plugin root with whitespace** (a profile under `Application Support`) gets different
-rules: **no allow rule matches a call whose script path holds a space**, in any form —
-unquoted, single-quoted, or the rule Claude Code saves on "don't ask again". So the stamp
-resolves the root's real path (`pwd -P`, the space-free cache a profile's `plugins` links to)
-and writes **one exact-version rule per `read-only` script** of `plugin/data/script-classes.txt`,
-plain call form only: `Bash(<space-free abs path>/<version>/scripts/<name>.sh *)`. Measured
-on Claude Code 2.1.332 (2026-11-26) to match a call with arguments, with none and inside
-`cd <bundle> && <call>`; the `bash `-prefixed form was not measured and gets no rule. A
-`writing` script gets none, so it stays the classifier's. The stamp removes only rules it
-wrote on that marketplace's prefix — the wildcard pair on either path and a rule naming
-another version — keeps the old ones and warns on a missing, empty or unparseable list, writes
-nothing when the real path still holds whitespace, `' $ & ; #` or a rule wildcard `* ? [`, never
-replaces rules naming a newer version, never rewrites a settings file it cannot read, and needs
-`python3` or `jq`. Shipped call sites name `${CLAUDE_PLUGIN_ROOT}` in the plain call form,
+**A plugin root with whitespace** (a profile under `Application Support`) gets the same set
+on its real path: **no allow rule matches a call whose script path holds a space**, in any
+form — unquoted, single-quoted, or the rule Claude Code saves on "don't ask again". So the
+stamp resolves the root's real path (`pwd -P`, the space-free cache a profile's `plugins`
+links to). Measured on Claude Code 2.1.332 (2026-11-26) to match a call with arguments, with
+none and inside `cd <bundle> && <call>`; the `bash `-prefixed form was not measured and gets no
+rule. A `writing` script gets none, so it stays the classifier's. The stamp removes only rules
+it wrote on that marketplace's prefix — the wildcard pair on the logical or real path and a
+rule naming another version — keeps the old ones and warns on a missing, empty or unparseable
+list, writes nothing when the path still holds whitespace, `' $ & ; #` or a rule wildcard
+`* ? [`, never replaces rules naming a newer version, never rewrites a settings file it cannot
+read, and needs `python3` or `jq` — without both it warns, leaves the file and prints the edit.
+**A `loopd` rule on another prefix that matches nothing** — its `<cache>/<marketplace>/loopd/<version>`
+is no directory or holds whitespace or `*` (an absent profile, a gone version) — is never
+removed: the stamp and `/loopd:welcome check` print one `note` per root and version with a
+count and the edit, `remove from permissions.allow in .claude/settings.local.json`.
+Shipped call sites name `${CLAUDE_PLUGIN_ROOT}` in the plain call form,
 and Claude Code expands it in skill and agent text to the root as loaded, spaces kept (measured
 on 2.1.332). So `tick-spawn.sh` builds the tick brief on the real path and tells the tick to call
 every script through it; a space-free root, or a real path holding any character outside
