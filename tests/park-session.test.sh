@@ -92,19 +92,25 @@ taskl ra 'pr: []'
 out="$(bash "$PS" park "$T/ra.md" 2 "$SID")"; rc=$?
 ok "pr: [] then answered_questions: and depends_on: lists parks" "$rc|$(fm ra status)|$(grep -c ' parked: ' "$T/ra.md")" "0|blocked|1"
 ok "…and leaves the later lists as they were" "$(grep -c '^  - "Q1: x --- y"$' "$T/ra.md")|$(grep -c '^  - task-001$' "$T/ra.md")" "1|1"
-for c in 'pr:|' 'pr: [""]|' "pr: ['']|" 'pr: [] # note|' 'pr:|  - ""' 'pr: null|' 'pr: [ "" ]  # https://github.com/o/r/pull/9|'; do
+for c in 'pr:|' 'pr: [""]|' "pr: ['']|" 'pr: [] # note|' 'pr:|  - ""' 'pr: null|' 'pr: [ "" ]  # https://github.com/o/r/pull/9|' 'pr:|- ""' 'pr: [|""'$'\n'']'; do
   taskl rb "${c%%|*}" "${c#*|}"
   bash "$PS" park "$T/rb.md" 2 "$SID" >/dev/null; rc=$?
   ok "empty ${c%%|*} ${c#*|} parks" "$rc|$(fm rb status)" "0|blocked"
 done
 refuses() { # <label> <pr line> [<pr block>]
   taskl rc "$2" "${3:-}"; local before; before="$(cksum < "$T/rc.md")"
-  bash "$PS" park "$T/rc.md" 2 "$SID" >/dev/null; local rc=$?
-  ok "$1 refuses, unchanged" "$rc|$([ "$(cksum < "$T/rc.md")" = "$before" ] && echo same)" "1|same"; }
+  local out; out="$(bash "$PS" park "$T/rc.md" 2 "$SID" 2>&1)"; local rc=$?
+  ok "$1 refuses, unchanged" "$rc|$([ "$(cksum < "$T/rc.md")" = "$before" ] && echo same)|$out" "1|same|park-session: rc.md records a PR in pr: — left as it is"; }
 refuses "a block - <url>" 'pr:' "  - $URL"
 refuses "a flow [<url>]" "pr: [$URL]"
 refuses "a flow [\"\", <url>]" "pr: [\"\", \"$URL\"]"
 refuses "a block - \"\" then - <url>" 'pr:' "  - \"\""$'\n'"  - $URL"
+refuses "a column-0 block - <url>" 'pr:' "- $URL"
+refuses "a blank line, then - <url>" 'pr:' $'\n'"  - $URL"
+refuses "a column-0 comment, then - <url>" 'pr:' "# c"$'\n'"  - $URL"
+refuses "a column-0 flow continuation" 'pr: [' "$URL"$'\n'']'
+refuses "a '' escape inside a quoted <url>" "pr: ''' # $URL'"
+refuses "a \\\" escape inside a quoted <url>" "pr: \"\\\" # $URL\""
 
 echo "== 2c. a gone session is parked, with or without a draft from branch: =="
 listing bbbbbbbb-0000-0000-0000-000000000000 done
