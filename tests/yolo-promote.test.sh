@@ -165,6 +165,16 @@ printf '%s\n' "$PROMOTED" >> "$B/$T"; git -C "$B" add "$T"
 mv "$S/promote-permit.sh" "$TMP/pp.keep"; printf '#!/usr/bin/env bash\nexit 1\n' > "$S/promote-permit.sh"
 ok "a permit refusing with no output -> 3"       "$(cd "$B" && bash "$CA" project-manager m --stage -- "$T" >/dev/null 2>&1; echo $?)" 3
 mv "$TMP/pp.keep" "$S/promote-permit.sh"; git -C "$B" reset -q
+bundle "$B"; sed -i.bak 's/^status: draft$/status: ready/' "$B/$T"; rm -f "$B/$T.bak"; printf '%s\n' "$PROMOTED" >> "$B/$T"
+ok "software-engineer passing -a to git commit -> 3, not committed" "$(echo a >> "$B/$AB_SCHEMA"; cd "$B" && bash "$CA" software-engineer m -a --stage -- "$B/$AB_SCHEMA" >/dev/null 2>&1; echo $?)|$(git -C "$B" show HEAD:"$T" | grep -c '^status: ready$')" "3|0"
+ok "…or the task as a path before -- -> 3, not committed" "$(echo b >> "$B/$AB_SCHEMA"; cd "$B" && bash "$CA" software-engineer m "$T" --stage -- "$B/$AB_SCHEMA" >/dev/null 2>&1; echo $?)|$(git -C "$B" show HEAD:"$T" | grep -c '^status: ready$')" "3|0"
+ok "…but -q and --allow-empty still commit"      "$(cd "$B" && bash "$CA" software-engineer m -q --allow-empty --all-staged >/dev/null 2>&1; echo $?)" 0
+printf '++ x\n' >> "$B/$T"
+ok "project-manager, the promotion plus a '++ x' line -> 3" "$(cd "$B" && bash "$CA" project-manager m --stage -- "$T" >/dev/null 2>&1; echo $?)" 3
+git -C "$B" reset -q; bundle "$B"; printf -- '-- x\n' >> "$B/$T"; git -C "$B" commit -qam dashes
+sed -i.bak -e 's/^status: draft$/status: ready/' -e '/^-- x$/d' "$B/$T"; rm -f "$B/$T.bak"; printf '%s\n' "$PROMOTED" >> "$B/$T"
+ok "…or minus a '-- x' line -> 3"               "$(cd "$B" && bash "$CA" project-manager m --stage -- "$T" >/dev/null 2>&1; echo $?)" 3
+git -C "$B" reset -q
 
 echo "== commit-as.sh: autonomy: is a human-only write =="
 P=projects/demo/project.md
@@ -187,6 +197,18 @@ ok "the scaffold: project-manager adding one with no autonomy: -> 0" "$(cd "$B" 
 printf -- '---\ntype: Project\ntitle: "O"\nautonomy: yolo\n---\n' > "$B/projects/owed/project.md"
 ok "…its owed autonomy: yolo from project-manager -> 3" "$(cd "$B" && bash "$CA" project-manager m --stage -- projects/owed/project.md >/dev/null 2>&1; echo $?)" 3
 ok "…and from human -> 0"                        "$(cd "$B" && bash "$CA" human m --stage -- projects/owed/project.md >/dev/null 2>&1; echo $?)" 0
+bundle "$B" gated; printf -- '--- \ntype: Project\nautonomy: yolo\n---\n' > "$B/$P"
+ok "project-manager, autonomy: yolo under a '--- ' opener -> 3" "$(cd "$B" && bash "$CA" project-manager m --stage -- "$P" >/dev/null 2>&1; echo $?)" 3
+printf -- '---\r\ntype: Project\r\nautonomy: yolo\r\n---\r\n' > "$B/$P"
+ok "…or under CRLF -> 3"                         "$(cd "$B" && bash "$CA" project-manager m --stage -- "$P" >/dev/null 2>&1; echo $?)" 3
+printf -- '---\ntype: Project\n---\nautonomy: yolo\n' > "$B/$P"; git -C "$B" commit -qam body
+printf -- '---\ntype: Project\nautonomy: yolo\n---\n' > "$B/$P"
+ok "…or moving the closing --- below a body autonomy: -> 3" "$(cd "$B" && bash "$CA" project-manager m --stage -- "$P" >/dev/null 2>&1; echo $?)" 3
+bundle "$B" gated; printf -- '---\nautonomy: yolo\n---\n' > "$B/yolo.md"; rm "$B/$P"; ln -s ../../yolo.md "$B/$P"
+ok "…or as a symlink to a yolo file -> 3"        "$(cd "$B" && bash "$CA" project-manager m --stage -- "$P" >/dev/null 2>&1; echo $?)" 3
+bundle "$B" gated
+ok "software-engineer naming project.md before -- -> 3, not committed" "$(sed -i.bak 's/^autonomy: gated$/autonomy: yolo/' "$B/$P"; rm -f "$B/$P.bak"; echo c >> "$B/$AB_SCHEMA"; cd "$B" && bash "$CA" software-engineer m "$P" --stage -- "$B/$AB_SCHEMA" >/dev/null 2>&1; echo $?)|$(git -C "$B" show HEAD:"$P" | grep -c '^autonomy: gated$')" "3|1"
+git -C "$B" checkout -q -- "$P"
 NP="$REPO/plugin/skills/new-project/SKILL.md"
 ok "/loopd:new-project's launcher commits the owed autonomy: as human" "$(grep -c 'commit-as.sh human "chore: set <slug> autonomy to <mode>" --stage -- projects/<slug>/project.md' "$NP")" 1
 ok "…and its scaffold agent reports it owed"     "$(grep -c '`autonomy owed: <mode>` when step 7 committed' "$NP")" 1
@@ -235,6 +257,21 @@ ok "a role agent's own role with no ready in its paths -> allow" "$(verdict "$PN
 ok "…after an edit in the same command -> allow (commit-as.sh asks the permit)" "$(verdict "$PN:software-engineer" "" "$SED && bash $CA software-engineer m --stage -- $T")" allow
 ok "…piping its role through xargs -> deny"         "$(verdict "$PN:software-engineer" "" "echo project-manager m --all-staged | xargs bash $CA")" deny:yolo_promote
 ok "a role agent spawning a session to run it -> deny" "$(verdict "$PN:software-engineer" "" "claude -p --agent $TICK $RUN")" deny:yolo_promote
+ok "…inside a substitution -> deny"                "$(verdict "$PN:software-engineer" "" "echo \$(bash $CA project-manager m --stage -- $T)")" deny:yolo_promote
+ok "…through find -exec -> deny"                  "$(verdict "$PN:software-engineer" "" "find $B -name x -exec bash $CA project-manager m --stage -- $T \;")" deny:yolo_promote
+ok "…through a git alias -> deny"                 "$(verdict "$PN:software-engineer" "" "git -c alias.p='!bash $CA project-manager m --stage -- $T' p")" deny:yolo_promote
+ok "…through awk system() -> deny"                "$(verdict "$PN:software-engineer" "" "awk 'BEGIN { system(\"bash $CA project-manager m --stage -- $T\") }'")" deny:yolo_promote
+ok "…after a single & -> deny"                    "$(verdict "$PN:software-engineer" "" "$SED & $FORGE")" deny:yolo_promote
+ok "…with the basename quoted apart -> deny"      "$(verdict "$PN:software-engineer" "" "bash ${CA%commit-as.sh}commit-a''s.sh project-manager m --stage -- $T")" deny:yolo_promote
+ok "…with another role in its message -> deny"    "$(verdict "$PN:software-engineer" "" "bash $CA project-manager 'x /commit-as.sh software-engineer' --stage -- $T")" deny:yolo_promote
+ok "…fed to bash as a heredoc -> deny"            "$(verdict "$PN:software-engineer" "" "$(printf 'bash <<EOF\n%s\nEOF' "$FORGE")")" deny:yolo_promote
+ok "yolo-promote.sh through find -exec -> deny"   "$(verdict "$PN:software-engineer" "" "find $B -name x -exec $RUN \;")" deny:yolo_promote
+ok "a commit message heredoc naming both -> allow" "$(verdict "$PN:software-engineer" "" "$(printf "git commit -F - <<'EOF'\nfix: commit-as.sh project-manager and yolo-promote.sh\nEOF")")" allow
+ok "its own role on a path with a space -> allow" "$(verdict "$PN:software-engineer" "" "cd $B && \"$SP/$PN/9.9.9/scripts/commit-as.sh\" software-engineer m --stage -- $AB_SCHEMA")" allow
+ok "the new-project scaffold's commit-as.sh project-manager (agent_id) -> allow" "$(verdict "$TICK" a1 "\${CLAUDE_PLUGIN_ROOT}/scripts/commit-as.sh project-manager 'feat: add x project' --stage -- projects/demo")" allow
+ok "…after an edit in the same command -> deny"   "$(verdict "$TICK" a1 "$SED && $FORGE")" deny:yolo_promote
+ok "…with an added ready in its paths -> deny"    "$(sed -i.bak 's/^status: draft$/status: ready/' "$B/$T"; rm -f "$B/$T.bak"; verdict "$TICK" a1 "$FORGE")" deny:yolo_promote
+git -C "$B" checkout -q -- "$T"
 
 echo "== build-awaiting.sh: the prom row under yolo, refused and granted =="
 BA="$S/build-awaiting.sh"
