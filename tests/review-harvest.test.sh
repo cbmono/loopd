@@ -21,7 +21,7 @@ cat > "$TMP/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
 [ "${1:-}" = api ] || exit 1
-[ -z "${STUB_SLEEP:-}" ] || sleep "$STUB_SLEEP"
+[ -z "${STUB_SLEEP:-}" ] || exec sleep "$STUB_SLEEP"
 ep=""; for a in "$@"; do case "$a" in api|GET|-*) ;; *) ep="$a" ;; esac; done
 f="$STUB_DIR/fix/$(printf '%s' "${ep%%\?*}" | tr / _).json"
 case "$ep" in
@@ -52,13 +52,13 @@ fixtures() {
     {\"user\":$(u example-user-008),\"state\":\"COMMENTED\",\"body\":\"| c | PASS | x |\\n<!-- okf-verdict v1\\nverdict: pass\\n-->\"}]"
   fx repos/acme/app/pulls/1/comments "[{\"user\":$(u example-user-007),\"body\":\"Off-by-one here.\"},
     {\"user\":$(u example-user-007),\"body\":\"Off-by-one   here. \"},{\"user\":$(u example-user-008),\"body\":\"Fixed in abc.\"}]"
-  fx repos/acme/app/issues/1/comments "[{\"user\":$(u example-user-008),\"body\":\"@coderabbitai review\"},
+  fx repos/acme/app/issues/1/comments "[{\"user\":$(u example-user-007),\"body\":\"@coderabbitai review\"},
     {\"user\":$(u 'github-actions[bot]' Bot),\"body\":\"Deploy preview ready.\"},
     {\"user\":$(u 'coderabbitai[bot]' Bot),\"body\":\"> [!NOTE]\\n> ## Reviews paused\\n<!-- This is an auto-generated comment: rate limited by coderabbit.ai -->\"}]"
   fx repos/acme/app/issues/2/comments "[{\"user\":$(u example-user-008),\"body\":\"$LONG\"}]"
   fx repos/acme/lib/pulls "[$(pr 7 acme/lib '"2026-12-02T10:00:00Z"' 2026-12-02T10:00:00Z feat/y example-user-008)]"
   fx repos/acme/lib/pulls/7/reviews "[{\"user\":$(u example-user-007),\"state\":\"COMMENTED\",\"body\":\"Guard the empty case.\"}]"
-  fx repos/acme/lib/issues/7/comments "[{\"user\":$(u example-user-008),\"body\":\"@Example-User-007 please review\"}]"
+  fx repos/acme/lib/issues/7/comments "[{\"user\":$(u 'github-actions[bot]' Bot),\"body\":\"@Example-User-007 please review\"}]"
 }
 bundle() {
   B="$TMP/b$1"; mkdir -p "$B/projects/p/tasks"
@@ -93,7 +93,7 @@ ok "a declared reviewer is typed declared" "$(rows | jq -r 'select(.repo == "acm
 ok "an unmerged PR is never read" "$(grep -c 'pulls/3/\|issues/3/' "$TMP/calls" | tr -d ' ')" 0
 
 echo "== filtering by rule =="
-ok "bare triggers dropped: CodeRabbit's and the declared one" "$(rows | jq -r .source | grep -c issue | tr -d ' ')|$(rows | jq -r 'select(.repo == "acme/lib") | .source')" "2|review"
+ok "a non-author's bare triggers dropped: CodeRabbit's and the declared one" "$(rows | jq -r .source | grep -c issue | tr -d ' ')|$(rows | jq -r 'select(.repo == "acme/lib") | .source')" "2|review"
 ok "an approval with an empty body is dropped" "$(rows | jq -r 'select(.pr == "'"$APP"'/1" and .type == "coderabbit") | .source' | tr '\n' ' ')" "review review "
 ok "walkthrough and rate-limit boilerplate dropped" "$(row 'coderabbitai[bot]' issue)" ""
 ok "a repeated hash on one PR is stored once" "$(row example-user-007 inline | grep -c . | tr -d ' ')" 1
@@ -134,12 +134,16 @@ bundle 4; REVIEW_HARVEST_MAX_TEXTS=2 run --repo acme/app
 ok "texts over the cap: the oldest dropped" "$(ls "$B/.loopd/.review-text" | grep -c '\.txt$' | tr -d ' ')|$([ -e "$B/.loopd/.review-text/$(H "$LONG").txt" ] && echo newest-kept)" "2|newest-kept"
 ok "…and their rows marked unlabelled: dropped" "$(rows | jq -r 'select(.unlabelled == "dropped") | .pr' | sort | uniq -c | tr -s ' ')" " 5 $APP/1"
 
-bundle 5; t0=$(date +%s); STUB_SLEEP=3 REVIEW_HARVEST_MAX_SECONDS=1 run --repo acme/app; dt=$(( $(date +%s) - t0 ))
-ok "a hung read: stopped at its bound, exit 1, nothing appended" "$RC|$([ "$dt" -lt 10 ] && echo bounded)|$(count)" "1|bounded|0"
+procs() { pgrep -f "sleep $1" | grep -c . | tr -d ' '; }
+bundle 5; t0=$(date +%s); STUB_SLEEP=37 REVIEW_HARVEST_MAX_SECONDS=1 run --repo acme/app; dt=$(( $(date +%s) - t0 ))
+ok "a gh hung 37 s: stopped at the 1 s bound, exit 1, nothing appended" "$RC|$([ "$dt" -lt 5 ] && echo bounded || echo "${dt}s")|$(count)" "1|bounded|0"
+ok "…the hung gh is killed, not left running" "$(procs 37)" 0
 ok "…its lock released" "$([ -e "$B/.loopd/.review-harvest.lock" ] && echo held || echo free)" free
 mkdir "$B/.loopd/.review-harvest.lock"; echo 999999 > "$B/.loopd/.review-harvest.lock/pid"
 run --repo acme/app
 ok "a lock whose pid is dead is taken over" "$RC|$(count)" "0|7"
+REVIEW_HARVEST_MAX_SECONDS=983 run --repo acme/app; sleep 0.3
+ok "a finished run leaves no watchdog sleep behind" "$RC|$(procs 983)" "0|0"
 
 echo "== usage =="
 ok "no bundle: exit 2" "$(bash "$SCRIPT" --instance "$TMP/fix" >/dev/null 2>&1; echo $?)" 2

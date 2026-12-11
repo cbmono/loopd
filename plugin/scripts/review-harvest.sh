@@ -41,14 +41,19 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   mkdir "$LOCK" 2>/dev/null || { echo "review-harvest: $LOCK is held — nothing done"; exit 0; }
 fi
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/review-harvest.XXXXXX")" || { rmdir "$LOCK"; exit 1; }
-( sleep "$MAX_SECONDS"; kill $$ ) >/dev/null 2>&1 &
-WD=$!
+( trap 'kill "${s:-}" 2>/dev/null; exit 0' TERM; sleep "$MAX_SECONDS" & s=$!; wait "$s" && kill -TERM $$ ) >/dev/null 2>&1 &
+WD=$!; RUN=""
 trap 'kill "$WD" 2>/dev/null; rm -rf "$WORK"; rm -f "$LOCK/pid" "$LOCK/.gitignore"; rmdir "$LOCK" 2>/dev/null' EXIT
-trap 'echo "review-harvest: stopped at its ${MAX_SECONDS} s bound" >&2; exit 1' TERM
+trap '[ -z "$RUN" ] || kill "$RUN" 2>/dev/null; echo "review-harvest: stopped at its ${MAX_SECONDS} s bound" >&2; exit 1' TERM
 printf '*\n' > "$LOCK/.gitignore"; echo $$ > "$LOCK/pid"
 mkdir -p "$LEDGER" "$TEXT" || exit 1
 [ -e "$TEXT/.gitignore" ] || printf '*\n' > "$TEXT/.gitignore"
 
+bg() {
+  local out="$1" rc; shift
+  "$@" > "$out" 2>/dev/null </dev/null & RUN=$!
+  wait "$RUN"; rc=$?; RUN=""; return "$rc"
+}
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi; }
 front() {
   local f="$1"; shift
@@ -71,8 +76,8 @@ cat "$LEDGER"/*.jsonl 2>/dev/null | jq -Rr 'fromjson? | objects | "\(.pr)\t\(.ha
 harvest_pr() {
   local repo="$1" at="$2" num="$3" url="$4" head="$5" author="$6" e role shard c h n=0
   for e in "pulls/$num/reviews" "pulls/$num/comments" "issues/$num/comments"; do
-    gh api --paginate "repos/$repo/$e?per_page=100" 2>/dev/null | jq -s 'add // [] | if type == "array" then . else error end' \
-      > "$WORK/${e//\//_}" 2>/dev/null || { echo "review-harvest: $repo#$num: reading $e failed" >&2; return 1; }
+    bg "$WORK/page" gh api --paginate "repos/$repo/$e?per_page=100" \
+      && jq -s 'add // [] | if type == "array" then . else error end' "$WORK/page" > "$WORK/${e//\//_}" 2>/dev/null || { echo "review-harvest: $repo#$num: reading $e failed" >&2; return 1; }
   done
   role="$(awk -F'\t' -v b="$head" '$1 == b { print $2; exit }' "$WORK/roles")"
   jq -c -n --arg author "$author" --argjson trig "$7" --argjson decl "$8" --arg boiler "$BOILER" --argjson max "$MAX_CHARS" \
@@ -117,7 +122,8 @@ harvest_repo() {
   IFS=$'\t' read -r ca cn < <(awk -F'\t' -v r="$repo" '$1 == r { print $2 "\t" $3 }' "$CUR" 2>/dev/null)
   : > "$WORK/prs"
   while :; do
-    out="$(gh api -X GET "repos/$repo/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=$page" 2>/dev/null)" \
+    bg "$WORK/page" gh api -X GET "repos/$repo/pulls?state=closed&sort=updated&direction=desc&per_page=100&page=$page" \
+      && out="$(cat "$WORK/page")" \
       && jq -e 'type == "array"' <<<"$out" >/dev/null 2>&1 || { echo "review-harvest: $repo: listing merged PRs failed" >&2; return 1; }
     jq -r '.[] | select(.merged_at != null) | [.merged_at, .number, .html_url, .head.ref, .user.login] | @tsv' <<<"$out" >> "$WORK/prs"
     [ "$(jq length <<<"$out")" -ge 100 ] || break
@@ -125,7 +131,7 @@ harvest_repo() {
     [ -z "${ca:-}" ] || [ -z "$last" ] || [[ ! "$last" < "$ca" ]] || break
     page=$((page + 1))
   done
-  rv="$(bash "$HERE/resolve-reviewer.sh" --instance "$inst" "$repo" 2>/dev/null)" || rv=""
+  bg "$WORK/rv" bash "$HERE/resolve-reviewer.sh" --instance "$inst" "$repo" && rv="$(cat "$WORK/rv")" || rv=""
   trig="$(printf '@coderabbitai review\n%s\n' "$(cut -f3 <<<"$rv")" | jq -R 'select(. != "" and . != "-") | ascii_downcase' | jq -cs 'unique')"
   decl="$(awk -F'\t' '$1 == "configured" { print $2 }' <<<"$rv" | jq -R 'select(. != "") | ascii_downcase' | jq -cs .)"
   while IFS=$'\t' read -r at num url head author; do

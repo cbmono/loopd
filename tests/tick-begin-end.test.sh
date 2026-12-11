@@ -59,6 +59,7 @@ stub kb-sync.sh <<'EOF'
 echo "kb-sync: stub failure" >&2; exit "${KB_RC:-1}"
 EOF
 stub commit-as.sh <<'EOF'
+[ -z "${COMMIT_RC:-}" ] || exit "$COMMIT_RC"
 shift 2; [ "$1" = --stage ] && shift; [ "$1" = -- ] && shift
 git add -- "$@" && git commit -qm "stub commit" -- "$@"
 EOF
@@ -240,6 +241,8 @@ fresh; begin; TS="$(open_ts)"; echo b > "$B/projects/b.md"; end_close -- project
 ok "merged=0: no harvest" "$RC|$(started)" "0|none"
 fresh; begin; TS="$(open_ts)"; echo b > "$B/projects/b.md"; MERGED=1 end_close --dry-run -- projects/b.md; sleep 0.5
 ok "a dry run: no harvest" "$RC|$(started)" "0|none"
+fresh; begin; TS="$(open_ts)"; echo b > "$B/projects/b.md"; MERGED=1 COMMIT_RC=1 end_close -- projects/b.md; sleep 0.5
+ok "a failed commit naming a merge: exit 3, no harvest" "$RC|$(started)" "3|none"
 mv "$S/review-harvest.sh" "$S/review-harvest.off"
 fresh; begin; TS="$(open_ts)"; echo b > "$B/projects/b.md"; MERGED=1 end_close -- projects/b.md
 ok "a missing harvest: exit 0, one close line" "$RC|$(grep -c " close: reflected nothing" "$B/$L")" "0|1"

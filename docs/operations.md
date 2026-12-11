@@ -1482,7 +1482,8 @@ costs the tick nothing and a failure holds no merge. Run it by hand at any time.
   on the next one.
 - **The lock**: `.loopd/.review-harvest.lock`, a directory holding the runner's pid. Held by a
   live process ⇒ exit 0, nothing done; a dead pid, or no pid after 10 minutes, is taken over.
-- **The bound**: a run stops itself at **30 minutes**; the cursor keeps what it wrote.
+- **The bound**: a run stops itself at **30 minutes**, killing an in-flight `gh` read and releasing
+  its lock; the cursor keeps what it wrote.
 - Exit 0 done or locked · 1 a read or write failed (the cursor stays at the last written PR) ·
   2 usage. The harvest writes and never commits.
 
