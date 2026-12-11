@@ -49,7 +49,6 @@ if [ "$(cat "$LOCK/pid" 2>/dev/null)" != "$PPID" ]; then
   own=1
 fi
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/review-label.XXXXXX")" || { [ "$own" -eq 0 ] || rl_release "$LOCK"; exit 1; }
-cd "$WORK" || exit 1
 ( trap 'kill "${s:-}" 2>/dev/null; exit 0' TERM; sleep "$MAX_SECONDS" & s=$!; wait "$s" && kill -TERM $$ ) >/dev/null 2>&1 &
 WD=$!; RUN=""; CALLS=0; IN=0; OUT=0; STARTED=0
 finish() {
@@ -64,7 +63,7 @@ finish() {
 }
 trap finish EXIT
 trap '[ -z "$RUN" ] || kill "$RUN" 2>/dev/null; echo "review-label: stopped at its ${MAX_SECONDS} s bound" >&2; exit 1' TERM
-mkdir -p "$LEDGER" || exit 1
+cd "$WORK" && mkdir -p "$LEDGER" || exit 1
 : > "$WORK/labelled"; STARTED=1
 
 shards() { cat "$LEDGER"/*.jsonl 2>/dev/null; }

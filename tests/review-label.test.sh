@@ -3,7 +3,8 @@
 # review-label.test.sh — plugin/scripts/review-label.sh and scrub-check.sh (learn-from-pr-reviews/task-002) against a
 # claude stub that counts its calls: no real model call. Labels, the 25/10 bounds, the flags, a cached hash at 0 calls,
 # a bad category, malformed JSON, a non-zero exit and an unscrubbed cause each failing the batch, the third failure,
-# text deletion, the usage row, --usage, the lock, the 5,000-token ceiling, and the run after review-harvest.sh.
+# text deletion, the usage row, --usage, the lock (plugin/scripts/lib/review-lock.sh), the 5,000-token ceiling, and the
+# run after review-harvest.sh.
 set -uo pipefail
 unset CDPATH
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -152,6 +153,8 @@ ok "code" "$(sc 'Calls foo() twice.')|$(sc 'The retry_count is wrong.')|$(sc 'Th
 1"
 ok "a denied repo, org or login, as a whole word" "$(sc 'Acme style differs.' --deny acme)|$(sc 'Acmes differ.' --deny acme)" "name
 1|0"
+ok "a non-ASCII look-alike" "$(sc 'See ｈｔｔｐｓ for it.')" "nonascii
+1"
 ok "two lines" "$(sc $'One.\nTwo.')" "multiline
 1"
 ok "usage: exit 2" "$(bash "$SCRUB" --bogus </dev/null >/dev/null 2>&1; echo $?)" 2
