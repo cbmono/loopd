@@ -474,7 +474,7 @@ tick_cap() {
     Bash) printf '%s' "$payload" | jq -e --arg ok "$TICK_ALLOW_BASH" "$CAP_SCAN" >/dev/null 2>&1 && return 0 ;;
   esac
   [ -e "$f.logged" ] || { : > "$f.logged"; note tick-cap "$session_id" "$agent_type" "$tool_name" "calls=$k limit=$n"; } 2>/dev/null
-  body="TICK CAP: this tick has made $k tool calls and maxTickToolCalls is $n, so $tool_name is refused. Close now: run tick-end.sh close with a summary of what this tick did and what it left, then tick-end.sh record. Still allowed: Read, Grep, Glob, and a Bash made only of cd and tick-end.sh close|record. Do not start new work and do not work around this."
+  body="TICK CAP: this tick has made $k tool calls and maxTickToolCalls is $n, so $tool_name is refused. Close now: run tick-end.sh close with a summary of what this tick did and what it left, then tick-end.sh record. Still allowed: Read, Grep, Glob, and a Bash made only of cd and tick-end.sh close|record, the summary in single quotes. Do not start new work and do not work around this."
   jq -n --arg r "$body" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
 }
 
