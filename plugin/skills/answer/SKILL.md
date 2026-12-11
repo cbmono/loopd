@@ -96,8 +96,8 @@ committed as you. Exit 3 and 4 read as above. It never dispatches: the next tick
    the context is clear. **Just before each `Q<n>`, run `answer.sh --show <task path> Q<n>`**
    and take its text, recommendation and options from that output, never step 1's read; keep its
    `shown:` hash. **Show each question's recommendation
-   beside it** — the `Recommendation:` line of its `### Q<n>` block, or `no recommendation`
-   when the block has none — and offer the block's `Options:` in order, option 1 first and
+   beside it** — the `Recommendation:` line of its `### Q<n>` block (`none — <why>` included), or `no
+   recommendation` when the block has none — and offer the block's `Options:` in order, option 1 first and
    labelled `(Recommended)`: picking it takes the recommendation, as `answer.sh … 1` does.
    With no block, propose plausible answers as options where you can; otherwise take free-form. When several options could
    jointly apply, mark that question `multiSelect` so more than one can be picked —

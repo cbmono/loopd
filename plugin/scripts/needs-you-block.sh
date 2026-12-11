@@ -101,7 +101,7 @@ all_line() { # the page's all-at-once tokens less every row left out, or nothing
 if [ "$all_only" = yes ]; then all_line; exit 0; fi
 
 # The session's own items
-xrows=""; xfrom=""
+xrows=""; xset=" "
 if [ -n "$extra" ]; then
   xbad() { echo "needs-you-block: --extra line $1: $2" >&2; exit 5; }
   mkdir -p "$AB_ROW_IDS" 2>/dev/null && { [ -e "$AB_ROW_IDS/.gitignore" ] || printf '*\n' > "$AB_ROW_IDS/.gitignore"; } \
@@ -159,9 +159,9 @@ if [ -n "$extra" ]; then
     END { printf "next\t%d\n", nx > tmp; for (i = 1; i <= nk; i++) print keep[i] > tmp; if (close(tmp) != 0) exit 3 }')" \
     && mv "$map.tmp.$$" "$map" || { rm -f "$map.tmp.$$"; rmdir "$lockd"; echo "needs-you-block: cannot write the row-id map" >&2; exit 3; }
   rmdir "$lockd"
-  xfrom="$(sort -n <<<"$xids" | head -n1)"
   qids=" $(printf '%s\n' "$items" | awk "$(cat "$here/lib/row-id.awk")"'{ printf "%s ", rowid("* " $0) }')"
   xrows="$(paste -d'\t' <(printf '%s\n' "$xids") <(printf '%s' "$xtext") | awk -F'\t' -v q="$qids" '!index(q, " " $1 " ") && !s[$1]++ { printf "%s **%s** #%s — %s (%s)\n", $2, $3, $1, $4, $5 }')"
+  xset=" $(printf '%s\n' "$xrows" | awk "$(cat "$here/lib/row-id.awk")"'{ printf "%s ", rowid("* " $0) }')"
 fi
 
 [ -n "$items$xrows" ] || { echo "Nothing needs you."; exit 1; }
@@ -184,14 +184,14 @@ noid="$(printf '%s\n' "$items" | awk "$(cat "$here/lib/row-id.awk")"'
   { c = index($0, "\036"); if (rowid("* " (c ? substr($0, 1, c - 1) : $0)) == "") { print "yes"; exit } }')"
 
 render() {
-  printf '%s\n' "$items" | awk -v ro="$rows_only" -v noid="$noid" -v xfrom="${xfrom:-0}" "$(cat "$here/lib/reply-ranges.awk" "$here/lib/row-id.awk" "$here/lib/merge-row.awk")"'
+  printf '%s\n' "$items" | awk -v ro="$rows_only" -v noid="$noid" -v xset="$xset" "$(cat "$here/lib/reply-ranges.awk" "$here/lib/row-id.awk" "$here/lib/merge-row.awk")"'
   function tok(v, i) {
     if (v == "prom" || v == "approve") return "prom"
     if (v == "merge") return "mrg"
     if (v == "close") return "cls"
     if (v == "answer" || v == "unblock" || v == "grant") return "ans"
     if (v == "review") return "ok"
-    if (v == "do" && xfrom && i + 0 >= xfrom + 0) return "go"
+    if (v == "do" && index(xset, " " i " ")) return "go"
     return ""
   }
   { c = index($0, "\036"); note[NR] = c ? substr($0, c + 1) : ""; gsub(/\036/, "\n", note[NR])

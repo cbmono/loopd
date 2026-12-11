@@ -36,7 +36,9 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
    `SCHEMA.md` → "The continue checkpoint") and **classifies `grant` against
    `answer` from the `open_questions` entry itself, so you never pick a glyph**. Each
    question's recommendation is the script's too, read from its `### Q<n>` block and kept
-   beside a trailer that replaces the question text — never restate it. You supply
+   beside a trailer that replaces the question text — never restate it. A block with no
+   answer to recommend says `Recommendation: none — <why>`; each `awaiting: no recommendation
+   given: <task> Q<n>` line it prints is a block missing both, and your report names that task. You supply
    two things and nothing else: the trailing sentence of each row, which is per-tick prose
    by design, and the `--merge` values. **A `--merge` value is never yours to write**: pass
    exactly what

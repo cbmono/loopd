@@ -478,7 +478,9 @@ one line in the ignored `.loopd/.answer-later`. `validate-bundle.sh` **warns** o
 question with no block, a block with no options, one with fewer than three depths, or one with no
 `Recommendation:` — which **errors** instead on a question the document's `HEAD` copy does not list
 yet (a moved document is read from its old path; where git cannot say, it warns); an unlabelled or `advisor:` question is exempt. `AWAITING.md` shows each question's
-recommendation beside it, `(no recommendation)` when it has none. The published snapshot never
+recommendation beside it — `(no recommendation — <reason>)` for a block whose `Recommendation:` is
+`none — <reason>`, `(no recommendation — not given)` for one with neither — and `needs-you-block.sh`
+prints it as `Recommend: …`. The published snapshot never
 carries any of it.
 
 A block may carry one `Deadline: <ISO 8601>` line (UTC, `YYYY-MM-DDTHH:MM:SSZ`), in the block and
