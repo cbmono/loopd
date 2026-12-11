@@ -3,13 +3,14 @@
 # read-only `criteria-owners` resolves the ✗ criteria of the task's merged PRs; prints the status to write.
 #   verb 0 → `done` · 1 → one draft per distinct missing owner (add-task.sh --as project-manager --no-push
 #   --text-file, opening `Slice N of task-NNN:`), then `done`, or `in-review` if add-task.sh fails
-#   · 2 or no interpreter → one `Q<n>: do:` entry, written once as reflect-deploy.sh writes it, then `in-review`.
+#   · 2, no interpreter or over MAX_DRAFTS missing owners → one `Q<n>: do:` entry, written once as reflect-deploy.sh writes it, then `in-review`.
 # Filed drafts and the Q<n> go to stderr. Exit: 0 printed a status · 2 usage, or the Q<n> write failed.
 # Reasoning: loopd-core/task-034.
 set -uo pipefail
 unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+MAX_DRAFTS=8
 usage() { sed -n '2p' "$0" >&2; exit 2; }
 TASK=""; inst=""
 while [ $# -gt 0 ]; do
@@ -37,10 +38,15 @@ else
   printf 'unknown\t-\tno Python 3.15 to run criteria-owners (loopd-python)\n' >"$WORK/owners"
 fi
 
+who="$(awk -F'\t' '$1 == "missing" { print $2 }' "$WORK/owners" | awk '!seen[$0]++')"
+n="$(printf '%s' "$who" | grep -c .)"
+if [ "$rc" = 1 ] && [ "$n" -gt "$MAX_DRAFTS" ]; then
+  rc=2; printf 'unknown\t-\t%s missing owners, over the %s one close files as drafts\n' "$n" "$MAX_DRAFTS" >"$WORK/owners"
+fi
+
 case "$rc" in
   0) echo done; exit 0 ;;
   1)
-    who="$(awk -F'\t' '$1 == "missing" { print $2 }' "$WORK/owners" | awk '!seen[$0]++')"
     while IFS= read -r owner; do
       [ -n "$owner" ] || continue
       lead="$owner"; [ "${owner#slice }" = "$owner" ] || lead="Slice ${owner#slice }"

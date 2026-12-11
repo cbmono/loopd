@@ -11,7 +11,11 @@ Skip another owner's project: core gate 3.
    with `${CLAUDE_PLUGIN_ROOT}/scripts/reclaim-worktree.sh <task-path>` (below).
    Never remove a path by hand, never use `prune-worktrees.sh` for it — that one still
    deletes nothing — and never widen either into a sweep (`docs/pm-design.md#step-5` has
-   the incident). Then re-evaluate dependents: run
+   the incident). **Before writing `done`**, run
+   `${CLAUDE_PLUGIN_ROOT}/scripts/criteria-close.sh <task-path>` and write the status it
+   prints: `done` once every `✗` criterion's owner exists (it files each missing one as a
+   draft, named on stderr for your close line), `in-review` when it held the task with a
+   `do` entry — then nothing below runs for that task. Then re-evaluate dependents: run
    `${CLAUDE_PLUGIN_ROOT}/scripts/tick-wanted.sh merged <task-path>…` once over the tasks
    you moved to `done`; it touches the `.tick-wanted` marker only when one of them satisfies a
    `ready` task's `depends_on`, so the loop fires its next tick sooner. If review

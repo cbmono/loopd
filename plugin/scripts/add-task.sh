@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 #
 # add-task.sh — write the next draft task into one open project, shaped like a seed task.
-#
 #   Usage: add-task.sh [--instance DIR] [--as <role>] [--no-push] <project-slug> <description | --text-file <f>> [kind=<build|research>]
 #
 # kind and target_repo come from project.md; the description (or the file's text) is original_request.
@@ -14,7 +13,7 @@ set -uo pipefail
 unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '5p' "$0" >&2; exit 2; }
+usage() { sed -n '4p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "add-task: python3 is required" >&2; exit 2; }
 
 inst="."; role=human; push=1

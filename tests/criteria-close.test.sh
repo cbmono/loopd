@@ -2,7 +2,8 @@
 # criteria-close.test.sh — plugin/scripts/criteria-close.sh and the core's criteria-owners on a fixture
 # bundle, `gh` stubbed: the incident files four drafts once; an existing owner, an ownerless ✗ and two
 # bodies that tick each other print done; no criteria table writes one do entry, once; a failing
-# add-task.sh prints in-review. Needs a Python 3.15 (loopd-python): a named skip locally, a failure in CI.
+# add-task.sh or nine missing owners print in-review. Needs a Python 3.15 (loopd-python): a named
+# skip locally, a failure in CI.
 # Exit: 0 all pass · 1 one failed · 2 no fixture. Reasoning: loopd-core/task-034.
 set -uo pipefail
 
@@ -105,6 +106,13 @@ bundle done; pr 1 MERGED "$(cat "$REPO/tests/fixtures/pr-body/loopd-slices-incid
 close
 ok "prints in-review" "$out|$rc" "in-review|0"
 ok "names the failure" "$(grep -c 'add-task.sh failed for slice 2' "$TMP/err")" 1
+
+echo "== 5. more missing owners than one close files: held, nothing filed =="
+bundle; pr 1 MERGED "$(sed 's/slices 2-5 own/slices 2-10 own/' "$REPO/tests/fixtures/pr-body/loopd-slices-incident.md")"
+close
+ok "nine missing owners print in-review" "$out|$rc" "in-review|0"
+ok "and file no draft" "$(drafts)" 0
+ok "the do entry names the cap" "$(grep -c 'do: check the ✗ criteria.*9 missing owners, over the 8' "$P/task-034-route-table.md")" 1
 
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
