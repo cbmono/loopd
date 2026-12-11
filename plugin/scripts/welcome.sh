@@ -392,8 +392,7 @@ git_ok() {
   git -C "$1" rev-parse --git-dir >/dev/null 2>&1
 }
 
-# git_root_ok <dir> — git_ok, but only when <dir> is the checkout's own top level, never a
-# plain directory inside some enclosing repo.
+# git_root_ok <dir> — git_ok, but only when <dir> is the checkout's own top level.
 git_root_ok() {
   command -v git >/dev/null 2>&1 || return 1
   local top want

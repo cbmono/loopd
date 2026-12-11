@@ -184,8 +184,7 @@ plugin_paths() { # -> "<marketplace clone>\t<data dir>\t<plugin name>"
   printf '%s\t%s\t%s' "$plugins/marketplaces/$(basename "$mkt")" "$plugins/data/$name-$(basename "$mkt")" "$name"
 }
 
-# git_root_ok <dir> — <dir> is its checkout's own top level, never a plain directory inside
-# some enclosing repo. Same test as welcome.sh's, so that row and the banner agree.
+# git_root_ok <dir> — <dir> is its checkout's own top level (welcome.sh's same test).
 git_root_ok() {
   local top want
   top="$(env -u GIT_DIR git -C "$1" rev-parse --show-toplevel 2>/dev/null)" || return 1

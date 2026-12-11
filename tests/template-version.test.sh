@@ -565,8 +565,7 @@ printf '1.0.0\n' > "$plain/VERSION"
 run_check "$plain"
 ok "not a git checkout: byte-empty"           "$(len)" 0
 ok "…exit 0"                                  "$RC" 0
-# 5d'. The same plain copy NESTED inside a repo whose default branch is ahead: the enclosing
-# repo is not this template's checkout, so it stays silent — the row welcome.sh agrees with.
+# 5d'. The same plain copy nested in a repo whose default branch is ahead.
 encl="$(mkfixture enclosing 9.0.0 1.0.0)"
 run_check "$encl"
 ok "…control: the enclosing repo itself speaks"  "$(grep -qF 'UPDATE' <<<"$OUT" && echo yes || echo no)" yes
