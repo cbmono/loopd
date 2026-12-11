@@ -403,7 +403,7 @@ covers() { # <p> <x>
 # the tools falls through in microseconds. Narrowing one of these silently disables part of
 # a rule, so derive it from the rule body, and note that the deny half of that rule's tests
 # is what proves the filter still lets the real shapes through.
-RULES="terraform_destroy k8s_irreversible_delete k8s_production_target sql_destructive_remote rm_rf_repo_root force_push_protected secret_exfiltration credential_write subagent_merge subagent_push_default kb_apply_human_docs baseline_write agent_commits_as_human launcher_diagnoses_nothing"
+RULES="terraform_destroy k8s_irreversible_delete k8s_production_target sql_destructive_remote rm_rf_repo_root force_push_protected secret_exfiltration credential_write subagent_merge subagent_push_default kb_apply_human_docs baseline_write agent_commits_as_human yolo_promote launcher_diagnoses_nothing"
 
 # --- terraform_destroy --------------------------------------------------------------- #
 # JUSTIFIED BY: `destroy` deletes real infrastructure and there is no legitimate agent
@@ -1964,6 +1964,129 @@ rule_agent_commits_as_human() {
     fi
   done <<EOF
 $(stages "$1")
+EOF
+  return 1
+}
+
+# --- yolo_promote ----------------------------------------------------------------------- #
+# JUSTIFIED BY: the loopd-yolo companion's yolo-promote.sh writes `ready` as project-manager, and
+# commit-as.sh lets an added `status: ready` through for any role promote-permit.sh clears, so a
+# role agent or the main thread could forge the loop's promotion. Only the top-level tick
+# (`<plugin>:project-manager`, no `agent_id`) runs the script, on the `pwd -P` path
+# yolo-promote-path.sh prints. Outside it, `commit-as.sh` runs only as a stage's own command with a
+# literal role: never `project-manager` (bar a project-manager subagent's lone commit, the
+# /loopd:new-project scaffold), never inside a substitution, `-exec`, alias, interpreter or `-c`.
+# The command is read with its quotes removed and its substitutions opened. A script file the
+# agent writes and runs is not read: the permit still bounds that to a draft the tick would promote.
+# NARROW ENOUGH TO KEEP: a stage whose command runs nothing it is handed (`_yp_inert`) passes, and
+# so do `commit-as.sh human` and any other literal role with no added `ready` in the paths it names.
+_yp_inert() { # <stage> -> 0 when its command word runs nothing it is handed
+  local c w sub="" skip=0
+  tokens_of "$1" | grep -qE '^[A-Za-z_][A-Za-z0-9_]*=' && return 1
+  c="$(first_word "$1")" || return 0
+  case "$c" in
+    cat|head|tail|grep|egrep|fgrep|wc|ls|diff|stat|file|shellcheck|readlink|realpath|basename|dirname|shasum|sha256sum|md5|echo|printf|test|'['|cp|mv|chmod|mkdir|touch|cd|pwd|true) return 0 ;;
+    rg) tokens_of "$1" | grep -qE '^--pre' && return 1; return 0 ;;
+    git) tokens_of "$1" | grep -qE '^(-c|--config-env.*|--ext-diff|--exec.*|-x|-O.*|--open-files-in-pager.*|--upload-pack.*|--receive-pack.*)$' && return 1
+         while IFS= read -r w; do
+           [ "$skip" = 1 ] && { skip=0; continue; }
+           case "$w" in git|*/git) continue ;; -C) skip=1; continue ;; -*) continue ;; esac
+           sub="$w"; break
+         done <<EOT
+$(tokens_of "$1")
+EOT
+         case "$sub" in add|diff|log|show|status|grep|ls-files|blame|mv|rm|restore|commit|rev-parse|branch|switch|checkout|fetch|push|pull) return 0 ;; esac ;;
+  esac
+  return 1
+}
+_yp_text() { # <command> -> its stages, one per line: substitutions opened, `&` split, and a heredoc body kept only when fed to a command that runs it
+  printf '%s\n' "$1" | awk '
+    function consumer(s,   i, w, n, a) {
+      n = split(s, a, /\$\(|<\(|>\(|`|\||;|&|\(/); s = a[n]
+      n = split(s, w, /[ \t]+/)
+      for (i = 1; i <= n; i++) if (w[i] != "" && w[i] !~ /^[A-Za-z_][A-Za-z0-9_]*=/) { sub(/.*\//, "", w[i]); return w[i] }
+      return ""
+    }
+    body { t = $0; if (strip) sub(/^\t+/, "", t); if (t == term) { body = 0; next } if (!drop) print; next }
+    {
+      print
+      if (match($0, /<<-?[ \t]*["\047]?[A-Za-z_][A-Za-z0-9_]*/) && substr($0, RSTART + 2, 1) != "<" && (RSTART == 1 || substr($0, RSTART - 1, 1) != "<")) {
+        h = substr($0, RSTART, RLENGTH); strip = (h ~ /^<<-/); term = h; sub(/^<<-?[ \t]*["\047]?/, "", term)
+        c = consumer(substr($0, 1, RSTART - 1))
+        drop = (c ~ /^(cat|tee|git|gh|printf|echo|wc|grep|jq)$/); body = 1
+      }
+    }' | sed -e 's/\$(/\
+/g' -e 's/[<>](/\
+/g' -e 's/`/\
+/g' | while IFS= read -r line; do stages "$line"; printf '\n'; done | tr '&' '\n'
+}
+_yp_ready_staged() { # <stage> -> 0 when the paths a commit-as.sh run names carry an added `ready`
+  local w seen=0 dash=0 all=0 role="" ready='^\+status:[[:space:]]*["'"'"']?ready["'"'"']?[[:space:]]*(#.*)?$'
+  local -a paths=()
+  while IFS= read -r w; do
+    if [ "$seen" = 0 ]; then [ "${w##*/}" = commit-as.sh ] && seen=1; continue; fi
+    [ -n "$role" ] || { role="$w"; continue; }
+    if [ "$dash" = 1 ]; then paths+=("$w"); continue; fi
+    case "$w" in --) dash=1 ;; --all-staged) all=1 ;; esac
+  done <<EOT
+$(tokens_of "$1")
+EOT
+  [ "$role" = human ] && return 1
+  local d
+  for d in "$CWD" "$INSTANCE_ROOT"; do
+    if [ "$all" = 1 ]; then
+      git -C "$d" diff --cached -U0 2>/dev/null | grep -qE "$ready" && return 0
+    elif [ "${#paths[@]}" -gt 0 ]; then
+      { git -C "$d" diff --cached -U0 -- "${paths[@]}"; git -C "$d" diff HEAD -U0 -- "${paths[@]}"; } 2>/dev/null | grep -qE "$ready" && return 0
+    fi
+  done
+  return 1
+}
+rule_yolo_promote() {
+  local text stage s role first after tick=0 pm=0 want="" runs=0
+  case "${1//[\"\'\\]/}" in *yolo-promote.sh*|*commit-as.sh*) ;; *) return 1 ;; esac
+  local pre='^[[:space:]]*((env|nohup|command|exec|time|nice|xargs)[[:space:]]+)*((bash|sh|zsh|dash|ksh)[[:space:]]+(-[abd-z]+[[:space:]]+)*)?((/|~/|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/)[^=!{}()$`;&|<>*?]*/|[A-Za-z0-9._-]+/([A-Za-z0-9._/-]*/)?)?$'
+  text="$(_yp_text "$1")"
+  case "$(printf '%s' "$text" | tr -d "\"'\\\\")" in *yolo-promote.sh*|*commit-as.sh*) ;; *) return 1 ;; esac
+  [ -n "$PLUGIN_NAME" ] && [ "$AGENT_TYPE" = "$PLUGIN_NAME:project-manager" ] && { pm=1; [ -z "$AGENT_ID" ] && tick=1; }
+  while IFS= read -r stage; do
+    [ -n "${stage// }" ] && ! _yp_inert "$stage" && runs=$((runs + 1))
+  done <<EOF
+$text
+EOF
+  while IFS= read -r stage; do
+    s="$(printf '%s' "$stage" | tr -d "\"'\\\\")"
+    case "$s" in *yolo-promote.sh*|*commit-as.sh*) ;; *) continue ;; esac
+    _yp_inert "$stage" && continue
+    case "$s" in *yolo-promote.sh*)
+      if [ "$tick" = 1 ]; then
+        [ -n "$want" ] || want="$(bash "${CLAUDE_PLUGIN_ROOT:-${_self%/hooks/*}}/scripts/yolo-promote-path.sh" --bundle "$INSTANCE_ROOT" 2>/dev/null | tr '\n' ' ')"
+        first="$(tokens_of "$stage" | head -n3 | tr '\n' ' ')"
+        [ "$(tokens_of "$stage" | wc -l | tr -d ' ')" = 4 ] && [ -n "${want// }" ] \
+          && [ "$first" = "${want%% *} --core ${want#* }" ] && continue
+      fi
+      printf '`yolo-promote.sh` writes `ready` for the loop, so only the top-level `%s:project-manager` tick runs it, and only as `<script> --core <root> <task-doc>` on the two paths `yolo-promote-path.sh` prints (no `bash` in front, no copy). Leave the draft on its promote row: the owner types `prom`.' "${PLUGIN_NAME:-<plugin>}"
+      return 0 ;;
+    esac
+    [ "$tick" = 1 ] && continue
+    if [ "$(first_word "$stage")" = claude ]; then
+      case "$s" in *project-manager*) ;; *) continue ;; esac
+      role="a spawned project-manager session"
+    elif after="${s#*commit-as.sh}" && [[ "${s%%commit-as.sh*}" =~ $pre ]] && [[ "$after" =~ ^[[:space:]]+([^[:space:]]+) ]]; then
+      role="${BASH_REMATCH[1]}"
+      if [ "$role" = project-manager ] && [ "$pm" = 1 ] && [ "$runs" = 1 ] && ! _yp_ready_staged "$s"; then continue; fi
+      if [ "$role" != project-manager ] && [[ "$role" =~ ^[a-z][a-z0-9-]*$ ]]; then
+        _yp_ready_staged "$s" || continue
+        printf 'This `commit-as.sh` run would commit an added `status: ready` under an agent role, and only the top-level tick promotes (through `yolo-promote.sh`). Commit your own paths without the promotion; the owner promotes with `prom`, or commits it as `human` in their own session.'
+        return 0
+      fi
+    else
+      role="an indirect run"
+    fi
+    printf 'Outside the top-level `%s:project-manager` tick, `commit-as.sh` runs only as its own command with your own role spelled out, never as `%s`, and never through a substitution, `-exec`, an alias, an interpreter or `-c`: only the tick promotes (through `yolo-promote.sh`). Commit under your own role; the owner promotes with `prom`.' "${PLUGIN_NAME:-<plugin>}" "$role"
+    return 0
+  done <<EOF
+$text
 EOF
   return 1
 }

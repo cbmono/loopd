@@ -155,7 +155,7 @@ echo "== the key is declared where config keys are =="
 SCHEMA="$REPO/plugin/core/config.schema.json"
 ok "config.schema.json: a tracked array, not seeded"      "$(jq -c '.keys.yoloKeepGuards | [.type, .file, .seeded]' "$SCHEMA" 2>/dev/null)" '[["array"],"tracked",false]'
 ok "docs/reference.md's generated table carries its row"  "$(grep -c '^| `yoloKeepGuards` |' "$REPO/docs/reference.md" | tr -d ' ')" 1
-ok "no other script, hook or core module names the key"   "$(cd "$REPO/plugin" && grep -rl yoloKeepGuards scripts hooks core --include='*.sh' --include='*.py' --include='*.ts' | LC_ALL=C sort | tr '\n' ' ')" "scripts/commit-as.sh scripts/yolo-keep-guards.sh "
+ok "no other script, hook or core module names the key"   "$(cd "$REPO/plugin" && grep -rl yoloKeepGuards scripts hooks core --include='*.sh' --include='*.py' --include='*.ts' | LC_ALL=C sort | tr '\n' ' ')" "scripts/commit-as.sh scripts/promote-permit.sh scripts/yolo-keep-guards.sh "
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

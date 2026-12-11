@@ -88,6 +88,7 @@ print-board.sh read-only
 project-inputs.sh writing --release rewrites a project's inputs field
 project-paused.sh read-only
 promote.sh writing commits and pushes the named tasks as ready
+promote-permit.sh writing reaches well-specified.sh through yolo-clean.sh, which rewrites task docs
 prompt-cost.sh read-only
 prune-state.sh writing --apply removes aged per-machine files under .loopd
 prune-worktrees.sh read-only
@@ -158,4 +159,6 @@ whats-up.sh writing reaches tick-lock.sh and agent-sessions.sh, which write the 
 wording-notes.sh read-only
 write-snapshot.sh writing writes SNAPSHOT.json, which the board and the pane mod read
 yolo-default.sh writing --apply records a D<n> in project.md and clears the task's entry through fold-answers.sh
+yolo-clean.sh writing reaches well-specified.sh, which rewrites task docs
 yolo-keep-guards.sh read-only
+yolo-promote-path.sh read-only

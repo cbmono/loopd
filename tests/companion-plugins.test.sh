@@ -149,9 +149,9 @@ ok "…and the companion's file is still there (so this proves the registry deci
    "$(yn test -f "$COMPANION/companion/AUTONOMY.md")" yes
 
 echo
-echo "== 5. the yolo-clean promote-row mark reads the same lookup; the promotion guard reads none =="
-# No agent role commits `ready` in any mode (task-009), so the guard has no lookup to make;
-# build-awaiting.sh asks the one reader whether to mark a clean yolo draft's row.
+echo "== 5. the yolo-clean promote-row mark reads the same lookup; the promotion guard asks promote-permit.sh =="
+# commit-as.sh leaves the promotion to promote-permit.sh, which asks the one reader itself;
+# build-awaiting.sh asks it whether to mark a clean yolo draft's row.
 ok "build-awaiting.sh calls resolve-autonomy.sh" \
    "$(grep -c 'resolve-autonomy.sh' "$REPO/plugin/scripts/build-awaiting.sh" | tr -d ' ')" 1
 ok "…and commit-as.sh no longer does" \
@@ -195,7 +195,7 @@ else
 fi
 
 echo
-echo "== 7. the companion ships the capability file AND NOTHING ELSE core needs =="
+echo "== 7. the companion ships the capability file and its one promotion script =="
 ok "plugin-yolo/companion/AUTONOMY.md exists" "$(yn test -f "$YOLO/companion/AUTONOMY.md")" yes
 ok "…at the fixed relative path the resolver reads" \
    "$(grep -c 'COMPANION_REL="companion/AUTONOMY.md"' "$RESOLVE" | tr -d ' ')" 1
@@ -206,7 +206,7 @@ ok "…and it is the type SCHEMA.md gives it" \
 ok "ships no hooks"   "$(yn test -e "$YOLO/hooks")"   no
 ok "ships no agents"  "$(yn test -e "$YOLO/agents")"  no
 ok "ships no skills"  "$(yn test -e "$YOLO/skills")"  no
-ok "ships no scripts" "$(yn test -e "$YOLO/scripts")" no
+ok "ships one script, yolo-promote.sh" "$(ls "$YOLO/scripts" 2>/dev/null | tr '\n' ' ')" "yolo-promote.sh "
 # The core file is gone from where the template used to keep it: one copy, never two.
 # path-scan: absent — asserted GONE; one copy, never two
 ok "core no longer carries a capability file" "$(yn test -e "$REPO/docs/autonomy")" no

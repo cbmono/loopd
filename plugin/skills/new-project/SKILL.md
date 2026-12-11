@@ -105,9 +105,10 @@ never an option.
 - **Exit 3** — not a form command: carry on with `$ARGUMENTS` as a description. A description
   that starts with a number 1–5 and a space reads as a field, so quote it.
 
-## The launcher reads nothing else — an ALLOWLIST of six, and everything else is the scaffold agent
+## The launcher reads nothing else — an ALLOWLIST of seven, and everything else is the scaffold agent
 
-**Everything the main session may do before it dispatches is exactly these operations:**
+**Everything the main session may do is exactly these operations — the first six before it
+dispatches, the seventh after its report:**
 
 1. **The arguments** — split the flags off, ask for a missing description (Inputs), or run
    the form through `new-project-form.sh` ("The form").
@@ -123,6 +124,11 @@ never an option.
    in one line on `build` when there is no `defaultRepo` (step 4c).
 6. **The merge preflight** — step 4b's lines for the chosen mode, and its preflight when the
    mode delegates merging.
+7. **The autonomy commit** — when the report carries `autonomy owed: <mode>`, add
+   `autonomy: <mode>` to `projects/<slug>/project.md`'s frontmatter and commit it here:
+   `${CLAUDE_PLUGIN_ROOT}/scripts/commit-as.sh human "chore: set <slug> autonomy to <mode>" --stage -- projects/<slug>/project.md`,
+   then `${CLAUDE_PLUGIN_ROOT}/scripts/push-commit.sh .`. Only a human writes that line
+   (`commit-as.sh` refuses every agent role), so the project stays `gated` until it lands.
 
 **Then dispatch.** Anything else — `SCHEMA.md`, a copy-reference project, a `Write`, the
 validator, a commit, the review — is the scaffold agent's. Every byte read here lands in
@@ -138,7 +144,7 @@ on the model `${CLAUDE_PLUGIN_ROOT}/scripts/resolve-model.sh project-manager` pr
 the `effort:` `${CLAUDE_PLUGIN_ROOT}/scripts/resolve-effort.sh project-manager` prints
 (none when empty). Brief it with "The scaffold agent's brief" verbatim, plus:
 
-- the slug, the description verbatim (`original_request`), and every value the six
+- the slug, the description verbatim (`original_request`), and every value the first six
   operations settled: `kind`, `autonomy`, `inputs`, `target_repo`, the disclosure and
   preflight lines, and every flag given (`title=`, `need=`, `success_criteria=`,
   `deliverables=`, `objective=`, `clis=`, `browser=`, `owner=`, `timebox=`);
@@ -157,7 +163,7 @@ commit.
 
 ## The scaffold agent's brief
 
-> **You are the scaffold agent.** The launcher did the six operations in "The launcher
+> **You are the scaffold agent.** The launcher did the first six operations in "The launcher
 > reads nothing else" and nothing else. Run steps 1-9 of
 > `${CLAUDE_PLUGIN_ROOT}/skills/new-project/SKILL.md` → "Steps"; where a step asks the human
 > (steps 2 and 4), its answer is in your brief — never ask, never re-derive it.
@@ -295,7 +301,9 @@ commit.
      where step 3 found nothing and never omitted — `status: active`, `timestamp`; plus
      `objective: /objectives/<slug>.md` only where step 3 resolved one) — plus
      `target_repo` for **build**, or `deliverables: [...]` for **research**; plus the
-     capabilities from step 4: `autonomy:` (always; default `gated`), `inputs: later` only
+     capabilities from step 4: `autonomy: gated` when that was settled, and no `autonomy:` line
+     for any other mode unless `--no-commit` (the launcher's seventh operation writes it, as
+     `human`), `inputs: later` only
      when that was chosen, and `clis:` / `browser:` / `owner:` only when non-default or
      explicitly given (omit them otherwise); plus `timebox:` only from a valid `timebox=` flag — and a `# Context` body
      that states what the project does and why, ending by linking its `index.md` and
@@ -571,6 +579,7 @@ for it once that `project.md` exists, because the table below is not a tick's sh
 - the `success_criteria` step 3 wrote, each with today's value, under "edit project.md to
   change";
 - the step-7 commit SHA and the push result, or "not committed (`--no-commit`)";
+- `autonomy owed: <mode>` when step 7 committed a project whose step 4 mode is not `gated`;
 - the step-8 verdict: applied, rejected with why, or why it did not run;
 - `issue not fetched: <why>` when your brief said so;
 - the next step: the PM refines the drafts, then **you** promote `draft → ready`. For

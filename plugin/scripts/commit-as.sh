@@ -28,6 +28,7 @@
 #   - `-- <path>...`  commit exactly these paths (strongly preferred), or
 #   - `--all-staged`  commit the whole index, an explicit "I checked, it's all mine".
 # `human` is exempt: a person committing interactively can see the index.
+# Every role but `human` may pass git only -q, -n, -s, --no-verify, --allow-empty and --no-edit.
 # Never `git add -A` in a shared instance — stage by explicit path.
 #
 # GENERIC PLUGIN FILE — ships inside the `loopd` plugin; nothing to
@@ -146,6 +147,17 @@ for arg in "$@"; do
     in_touched=0; git_args+=("$arg")
   fi
 done
+
+if [ "$role" != "human" ]; then
+  for arg in ${git_args[@]+"${git_args[@]}"}; do
+    case "$arg" in
+      -q|--quiet|-n|--no-verify|--allow-empty|--no-edit|-s|--signoff) ;;
+      *) echo "error: role '$role' may not pass '$arg' to git commit: only -q, -n, -s," >&2
+         echo "       --no-verify, --allow-empty and --no-edit, which never change what is committed." >&2
+         exit 3 ;;
+    esac
+  done
+fi
 
 if [ "$seen_dashdash" -eq 1 ] && [ "${#paths[@]}" -eq 0 ]; then
   echo "error: '--' given with no paths after it" >&2
@@ -454,22 +466,21 @@ gitx() {
   fi
 }
 
-# Two-human-authority guard (SCHEMA.md): draft→ready is the human's gate, in every mode.
-# No agent role may commit an added `status: ready`, whatever a project's `autonomy`
-# says: under `yolo` the tick marks a clean draft on its AWAITING promote row and the
-# owner promotes it (AUTONOMY.md → "Promotion under `yolo`").
+# Two-human-authority guard (SCHEMA.md): draft→ready is the human's gate. An agent role's
+# added `status: ready` lands only where promote-permit.sh permits it: the yolo companion's
+# yolo-promote.sh, run by the tick (AUTONOMY.md → "Promotion under `yolo`").
 if [ "$role" != "human" ]; then
   violations=""
   # Fail CLOSED if git errors: an empty list would let a promotion through unchecked.
   # Read through the selected index, so a sibling agent's staged promotion is not judged here.
-  if ! staged_list="$(gitx diff --cached --name-only -z -- projects | tr '\0' '\n')"; then
+  if ! staged_list="$(gitx diff --cached --name-only -z -- ':(top)projects' | tr '\0' '\n')"; then
     echo "error: could not list staged files (git diff failed) — refusing to commit as" >&2
     echo "       role '$role' (fail closed). Fix the repo state and retry." >&2
     exit 3
   fi
   while IFS= read -r staged_file; do
     [ -n "$staged_file" ] || continue
-    if ! staged_diff="$(gitx diff --cached -U0 -- ":(literal)$staged_file")" || [ -z "$staged_diff" ]; then
+    if ! staged_diff="$(gitx diff --cached -U0 -- ":(top,literal)$staged_file")" || [ -z "$staged_diff" ]; then
       violations="${violations}  - ${staged_file} (its staged diff could not be read)
 "
       continue
@@ -483,13 +494,62 @@ $staged_list
 EOF2
 
   if [ -n "$violations" ]; then
-    echo "error: role '$role' may not promote these tasks to 'ready':" >&2
-    printf '%s' "$violations" >&2
-    echo "       draft→ready is the human's authority ($AB_SCHEMA) in every mode. Under" >&2
-    echo "       'yolo' the tick leaves a clean draft as a yolo-clean AWAITING promote row;" >&2
-    echo "       the owner promotes it with 'prom'. If the human approved it, commit as 'human'." >&2
+    permit_files=(); unread=0
+    while IFS= read -r v; do
+      case "$v" in *' (its staged diff could not be read)') unread=1 ;; '  - '*) permit_files+=("$repo_root/${v#  - }") ;; esac
+    done <<<"$violations"
+    why="its staged diff could not be read"
+    if [ "$unread" = 0 ]; then
+      permit="$(dirname "${BASH_SOURCE[0]:-$0}")/promote-permit.sh"
+      if why="$(GIT_INDEX_FILE="${selected_index:-$(git rev-parse --path-format=absolute --git-path index)}" \
+        bash "$permit" --bundle "$repo_root" --role "$role" --staged "${permit_files[@]}" 2>&1)"; then
+        why=""
+      else
+        why="${why:-promote-permit.sh refused without a reason}"
+      fi
+    fi
+    if [ -n "$why" ]; then
+      echo "error: role '$role' may not promote these tasks to 'ready':" >&2
+      printf '%s' "$violations" >&2
+      echo "       promote-permit.sh: $why" >&2
+      echo "       draft→ready is the human's authority ($AB_SCHEMA). Under 'yolo' only the" >&2
+      echo "       tick promotes, through the companion's yolo-promote.sh; otherwise the owner" >&2
+      echo "       promotes with 'prom'. If the human approved it, commit as 'human'." >&2
+      exit 3
+    fi
+  fi
+
+  # autonomy: a human-only write (absent reads as gated)
+  if ! pm_list="$(gitx diff --cached --no-renames --diff-filter=AMT --name-only -z -- ':(top)projects/*/project.md' | tr '\0' '\n')"; then
+    echo "error: could not list staged project files — refusing to commit as role '$role' (fail closed)." >&2
     exit 3
   fi
+  autonomy_sig() { awk 'NR == 1 { print "1:" $0 } { l = tolower($0) } l ~ /^---/ { buf = buf "\n" $0 }
+    l ~ /^[ \t]*["\047]?autonomy["\047]?[ \t]*:/ { printf "%s\n%s", buf, $0; buf = "" }' <<<"$1"; }
+  autonomy_gated() { awk 'tolower($0) ~ /^[ \t]*["\047]?autonomy["\047]?[ \t]*:/ &&
+    $0 !~ /^autonomy:[ \t]*["\047]?gated["\047]?[ \t]*(#.*)?\r?$/ { bad = 1 } END { exit bad }' <<<"$1"; }
+  while IFS= read -r pm_file; do
+    [ -n "$pm_file" ] || continue
+    pm_mode="$(gitx ls-files --stage -- ":(top,literal)$pm_file")" || pm_mode=""
+    case "${pm_mode%% *}" in 100644|100755) ;; *)
+      echo "error: role '$role' may not stage $pm_file as anything but a regular file — a link's" >&2
+      echo "       target decides its autonomy:, so only a human commits it." >&2
+      exit 3 ;;
+    esac
+    head_blob="$(git show "HEAD:$pm_file" 2>/dev/null)" || head_blob=""
+    if ! blob="$(gitx show ":$pm_file" 2>/dev/null)"; then
+      echo "error: could not read the staged $pm_file — refusing to commit as role '$role' (fail closed)." >&2
+      exit 3
+    fi
+    [ "$(autonomy_sig "$head_blob")" = "$(autonomy_sig "$blob")" ] && continue
+    autonomy_gated "$head_blob" && autonomy_gated "$blob" && continue
+    echo "error: role '$role' may not change autonomy: in $pm_file, its frontmatter opener or a" >&2
+    echo "       '---' line before it. A project's autonomy grants the loop promote, answer and" >&2
+    echo "       merge under yolo, so only a human writes it: commit it as 'human'." >&2
+    exit 3
+  done <<EOF3
+$pm_list
+EOF3
 
   # yoloKeepGuards: a human-only write
   if ! gitx diff --cached --quiet -- ":(top)instance.config.json"; then

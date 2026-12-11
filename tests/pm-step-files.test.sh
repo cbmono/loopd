@@ -46,12 +46,12 @@ ok "the core's instance-config line points at step 2" \
 
 echo "== 1. NO GATE MOVED. A tick that read no step file still cannot cross one =="
 # The exact prose, not a paraphrase: these three are the whole authority boundary.
-ok "gate 1: never set a task to ready"   "$(has "$CORE" '**Never set a task to `ready`, whatever a project'"'"'s `autonomy` says.**')" yes
+ok "gate 1: never write ready yourself"   "$(has "$CORE" '**Never write `ready` yourself.**')" yes
 ok "gate 2: never merge a PR"            "$(has "$CORE" '**Never merge a PR.**')" yes
 ok "gate 3: dispatch only your own human's work" \
    "$(has "$CORE" "**Dispatch only your own human's work.**")" yes
 ok "…and gate 3 names the only clearance" "$(has "$CORE" '**Exit 0 is the only clearance**')" yes
-for g in '**Never set a task to `ready`.**' '**Never merge a PR.**' \
+for g in '**Never write `ready` yourself.**' '**Never merge a PR.**' \
          "**Dispatch only your own human's work.**"; do
   ok "…and it is NOT restated in a step file" \
      "$(grep -rlF -- "$g" "$STEPS" | grep -c . | tr -d ' ')" 0

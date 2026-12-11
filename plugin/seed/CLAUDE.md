@@ -91,7 +91,7 @@ this file so product-repo sessions aren't told they are a control panel. -->
   PR merged, or refuses), **reports** the rest (`prune-worktrees.sh` never
   deletes) and **proposes** closing finished projects — never closes them itself.
 - **Two human authorities** (`.loopd/SCHEMA.md`): only the human promotes `draft → ready`,
-  and only the human merges. The PM never sets `ready` and never merges.
+  and only the human merges; a `yolo` project's tick does both (`AUTONOMY.md`).
 - **Standing grant: the tick runs `claude stop`, never `rm`, on a session whose round
   is recorded**, whose `needs` it filed as a `👉 do` hand-off, whose task is done, or
   that `session-sweep.sh` selects; any other stays yours.

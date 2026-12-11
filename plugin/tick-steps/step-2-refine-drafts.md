@@ -90,15 +90,19 @@ Skip another owner's project: core gate 3.
    added beside. **Never rewrite one that reads `verified` or `stale`**: a `stale` one stays until a human deletes it, and a draft that is not a build draft gets
    no section. `unknown` (no clone, a failed fetch) writes nothing and is reported.
 
-   **Never promote a draft, in any mode — whatever a project's `autonomy` says.** A clean
-   draft stays `draft` for the human, who promotes it from its AWAITING promote row with
-   `prom`. Under `yolo`, step 8's render marks that row `yolo-clean` when the build draft
-   clears what the loop used to promote on — facts not `unverified` or `stale`, a design drawn, a ran critique
-   receipt and `${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh <task-doc>` exit 0 (design.md's
-   `inputs_hash:` current, the project's `decisions:` empty — with `yoloKeepGuards` empty an
-   unanswered `D<n>` is information and only an answered-but-unfolded one counts — no
-   `heavily-inferred` trigger).
-   The mark is a hint: the main session never promotes on it unprompted. A task whose notes
+   **Promote a `yolo-clean` draft under `yolo`, never otherwise.** Under `gated` a clean
+   draft stays `draft` for the human's `prom`. Under `yolo`, for each build draft that
+   `${CLAUDE_PLUGIN_ROOT}/scripts/yolo-clean.sh <task-doc>` clears — facts not `unverified` or
+   `stale`, a design drawn, a ran critique receipt, `well-specified.sh <task-doc>` exit 0
+   (design.md's `inputs_hash:` current, the project's `decisions:` empty — with `yoloKeepGuards`
+   empty an unanswered `D<n>` is information and only an answered-but-unfolded one counts — no
+   `heavily-inferred` trigger) — run `${CLAUDE_PLUGIN_ROOT}/scripts/yolo-promote-path.sh`: exit 1
+   promotes nothing. Exit 0 prints two lines, the script and core's root; type them literally,
+   no `bash`, no variable: `<line 1> --core <line 2> <task-doc>`. This is the owner's design
+   (`AUTONOMY.md` → "Promotion under `yolo`"): the script re-checks everything through core's
+   `promote-permit.sh`, commits `ready` as project-manager, and is pre-allowed by the
+   operator's rule. Its exit 1 or 3 prints why; report it, never retry another way, and step
+   8's row says why. Never write `ready` by hand. A task whose notes
    already carry `* <ISO 8601> early promote: critiques running` (written by an older loop)
    is still read by `merge-hold.sh` and `tick-delta.sh`. **Every refine line of a build draft
    ends `· trigger: <none|multi-file|heavily-inferred>`** (both, comma-separated, when both

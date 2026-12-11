@@ -2,7 +2,8 @@
 
 By default loopd keeps two gates for the human: **promote** a `draft` to `ready`,
 and **merge** the PR (build) or **approve** the deliverable (research). Delegating
-the merge is optional, and off unless you install it; promotion stays yours in every mode.
+the merge is optional, and off unless you install it; under its `yolo` the tick promotes a
+clean build draft too, through the companion's one script.
 
 **Normative source:** [`plugin-yolo/companion/AUTONOMY.md`](../plugin-yolo/companion/AUTONOMY.md)
 defines the modes; [`plugin/seed/SCHEMA.md`](../plugin/seed/SCHEMA.md) → "Independent verification gate"
@@ -33,7 +34,7 @@ it off there. **Disabling it in
 `/plugin` is not**: `resolve-autonomy.sh` reads `installed_plugins.json`, what is
 installed, so a disabled companion still delegates. `build-awaiting.sh` marks a promote
 row `yolo-clean` on the same lookup, fail-closed; `commit-as.sh` refuses every agent-role
-promotion whatever it says. Full reasoning, including the one
+promotion that `promote-permit.sh` does not permit. Full reasoning, including the one
 hazard the pattern does not cover:
 [conventions.md invariant 4](conventions.md#4-a-capability-some-deployments-must-not-have-should-be-one-deletable-file).
 
@@ -62,7 +63,7 @@ that it may ADD behaviour but never remove a core gate) is in
 | Mode | Promotion | Merge | Browser writes |
 |---|---|---|---|
 | `gated` (default, and the only mode when `AUTONOMY.md` is absent) | you | you | ask first |
-| `yolo` | you, by `prom` on a promote row marked `yolo-clean` (a clean build draft: no open questions, facts verified, a ran critique, `well-specified.sh` exit 0); research is never marked | merges on an independent clearance + fully green CI, at the exact verified commit | permitted |
+| `yolo` | the tick, through the companion's `yolo-promote.sh`, for a `yolo-clean` build draft (no open questions, facts verified, a ran critique, `well-specified.sh` exit 0) that `promote-permit.sh` clears; a draft it did not promote keeps your promote row with its reason; research is never promoted | merges on an independent clearance + fully green CI, at the exact verified commit | permitted |
 
 There is **no partial variant, on purpose.** `yolo` is all-out. Don't reintroduce an
 ask-first carve-out on top of it — carving out the browser while the loop self-merges is

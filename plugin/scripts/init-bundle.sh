@@ -1095,6 +1095,19 @@ else
   fi
 fi
 
+# 1e'. THE YOLO PROMOTION RULE — printed, never written: a plugin does not grant itself a bypass.
+yp_rc=0; yp_rule="$(bash "$BIN_DIR/yolo-promote-path.sh" --bundle "$TARGET" --rule 2>/dev/null)" || yp_rc=$?
+yp_have="$(bg_list "$AL_FILE" allow || true; bg_list "$TARGET/.claude/settings.json" allow || true)"
+if [ "$yp_rc" = 0 ] && grep -qxF -- "$yp_rule" <<<"$yp_have"; then
+  echo "  keep  yolo promotion rule (.claude/settings.local.json already allows yolo-promote.sh)"
+elif [ "$yp_rc" = 0 ]; then
+  echo "  note  the tick promotes yolo-clean drafts through the yolo companion's yolo-promote.sh; this stamp never"
+  echo "        writes its allow rule. To pre-allow it in auto mode, add to permissions.allow in .claude/settings.local.json:"
+  echo "          $yp_rule"
+elif [ "$yp_rc" = 3 ]; then
+  echo "  warn  the yolo companion's yolo-promote.sh sits on a path with whitespace, so no allow rule can name it." >&2
+fi
+
 # 1f. THE `claude --bg` GRANT IS ASKED FOR, NEVER ASSUMED. A plugin must not grant itself a
 # bypass (owner, 2026-09-25/30), so until 2026-10-09 this only printed the rule — and the
 # second human on a shared bundle edited the JSON by hand, with two stale rules already in

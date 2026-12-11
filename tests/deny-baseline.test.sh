@@ -1323,7 +1323,7 @@ ok "…inside bash -c"                                         "$(verdict_agent 
 ok "the MAIN thread runs promote.sh untouched"               "$(verdict "$INSTROOT" "$PROM")" "allow"
 ok "…and commit-as.sh human"                                 "$(verdict "$INSTROOT" "$CAH")" "allow"
 ok "an agent's commit-as.sh as its role is untouched"        "$(verdict_agent "$INSTROOT" "bash /opt/loopd/plugin/scripts/commit-as.sh software-engineer m --stage -- a.md")" "allow"
-ok "…and a bg agent's"                                       "$(verdict_bg "$INSTROOT" loopd:software-engineer "commit-as.sh project-manager m -- a.md")" "allow"
+ok "…and a bg agent's"                                       "$(verdict_bg "$INSTROOT" loopd:software-engineer "commit-as.sh software-engineer m -- a.md")" "allow"
 ok "…grepping or reading promote.sh"                         "$(verdict_agent "$INSTROOT" "grep -n status plugin/scripts/promote.sh && cat plugin/scripts/commit-as.sh")" "allow"
 ok "…running the promote harness"                            "$(verdict_bg "$GITREPO" loopd:software-engineer "bash tests/promote.test.sh")" "allow"
 ok "…and a commit message that names human"                  "$(verdict_agent "$INSTROOT" "commit-as.sh software-engineer 'docs: human commit-as.sh promote' -- a.md")" "allow"
@@ -1462,6 +1462,11 @@ ok "a role agent in its worktree running promote.sh is refused" \
 ok "…and commit-as.sh human"                   "$(verdict_bg "$WTREE" "$PN:software-engineer" "$CAH")" "$H"
 rm -rf "$INSTROOT/projects/p18" "$WTREE/sub18" "$WORK/wt-link18"
 rm -f "$MARKER"
+
+echo "== yolo_promote: only the top-level tick runs yolo-promote.sh (both directions: tests/yolo-promote.test.sh)"
+ok "a role agent running yolo-promote.sh is refused" \
+   "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "/opt/loopd-yolo/scripts/yolo-promote.sh --core /opt/loopd a.md")" "deny:yolo_promote"
+ok "…reading it is not"                        "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "grep -n status plugin-yolo/scripts/yolo-promote.sh")" "allow"
 
 # EVERY RULE MUST BE EXERCISED HERE. Without this, a rule added to `RULES` and never tested
 # is exactly the false comfort this baseline exists to avoid — it ships, it is documented,

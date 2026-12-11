@@ -347,7 +347,7 @@ gate_case "yolo project, no gate file -> clear" 0
 is     "  ...and its receipt carries no gate-file mark" "$(marked)" 1
 
 CORE="$(sed -n '/^CORE="$/,/^"$/p' "$GRANT" | grep -v '"')"
-is "the never-delegated core parses to 7 paths" "$(grep -c . <<<"$CORE")" 7
+is "the never-delegated core parses to 15 paths" "$(grep -c . <<<"$CORE")" 15
 for f in $CORE; do
   gate_bundle yolo; setup; checks "pass	Build"; declared "Build"; diff_files "plugin/scripts/step4-hold.sh" "$f"
   gate_case "yolo project, PR edits core $f -> human decision" 4
