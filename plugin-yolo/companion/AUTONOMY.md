@@ -431,9 +431,10 @@ half only when `review-next.sh` already answers `merge-path` and one of these ho
   only by the edited summary comment (route C) never opens this. The host's
   `GET /repos/{o}/{r}/compare/{reviewed}...{head}` must say `ahead` with at least one changed
   line — an empty commit is no fix — and the additions plus deletions of its files that the PR
-  itself changes (`GET /repos/{o}/{r}/pulls/{n}/files`) must total at most
-  **`reviewFixMaxLines`** (**300** when absent). A file only the base changed — merged in from
-  the base branch — counts 0; a conflict resolution in a PR file counts in full. After a QA
+  itself changes at the head (`GET /repos/{o}/{r}/pulls/{n}/files`) or at the reviewed commit
+  (`compare/<base>...<reviewed>`) must total at most **`reviewFixMaxLines`** (**300** when
+  absent). A file only the base changed — merged in from the base branch — counts 0; a conflict
+  resolution in a PR file, and a revert of one to the base, count in full. After a QA
   pass, a base merge that moves no line of the PR's own files clears. A binary, a rename, a
   mode-only change or a submodule bump in a PR file, or 300+ PR files, hold for the human
   instead of counting 0; so does a rebase that orphans the reviewed commit (`diverged`) — the

@@ -220,7 +220,7 @@ its hash on disk), which both stops a second QA at the same head and is the only
 verdict under the PR author's own login counts (`SCHEMA.md` clause 8). Open threads at the
 head (exit 6) are an `implementer-round`; once a fix lands after the last round it merges
 with no re-review, bounded by `reviewFixMaxLines` over the PR's own files — files only a
-base merge brought in count 0 (`AUTONOMY.md` → "Merge after the last round"). Every `merge-path`, that one included, needs a live read showing 0 unresolved
+base merge brought in count 0, a PR file reverted to the base counts (`AUTONOMY.md` → "Merge after the last round"). Every `merge-path`, that one included, needs a live read showing 0 unresolved
 review threads not authored by the PR author (`review-clearance.sh --threads`: 0 none, 6
 some, 2 unknown); 6 is an `implementer-round` and 2 a `hold`.
 
@@ -400,7 +400,7 @@ DECIDES" is normative and carries the measurement behind the number.
 |---|---|
 | 1 | the reviewer reports findings; the implementer fixes them and replies **once** |
 | 2+ | (a cap above 1) the reviewer checks **only** what it raised before — new findings outside that set are recorded, not blocking |
-| past the cap | **there is none.** The last round's fix merges under `yolo` with no re-review when the host's compare says it descends from the last reviewed commit and changes at most `reviewFixMaxLines` (**300** when absent) lines in the PR's own files (files only a base merge brought in count 0); anything else — over the cap, a rebase, a binary or renamed file — goes to the human in one short block: what the reviewer wants, what the implementer says, what the criterion actually asks |
+| past the cap | **there is none.** The last round's fix merges under `yolo` with no re-review when the host's compare says it descends from the last reviewed commit and changes at most `reviewFixMaxLines` (**300** when absent) lines in the PR's own files (files only a base merge brought in count 0, a PR file reverted to the base counts); anything else — over the cap, a rebase, a binary or renamed file — goes to the human in one short block: what the reviewer wants, what the implementer says, what the criterion actually asks |
 
 `scripts/review-rounds.sh <pr> --for coderabbit|qa [--last|--commits|--verdicts] [--repo <owner>/<name>] [--instance <bundle>]`
 makes the cap a number a dispatcher **reads** rather than a rule it has to remember. The two

@@ -117,6 +117,7 @@ filter=""; prev=""
 for a in "$@"; do [ "$prev" = "--jq" ] && { filter="$a"; break; }; prev="$a"; done
 case " $* " in
   *" repos/acme/widgets/actions/workflows "*) exit 0 ;;
+  *" --json headRefOid --jq "*) [ -f "$FIX/head_now" ] && { cat "$FIX/head_now"; exit 0; } ;;
   " api repos/acme/widgets --jq "*) printf '{"delete_branch_on_merge":false}' | "$REAL_JQ" -r "$filter"; exit 0 ;;
   *" repos/acme/widgets/branches/"*) [ -f "$FIX/no_branch" ] && { echo "HTTP 404" >&2; exit 1; }; echo '{}'; exit 0 ;;
 esac
@@ -132,6 +133,7 @@ case "${1:-} ${2:-}" in
                 printf '%s' "$t" | "$REAL_JQ" -c --slurpfile p "$FIX/pr_json" \
                   '.data.repository.pullRequest.headRefOid //= $p[0].headRefOid'; exit 0 ;;
   *) case "${2:-}" in
+       */compare/main...*) src="$FIX/was_json" ;;
        */compare/*) src="$FIX/compare_json" ;;
        /repos/acme/widgets/activity*) src="$FIX/activity_json" ;;
        /repos/forker/widgets/activity*) src="$FIX/fork_activity_json" ;;
@@ -150,7 +152,7 @@ B="$TMP/bundle"; mkdir -p "$B"; printf '{}\n' > "$B/instance.config.json"
 export CLAUDE_PROJECT_DIR="$B"
 "$REAL_JQ" -n --arg h "$H" '{url:"https://github.com/acme/widgets/pull/42", number:42, headRefOid:$h,
   headRepository:{name:"widgets"}, headRepositoryOwner:{login:"acme"},
-  isCrossRepository:false, author:{login:"dev"}, mergeable:"MERGEABLE", mergeStateStatus:"CLEAN", commits:[]}' > "$FIX/pr_json"
+  isCrossRepository:false, author:{login:"dev"}, baseRefName:"main", mergeable:"MERGEABLE", mergeStateStatus:"CLEAN", commits:[]}' > "$FIX/pr_json"
 printf '[{"sha":"%s"}]\n' "$H" > "$FIX/commits_json"
 printf '[]\n' > "$FIX/reviews_json"
 "$REAL_JQ" -n --rawfile b "$FIXTURES/rate-limit-refusal.pr30.md" '[{user:{login:"coderabbitai[bot]"}, body:$b}]' \
@@ -194,9 +196,14 @@ cmpf() { # <status> <file-json>... — the host's compare of X...H; the PR's own
   "$REAL_JQ" -n --arg st "$1" '{status:$st, commits:[{sha:"c", parents:[{sha:"p"}]}], files:[$ARGS.positional[] | fromjson]}' \
     --args "${@:2}" > "$FIX/compare_json"
   "$REAL_JQ" '[.files[] | {filename, status, additions, deletions}]' "$FIX/compare_json" > "$FIX/files_json"
+  "$REAL_JQ" '{status:"ahead", files:.}' "$FIX/files_json" > "$FIX/was_json"
 }
-ownf() { # <name>... — the PR's own file list (GET /pulls/42/files)
+ownf() { # <name>... — the PR's own file list (GET /pulls/42/files), the same at the reviewed commit
   "$REAL_JQ" -n '[$ARGS.positional[] | {filename:., status:"modified", additions:1, deletions:0}]' --args "$@" > "$FIX/files_json"
+  "$REAL_JQ" '{status:"ahead", files:.}' "$FIX/files_json" > "$FIX/was_json"
+}
+wasf() { # <name>... — the PR's files at the reviewed commit (compare main...X)
+  "$REAL_JQ" -n '{status:"ahead", files:[$ARGS.positional[] | {filename:., status:"modified", additions:1, deletions:0}]}' --args "$@" > "$FIX/was_json"
 }
 cmpadd() { # <jq> — amend the compare
   "$REAL_JQ" "$1" "$FIX/compare_json" > "$FIX/c" && mv "$FIX/c" "$FIX/compare_json"
@@ -268,6 +275,30 @@ pr773; printf '{"message":"Not Found"}\n' > "$FIX/files_json"
 ok "…an error object for it -> unknown" "$(clear | tail -n 1)" rc=2
 pr773; cmpadd '.status = "diverged"'
 ok "a rebase that orphaned the reviewed commit still holds" "$(clear)/$(said 'orphaned the reviewed commit')" rc=1/yes
+reviewed_at_x; cmpf ahead "$(f modified base1.sh 1700 90)"; cmpadd "$base773"; ownf a.sh b.md
+ok "a CodeRabbit last round, 0 own lines beside a base merge -> hold" "$(clear)/$(said 'no fix has landed')" rc=1/yes
+pr773; printf '%s\n' "$X" > "$FIX/head_now"
+ok "the head moved while the PR's files were read -> hold" "$(clear)/$(said 'head moved from')" rc=1/yes
+rm -f "$FIX/head_now"
+
+echo "== a revert to the base: the PR's files at the reviewed commit count too =="
+reviewed_at_x; cmpf ahead "$(f modified a.sh 6 2)" "$(f removed big.sh 0 1000)"; ownf a.sh; wasf a.sh big.sh
+ok "a PR-added file deleted (1000 lines) -> hold" "$(clear)/$(said 'changes 1008 lines')" rc=1/yes
+reviewed_at_x; cmpf ahead "$(f modified a.sh 6 2)" "$(f modified auth.sh 0 800)"; ownf a.sh; wasf a.sh auth.sh
+ok "a PR file reverted to the base (800 lines) -> hold" "$(clear)/$(said 'changes 808 lines')" rc=1/yes
+reviewed_at_x; cmpf ahead "$(f modified a.sh 6 2)" "$(f modified auth.sh 0 20)"; ownf a.sh; wasf a.sh auth.sh
+ok "a 20-line revert counts toward the cap and clears" "$(clear | tr '\n' ' ')/$(said 'review-next: 28 of 300 lines')" "last-round rc=0 /yes"
+pr773 "$(f modified auth.sh 0 800)"; ownf a.sh b.md; wasf a.sh b.md auth.sh
+ok "a revert beside a base merge -> hold, counting the revert" "$(clear)/$(said 'changes 934 lines')" rc=1/yes
+pr773; wasf a.sh b.md
+ok "…the same base merge with no revert still clears" "$(clear | tr '\n' ' ')/$(said 'review-next: 134 of 300 lines')" "last-round rc=0 /yes"
+pr773; cmpadd '.files += [{filename:"old.sh", previous_filename:"new.sh", status:"renamed", additions:0, deletions:0}]'
+wasf a.sh b.md new.sh
+ok "a PR-side rename undone since the reviewed commit -> hold" "$(clear)/$(said 'renamed old.sh')" rc=1/yes
+pr773; rm -f "$FIX/was_json"
+ok "the PR's files at the reviewed commit unreadable -> unknown" "$(clear | tail -n 1)/$([ -f "$RCPT" ] && echo yes || echo no)" rc=2/no
+pr773; "$REAL_JQ" -n '{status:"ahead", files:[range(300) | {filename:"own/\(.).txt", status:"modified", additions:1, deletions:0}]}' > "$FIX/was_json"
+ok "300 PR files at the reviewed commit -> hold" "$(clear)/$(said 'past what the host counts')" rc=1/yes
 reviewed_at_x; printf '{"reviewFixMaxLines": 5}\n' > "$B/instance.config.json"; cmpf ahead "$(f modified a.sh 6 2)"
 ok "reviewFixMaxLines 5, 8 lines -> hold" "$(clear)/$(said 'reviewFixMaxLines (5)')" rc=1/yes
 for kind in "binary:$(f modified logo.png 0 0 '')" "rename:$(f renamed new.sh 0 0 '')" \
@@ -327,6 +358,9 @@ qa_base_merge changes-requested
 ok "after a QA fail, 0 own lines beside a base merge -> hold" "$(clear)/$(said 'no fix has landed')" rc=1/yes
 qa_at_x pass; cmpf ahead "$(f modified base1.sh 1700 90)"; ownf a.sh
 ok "after a QA pass, 0 own lines and no merge -> hold" "$(clear)/$(said 'no fix has landed')" rc=1/yes
+qa_base_merge pass; cmpadd '.files += [{filename:"auth.sh", status:"modified", additions:0, deletions:800, patch:"@@"}]'
+wasf a.sh b.md auth.sh
+ok "after a QA pass, a revert-only fix beside a base merge -> hold" "$(clear)/$(said 'changes 800 lines')" rc=1/yes
 
 echo "== QA round 1 fixes: no waiver without a fix =="
 reviewed_at_x; cmpf ahead

@@ -27,7 +27,8 @@
 # then each `dependent-prs.sh` line (`dependent PR <link> will be retargeted on merge`, `dependent PRs: unknown`).
 # `--clear` (required-checks.sh): may this head merge with no review at it? 0 yes — prints and
 # records last-round|qa-head|qa-zero|zero-zero — · 1 hold, the reason on stderr · 2 unknown.
-# last-round measures the compare since the reviewed commit in the PR's own files only (pulls/<n>/files): base-only files count 0.
+# last-round measures the compare since the reviewed commit in the PR's own files only — its files at the head (pulls/<n>/files)
+# and at the reviewed commit (compare <base>...<reviewed>), so a file the fix reverts counts: base-only files count 0.
 # A hold from unread threads or reviewer state says `cause: threads-unread|reviewer-unread` on stderr; the default
 # mode marks those and unread input with step4-hold.sh (`bound: …` on stderr at its bound), clearing on any other answer.
 # Reasoning and the table: step-4-advance.md → "What next on a PR" and its merge-path row.
@@ -490,17 +491,33 @@ case "$kind" in
       *) unknown "compare $reviewed...$head answered no status" ;;
     esac
     nall="$(printf '%s' "$cmp" | jq -e '.files | arrays | length' 2>/dev/null)" || unknown "compare $reviewed...$head lists no files array"
-    own="$(gh api "/repos/$nwo/pulls/$num/files?per_page=100" --paginate 2>/dev/null \
-      | jq -sce 'select(length > 0 and all(.[]; type == "array")) | [.[][] | .filename | strings]' 2>/dev/null)" \
+    ownl="$(gh api "/repos/$nwo/pulls/$num/files?per_page=100" --paginate 2>/dev/null \
+      | jq -sce 'select(length > 0 and all(.[]; type == "array")) | [.[][] | objects]' 2>/dev/null)" \
       || unknown "the PR's own file list is unreadable"
-    nown="$(printf '%s' "$own" | jq length)"
+    nown="$(printf '%s' "$ownl" | jq length)"
     [ "$nown" -lt 3000 ] || hold "the PR lists $nown files, past what the host lists"
-    mine="$(printf '%s' "$cmp" | jq -c --argjson own "$own" '[.files[] | select(.filename | IN($own[]))]' 2>/dev/null)" \
-      || unknown "compare files unreadable"
+    now="$(gh pr view "$num" --repo "$nwo" --json headRefOid --jq .headRefOid 2>/dev/null)" || unknown "the PR's head is unreadable"
+    [ "$now" = "$head" ] || hold "the PR's head moved from $head to ${now:-(unread)} while its file list was read"
+    names='[.[] | .filename, .previous_filename | strings]'
+    sel='.[0] as $o | [.[1].files[] | select(any(.filename, .previous_filename | strings; IN($o[])))]'
+    own="$(printf '%s' "$ownl" | jq -c "$names | unique")"
+    mine="$(printf '%s\n%s' "$own" "$cmp" | jq -sc "$sel" 2>/dev/null)" || unknown "compare files unreadable"
+    if [ "$(printf '%s' "$mine" | jq length)" -lt "$nall" ]; then
+      base="$(printf '%s' "$meta" | cut -f6)"
+      [ -n "$base" ] || unknown "the PR's base branch is unreadable"
+      was="$(gh api "/repos/$nwo/compare/$base...$reviewed" 2>/dev/null | jq -ce '.files | arrays' 2>/dev/null)" \
+        || unknown "compare $base...$reviewed is unreadable"
+      nwas="$(printf '%s' "$was" | jq length)"
+      [ "$nwas" -lt 300 ] || hold "the PR's files at the reviewed commit $reviewed number $nwas, past what the host counts"
+      own="$(printf '%s\n%s' "$own" "$was" | jq -sc "[.[0][], (.[1] | $names)[]] | unique")"
+      mine="$(printf '%s\n%s' "$own" "$cmp" | jq -sc "$sel" 2>/dev/null)" || unknown "compare files unreadable"
+    fi
     nf="$(printf '%s' "$mine" | jq length)"
     [ "$nf" -lt 300 ] || hold "the compare lists $nf of the PR's files, past what the host counts"
-    [ "$nall" -lt 300 ] || [ "$nf" -eq "$nown" ] \
-      || hold "the compare lists $nall files, past what the host counts, and $((nown - nf)) of the PR's files may be missing from it"
+    miss="$(printf '%s\n%s' "$own" "$cmp" | jq -s '.[0] as $o | [.[1].files[] | .filename, .previous_filename | strings] as $c
+      | [$o[] | select(IN($c[]) | not)] | length')"
+    [ "$nall" -lt 300 ] || [ "$miss" = 0 ] \
+      || hold "the compare lists $nall files, past what the host counts, and $miss of the PR's files may be missing from it"
     odd="$(printf '%s' "$mine" | jq -r '.[]
       | select((.status | IN("renamed","copied","changed")) or ((.patch // "") == "")
                or (((.additions // 0) + (.deletions // 0)) == 0)
