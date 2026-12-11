@@ -5,7 +5,7 @@
 # [, breakdown — `session-usage.sh --detail`'s line], version=<plugin.json version, `unknown` when unreadable> —
 # always the last field, so columns 1-7 never move (D113); a row without it reads `unknown` (tick_cost_version).
 
-TICK_COST_HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" 2>/dev/null && pwd)"
+TICK_COST_HERE="$(dirname "${BASH_SOURCE[0]:-$0}")"
 
 # <instance> — the state dir, created with its self-ignoring .gitignore
 tick_cost_dir() {
