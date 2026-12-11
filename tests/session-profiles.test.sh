@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 #
 # session-profiles.test.sh — a session is read and stopped under the profile (CLAUDE_CONFIG_DIR)
-# its task or the tick lock records as `session_profile:`, an unreadable profile is `unknown`
-# and never parks, and no recorded profile keeps the current one (loopd-core/task-032).
+# this clone recorded for it in the ignored .loopd/.sessions/profiles/ (`agent-sessions.sh
+# remember`); a gone or untrusted profile is `unknown`, never parks, and carries the owner's
+# `forget` row; no record keeps the current profile (loopd-core/task-032, D106, D107).
 # Two temporary config dirs; the `claude` PATH stub lists `$CLAUDE_CONFIG_DIR/rows.json` and logs
 # every stop with the CLAUDE_CONFIG_DIR it ran under. Exit 0 pass, 1 fail, 2 setup.
 set -uo pipefail
@@ -10,6 +11,7 @@ set -uo pipefail
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 SC="$REPO/plugin/scripts"; SESS="$SC/agent-sessions.sh"
 command -v python3 >/dev/null 2>&1 || { echo "session-profiles.test: python3 required" >&2; exit 2; }
+. "$SC/bundle-paths.sh" || exit 2
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/sess-prof.XXXXXX")" || exit 2
 TMP="$(cd "$TMP" && pwd -P)"
 trap 'rm -rf "$TMP"' EXIT
@@ -17,12 +19,15 @@ pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-66s (%s)\n' "$1" "$2"; pass=$((pass+1))
        else printf '  FAIL  %-66s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi; }
 
-A="$TMP/profile A"; Bp="$TMP/profile-b"; GONE="$TMP/not-on-this-machine"
+A="$TMP/profile A"; Bp="$TMP/profile-b"; GONE="$TMP/not-on-this-machine"; D="$TMP/profile-d"
 B="$TMP/bundle"; T="$B/projects/p/tasks"
-mkdir -p "$A/daemon" "$Bp/daemon" "$T" "$B/.loopd" "$TMP/bin"
+mkdir -p "$A/daemon" "$Bp/daemon" "$D" "$T" "$B/.loopd" "$TMP/bin"
 printf '{ "worktreeRoot": "%s/wt" }\n' "$TMP" > "$B/instance.config.json"
+printf -- '---\ntype: Project\ntitle: "P"\nstatus: active\n---\n' > "$B/projects/p/project.md"
+command git -C "$B" init -q
 u() { printf '%s-0000-4000-8000-%012d' "$1" 0; }
-SA="$(u 0000aaaa)"; SN="$(u 0000bbbb)"; SX="$(u 0000cccc)"; SF="$(u 0000dddd)"
+SA="$(u 0000aaaa)"; SN="$(u 0000bbbb)"; SX="$(u 0000cccc)"; SF="$(u 0000dddd)"; SD="$(u 0000eeee)"
+SG="$(u 0000a1a1)"; SW="$(u 0000a2a2)"
 LIVE=$$
 
 cat > "$TMP/bin/claude" <<'STUB'
@@ -30,6 +35,7 @@ cat > "$TMP/bin/claude" <<'STUB'
 f="${CLAUDE_CONFIG_DIR:?}/rows.json"
 case "${1:-}" in
   agents) cat "$f" 2>/dev/null || echo '[]' ;;
+  --bg) echo "backgrounded · ${SPAWN_SHORT:?}" ;;
   stop) printf '%s|%s\n' "$CLAUDE_CONFIG_DIR" "$2" >> "$STOPS"
         python3 -c 'import json,sys; p,w=sys.argv[1:]; rows=json.load(open(p))
 for r in rows:
@@ -47,14 +53,21 @@ row() { printf '{"id":"%s","sessionId":"%s","kind":"background","state":"%s","st
   "${1%%-*}" "$1" "$2" "$LIVE" "$3" "$(( ($(date +%s) - 3600) * 1000 ))"; }
 printf '[%s,%s]\n' "$(row "$SA" working "$TMP/wt/t1")" "$(row "$SF" done "$B")" > "$A/rows.json"
 printf '[%s]\n' "$(row "$SN" working "$TMP/wt/t3")" > "$Bp/rows.json"
-task() { # <file> <session> [profile]
-  { printf -- '---\ntype: Task\nstatus: in-progress\nsession: %s\n' "$2"
-    [ -z "${3:-}" ] || printf 'session_profile: %s\n' "$3"
-    printf -- '---\n\n# Notes\n'; } > "$T/$1"
+printf '[%s]\n' "$(row "$SD" working "$TMP/wt/t4")" > "$D/rows.json"
+task() { # <file> <session>
+  printf -- '---\ntype: Task\ntitle: "%s"\nstatus: in-progress\nsession: %s\n---\n\n# Notes\n' "${1%.md}" "$2" > "$T/$1"
 }
-task task-001-a.md "$SA" "$A"
-task task-002-x.md "$SX" "$GONE"
+rem() { CLAUDE_CONFIG_DIR="$1" bash "$SESS" remember "$B" "$2"; }   # <profile> <session>: spawned there
+task task-001-a.md "$SA"; rem "$A" "$SA"
+task task-002-x.md "$SX"; rem "$GONE" "$SX"
 task task-003-n.md "$SN"
+
+echo "== the profile is this clone's ignored state, keyed by session id, never the tracked docs =="
+ok "remember writes it under .loopd/.sessions/profiles/<id>" "$(cat "$B/.loopd/.sessions/profiles/$SA")" "$A"
+command git -C "$B" check-ignore -q ".loopd/.sessions/profiles/$SA"
+ok "…which git ignores" "$?" 0
+ok "the task document names no profile" "$(grep -cF "$TMP/profile" "$T/task-001-a.md")" 0
+ok "profile-of reads it back by short id too" "$(bash "$SESS" profile-of "$B" "${SA%%-*}")" "$A"
 
 echo "== a session spawned under A, read from B, is live through its recorded profile =="
 ok "control: the current profile alone reads it gone" "$(bash "$SESS" state "$SA")" gone
@@ -81,51 +94,56 @@ out="$(bash "$SC/park-session.sh" park "$T/task-002-x.md" 2 "$SX" 2>&1)"; rc=$?
 ok "park-session parks nothing" "$rc:$(grep -c '^status: blocked' "$T/task-002-x.md")" "2:0"
 out="$(bash "$SC/check-dispatch.sh" "$T/task-002-x.md" 2>&1)"
 ok "check-dispatch says do not unblock or re-dispatch" "$(grep -c 'do not unblock or re-dispatch' <<<"$out")" 1
+G="$TMP/repo/cfg"; mkdir -p "$G"; command git -C "$TMP/repo" init -q; task task-005-g.md "$SG"; rem "$G" "$SG"
+ok "a profile inside a git work tree is not trusted: unknown" "$(bash "$SESS" --profile-of "$T/task-005-g.md" state "$SG" 2>/dev/null)" unknown
+W="$TMP/shared"; mkdir -p "$W/cfg"; chmod 777 "$W"; task task-006-w.md "$SW"; rem "$W/cfg" "$SW"
+ok "a profile under a parent others can write is not trusted" "$(bash "$SESS" --profile-of "$T/task-006-w.md" state "$SW" 2>/dev/null)" unknown
+rm -f "$T/task-005-g.md" "$T/task-006-w.md"
 
-G="$TMP/repo/cfg"; mkdir -p "$G"; command git -C "$TMP/repo" init -q; cp "$A/rows.json" "$G/rows.json"
-task task-005-g.md "$SA" "$G"
-ok "a profile inside a git work tree is not trusted: unknown" "$(bash "$SESS" --profile-of "$T/task-005-g.md" state "$SA" 2>/dev/null):$?" "unknown:4"
-ok "two tasks naming one id under two profiles read unknown" "$(bash "$SESS" states --instance "$B" "$SA")" "$SA unknown"
-rm -f "$T/task-005-g.md"
-W="$TMP/shared"; mkdir -p "$W/cfg"; chmod 777 "$W"; cp "$A/rows.json" "$W/cfg/rows.json"
-task task-006-w.md "$SA" "$W/cfg"
-ok "a profile under a parent others can write is not trusted" "$(bash "$SESS" --profile-of "$T/task-006-w.md" state "$SA" 2>/dev/null)" unknown
-rm -f "$T/task-006-w.md"
+echo "== a deleted profile directory: unknown, its AWAITING row, and the owner's forget =="
+task task-004-d.md "$SD"; rem "$D" "$SD"
+ok "before the delete it reads working under D" "$(bash "$SESS" --profile-of "$T/task-004-d.md" state "$SD")" working
+rm -rf "$D"
+ok "after it: unknown, exit 4" "$(bash "$SESS" --profile-of "$T/task-004-d.md" state "$SD" 2>/dev/null):$?" "unknown:4"
+ok "…and in-flight still counts it" "$(bash "$SESS" in-flight "$B" 2>/dev/null)" 4
+printf '# Awaiting you\n' > "$B/$AB_AWAITING"; printf '# SCHEMA\n' > "$B/$AB_SCHEMA"
+awaiting() { bash "$SC/build-awaiting.sh" --instance "$B" >/dev/null 2>&1; grep -cF "agent-sessions.sh forget . $SD" "$B/$AB_AWAITING"; }
+ok "AWAITING.md carries a do row with the forget command" "$(awaiting)" 1
+ok "…and that row recommends no unblock" "$(grep -F "forget . $SD" "$B/$AB_AWAITING" | grep -c unblock)" 0
+ok "forget, from the bundle root, drops the record" "$(cd "$B" && bash "$SESS" forget . "$SD")" "forgot $SD"
+ok "…so it reads under the current profile again: gone" "$(bash "$SESS" --profile-of "$T/task-004-d.md" state "$SD")" gone
+ok "…and the row is gone" "$(awaiting)" 0
+ok "forget with nothing recorded exits 1" "$(bash "$SESS" forget "$B" "$SD" 2>/dev/null; echo $?)" 1
 
 echo "== a task with no recorded profile keeps today's behaviour =="
 ok "state reads the current profile" "$(bash "$SESS" --profile-of "$T/task-003-n.md" state "$SN")" working
-ok "a session not listed there is gone" "$(bash "$SESS" --profile-of "$T/task-003-n.md" state "$SX")" gone
+ok "a session not listed there is gone" "$(bash "$SESS" state "$SX")" gone
 : > "$STOPS"; bash "$SESS" --profile-of "$T/task-003-n.md" stop "$SN" >/dev/null 2>&1
 ok "its stop runs under the current profile" "$(cat "$STOPS")" "$Bp|${SN%%-*}"
-
-echo "== the tick lock: spawn records the profile, the bound stops under it =="
-grep -q 'session_profile: %s' "$SC/tick-spawn.sh" && grep -q 'agent-sessions.sh" profile)' "$SC/tick-spawn.sh"
-ok "tick-spawn.sh writes session_profile: from agent-sessions.sh profile" "$?" 0
 ok "profile prints the resolved current profile" "$(bash "$SESS" profile)" "$Bp"
-R="$TMP/reap"; mkdir -p "$R/.loopd"; printf '{}\n' > "$R/instance.config.json"
+
+echo "== the tick: spawned under A, read from B, stopped under A at the bound =="
+R="$TMP/reap"; mkdir -p "$R/.loopd"
+printf '{ "roleTiers": { "project-manager": "deep" }, "models": { "deep": "opus" } }\n' > "$R/instance.config.json"
 printf '/.loopd/.tick-lock\n/.loopd/.tick-lock.claim\n' > "$R/.gitignore"
 ID="$(bash "$SC/tick-lock.sh" mint)"; TS=2026-12-11T17:00:00Z
 printf '# Log\n\n* TICK %s by me open: %s · refining\n' "$TS" "$ID" > "$R/.loopd/log.md"
 git() { command git -C "$R" -c user.name=t -c user.email=t@example.com "$@" >/dev/null 2>&1; }
 git init -q && git add -A && git commit -qm init
+printf '[%s]\n' "$(row "$SA" working "$R")" > "$A/rows.json"
 bash "$SC/tick-lock.sh" acquire --instance "$R" --agent project-manager --claimant "$ID" >/dev/null 2>&1 \
-  || { echo "session-profiles.test: could not take the fixture lock" >&2; exit 2; }
-printf 'session: %s\nsession_profile: %s\nspawned: %s\n' "$SA" "$A" "$(( $(date +%s) - 900 ))" >> "$R/.loopd/.tick-lock"
-ok "the lock's profile is read like a task's" "$(bash "$SESS" --profile-of "$R/.loopd/.tick-lock" state "$SA")" working
+  && SPAWN_SHORT="${SA%%-*}" CLAUDE_CONFIG_DIR="$A" bash "$SC/tick-spawn.sh" --instance "$R" --tick "$ID" --gap 10m >/dev/null 2>&1 \
+  || { echo "session-profiles.test: could not spawn the fixture tick" >&2; exit 2; }
+ok "tick-spawn records the tick's profile in the store" "$(bash "$SESS" profile-of "$R" "$SA")" "$A"
+ok "…and the lock names no profile" "$(grep -cF "$TMP/profile" "$R/.loopd/.tick-lock")" 0
+ok "the lock's session reads working from B" "$(bash "$SESS" --profile-of "$R/.loopd/.tick-lock" state "$SA")" working
 printf '* TICK %s by me close: refined 3 drafts\n' "$TS" >> "$R/.loopd/log.md"
 c="$(( $(date +%s) - 660 ))"; GIT_COMMITTER_DATE="@$c +0000" GIT_AUTHOR_DATE="@$c +0000" git add -A
 GIT_COMMITTER_DATE="@$c +0000" GIT_AUTHOR_DATE="@$c +0000" git commit -qm close
-printf '[%s]\n' "$(row "$SA" working "$R")" > "$A/rows.json"; : > "$STOPS"
+: > "$STOPS"
 out="$(bash "$SC/tick-reap.sh" --instance "$R" 2>&1)"; rc=$?
 ok "tick-reap at the bound releases the lock read from B" "$rc:$([ -e "$R/.loopd/.tick-lock" ] && echo held || echo released)" "0:released"
 ok "…and stops the tick under A in the same run" "$(cat "$STOPS")" "$A|${SA%%-*}"
-
-V="$TMP/vb"; mkdir -p "$V/projects/p/tasks"; printf '{}\n' > "$V/instance.config.json"
-printf -- '---\ntype: Project\ntitle: p\nstatus: active\n---\n' > "$V/projects/p/project.md"
-printf -- '---\ntype: Task\ntitle: t\ndescription: d\nstatus: in-progress\nkind: build\ntimestamp: 2026-12-11T00:00:00Z\nsession: %s\nsession_profile: %s\n---\n# Context\n' \
-  "$SA" "$A" > "$V/projects/p/tasks/task-001-t.md"
-( cd "$V" && bash "$SC/validate-bundle.sh" projects/p/tasks/task-001-t.md >/dev/null 2>&1 )
-ok "validate-bundle.sh accepts session_profile:" "$?" 0
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -8,7 +8,7 @@
 #
 # Another owner's task (`owner-gate.sh --write` exit 1) still has its session stopped, with no
 # hand-off and no stall count: those write its task document. The current profile is swept
-# first, then each other profile a task or the lock records (`session_profile:`), under it.
+# first, then each other profile this clone recorded (`agent-sessions.sh remember`), under it.
 # Exit 0 swept (a refused stop included — never retried this run) · 2 the selection is
 # unknown, nothing stopped · 3 usage. Reasoning: docs/pm-design.md#step-5.
 # Verified by tests/dead-session-sweep.test.sh and tests/session-sweep-bounds.test.sh.

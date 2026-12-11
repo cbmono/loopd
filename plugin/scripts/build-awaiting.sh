@@ -585,6 +585,16 @@ $(entries "$1" depends_on || true)
 EOF
 }
 
+# A session whose recorded profile this clone cannot use reads unknown for good: forgetting the
+# record, from the bundle root, is the owner's one way out (SCHEMA.md → `session:`).
+profile_row() { # <task> <rel> <title>
+  local sid
+  case "$(fmfirst "$1" status)" in done|cancelled) return 0 ;; esac
+  sid="$(fmfirst "$1" session | tr -d "\"' ")"; [ -n "$sid" ] || return 0
+  bash "$HERE/agent-sessions.sh" --profile-of "$1" profile >/dev/null 2>&1; [ $? -eq 4 ] || return 0
+  add "👉" do session "$3" "$2" "session ${sid%%-*} unknown: its recorded profile is gone or not usable on this clone, so it may still be running — once it is over, run \`agent-sessions.sh forget . $sid\` from the bundle root (recommended: check it under that profile first)"
+}
+
 # The default trailers, assigned rather than inlined: a backtick or an apostrophe inside a
 # `${x:-…}` default is re-parsed by the shell and the script will not even load.
 DEF_PROM='refined & clean'
@@ -595,7 +605,7 @@ PARKED_RE='^[-*] ([0-9T:Z-]+) parked: (agent-sessions\.sh full exit [12]|session
 
 # A blocked task's current `parked:` note (lib/parked-note.sh) with a PR, or a session back, names
 # both on its unblock row; any other blocked task keeps DEF_UNBLOCK. A session whose
-# `session_profile:` this machine cannot read is unknown: its row recommends no unblock.
+# recorded profile (agent-sessions.sh remember) this clone cannot use is unknown: its row recommends no unblock.
 parked_text() { # <task> -> the unblock row's text, or nothing
   local n ts cause pr="" st="" ck="" rec=""
   n="$(parked_note "$1" 2>/dev/null)" || return 0
@@ -664,6 +674,7 @@ for pm in "$inst"/projects/*/project.md; do
       merge_rows "$f" "$rel" "$t" "$trail"
       continue
     fi
+    profile_row "$f" "$rel" "$t"
 
     # UNANSWERED questions only: an entry carrying ` --- ` is answered and belongs to
     # step 2's fold, not to the human's queue.

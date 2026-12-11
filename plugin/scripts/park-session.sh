@@ -8,7 +8,7 @@
 #
 # Exit 0 done (recheck: dispatch, the note on stdout) · 1 refused, written nothing (park: not ready/in-progress
 # with an empty `pr:`; recheck: re-parked or recorded in-review; note: none) · 2 usage or unknown (park and
-# recheck: a `session_profile:` this machine cannot read, so never an unblock) · 3 a write failed.
+# recheck: a recorded profile this clone cannot use, so never an unblock) · 3 a write failed.
 # Note grammar and reasoning: docs/pm-design.md#step-4.
 set -uo pipefail
 unset CDPATH
@@ -133,7 +133,7 @@ write() { doc_py write "$@" || { echo "park-session: could not write $doc" >&2; 
 SESS=(bash "$HERE/agent-sessions.sh" --profile-of "$doc")
 profile_known() {
   "${SESS[@]}" profile >/dev/null 2>&1 \
-    || { echo "park-session: $(basename "$doc") records a session_profile: this machine cannot read — session unknown, nothing written" >&2; exit 2; }
+    || { echo "park-session: $(basename "$doc") has a session whose recorded profile this clone cannot use — session unknown, nothing written" >&2; exit 2; }
 }
 
 case "$mode" in

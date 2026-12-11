@@ -396,7 +396,7 @@ session_note() { # [draft]: an open PR from branch: is already established
                echo "        SESSION $sid has EXITED with the draft open, before gh pr ready." >&2
              else echo "        SESSION $sid has EXITED without opening the pull request." >&2; fi ;;
     gone)    echo "        SESSION $sid is not listed: it never started, or was removed." >&2 ;;
-    profile) echo "        SESSION $sid: state unknown — its session_profile: is not readable here," >&2
+    profile) echo "        SESSION $sid: state unknown — its recorded profile is not usable here," >&2
              echo "        so it may still be working; do not unblock or re-dispatch it." >&2 ;;
     *)       echo "        SESSION $sid: state unknown — the session list did not answer." >&2 ;;
   esac

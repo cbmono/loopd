@@ -34,7 +34,7 @@ Skip another owner's project: core gate 3.
    | `stopped` or `done` | either, after a hand-off | the human may have answered it: **`session-handoff.sh --owed` decides** (below, "A hand-off's round"). |
    | `gone` | absent | never started, or its record was removed. Same verdict as `done`+absent, and the same recovery. |
    | exit 2 | either | unknown, which is not "finished". Report it and change nothing. |
-   | exit 4 | either | unknown: the task's `session_profile:` is not readable from this profile. It may still be working — never park, unblock or re-dispatch on it. |
+   | exit 4 | either | unknown: the profile recorded for the session (`agent-sessions.sh remember`) is gone or not usable here. It may still be working — never park, unblock or re-dispatch on it. |
 
    **A `loopd-signal:` line changes the ORDER of this sweep and nothing else.** Where the
    signal mod is on (`/config` → `signal`, the default; `hooks/MODS.md`), a role agent's
@@ -207,7 +207,7 @@ Skip another owner's project: core gate 3.
    `cd <worktree> && claude --bg --resume <the UUID full printed> '<the message>'`**,
    and nothing else. **Every `agent-sessions.sh` call here takes `--profile-of <task-path>`
    first, `claude stop` is `agent-sessions.sh --profile-of <task-path> stop <id>`, and the
-   resume runs as `CLAUDE_CONFIG_DIR=<the task's session_profile:>`** when one is recorded,
+   resume runs as `CLAUDE_CONFIG_DIR=<what agent-sessions.sh profile-of <bundle root> <id> prints>`** when it prints one,
    so a session spawned under another profile is read, stopped and resumed there. `round` restarts the role session's `maxAgentMinutes` clock and
    repeat counter (nothing in the hook payload marks a new round, and without it the
    resumed round inherits the last one's elapsed time); it is a no-op on an unarmed

@@ -23,7 +23,7 @@
 # date whatever the session is doing: it writes a `not run` receipt for each critique AB_TICK_START/critiques
 # lists with no entry since the spawn, then stops the session and its children (verdict `bound`;
 # dispatch-pass.sh records the fingerprint). Every read and stop of the session runs under the
-# lock's `session_profile:`. Every release prints `unpushed:` when HEAD is ahead of its upstream.
+# profile this clone recorded for it (agent-sessions.sh remember). Every release prints `unpushed:` when HEAD is ahead of its upstream.
 #
 # Exit: 0 nothing held, or reaped and released · 1 live, drop this fire (--wait: past budget)
 #       2 cannot tell, lock kept · 3 usage · 4 BLOCKED, lock kept · 5 --wait slice over, rerun
@@ -284,7 +284,7 @@ assess() {
   [ -n "$session" ] || exit 0
   [ -n "$tick" ] || { echo "tick-reap: $LOCK records a session and no claimant — leaving it for a human" >&2; exit 2; }
   short="${session%%-*}"
-  SESS=(bash "$HERE/agent-sessions.sh"); p="$(field session_profile)"; [ -z "$p" ] || SESS+=(--profile "$p")
+  SESS=(bash "$HERE/agent-sessions.sh"); p="$(bash "$HERE/agent-sessions.sh" profile-of "$inst" "$session" 2>/dev/null)"; [ -z "$p" ] || SESS+=(--profile "$p")
   state="$("${SESS[@]}" state "$session" 2>/dev/null)" || state=unknown
   files="$(tick_ledger_files "$inst")"; frc=$?
   disk=unread; [ -n "$files" ] && { disk="$(tick_ledger_read "$inst" | tick_close_scan "$tick")" || disk=unread; }

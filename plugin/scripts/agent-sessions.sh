@@ -73,13 +73,21 @@
 #   agent-sessions.sh resume-id <full-id> <resume stdout|->
 #                                             -> `same <uuid>` or `copy <new uuid>`; exit 1
 #                                                `unresolved <short>`, a copy `full` misses
-#   agent-sessions.sh profile                 -> the profile (resolved CLAUDE_CONFIG_DIR) a spawn
-#                                                records as `session_profile:`
-#   agent-sessions.sh profiles <bundle-root>  -> each readable recorded profile but this one
+#   agent-sessions.sh profile                 -> the current profile (resolved CLAUDE_CONFIG_DIR)
+#   agent-sessions.sh remember <bundle-root> <session-id>
+#                                             -> records the current profile for that session in
+#                                                this clone's ignored .loopd/.sessions/profiles/
+#   agent-sessions.sh forget <bundle-root> <session-id>
+#                                             -> `forgot <id>`: drops that record, so the session
+#                                                reads under the current profile again; exit 1 none
+#   agent-sessions.sh profile-of <bundle-root> <session-id>
+#                                             -> its recorded profile, or nothing
+#   agent-sessions.sh profiles <bundle-root>  -> each usable recorded profile but this one
 #   agent-sessions.sh stop <session-id>       -> `claude stop <its first field>` under the profile
 #   [--profile <dir> | --profile-of <task-doc|lock>] <mode> …
 #                                             -> every mode reads, and `stop` stops, under that
-#                                                profile; none recorded keeps the current one
+#                                                profile, or the one recorded for the file's
+#                                                `session:`; none recorded keeps the current one
 #
 # A recorded profile other than the current one is used only when this user owns it and its
 # entries, nobody else can write them or (unless sticky) a parent, and it is outside every git
@@ -94,7 +102,7 @@
 set -uo pipefail
 unset CDPATH
 
-usage() { sed -n '3,90p' "$0" >&2; exit 2; }
+usage() { sed -n '3,98p' "$0" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 
 here="$(dirname "${BASH_SOURCE[0]:-$0}")"
@@ -112,10 +120,24 @@ readable() { # <dir> -> 0 the current profile, or one this user alone controls o
       && [ -z "$bad" ] || return 1
   done
 }
-recorded_profile() { # <task-doc|lock> -> its `session_profile:`, or nothing
-  awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit }
-       index($0, "session_profile:") == 1 { sub(/^session_profile:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, "")
-         sub(/[[:space:]]+$/, ""); gsub(/^["\047]|["\047]$/, ""); print; exit }' "$1" 2>/dev/null
+bundle_of() { # <path> -> the bundle root above it (its instance.config.json)
+  local d; d="$(cd "$(dirname "$1")" 2>/dev/null && pwd)" || return 1
+  while [ "$d" != / ]; do [ -f "$d/instance.config.json" ] && { printf '%s\n' "$d"; return 0; }; d="$(dirname "$d")"; done
+  return 1
+}
+store_of() { . "$here/bundle-paths.sh" 2>/dev/null && printf '%s/%s/profiles\n' "$1" "$(dirname "$AB_SESSIONS_SAVED")"; }
+sid_ok() { [[ "$1" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$ ]]; }
+profile_for() { # <bundle-root> <session-id> -> the profile this clone recorded for it, or nothing
+  local s f; sid_ok "$2" && s="$(store_of "$1")" || return 0
+  f="$s/$2"; [ -f "$f" ] || f="$(ls -d "$s/${2%%-*}"* 2>/dev/null | head -n2)"
+  case "$f" in ''|*$'\n'*) return 0 ;; esac
+  head -n1 "$f" 2>/dev/null
+}
+recorded_profile() { # <task-doc|lock> -> the profile recorded for its `session:`, or nothing
+  local r s; r="$(bundle_of "$1")" || return 0
+  s="$(awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit }
+       index($0, "session:") == 1 { sub(/^session:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, ""); gsub(/["\047 ]/, ""); print; exit }' "$1" 2>/dev/null)"
+  [ -z "$s" ] || profile_for "$r" "$s"
 }
 recorded_sessions() { # <bundle-root> -> `<session> TAB <file>` per task, and the tick lock, recording one
   local f
@@ -127,9 +149,8 @@ recorded_sessions() { # <bundle-root> -> `<session> TAB <file>` per task, and th
           if ($0 != "") print $0 "\t" f; exit }' "$f" 2>/dev/null
     done
 }
-MIXED=$'\n'
-states_elsewhere() { # <id TAB file|nothing> -> its `states` line under the file's recorded profile, `unknown` unread
-  local o=""; [ -z "${1#*$'\t'}" ] || o="$(bash "$0" --profile-of "${1#*$'\t'}" states "${1%%$'\t'*}" 2>/dev/null)"
+states_elsewhere() { # <id TAB file> -> its `states` line under the file's recorded profile, `unknown` unread
+  local o; o="$(bash "$0" --profile-of "${1#*$'\t'}" states "${1%%$'\t'*}" 2>/dev/null)"
   [ -n "$o" ] && printf '%s\n' "$o" || echo "${1%%$'\t'*} unknown"
 }
 prof=""
@@ -248,13 +269,8 @@ case "$1" in
       [ $# -ge 2 ] && [ -d "$2" ] || usage
       map="$(recorded_sessions "$2")"; shift 2; here_ids=()
       for i; do
-        f="$(I="$i" awk -F '\t' '$1 == ENVIRON["I"] || index($1, ENVIRON["I"] "-") == 1 { print $2 }' <<<"$map")"
-        p=""; n=0
-        while IFS= read -r g; do
-          [ -n "$g" ] || continue; n=$((n + 1)); q="$(recorded_profile "$g")"
-          [ "$n" -eq 1 ] && { p="$q"; f="$g"; } || [ "$q" = "$p" ] || p="$MIXED"
-        done <<<"$f"
-        if [ "$p" = "$MIXED" ]; then elsewhere+=("$i"$'\t'); continue; fi
+        f="$(I="$i" awk -F '\t' '$1 == ENVIRON["I"] || index($1, ENVIRON["I"] "-") == 1 { print $2; exit }' <<<"$map")"
+        p=""; [ -z "$f" ] || p="$(recorded_profile "$f")"
         if [ -z "$p" ] || { readable "$p" && [ "$(cd "$p" && pwd -P)" = "$(cur_profile)" ]; }; then here_ids+=("$i")
         else elsewhere+=("$i"$'\t'"$f"); fi
       done
@@ -620,10 +636,27 @@ PY
 
   profile) [ $# -eq 1 ] || usage; cur_profile ;;
 
+  remember|forget|profile-of)
+    [ $# -eq 3 ] && [ -d "$2" ] && sid_ok "$3" || usage
+    s="$(store_of "$2")" || exit 2
+    case "$1" in
+      remember)
+        mkdir -p "$s" && { [ -f "${s%/*}/.gitignore" ] || printf '*\n' > "${s%/*}/.gitignore"; } \
+          && cur_profile > "$s/$3.$$" && mv -f "$s/$3.$$" "$s/$3" || exit 2 ;;
+      forget)
+        n=0; for f in "$s/$3" "$s/${3%%-*}"*; do [ -f "$f" ] && rm -f "$f" && n=$((n + 1)); done
+        [ "$n" -gt 0 ] || { echo "agent-sessions: no profile recorded for $3" >&2; exit 1; }
+        echo "forgot $3" ;;
+      profile-of) profile_for "$2" "$3" ;;
+    esac
+    ;;
+
   profiles)
     [ $# -eq 2 ] && [ -d "$2" ] || usage
-    recorded_sessions "$2" | cut -f2 | while IFS= read -r f; do
-      p="$(recorded_profile "$f")"; [ -n "$p" ] && readable "$p" && (cd "$p" && pwd -P)
+    s="$(store_of "$2")" || exit 2
+    for f in "$s"/*; do
+      [ -f "$f" ] || continue
+      p="$(head -n1 "$f")"; [ -n "$p" ] && readable "$p" && (cd "$p" && pwd -P)
     done | sort -u | grep -vxF "$(cur_profile)"
     exit 0
     ;;
@@ -664,6 +697,6 @@ PY
     exit 0
     ;;
 
-  -h|--help) sed -n '3,90p' "$0"; exit 0 ;;
+  -h|--help) sed -n '3,98p' "$0"; exit 0 ;;
   *) usage ;;
 esac
