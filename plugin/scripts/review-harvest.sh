@@ -7,8 +7,8 @@
 # at most 2,000 texts, the oldest dropped and its row marked `unlabelled: dropped`. Drops bare triggers, empty bodies,
 # CodeRabbit boilerplate and the PR author's own comments but a qa verdict; one row per hash a PR.
 # Exit 0 done, or .loopd/.review-harvest.lock held · 1 a read or write failed or the 30-minute bound hit, the cursor at
-# the last written PR · 2 usage.
-# Started detached by tick-end.sh close. Reasoning: learn-from-pr-reviews/task-001 (D1-D3).
+# the last written PR · 2 usage. learn-from-pr-reviews (D1-D3).
+# Then review-label.sh under this lock, its exit ignored. Started detached by tick-end.sh close. Reasoning: task-001/002.
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -32,20 +32,15 @@ for t in jq gh; do command -v "$t" >/dev/null 2>&1 || { echo "review-harvest: $t
 LEDGER="$inst/.loopd/review-ledger"; CUR="$LEDGER/cursor.tsv"; TEXT="$inst/.loopd/.review-text"
 LOCK="$inst/.loopd/.review-harvest.lock"
 
+# shellcheck source=lib/review-lock.sh
+. "$HERE/lib/review-lock.sh"
 mkdir -p "$inst/.loopd" || exit 1
-if ! mkdir "$LOCK" 2>/dev/null; then
-  pid="$(cat "$LOCK/pid" 2>/dev/null)"
-  if { [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; } || { [ -z "$pid" ] && [ -n "$(find "$LOCK" -maxdepth 0 -mmin +10 2>/dev/null)" ]; }; then
-    rm -f "$LOCK/pid" "$LOCK/.gitignore"; rmdir "$LOCK" 2>/dev/null
-  fi
-  mkdir "$LOCK" 2>/dev/null || { echo "review-harvest: $LOCK is held — nothing done"; exit 0; }
-fi
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/review-harvest.XXXXXX")" || { rmdir "$LOCK"; exit 1; }
+rl_take "$LOCK" || { echo "review-harvest: $LOCK is held — nothing done"; exit 0; }
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/review-harvest.XXXXXX")" || { rl_release "$LOCK"; exit 1; }
 ( trap 'kill "${s:-}" 2>/dev/null; exit 0' TERM; sleep "$MAX_SECONDS" & s=$!; wait "$s" && kill -TERM $$ ) >/dev/null 2>&1 &
 WD=$!; RUN=""
-trap 'kill "$WD" 2>/dev/null; rm -rf "$WORK"; rm -f "$LOCK/pid" "$LOCK/.gitignore"; rmdir "$LOCK" 2>/dev/null' EXIT
+trap 'kill "$WD" 2>/dev/null; rm -rf "$WORK"; rl_release "$LOCK"' EXIT
 trap '[ -z "$RUN" ] || kill "$RUN" 2>/dev/null; echo "review-harvest: stopped at its ${MAX_SECONDS} s bound" >&2; exit 1' TERM
-printf '*\n' > "$LOCK/.gitignore"; echo $$ > "$LOCK/pid"
 mkdir -p "$LEDGER" "$TEXT" || exit 1
 [ -e "$TEXT/.gitignore" ] || printf '*\n' > "$TEXT/.gitignore"
 
@@ -161,4 +156,6 @@ ROWS=0; rc=0
 while IFS= read -r repo; do [ -z "$repo" ] || harvest_repo "$repo" || rc=1; done <<<"$repos"
 cap_texts || { echo "review-harvest: marking dropped texts failed" >&2; rc=1; }
 echo "review-harvest: $ROWS row(s) appended"
+bg "$WORK/label" bash "$HERE/review-label.sh" --instance "$inst"; lrc=$?
+cat "$WORK/label" 2>/dev/null; [ "$lrc" -eq 0 ] || echo "review-harvest: review-label.sh exit $lrc — the rows stay unlabelled" >&2
 exit "$rc"

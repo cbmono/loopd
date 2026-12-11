@@ -1,0 +1,16 @@
+# review-taxonomy.txt — the fixed categories review-label.sh labels review comments with (D5).
+# One `<name>: <what a comment in it points at>` a line. A change here is a PR: counts compare across months only
+# against one list. A comment fitting none is `other`. Reasoning: learn-from-pr-reviews/task-002.
+correctness: the change computes or does the wrong thing
+edge-case: an input, boundary or state the change does not handle
+error-handling: a failure is ignored, swallowed, misreported or not recovered from
+security: a secret, injection, permission or data-exposure risk
+tests: a test is missing, weak, flaky or asserts the wrong thing
+docs: documentation or a comment is missing, stale or contradicts the code
+style: naming, formatting, wording or consistency with the codebase's conventions
+scope: the change does more or less than asked, or mixes unrelated work
+duplication: logic repeats what exists, or should reuse an existing helper
+performance: needless cost in time, memory, calls or tokens
+concurrency: a race, lock, ordering or shared-state problem
+compatibility: breaks a caller, a platform, a version or an existing contract
+other: fits none of the above

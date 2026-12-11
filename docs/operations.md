@@ -1495,6 +1495,44 @@ costs the tick nothing and a failure holds no merge. Run it by hand at any time.
 - Exit 0 done or locked · 1 a read or write failed (the cursor stays at the last written PR) ·
   2 usage. The harvest writes and never commits.
 
+### Labelling the review ledger
+
+```sh
+plugin/scripts/review-label.sh [--instance <bundle>]
+plugin/scripts/review-label.sh --usage [--since <YYYY-MM-DD>]
+```
+
+`review-harvest.sh` runs it last, in the same detached process and under the same lock; its
+exit changes no harvest exit, no tick exit and no merge. Run alone, it takes the lock itself.
+
+- **The taxonomy**: `plugin/data/review-taxonomy.txt`, 12 categories plus `other`. A change is
+  a PR. Each label also carries `generic` (the cause is loopd's tooling, not the codebase) and
+  a `cause` of at most 120 characters that `scrub-check.sh` passes: no URL, path, login, code,
+  and none of the batch's repo, org or reviewer logins.
+- **The cache**: a hash labelled on any row is copied to the rest at **0 calls**.
+- **The call**: at most **25 texts and 9,000 characters** a call, **10 calls a run**, oldest first:
+
+  ```sh
+  env -u CLAUDE_CODE_PLUGIN_DIRS claude -p --model claude-haiku-5-5 --tools "" \
+    --strict-mcp-config --mcp-config '{"mcpServers":{}}' --setting-sources "" \
+    --disable-slash-commands --no-session-persistence --output-format json --system-prompt "<taxonomy prompt>"
+  ```
+
+  Measured on CLI 2.1.345, 2026-12-11: 0 tools, 0 MCP servers, 0 skills, 0 hook events and no
+  user plugin (`--setting-sources ""` drops them; without it the same call loaded 16 plugins,
+  fired 30 hook events and cost 12,921 input tokens). Only the CLI's built-in plugins remain.
+  **Fixed input: 1,567 tokens a call** (the taxonomy prompt, an empty batch); a 4-comment
+  batch took 1,515 to 1,517. `--bare` is not used: it reads only `ANTHROPIC_API_KEY`, never the
+  login. A call over **5,000 input tokens** stops the run (exit 4).
+- **A failure is never a guess**: a non-zero exit, malformed JSON, a category outside the file
+  or a cause the scrub refuses fails the whole batch; its rows get `tries`, and the third
+  failure marks them `"unlabelled": "failed"`, never sent again.
+- **The text**: deleted from `.loopd/.review-text/` once its label, or its `failed` mark, is written.
+- **The measurement**: each run appends `<ISO 8601> <prs> <calls> <input> <output>` to the
+  tracked `.loopd/review-ledger/label-usage.tsv` (`prs`: distinct PRs a call labelled, so a
+  PR split across two runs counts in both). `--usage` prints tokens per merged PR over the
+  window, `unknown` when no PR was labelled — never 0.
+
 ### Merging on the override: the reason is read off the PR
 
 Whether to override at all is [autonomy.md](autonomy.md#under-quota-starvation-the-order-is-fixed--and-the-override-is-the-last-step-not-the-first)
