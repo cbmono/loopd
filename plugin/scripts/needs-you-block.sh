@@ -67,11 +67,11 @@ open_qs() { # <task doc> -> the Q<n> labels still unanswered in its open_questio
     | awk '{ t = $0; if (index(t, " --- ")) { sub(/.* --- /, "", t); if (t ~ /[^ ]/) next } }
            match($0, /^Q[0-9]+:/) { print substr($0, 1, RLENGTH - 1) }'
 }
-gone=" "; kept=""
+gone=" "; kept=""; qrow='^[^ ]+ [*][*](answer|grant|do)[*][*] (#([0-9]+) )?— [[][^]]*[]][(](/[^)]*)[)]'
 while IFS= read -r it; do
   [ -n "$it" ] || continue
   head="${it%%$'\036'*}"
-  if [[ "$head" =~ ^[^\ ]+\ \*\*(answer|grant|do)\*\*\ (#([0-9]+)\ )?—\ \[[^]]*\]\((/[^\)]*)\) ]] && [ -f "${BASH_REMATCH[4]}" ]; then
+  if [[ "$head" =~ $qrow ]] && [ -f "${BASH_REMATCH[4]}" ]; then
     rid="${BASH_REMATCH[3]}"; doc="${BASH_REMATCH[4]}"
     named="$(grep -oE '(^|[^[:alnum:]])Q[0-9]+([^[:alnum:]]|$)' <<<"${head#*) · }" | grep -oE 'Q[0-9]+' | sort -u)"
     if [ -n "$named" ] && open="$(open_qs "$doc")" && [ -z "$(comm -12 <(printf '%s\n' "$named") <(printf '%s\n' "$open" | sort -u))" ]; then

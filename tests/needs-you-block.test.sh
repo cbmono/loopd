@@ -114,7 +114,7 @@ ctask t2 Budget draft '"Q1: which tier?"' "$(blk Q1 "none — it needs the owner
 ctask t3 Legacy draft '"Q1: which colour?"' ''
 ctask t5 Answer draft '"Q1: ship it?"' "$(blk Q1 'yes — it is green')"
 ctask t4 "Promote me" draft '' ''
-( cd "$C" && git init -q -b main && git add -A && git -c user.name=t -c user.email=t@example.com commit -qm fixture )
+( cd "$C" && git init -q -b main && git config user.name t && git config user.email t@example.com && git add -A && git commit -qm fixture )
 BAOUT="$(bash "$SC/build-awaiting.sh" --instance "$C" 2>&1)"
 OUT="$(bash "$R" --instance "$C" 2>&1)"; RC=$?
 rows() { grep '^- ' <<<"$1"; }
