@@ -3,7 +3,7 @@
 # (hooks/register.ts, the `usage` switch in /config) when it was on in the session, else
 # the session's own transcript — the numbers `agent-usage.sh dispatch` records as `usage UNKNOWN` at spawn.
 #
-#   session-usage.sh <session-id> [--store-dir <dir>] [--projects-dir <dir>] [--settle <task-doc>]
+#   session-usage.sh <session-id> [--store-dir <dir>] [--projects-dir <dir>] [--settle <task-doc> | --detail]
 #
 # Prints `usage tokens=N tools=N ms=N cached=N errors=N by=Bash:152,Agent:30,…`, or
 # `usage UNKNOWN` on ANY doubt — no transcript, two candidates, no usage record, a parse
@@ -11,6 +11,9 @@
 # non-number is "not there". `--settle` hands the numbers to `agent-usage.sh settle`,
 # which fills that task's last UNKNOWN dispatch line; UNKNOWN settles nothing.
 # Exit: 0 printed numbers (and settled, if asked) · 1 UNKNOWN · 2 cannot settle · 3 usage.
+# --detail prints `input=N cache_read=N cache_write=N output=N turns=N ctx_start=N ctx_end=N`
+# from the transcript alone (the store keeps no per-message context): turns = assistant messages,
+# ctx = input + cache_read + cache_write of the first and the last one.
 #
 # tokens = fresh input + cache writes + output. cached = cache READS, kept apart: a
 # re-read prefix is real load but not new work, and summing it in would let one long
@@ -30,13 +33,14 @@ unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 UNKNOWN='usage UNKNOWN'
 
-usage() { sed -n '2,13p' "$0" >&2; exit 3; }
+usage() { sed -n '2,16p' "$0" >&2; exit 3; }
 unknown() { printf '%s\n' "$UNKNOWN"; exit 1; }
 
 id="${1:-}"; [ -n "$id" ] || usage; shift
 cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
-dir="$cfg/projects"; store="$cfg/plugins/store"; settle=""
+dir="$cfg/projects"; store="$cfg/plugins/store"; settle=""; detail=no
 while [ $# -gt 0 ]; do
+  [ "$1" = --detail ] && { detail=yes; shift; continue; }
   [ $# -ge 2 ] || usage
   case "$1" in
     --projects-dir) dir="$2" ;;
@@ -49,6 +53,7 @@ done
 # The id is globbed below, so it may hold only what a session id holds.
 case "$id" in *[!0-9a-f-]*) usage ;; esac
 [ "${#id}" -ge 8 ] || usage
+[ "$detail" = no ] || [ -z "$settle" ] || usage
 
 command -v jq >/dev/null 2>&1 || unknown
 shopt -s nullglob
@@ -88,10 +93,27 @@ from_store() {
   printf '%s\n' "$hits"
 }
 
-if nums="$(from_store)" && valid_line "$nums"; then set -- $nums; emit "$@"; fi
+[ "$detail" = yes ] || { if nums="$(from_store)" && valid_line "$nums"; then set -- $nums; emit "$@"; fi; }
 
 set -- "$dir"/*/"$id"*.jsonl
 [ "$#" -eq 1 ] || unknown
+
+if [ "$detail" = yes ]; then
+  line="$(jq -Rrn '
+    def n(k): [.u[] | .[k] // 0] | add // 0;
+    def ctx(i): .u[i] | (.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0);
+    reduce (inputs | fromjson? | select(type == "object")) as $l
+      ({u: {}, f: null, z: null};
+       if $l.type == "assistant" and ($l.message.usage | type) == "object" and ($l.message.id | type) == "string"
+         then .u[$l.message.id] = $l.message.usage | (.f //= $l.message.id) | .z = $l.message.id
+         else . end)
+    | if .f == null then "UNKNOWN"
+      else "input=\(n("input_tokens")) cache_read=\(n("cache_read_input_tokens")) cache_write=\(n("cache_creation_input_tokens")) output=\(n("output_tokens")) turns=\(.u | length) ctx_start=\(ctx(.f)) ctx_end=\(ctx(.z))"
+      end
+  ' "$1" 2>/dev/null)" || unknown
+  [[ $line =~ ^input=[0-9]+\ cache_read=[0-9]+\ cache_write=[0-9]+\ output=[0-9]+\ turns=[0-9]+\ ctx_start=[0-9]+\ ctx_end=[0-9]+$ ]] || unknown
+  printf '%s\n' "$line"; exit 0
+fi
 
 nums="$(jq -Rrn '
   def n(k): [.u[] | .[k] // 0] | add // 0;

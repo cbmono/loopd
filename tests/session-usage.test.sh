@@ -184,6 +184,31 @@ ok "no store file at all -> the transcript, as before"         "$(run "$SID")" "
 ok "a store dir that does not exist -> the transcript"         "$(bash "$SU" "$SID" --projects-dir "$P" --store-dir "$TMP/nowhere" 2>/dev/null)" "$LINE"
 ok "no figure out of the store path is ever a bare zero"       "$({ run "$O"; run "$SID"; } | grep -c 'tokens=0')" 0
 
+echo "== --detail: the four token kinds apart, turns and context at start and end =="
+DT="bbbbbbbb-0000-0000-0000-00000000000d"
+dm() { printf '{"type":"assistant","timestamp":"2026-01-01T00:00:0%s.000Z","message":{"id":"%s","usage":{"input_tokens":%s,"cache_creation_input_tokens":%s,"cache_read_input_tokens":%s,"output_tokens":%s},"content":[%s]}}\n' "$@"; }
+{ printf '%s\n' '{"type":"user","timestamp":"2026-01-01T00:00:00.000Z","message":{"role":"user","content":"go"}}'
+  dm 1 d1 4 600 50000 10 ''; dm 1 d1 4 600 50000 30 '{"type":"tool_use","id":"dt1","name":"Bash","input":{}}'
+  printf '%s\n' '{"type":"system","timestamp":"2026-01-01T00:00:02.000Z"}'
+  dm 3 d2 1 200 50600 70 ''; dm 4 d3 2 0 50800 15 ''
+} > "$P/-work-wt-task-002/$DT.jsonl"
+DLINE="input=7 cache_read=151400 cache_write=800 output=115 turns=3 ctx_start=50604 ctx_end=50802"
+got="$(run "$DT" --detail)"
+ok "cache reads are over 10x every other token in the fixture" "$(( $(val "$got" cache_read) > 10 * ($(val "$got" input) + $(val "$got" cache_write) + $(val "$got" output)) ))" 1
+ok "--detail prints every field, each message counted once" "$got" "$DLINE"
+for k in input cache_read cache_write output turns ctx_start ctx_end; do
+  ok "…$k" "$(val "$got" "$k")" "$(val "$DLINE" "$k")"
+done
+ok "…exit 0" "$(run "$DT" --detail >/dev/null; echo $?)" 0
+ok "the default line is unchanged by the flag's existence" "$(run "$DT")" "usage tokens=922 tools=1 ms=4000 cached=151400 errors=0 by=Bash:1"
+ok "…and its tokens = input + cache_write + output of --detail" "$(val "$(run "$DT")" tokens)" "$(( 7 + 800 + 115 ))"
+ok "the original fixture's default line is byte-identical" "$(run "$SID")" "$LINE"
+ok "--detail on the original fixture" "$(run "$SID" --detail)" "input=13 cache_read=3000 cache_write=100 output=11 turns=3 ctx_start=1110 ctx_end=2001"
+ok "--detail with no transcript: usage UNKNOWN" "$(run "ffffffff-0000-0000-0000-000000000000" --detail)" "usage UNKNOWN"
+ok "…exit 1" "$(run "ffffffff-0000-0000-0000-000000000000" --detail >/dev/null; echo $?)" 1
+ok "--detail on a transcript with no usage record: UNKNOWN, exit 1" "$(run "$E" --detail):$(run "$E" --detail >/dev/null; echo $?)" "usage UNKNOWN:1"
+ok "--detail with --settle is a usage error" "$(bash "$SU" "$DT" --detail --settle "$TMP/x.md" --projects-dir "$P" >/dev/null 2>&1; echo $?)" 3
+
 echo "== settle fills the LAST UNKNOWN dispatch line, and nothing else =="
 DOC="$TMP/task.md"
 mk() { printf '%s\n' '---' 'type: Task' 'status: in-progress' '---' '' '# Context' '' 'x' '' '# Notes' '' "$@" > "$DOC"; }

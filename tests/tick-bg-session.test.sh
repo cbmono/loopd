@@ -172,7 +172,7 @@ ok "…the report names the minted tick" "$(has "$OUT" "reaped: $ID · closed")"
 ok "…prints that entry's close line verbatim" "$(has "$OUT" "* TICK $TS by me close: y")" yes
 ok "…Needs-you from AWAITING.md" "$(has "$OUT" $'ℹ️ **Needs you:**\n- answer task-007\n- merge #12')" yes
 ok "…stopping at the next heading" "$(has "$OUT" 'not this')" no
-ok "…the COST: footer from the ended session's transcript" "$(printf '%s\n' "$OUT" | tail -1)" "COST: usage tokens=66 tools=1 ms=60000"
+ok "…the COST: footer from the ended session's transcript" "$(printf '%s\n' "$OUT" | tail -1)" "COST: usage tokens=66 tools=1 ms=60000 input=11 cache_read=5 cache_write=22 output=33 turns=2 ctx_start=35 ctx_end=3"
 ok "…and nothing of the transcript itself" "$(has "$OUT" 'TRANSCRIPT-SENTINEL')" no
 bash "$SC/tick-lock.sh" acquire --instance "$B" --as loop --claimant "$(bash "$SC/tick-lock.sh" mint)"
 ok "…so the same fire's acquire succeeds" "$?" 0
@@ -191,7 +191,8 @@ again() { ID="$(bash "$SC/tick-lock.sh" mint)"; state working
     && bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --gap 10m >/dev/null 2>&1; }
 closes() { printf '* TICK %s by me open: %s · x\n* TICK %s by me close: %s\n' "$TS" "$ID" "$TS" "$1" >> "$B/.loopd/log.md"; commit "$B"; state done; }
 lines() { printf '%s\n' "$OUT" | grep -c . | tr -d ' '; }
-COST="COST: usage tokens=66 tools=1 ms=60000"
+D=" input=11 cache_read=5 cache_write=22 output=33 turns=2 ctx_start=35 ctx_end=3"
+COST="COST: usage tokens=66 tools=1 ms=60000 input=11 cache_read=5 cache_write=22 output=33 turns=2 ctx_start=35 ctx_end=3"
 spawned; closes "dispatched task-009"; reap
 ok "no --quiet ⇒ the full output: reaped line with the session" "$(has "$OUT" "reaped: $ID · closed · session 1234abcd done")" yes
 ok "…the close line, Needs-you and COST each printed" "$(has "$OUT" "close: dispatched task-009"):$(has "$OUT" 'Needs you:'):$(has "$OUT" "$COST")" "yes:yes:yes"
@@ -202,9 +203,24 @@ ok "…the close line not printed" "$(has "$OUT" 'dispatched task-010')" no
 ok "…but in the ledger exactly as written" "$(grep -c "^\* TICK $TS by me close: dispatched task-010\$" "$B/.loopd/log.md" | tr -d ' ')" 1
 ok "…the lock released as without --quiet" "$(locked)" no
 ok "…and its ticks.tsv row appended" "$(grep -c "^$ID	66	1	60000	" "$B/.loopd/.tick-cost/ticks.tsv" | tr -d ' ')" 1
-ok "…with no why column when the lock carried no check: line" "$(grep "^$ID	" "$B/.loopd/.tick-cost/ticks.tsv" | awk -F'\t' '{ print NF }')" 7
+ok "…why written as - before the breakdown column when the lock carried no check: line" "$(grep "^$ID	" "$B/.loopd/.tick-cost/ticks.tsv" | cut -f8-)" "-	${D# }"
 again; printf 'check: rc=1 · DELTA:\tx\n' >> "$B/.loopd/.tick-lock"; closes "y"; reap --quiet
 ok "a lock check: line ⇒ the row's eighth column, tabs flattened" "$(grep "^$ID	" "$B/.loopd/.tick-cost/ticks.tsv" | cut -f8)" "rc=1 · DELTA: x"
+ok "…and the breakdown its ninth" "$(grep "^$ID	" "$B/.loopd/.tick-cost/ticks.tsv" | cut -f9-)" "${D# }"
+echo "== a long tick like tick-20261211T131125Z-6957: cache reads reported apart, not inside tokens =="
+mv "$CLAUDE_CONFIG_DIR/projects/p/$SID.jsonl" "$TMP/t.jsonl"
+awk 'BEGIN { for (i = 1; i <= 104; i++) {
+    ts = i == 104 ? "2026-12-11T13:41:25Z" : "2026-12-11T13:11:25Z"; cw = i == 104 ? 5900 : 1000
+    tu = i <= 77 ? "{\"type\":\"tool_use\",\"id\":\"lt" i "\",\"name\":\"Bash\",\"input\":{}}" : ""
+    printf "{\"type\":\"assistant\",\"timestamp\":\"%s\",\"message\":{\"id\":\"lm%d\",\"usage\":{\"input_tokens\":2,\"cache_creation_input_tokens\":%d,\"cache_read_input_tokens\":%d,\"output_tokens\":500},\"content\":[%s]}}\n", ts, i, cw, 100000 + 75 * (i - 1), tu } }' \
+  > "$CLAUDE_CONFIG_DIR/projects/p/$SID.jsonl"
+again; closes "y"; reap --quiet
+LONG="COST: usage tokens=161108 tools=77 ms=1800000 input=208 cache_read=10801700 cache_write=108900 output=52000 turns=104 ctx_start=101002 ctx_end=113627"
+ok "tokens=161108 over 77 calls, as that tick reported" "$(has "$OUT" 'tokens=161108 tools=77 ')" yes
+ok "…and the COST token names each kind apart, turns and context" "$OUT" "reaped: $ID · full · $LONG"
+ok "…tokens never swallows the cache reads (161108 + 10801700)" "$(has "$OUT" 'tokens=10962808')" no
+ok "…ticks.tsv column 2 is still tokens, the breakdown trails" "$(grep "^$ID	" "$B/.loopd/.tick-cost/ticks.tsv" | cut -f2,9 | tr '\t' '|')" "161108|${LONG#* ms=1800000 }"
+mv "$TMP/t.jsonl" "$CLAUDE_CONFIG_DIR/projects/p/$SID.jsonl"
 again; bash "$SC/tick-delta.sh" record --idle --instance "$B" --tick-id "$ID" >/dev/null; commit "$B"; state done; reap --quiet
 ok "an idle close ⇒ the verdict reads idle" "$OUT" "reaped: $ID · idle · $COST"
 printf '# Awaiting you\n\n## 🔴 Awaiting you (1)\n* merge #13\n' > "$B/.loopd/AWAITING.md"

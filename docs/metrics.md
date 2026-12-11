@@ -95,7 +95,7 @@ page is the contract they code against.
   come from the cache, also marked stale.
 * **Tick cost:** `tick-reap.sh` appends one row per reaped tick to
   `.loopd/.tick-cost/ticks.tsv` (gitignored, ignores itself): tick id, tokens, tools, ms,
-  reap time, `wanted` (the extra fires counted into that tick), `idle` or `full`, and — for a tick `dispatch-pass.sh` spawned — why: the lock's `check: rc=<n> · <check's first line>`, `unknown` on `usage UNKNOWN` and never 0, the newest 4,320 rows kept. The
+  reap time, `wanted` (the extra fires counted into that tick), `idle` or `full`, and — for a tick `dispatch-pass.sh` spawned — why: the lock's `check: rc=<n> · <check's first line>` (`-` when absent before a breakdown), then `session-usage.sh --detail`'s breakdown (column 9; cache reads are there, never in column 2), `unknown` on `usage UNKNOWN` and never 0, the newest 4,320 rows kept. The
   file is per clone, so another clone's ticks are never in it.
 
 ## Markers a reader draws
