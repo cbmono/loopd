@@ -2,7 +2,7 @@
 #
 # answer.sh — answer one open question of one task: option n, free text, or `more`.
 #
-#   Usage: answer.sh [--instance DIR] [--first | --grant | --shown <hash>] <task-doc> [Q<n>] <n | more | later | --text <answer> | --text-file <path> | <answer>...>
+#   Usage: answer.sh [--instance DIR] [--first | --grant | --note | --shown <hash>] <task-doc> [Q<n>] <n | more | later | --text <answer> | --text-file <path> | <answer>...>
 #          answer.sh [--instance DIR] --show <task-doc> Q<n>
 #          answer.sh [--instance DIR] <project.md> D<n> <ok | --text <overturn> | --text-file <path>>
 #          answer.sh [--instance DIR] <project.md> D<a>-D<b> ok | --batch-file <path>
@@ -19,7 +19,8 @@
 # once one row mismatches, every refused row stands alone, the rest are written, the exit is 7 and
 # each row prints `<doc>\t<label>\tok|mismatch|refused`. Reasoning: reply-sh/task-003.
 # `--grant` records the owner's conditional grant as one stamped `# Notes` line through
-# unblock.sh: no status, no list, no promotion.
+# unblock.sh: no status, no list, no promotion. `--note` records the main session's recovery context
+# the same way, as a `note — ` line that is never a grant.
 # No Q<n> ⇒ the first unanswered entry. A bare integer is an option of its `### Q<n>` block.
 # `--text-file` reads the answer from a file, so no caller has to put free text in an argument.
 # `--no-publish`, before the answer in every mode: write only — no commit, push, `.tick-wanted` touch or rebuild (reply.sh publishes).
@@ -43,13 +44,14 @@ usage() { sed -n '5,8p' "$0" >&2; exit 2; }
 refuse() { echo "$*"; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "answer: python3 is required" >&2; exit 2; }
 
-inst="."; inst_set=0; doc=""; label=""; forced=0; first=0; grant=0; words=(); text_file=""; batch_file=""; nopub=0; show=0; shown=""; done_rc=0
+inst="."; inst_set=0; doc=""; label=""; forced=0; first=0; grant=0; note=0; words=(); text_file=""; batch_file=""; nopub=0; show=0; shown=""; done_rc=0
 HEX64='^[0-9a-f]{64}$'
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || usage; inst="$2"; inst_set=1; shift 2 ;;
     --first)    first=1; shift ;;
     --grant)    grant=1; shift ;;
+    --note)     note=1; shift ;;
     --no-publish) nopub=1; shift ;;
     --show)     show=1; shift ;;
     --shown)    [ $# -ge 2 ] && [[ "$2" =~ $HEX64 ]] || usage; shown="$2"; shift 2 ;;
@@ -63,10 +65,11 @@ while [ $# -gt 0 ]; do
        shift ;;
   esac
 done
-[ -z "$shown" ] || { [[ "$label" =~ ^Q[0-9]+$ ]] && [ -z "$batch_file" ] && [ "$first$grant$show" = 000 ] &&
+[ "$grant$note" != 11 ] || usage
+[ -z "$shown" ] || { [[ "$label" =~ ^Q[0-9]+$ ]] && [ -z "$batch_file" ] && [ "$first$grant$note$show" = 0000 ] &&
   { [ "$forced" -eq 1 ] || ! [[ "${words[*]-}" =~ ^(more|later)$ ]]; }; } || usage
 if [ -n "$batch_file" ]; then
-  [ -z "$doc" ] && [ ${#words[@]} -eq 0 ] && [ "$first" -eq 0 ] && [ "$grant" -eq 0 ] || usage
+  [ -z "$doc" ] && [ ${#words[@]} -eq 0 ] && [ "$first$grant$note" = 000 ] || usage
   [ -r "$batch_file" ] || refuse "No batch file at $batch_file."
   doc="$batch_file"
 fi
@@ -81,7 +84,7 @@ task="$(basename "$doc" .md)"
 # snap <doc> <Q<n>> — sets snap to fold-answers.sh --hash's one read: hash, entry, block.
 snap() { snap="$(bash "$HERE/fold-answers.sh" --hash "$2" "$1")"; }
 if [ "$show" -eq 1 ]; then
-  [[ "$label" =~ ^Q[0-9]+$ ]] && [ ${#words[@]} -eq 0 ] && [ "$first$grant$nopub" = 000 ] || usage
+  [[ "$label" =~ ^Q[0-9]+$ ]] && [ ${#words[@]} -eq 0 ] && [ "$first$grant$note$nopub" = 0000 ] || usage
   snap "$doc" "$label" || refuse "$label is not an open question on $task."
   tail -n +2 <<<"$snap"; echo "shown: $(head -n1 <<<"$snap")"
   exit 0
@@ -239,7 +242,7 @@ if [ -n "$batch_file" ] || [[ "$label" =~ - ]]; then
     done < "$batch_file"
     [ ${#bd[@]} -gt 0 ] || refuse "$batch_file holds no answer."
   else
-    [ "$forced" -eq 0 ] && [ "$reply" = ok ] && [ "$first" -eq 0 ] && [ "$grant" -eq 0 ] ||
+    [ "$forced" -eq 0 ] && [ "$reply" = ok ] && [ "$first$grant$note" = 000 ] ||
       refuse "$label takes ok; overturn each decision with its own call."
     [ "$(basename "$doc")" = project.md ] || refuse "$label is a decision range; answer it on its project.md, not on $task."
     a="${label%%-*}"; b="${label#*-}"; a="${a#D}"; b="${b#D}"
@@ -385,7 +388,7 @@ fi
 
 if [[ "$label" =~ ^D[0-9]+$ ]]; then
   [ "$(basename "$doc")" = project.md ] || refuse "$label is a decision; answer it on its project.md, not on $task."
-  [ "$first" -eq 0 ] && [ "$grant" -eq 0 ] || usage
+  [ "$first$grant$note" = 000 ] || usage
   slug="$(basename "$(dirname "$doc")")"
   [ "$inst_set" -eq 1 ] || inst="$(cd "$(dirname "$(dirname "$(dirname "$doc")")")" && pwd -P)" || refuse "No bundle above $doc."
   tick_gate "$label on $slug"
@@ -405,11 +408,11 @@ if [[ "$label" =~ ^D[0-9]+$ ]]; then
   publish "docs: $verb $label on $slug" "$doc"
 fi
 
-if [ "$grant" -eq 1 ]; then
+if [ "$grant$note" != 00 ]; then
   [ "$first" -eq 0 ] || usage
   reply="${label:+$label${reply:+ }}$reply"
   [ -n "${reply// /}" ] || usage
-  unblocked --grant "$reply"
+  if [ "$note" -eq 1 ]; then unblocked --note "$reply"; else unblocked --grant "$reply"; fi
 fi
 
 open_list="$(bash "$HERE/fold-answers.sh" --list "$doc" open_questions)" || exit 3

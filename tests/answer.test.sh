@@ -246,6 +246,22 @@ ok "--grant with --first is a usage error"   "$(cd "$B" && bash "$SH" --grant --
 ok "the unblock route's grant touches .tick-wanted" "$(awk '{ print $3 }' "$B/.loopd/.tick-cost/.tick-wanted" 2>/dev/null)" answer
 
 echo
+echo "== NOTE: one stamped main-session note, never a grant; the --grant refusals hold =="
+B="$(fixture note)"
+cp "$B/$TASK_REL" "$TMP/note.before"
+OUT="$(cd "$B" && bash "$SH" --note "$TASK_REL" --text round lost auth, re-dispatched 2>&1)"; RC=$?
+ok "--note --text exits 0"                   "$RC" 0
+ok "one note line, stamped, no grant line"   "$(grep -cE '^- [0-9T:-]{19}Z by example-user-007: note — \(main session, at draft\) round lost auth, re-dispatched$' "$B/$TASK_REL"),$(grep -c ': grant — ' "$B/$TASK_REL")" 1,0
+ok "…no line changed, status and questions untouched" "$(diff "$TMP/note.before" "$B/$TASK_REL" | grep -c '^<' | tr -d ' '),$(sed -n 's/^status: //p' "$B/$TASK_REL"),$(openq "$B" | wc -l | tr -d ' ')" "0,draft,2"
+ok "the commit is the human's, pushed"       "$(git -C "$B" log -1 --format='%an'),$(git -C "$B.git" log -1 --format=%s main)" "Example Human,docs: note on task-001-x"
+HEADN="$(git -C "$B" rev-parse HEAD)"
+ok "--note with --first is a usage error"    "$(cd "$B" && bash "$SH" --note --first "$TASK_REL" x >/dev/null 2>&1; echo $?)" 2
+ok "--note with --grant is a usage error"    "$(cd "$B" && bash "$SH" --note --grant "$TASK_REL" x >/dev/null 2>&1; echo $?)" 2
+ok "--note with --show is a usage error"     "$(cd "$B" && bash "$SH" --note --show "$TASK_REL" Q1 >/dev/null 2>&1; echo $?)" 2
+ok "--note with --batch-file is a usage error" "$(cd "$B" && bash "$SH" --note --batch-file "$TMP/note.before" >/dev/null 2>&1; echo $?)" 2
+ok "--note with a D<n> label is refused, nothing written" "$(cd "$B" && bash "$SH" --note "$TASK_REL" D1 x >/dev/null 2>&1; echo $?),$(git -C "$B" rev-parse HEAD),$(git -C "$B" status --porcelain | wc -l | tr -d ' ')" "1,$HEADN,0"
+
+echo
 echo "== TICK-TRIGGER: the bundle is the one holding instance.config.json, never the git toplevel =="
 P="$TMP/parent"; git init -q -b main "$P"; mkdir -p "$P/b/$(dirname "$TASK_REL")"
 cp "$(fixture nested)/instance.config.json" "$P/b/"; cp "$TMP/nested/$TASK_REL" "$P/b/$TASK_REL"
@@ -568,6 +584,7 @@ ok "…says why"                                 "$(grep -c 'has uncommitted cha
 ok "…no commit, Q1 still open"                 "$(git -C "$B" rev-parse HEAD)|$(openq "$B" | grep -c '^Q1:')" "$HEAD0|1"
 ok "…the hand edit is left, uncommitted"       "$(git -C "$B" status --porcelain | awk '{print $2}')" "$TASK_REL"
 ok "answer.sh --grant on it: exit 3"           "$( (cd "$B" && bash "$SH" --grant "$TASK_REL" wait for it) >/dev/null 2>&1; echo $?)|$(git -C "$B" rev-parse HEAD)" "3|$HEAD0"
+ok "answer.sh --note on it: exit 3"            "$( (cd "$B" && bash "$SH" --note "$TASK_REL" lost auth) >/dev/null 2>&1; echo $?)|$(git -C "$B" rev-parse HEAD)" "3|$HEAD0"
 ok "unblock.sh --decision on it: exit 3"       "$( (cd "$B" && sed -i.bak 's/^status: .*/status: blocked/' "$TASK_REL" && rm -f "$TASK_REL.bak" && bash "$UB" "$TASK_REL" --decision go) >/dev/null 2>&1; echo $?)|$(git -C "$B" rev-parse HEAD)" "3|$HEAD0"
 git -C "$B" checkout -q -- "$TASK_REL"
 ok "once clean, the same answer lands: exit 0" "$(run "$B" Q1 1 >/dev/null 2>&1; echo $?)|$(git -C "$B" log -1 --format=%s)" "0|docs: answer Q1 on task-001-x"
@@ -608,6 +625,7 @@ for a in "D1 ok" "Q1 more" "Q1 later" "2"; do
   ok "--shown with '$a' is usage"             "$(run "$B" --shown "$W0" $a >/dev/null 2>&1; echo $?)" 2
 done
 ok "--shown with --grant is usage"           "$(run "$B" --grant --shown "$W0" Q1 go >/dev/null 2>&1; echo $?)" 2
+ok "--shown with --note is usage"            "$(run "$B" --note --shown "$W0" Q1 go >/dev/null 2>&1; echo $?)" 2
 ok "--shown that is not 64 hex is usage"     "$(run "$B" --shown abc Q1 1 >/dev/null 2>&1; echo $?)" 2
 ok "--show with an answer is usage"          "$(run "$B" --show Q1 1 >/dev/null 2>&1; echo $?)" 2
 ok "--show on no open Q<n> refuses"          "$(run "$B" --show Q7 >/dev/null 2>&1; echo $?)" 1
@@ -658,6 +676,8 @@ printf '%s\tQ1\t2\n%s\tQ1\t8080\n%s\tD1\tok\n' "$TASK_REL" "$T2_REL" "$PROJ_REL"
 ok "--batch-file"                              "$(np batch --batch-file "$TMP/np.tsv")" "0,0,0,none,0,$PROJ_REL $TASK_REL $T2_REL"
 bfix np-grant >/dev/null
 ok "--grant, through unblock.sh"               "$(np grant --grant "$TASK_REL" wait for CI)|$(grep -c ': grant — (at draft) wait for CI$' "$TMP/np-grant/$TASK_REL")" "0,0,0,none,0,$TASK_REL|1"
+bfix np-note >/dev/null
+ok "--note, through unblock.sh"                "$(np note --note "$TASK_REL" lost auth)|$(grep -c ': note — (main session, at draft) lost auth$' "$TMP/np-note/$TASK_REL")" "0,0,0,none,0,$TASK_REL|1"
 bfix np-unb >/dev/null
 printf -- '---\ntype: Task\ntitle: "Y"\nstatus: blocked\nopen_questions: [ ]\nanswered_questions: [ ]\n---\n' > "$TMP/np-unb/$T2_REL"
 git -C "$TMP/np-unb" commit -qam blocked && git -C "$TMP/np-unb" push -q origin main

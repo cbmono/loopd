@@ -320,13 +320,13 @@ grant_line() { # <file> -> the newest grant line under `# Notes`, or nothing
 }
 
 grant_status() { # <grant line> -> the status its `(at <status>)` recorded, or nothing
-  [[ "$1" =~ ^'- '[0-9]{4}-[0-9]{2}-[0-9]{2}T[^\ ]*' by '[^\ ]*': grant — (at '([a-z][a-z-]*)') ' ]] && printf '%s' "${BASH_REMATCH[1]}"
+  [[ "$1" =~ ^'- '[0-9]{4}-[0-9]{2}-[0-9]{2}T[^\ ]*' by '[^\ ]*': '[a-z]+' — (at '([a-z][a-z-]*)') ' ]] && printf '%s' "${BASH_REMATCH[1]}"
 }
 
 grant_of() { # <grant line> -> " · grant: <text>", or nothing
   printf '%s' "$1" | python3 -c '
 import re, sys
-v = sys.stdin.read().strip().split(": grant — ", 1)
+v = re.split(r": [a-z]+ — ", sys.stdin.read().strip(), maxsplit=1)
 v = re.sub(r"^\(at [a-z][a-z-]*\) ", "", v[1].strip()) if len(v) == 2 else ""
 if len(v) > 160:
     cut = v.rfind(" ", 0, 160); v = v[:cut if cut > 0 else 160].rstrip() + " …"

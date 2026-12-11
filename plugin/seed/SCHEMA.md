@@ -1243,7 +1243,7 @@ never wakes this clone. `session-sweep.sh` still stops a session on this machine
 task it serves, and skips only the task-document writes.
 
 **What stays open:** promotion (`draft → ready`) by either human; every human-started
-command — `answer.sh`, `reply.sh`, `answer.sh --grant`, `/loopd:add-task`,
+command — `answer.sh`, `reply.sh`, `answer.sh --grant`, `answer.sh --note`, `/loopd:add-task`,
 `/loopd:close-project`, `/loopd:handoff` and the tick's web queue — because each is the
 human's own write; an unowned project (no `owner:`, no `defaultOwner`), as before; and an
 in-flight task stays with the clone that dispatched it until it is terminal, then the

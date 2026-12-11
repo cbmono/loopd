@@ -2,12 +2,13 @@
 #
 # unblock.sh — return one `blocked` task to `ready`, carrying the person's decision.
 #
-#   Usage: unblock.sh [--instance DIR] [--no-publish] <task-doc> [--decision | --grant <words>...]
+#   Usage: unblock.sh [--instance DIR] [--no-publish] <task-doc> [--decision | --grant | --note <words>...]
 #
 # No --decision: print the current `parked:` note (lib/parked-note.sh), else last_blocker, and the
 # escalation note, write nothing. With one: a
 # `# Notes` line stamped `by <login>`, stall_count 0, status ready, committed as the human.
 # --grant: only the `grant — (at <status>) …` line, on any status, committed and pushed the same way.
+# --note: the same, as `note — (main session, at <status>) …`: context for the next round, never a grant.
 # --no-publish: the write only, no commit, push or rebuild (answer.sh --no-publish passes it).
 # Exit: 0 done · 1 refused, one sentence · 2 usage · 3 a write failed, or the doc was dirty
 #       4 committed, but the commit or push failed — nothing forced. Reasoning: interactive-board/task-003.
@@ -28,6 +29,7 @@ while [ $# -gt 0 ]; do
     --no-publish) nopub=1; shift ;;
     --decision) decided=1; shift; words+=("$@"); break ;;
     --grant)    decided=1; kind=grant; shift; words+=("$@"); break ;;
+    --note)     decided=1; kind=note; shift; words+=("$@"); break ;;
     -h|--help)  usage ;;
     *) [ -z "$doc" ] || usage; doc="$1"; shift ;;
   esac
@@ -57,7 +59,7 @@ PY
 }
 
 status="$(fm status)"
-[ "$kind" = grant ] || [ "$status" = blocked ] || refuse "$task is ${status:-without a status}, not blocked — there is nothing to unblock."
+case $kind in grant|note) ;; *) [ "$status" = blocked ] || refuse "$task is ${status:-without a status}, not blocked — there is nothing to unblock." ;; esac
 
 if [ "$decided" -eq 0 ]; then
   echo "$task is blocked."
@@ -77,7 +79,8 @@ if git -C "$dir" rev-parse --is-inside-work-tree >/dev/null 2>&1 &&
 fi
 login="$(bash "$HERE/decision-stamp.sh" --instance "$inst" --self 2>/dev/null)"
 [ -n "$login" ] || login="<unknown>"
-at=""; [ "$kind" != grant ] || ! [[ "$status" =~ ^[a-z][a-z-]*$ ]] || at="(at $status) "
+at=""; [[ "$status" =~ ^[a-z][a-z-]*$ ]] && at="at $status"
+case $kind in grant) at="${at:+($at) }" ;; note) at="(main session${at:+, $at}) " ;; *) at="" ;; esac
 line="- $(date -u +%Y-%m-%dT%H:%M:%SZ) by $login: $kind — $at$decision"
 
 # Retry-safe: the note, `stall_count: 0` and `status: ready` land in ONE atomic replace, so a
@@ -90,7 +93,7 @@ close = next((i for i in range(1, len(lines)) if lines[i] == "---"), 0)
 st = next((i for i in range(1, close) if re.match(r"status:", lines[i])), None)
 if st is None:
     sys.exit(1)
-if kind != "grant":
+if kind == "unblocked":
     lines[st] = "status: ready"
     sc = next((i for i in range(1, close) if re.match(r"stall_count:", lines[i])), None)
     if sc is None:
@@ -116,7 +119,7 @@ except BaseException:
         os.unlink(tmp)
     raise
 PY
-if [ "$kind" = grant ]; then subj="grant on $task"; echo "grant recorded on $task: $decision"
+if [ "$kind" != unblocked ]; then subj="$kind on $task"; echo "$kind recorded on $task: $decision"
 else subj="unblock $task"; echo "unblocked $task: back to ready with your decision — the next tick dispatches it."; fi
 
 [ "$nopub" -eq 0 ] || { echo "written, not committed (--no-publish)"; exit 0; }
