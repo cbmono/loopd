@@ -44,7 +44,7 @@ ok "…with its model" "$(kv "$L" model)" claude-test
 ok "median over the ticks" "$(grep '^median ' <<<"$OUT")" "median context=51003 ticks=3"
 ok "--limit keeps the newest N" "$(bash "$TC" --projects-dir "$P" --limit 2 | grep '^median ')" "median context=54003 ticks=2"
 ok "never prints message text" "$(grep -c 'SECRET-WORD' <<<"$OUT")" 0
-ok "a named transcript is measured whatever its brief" "$(kv "$(bash "$TC" "$D/role.jsonl" | head -1)" context)" 3
+ok "a named transcript is measured whatever its brief" "$(kv "$(sed -n 1p <<<"$(bash "$TC" "$D/role.jsonl")")" context)" 3
 mkdir -p "$TMP/none/-x"; tx "$TMP/none/-x/r.jsonl" 'Work' 2026-01-01T00:00:00Z m 1 1 1
 ok "no tick transcript: exit 1" "$(bash "$TC" --projects-dir "$TMP/none" >/dev/null 2>&1; echo $?)" 1
 ok "a bad --limit: exit 3" "$(bash "$TC" --projects-dir "$P" --limit x >/dev/null 2>&1; echo $?)" 3
