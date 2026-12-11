@@ -211,26 +211,24 @@ merge gate" — when the reader refuses a row at exit 3.
 
 ### Run the shape reader on your draft
 
-Every role agent, both surfaces, every time — write the draft to a file first:
+Every role agent, both surfaces, every time:
 
 | You are about to post | Write the draft to a file, then run | It answers |
 |---|---|---|
-| a **PR body** | `scripts/pr-body-clearance.sh --body-file <file>` | 0 clear · 1 an element missing or contradicted · 2 unknown · 3 a criteria row outside the evidence bound |
+| a **PR body** | `scripts/pr-footer.sh <file> --instance <bundle>`, then `scripts/pr-body-clearance.sh --body-file <file>` | 0 clear · 1 an element missing or contradicted · 2 unknown · 3 a criteria row outside the evidence bound |
 | a **reply to review findings** | `scripts/pr-comment-clearance.sh --comment-file <file>` | 0 clear · 1 an entry with no verdict · 2 unknown · 3 an element over its bound |
 
-It does not replace the gate — `required-checks.sh` reads what the host serves. Detail:
-`conventions/pr-body.md` → "Run the shape reader on your draft" — when a refusal's
-message does not tell you the fix.
+Not the gate: `required-checks.sh` reads what the host serves. Detail:
+`conventions/pr-body.md` → "Run the shape reader on your draft" — when a refusal does
+not name its fix.
 
-**Sign the body first:** run `scripts/pr-footer.sh <file> --instance <bundle>` before the
-final `--body-file` check, so the checked body is the posted one, and
-`scripts/pr-footer.sh --label --repo <o>/<r> --pr <n>` once after `gh pr create`. A
-non-zero exit never blocks `gh pr create`/`edit`: post unsigned and say so in `# Result`.
+After `gh pr create`: `scripts/pr-footer.sh --label --repo <o>/<r> --pr <n>`, once;
+`pr-footer.sh` never blocks posting.
 
 **A UI PR** (task `ui: true`, or a diff touching the repo's `uiGlobs`) adds `--ui`: a
 screenshot path under the bundle's `deliverables/local/`, never pushed, test data only.
 Detail: `conventions/pr-body.md` → "UI evidence: a screenshot per changed screen" — when
-the task sets `ui: true` or your diff touches a UI glob.
+your PR is a UI PR.
 
 ### PR size is a heuristic, never a gate
 

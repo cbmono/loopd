@@ -121,7 +121,7 @@ ok "its class line is writing and names both effects" \
 
 echo "== the agents are told to run it =="
 for f in plugin/seed/CONVENTIONS.md plugin/seed/conventions/pr-body.md; do
-  ok "$f: sign before the final check"    "$(grep -qF 'pr-footer.sh <file> --instance <bundle>' "$REPO/$f" && grep -qF 'before the' "$REPO/$f" && echo yes || echo no)" yes
+  ok "$f: sign before the final check"    "$(grep -qF 'pr-footer.sh <file> --instance <bundle>' "$REPO/$f" && grep -qE 'before the (final|last)|--instance <bundle>`, then `scripts/pr-body-clearance.sh' "$REPO/$f" && echo yes || echo no)" yes
   ok "$f: --label once after create"      "$(grep -qF 'pr-footer.sh --label --repo <o>/<r> --pr <n>' "$REPO/$f" && echo yes || echo no)" yes
   ok "$f: a non-zero exit never blocks"   "$(grep -qF 'never blocks' "$REPO/$f" && echo yes || echo no)" yes
 done
