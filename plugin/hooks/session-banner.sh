@@ -1620,9 +1620,7 @@ fi
 # 7b. THE SPACE-FREE CALL PATH — model only, as tick-spawn.sh hands it to the tick.
 # ---------------------------------------------------------------------------------------
 case "$plugin_root" in *[[:space:]]*)
-  call_root=""
-  [ -f "$bin/script-rules.sh" ] &&
-    call_root="$(bash "$bin/script-rules.sh" "$plugin_root" </dev/null 2>/dev/null | awk -F'\t' '$1 == "root" { print $2; exit }')"
+  call_root="$(cd "$plugin_root" 2>/dev/null && pwd -P)"
   case "$call_root" in ""|*[!A-Za-z0-9/._@+-]*) ;; *)
     {
       echo

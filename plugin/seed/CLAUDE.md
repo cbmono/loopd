@@ -33,13 +33,12 @@ exists: that file is bundle-local, reached by its absolute bundle path.** **Call
 one command per call, by its absolute path** — no `VAR=` path, `$(…)`, `~` or
 `; echo "EXIT=$?"`: a permission rule matches the command text, so each re-prompts;
 `/loopd:init` writes the rules that match: exact, one per read-only script of one version
-(auto mode drops a wildcard path), so re-stamp after an update; it removes a plugin rule
-whose root or version is gone; writing scripts (`commit-as.sh`, `answer.sh`, `reply.sh`)
-and other versions are not pre-allowed. A plugin root holding a space matches no rule: the
-session-start context's `Plugin scripts` line names the space-free path. Find the path:
+(auto mode drops a wildcard path), so re-stamp after an update (it drops rules of a gone
+root or version); writing scripts (`commit-as.sh`, `answer.sh`, `reply.sh`) and other
+versions are not pre-allowed. A path with a space matches no rule; use this space-free one:
 
 ```sh
-(cd "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache" && cd -P . && ls -d "$PWD"/*/loopd/*/scripts) | sort -V | tail -1
+(cd -P "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache" && ls -d "$PWD"/*/loopd/*/scripts) | sort -V | tail -1
 <scripts>/commit-as.sh human "<msg>" -- <path>...   # likewise validate-bundle.sh --baseline, pr-body-clearance.sh
 ```
 
