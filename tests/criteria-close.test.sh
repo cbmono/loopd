@@ -21,7 +21,7 @@ if ! "$S/loopd-python" --no-write >/dev/null 2>&1; then
 fi
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/criteria-close.XXXXXX")" || exit 2
 TMP="$(cd "$TMP" && pwd -P)"
-trap '[ -n "${KEEP:-}" ] || rm -rf "$TMP"' EXIT
+trap 'rm -rf "$TMP"' EXIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CACHE_HOME="$TMP/xdg"
 
 GH="$TMP/gh"; mkdir -p "$TMP/bin" "$GH"
