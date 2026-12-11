@@ -1067,7 +1067,15 @@ and ends the pass on it.
   mention. **No tick commits a board page**: the tracked `/board.html` made the path
   contended on every tick. `/loopd:board serve` serves the local file.
 - **The `COST:` footer is one form, `agent-usage.sh fmt`**, which owns it; it carries no
-  model name because the transcript's numbers carry none. A role agent's numbers are on its
+  model name because the transcript's numbers carry none. `tokens` is fresh input + cache
+  writes + output and **excludes cache reads**; `tools` is tool calls and `ms` wall clock.
+  `session-usage.sh --detail` appends the breakdown: `input`, `cache_read` (the re-read
+  context, a long tick's dominant figure), `cache_write`, `output`, `turns` (assistant
+  messages) and `ctx_start`/`ctx_end` (input + cache_read + cache_write of the first and the
+  last message; `<synthetic>` messages skipped, a zero context reads UNKNOWN and drops the
+  breakdown). The breakdown is the tick session's own transcript; when the usage store answers,
+  `tokens` comes from the store and counts children too, so it can exceed input + cache_write +
+  output. `ticks.tsv` keeps `tokens` in column 2 and the breakdown in column 9. A role agent's numbers are on its
   task document as a `* DISPATCH` line instead (`project-manager.md` step 3).
 - **The tick's standing guardrails are its brief**, `skills/dispatch/tick-brief.md`, which
   `tick-spawn.sh` fills; `tests/tick-bg-session.test.sh` asserts each line reaches the

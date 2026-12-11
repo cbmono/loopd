@@ -185,9 +185,10 @@ B="$TMP/bundle"; mkdir -p "$B/.loopd/.tick-cost" "$P/-other"
 DUP="tick-20260101T002000Z-ef56"
 user "Tick id: \`$DUP\`" > "$P/-other/0a1b2c3d-5555-2222-3333-444455556666.jsonl"
 user "Tick id: \`$DUP\`" > "$D/0a1b2c3d-6666-2222-3333-444455556666.jsonl"
-printf '%s\t1\t1\t1\t%s\n' "$TICK" 2026-01-01T00:05:00Z "$IDLE_TICK" 2026-01-01T00:15:00Z \
+printf '%s\t1\t1\t1\t%s\t0\tfull\t-\tinput=3 cache_read=900000 cache_write=40 output=27 turns=12 ctx_start=40000 ctx_end=90000\n' "$IDLE_TICK" 2026-01-01T00:15:00Z > "$B/.loopd/.tick-cost/ticks.tsv"
+printf '%s\t1\t1\t1\t%s\n' "$TICK" 2026-01-01T00:05:00Z \
   "$DUP" 2026-01-01T00:25:00Z tick-20260101T003000Z-none 2026-01-01T00:35:00Z \
-  tick-20251231T000000Z-old0 2025-12-31T00:05:00Z "$TICK" 2026-01-01T00:06:00Z > "$B/.loopd/.tick-cost/ticks.tsv"
+  tick-20251231T000000Z-old0 2025-12-31T00:05:00Z "$TICK" 2026-01-01T00:06:00Z >> "$B/.loopd/.tick-cost/ticks.tsv"
 printf 'tick-20260101T004000Z-pass\t0\t0\t0\t2026-01-01T00:45:00Z\t0\tidle\n' >> "$B/.loopd/.tick-cost/ticks.tsv"
 W="$(bash "$TP" --window 2026-01-01 2026-01-02 --bundle "$B" --projects-dir "$P" --store-dir "$EMPTY")"
 H="$(sed -n 1p <<<"$W")"; F="$(grep '^full ' <<<"$W")"; I="$(grep '^idle ' <<<"$W")"

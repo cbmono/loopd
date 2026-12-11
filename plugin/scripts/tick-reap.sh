@@ -3,7 +3,7 @@
 # finished? Run before every `tick-lock.sh acquire`. Releases the lock only on a COMMITTED
 # ledger close for the lock's minted id, or after closing the entry itself when the session
 # ended without one; then prints that close line, needs-you-block.sh's block unchanged
-# and a COST: line, appends the tick's usage (`unknown` when UNKNOWN), its extra fires and idle|full to AB_TICK_COST/ticks.tsv and the
+# and a COST: line (session-usage.sh --detail's breakdown after the usage form), appends the tick's usage (`unknown` when UNKNOWN), its extra fires and idle|full to AB_TICK_COST/ticks.tsv and the
 # hash of needs-you-block.sh --rows-only to AB_TICK_COST/needs-you.cksum. --quiet (cron, interval /loop): one
 # `reaped: <id> · idle|full[ · outcome][ · facts: …][ · COST: …]` line, the block only when that hash changed (no gh read when not);
 # `facts: …` is the close line's tick-outcome.sh fragment, which a dead tick's close never carries.
@@ -78,7 +78,8 @@ downgrades() {
 }
 
 cost() {
-  local u t="" n="" m=""
+  local u t="" n="" m="" d
+  d="$(bash "$HERE/session-usage.sh" "$session" --detail 2>/dev/null)" || d=""
   if u="$(bash "$HERE/session-usage.sh" "$session" 2>/dev/null)"; then
     t="$(sed -n 's/.* tokens=\([0-9]*\).*/\1/p' <<<"$u")"
     n="$(sed -n 's/.* tools=\([0-9]*\).*/\1/p' <<<"$u")"
@@ -86,8 +87,8 @@ cost() {
     u="$(bash "$HERE/agent-usage.sh" fmt --tokens "$t" --tools "$n" --duration-ms "$m")" || u="usage UNKNOWN"
   else u="usage UNKNOWN"; fi
   [ "$u" = "usage UNKNOWN" ] && t=unknown n=unknown m=unknown
-  record_cost "$inst" "$tick" "$t" "$n" "$m" "${rkind:-full}" "${spawned_why:-}"
-  usage=""; [ "$u" = "usage UNKNOWN" ] || usage="COST: $u"
+  record_cost "$inst" "$tick" "$t" "$n" "$m" "${rkind:-full}" "${spawned_why:-}" "$d"
+  usage=""; [ "$u" = "usage UNKNOWN" ] || usage="COST: $u${d:+ $d}"
 }
 
 pending() { tick_cost_pending "$inst"; }

@@ -84,7 +84,7 @@ reap
 ok "exit 1, the in-progress line first" "$RC:$(head -n1 <<<"$OUT" | grep -c "^tick $ID in progress" | tr -d ' ')" "1:1"
 ok "…tick-wanted is the last line" "$(has "$LAST" 'tick-wanted 0m · cron ')" yes
 ok "…with no rows yet, a 60s base: one to three minutes out" "$(field in | tr -d s | awk '{ print ($1 >= 60 && $1 <= 180) }')" 1
-printf 'a\t1\t1\t60000\tx\t0\tfull\nb\t1\t1\t120000\tx\t0\tfull\nc\t1\t1\t600000\tx\t0\tfull\nd\t1\t1\t1200000\tx\t0\tfull\n' > "$TC/ticks.tsv"
+printf 'a\t1\t1\t60000\tx\t0\tfull\nb\t1\t1\t120000\tx\t0\tfull\nc\t1\t1\t600000\tx\t0\tfull\t-\tinput=3 cache_read=900000 cache_write=40 output=27 turns=12 ctx_start=40000 ctx_end=90000\nd\t1\t1\t1200000\tx\t0\tfull\n' > "$TC/ticks.tsv"
 for i in 1 2 3 4 5 6 7 8; do printf 'i%s\t1\t1\t1000\tx\t0\tidle\n' "$i"; done >> "$TC/ticks.tsv"
 reap; t=$(( ( $(spawn_epoch) + 600 + 59 ) / 60 * 60 ))
 ok "aimed at spawn + p75 of full rows (600s; eight 1s idle rows ignored)" "$(field cron)" "$(cron_at "$t")"
