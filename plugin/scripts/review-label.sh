@@ -4,8 +4,8 @@
 # A hash labelled on any row is copied, no call; the rest go 25 texts (9,000 chars) a call, 10 calls a run, as
 # `claude -p --model claude-haiku-5-5 --tools "" --strict-mcp-config --mcp-config '{"mcpServers":{}}' --setting-sources ""
 # --disable-slash-commands --no-session-persistence --system-prompt` with CLAUDE_CODE_PLUGIN_DIRS unset: 0 tools, MCP,
-# skills, hooks, user plugins; 1,567 fixed input tokens (CLI 2.1.345, 2026-12-11). A bad item or cause (scrub-check.sh),
-# bad JSON or exit fails the batch; the 3rd failure is `unlabelled: failed`. Labelled or failed ⇒ its text is deleted.
+# skills, hooks, user plugins; 1,609 fixed input tokens (CLI 2.1.345, 2026-12-11). A bad category, bad JSON or exit
+# fails the batch, a cause scrub-check.sh refuses fails its comment; the 3rd failure is `unlabelled: failed`; text deleted.
 # Exit 0 done or locked · 1 a call or write failed · 2 usage · 4 a call over 5,000 input tokens stopped the run.
 # Run by review-harvest.sh under its lock; appends label-usage.tsv. Reasoning: learn-from-pr-reviews/task-002.
 set -uo pipefail
@@ -66,7 +66,7 @@ trap '[ -z "$RUN" ] || kill "$RUN" 2>/dev/null; echo "review-label: stopped at i
 cd "$WORK" && mkdir -p "$LEDGER" || exit 1
 : > "$WORK/labelled"; STARTED=1
 
-shards() { cat "$LEDGER"/*.jsonl 2>/dev/null; }
+shards() { local f; for f in "$LEDGER"/*.jsonl; do [ ! -e "$f" ] || cat "$f" || return 1; done; }
 apply() {
   local f
   for f in "$LEDGER"/*.jsonl; do
@@ -96,19 +96,17 @@ PROMPT="You label code-review comments. The user message is a JSON array of {id,
 Answer with a JSON array only, one {\"id\", \"category\", \"generic\", \"cause\"} per id:
 - category: exactly one name from the list below.
 - generic: true only when the cause lies in the AI agent tooling that wrote the change (its instructions, scripts or review loop), not in this codebase.
-- cause: one plain-English line of at most 120 characters saying what went wrong, with no names, logins, repository or organisation names, URLs, file paths, slashes, code or identifiers.
+- cause: one plain-English line of at most 120 characters, in plain ASCII (straight quotes, no dashes or symbols), saying what went wrong, with no names of people, products, repositories or organisations, no logins, URLs, file names, paths, slashes, dotted words, CamelCase, code or identifiers.
 Categories:
 $(grep -v '^#' "$TAX")"
 
-batch_ok() {
+answer_ok() {
   jq -e --slurpfile ids "$WORK/ids" --argjson cats "$CATS" '
     (.result | sub("^\\s*```(json)?\\s*"; "") | sub("\\s*```\\s*$"; "") | fromjson) as $a
     | ($a | type) == "array" and ([$a[].id] | sort) == ($ids[0] | sort)
-      and all($a[]; (.category as $c | any($cats[]; . == $c)) and (.generic | type) == "boolean"
-        and (.cause | type) == "string" and (.cause | length) > 0 and (.cause | length) <= 120
-        and (.cause | test("[[:cntrl:]]") | not))' "$WORK/out" >/dev/null 2>&1 || return 1
-  jq -c '.result | sub("^\\s*```(json)?\\s*"; "") | sub("\\s*```\\s*$"; "") | fromjson | .[]' "$WORK/out" > "$WORK/items" || return 1
-  jq -r .cause "$WORK/items" | bash "$HERE/scrub-check.sh" --lines ${DENY[@]+"${DENY[@]}"} >/dev/null
+      and all($a[]; (.category as $c | any($cats[]; . == $c)) and (.generic | type) == "boolean" and (.cause | type) == "string")' \
+    "$WORK/out" >/dev/null 2>&1 || return 1
+  jq -c '.result | sub("^\\s*```(json)?\\s*"; "") | sub("\\s*```\\s*$"; "") | fromjson | sort_by(.id) | .[]' "$WORK/out" > "$WORK/items"
 }
 
 rc=0
@@ -124,7 +122,8 @@ while [ -s "$WORK/pending" ] && [ "$CALLS" -lt "$MAX_CALLS" ]; do
   DENY=()
   while IFS= read -r w; do DENY+=(--deny "$w"); done < <(shards | jq -Rr --rawfile b "$WORK/batch" \
     '($b | split("\n") | map(select(. != "") | split("\t")[0] | {(.): true}) | add // {}) as $h
-    | fromjson? | objects | select($h[.hash // ""]) | ((.repo // "" | split("/")[]), (.login // "" | sub("\\[bot\\]$"; "")))' | sort -u)
+    | fromjson? | objects | select($h[.hash // ""]) | ((.repo // "" | split("/")[]), (.login // "" | sub("\\[bot\\]$"; "")))'
+    jq -r '.[].text' "$WORK/in" | grep -oE '@[A-Za-z0-9][A-Za-z0-9_-]*' | sed 's/^@//' | sort -u)
   env -u CLAUDE_CODE_PLUGIN_DIRS claude -p --model "$MODEL" --tools "" --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
     --setting-sources "" --disable-slash-commands --no-session-persistence --output-format json --system-prompt "$PROMPT" \
     < "$WORK/in" > "$WORK/out" 2>/dev/null & RUN=$!
@@ -133,18 +132,29 @@ while [ -s "$WORK/pending" ] && [ "$CALLS" -lt "$MAX_CALLS" ]; do
   out_t="$(jq '.usage.output_tokens // 0' "$WORK/out" 2>/dev/null)"
   [[ "$in_t" =~ ^[0-9]+$ ]] || in_t=0; [[ "$out_t" =~ ^[0-9]+$ ]] || out_t=0
   IN=$((IN + in_t)); OUT=$((OUT + out_t))
-  if [ "$crc" -eq 0 ] && jq -e '.is_error != true' "$WORK/out" >/dev/null 2>&1 && batch_ok; then
-    jq -n --rawfile b "$WORK/batch" --slurpfile items "$WORK/items" '($b | split("\n") | map(select(. != "") | split("\t")[0])) as $hs
-      | [$items[] | {($hs[.id - 1]): {label: .category, generic, cause}}] | add' > "$WORK/patch"
+  : > "$WORK/bad"; : > "$WORK/patch.l"
+  if [ "$crc" -eq 0 ] && jq -e '.is_error != true' "$WORK/out" >/dev/null 2>&1 && answer_ok; then
+    jq -r 'if (.cause | length) < 1 or (.cause | length) > 120 then "length" elif (.cause | test("[[:cntrl:]]")) then "cntrl" else "ok" end' \
+      "$WORK/items" > "$WORK/pre"
+    jq -r '.cause | gsub("[[:cntrl:]]"; " ")' "$WORK/items" | bash "$HERE/scrub-check.sh" --lines ${DENY[@]+"${DENY[@]}"} > "$WORK/scrub"
+    paste "$WORK/pre" "$WORK/scrub" "$WORK/batch" | awk -F'\t' -v b="$WORK/bad" -v l="$WORK/patch.l" \
+      '$1 == "ok" && $2 == "ok" { print NR > l; next } { print $3 "\t" $4 > b }'
+    jq -n --rawfile b "$WORK/batch" --rawfile keep "$WORK/patch.l" --slurpfile items "$WORK/items" '
+      ($b | split("\n") | map(select(. != "") | split("\t")[0])) as $hs | ($keep | split("\n") | map(select(. != "") | tonumber)) as $k
+      | [$items[] | select(.id as $i | any($k[]; . == $i)) | {($hs[.id - 1]): {label: .category, generic, cause}}] | add // {}' > "$WORK/patch"
     apply "$WORK/patch" || { echo "review-label: writing labels failed" >&2; exit 1; }
     jq -r 'keys[]' "$WORK/patch" >> "$WORK/labelled"; forget "$WORK/patch"
     echo "review-label: call $CALLS labelled $(jq length "$WORK/patch") text(s)"
   else
+    cp "$WORK/batch" "$WORK/bad"
+    echo "review-label: call $CALLS failed (exit $crc or an unusable answer)" >&2
+  fi
+  if [ -s "$WORK/bad" ]; then
     jq -Rn --argjson max "$MAX_TRIES" '[inputs | select(. != "") | split("\t") | {(.[0]): (((.[1] | tonumber) + 1) as $t
-      | if $t >= $max then {tries: $t, unlabelled: "failed"} else {tries: $t} end)}] | add' "$WORK/batch" > "$WORK/patch"
+      | if $t >= $max then {tries: $t, unlabelled: "failed"} else {tries: $t} end)}] | add' "$WORK/bad" > "$WORK/patch"
     apply "$WORK/patch" || { echo "review-label: writing retry counts failed" >&2; exit 1; }
     jq '[to_entries[] | select(.value.unlabelled == "failed") | {(.key): true}] | add // {}' "$WORK/patch" > "$WORK/failed"; forget "$WORK/failed"
-    echo "review-label: call $CALLS failed (exit $crc or an unusable answer) — $(wc -l < "$WORK/batch" | tr -d ' ') text(s) unlabelled" >&2; rc=1
+    echo "review-label: call $CALLS left $(wc -l < "$WORK/bad" | tr -d ' ') text(s) unlabelled" >&2; rc=1
   fi
   [ "$in_t" -le "$CEILING" ] || { echo "review-label: call $CALLS took $in_t input tokens, over the $CEILING ceiling — stopped" >&2; exit 4; }
 done

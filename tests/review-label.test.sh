@@ -29,7 +29,10 @@ case "${STUB_MODE:-ok}" in
   json) r='not json at all' ;;
   cat) r="$(jq -c '[.[] | {id, category: "vibes", generic: false, cause: "A plain cause."}]' <<<"$in")" ;;
   scrub) r="$(jq -c '[.[] | {id, category: "tests", generic: false, cause: "See https://example.com for it."}]' <<<"$in")" ;;
-  *) r="$(jq -c --arg c "${STUB_CAT:-tests}" '[.[] | {id, category: $c, generic: (.id == 1), cause: "The branch has no test."}]' <<<"$in")"
+  mixed) r="$(jq -c '[.[] | {id, category: "tests", generic: false, cause: (if .id == 1 then "See evil.xyz for it." else "A plain cause." end)}]' <<<"$in")" ;;
+  mention) r="$(jq -c '[.[] | {id, category: "style", generic: false, cause: "Ask carol before renaming."}]' <<<"$in")" ;;
+  *) r="$(jq -c '[.[] | {id, category: (if (.text | test("test")) then "tests" elif (.text | test("Guard")) then "edge-case" else "style" end),
+       generic: (.id == 1), cause: "The branch has no test."}]' <<<"$in")"
      r="\`\`\`json
 $r
 \`\`\`" ;;
@@ -59,9 +62,9 @@ echo "== labels from the taxonomy, through one stubbed call =="
 bundle 1; add "Add a test for the timeout." 1; add "And for the retry." 1; add "Guard the empty case." 2
 run
 ok "exit 0, one call" "$RC|$(calls)" "0|1"
-ok "every row carries a taxonomy label, a generic flag and a cause" "$(rows | jq -r '[.label, .generic, .cause] | @tsv' | sort | uniq -c | tr -s ' ')" \
-  " 2 tests	false	The branch has no test.
- 1 tests	true	The branch has no test."
+lab() { rows | jq -r --arg h "$(printf '%s' "$1" | sha)" 'select(.hash == $h) | [.label, .generic, .cause] | @tsv'; }
+ok "each row gets its own comment's label, generic flag and cause" "$(lab "Add a test for the timeout.")|$(lab "And for the retry.")|$(lab "Guard the empty case.")" \
+  "tests	true	The branch has no test.|style	false	The branch has no test.|edge-case	false	The branch has no test."
 ok "the call is Haiku with no tools, MCP, settings, skills or plugin dirs" \
   "$(grep -o '\[--model\] \[claude-haiku-5-5\]\|\[--tools\] \[\]\|\[--strict-mcp-config\]\|\[--setting-sources\] \[\]\|\[--disable-slash-commands\]\|plugin-dirs=unset' "$TMP/calls" | sort | tr '\n' ' ')" \
   "[--disable-slash-commands] [--model] [claude-haiku-5-5] [--setting-sources] [] [--strict-mcp-config] [--tools] [] plugin-dirs=unset "
@@ -93,6 +96,18 @@ ok "the third failure marks the batch unlabelled: failed" "$(rows | jq -r '[.lab
 ok "…and deletes its texts" "$(texts)" 0
 : > "$TMP/calls"; run
 ok "…a failed row is never sent again" "$RC|$(calls)" "0|0"
+bundle mixed; add "Rename this." 1; add "Split this." 1; add "Guard that." 1
+STUB_MODE=mixed run
+ok "a refused cause fails only its comment: exit 1, two labelled, one tries 1" "$RC|$(rows | jq -r '[.label, .tries] | @tsv' | sort | tr '\n' ' ')|$(texts)" \
+  "1|	1 tests	 tests	 |1"
+bundle mention; add "Per @carol, rename this." 1; add "Rename that." 1
+STUB_MODE=mention run
+ok "a login named inside a comment is refused in its cause" "$(lab "Per @carol, rename this." | cut -f1)|$(rows | jq -r 'select(.tries == 1) | .tries' | grep -c . | tr -d ' ')" "|2"
+bundle mention2; add "Rename that." 1
+STUB_MODE=mention run
+ok "…the same cause passes when no comment names that login" "$RC|$(lab "Rename that." | cut -f1)" "0|style"
+bundle empty; rm -rf "$B/.loopd/review-ledger"; run
+ok "a bundle with no ledger shard: exit 0, nothing to label" "$RC|$(grep -c 'nothing to label' <<<"$OUT" | tr -d ' ')" "0|1"
 
 echo "== bounds: 25 texts a call, 10 calls a run, 5,000 input tokens a call =="
 bundle 3; for i in $(seq 1 260); do add "Comment number $i." "$i"; done
@@ -139,7 +154,19 @@ ok "…and named on stderr" "$(grep -c 'review-label.sh exit 1' <<<"$OUT" | tr -
 echo "== scrub-check.sh =="
 sc() { printf '%s' "$1" | bash "$SCRUB" "${@:2}"; echo "$?"; }
 ok "a plain cause is clean" "$(sc 'The branch has no test for the empty case.')" 0
-ok "a URL" "$(sc 'See example.com for the rule.')" "url
+ok "a URL or IP" "$(sc 'See https://x for it.')|$(sc 'Calls 10.0.0.1 directly.')" "url
+1|url
+1"
+ok "a host, file name or member: a dot between word characters" \
+  "$(sc 'See evil.xyz for details.')|$(sc 'index.html lacks a doctype.')|$(sc 'config.timeout is never read.')" "path
+1|path
+1|path
+1"
+ok "e.g., i.e. and a decimal stay clean" "$(sc 'A 1.5 s delay, e.g. on retry, i.e. always.')" 0
+ok "PascalCase" "$(sc 'UserService skips the retry.')" "code
+1"
+ok "--lines: one verdict per line" "$(printf 'Fine.\nSee x.io\n' | bash "$SCRUB" --lines; echo "$?")" "ok
+path
 1"
 ok "a path" "$(sc 'The helper in lib/util is duplicated.')" "path
 1"

@@ -1507,8 +1507,9 @@ exit changes no harvest exit, no tick exit and no merge. Run alone, it takes the
 
 - **The taxonomy**: `plugin/data/review-taxonomy.txt`, 12 categories plus `other`. A change is
   a PR. Each label also carries `generic` (the cause is loopd's tooling, not the codebase) and
-  a `cause` of at most 120 characters that `scrub-check.sh` passes: ASCII only, no URL, path, login, code,
-  and none of the batch's repo, org or reviewer logins.
+  a `cause` of at most 120 characters that `scrub-check.sh` passes: ASCII only; no URL, IP, path,
+  dotted word (a host, file or member; `e.g.`, `i.e.` and decimals pass), login, code or CamelCase;
+  and none of the batch's repo, org, reviewer logins or logins its comments `@`-mention.
 - **The cache**: a hash labelled on any row is copied to the rest at **0 calls**.
 - **The call**: at most **25 texts and 9,000 characters** a call, **10 calls a run**, oldest first:
 
@@ -1521,12 +1522,13 @@ exit changes no harvest exit, no tick exit and no merge. Run alone, it takes the
   Measured on CLI 2.1.345, 2026-12-11: 0 tools, 0 MCP servers, 0 skills, 0 hook events and no
   user plugin (`--setting-sources ""` drops them; without it the same call loaded 16 plugins,
   fired 30 hook events and cost 12,921 input tokens). Only the CLI's built-in plugins remain.
-  **Fixed input: 1,567 tokens a call** (the taxonomy prompt, an empty batch); a 4-comment
-  batch took 1,515 to 1,517. `--bare` is not used: it reads only `ANTHROPIC_API_KEY`, never the
+  **Fixed input: 1,609 tokens a call** (the taxonomy prompt, an empty batch); a 5-comment
+  batch took 1,616. `--bare` is not used: it reads only `ANTHROPIC_API_KEY`, never the
   login. A call over **5,000 input tokens** stops the run (exit 4).
-- **A failure is never a guess**: a non-zero exit, malformed JSON, a category outside the file
-  or a cause the scrub refuses fails the whole batch; its rows get `tries`, and the third
-  failure marks them `"unlabelled": "failed"`, never sent again.
+- **A failure is never a guess**: a non-zero exit, malformed JSON or a category outside the
+  file fails the whole batch; a cause the scrub refuses, or over 120 characters, fails only its
+  comment. A failed row gets `tries`, and the third failure marks it `"unlabelled": "failed"`,
+  never sent again.
 - **The text**: deleted from `.loopd/.review-text/` once its label, or its `failed` mark, is written.
 - **The measurement**: each run appends `<ISO 8601> <prs> <calls> <input> <output>` to the
   tracked `.loopd/review-ledger/label-usage.tsv` (`prs`: distinct PRs a call labelled, so a
