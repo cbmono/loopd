@@ -150,12 +150,25 @@ run bg-pm-tick "$S6" p1 "$PM" Bash "bash /p/scripts/tick-end.sh close --summary 
 run bg-pm-tick "$S6" p1 "$PM" Bash "bash /p/scripts/tick-end.sh close --summary \"\$(make test)\"" "$INST"; ok "past the cap: a substitution in the summary denied" "$(verdict)" deny
 run bg-pm-tick "$S6" p1 "$PM" Bash "bash /p/scripts/tick-lock.sh release" "$INST"; ok "past the cap: any other script denied" "$(verdict)" deny
 run bg-pm-tick "$S6" p1 "$PM" Edit "$TASKDOC" "$INST"; ok "past the cap: Edit denied" "$(verdict)" deny
+ML="$(printf '%s \\\n  %s \\\n  %s' "/p/scripts/tick-end.sh close --tick 2026-12-11T00:00:00Z --summary \"refined task-1; dispatched task-2\"" \
+  '--message "chore(tick): close 2026-12-11T00:00:00Z" --tokens 10 --tools 2 --duration-ms 30' '-- projects/p/tasks/task-001.md AWAITING.md')"
+run bg-pm-tick "$S6" p1 "$PM" Bash "$ML" "$INST"; ok "past the cap: project-manager.md's multi-line close allowed" "$(verdict)" allowed
+run bg-pm-tick "$S6" p1 "$PM" Bash "$(printf '/p/scripts/tick-end.sh close --summary x \\\n  && make test')" "$INST"
+ok "past the cap: a continuation chaining more work denied" "$(verdict)" deny
+run bg-pm-tick "$S6" p1 "$PM" Bash "$(printf '/p/scripts/tick-end.sh close --summary x\\\\\nmake test')" "$INST"
+ok "past the cap: an escaped backslash before a real newline denied" "$(verdict)" deny
 ok "one tick-cap line in control.log, however many refusals" "$(grep -c "	tick-cap	$S6	" "$CTL/control.log")" 1
 S7=11111111-aaaa-4bbb-8ccc-000000000007
 run bg-pm-tick "$S7" p1 "$PM" Bash "make test" "$INST"; ok "another tick session counts from 1" "$(verdict)" allowed
 run bg-pm-tick "$S7" p1 otherplugin:project-manager Bash "make test" "$INST"
 for rep in 1 2 3 4; do run bg-pm-tick "$S7" p1 otherplugin:project-manager Bash "make test" "$INST"; done
 ok "another plugin's project-manager: never capped" "$OUT" ""
+S8=11111111-aaaa-4bbb-8ccc-000000000008
+printf '{"maxTickToolCalls":1000}\n' > "$INST/instance.config.json"
+jq --arg s "$S8" --arg t "$PM" '.session_id = $s | .hook_event_name = "PreToolUse" | .tool_name = "Bash" | .agent_type = $t
+  | .tool_input = {command: "ls"}' "$FIX/bg-pm-tick.PreToolUse.Bash.json" > "$TMP/par"
+for i in $(seq 1 100); do CLAUDE_PROJECT_DIR="$INST" bash "$HOOK" < "$TMP/par" >/dev/null 2>&1 & done; wait
+ok "100 parallel calls count 100: no count is lost" "$(wc -c < "$CTL/agents.d/$S8.tickcalls" | tr -d ' ')" 100
 printf '{"maxTickToolCalls":null}\n' > "$INST/instance.config.json"
 run bg-pm-tick "$S6" p1 "$PM" Bash "make test" "$INST"; ok "null reads as absent: the cap is off" "$OUT" ""
 
