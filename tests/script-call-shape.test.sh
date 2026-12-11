@@ -5,9 +5,10 @@
 # call whose path is a variable (plugin/seed/CLAUDE.md's old `AB="$(ls -d …)"; "$AB/x.sh"`),
 # a `~` path, or one chained to `$?` (Claude Code 2.1.284, task-016). On 2.1.332 no rule
 # matched a path holding a space; `Bash(<space-free abs path>/<version>/scripts/<name>.sh *)`
-# did, the form every root gets per read-only script, since auto mode drops a wildcard path. `${CLAUDE_PLUGIN_ROOT}` is the one placeholder allowed, in the
-# plain call form only. Scans plugin/{skills,tick-steps,agents,seed}/**/*.md,
-# plugin/hooks/hooks.json and the companion AUTONOMY.md; there is no plugin/commands/.
+# did, the form every root gets per read-only script, since auto mode drops a wildcard path.
+# `${CLAUDE_PLUGIN_ROOT}` is the one placeholder allowed, in the plain call form only. Scans
+# plugin/{skills,tick-steps,agents,seed}/**/*.md, plugin/hooks/hooks.json and the companion
+# AUTONOMY.md; there is no plugin/commands/.
 # Then the tick brief built from a spaced symlinked root names the space-free real path.
 set -uo pipefail
 
