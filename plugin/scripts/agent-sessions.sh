@@ -102,12 +102,13 @@ cur_profile() { local d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; (cd "$d" 2>/dev/n
 readable() { # <dir> -> 0 the current profile, or one this user alone controls outside any git work tree
   local d me; [ -d "$1" ] && [ -r "$1" ] && [ -x "$1" ] && d="$(cd "$1" && pwd -P)" || return 1
   [ "$d" = "$(cur_profile)" ] && return 0
-  me="$(id -u)"
-  [ -z "$(find "$d" -maxdepth 1 \( ! -user "$me" -o ! -type l \( -perm -g+w -o -perm -o+w \) \) -print 2>/dev/null)" ] \
+  local bad; me="$(id -u)"
+  bad="$(find "$d" -maxdepth 1 \( ! -user "$me" -o ! -type l \( -perm -g+w -o -perm -o+w \) \) -print 2>/dev/null)" && [ -z "$bad" ] \
     && ! git -C "$d" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 1
   while [ "$d" != / ]; do
     d="$(dirname "$d")"
-    [ -z "$(find "$d" -maxdepth 0 \( \( ! -user 0 ! -user "$me" \) -o \( \( -perm -g+w -o -perm -o+w \) ! -perm -1000 \) \) -print 2>/dev/null)" ] || return 1
+    bad="$(find "$d" -maxdepth 0 \( \( ! -user 0 ! -user "$me" \) -o \( \( -perm -g+w -o -perm -o+w \) ! -perm -1000 \) \) -print 2>/dev/null)" \
+      && [ -z "$bad" ] || return 1
   done
 }
 recorded_profile() { # <task-doc|lock> -> its `session_profile:`, or nothing
