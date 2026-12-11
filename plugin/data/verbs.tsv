@@ -8,6 +8,7 @@ render	agent	-
 export	agent	-
 reviewer	agent	-
 slack	agent	-
+criteria-owners	agent	-
 promote	human	promote.sh
 answer	human	answer.sh
 unblock	human	unblock.sh
