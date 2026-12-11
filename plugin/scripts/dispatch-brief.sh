@@ -4,8 +4,8 @@
 # one line telling the agent to draft the missing doc); `## Effort`, the files/LOC/turns
 # budget; `## Commit attribution` and `## PR title`, the resolved `commitAttribution` and
 # `ticketPrefix`; `## Scratch`, a directory this task alone owns; `## Deliverables`, the
-# project's non-code paths and its `project.md`; `## Signature`, the role-signature.sh call with this bundle;
-# and `## Knowledge`, kb-select.sh's 1-5 Finding rows.
+# project's non-code paths and its `project.md`; `## Signature`, the role-signature.sh call with this bundle,
+# on the space-free real root when the plugin root has a space; and `## Knowledge`, kb-select.sh's 1-5 Finding rows.
 # Usage: dispatch-brief.sh <task-doc> [--instance <bundle>]. Exit: 0 printed, 2 cannot
 # answer (no task doc, unreadable frontmatter). Never fails a dispatch — an absent config
 # key falls back to the documented default. Reasoning: ai-bridge-next/task-017 (bands),
@@ -221,9 +221,18 @@ printf 'Project decisions: %s/project.md — a choice that departs from one of i
 
 # An agent runs in a target-repo worktree, where the helper cannot find ownerGithubUser
 # unless it is handed the bundle.
+CALL="$BIN"; CALL_NOTE=""
+case "$BIN" in *[[:space:]]*)
+  r="$(bash "$BIN/script-rules.sh" "${BIN%/scripts}" </dev/null 2>/dev/null | awk -F'\t' '$1 == "root" { print $2; exit }')"
+  case "$r" in ""|*[!A-Za-z0-9/._@+-]*) ;; *)
+    CALL="$r/scripts"
+    CALL_NOTE="$(printf 'Your prompt shows the plugin root with a space no allow rule matches: call every plugin script through `%s/` instead.' "$CALL")" ;;
+  esac ;;
+esac
 printf '\n%s\n\n' "$SIGNATURE_HEADING"
 printf 'End every PR comment and review you post with the line this prints, as its last visible line, with no blank line before it (an okf-verdict trailer still goes after it). Not on a PR body, not on a bare `@coderabbitai review` or the repo'"'"'s configured `reviewers` trigger:\n'
-printf '`%s/role-signature.sh <your-role> --instance %s`\n' "$BIN" "${INSTANCE:-<bundle>}"
+printf '`%s/role-signature.sh <your-role> --instance %s`\n' "$CALL" "${INSTANCE:-<bundle>}"
+[ -z "$CALL_NOTE" ] || printf '%s\n' "$CALL_NOTE"
 
 printf '\n%s\n\n' "$KNOWLEDGE_HEADING"
 bash "$BIN/kb-select.sh" "$TASK" ${INSTANCE:+--instance "$INSTANCE"}

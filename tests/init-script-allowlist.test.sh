@@ -3,7 +3,7 @@
 # init-script-allowlist.test.sh — plugin/scripts/init-bundle.sh writes one exact-version rule
 # per read-only script into .claude/settings.local.json, on the logical plugin root (§1-§7), or
 # its space-free real path when the root has whitespace (§8-§14); never a wildcard inside a path.
-# A plugin rule that matches nothing is a note (§16). The plugin is copied to a cache-shaped path
+# A rule under a gone root or version is removed, any other foreign rule a note (§16). The plugin is copied to a cache-shaped path
 # under a fixture HOME, because the rule is derived from where the running init lives.
 # Reasoning: task-016.
 set -uo pipefail
@@ -137,6 +137,7 @@ ln -s "$TMP/home/.claude/plugins" "$SPD/plugins"
 SP="$SPD/plugins/cache/mk/${PN}"
 HAND1='Bash(git status)'; HAND2="Bash($MK/9.9.8/scripts/bundle-paths.sh)"
 HAND3="Bash($TMP/home/.claude/plugins/cache/other/${PN}/*/scripts/*)"
+mkdir -p "$TMP/home/.claude/plugins/cache/other/${PN}/9.9.2"
 OLD_SP1="Bash($SP/*/scripts/*)"; OLD_SP2="Bash(bash $SP/*/scripts/*)"
 OLD_MK2="Bash(bash $MK/*/scripts/*)"; OLD_V="$(rule 9.9.8 bundle-paths.sh)"; OLD_W="$(rule 9.9.8 commit-as.sh)"
 
@@ -235,26 +236,41 @@ for via in "python3" "jq only"; do
   ok "unreadable, $via: the stamp warns" "$(grep -c 'script allowlist not written: no safe edit' "$TMP/out" | tr -d ' ')" 1
 done
 
-echo "== 16. a plugin rule that matches nothing is a note, never removed =="
+echo "== 16. a rule under a gone root or version is removed; any other foreign rule is a note =="
 GONE="/nonexistent-$$/.claude/plugins/cache/mk/${PN}/9.9.5"
-mkdir -p "$TMP/home/.claude/plugins/cache/other/${PN}/9.9.2"
 OTH="$TMP/home/.claude/plugins/cache/other/${PN}"
+SPG="$TMP/home/Library/Application Support/gone/plugins/cache/mk/${PN}"
 U1="Bash($GONE/scripts/bundle-paths.sh *)"; U2="Bash(bash $GONE/scripts/bundle-paths.sh *)"
 U3="Bash($OTH/9.9.1/scripts/bundle-paths.sh *)"; LIVE="Bash($OTH/9.9.2/scripts/bundle-paths.sh *)"
+SPA="Bash($SPG/9.9.5/scripts/bundle-paths.sh *)"; SPW="Bash($SPG/*/scripts/*)"
+QU="Bash(\"$OTH/9.9.1/scripts/bundle-paths.sh\" *)"; TI="Bash(~/.claude/plugins/cache/mk/${PN}/9.9.5/scripts/bundle-paths.sh *)"
+HO="Bash(\$HOME/.claude/plugins/cache/mk/${PN}/9.9.5/scripts/bundle-paths.sh *)"; WL="Bash($OTH/*/scripts/bundle-paths.sh *)"
 YO="Bash(/nonexistent-$$/.claude/plugins/cache/mk/${PN}-yolo/1.0.0/scripts/yolo-promote.sh *)"
-I="$TMP/i16"; L="$I/.claude/settings.local.json"; mkfile "$L" "$U1" "$U2" "$U3" "$LIVE" "$YO" "$(rule 9.9.8 bundle-paths.sh)"
+I="$TMP/i16"; L="$I/.claude/settings.local.json"
+mkfile "$L" "$U1" "$U2" "$U3" "$SPA" "$SPW" "$LIVE" "$QU" "$TI" "$HO" "$WL" "$YO" "$(rule 9.9.8 bundle-paths.sh)"
+SR="$(allow "$L" | bash "$MK/9.9.9/scripts/script-rules.sh" "$MK/9.9.9")"
+ok "script-rules.sh: gone = U1 U2 U3 spaced-absent spaced-wild" "$(printf '%s\n' "$SR" | grep -c '^gone	')" 5
+ok "…gone carries its root/version path" "$(printf '%s\n' "$SR" | grep -cxF "$(printf 'gone\t%s\t%s' "$OTH/9.9.1" "$U3")")" 1
+for r in "$QU" "$TI" "$HO" "$WL"; do
+  ok "unowned, not gone: ${r#"$TMP"}" "$(printf '%s\n' "$SR" | awk -F'\t' -v r="$r" '$3 == r { print $1 }')" unowned
+done
 stamp "$MK/9.9.9" "$I"
 NOTE='plugin rule(s) under %s/ match nothing: remove from permissions.allow in .claude/settings.local.json'
-ok "absent foreign root: one note with its count" "$(grep -cxF "  note  2 $(printf "$NOTE" "$GONE")" "$TMP/out" | tr -d ' ')" 1
-ok "foreign older version: one note" "$(grep -cxF "  note  1 $(printf "$NOTE" "$OTH/9.9.1")" "$TMP/out" | tr -d ' ')" 1
-ok "two notes in all: a live foreign version and the yolo rule are not reported" "$(grep -c '^  note  .*match nothing: remove' "$TMP/out" | tr -d ' ')" 2
-for r in "$U1" "$U2" "$U3" "$LIVE" "$YO"; do ok "kept: ${r#"$TMP"}" "$(allow "$L" | grep -cxF -- "$r")" 1; done
-ok "own-prefix older version removed" "$(allow "$L" | grep -cxF -- "$(rule 9.9.8 bundle-paths.sh)")/$(grep -c '^  removed ' "$TMP/out" | tr -d ' ')" 0/1
-mkfile "$L" "$U3" "$(rule 9.10.0 merge-queue.sh)"; stamp "$MK/9.9.9" "$I"
-ok "beside a newer rule: the note still prints, before the keep" \
-  "$(grep -E -e '^  note  .*match nothing: remove' -e '^  keep  .*names a newer' "$TMP/out" | awk '{ printf "%s,", $1 }')" "note,keep,"
-cp "$LIST" "$TMP/list"; rm "$LIST"; stamp "$MK/9.9.9" "$I"; cp "$TMP/list" "$LIST"
-ok "a missing list: the note still prints" "$(grep -c '^  note  .*match nothing: remove' "$TMP/out" | tr -d ' ')/$(grep -c 'script-classes.txt is missing' "$TMP/out" | tr -d ' ')" 1/1
+for r in "$U1" "$U2" "$U3" "$SPA" "$SPW"; do
+  ok "removed, one line: ${r#"$TMP"}" "$(allow "$L" | grep -cxF -- "$r")/$(grep -cxF "  removed $r" "$TMP/out" | tr -d ' ')" 0/1
+done
+for r in "$LIVE" "$QU" "$TI" "$HO" "$WL" "$YO"; do ok "kept: ${r#"$TMP"}" "$(allow "$L" | grep -cxF -- "$r")" 1; done
+ok "wild with a live version: a note" "$(grep -cxF "  note  1 $(printf "$NOTE" "$OTH/*")" "$TMP/out" | tr -d ' ')" 1
+ok "own-prefix older version removed too" "$(allow "$L" | grep -cxF -- "$(rule 9.9.8 bundle-paths.sh)")/$(grep -c '^  removed ' "$TMP/out" | tr -d ' ')" 0/6
+mkfile "$L" "$U3" "$WL" "$(rule 9.10.0 merge-queue.sh)"; stamp "$MK/9.9.9" "$I"
+ok "beside a newer rule: note, keep, then the gone rule removed" \
+  "$(grep -E -e '^  note  .*match nothing: remove' -e '^  keep  .*names a newer' -e '^  removed ' "$TMP/out" | awk '{ printf "%s,", $1 }')" "note,keep,removed,"
+ok "…and the newer rule kept" "$(allow "$L" | grep -cxF -- "$(rule 9.10.0 merge-queue.sh)")/$(allow "$L" | grep -cxF -- "$U3")" 1/0
+mkfile "$L" "$U3" "$WL"; cp "$LIST" "$TMP/list"; rm "$LIST"; stamp "$MK/9.9.9" "$I"; cp "$TMP/list" "$LIST"
+ok "a missing list: the note prints and the gone rule is removed" "$(grep -c '^  note  .*match nothing: remove' "$TMP/out" | tr -d ' ')/$(grep -c 'script-classes.txt is missing' "$TMP/out" | tr -d ' ')/$(allow "$L" | grep -cxF -- "$U3")" 1/1/0
+mkfile "$L" "$U3"; cp "$L" "$TMP/before"; stamp "$MK/9.9.9" "$I" "$STUB:$NOPJ"
+ok "no python3 or jq: file byte-identical, the gone rule named for a by-hand removal" \
+  "$(yn cmp -s "$TMP/before" "$L")/$(sed -n '/Remove from permissions.allow/,$p' "$TMP/out" | grep -cxF "          $U3" | tr -d ' ')" yes/1
 fi
 
 echo

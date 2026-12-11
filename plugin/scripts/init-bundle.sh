@@ -1003,7 +1003,7 @@ EOF
 # rule is an absolute $HOME path: one exact-version rule per read-only script of
 # data/script-classes.txt, as script-rules.sh derives them for welcome.sh check too. Auto mode
 # drops a rule with a wildcard inside its path, so the version-wild pair an older stamp wrote is
-# removed. docs/operations.md -> "Per-instance settings".
+# removed, as is any loopd rule whose root or version is gone. docs/operations.md -> "Per-instance settings".
 AL_FILE="$TARGET/.claude/settings.local.json"
 if command -v python3 >/dev/null 2>&1 || command -v jq >/dev/null 2>&1; then
   al_have="$(bg_list "$AL_FILE" allow)" || al_have=""
@@ -1023,10 +1023,12 @@ elif [ "$al_rc" = 0 ] || [ "$al_rc" = 5 ]; then
   al_want="$(printf '%s\n' "$al_out" | awk -F'\t' '$1 == "want" { print $2 }')"
   al_newer="$(printf '%s\n' "$al_out" | awk -F'\t' '$1 == "newer" { print $2 }')"
   al_stale="$(printf '%s\n' "$al_out" | awk -F'\t' '$1 == "stale" { print $2 }')"
+  al_gone="$(printf '%s\n' "$al_out" | awk -F'\t' '$1 == "gone" { print $3 }')"
   al_missing="$(printf '%s\n' "$al_want" | H="$al_have" awk '
     BEGIN { n = split(ENVIRON["H"], h, "\n"); for (i = 1; i <= n; i++) got[h[i]] = 1 }
     NF && !($0 in got)')"
   al_tmp="$AL_FILE.allow.$$"
+  al_add=""; al_rm="$al_gone"; al_chk=""
   if [ "$al_rc" = 5 ]; then
     echo "  warn  script allowlist not changed: $AL_ROOT/data/script-classes.txt is missing, empty, unparseable or names a script that is not there." >&2
   elif [ -n "$al_newer" ]; then
@@ -1034,15 +1036,19 @@ elif [ "$al_rc" = 0 ] || [ "$al_rc" = 5 ]; then
     printf '%s\n' "$al_newer" | sed 's/^/          /'
   elif [ -z "$al_missing$al_stale" ]; then
     echo "  keep  script allowlist (.claude/settings.local.json already has the $al_ver rules)"
+  else
+    al_add="$al_missing"; al_rm="$(printf '%s\n' "$al_stale" "$al_gone" | awk NF)"; al_chk="$al_want"
+  fi
+  if [ -z "$al_add$al_rm" ]; then :
   elif ! command -v python3 >/dev/null 2>&1 && ! command -v jq >/dev/null 2>&1; then
     echo "  warn  script allowlist not changed: editing .claude/settings.local.json needs python3 or jq, and neither is here." >&2
-    printf '%s\n' "$al_stale" | awk 'NF { if (!h++) print "        Remove from permissions.allow by hand:"; print "          " $0 }' >&2
-    printf '%s\n' "$al_missing" | awk 'NF { if (!h++) print "        Add to permissions.allow by hand:"; print "          " $0 }' >&2
-  elif [ ! -L "$AL_FILE" ] && mkdir -p "$TARGET/.claude" && bg_write_json "$al_missing" "$al_stale" > "$al_tmp" \
-       && bg_verify "$al_tmp" "$al_want" "$al_stale" && mv "$al_tmp" "$AL_FILE" \
-       && bg_verify "$AL_FILE" "$al_want" "$al_stale"; then
-    echo "  wrote script allowlist into .claude/settings.local.json: $(printf '%s\n' "$al_missing" | grep -c .) read-only script rule(s) on $AL_ROOT/scripts/"
-    printf '%s\n' "$al_stale" | awk 'NF { print "  removed " $0 }'
+    printf '%s\n' "$al_rm" | awk 'NF { if (!h++) print "        Remove from permissions.allow by hand:"; print "          " $0 }' >&2
+    printf '%s\n' "$al_add" | awk 'NF { if (!h++) print "        Add to permissions.allow by hand:"; print "          " $0 }' >&2
+  elif [ ! -L "$AL_FILE" ] && mkdir -p "$TARGET/.claude" && bg_write_json "$al_add" "$al_rm" > "$al_tmp" \
+       && bg_verify "$al_tmp" "$al_chk" "$al_rm" && mv "$al_tmp" "$AL_FILE" \
+       && bg_verify "$AL_FILE" "$al_chk" "$al_rm"; then
+    [ -z "$al_chk" ] || echo "  wrote script allowlist into .claude/settings.local.json: $(printf '%s\n' "$al_add" | grep -c .) read-only script rule(s) on $AL_ROOT/scripts/"
+    printf '%s\n' "$al_rm" | awk 'NF { print "  removed " $0 }'
   else
     rm -f "$al_tmp"
     echo "  warn  script allowlist not written: no safe edit of $AL_FILE (it must parse as JSON)." >&2

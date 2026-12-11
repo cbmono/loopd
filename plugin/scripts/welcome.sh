@@ -1166,7 +1166,8 @@ PY
 # plugin root, and settings.local.json, the one file 1e edits, holds none of the ones it
 # replaces. `script-rules.sh` derives both for the stamp and for this row.
 # `/<plugin>:update` re-stamps only the bundle it ran in, so every other bundle reads stale at
-# its next session start. Never writes; a rule that matches nothing is a note, never removed.
+# its next session start. Never writes; a rule under a gone root is a warn a stamp removes, and
+# any other rule that matches nothing is a note.
 check_script_rules() {
   local y=0 r=0 yr yrc=0
   _warned=0
@@ -1193,7 +1194,7 @@ PY
 }
 _check_script_rules() {
   _warned=0
-  local have local_have out rc ver absent stale n_want n_absent n_stale
+  local have local_have out rc ver absent stale n_want n_absent n_stale gone n_gone at
   [ -f "$BIN/script-rules.sh" ] || return 0
   if ! command -v python3 >/dev/null 2>&1; then
     good "script rules: not judged (python3 absent)"
@@ -1227,14 +1228,20 @@ PY
       END { for (i = 1; i <= k; i++) print n[o[i]] "\t" o[i] }' |
       while IFS=$'\t' read -r c p; do
         note "script rules: $c plugin rule(s) under $p/ match nothing: remove from permissions.allow in .claude/settings.local.json"
-      done ;;
+      done
+      gone="$(printf '%s\n' "$out" | awk -F'\t' '$1 == "gone" { n++; p[$2] } END { if (n) { for (k in p) d++; print n "\t" (d == 1 ? k : "") } }')"
+      if [ -n "$gone" ]; then
+        n_gone="${gone%%	*}"; at="${gone#*	}"
+        case "$at" in ""|*[!A-Za-z0-9/._@+-]*) at="" ;; *) at=" under $at/" ;; esac
+        warn "script rules: $n_gone plugin rule(s)$at name a root or version that is gone; /${PLUGIN_NAME}:init $ROOT removes them"
+      fi ;;
   esac
   [ "$rc" != 4 ] || { good "script rules: none to write — the plugin is not a cache install"; return 0; }
-  [ "$rc" = 0 ] || { note "script rules: not judged — script-rules.sh exited $rc (a stamp writes no exact rule either)"; return 0; }
+  [ "$rc" = 0 ] || { note "script rules: not judged — script-rules.sh exited $rc (a stamp writes no exact rule either)"; return "$_warned"; }
   ver="$(printf '%s\n' "$out" | awk -F'\t' '$1 == "root" { n = split($2, p, "/"); print p[n]; exit }')"
   if printf '%s\n' "$out" | grep -q '^newer	'; then
     good "script rules: .claude/settings.local.json holds rules for a later ${PLUGIN_NAME} than $ver; a stamp from here keeps them"
-    return 0
+    return "$_warned"
   fi
   absent="$(printf '%s\n' "$out" | H="$have" awk -F'\t' '
     BEGIN { n = split(ENVIRON["H"], h, "\n"); for (i = 1; i <= n; i++) got[h[i]] = 1 }
@@ -1244,7 +1251,7 @@ PY
   n_absent="$(printf '%s\n' "$absent" | grep -c .)"; n_stale="$(printf '%s\n' "$stale" | grep -c .)"
   if [ "$n_absent" -eq 0 ] && [ "$n_stale" -eq 0 ]; then
     good "script rules: all $n_want read-only script rules for $ver are allowed"
-    return 0
+    return "$_warned"
   fi
   warn "script rules: $n_absent of $n_want read-only script rules for $ver are absent and $n_stale stale one(s) remain in .claude/settings.local.json"
   printf '%s\n' "$absent" | awk 'NF { print "    absent  " $0 }'

@@ -1778,7 +1778,8 @@ its path**: auto mode, which every tick runs in, drops such a rule at session st
 `Bash(<cache>/<marketplace>/loopd/*/scripts/*)` and its `bash ` twin that earlier stamps wrote
 are removed, one `removed` line each. The cost, on a space-free root that had the pair: the
 `writing` scripts (`commit-as.sh`, `answer.sh`, `reply.sh` …) are the classifier's again, and
-a rule names one version, so **every bundle needs a re-stamp after a plugin update**.
+a rule names one version, so **every bundle needs a re-stamp after a plugin update**, which
+also removes the rules a gone root or version left (`gone`, below).
 Measured on Claude Code 2.1.284 (task-016): a rule matches the command text, so it covers
 `<abs>/scripts/x.sh args` and never a `~` path, a `$(…)`-derived path, a `; echo "EXIT=$?"`
 tail, or a rule mixing a mid-pattern `*` with `:*` — `…/scripts/*.sh:*` matches nothing at all.
@@ -1795,15 +1796,23 @@ rule naming another version — keeps the old ones and warns on a missing, empty
 list, writes nothing when the path still holds whitespace, `' $ & ; #` or a rule wildcard
 `* ? [`, never replaces rules naming a newer version, never rewrites a settings file it cannot
 read, and needs `python3` or `jq` — without both it warns, leaves the file and prints the edit.
-**A `loopd` rule on another prefix that matches nothing** — its `<cache>/<marketplace>/loopd/<version>`
-is no directory or holds whitespace or `*` (an absent profile, a gone version) — is never
-removed: the stamp and `/loopd:welcome check` print one `note` per root and version with a
-count and the edit, `remove from permissions.allow in .claude/settings.local.json`.
+**A `loopd` rule on another prefix whose root or version is gone** (`gone`) — an absolute
+path with no quote, `~` or `$`, whose exact `<version>` directory is absent, or whose
+whole-segment `*` version has no version directory left (an absent profile, an uninstalled
+version) — is removed by every stamp branch that can edit the file, one `removed` line each,
+and printed as a by-hand edit without `python3` or `jq`; `/loopd:welcome check` reports them as
+a `warn` with the count, naming the path only when it is inside `A-Za-z0-9/._@+-`. Any other
+`loopd` rule on another prefix that matches nothing (`unowned`: a quoted, `~` or `$` path, a
+spaced or wildcard path whose directory exists) is never removed: the stamp and the check print
+one `note` per root and version with a count and the edit, `remove from permissions.allow in
+.claude/settings.local.json`. `loopd-yolo` rules are neither.
 Shipped call sites name `${CLAUDE_PLUGIN_ROOT}` in the plain call form,
 and Claude Code expands it in skill and agent text to the root as loaded, spaces kept (measured
-on 2.1.332). So `tick-spawn.sh` builds the tick brief on the real path and tells the tick to call
-every script through it; a space-free root, or a real path holding any character outside
-`A-Za-z0-9/._@+-`, keeps its logical path. An interactive skill still calls by the spaced root.
+on 2.1.332). So when that root holds whitespace the space-free real path is handed to every
+caller: `tick-spawn.sh` builds the tick brief on it, `dispatch-brief.sh` names it in a role
+agent's `## Signature`, and the SessionStart banner's model-only copy carries a `Plugin scripts`
+line naming it, each telling the session to call every script through it; a space-free root, or
+a real path holding any character outside `A-Za-z0-9/._@+-`, keeps its logical path.
 `script-rules.sh` derives both sets for the stamp and for `/loopd:welcome check`, whose
 `script-rules` row (on the session banner too) names every rule the stamp would add (absent
 from both settings files) or remove (from `settings.local.json`, the one it edits), and writes

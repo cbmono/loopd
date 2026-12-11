@@ -118,7 +118,8 @@ SEED="$REPO/plugin/seed/CLAUDE.md"
 # 17856 -> 17992 (loopd-core/task-011, 2026-12-09). +136 bytes, 2 lines: relay the AWAITING.md queue as needs-you-block.sh prints it, own items under a separate heading (criterion 1). Measured.
 # 17992 -> 18193 (yolo-means-yolo/task-007, 2026-12-11). +209 bytes, 2 lines: the allow rules are exact per read-only script of one version, auto mode drops a wildcard path, re-stamp after an update, writing scripts not pre-allowed; criterion 5 places it here. Measured.
 # 18193 -> 18276 (yolo-means-yolo/task-008, 2026-12-11). +83 bytes, 1 line: a main-session recovery note is answer.sh --note, never a grant; criterion 5 places it here. Measured.
-CEILING=18276
+# 18276 -> 18423 (loopd-core/task-027, 2026-12-11). +147 bytes: a re-stamp drops rules of a gone root or version, and the path recipe resolves the space-free root under CLAUDE_CONFIG_DIR; criteria 3 and 4 place them here. Measured.
+CEILING=18423
 
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-58s (%s)\n' "$1" "$2"; pass=$((pass+1))
