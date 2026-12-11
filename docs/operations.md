@@ -909,6 +909,16 @@ independent review runs on a different, stronger model than the `deep` implement
 orchestrator itself runs on `deep` (opus): plenty for routing, and it ticks often. Retune
 per instance as cost dictates.
 
+**Running the tick on `standard`.** Set `"roleTiers": { "project-manager": "standard" }` in
+`instance.config.local.json` (one machine) or `instance.config.json` (every clone); a partial
+map replaces only that entry, and `tick-spawn.sh` passes the resolved model at the next
+spawn. Never `light`: `haiku` has no auto mode and `tick-spawn.sh` refuses it. The seed stays
+`deep` because a `standard` tick is unmeasured on refine quality. To compare, run
+`scripts/tick-phases.sh --window <from> <to> --bundle .` before and after: its
+`model <alias> full=… tokens_median=… tools_median=…` rows split full ticks by the model that
+ran them. Its `skip full_facts=… all_zero=…` row counts full ticks whose close facts were all
+zero — work `tick-delta.sh check` let through that changed nothing.
+
 Per tick the PM starts from the role's default tier, **bumps a complex build task up**
 toward `deep` (multi-file/service, or heavily-inferred `acceptance_criteria`) — never
 lowering a role already above it, so a `qa-reviewer` stays on `apex` — and **drops a

@@ -893,7 +893,10 @@ reaches it too, and stays until `control.sh clear`, across a resume. Its clock s
 its first `PreToolUse` and restarts only when step 4 runs `control.sh round <session>`
 before a resume: the payload marks no round, and `prompt_id` changes on every wake from
 idle, a background task's notification included (QA on loopd#568). The PM tick and the
-owner's own session are never matched (D1: the tick stays unbounded). Past the cap a role
+owner's own session are never matched by these bounds (D1); the tick has one bound of its own,
+`maxTickToolCalls` (absent ⇒ off, seeded 160): past that many tool calls `agent-control.sh` denies
+everything but `Read`, `Grep`, `Glob` and `tick-end.sh close|record`, so a capped tick still
+closes its ledger entry (loopd-orchestration-cost-and-consistency D18). Past the cap a role
 session may also edit the task document whose `session:` names it, where it records `pr:`.
 
 **Why the child runs in auto mode, and why it used to run in `bypassPermissions`.**

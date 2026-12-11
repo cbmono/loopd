@@ -90,6 +90,10 @@ spawned high
 ok "spawn exits 0" "$?" 0
 ok "flags: --bg --agent ${PN}:project-manager --permission-mode auto --model --effort" "$(cat "$ST/flags")" \
    "--bg --agent ${PN}:project-manager --permission-mode auto --model opus --effort high"
+ok "no listing flag: --strict-mcp-config and --disable-slash-commands measured 0 saved (task-014)" \
+   "$(has "$(cat "$ST/flags")" '--strict-mcp-config')/$(has "$(cat "$ST/flags")" '--disable-slash-commands')" no/no
+ok "--print shows that spawn line" \
+   "$(bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --print 2>/dev/null | sed -n "1s/^cd [^ ]* && claude \([^']*\) '.*/\1/p")" "$(cat "$ST/flags")"
 ok "it runs in the bundle root" "$(cat "$ST/cwd")" "$B"
 ok "the lock records the full session id" "$(grep -c "^session: $SID\$" "$B/.loopd/.tick-lock" | tr -d ' ')" 1
 spawned

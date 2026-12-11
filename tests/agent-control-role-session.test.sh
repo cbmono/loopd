@@ -135,5 +135,29 @@ ok "roster gains the subagent's agent_id, not its session" "$(awk -F'\t' '$1=="s
 old "$CTL/agents.d/sub-1.started"
 run subagent "$S2" p1 general-purpose Edit "$TASKDOC"; ok "a subagent past the cap may not edit a task doc" "$(verdict)" deny
 
+echo "== maxTickToolCalls: the tick is denied past its cap, and may still close (D18)"
+S6=11111111-aaaa-4bbb-8ccc-000000000006; PM="${RT%%:*}:project-manager"
+printf '{"maxRepeatedToolCalls":3,"maxAgentMinutes":45,"maxTickToolCalls":3}\n' > "$INST/instance.config.json"
+for c in "git status" "ls" "make lint"; do run bg-pm-tick "$S6" p1 "$PM" Bash "$c" "$INST"; done
+ok "calls 1-3 allowed at maxTickToolCalls=3" "$(verdict)" allowed
+run bg-pm-tick "$S6" p1 "$PM" Bash "make test" "$INST"; ok "call 4 denied" "$(verdict)" deny
+ok "…by the tick cap" "$(reason | grep -c 'TICK CAP')" 1
+run bg-pm-tick "$S6" p1 "$PM" Read "$INST/CLAUDE.md" "$INST"; ok "past the cap: Read allowed" "$(verdict)" allowed
+run bg-pm-tick "$S6" p1 "$PM" Bash "cd $INST && bash /p/scripts/tick-end.sh close --tick 2026-12-11T00:00:00Z --summary \"did (a); left b\"" "$INST"
+ok "past the cap: tick-end.sh close allowed" "$(verdict)" allowed
+run bg-pm-tick "$S6" p1 "$PM" Bash "bash '/a b/scripts/tick-end.sh' record" "$INST"; ok "past the cap: tick-end.sh record allowed" "$(verdict)" allowed
+run bg-pm-tick "$S6" p1 "$PM" Bash "bash /p/scripts/tick-end.sh close --summary x && make test" "$INST"; ok "past the cap: close chained to more work denied" "$(verdict)" deny
+run bg-pm-tick "$S6" p1 "$PM" Bash "bash /p/scripts/tick-end.sh close --summary \"\$(make test)\"" "$INST"; ok "past the cap: a substitution in the summary denied" "$(verdict)" deny
+run bg-pm-tick "$S6" p1 "$PM" Bash "bash /p/scripts/tick-lock.sh release" "$INST"; ok "past the cap: any other script denied" "$(verdict)" deny
+run bg-pm-tick "$S6" p1 "$PM" Edit "$TASKDOC" "$INST"; ok "past the cap: Edit denied" "$(verdict)" deny
+ok "one tick-cap line in control.log, however many refusals" "$(grep -c "	tick-cap	$S6	" "$CTL/control.log")" 1
+S7=11111111-aaaa-4bbb-8ccc-000000000007
+run bg-pm-tick "$S7" p1 "$PM" Bash "make test" "$INST"; ok "another tick session counts from 1" "$(verdict)" allowed
+run bg-pm-tick "$S7" p1 otherplugin:project-manager Bash "make test" "$INST"
+for rep in 1 2 3 4; do run bg-pm-tick "$S7" p1 otherplugin:project-manager Bash "make test" "$INST"; done
+ok "another plugin's project-manager: never capped" "$OUT" ""
+printf '{"maxTickToolCalls":null}\n' > "$INST/instance.config.json"
+run bg-pm-tick "$S6" p1 "$PM" Bash "make test" "$INST"; ok "null reads as absent: the cap is off" "$OUT" ""
+
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

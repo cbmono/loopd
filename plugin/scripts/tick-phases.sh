@@ -4,7 +4,8 @@
 # nearest row only takes the last single-phase message's, none is UNKNOWN. A message's cache write moves to the
 # one before it, the first's to first_write=; <phase>.cost = tokens + cached / CACHE_READ_DIV. Children join their
 # Agent call's phase by toolUseId; store = phases + first_write + children, transcript = phases + first_write.
-# --window: an `idle` row with tokens 0 is an idle pass (`passes=`); `launcher` sums the /loopd:dispatch sessions. turns= is distinct message.id.
+# --window: an `idle` row with tokens 0 is an idle pass (`passes=`); `launcher` sums the /loopd:dispatch sessions; `skip`
+# counts closes whose facts are all zero; `model` is per-model medians of full ticks.tsv rows. turns= is distinct message.id.
 #   tick-phases.sh <transcript> [--store-dir <dir>] [--no-split]
 #   tick-phases.sh --window <from> <to> --bundle <root> [--projects-dir <dir>] [--store-dir <dir>] [--no-split]
 # Every line carries format=FORMAT, so a pre-format window reads as format-less.
@@ -147,7 +148,7 @@ PHASE_NAMES="entry refine dispatch-monitor reflect render UNKNOWN"
 CACHE_READ_DIV=10
 FORMAT=2
 
-usage() { sed -n '8,9p' "$0" >&2; exit 3; }
+usage() { sed -n '9,10p' "$0" >&2; exit 3; }
 unknown() { printf 'tick-phases UNKNOWN%s\n' "${1:+ ($1)}"; exit 1; }
 
 cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
@@ -367,3 +368,29 @@ while IFS= read -r f; do
        c: (map(.u.cache_read_input_tokens // 0) | add)}' "$f" 2>/dev/null
 done < "$TMP/cands" | jq -rs --argjson div "$CACHE_READ_DIV" --arg fmt "$FORMAT" '(map(.t) | add // 0) as $t | (map(.c) | add // 0) as $c
   | "launcher sessions=\(length) tokens=\($t) cached=\($c) cost=\($t + ($c - $c % $div) / $div) format=\($fmt)"'
+
+# The skip baseline: full ticks whose close facts are all numeric, and how many of those are all zero.
+cat "$bundle/$AB_LEDGER_DIR"/*.md "$bundle/$AB_LEDGER" 2>/dev/null | awk -v a="$from" -v b="$to" -v fmt="$FORMAT" '
+  /^\* TICK [^ ]+ by .* close: .* · facts: / && $3 >= a && $3 < b {
+    f = $0; sub(/.* · facts: /, "", f); sub(/ · usage .*/, "", f); num = 1; zero = 1; k = 0
+    for (i = split(f, w, " "); i >= 1; i--) if (index(w[i], "=")) { k++; v = substr(w[i], index(w[i], "=") + 1)
+      if (v !~ /^[0-9]+$/) num = 0; else if (v + 0) zero = 0 }
+    if (k && num) { n++; z += zero } }
+  END { printf "skip full_facts=%d all_zero=%d format=%s\n", n, z, fmt }'
+
+# Per model: median ticks.tsv tokens (column 2) and tool calls (column 3) of full rows; the model is the
+# transcript first assistant turn's, `unknown` without exactly one transcript.
+awk -F'\t' -v a="$from" -v b="$to" '$1 ~ /^tick-/ && $5 >= a && $5 < b && $7 == "full" && $2 ~ /^[0-9]+$/ && !s[$1]++ { print $1, $2, $3 }' \
+  "$rows" 2>/dev/null | while read -r id tok tools; do
+    hits="$(awk -F'\t' -v id="$id" '$1 == id { print $2 }' "$TMP/index")"; m=unknown
+    if [ "$(printf '%s' "$hits" | grep -c .)" -eq 1 ]; then
+      m="$(grep -m1 '"type":"assistant"' "$hits" 2>/dev/null | sed -n 's/.*"model":"\([A-Za-z0-9._-]*\)".*/\1/p')"; m="${m:-unknown}"
+    fi
+    printf '%s %s %s\n' "$m" "$tok" "$tools"
+  done | sort -k1,1 | awk -v fmt="$FORMAT" '
+    function med(x, n,   i, j, t) { for (i = 2; i <= n; i++) { t = x[i]; for (j = i - 1; j >= 1 && x[j] > t; j--) x[j + 1] = x[j]; x[j + 1] = t }
+      return n % 2 ? x[(n + 1) / 2] : int((x[n / 2] + x[n / 2 + 1]) / 2 + 0.5) }
+    function out() { if (n) printf "model %s full=%d tokens_median=%d tools_median=%d format=%s\n", m, n, med(T, n), med(C, n), fmt }
+    $1 != m { out(); m = $1; n = 0; delete T; delete C }
+    { n++; T[n] = $2; C[n] = ($3 ~ /^[0-9]+$/ ? $3 : 0) }
+    END { out() }'
