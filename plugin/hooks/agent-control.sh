@@ -37,7 +37,7 @@
 # linked worktree — how the tick dispatches a role agent. It carries `agent_type` and no
 # `agent_id` (measured on 2.1.325, tests/fixtures/hook-payloads/), so it is matched on all
 # of: no `agent_id`; `agent_type` `<this plugin>:<role>` naming an agent this plugin ships,
-# other than `project-manager` (the tick stays unbounded, bg-role-agent-guards D1); and a
+# other than `project-manager` (which only `maxTickToolCalls` bounds — the tick's call cap, below); and a
 # CLAUDE_PROJECT_DIR that is not itself a bundle, i.e. the bundle was reached through
 # `.git/loopd-bundle`. Its `session_id` then stands in for `agent_id` everywhere — the
 # roster, the counters, the directives — which a role session may use because it has no
@@ -418,6 +418,7 @@ CAP_SCAN='
       | if $m.hd then (if ($m.b | split("\n") | any(. == $m.t)) then "(" else "MSG" end)
         elif $m.dq then (if ($m.dq | test("\\$\\(|`")) then "(" else ($m.dq[1:-1] | safe) end)
         elif $m.sq then ($m.sq[1:-1] | safe)
+        elif $fold and $m.esc == "\\\n" then " "
         else "\\" end)
   | [splits("&&|;|\n") | gsub("(^|[ \t])2>&1(?=[ \t]|$)"; " ") | sub("^\\s+"; "") | sub("\\s+$"; "")
      | select(. != "")] as $segs
@@ -430,7 +431,7 @@ cap_allows() {
     Edit|Write|MultiEdit) [ "$role_session" = 1 ] && cap_task_doc; return ;;
     *) return 1 ;;
   esac
-  printf '%s' "$payload" | jq -e --arg ok "$CAP_ALLOW_BASH" "$CAP_SCAN" >/dev/null 2>&1
+  printf '%s' "$payload" | jq -e --arg ok "$CAP_ALLOW_BASH" --argjson fold false "$CAP_SCAN" >/dev/null 2>&1
 }
 
 cap_task_doc() {
@@ -445,6 +446,37 @@ cap_task_doc() {
   s="$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit }
             /^session:/ { sub(/^session:[[:space:]]*/, ""); gsub(/["\047\r ]/, ""); print; exit }' "$f" 2>/dev/null)"
   [ -n "$s" ] && [ "$s" = "$session_id" ]
+}
+
+# ------------------------------------------------------------ the tick's call cap
+# `maxTickToolCalls` (tracked; absent ⇒ off) bounds a top-level `<plugin>:project-manager` session's
+# tool calls (bg-role-agent-guards D1 overridden by loopd-orchestration-cost-and-consistency D18). Past it
+# only Read, Grep, Glob and a Bash of `cd` and `tick-end.sh close|record` run (an unquoted line continuation
+# folds), so a capped tick closes.
+TICK_ALLOW_BASH='^(cd +[^ ]+|(bash +)?([^ ]*/)?tick-end\.sh +(close|record))([[:space:]]|$)'
+tick_cap() {
+  local cfg="$root/instance.config.json" c="" n f k="" body
+  [ "${hook_event:-PreToolUse}" = PreToolUse ] || return 0
+  IFS= read -r -d '' c < "$cfg" 2>/dev/null || true
+  case "$c" in *'"maxTickToolCalls"'*) ;; *) return 0 ;; esac
+  case "$session_id" in ''|*[!A-Za-z0-9._-]*) return 0 ;; esac
+  [ "${#session_id}" -le 64 ] || return 0
+  [ "${agent_type%:*}" = "$(jq -r '.name // ""' "$(dirname "$0")/../.claude-plugin/plugin.json" 2>/dev/null)" ] || return 0
+  n="$(jq -r '.maxTickToolCalls // "off" | tostring' "$cfg" 2>/dev/null)" || n=off
+  case "$n" in ''|*[!0-9]*|0) return 0 ;; esac
+  f="$AGENTSTATE/$session_id.tickcalls"
+  mkdir -p "$AGENTSTATE" 2>/dev/null || true
+  printf x >> "$f" 2>/dev/null || return 0
+  IFS= read -r -d '' k < "$f" 2>/dev/null || true
+  k="${#k}"
+  [ "$k" -gt "$n" ] || return 0
+  case "$tool_name" in
+    Read|Grep|Glob) return 0 ;;
+    Bash) printf '%s' "$payload" | jq -e --arg ok "$TICK_ALLOW_BASH" --argjson fold true "$CAP_SCAN" >/dev/null 2>&1 && return 0 ;;
+  esac
+  [ -e "$f.logged" ] || { : > "$f.logged"; note tick-cap "$session_id" "$agent_type" "$tool_name" "calls=$k limit=$n"; } 2>/dev/null
+  body="TICK CAP: this tick has made $k tool calls and maxTickToolCalls is $n, so $tool_name is refused. Close now: run tick-end.sh close with a summary of what this tick did and what it left, then tick-end.sh record. Still allowed: Read, Grep, Glob, and a Bash made only of cd and tick-end.sh close|record, the summary in single quotes. Do not start new work and do not work around this."
+  jq -n --arg r "$body" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
 }
 
 role_round_start() {
@@ -719,7 +751,8 @@ esac
 role_session=0
 if [ -z "$agent_id" ]; then
   case "$agent_type" in ?*:?*) ;; *) exit 0 ;; esac
-  case "${agent_type##*:}" in project-manager|*[!A-Za-z0-9_-]*) exit 0 ;; esac
+  [ "${agent_type##*:}" != project-manager ] || { tick_cap; exit 0; }
+  case "${agent_type##*:}" in *[!A-Za-z0-9_-]*) exit 0 ;; esac
   [ -f "$(dirname "$0")/../agents/${agent_type##*:}.md" ] || exit 0
   [ ! -f "${CLAUDE_PROJECT_DIR:-$PWD}/instance.config.json" ] || exit 0
   case "$session_id" in ''|*[!A-Za-z0-9._-]*) exit 0 ;; esac

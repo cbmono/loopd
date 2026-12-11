@@ -73,6 +73,8 @@
     "continueAfterDays": {"type": ["integer"], "absent": null, "file": "tracked"},
     "closeAfterDays": {"type": ["integer"], "absent": 5, "file": "tracked"},
     "maxRepeatedToolCalls": {"type": ["integer"], "absent": null, "file": "either"},
+    "maxTickToolCalls": {"type": ["integer"], "absent": null, "file": "tracked",
+      "doc": {"absent": "off: the tick session makes as many tool calls as it needs", "note": "past it `agent-control.sh` lets the tick only read and run `tick-end.sh close` or `record`; seeded 160"}},
     "stuckSignature": {"type": ["boolean", "object"], "absent": null, "file": "either"},
     "agentBudget": {"type": ["object", "boolean"], "absent": null, "file": "either"},
     "maxAgentMinutes": {"type": ["integer"], "absent": 45, "file": "either"},

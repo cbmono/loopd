@@ -218,7 +218,29 @@ lmsg() { jq -nc --arg id "$1" --arg t "$2" --argjson o "$3" '{type: "assistant",
 W="$(bash "$TP" --window 2026-01-01 2026-01-02 --bundle "$B" --projects-dir "$P" --store-dir "$EMPTY")"
 ok "window: launcher row, this bundle's /loopd:dispatch session, in-window messages once each" \
   "$(grep '^launcher ' <<<"$W")" "launcher sessions=1 tokens=31 cached=10 cost=32 format=2"
-ok "window: every printed line carries format=2"       "$(grep -c ' format=2$' <<<"$W")/$(wc -l <<<"$W" | tr -d ' ')" 4/4
+ok "window: every printed line carries format=2"       "$(grep -c ' format=2$' <<<"$W")/$(wc -l <<<"$W" | tr -d ' ')" 6/6
+
+B6="$TMP/b6"; P6="$TMP/p6"; mkdir -p "$B6/.loopd/.tick-cost" "$B6/.loopd/log" "$P6/-work"
+{ printf '* TICK 2026-01-01T00:10:00Z by x close: idle work · facts: dispatched=0 done=0 cancelled=0 merged=0 refined=0\n'
+  printf '* TICK 2026-01-01T00:20:00Z by x close: did · facts: dispatched=1 [p/task-1] done=0 cancelled=0 merged=0 (tick 0, attribution unknown 0) refined=0 · usage tokens=5 tools=2 ms=1\n'
+  printf '* TICK 2026-01-01T00:30:00Z by x close: lost · facts: dispatched=unknown done=unknown cancelled=unknown merged=unknown refined=unknown\n'
+  printf '* TICK 2026-01-01T00:40:00Z by x close: no facts here\n'
+  printf '* TICK 2025-12-31T00:10:00Z by x close: earlier · facts: dispatched=0 done=0 cancelled=0 merged=0 refined=0\n'
+} > "$B6/.loopd/log/2026-01.md"
+mt() { { user "Tick id: \`$1\`"; jq -nc --arg m "$2" '{type: "assistant", message: {id: "m1", model: $m, usage: {input_tokens: 1}, content: []}}'; } > "$P6/-work/0a1b2c3d-$3-2222-3333-444455556666.jsonl"; }
+mt tick-20260101T000100Z-ma01 claude-test-1 d001; mt tick-20260101T000200Z-ma02 claude-test-1 d002
+mt tick-20260101T000300Z-ma03 claude-test-1 d003; mt tick-20260101T000400Z-mb01 claude-test-2 d004
+mt tick-20260101T000500Z-mb02 claude-test-2 d005
+printf '%s\t%s\t%s\t1\t2026-01-01T00:%s:00Z\t0\t%s\n' tick-20260101T000100Z-ma01 100 10 01 full \
+  tick-20260101T000200Z-ma02 300 30 02 full tick-20260101T000300Z-ma03 200 20 03 full \
+  tick-20260101T000400Z-mb01 40 4 04 full tick-20260101T000500Z-mb02 5000 500 05 idle \
+  tick-20260101T000600Z-none 7 1 06 full > "$B6/.loopd/.tick-cost/ticks.tsv"
+W="$(bash "$TP" --window 2026-01-01 2026-01-02 --bundle "$B6" --projects-dir "$P6" --store-dir "$EMPTY")"
+ok "skip: closes with numeric facts in the window, and the all-zero ones" "$(grep '^skip ' <<<"$W")" "skip full_facts=2 all_zero=1 format=2"
+ok "model: median tokens and tool calls of full rows, by the transcript's model" "$(grep '^model claude-test-1 ' <<<"$W")" \
+  "model claude-test-1 full=3 tokens_median=200 tools_median=20 format=2"
+ok "model: an idle row is left out" "$(grep '^model claude-test-2 ' <<<"$W")" "model claude-test-2 full=1 tokens_median=40 tools_median=4 format=2"
+ok "model: a full row with no transcript is unknown" "$(grep '^model unknown ' <<<"$W")" "model unknown full=1 tokens_median=7 tools_median=1 format=2"
 
 ROWS_SID="0a1b2c3d-aaaa-2222-3333-444455556666"
 row_case() { # <command> <phase it lands in, after a render message>
