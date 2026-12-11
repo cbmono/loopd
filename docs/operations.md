@@ -1459,6 +1459,42 @@ window is under the 1,000-result cap, so a large org still gets a full count.
 - **It cannot see** a PR in a private repo the token cannot read, a PR whose custom footer
   was changed after it merged and that has no criteria heading, or a body edited to drop both.
 
+### The review ledger: every merged PR's review comments
+
+```sh
+plugin/scripts/review-harvest.sh [--instance <bundle>] [--repo <o>/<r>]
+```
+
+`tick-end.sh close` starts it **detached** after a committed close whose facts name a merge
+(`merged=` above 0; never on `--dry-run`), never waits for it and ignores its exit, so it
+costs the tick nothing and a failure holds no merge. Run it by hand at any time.
+
+- **What it reads**: for `--repo`, else every task's and project's `target_repo` plus
+  `defaultRepo`, the merged PRs past the repo's cursor, oldest first, **at most 50 a run**,
+  and each PR's reviews, inline and issue comments through paginated `gh api` reads.
+- **What it keeps**: every reviewer — humans, bots, CodeRabbit, and each `resolve-reviewer.sh`
+  names. It drops a bare trigger (`@coderabbitai review` and every configured trigger), an
+  empty body, CodeRabbit's walkthrough, summary, rate-limit and skip notices, and the PR
+  author's own comments unless they carry an `okf-verdict` trailer. A repeated text on one PR
+  is stored once.
+- **The ledger**: `.loopd/review-ledger/<YYYY-MM of the merge>.jsonl`, tracked, one row per
+  comment — PR URL, repo, login, type (`human`, `bot`, `coderabbit`, `qa`, `declared`; the
+  login decides `coderabbit` before any trailer), the authoring role (the `assignee:` of the
+  task whose `branch:` is the PR's head, else `human`), the source and the sha256 of the
+  whitespace-normalised text. No comment text and no email.
+- **The text**: `.loopd/.review-text/<hash>.txt`, gitignored and self-ignoring, cut at 4,000
+  characters, kept until it is labelled. Past **2,000** texts the oldest are deleted and their
+  rows marked `"unlabelled": "dropped"`.
+- **The cursor**: `.loopd/review-ledger/cursor.tsv`, `<repo> <mergedAt> <number>` per repo,
+  advanced after each PR's shard write succeeds — a missed fire or a failed run is caught up
+  on the next one.
+- **The lock**: `.loopd/.review-harvest.lock`, a directory holding the runner's pid. Held by a
+  live process ⇒ exit 0, nothing done; a dead pid, or no pid after 10 minutes, is taken over.
+- **The bound**: a run stops itself at **30 minutes**, killing an in-flight `gh` read and releasing
+  its lock; the cursor keeps what it wrote.
+- Exit 0 done or locked · 1 a read or write failed (the cursor stays at the last written PR) ·
+  2 usage. The harvest writes and never commits.
+
 ### Merging on the override: the reason is read off the PR
 
 Whether to override at all is [autonomy.md](autonomy.md#under-quota-starvation-the-order-is-fixed--and-the-override-is-the-last-step-not-the-first)

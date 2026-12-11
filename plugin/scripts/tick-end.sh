@@ -8,6 +8,7 @@
 #   written · 3 the commit failed, close line written · 4 a pull conflict, rebase aborted, not pushed · 5 the push
 #   was rejected twice · 6 the rest landed but a `partial:` line names a step that did not · 9 usage. Every
 #   `partial:` line is printed before any exit after the first step.
+# After a committed close whose facts name a merge, review-harvest.sh starts detached, never awaited, its exit ignored.
 # record exit: 0 recorded or skipped · 2 not recorded, carry on · 9 usage. Reasoning: loopd-orchestration-cost-and-consistency/task-006.
 set -uo pipefail
 unset CDPATH
@@ -46,11 +47,14 @@ if [ "$verb" = record ]; then
 fi
 
 [ -n "$tick" ] && [ "$summary_set" -eq 1 ] || usage
-partial=()
+partial=(); merged=0; committed=0
+harvest() { [ "$committed" -eq 1 ] && [ "$dry" -eq 0 ] && [ "$merged" -gt 0 ] || return 0
+  nohup bash "$HERE/review-harvest.sh" --instance "$inst" </dev/null >/dev/null 2>&1 & }
 flush() { local p; for p in ${partial[@]+"${partial[@]}"}; do echo "partial: $p"; done; }
-bail() { flush; unpushed_line "$inst"; exit "$1"; }
+bail() { flush; harvest; unpushed_line "$inst"; exit "$1"; }
 out="$(bash "$HERE/tick-outcome.sh" --tick "$tick" --instance "$inst" 2>&1)"
-case "$out" in " · facts: "*) echo "OUTCOME: ${out# · facts: }" ;; *) partial+=("tick-outcome.sh — $(printf '%s' "$out" | tail -n1)") ;; esac
+case "$out" in " · facts: "*) echo "OUTCOME: ${out# · facts: }"
+  merged="$(sed -n 's/.* merged=\([0-9][0-9]*\).*/\1/p' <<<"$out" | head -n1)"; merged="${merged:-0}" ;; *) partial+=("tick-outcome.sh — $(printf '%s' "$out" | tail -n1)") ;; esac
 
 out="$(bash "$HERE/tick-delta.sh" record --close "$summary" --tick "$tick" --instance "$inst" ${usage_args[@]+"${usage_args[@]}"} 2>&1)"; rc=$?
 printf '%s\n' "$out"
@@ -82,10 +86,10 @@ if [ "${#kb[@]}" -gt 0 ]; then
 fi
 out="$( cd "$inst" && bash "$HERE/commit-as.sh" project-manager "$msg" --stage -- "${own[@]}" 2>&1 )" \
   || { echo "tick-end: the commit failed — $(printf '%s' "$out" | tail -n1); $ledger holds the close line, uncommitted"; bail 3; }
-echo "committed: ${own[*]}"
+echo "committed: ${own[*]}"; committed=1
 [ -z "$owed" ] || [ "$dry" -eq 1 ] || rm -f "$owed"
 
-report() { flush; [ "${#partial[@]}" -eq 0 ] || exit 6; exit 0; }
+report() { flush; harvest; [ "${#partial[@]}" -eq 0 ] || exit 6; exit 0; }
 if [ "$dry" -eq 1 ]; then echo "sync: skipped (dry run) — committed locally, nothing pushed"; report; fi
 git -C "$inst" remote get-url origin >/dev/null 2>&1 || report
 branch="$(git -C "$inst" symbolic-ref --short HEAD 2>/dev/null)" || { echo "tick-end: HEAD is detached — nothing pushed"; bail 5; }

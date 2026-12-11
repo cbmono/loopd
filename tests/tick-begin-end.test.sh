@@ -4,7 +4,7 @@
 # defer and its stash pull once the lock is held, the conflict stop with nothing written, tick-lock exits 1-4
 # passed through, the open-entry hold, IDLE, the open line; the close, commit, pull through a stash, one retry
 # on a rejected push, an answer committed under a live tick pushed by the close, the unpushed count, DRY RUN
-# pushing and recording nothing, a partial failure reported, and `record` apart from `close`. Real ledger-fold.sh,
+# pushing and recording nothing, a partial failure reported, `record` apart from `close`, the detached harvest. Real ledger-fold.sh,
 # push-commit.sh and `tick-delta.sh record --close`; stubs for the lock, check, the idle path, outcome, commit-as and kb-sync.
 # Reasoning: loopd-orchestration-cost-and-consistency/task-006.
 set -uo pipefail
@@ -47,7 +47,10 @@ echo "${IDLE_OUT:-idle: 2026-12-06T12:00:00Z — commit .loopd/log/x.md}"; exit 
 EOF
 stub tick-outcome.sh <<'EOF'
 [ "${OUTCOME_RC:-0}" -eq 0 ] || { echo "tick-outcome: stub failure"; exit "$OUTCOME_RC"; }
-echo " · facts: dispatched=0 done=0 cancelled=0 merged=0 refined=0"
+echo " · facts: dispatched=0 done=0 cancelled=0 merged=${MERGED:-0} refined=0"
+EOF
+stub review-harvest.sh <<'EOF'
+sleep 30 & echo "$$ $! $*" > "$TMP/harvest"; wait; exit 1
 EOF
 stub decision-stamp.sh <<'EOF'
 echo tester
@@ -56,6 +59,7 @@ stub kb-sync.sh <<'EOF'
 echo "kb-sync: stub failure" >&2; exit "${KB_RC:-1}"
 EOF
 stub commit-as.sh <<'EOF'
+[ -z "${COMMIT_RC:-}" ] || exit "$COMMIT_RC"
 shift 2; [ "$1" = --stage ] && shift; [ "$1" = -- ] && shift
 git add -- "$@" && git commit -qm "stub commit" -- "$@"
 EOF
@@ -222,6 +226,28 @@ end_close -- knowledge/f.md
 ok "kb-sync fails, pull conflict: exit 4 with the partial line" "$RC|$(has "$OUT" 'partial: kb-sync.sh commit exited 1')" "4|yes"
 fresh; begin; TS="$(open_ts)"; OUTCOME_RC=2 KB_RC=3 end_close -- knowledge/missing.md
 ok "outcome fails, commit fails: exit 3 with the partial line" "$RC|$(has "$OUT" 'partial: tick-outcome.sh — tick-outcome: stub failure')" "3|yes"
+echo "== a close naming a merge starts the harvest detached and never waits for it =="
+started() { [ -s "$TMP/harvest" ] && echo started || echo none; }
+reap() { [ -s "$TMP/harvest" ] && kill $(cut -d' ' -f1,2 "$TMP/harvest") 2>/dev/null; : > "$TMP/harvest"; }
+: > "$TMP/harvest"
+fresh; begin; TS="$(open_ts)"; echo b > "$B/projects/b.md"
+t0=$(date +%s); MERGED=2 end_close -- projects/b.md; dt=$(( $(date +%s) - t0 ))
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -s "$TMP/harvest" ] && break; sleep 0.2; done
+ok "merged=2: exit 0 within 5 s beside a harvest that sleeps 30 s and exits 1" "$RC|$([ "$dt" -lt 5 ] && echo fast || echo "${dt}s")" "0|fast"
+ok "…the harvest was started for this bundle" "$(cut -d' ' -f3- "$TMP/harvest")" "--instance $B"
+ok "…one close line, the summary unchanged" "$(grep -c "^\* TICK $TS by tester close: reflected nothing" "$B/$L")" 1
+reap
+fresh; begin; TS="$(open_ts)"; echo b > "$B/projects/b.md"; end_close -- projects/b.md; sleep 0.5
+ok "merged=0: no harvest" "$RC|$(started)" "0|none"
+fresh; begin; TS="$(open_ts)"; echo b > "$B/projects/b.md"; MERGED=1 end_close --dry-run -- projects/b.md; sleep 0.5
+ok "a dry run: no harvest" "$RC|$(started)" "0|none"
+fresh; begin; TS="$(open_ts)"; echo b > "$B/projects/b.md"; MERGED=1 COMMIT_RC=1 end_close -- projects/b.md; sleep 0.5
+ok "a failed commit naming a merge: exit 3, no harvest" "$RC|$(started)" "3|none"
+mv "$S/review-harvest.sh" "$S/review-harvest.off"
+fresh; begin; TS="$(open_ts)"; echo b > "$B/projects/b.md"; MERGED=1 end_close -- projects/b.md
+ok "a missing harvest: exit 0, one close line" "$RC|$(grep -c " close: reflected nothing" "$B/$L")" "0|1"
+mv "$S/review-harvest.off" "$S/review-harvest.sh"
+
 OUT="$(RECORD_RC=2 bash "$S/tick-end.sh" record --instance "$B" 2>&1)"; RC=$?
 ok "record failure: exit 2, one line" "$RC|$(has "$OUT" 'record: not recorded')" "2|yes"
 OUT="$(bash "$S/tick-end.sh" close --instance "$B" 2>&1)"; RC=$?

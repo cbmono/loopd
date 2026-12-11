@@ -35,6 +35,11 @@ node_modules/
 /.loopd/.pr-cache/
 /.loopd/.tick-cost/
 
+# review-harvest.sh's comment text, kept only until it is labelled, and its lock. Reviewers' text
+# from private repos never reaches git; the metadata ledger beside it, .loopd/review-ledger/, is tracked.
+/.loopd/.review-text/
+/.loopd/.review-harvest.lock
+
 # The board page is DERIVED and never tracked. It used to be committed on every tick that
 # changed something — which made one path contended by every clone of a shared bundle, for
 # a file both of them regenerate in a second. The board is served locally instead:
