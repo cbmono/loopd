@@ -71,7 +71,7 @@ for t in "${tasks[@]}"; do
   was="$(git -C "$root" show "HEAD:$rel" 2>/dev/null | fm status)"
   [ "$was" = draft ] || refuse "$name: status at HEAD is \`${was:-absent}\`, not \`draft\`"
   if [ "$staged" = 1 ]; then
-    change="$(igit diff --cached --no-color --no-renames -U0 HEAD -- ":(top,literal)$rel" 2>/dev/null | grep -E '^[-+]' | grep -vE '^(---|\+\+\+) ')" || \
+    change="$(igit diff --cached --no-color --no-renames -U0 HEAD -- ":(top,literal)$rel" 2>/dev/null | awk 'h && /^[-+]/ { print } /^@@/ { h = 1 }')" || \
       refuse "$name: its staged change could not be read"
     other="$(printf '%s\n' "$change" | grep -vxE '\-status:.*|\+status: ready|\+\* promoted [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z · yolo-promote\.sh|\+(# Notes)?' | head -n1)"
     [ -z "$other" ] && [ "$(grep -c '^-' <<<"$change")" = 1 ] && [ "$(grep -c '^+status: ready$' <<<"$change")" = 1 ] \

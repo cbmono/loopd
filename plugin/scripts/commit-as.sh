@@ -28,6 +28,7 @@
 #   - `-- <path>...`  commit exactly these paths (strongly preferred), or
 #   - `--all-staged`  commit the whole index, an explicit "I checked, it's all mine".
 # `human` is exempt: a person committing interactively can see the index.
+# Every role but `human` may pass git only -q, -n, -s, --no-verify, --allow-empty and --no-edit.
 # Never `git add -A` in a shared instance — stage by explicit path.
 #
 # GENERIC PLUGIN FILE — ships inside the `loopd` plugin; nothing to
@@ -146,6 +147,17 @@ for arg in "$@"; do
     in_touched=0; git_args+=("$arg")
   fi
 done
+
+if [ "$role" != "human" ]; then
+  for arg in ${git_args[@]+"${git_args[@]}"}; do
+    case "$arg" in
+      -q|--quiet|-n|--no-verify|--allow-empty|--no-edit|-s|--signoff) ;;
+      *) echo "error: role '$role' may not pass '$arg' to git commit: only -q, -n, -s," >&2
+         echo "       --no-verify, --allow-empty and --no-edit, which never change what is committed." >&2
+         exit 3 ;;
+    esac
+  done
+fi
 
 if [ "$seen_dashdash" -eq 1 ] && [ "${#paths[@]}" -eq 0 ]; then
   echo "error: '--' given with no paths after it" >&2
@@ -508,26 +520,33 @@ EOF2
   fi
 
   # autonomy: a human-only write (absent reads as gated)
-  if ! pm_list="$(gitx diff --cached --no-renames --diff-filter=AM --name-only -z -- ':(top)projects/*/project.md' | tr '\0' '\n')"; then
+  if ! pm_list="$(gitx diff --cached --no-renames --diff-filter=AMT --name-only -z -- ':(top)projects/*/project.md' | tr '\0' '\n')"; then
     echo "error: could not list staged project files — refusing to commit as role '$role' (fail closed)." >&2
     exit 3
   fi
-  fm_autonomy() { awk 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit } /^autonomy:/ { sub(/^autonomy:[ \t]*/, ""); sub(/[ \t]+#.*/, ""); gsub(/["\047 \r]/, ""); print; exit }' <<<"$1"; }
+  autonomy_sig() { awk 'NR == 1 { print "1:" $0 } { l = tolower($0) } l ~ /^---/ { buf = buf "\n" $0 }
+    l ~ /^[ \t]*["\047]?autonomy["\047]?[ \t]*:/ { printf "%s\n%s", buf, $0; buf = "" }' <<<"$1"; }
+  autonomy_gated() { awk 'tolower($0) ~ /^[ \t]*["\047]?autonomy["\047]?[ \t]*:/ &&
+    $0 !~ /^autonomy:[ \t]*["\047]?gated["\047]?[ \t]*(#.*)?\r?$/ { bad = 1 } END { exit bad }' <<<"$1"; }
   while IFS= read -r pm_file; do
     [ -n "$pm_file" ] || continue
-    blob="$(git show "HEAD:$pm_file" 2>/dev/null)" || blob=""
-    a_head="$(fm_autonomy "$blob")"
+    pm_mode="$(gitx ls-files --stage -- ":(top,literal)$pm_file")" || pm_mode=""
+    case "${pm_mode%% *}" in 100644|100755) ;; *)
+      echo "error: role '$role' may not stage $pm_file as anything but a regular file — a link's" >&2
+      echo "       target decides its autonomy:, so only a human commits it." >&2
+      exit 3 ;;
+    esac
+    head_blob="$(git show "HEAD:$pm_file" 2>/dev/null)" || head_blob=""
     if ! blob="$(gitx show ":$pm_file" 2>/dev/null)"; then
       echo "error: could not read the staged $pm_file — refusing to commit as role '$role' (fail closed)." >&2
       exit 3
     fi
-    a_index="$(fm_autonomy "$blob")"
-    if [ "${a_head:-gated}" != "${a_index:-gated}" ]; then
-      echo "error: role '$role' may not change autonomy: in $pm_file (committed: ${a_head:-gated}," >&2
-      echo "       staged: ${a_index:-gated}). A project's autonomy grants the loop promote, answer" >&2
-      echo "       and merge under yolo, so only a human writes it: commit it as 'human'." >&2
-      exit 3
-    fi
+    [ "$(autonomy_sig "$head_blob")" = "$(autonomy_sig "$blob")" ] && continue
+    autonomy_gated "$head_blob" && autonomy_gated "$blob" && continue
+    echo "error: role '$role' may not change autonomy: in $pm_file, its frontmatter opener or a" >&2
+    echo "       '---' line before it. A project's autonomy grants the loop promote, answer and" >&2
+    echo "       merge under yolo, so only a human writes it: commit it as 'human'." >&2
+    exit 3
   done <<EOF3
 $pm_list
 EOF3
