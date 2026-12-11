@@ -157,6 +157,8 @@ run bg-pm-tick "$S6" p1 "$PM" Bash "$(printf '/p/scripts/tick-end.sh close --sum
 ok "past the cap: a continuation chaining more work denied" "$(verdict)" deny
 run bg-pm-tick "$S6" p1 "$PM" Bash "$(printf '/p/scripts/tick-end.sh close --summary x\\\\\nmake test')" "$INST"
 ok "past the cap: an escaped backslash before a real newline denied" "$(verdict)" deny
+HD="$(printf '%s\n' "/p/scripts/tick-end.sh close --summary \"\$(cat <<'EOF'" 'x\' EOF ')"; make test; echo "$(cat <<'"'EOF'" y EOF ')"')"
+run bg-pm-tick "$S6" p1 "$PM" Bash "$HD" "$INST"; ok "past the cap: a heredoc line ending in a backslash hides no command" "$(verdict)" deny
 ok "one tick-cap line in control.log, however many refusals" "$(grep -c "	tick-cap	$S6	" "$CTL/control.log")" 1
 S7=11111111-aaaa-4bbb-8ccc-000000000007
 run bg-pm-tick "$S7" p1 "$PM" Bash "make test" "$INST"; ok "another tick session counts from 1" "$(verdict)" allowed

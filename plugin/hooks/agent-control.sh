@@ -418,6 +418,7 @@ CAP_SCAN='
       | if $m.hd then (if ($m.b | split("\n") | any(. == $m.t)) then "(" else "MSG" end)
         elif $m.dq then (if ($m.dq | test("\\$\\(|`")) then "(" else ($m.dq[1:-1] | safe) end)
         elif $m.sq then ($m.sq[1:-1] | safe)
+        elif $fold and $m.esc == "\\\n" then " "
         else "\\" end)
   | [splits("&&|;|\n") | gsub("(^|[ \t])2>&1(?=[ \t]|$)"; " ") | sub("^\\s+"; "") | sub("\\s+$"; "")
      | select(. != "")] as $segs
@@ -430,7 +431,7 @@ cap_allows() {
     Edit|Write|MultiEdit) [ "$role_session" = 1 ] && cap_task_doc; return ;;
     *) return 1 ;;
   esac
-  printf '%s' "$payload" | jq -e --arg ok "$CAP_ALLOW_BASH" "$CAP_SCAN" >/dev/null 2>&1
+  printf '%s' "$payload" | jq -e --arg ok "$CAP_ALLOW_BASH" --argjson fold false "$CAP_SCAN" >/dev/null 2>&1
 }
 
 cap_task_doc() {
@@ -450,7 +451,8 @@ cap_task_doc() {
 # ------------------------------------------------------------ the tick's call cap
 # `maxTickToolCalls` (tracked; absent ⇒ off) bounds a top-level `<plugin>:project-manager` session's
 # tool calls (bg-role-agent-guards D1 overridden by loopd-orchestration-cost-and-consistency D18). Past it
-# only Read, Grep, Glob and a Bash of `cd` and `tick-end.sh close|record` run, so a capped tick closes.
+# only Read, Grep, Glob and a Bash of `cd` and `tick-end.sh close|record` run (an unquoted line continuation
+# folds), so a capped tick closes.
 TICK_ALLOW_BASH='^(cd +[^ ]+|(bash +)?([^ ]*/)?tick-end\.sh +(close|record))([[:space:]]|$)'
 tick_cap() {
   local cfg="$root/instance.config.json" c="" n f k="" body
@@ -470,8 +472,7 @@ tick_cap() {
   [ "$k" -gt "$n" ] || return 0
   case "$tool_name" in
     Read|Grep|Glob) return 0 ;;
-    Bash) printf '%s' "$payload" | jq -c '.tool_input.command |= (if type == "string" then gsub("\\\\\n"; " ") else . end)' 2>/dev/null \
-            | jq -e --arg ok "$TICK_ALLOW_BASH" "$CAP_SCAN" >/dev/null 2>&1 && return 0 ;;
+    Bash) printf '%s' "$payload" | jq -e --arg ok "$TICK_ALLOW_BASH" --argjson fold true "$CAP_SCAN" >/dev/null 2>&1 && return 0 ;;
   esac
   [ -e "$f.logged" ] || { : > "$f.logged"; note tick-cap "$session_id" "$agent_type" "$tool_name" "calls=$k limit=$n"; } 2>/dev/null
   body="TICK CAP: this tick has made $k tool calls and maxTickToolCalls is $n, so $tool_name is refused. Close now: run tick-end.sh close with a summary of what this tick did and what it left, then tick-end.sh record. Still allowed: Read, Grep, Glob, and a Bash made only of cd and tick-end.sh close|record, the summary in single quotes. Do not start new work and do not work around this."
