@@ -123,7 +123,9 @@ if [ -n "$extra" ]; then
     rel="-"; link=""
     if [ "$p" != "-" ] && [ -n "$p" ]; then
       case "$p" in "$(pwd -P)"/*) p="${p#"$(pwd -P)"}" ;; /*) ;; *) p="/$p" ;; esac
-      [ -f ".$p" ] || xbad "$xn" "no document at $p"
+      case "$p" in /projects/*.md) ;; *) xbad "$xn" "a target is a document under projects/" ;; esac
+      case "/$p/" in */../*|*/./*) xbad "$xn" "a target has no . or .. segment" ;; esac
+      [ -f ".$p" ] && [ ! -L ".$p" ] || xbad "$xn" "no document at $p"
       t="$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit } /^title:/ { sub(/^title:[ ]*/, ""); gsub(/^["'\'']|["'\'']$/, ""); print; exit }' ".$p")"
       t="$(tr '[]' '()' <<<"${t:-$(basename "$p" .md)}")"; rel="$p"; link="[$t]($(pwd -P)$p) · "
     elif [ "$v" != do ]; then xbad "$xn" "$v needs a document"
@@ -134,7 +136,7 @@ if [ -n "$extra" ]; then
       [Nn]one|[Nn]one\ *) r="${rec#[Nn]one}"; r="${r# }"; r="${r#— }"; r="no recommendation${r:+ — $r}" ;;
       *) r="recommended: $rec" ;;
     esac
-    xkeys="$xkeys$v"$'\t'"$rel"$'\t'"$(tr '\n' ' ' <<<"$lb")"$'\n'
+    xkeys="$xkeys$v"$'\t'"$rel"$'\t'"$(printf '%s' "$lb" | tr '\n' ' ')"$'\n'
     xtext="$xtext$g"$'\t'"$v"$'\t'"$link${lb:+$([ "$v" = do ] && [ "$rel" = - ] || printf '%s: ' "$lb")}${ask//\(/\\(}"$'\t'"${r//\)/}"$'\n'
   done < "$extra"
   lockd="$AB_ROW_IDS/lock"; locked=""
@@ -157,8 +159,9 @@ if [ -n "$extra" ]; then
     END { printf "next\t%d\n", nx > tmp; for (i = 1; i <= nk; i++) print keep[i] > tmp; if (close(tmp) != 0) exit 3 }')" \
     && mv "$map.tmp.$$" "$map" || { rm -f "$map.tmp.$$"; rmdir "$lockd"; echo "needs-you-block: cannot write the row-id map" >&2; exit 3; }
   rmdir "$lockd"
-  xfrom="$(head -n1 <<<"$xids")"
-  xrows="$(paste -d'\t' <(printf '%s\n' "$xids") <(printf '%s' "$xtext") | awk -F'\t' '{ printf "%s **%s** #%s — %s (%s)\n", $2, $3, $1, $4, $5 }')"
+  xfrom="$(sort -n <<<"$xids" | head -n1)"
+  qids=" $(printf '%s\n' "$items" | awk "$(cat "$here/lib/row-id.awk")"'{ printf "%s ", rowid("* " $0) }')"
+  xrows="$(paste -d'\t' <(printf '%s\n' "$xids") <(printf '%s' "$xtext") | awk -F'\t' -v q="$qids" '!index(q, " " $1 " ") && !s[$1]++ { printf "%s **%s** #%s — %s (%s)\n", $2, $3, $1, $4, $5 }')"
 fi
 
 [ -n "$items$xrows" ] || { echo "Nothing needs you."; exit 1; }
