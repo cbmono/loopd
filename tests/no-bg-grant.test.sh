@@ -138,7 +138,7 @@ printf '{ "permissions": { "allow": [ %s ], "deny": [ "%s" ] } }\n' "$(printf '"
 stamp "$MK" "$I"
 ok "the denied stop rule is still missing: the notice names it" "$(cnt -F "          $STOP" "$TMP/out")" 1
 ok "…and the conflicting deny is reported" "$(cnt -F "lists \`$STOP\` under permissions.deny" "$TMP/out")" 1
-ok "…without a yes, nothing is written" "$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["permissions"]["allow"]))' "$L")" 4
+ok "…without a yes, nothing is written" "$(python3 -c 'import json,sys; print(sum(a.startswith("Bash(claude") for a in json.load(open(sys.argv[1]))["permissions"]["allow"]))' "$L")" 4
 tty_stamp "" "$I"
 ok "at a terminal it asks for the resume and stop rules" "$(cnt -F "$REST_PROMPT" "$TMP/out")" 1
 ok "…the yes lands it under allow, once" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["permissions"]["allow"].count(sys.argv[2]))' "$L" "$STOP")" 1

@@ -1218,6 +1218,7 @@ PY
         note "script rules: $c plugin rule(s) under $p/ match nothing: remove from permissions.allow in .claude/settings.local.json"
       done ;;
   esac
+  [ "$rc" != 4 ] || { good "script rules: none to write — the plugin is not a cache install"; return 0; }
   [ "$rc" = 0 ] || { note "script rules: not judged — script-rules.sh exited $rc (a stamp writes no exact rule either)"; return 0; }
   ver="$(printf '%s\n' "$out" | awk -F'\t' '$1 == "root" { n = split($2, p, "/"); print p[n]; exit }')"
   if printf '%s\n' "$out" | grep -q '^newer	'; then

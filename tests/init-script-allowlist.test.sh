@@ -129,7 +129,7 @@ ok "stamp exits 0" "$rc" 0
 ok "file byte-identical" "$(yn cmp -s "$TMP/before" "$L")" yes
 ok "a warning names the missing tools" "$(grep -c 'needs python3 or jq' "$TMP/out" | tr -d ' ')" 1
 ok "the edit names both pair rules to remove" "$(sed -n '/Remove from permissions.allow/,/Add to/p' "$TMP/out" | grep -cxF -e "          $R1" -e "          $R2" | tr -d ' ')" 2
-ok "…and every exact rule to add" "$(sed -n '/Add to permissions.allow/,$p' "$TMP/out" | grep -cF "$MK/9.9.9/scripts/")" "$N_RO"
+ok "…and every exact rule to add" "$(sed -n '/Add to permissions.allow/,$p' "$TMP/out" | grep -cF "          Bash($MK/9.9.9/scripts/")" "$N_RO"
 fi
 
 SPD="$TMP/home/Library/Application Support/profile"; mkdir -p "$SPD"
