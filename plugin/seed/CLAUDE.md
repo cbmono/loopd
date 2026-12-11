@@ -38,7 +38,7 @@ root or version); writing scripts (`commit-as.sh`, `answer.sh`, `reply.sh`) and 
 versions are not pre-allowed. A path with a space matches no rule; use this space-free one:
 
 ```sh
-(cd -P "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/cache" && ls -d "$PWD"/*/loopd/*/scripts) | sort -V | tail -1
+(cd -P "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/.." && ls -d "$PWD"/plugins/cache/*/loopd/*/scripts) | sort -V | tail -1
 <scripts>/commit-as.sh human "<msg>" -- <path>...   # likewise validate-bundle.sh --baseline, pr-body-clearance.sh
 ```
 
