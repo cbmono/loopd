@@ -20,6 +20,7 @@ pr: [ "https://github.com/example-org/example-repo/pull/12", "https://github.com
 branch: feat/quoting
 worktree: /tmp/example/_wt/task-quoting
 session: 0a1b2c3d-0000-4000-8000-00000000000a
+session_profile: "/tmp/profile A"
 stall_count: 2
 last_blocker: "the same `check` failed, twice"
 do_not_repeat:

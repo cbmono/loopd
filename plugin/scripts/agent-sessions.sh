@@ -92,6 +92,7 @@
 # tests/resume-full-id.test.sh, tests/blocked-recorded.test.sh, tests/dead-session-sweep.test.sh and
 # tests/session-profiles.test.sh.
 set -uo pipefail
+unset CDPATH
 
 usage() { sed -n '3,90p' "$0" >&2; exit 2; }
 [ $# -ge 1 ] || usage
