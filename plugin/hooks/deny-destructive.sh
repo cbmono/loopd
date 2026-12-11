@@ -912,17 +912,19 @@ _cred_neutral() { # <cmd> -> the command with every separator inside quotes turn
 # arithmetic with a plain-word delimiter: a fake opener (`echo "<<EOF"`, `$((1<<n))`) must not
 # hide real code. An UNQUOTED delimiter expands `$(…)` and backticks — a substitution can span
 # lines — and joins a trailing `\` onto the next line, so such a body is not blanked at all.
+# A `<<` after an unquoted `#` is a comment; an opener line ending in `\` or an open quote is not blanked.
 _cred_noheredoc() { # <cmd> -> the command with each heredoc body blanked
   printf '%s' "$1" | awk 'BEGIN { RS = "\001" } {
     n = split($0, L, "\n"); q = ""; ar = 0
     for (k = 1; k <= n; k++) {
-      line = L[k]; m = length(line); nd = 0
+      line = L[k]; m = length(line); nd = 0; cont = 0
       for (i = 1; i <= m; i++) {
         c = substr(line, i, 1)
         if (q == "\047") { if (c == q) q = ""; continue }
-        if (c == "\\") { i++; continue }
+        if (c == "\\") { if (i == m) cont = 1; i++; continue }
         if (q != "") { if (c == q) q = ""; continue }
         if (c == "\047" || c == "\"") { q = c; continue }
+        if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[ \t;&|()<>]/)) break
         if (c == "(" && substr(line, i + 1, 1) == "(") { ar++; i++; continue }
         if (c == ")" && substr(line, i + 1, 1) == ")" && ar > 0) { ar--; i++; continue }
         if (ar > 0 || c != "<" || substr(line, i + 1, 1) != "<" || substr(line, i + 2, 1) == "<") continue
@@ -932,6 +934,7 @@ _cred_noheredoc() { # <cmd> -> the command with each heredoc body blanked
         wq = (w ~ /["\047\\]/); gsub(/["\047\\]/, "", w)
         if (w ~ /^[A-Za-z_][A-Za-z0-9_]*$/) { nd++; D[nd] = w; DS[nd] = dash; DQ[nd] = wq }
       }
+      if (nd > 0 && (cont || q != "")) { printf "%s", $0; exit }
       for (d = 1; d <= nd; d++) {
         for (e = k + 1; e <= n; e++) { t = L[e]; if (DS[d]) sub(/^\t+/, "", t); if (t == D[d]) break }
         if (e > n) break
