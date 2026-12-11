@@ -1341,14 +1341,18 @@ ok "…fed to a commit message"                               "$(verdict_agent "
 ok "…but fed to a shell is refused"                         "$(verdict_agent "$INSTROOT" "bash <<'EOF'${NL}$HD")" "$H"
 ok "…or to source"                                          "$(verdict_agent "$INSTROOT" "source /dev/stdin <<'EOF'${NL}$HD")" "$H"
 ok "…or teed into bash"                                     "$(verdict_agent "$INSTROOT" "tee a.md <<'EOF' | bash${NL}$HD")" "$H"
-ok "…or written to a script that is then run"               "$(verdict_agent "$INSTROOT" "cat > x.sh <<'EOF'${NL}$HD${NL}bash x.sh")" "$H"
+for run in "bash x.sh" "timeout 5 bash x.sh" "find . -name x.sh -exec sh {} ;" "xargs -a x.sh -I{} sh -c {}" "true & bash x.sh" "\$(cat x.sh)" "\`cat x.sh\`" "echo \$(bash x.sh)"; do
+  ok "…or written to a script that is then run: $run"       "$(verdict_agent "$INSTROOT" "cat > x.sh <<'EOF'${NL}$HD${NL}$run")" "$H"
+done
 ok "…and a real stage after a data heredoc is refused"      "$(verdict_agent "$INSTROOT" "cat > a.md <<'EOF'${NL}x${NL}EOF${NL}promote.sh a.md")" "$H"
 QB="cat <<'EOF'${NL}\"${NL}X${NL}EOF"
 for pre in "cat /dev/null # <<'EOF'" "cat <<'EO'\\${NL}F${NL}EOF" "cat a\\ #\"${NL}$QB" "cat \$'\\' <<'EOF''" "cat \"\$(echo \")\"\"${NL}$QB" \
-           "cat \"\${x#\"}\"\"${NL}$QB" "cat \`echo '\`${NL}cat <<'EOF'${NL}'\`${NL}X${NL}EOF" "cat \$[1<<EOF ]" "cat \${x:1<<EOF }" "cat @(<<EOF)"; do
+           "cat \"\${x#\"}\"\"${NL}$QB" "cat \`echo '\`${NL}cat <<'EOF'${NL}'\`${NL}X${NL}EOF" "cat \$[1<<EOF ]" "cat \${x:1<<EOF }" "cat @(<<EOF)" \
+           "cat > a.md <<'E.F'${NL}cat <<'EOF'${NL}E.F" "cat > a.md <<E-F${NL}cat <<'EOF'${NL}E-F" "cat > a.md <<'EOF X'${NL}x${NL}EOF X" "cat <<<EOF"; do
   ok "a line bash runs after: ${pre%%"$NL"*}"               "$(verdict_agent "$INSTROOT" "${pre//X/promote.sh a.md}${NL}promote.sh a.md${NL}EOF")|$(verdict_agent "$INSTROOT" "${pre//X/gh pr merge 5}${NL}gh pr merge 5${NL}EOF")" "$H|deny:subagent_merge"
 done
 ok "…but a comment after the opener, or a \$VAR, leaves data" "$(verdict_agent "$INSTROOT" "cat > a.md <<'EOF' # note${NL}$HD")|$(verdict_agent "$INSTROOT" "cat > \"\$TMP/b.md\" <<'EOF'${NL}$HD")" "allow|allow"
+ok "…and so do \${VAR} and a stage that runs nothing"     "$(verdict_agent "$INSTROOT" "cat > \"\${TMPDIR}/b.md\" <<'EOF'${NL}$HD")|$(verdict_agent "$INSTROOT" "mkdir -p d && cat > d/a.md <<'EOF'${NL}$HD${NL}wc -l d/a.md")" "allow|allow"
 ok "promote.sh sourced or eval'd is refused"               "$(verdict_agent "$INSTROOT" ". plugin/scripts/promote.sh a.md")|$(verdict_agent "$INSTROOT" "eval 'promote.sh a.md'")" "$H|$H"
 ANS="bash /opt/loopd/plugin/scripts/answer.sh projects/p/tasks/task-001-a.md Q1 1"
 UNB="bash /opt/loopd/plugin/scripts/unblock.sh projects/p/tasks/task-001-a.md --decision go"

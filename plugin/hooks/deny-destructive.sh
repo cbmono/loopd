@@ -908,35 +908,37 @@ _cred_neutral() { # <cmd> -> the command with every separator inside quotes turn
   }'
 }
 
-# A body is blanked only when its terminator is found and its `<<` is outside quotes and
-# arithmetic with a plain-word delimiter: a fake opener (`echo "<<EOF"`, `$((1<<n))`) must not
-# hide real code. An UNQUOTED delimiter expands `$(…)` and backticks — a substitution can span
-# lines — and joins a trailing `\` onto the next line, so such a body is not blanked at all.
-# A `<<` after an unquoted `#` is a comment. Nothing is blanked unless every line up to an
-# opener's, outside '…', is plain — no `\`, backtick, bracket or `$` but `$NAME` and the special
-# parameters — and that line ends outside quotes: past that, bash and this scanner can disagree.
+# A body is blanked only when its terminator is found and its `<<` is outside quotes: a fake
+# opener (`echo "<<EOF"`, `<<<EOF`) must not hide real code. An UNQUOTED delimiter expands `$(…)`
+# and backticks — a substitution can span lines — and joins a trailing `\` onto the next line,
+# so such a body is not blanked at all. A `<<` after an unquoted `#` is a comment. Nothing is
+# blanked unless every line up to an opener's, outside '…', is plain — no `\`, backtick, bracket
+# or `$` but `$NAME`, `${NAME}` and the special parameters — that line ends outside quotes, and
+# every delimiter on it is NAME, 'NAME', "NAME" or \NAME: past that, bash and this scanner
+# can disagree.
 _cred_noheredoc() { # <cmd> -> the command with each heredoc body blanked
   printf '%s' "$1" | awk 'BEGIN { RS = "\001" } {
-    n = split($0, L, "\n"); q = ""; ar = 0; odd = 0
+    n = split($0, L, "\n"); q = ""; odd = 0
     for (k = 1; k <= n; k++) {
       line = L[k]; m = length(line); nd = 0
       for (i = 1; i <= m; i++) {
         c = substr(line, i, 1)
         if (q == "\047") { if (c == q) q = ""; continue }
+        if (c == "$" && match(substr(line, i + 1), /^\{[A-Za-z_][A-Za-z0-9_]*\}/)) { i += RLENGTH; continue }
         if (c == "\\" || c == "`" || (c == "$" && substr(line, i + 1, 1) !~ /[A-Za-z0-9_@*#?$!-]/)) odd = 1
         if (c == "\\") { i++; continue }
         if (q != "") { if (c == q) q = ""; continue }
         if (c == "\047" || c == "\"") { q = c; continue }
         if (c ~ /[]()[{}]/) odd = 1
         if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[ \t;&|<>]/)) break
-        if (c == "(" && substr(line, i + 1, 1) == "(") { ar++; i++; continue }
-        if (c == ")" && substr(line, i + 1, 1) == ")" && ar > 0) { ar--; i++; continue }
-        if (ar > 0 || c != "<" || substr(line, i + 1, 1) != "<" || substr(line, i + 2, 1) == "<") continue
+        if (c != "<" || substr(line, i + 1, 1) != "<") continue
+        if (substr(line, i + 2, 1) == "<") { i += 2; continue }
         r = substr(line, i + 2); dash = 0; i++
         if (substr(r, 1, 1) == "-") { dash = 1; r = substr(r, 2) }
         sub(/^[ \t]+/, "", r); match(r, /^[^ \t;&|<>()]+/); w = substr(r, 1, RLENGTH)
+        if (w !~ /^([A-Za-z_][A-Za-z0-9_]*|\047[A-Za-z_][A-Za-z0-9_]*\047|"[A-Za-z_][A-Za-z0-9_]*"|\\[A-Za-z_][A-Za-z0-9_]*)$/) { printf "%s", $0; exit }
         wq = (w ~ /["\047\\]/); gsub(/["\047\\]/, "", w)
-        if (w ~ /^[A-Za-z_][A-Za-z0-9_]*$/) { nd++; D[nd] = w; DS[nd] = dash; DQ[nd] = wq }
+        nd++; D[nd] = w; DS[nd] = dash; DQ[nd] = wq
       }
       if (nd > 0 && (odd || q != "")) { printf "%s", $0; exit }
       for (d = 1; d <= nd; d++) {
@@ -1207,43 +1209,42 @@ merge_permitted() { # <stage> -> 0 when this exact merge is delegated in this bu
 }
 
 # A HEREDOC BODY IS DATA, NOT CODE, ONLY WHEN NOTHING CAN RUN IT. Its bodies are blanked
-# (`_cred_noheredoc`) only when every stage of each segment that opens one is a writer of
-# text — cat/tee, `git commit|tag` (no `-c`, no `--edit`), `gh pr|issue|api|release|gist` —
-# with no process substitution anywhere, AND no stage in the command could run a file one
-# may have written: a shell, `source`/`.`/`eval`, an interpreter, `chmod`, `make`, a command
-# named by path. Otherwise the command comes back whole and every body is still judged.
+# (`_cred_noheredoc`) only when the rest has no substitution of any kind, every stage — `|`
+# and `&` split — of a segment that opens one is a writer of text — cat/tee, `git commit|tag`
+# (no `-c`, no `--edit`), `gh pr|issue|api|release|gist` — and every other stage is a bare
+# command that runs nothing it is handed (`_DATA_INERT`). Otherwise the command comes back
+# whole and every body is still judged.
+_DATA_INERT=" cat head tail grep wc ls echo printf test [ mkdir touch cd pwd true false "
 _data_heredocs() { # <cmd> -> the command, data-only heredoc bodies blanked
   case "$1" in *'<<'*) ;; *) printf '%s' "$1"; return 0 ;; esac
-  local cmd seg stage c t
+  local cmd seg stage c t s
   cmd="$(_cred_noheredoc "$1")"
+  case "$cmd" in *'>('*|*'<('*|*'$('*|*'`'*) printf '%s' "$1"; return 0 ;; esac
   while IFS= read -r seg; do
-    case "$seg" in *'>('*|*'<('*) printf '%s' "$1"; return 0 ;; *'<<'*) ;; *) continue ;; esac
+    s="${seg//>&/>}"; s="${s//<&/<}"; s="${s//&>/>}"
     while IFS= read -r stage; do
-      c="$(first_word "$stage")"; t="$(tokens_of "$stage" | head -1)"
-      [ "${t##*/}" = "$c" ] || { printf '%s' "$1"; return 0; }
-      case "$c" in
-        cat|tee) ;;
-        git) has_token "$stage" -c && { printf '%s' "$1"; return 0; }
-             tokens_of "$stage" | grep -Eqx -- '--e|--ed|--edi|--edit|-[^-]*e.*' && { printf '%s' "$1"; return 0; }
-             case "$(word_after "$stage" git)" in commit|tag) ;; *) printf '%s' "$1"; return 0 ;; esac ;;
-        gh) case "$(word_after "$stage" gh)" in pr|issue|api|release|gist) ;; *) printf '%s' "$1"; return 0 ;; esac ;;
-        *) printf '%s' "$1"; return 0 ;;
+      t="$(tokens_of "$stage" | head -1)"
+      [ -n "$t" ] || continue
+      case "$seg" in
+        *'<<'*) c="$(first_word "$stage")"
+          [ "${t##*/}" = "$c" ] || { printf '%s' "$1"; return 0; }
+          case "$c" in
+            cat|tee) ;;
+            git) has_token "$stage" -c && { printf '%s' "$1"; return 0; }
+                 tokens_of "$stage" | grep -Eqx -- '--e|--ed|--edi|--edit|-[^-]*e.*' && { printf '%s' "$1"; return 0; }
+                 case "$(word_after "$stage" git)" in commit|tag) ;; *) printf '%s' "$1"; return 0 ;; esac ;;
+            gh) case "$(word_after "$stage" gh)" in pr|issue|api|release|gist) ;; *) printf '%s' "$1"; return 0 ;; esac ;;
+            *) printf '%s' "$1"; return 0 ;;
+          esac ;;
+        *) stage="${stage#"${stage%%[![:space:]]*}"}"
+          case "$_DATA_INERT" in *" $t "*) ;; *) printf '%s' "$1"; return 0 ;; esac
+          case "$stage" in "$t"|"$t"[[:space:]\<\>]*) ;; *) printf '%s' "$1"; return 0 ;; esac ;;
       esac
     done <<EOT
-$(printf '%s' "$seg" | tr '|' '\n')
+$(printf '%s' "$s" | tr '|&' '\n\n')
 EOT
   done <<EOF
 $(segments "$cmd")
-EOF
-  while IFS= read -r stage; do
-    c="$(first_word "$stage")"
-    case "$c" in
-      bash|sh|zsh|dash|ksh|fish|busybox|source|.|eval|chmod|make|gmake|python*|node|nodejs|deno|bun|npx|perl|ruby|php|lua|osascript|Rscript|awk|gawk|mawk|nawk)
-        printf '%s' "$1"; return 0 ;;
-    esac
-    case "$stage" in *"/$c"*) printf '%s' "$1"; return 0 ;; esac
-  done <<EOF
-$(stages "$cmd")
 EOF
   printf '%s' "$cmd"
 }
