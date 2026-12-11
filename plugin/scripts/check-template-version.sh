@@ -184,6 +184,16 @@ plugin_paths() { # -> "<marketplace clone>\t<data dir>\t<plugin name>"
   printf '%s\t%s\t%s' "$plugins/marketplaces/$(basename "$mkt")" "$plugins/data/$name-$(basename "$mkt")" "$name"
 }
 
+# git_root_ok <dir> — <dir> is its checkout's own top level (welcome.sh's same test).
+git_root_ok() {
+  local top want
+  top="$(env -u GIT_DIR git -C "$1" rev-parse --show-toplevel 2>/dev/null)" || return 1
+  [ -n "$top" ] || return 1
+  top="$(cd -- "$top" 2>/dev/null && pwd -P)" || return 1
+  want="$(cd -- "$1" 2>/dev/null && pwd -P)" || return 1
+  [ -n "$top" ] && [ -n "$want" ] && [ "$top" = "$want" ]
+}
+
 # HERE is the WORKING TREE, not HEAD: the working tree is what the instance's symlinks
 # actually resolve into and what the banner prints, so it is what "this instance links"
 # means. A checkout with an uncommitted VERSION is answered about as it is on disk.
@@ -196,7 +206,7 @@ resolve_checkout() {
   HERE="$(read_version "$(cat -- "$TEMPLATE/VERSION" 2>/dev/null || true)")"
   [ -n "$HERE" ] || return 0
   command -v git >/dev/null 2>&1 || return 0
-  git -C "$TEMPLATE" rev-parse --git-dir >/dev/null 2>&1 || return 0
+  git_root_ok "$TEMPLATE" || return 0
   if [ "$FETCH" -eq 1 ]; then
     GIT_TERMINAL_PROMPT=0 git -C "$TEMPLATE" fetch --quiet origin >/dev/null 2>&1 || return 0
   fi

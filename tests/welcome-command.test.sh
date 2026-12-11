@@ -911,5 +911,28 @@ ok "TMPDIR under \$TPL/tmp/<wt> ⇒ exits 2"               "$rc" 2
 ok "…naming TMPDIR"                                       "$(grep -c '^welcome-command.test: TMPDIR (.*) is inside the template tree' <<<"$out")" 1
 ok "…before the copy: no tplcopy, no section ran"         "$(find "$FX/tmp/wt" -name tplcopy | wc -l | tr -d ' ')/$(grep -c '^== ' <<<"$out")" 0/0
 
+# =======================================================================================
+echo "== enclosing-repo: a plain template copy nested in a clone never pulls that clone =="
+# =======================================================================================
+EO="$TMP/encl-origin.git"; ES="$TMP/encl-seed"; EC="$TMP/encl"
+GIT init -q -b main "$ES"; printf 'a\n' > "$ES/f"; GIT -C "$ES" add f; GIT -C "$ES" commit -qm one
+GIT init -q --bare -b main "$EO"; GIT -C "$ES" push -q "$EO" HEAD:main
+GIT clone -q -b main "$EO" "$EC"
+printf 'b\n' > "$ES/f"; GIT -C "$ES" commit -qam two; GIT -C "$ES" push -q "$EO" HEAD:main
+GIT -C "$EC" fetch -q origin
+cp -R "$SRC" "$EC/tpl"; printf '/tpl/\n' >> "$EC/.git/info/exclude"
+ok "precondition: the clone is clean and one commit behind origin" \
+  "$(GIT -C "$EC" status --porcelain | wc -l | tr -d ' ')/$(GIT -C "$EC" rev-list --count HEAD..origin/main)" 0/1
+INSTE="$TMP/inste"; mkinstance "$INSTE"
+head0="$(GIT -C "$EC" rev-parse HEAD)"
+FIXE="$(LOOPD_INIT_PASS=1 bash "$SH" fix --instance "$INSTE" --template "$EC/tpl" 2>&1)"
+ok "fix --template <nested copy>: no pull line" \
+  "$(printf '%s\n' "$FIXE" | grep -c 'running: git -C .* pull --ff-only' | tr -d ' ')" 0
+ok "…and the enclosing clone's HEAD is unchanged"   "$(GIT -C "$EC" rev-parse HEAD)" "$head0"
+GIT -C "$EC/tpl" init -q -b main
+CHKE="$(bash "$SH" check --instance "$INSTE" --template "$EC/tpl" 2>&1)"
+ok "git init in the copy: it is its own checkout, with no origin/HEAD" \
+  "$(printf '%s\n' "$CHKE" | grep -c 'no origin/HEAD to compare against' | tr -d ' ')/$(printf '%s\n' "$CHKE" | grep -c 'not a git checkout' | tr -d ' ')" 1/0
+
 printf '\npass=%s fail=%s\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

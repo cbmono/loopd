@@ -392,6 +392,17 @@ git_ok() {
   git -C "$1" rev-parse --git-dir >/dev/null 2>&1
 }
 
+# git_root_ok <dir> — git_ok, but only when <dir> is the checkout's own top level.
+git_root_ok() {
+  command -v git >/dev/null 2>&1 || return 1
+  local top want
+  top="$(env -u GIT_DIR git -C "$1" rev-parse --show-toplevel 2>/dev/null)" || return 1
+  [ -n "$top" ] || return 1
+  top="$(cd -- "$top" 2>/dev/null && pwd -P)" || return 1
+  want="$(cd -- "$1" 2>/dev/null && pwd -P)" || return 1
+  [ -n "$top" ] && [ -n "$want" ] && [ "$top" = "$want" ]
+}
+
 # =========================================================================================
 # CHECK 1 — template-behind (idempotent)
 # =========================================================================================
@@ -437,7 +448,7 @@ check_template_behind() {
     esac
     return "$_warned"
   fi
-  if ! git_ok "$TEMPLATE"; then
+  if ! git_root_ok "$TEMPLATE"; then
     good "template clone at $TEMPLATE is not a git checkout — nothing to compare it to"
     return 0
   fi
@@ -496,7 +507,7 @@ check_template_behind() {
 # A dirty working tree refuses before the network call for the same reason.
 fix_template_behind() {
   [ -n "$TEMPLATE" ] || { note "nothing to pull: no template checkout located"; return 0; }
-  git_ok "$TEMPLATE" || { note "nothing to pull: $TEMPLATE is not a git checkout"; return 0; }
+  git_root_ok "$TEMPLATE" || { note "nothing to pull: $TEMPLATE is not a git checkout"; return 0; }
   if [ -n "$(git -C "$TEMPLATE" status --porcelain 2>/dev/null)" ]; then
     note "NOT pulled: the template checkout has uncommitted changes."
     note "A pull here is only safe when it is a fast-forward onto a clean tree. Deal with"

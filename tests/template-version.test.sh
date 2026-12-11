@@ -565,6 +565,15 @@ printf '1.0.0\n' > "$plain/VERSION"
 run_check "$plain"
 ok "not a git checkout: byte-empty"           "$(len)" 0
 ok "…exit 0"                                  "$RC" 0
+# 5d'. The same plain copy nested in a repo whose default branch is ahead.
+encl="$(mkfixture enclosing 9.0.0 1.0.0)"
+run_check "$encl"
+ok "…control: the enclosing repo itself speaks"  "$(grep -qF 'UPDATE' <<<"$OUT" && echo yes || echo no)" yes
+mkdir -p "$encl/nested"; cp -R "$plain/." "$encl/nested/"
+printf '/nested/\n' >> "$encl/.git/info/exclude"
+run_check "$encl/nested"
+ok "a plain copy nested in another repo: byte-empty" "$(len)" 0
+ok "…exit 0"                                  "$RC" 0
 
 # 5e. No VERSION here.
 noversion="$(mkfixture noversion 5.0.0 1.0.0)"
