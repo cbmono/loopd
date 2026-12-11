@@ -7,6 +7,7 @@ set -uo pipefail
 unset CDPATH
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT="$REPO/plugin/scripts/pr-footer.sh"
+LINE="$REPO/plugin/scripts/pr-footer-line.sh"
 CLASSES="$REPO/plugin/data/script-classes.txt"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/pr-footer.XXXXXX")" || exit 2
 trap 'rm -rf "$TMP"' EXIT
@@ -80,9 +81,24 @@ ok "no body file -> usage, exit 2"                      "$(bash "$SCRIPT" --inst
 ok "a missing body file -> exit 2"                      "$(bash "$SCRIPT" "$TMP/missing.md" --instance "$B" 2>/dev/null; echo $?)" 2
 
 echo "== it reads config through resolve-config.sh alone =="
-ok "no cfg() of its own"                                "$(grep -c '^ *cfg()' "$SCRIPT")" 0
-ok "no frontmatter reader"                              "$(grep -ciE 'frontmatter|^---' "$SCRIPT")" 0
-ok "calls resolve-config.sh --instance"                 "$(grep -c 'resolve-config.sh" --instance' "$SCRIPT")" 1
+ok "no cfg() of its own"                                "$(cat "$SCRIPT" "$LINE" | grep -c '^ *cfg()')" 0
+ok "no frontmatter reader"                              "$(cat "$SCRIPT" "$LINE" | grep -ciE 'frontmatter|^---')" 0
+ok "pr-footer-line.sh calls resolve-config.sh --instance" "$(grep -c 'resolve-config.sh" --instance' "$LINE")" 1
+ok "pr-footer.sh reads the value through pr-footer-line.sh" "$(grep -c 'resolve-config' "$SCRIPT")" 0
+
+echo "== pr-footer-line.sh prints the line =="
+line() { bash "$LINE" "$@" 2>/dev/null; echo "rc=$?"; }
+printf '{"org": "acme"}\n' > "$B/instance.config.json"
+ok "absent -> the default, exit 0"                      "$(line --instance "$B")" "$(printf '%s\nrc=0' "$DEF")"
+cfg '"signed by acme-bot  "'
+ok "a custom value, trailing blanks kept"               "$(line --instance "$B")" "$(printf 'signed by acme-bot  \nrc=0')"
+cfg '"none"'
+ok "none -> nothing printed, exit 3"                    "$(line --instance "$B")" "rc=3"
+cfg '42'
+ok "a refused value -> exit 2"                          "$(line --instance "$B")" "rc=2"
+ok "no bundle -> exit 1"                                "$(cd "$TMP" && line --instance "$TMP/nowhere")" "rc=1"
+ok "--default reads no bundle"                          "$(cd "$TMP" && line --default)" "$(printf '%s\nrc=0' "$DEF")"
+ok "a stray argument -> exit 2"                         "$(line --instance "$B" extra)" "rc=2"
 
 echo "== --label =="
 mkdir -p "$TMP/bin"
