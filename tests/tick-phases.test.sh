@@ -218,7 +218,7 @@ lmsg() { jq -nc --arg id "$1" --arg t "$2" --argjson o "$3" '{type: "assistant",
 W="$(bash "$TP" --window 2026-01-01 2026-01-02 --bundle "$B" --projects-dir "$P" --store-dir "$EMPTY")"
 ok "window: launcher row, this bundle's /loopd:dispatch session, in-window messages once each" \
   "$(grep '^launcher ' <<<"$W")" "launcher sessions=1 tokens=31 cached=10 cost=32 format=2"
-ok "window: every printed line carries format=2"       "$(grep -c ' format=2$' <<<"$W")/$(wc -l <<<"$W" | tr -d ' ')" 5/5
+ok "window: every printed line carries format=2"       "$(grep -c ' format=2$' <<<"$W")/$(wc -l <<<"$W" | tr -d ' ')" 6/6
 
 B6="$TMP/b6"; P6="$TMP/p6"; mkdir -p "$B6/.loopd/.tick-cost" "$B6/.loopd/log" "$P6/-work"
 { printf '* TICK 2026-01-01T00:10:00Z by x close: idle work · facts: dispatched=0 done=0 cancelled=0 merged=0 refined=0\n'
