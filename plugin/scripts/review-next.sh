@@ -27,6 +27,7 @@
 # then each `dependent-prs.sh` line (`dependent PR <link> will be retargeted on merge`, `dependent PRs: unknown`).
 # `--clear` (required-checks.sh): may this head merge with no review at it? 0 yes — prints and
 # records last-round|qa-head|qa-zero|zero-zero — · 1 hold, the reason on stderr · 2 unknown.
+# last-round measures the compare since the reviewed commit in the PR's own files only (pulls/<n>/files): base-only files count 0.
 # A hold from unread threads or reviewer state says `cause: threads-unread|reviewer-unread` on stderr; the default
 # mode marks those and unread input with step4-hold.sh (`bound: …` on stderr at its bound), clearing on any other answer.
 # Reasoning and the table: step-4-advance.md → "What next on a PR" and its merge-path row.
@@ -488,23 +489,32 @@ case "$kind" in
       diverged|behind) hold "a rebase or force-push after the last round orphaned the reviewed commit $reviewed (compare: $st)" ;;
       *) unknown "compare $reviewed...$head answered no status" ;;
     esac
-    nf="$(printf '%s' "$cmp" | jq -e '.files | arrays | length' 2>/dev/null)" || unknown "compare $reviewed...$head lists no files array"
-    [ "${nf:-0}" -lt 300 ] || hold "the compare lists $nf files, past what the host counts"
-    odd="$(printf '%s' "$cmp" | jq -r '.files // [] | .[]
+    nall="$(printf '%s' "$cmp" | jq -e '.files | arrays | length' 2>/dev/null)" || unknown "compare $reviewed...$head lists no files array"
+    own="$(gh api "/repos/$nwo/pulls/$num/files?per_page=100" --paginate 2>/dev/null \
+      | jq -sce 'select(length > 0 and all(.[]; type == "array")) | [.[][] | .filename | strings]' 2>/dev/null)" \
+      || unknown "the PR's own file list is unreadable"
+    nown="$(printf '%s' "$own" | jq length)"
+    [ "$nown" -lt 3000 ] || hold "the PR lists $nown files, past what the host lists"
+    mine="$(printf '%s' "$cmp" | jq -c --argjson own "$own" '[.files[] | select(.filename | IN($own[]))]' 2>/dev/null)" \
+      || unknown "compare files unreadable"
+    nf="$(printf '%s' "$mine" | jq length)"
+    [ "$nf" -lt 300 ] || hold "the compare lists $nf of the PR's files, past what the host counts"
+    [ "$nall" -lt 300 ] || [ "$nf" -eq "$nown" ] \
+      || hold "the compare lists $nall files, past what the host counts, and $((nown - nf)) of the PR's files may be missing from it"
+    odd="$(printf '%s' "$mine" | jq -r '.[]
       | select((.status | IN("renamed","copied","changed")) or ((.patch // "") == "")
                or (((.additions // 0) + (.deletions // 0)) == 0)
                or ((.patch // "") | test("(^|\n)[-+]Subproject commit ")))
       | "\(.status) \(.filename)"' 2>/dev/null)" || unknown "compare files unreadable"
     [ -z "$odd" ] || hold "files with no countable lines (binary, rename, mode-only or submodule): $(printf '%s' "$odd" | tr '\n' ',' | sed 's/,$//')"
-    lines="$(printf '%s' "$cmp" | jq '[.files // [] | .[] | (.additions // 0) + (.deletions // 0)] | add // 0' 2>/dev/null)"
+    lines="$(printf '%s' "$mine" | jq '[.[] | (.additions // 0) + (.deletions // 0)] | add // 0' 2>/dev/null)"
     case "$lines" in ''|*[!0-9]*) unknown "compare line counts unreadable" ;; esac
-    [ "$lines" -gt 0 ] || hold "no line has changed since the last round at $reviewed, so no fix has landed"
+    merges="$(printf '%s' "$cmp" | jq '[.commits // [] | .[] | select((.parents // []) | length > 1)] | length' 2>/dev/null)"
+    [ "$lines" -gt 0 ] || { [ "$who" = qa ] && [ "$qlast" = pass ] && [ "${merges:-0}" -gt 0 ]; } \
+      || hold "no line of the PR's own files has changed since the last round at $reviewed, so no fix has landed"
     max="$(bash "$D/resolve-review-config.sh" --instance "$inst" reviewFixMaxLines)" || unknown "reviewFixMaxLines unreadable"
-    if [ "$lines" -gt "$max" ]; then
-      merges="$(printf '%s' "$cmp" | jq '[.commits // [] | .[] | select((.parents // []) | length > 1)] | length' 2>/dev/null)"
-      what="the fix"; [ "${merges:-0}" -gt 0 ] && what="a merge from the base branch"
-      hold "$what after the last round changes $lines lines since $reviewed, over reviewFixMaxLines ($max)"
-    fi
+    [ "$lines" -le "$max" ] \
+      || hold "the fix after the last round changes $lines lines in the PR's own files since $reviewed, over reviewFixMaxLines ($max)"
     # A QA FAIL posted at or after the push of this head was not what the fix answered. Both
     # times are host stamps: a commit's own dates are the author's to set (D3).
     if [ "$who" = qa ] && [ "$qlast" = fail ]; then

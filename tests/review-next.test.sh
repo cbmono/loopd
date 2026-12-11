@@ -136,6 +136,7 @@ case "${1:-} ${2:-}" in
        /repos/acme/widgets/activity*) src="$FIX/activity_json" ;;
        /repos/forker/widgets/activity*) src="$FIX/fork_activity_json" ;;
        */pulls/*/commits*) src="$FIX/commits_json" ;;
+       */pulls/*/files*) src="$FIX/files_json" ;;
        */pulls/*/reviews*) src="$FIX/reviews_json" ;;
        */issues/*/comments*) src="$FIX/comments_json" ;;
        *) echo "stub: unhandled gh $*" >&2; exit 99 ;;
@@ -189,9 +190,16 @@ reviewed_at_x() { # a CodeRabbit review object at X, then a fix commit H; no com
   printf '[]\n' > "$FIX/comments_json"
   printf '{}\n' > "$B/instance.config.json"
 }
-cmpf() { # <status> <file-json>... — the host's compare of X...H
+cmpf() { # <status> <file-json>... — the host's compare of X...H; the PR's own files are the same
   "$REAL_JQ" -n --arg st "$1" '{status:$st, commits:[{sha:"c", parents:[{sha:"p"}]}], files:[$ARGS.positional[] | fromjson]}' \
     --args "${@:2}" > "$FIX/compare_json"
+  "$REAL_JQ" '[.files[] | {filename, status, additions, deletions}]' "$FIX/compare_json" > "$FIX/files_json"
+}
+ownf() { # <name>... — the PR's own file list (GET /pulls/42/files)
+  "$REAL_JQ" -n '[$ARGS.positional[] | {filename:., status:"modified", additions:1, deletions:0}]' --args "$@" > "$FIX/files_json"
+}
+cmpadd() { # <jq> — amend the compare
+  "$REAL_JQ" "$1" "$FIX/compare_json" > "$FIX/c" && mv "$FIX/c" "$FIX/compare_json"
 }
 f() { # <status> <name> <additions> <deletions> [patch]
   "$REAL_JQ" -cn --arg s "$1" --arg n "$2" --argjson a "$3" --argjson d "$4" --arg p "${5-@@ -1 +1 @@}" \
@@ -224,9 +232,42 @@ reviewed_at_x; cmpf ahead "$(f modified a.sh 250 51)"
 ok "301 lines over the 300 cap -> hold" "$(clear)" rc=1
 ok "…naming both numbers" "$(said 'changes 301 lines')/$(said 'reviewFixMaxLines (300)')" yes/yes
 reviewed_at_x; cmpf ahead "$(f modified a.sh 400 100)"
-"$REAL_JQ" '.commits += [{sha:"m", parents:[{sha:"p1"},{sha:"p2"}]}]' "$FIX/compare_json" > "$FIX/c" && mv "$FIX/c" "$FIX/compare_json"
-ok "a merge from main busts the cap -> hold" "$(clear)" rc=1
-ok "…naming the merge" "$(said 'a merge from the base branch after the last round')" yes
+cmpadd '.commits += [{sha:"m", parents:[{sha:"p1"},{sha:"p2"}]}]'
+ok "a merge beside 500 lines in a PR file -> hold" "$(clear)" rc=1
+ok "…counting the PR file's lines, not the merge" "$(said 'the fix after the last round changes 500 lines in the PR'"'"'s own files')" yes
+
+echo "== a base merge: only the PR's own files count (loopd#773) =="
+base773='.commits = [{sha:"c1", parents:[{sha:"p"}]}, {sha:"b1", parents:[{sha:"p"}]}, {sha:"b2", parents:[{sha:"p"}]},
+  {sha:"b3", parents:[{sha:"p"}]}, {sha:"b4", parents:[{sha:"p"}]}, {sha:"m", parents:[{sha:"c1"},{sha:"b4"}]}]'
+pr773() { # [<extra file-json>] — the fix (a.sh, 134 lines) beside four base commits and their files, merged in
+  reviewed_at_x; cmpf ahead "$(f modified a.sh 100 34)" "$(f modified base1.sh 1700 90)" "$(f added base2.md 398 0)" \
+    "$(f modified base3.sh 10 8)" "$(f modified base4.sh 7 7)" ${1:+"$1"}
+  cmpadd "$base773"; ownf a.sh b.md ${1:+"$(printf '%s' "$1" | "$REAL_JQ" -r .filename)"}
+}
+pr773
+ok "2354 compare lines, 134 in the PR's own files -> clears as last-round" "$(clear | tr '\n' ' ')" "last-round rc=0 "
+ok "…measuring 134 of 300" "$(said 'review-next: 134 of 300 lines')" yes
+pr773 "$(f modified b.md 400 0)"
+ok "…plus a 400-line edit to a PR file -> hold" "$(clear)/$(said 'changes 534 lines')" rc=1/yes
+pr773; ownf a.sh base1.sh
+ok "a conflict resolution in a file both sides change counts in full -> hold" "$(clear)/$(said 'changes 1924 lines')" rc=1/yes
+pr773; cmpadd '.files += [{filename:"moved.sh", status:"renamed", additions:0, deletions:0}]'
+ok "a base-side rename clears" "$(clear | tr '\n' ' ')" "last-round rc=0 "
+pr773; cmpadd '.files += [{filename:"moved.sh", status:"renamed", additions:0, deletions:0}]'; ownf a.sh moved.sh
+ok "a PR-side rename still holds" "$(clear)/$(said 'renamed moved.sh')" rc=1/yes
+pr773; cmpadd '.files += [range(300) | {filename:"base/\(.).txt", status:"modified", additions:1, deletions:1, patch:"@@"}]'
+ok "300 base-only files beside every PR file -> clears" "$(clear | tr '\n' ' ')" "last-round rc=0 "
+pr773; cmpadd '.files += [range(300) | {filename:"base/\(.).txt", status:"modified", additions:1, deletions:1, patch:"@@"}]'; ownf a.sh b.md c.md
+ok "300+ compare files with a PR file absent -> hold" "$(clear)/$(said 'may be missing from it')" rc=1/yes
+pr773; cmpadd '.files += [range(300) | {filename:"own/\(.).txt", status:"modified", additions:0, deletions:1, patch:"@@"}]'
+"$REAL_JQ" '[.files[].filename | {filename:.}]' "$FIX/compare_json" > "$FIX/files_json"
+ok "300 of the PR's own files in the compare -> hold" "$(clear)/$(said 'of the PR'"'"'s files, past what the host counts')" rc=1/yes
+pr773; rm -f "$FIX/files_json"
+ok "the PR's own file list unreadable -> unknown" "$(clear | tail -n 1)/$([ -f "$RCPT" ] && echo yes || echo no)" rc=2/no
+pr773; printf '{"message":"Not Found"}\n' > "$FIX/files_json"
+ok "…an error object for it -> unknown" "$(clear | tail -n 1)" rc=2
+pr773; cmpadd '.status = "diverged"'
+ok "a rebase that orphaned the reviewed commit still holds" "$(clear)/$(said 'orphaned the reviewed commit')" rc=1/yes
 reviewed_at_x; printf '{"reviewFixMaxLines": 5}\n' > "$B/instance.config.json"; cmpf ahead "$(f modified a.sh 6 2)"
 ok "reviewFixMaxLines 5, 8 lines -> hold" "$(clear)/$(said 'reviewFixMaxLines (5)')" rc=1/yes
 for kind in "binary:$(f modified logo.png 0 0 '')" "rename:$(f renamed new.sh 0 0 '')" \
@@ -277,6 +318,15 @@ ok "QA FAIL at the last round, a fix after it -> merge path" "$(live)" merge-pat
 ok "…--clear measures from the QA round and clears" "$(clear | tr '\n' ' ')" "last-round rc=0 "
 qa_at_x changes-requested; cmpf ahead "$(f modified a.sh 250 51)"
 ok "…over the cap from the QA round -> hold" "$(clear)" rc=1
+qa_base_merge() { # <verdict> — the last QA round at X, then only a base merge: no line of the PR's own files moved
+  qa_at_x "$1"; cmpf ahead "$(f modified base1.sh 1700 90)"; cmpadd "$base773"; ownf a.sh b.md
+}
+qa_base_merge pass
+ok "after a QA pass, 0 own lines beside a base merge -> clears as last-round" "$(clear | tr '\n' ' ')" "last-round rc=0 "
+qa_base_merge changes-requested
+ok "after a QA fail, 0 own lines beside a base merge -> hold" "$(clear)/$(said 'no fix has landed')" rc=1/yes
+qa_at_x pass; cmpf ahead "$(f modified base1.sh 1700 90)"; ownf a.sh
+ok "after a QA pass, 0 own lines and no merge -> hold" "$(clear)/$(said 'no fix has landed')" rc=1/yes
 
 echo "== QA round 1 fixes: no waiver without a fix =="
 reviewed_at_x; cmpf ahead

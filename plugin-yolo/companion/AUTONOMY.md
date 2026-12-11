@@ -430,10 +430,14 @@ half only when `review-next.sh` already answers `merge-path` and one of these ho
   for CodeRabbit it must also be a vendor review object's `commit_id`, so a round evidenced
   only by the edited summary comment (route C) never opens this. The host's
   `GET /repos/{o}/{r}/compare/{reviewed}...{head}` must say `ahead` with at least one changed
-  line — an empty commit is no fix — and its per-file additions plus deletions must total at
-  most **`reviewFixMaxLines`** (**300** when absent). A binary, a rename, a mode-only change, a submodule bump or 300+ files hold for
-  the human instead of counting 0; so does a rebase that orphans the reviewed commit
-  (`diverged`) and a merge from the base branch that busts the cap — the reason names which.
+  line — an empty commit is no fix — and the additions plus deletions of its files that the PR
+  itself changes (`GET /repos/{o}/{r}/pulls/{n}/files`) must total at most
+  **`reviewFixMaxLines`** (**300** when absent). A file only the base changed — merged in from
+  the base branch — counts 0; a conflict resolution in a PR file counts in full. After a QA
+  pass, a base merge that moves no line of the PR's own files clears. A binary, a rename, a
+  mode-only change or a submodule bump in a PR file, or 300+ PR files, hold for the human
+  instead of counting 0; so does a rebase that orphans the reviewed commit (`diverged`) — the
+  reason names which.
 - **`qa-head`** — a QA pass at the head itself: the checker table is still required, and any
   checker FAIL line refuses.
 - **`qa-zero`** — `qaRounds: 0` with a real CodeRabbit refusal before its last round and no QA
