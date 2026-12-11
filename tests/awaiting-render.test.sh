@@ -60,9 +60,9 @@ by each dispatch tick that changed something. Set "awaiting": false in instance.
 Last refreshed: <ISO>.
 
 ## 🔴 Awaiting you (5)
-* 🧰 **grant** #1 — [Has questions](/projects/demo/tasks/task-002-b.md) · Q2: install the foo CLI (no recommendation)
+* 🧰 **grant** #1 — [Has questions](/projects/demo/tasks/task-002-b.md) · Q2: install the foo CLI (no recommendation — not given)
 * ⛔ **unblock** #2 — [Stuck](/projects/demo/tasks/task-003-c.md) · waiting on a host account
-* ❓ **answer** #3 — [Has questions](/projects/demo/tasks/task-002-b.md) · Q1: which colour? (no recommendation)
+* ❓ **answer** #3 — [Has questions](/projects/demo/tasks/task-002-b.md) · Q1: which colour? (no recommendation — not given)
 * ✅ **prom** #4 — [Clean draft](/projects/demo/tasks/task-001-a.md) · unverified · no design yet · refined & clean
 * 🔀 **merge** #5 — [Green](/projects/demo/tasks/task-004-d.md) · [ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7)
 WANT
@@ -173,7 +173,7 @@ G="$TMP/hard"; inst "$G"; : > "$G/$AB_AWAITING"
 task "$G" task-001-a "Hard" draft '"a `[x](y)` link, a comma, and a ] bracket"' '"Q1: is a ] fine, really?"'
 bash "$SH" --instance "$G" >/dev/null 2>&1
 ok "an entry with brackets and commas survives whole" \
-   "$(grep -c '❓ \*\*answer\*\*.*Q1: is a \] fine, really? (no recommendation)$' "$G/$AB_AWAITING" | tr -d ' ')" 1
+   "$(grep -c '❓ \*\*answer\*\*.*Q1: is a \] fine, really? (no recommendation — not given)$' "$G/$AB_AWAITING" | tr -d ' ')" 1
 
 echo
 echo "== every question's recommendation renders beside it, from its ### Q<n> block =="
@@ -190,7 +190,7 @@ task "$R" task-002-b "Deploy" done '"x"' "\"$DQ\""
 task "$R" task-003-c "Clean" draft '"x"' ''
 { printf '\n## Question details\n'; block Q1 'an answered one'; } >> "$R/projects/demo/tasks/task-003-c.md"
 bash "$SH" --instance "$R" >/dev/null 2>&1
-L1='* ❓ **answer** — [Recs](/projects/demo/tasks/task-001-a.md) · Q1: which colour? (recommended: Blue, the \`brand\` colour); Q3: which font? (no recommendation); Q4: advisor: is the cache bounded?; advisor: is it sound?'
+L1='* ❓ **answer** — [Recs](/projects/demo/tasks/task-001-a.md) · Q1: which colour? (recommended: Blue, the \`brand\` colour); Q3: which font? (no recommendation — not given); Q4: advisor: is the cache bounded?; advisor: is it sound?'
 L2='* 🧰 **grant** — [Recs](/projects/demo/tasks/task-001-a.md) · Q2: install the foo CLI (recommended: yes, with brew)'
 # The id token is pinned in its own section below; these compare the rest of the row.
 row_is() { sed -E 's/^(\* [^ ]+ \*\*[a-z]+\*\*) #[0-9]+ — /\1 — /' "$R/$AB_AWAITING" | grep -cxF -- "$1" | tr -d ' '; }
@@ -203,7 +203,7 @@ ok "prom: one row, display-only, nothing added" \
    "$(row_is '* ✅ **prom** — [Clean](/projects/demo/tasks/task-003-c.md) · unverified · no design yet · refined & clean')" 1
 bash "$SH" --instance "$R" --trailer "$R/projects/demo/tasks/task-001-a.md=pick a colour and a font" >/dev/null 2>&1
 ok "a trailer replaces the questions, once, never their recommendations" \
-   "$(row_is '* ❓ **answer** — [Recs](/projects/demo/tasks/task-001-a.md) · pick a colour and a font (Q1 recommended: Blue, the \`brand\` colour; Q3 no recommendation)')" 1
+   "$(row_is '* ❓ **answer** — [Recs](/projects/demo/tasks/task-001-a.md) · pick a colour and a font (Q1 recommended: Blue, the \`brand\` colour; Q3 no recommendation — not given)')" 1
 ok "…and on a grant row"         "$(row_is '* 🧰 **grant** — [Recs](/projects/demo/tasks/task-001-a.md) · pick a colour and a font (Q2 recommended: yes, with brew)')" 1
 ok "…and the trailer is never printed twice" "$(grep -c 'font.*pick a colour' "$R/$AB_AWAITING" | tr -d ' ')" 0
 ok "one reader of the block: fold-answers.sh --block" "$(grep -c 'fold-answers.sh" --block' "$SH" | tr -d ' ')" 1

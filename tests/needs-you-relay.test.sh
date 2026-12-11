@@ -83,11 +83,11 @@ ok "brief.md prints the answer command on a refused ans" "$(saw "$P/seed/.claude
 ok "…with no Q<n> when the row names none"          "$(saw "$P/seed/.claude/output-styles/brief.md" "$NOQ")" yes
 ok "brief.md no longer rewrites a relayed row's link" "$(saw "$P/seed/.claude/output-styles/brief.md" 'rewrite only its link target')" no
 ok "seed CLAUDE.md relays the queue as needs-you-block.sh prints it" \
-   "$(saw "$P/seed/CLAUDE.md" '**Relay the `AWAITING.md` queue as `needs-you-block.sh` prints it, unchanged; your own items join it through `needs-you-block.sh --extra <file>`**')" yes
+   "$(saw "$P/seed/CLAUDE.md" '**Relay the `AWAITING.md` queue as `needs-you-block.sh` prints it, unchanged; your own items join it via `needs-you-block.sh --extra <file>`.**')" yes
 ok "dispatch SKILL.md relays the reaper's block unchanged" \
    "$(saw "$P/skills/dispatch/SKILL.md" 'Its `ℹ️ **Needs you:**` block is `needs-you-block.sh`'"'"'s: relay it unchanged')" yes
 ok "tick-brief.md: the report carries no AWAITING.md row" "$(saw "$P/skills/dispatch/tick-brief.md" 'so your report carries no `AWAITING.md` row')" yes
-ok "whats-up SKILL.md adds ad-hoc items through --extra" "$(saw "$P/skills/whats-up/SKILL.md" 'Add no items of your own under a second heading: they join the block through `needs-you-block.sh --extra <file>`')" yes
+ok "whats-up SKILL.md adds ad-hoc items through --extra" "$(saw "$P/skills/whats-up/SKILL.md" 'Your own items join the block through `needs-you-block.sh --extra <file>`, never a second heading.')" yes
 ok "whats-up SKILL.md prints the refused-ans command" \
    "$(saw "$P/skills/whats-up/SKILL.md" 'refuses `ans N` on a `do` or `unblock` row, print `/loopd:answer <task path> Q<n>`')" yes
 ok "…with no Q<n> when the row names none" "$(saw "$P/skills/whats-up/SKILL.md" '(no `Q<n>` when the row names none)')" yes

@@ -131,9 +131,9 @@ out="$(run)"; rc=$?
 ok "rows: exits 0"                           "$rc" 0
 ok "heads a Needs you: block"                "$(has "$out" 'Needs you:')" yes
 ok "three unnumbered items, no positional number" "$(grep -c '^- ' <<<"$out")/$(grep -cE '^[0-9]+\. ' <<<"$out")" 3/0
-ok "the file's first row, verbatim, no reply token" "$(grep -n '^- ' <<<"$out" | sed -n 1p | cut -d: -f2-)" "- ${R1#\* }"
-ok "the second, backticks and \$() literal"  "$(grep '^- ' <<<"$out" | sed -n 2p)" "- ${R2#\* }"
-ok "the third, link intact, stored head off" "$(grep '^- ' <<<"$out" | sed -n 3p)" "- ${R3D#\* }"
+ok "the file's first row on one line, no reply token" "$(grep -n '^- ' <<<"$out" | sed -n 1p | cut -d: -f2-)" "- ${R1#\* } · Recommend: none — not given"
+ok "the second, its \$() command left in the task" "$(grep '^- ' <<<"$out" | sed -n 2p)" '- ❓ **answer** — [Beta `x`](/projects/p/tasks/task-003.md) · run now · Recommend: none — not given'
+ok "the third, link intact, stored head off" "$(grep '^- ' <<<"$out" | sed -n 3p)" "- ${R3D#\* } · Recommend: mrg — cleared for merge"
 ok "no reply line and no all-at-once line"   "$(grep -cE '^`(ans|mrg|prom|ok|cls) |All items at once' <<<"$out")" 0
 ok "…but the merge row's command, from merge-line.sh" "$(grep -A1 -F -- "- ${R3D#\* }" <<<"$out" | sed -n 2p)" \
    "\`gh pr merge 7 --repo acme/repo --squash --match-head-commit $H7\`"
@@ -237,8 +237,8 @@ printf -- '---\ntype: Task\ntitle: "T"\nstatus: draft\nopen_questions: [ "Q1: wh
 : > "$W/.loopd/AWAITING.md"
 bash "$HERE/../plugin/scripts/build-awaiting.sh" --instance "$W" >/dev/null 2>&1
 out="$(cd "$W" && PATH="$TMP/stub:$PATH" bash "$S" 2>&1)"
-ok "one numbered row: each question with its own" \
-   "$(grep -c '^- #1 ❓ \*\*answer\*\* — .* · Q1: which colour? (recommended: blue); Q2: which font? (no recommendation) `ans 1`$' <<<"$out")" 1
+ok "one numbered row: the first question, a count of the rest, its recommendation" \
+   "$(grep -c '^- #1 ❓ \*\*answer\*\* — .* · Q1: which colour? (+1 more) · Recommend: blue `ans 1`$' <<<"$out")" 1
 ok "the answer skill shows it beside each question" \
    "$(grep -c 'Show each question.s recommendation' "$HERE/../plugin/skills/answer/SKILL.md")" 1
 ok "…and option 1, labelled (Recommended), takes it" \
@@ -251,14 +251,14 @@ T="$TMP/tok"; mkdir -p "$T/.loopd"; echo '{}' > "$T/instance.config.json"
     i=$((i + 1)); d=""; [ "${v#*:}" = review ] && d=" · D1: y"
     printf '* %s **%s** #%d — [T](/projects/p/tasks/t.md)%s · x\n' "${v%%:*}" "${v#*:}" "$i" "$d"; done; } > "$T/.loopd/AWAITING.md"
 out="$(cd "$T" && PATH="$TMP/stub:$PATH" bash "$S" 2>&1)"
-tail_of() { sed -n "s/^- #$1 .* · x//p" <<<"$out"; }
-ok "grant, unblock and answer rows end with ans" "$(tail_of 1)|$(tail_of 2)|$(tail_of 4)" ' `ans 1`| `ans 2`| `ans 4`'
-ok "a review row ends with ok"               "$(tail_of 5)" ' `ok 5`'
+tail_of() { sed -n "s/^- #$1 .* · x · Recommend: [^\`]*//p" <<<"$out"; }
+ok "grant, unblock and answer rows end with ans" "$(tail_of 1)|$(tail_of 2)|$(tail_of 4)" '`ans 1`|`ans 2`|`ans 4`'
+ok "a review row ends with ok"               "$(tail_of 5)" '`ok 5`'
 ok "a review row with no D<n> ends with nothing" \
-   "$(sed 's/ · D1: y//' "$T/.loopd/AWAITING.md" > "$T/.loopd/A2" && mv "$T/.loopd/A2" "$T/.loopd/AWAITING.md"; cd "$T" && PATH="$TMP/stub:$PATH" bash "$S" 2>&1 | grep -c '^- #5 .* · x$')" 1
-ok "a prom row ends with prom"               "$(tail_of 6)" ' `prom 6`'
-ok "a legacy approve row ends with prom too" "$(tail_of 9)" ' `prom 9`'
-ok "merge ends with mrg, close with cls"     "$(tail_of 10)|$(tail_of 13)" ' `mrg 10`| `cls 13`'
+   "$(sed 's/ · D1: y//' "$T/.loopd/AWAITING.md" > "$T/.loopd/A2" && mv "$T/.loopd/A2" "$T/.loopd/AWAITING.md"; cd "$T" && PATH="$TMP/stub:$PATH" bash "$S" 2>&1 | grep -c '^- #5 .* · x · Recommend: none — not given$')" 1
+ok "a prom row ends with prom"               "$(tail_of 6)" '`prom 6`'
+ok "a legacy approve row ends with prom too" "$(tail_of 9)" '`prom 9`'
+ok "merge ends with mrg, close with cls"     "$(tail_of 10)|$(tail_of 13)" '`mrg 10`|`cls 13`'
 ok "do, held, continue and inputs rows get none" "$(tail_of 3)|$(tail_of 11)|$(tail_of 14)|$(tail_of 15)" '|||'
 ok "one combined line per shared reply, first use first" "$(grep '^`' <<<"$out" | tr '\n' '|')" '`ans 1 2 4`|`prom 6-9 12 16`|'
 ok "…after the last row, before the blank line" "$(grep -n -A1 '^- #16 ' <<<"$out" | sed -n '2s/^[0-9]*-//p')" '`ans 1 2 4`'
@@ -316,7 +316,7 @@ ok "a recommendation that names warnings is not a warned row" "$(allof "$(arun)"
 abundle; t task-04-c draft; t task-05-d draft; t task-06-e draft
 printf '\n# Notes\n\n- 2026-12-04T10:00:00Z by example-user-007: grant — (at draft) do not promote yet\n' >> "$A/projects/p/tasks/task-05-d.md"
 arender; out="$(arun)"
-ok "a deferred-by-grant row keeps its own reply token (D7)" "$(grep -c '^- #2 .* · deferred by grant · grant: do not promote yet `prom 2`$' <<<"$out")" 1
+ok "a deferred-by-grant row keeps its own reply token (D7)" "$(grep -c '^- #2 .* · Recommend: wait — deferred by grant `prom 2`$' <<<"$out")" 1
 ok "…but joins neither the combined line nor the all-at-once line" "$(grep '^`prom ' <<<"$out")|$(allof "$out")" '`prom 1 3`|`prom 1 3`'
 sed -i.bak 's/: grant — /: granted — /' "$A/projects/p/tasks/task-05-d.md"; arender; out="$(arun)"
 ok "mutant: no grant line -> the combined line takes it back" "$(grep '^`prom ' <<<"$out")|$(allof "$out")" '`prom 1-3`|`prom 1-3`'
@@ -361,7 +361,7 @@ printf '1 %s OPEN\n2 %s OPEN\n3 %s MERGED\n4 %s CLOSED\n' "$HA" "$HB" "$HA" "$HA
 out="$(mrun)"
 ok "live head = stored head, OPEN: the full-SHA command, inline code, --squash" "$(after 1)" \
    "\`gh pr merge 1 --repo acme/repo --squash --match-head-commit $HA\`"
-ok "the row itself drops the stored head"    "$(grep -c "^- #1 .*(https://github.com/acme/repo/pull/1) · ready \`mrg 1\`$" <<<"$out")" 1
+ok "the row itself drops the stored head"    "$(grep -c "^- #1 .*(https://github.com/acme/repo/pull/1) · ready · Recommend: mrg — cleared for merge \`mrg 1\`$" <<<"$out")" 1
 ok "a moved head: one head moved note, no command" "$(after 2)" "  > head moved — reviewed aaaaaaa, now bbbbbbb; no merge command until a tick reviews it"
 ok "a MERGED PR: one not open note"          "$(after 3)" "  > not open — the PR is merged; no merge command"
 ok "a CLOSED PR: one not open note"          "$(after 4)" "  > not open — the PR is closed; no merge command"

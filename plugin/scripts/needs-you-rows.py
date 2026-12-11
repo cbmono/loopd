@@ -60,6 +60,10 @@ def advice(verb: str, trailer: str, notes: str, deferred: bool, recs: list[str])
             return m.group(1).strip()
         reason = (m.group(2) or "").strip() if m else ""
         return "none — " + (reason or "not given")
+    if verb == "approve":
+        verb = "prom"
+    if verb == "review" and re.match(r"D\d+:", trailer):
+        return "ok — acknowledge the decision"
     if verb in ("prom", "merge"):
         if deferred:
             return "wait — deferred by grant"
