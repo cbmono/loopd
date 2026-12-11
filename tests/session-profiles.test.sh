@@ -87,6 +87,10 @@ task task-005-g.md "$SA" "$G"
 ok "a profile inside a git work tree is not trusted: unknown" "$(bash "$SESS" --profile-of "$T/task-005-g.md" state "$SA" 2>/dev/null):$?" "unknown:4"
 ok "two tasks naming one id under two profiles read unknown" "$(bash "$SESS" states --instance "$B" "$SA")" "$SA unknown"
 rm -f "$T/task-005-g.md"
+W="$TMP/shared"; mkdir -p "$W/cfg"; chmod 777 "$W"; cp "$A/rows.json" "$W/cfg/rows.json"
+task task-006-w.md "$SA" "$W/cfg"
+ok "a profile under a parent others can write is not trusted" "$(bash "$SESS" --profile-of "$T/task-006-w.md" state "$SA" 2>/dev/null)" unknown
+rm -f "$T/task-006-w.md"
 
 echo "== a task with no recorded profile keeps today's behaviour =="
 ok "state reads the current profile" "$(bash "$SESS" --profile-of "$T/task-003-n.md" state "$SN")" working

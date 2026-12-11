@@ -81,9 +81,9 @@
 #                                             -> every mode reads, and `stop` stops, under that
 #                                                profile; none recorded keeps the current one
 #
-# A recorded profile other than the current one is used only when it is a directory this user
-# owns, nobody else can write, and outside every git work tree: a tracked task names it, and a
-# config dir is code `claude` runs.
+# A recorded profile other than the current one is used only when this user owns it and its
+# entries, nobody else can write them or (unless sticky) a parent, and it is outside every git
+# work tree: a tracked task names it, and a config dir is code `claude` runs.
 # Exit 0 answered · 2 unknown (no `claude`, no `python3`, unreadable JSON) · 4 unknown: the
 # recorded profile is not usable here (`state` prints `unknown`) — never gone, and unknown is
 # never a zero, because "nothing is running" is what a broken read and an idle loop both
@@ -100,10 +100,15 @@ here="$(dirname "${BASH_SOURCE[0]:-$0}")"
 
 cur_profile() { local d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; (cd "$d" 2>/dev/null && pwd -P) || printf '%s\n' "$d"; }
 readable() { # <dir> -> 0 the current profile, or one this user alone controls outside any git work tree
-  [ -d "$1" ] && [ -r "$1" ] && [ -x "$1" ] || return 1
-  [ "$(cd "$1" && pwd -P)" = "$(cur_profile)" ] && return 0
-  [ -O "$1" ] && [ -z "$(find "$1" -maxdepth 0 \( -perm -g+w -o -perm -o+w \) 2>/dev/null)" ] \
-    && ! git -C "$1" rev-parse --is-inside-work-tree >/dev/null 2>&1
+  local d me; [ -d "$1" ] && [ -r "$1" ] && [ -x "$1" ] && d="$(cd "$1" && pwd -P)" || return 1
+  [ "$d" = "$(cur_profile)" ] && return 0
+  me="$(id -u)"
+  [ -z "$(find "$d" -maxdepth 1 \( ! -user "$me" -o ! -type l \( -perm -g+w -o -perm -o+w \) \) -print 2>/dev/null)" ] \
+    && ! git -C "$d" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 1
+  while [ "$d" != / ]; do
+    d="$(dirname "$d")"
+    [ -z "$(find "$d" -maxdepth 0 \( \( ! -user 0 ! -user "$me" \) -o \( \( -perm -g+w -o -perm -o+w \) ! -perm -1000 \) \) -print 2>/dev/null)" ] || return 1
+  done
 }
 recorded_profile() { # <task-doc|lock> -> its `session_profile:`, or nothing
   awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit }
