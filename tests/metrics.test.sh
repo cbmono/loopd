@@ -85,7 +85,7 @@ cat > "$B/.loopd/log.md" <<'LOG'
 * TICK 2026-10-01T06:00:00Z by example-user-008 idle — fingerprint unchanged (tick-delta) · tick-9
 LOG
 mkdir -p "$B/.loopd/.tick-cost"
-printf 'tick-1\t500\t9\t90\tx\t0\tfull\trc=1 · x\tinput=3 cache_read=900000 cache_write=40 output=27 turns=12 ctx_start=40000 ctx_end=90000\ntick-2\t70\t1\t10\tx\t0\tidle\t-\tinput=3 cache_read=900000 cache_write=40 output=27 turns=12 ctx_start=40000 ctx_end=90000\ntick-3\tunknown\tunknown\tunknown\tx\ntick-x\t999\t1\t1\tx\n' > "$B/.loopd/.tick-cost/ticks.tsv"
+printf 'tick-1\t500\t9\t90\tx\t0\tfull\trc=1 · x\tinput=3 cache_read=900000 cache_write=40 output=27 turns=12 ctx_start=40000 ctx_end=90000\tversion=4.33.0\ntick-2\t70\t1\t10\tx\t0\tidle\t-\tinput=3 cache_read=900000 cache_write=40 output=27 turns=12 ctx_start=40000 ctx_end=90000\ntick-3\tunknown\tunknown\tunknown\tx\ntick-x\t999\t1\t1\tx\n' > "$B/.loopd/.tick-cost/ticks.tsv"
 printf -- '---\ntype: Project\nautonomy: yolo\n---\n' > "$B/projects/alpha/project.md"
 cat > "$T/task-001-done.md" <<EOF
 ---

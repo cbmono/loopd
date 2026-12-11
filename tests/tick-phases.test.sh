@@ -241,6 +241,11 @@ ok "model: median tokens and tool calls of full rows, by the transcript's model"
   "model claude-test-1 full=3 tokens_median=200 tools_median=20 format=2"
 ok "model: an idle row is left out" "$(grep '^model claude-test-2 ' <<<"$W")" "model claude-test-2 full=1 tokens_median=40 tools_median=4 format=2"
 ok "model: a full row with no transcript is unknown" "$(grep '^model unknown ' <<<"$W")" "model unknown full=1 tokens_median=7 tools_median=1 format=2"
+M1="$(grep '^model ' <<<"$W")"
+awk -F'\t' -v OFS='\t' 'NR == 1 { $8 = "-" } NR == 2 { $8 = "rc=1"; $9 = "input=3 turns=2" } NR == 3 || NR == 4 { $(NF + 1) = "version=4.33.0" } 1' \
+  "$B6/.loopd/.tick-cost/ticks.tsv" > "$TMP/mixed.tsv" && mv "$TMP/mixed.tsv" "$B6/.loopd/.tick-cost/ticks.tsv"
+W="$(bash "$TP" --window 2026-01-01 2026-01-02 --bundle "$B6" --projects-dir "$P6" --store-dir "$EMPTY")"
+ok "model: 8- and 9-column rows mixed with version-tagged ones and 7-column ones give the same medians" "$(grep '^model ' <<<"$W")" "$M1"
 
 ROWS_SID="0a1b2c3d-aaaa-2222-3333-444455556666"
 row_case() { # <command> <phase it lands in, after a render message>

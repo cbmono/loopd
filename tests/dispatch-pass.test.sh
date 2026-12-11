@@ -21,6 +21,7 @@ has() { grep -qF -- "$2" <<<"$1" && echo yes || echo no; }
 S="$TMP/scripts"; mkdir -p "$S/lib" "$TMP/bin"
 cp "$SC/dispatch-pass.sh" "$SC/tick-idle.sh" "$SC/bundle-paths.sh" "$S/"
 cp "$SC/lib/tick-cost.sh" "$SC/lib/tick-ledger.sh" "$SC/lib/bounded-git.sh" "$SC/lib/union-merge.sh" "$S/lib/"
+mkdir -p "$TMP/.claude-plugin"; printf '{\n  "name": "loopd",\n  "version": "9.8.7"\n}\n' > "$TMP/.claude-plugin/plugin.json"
 ID=tick-20261204T120000Z-ab12
 stub() { { printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s $*" >> "$TMP/calls"\n' "$1"; cat; } > "$S/$1"; }
 stub tick-reap.sh <<'EOF'
@@ -150,7 +151,8 @@ ok "…no claude process started" "$([ -e "$TMP/claude" ] && echo called || echo
 ok "…no spawn, lock released" "$(spawns)|$(locked)" "0|no"
 ok "…the IDLE line is printed" "$(has "$OUT" 'IDLE: fingerprint unchanged')" yes
 row="$(grep "^$ID	" "$B/.loopd/.tick-cost/ticks.tsv")"
-ok "…a ticks.tsv row for its id: tokens 0, kind idle, no why" "$(cut -f2,7 <<<"$row" | tr '\t' ' ')|$(awk -F'\t' '{ print NF }' <<<"$row")" "0 idle|7"
+ok "…a ticks.tsv row for its id: tokens 0, kind idle, no why, the plugin version last" \
+  "$(cut -f2,7,8 <<<"$row" | tr '\t' ' ')|$(awk -F'\t' '{ print NF }' <<<"$row")" "0 idle version=9.8.7|8"
 fresh; git -C "$B" remote remove origin; CHECK_RC=0 run
 ok "no origin: no push, idle rc 0" "$RC|$(last_stage)" "0|stage: idle rc=0"
 
