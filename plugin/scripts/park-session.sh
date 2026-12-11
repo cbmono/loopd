@@ -48,10 +48,29 @@ def returned():
     return found
 if op == "field":
     print(fm(args[0])); sys.exit(0)
-if op == "pr-empty":
+def pr_span():
     p = next((i for i in range(1, close) if lines[i].startswith("pr:")), None)
-    items = [] if p is None else [lines[p][3:].strip().strip("[]").strip()] + [l for l in lines[p + 1:close] if re.match(r"\s+- ", l)]
-    sys.exit(1 if any(x not in ("", "null", "~") for x in items) else 0)
+    if p is None: return None, None
+    return p, next((i for i in range(p + 1, close) if re.match(r"[A-Za-z_][\w.-]*\s*:(\s|$)", lines[i])), close)
+def uncomment(l):
+    q, fresh, i = "", True, 0
+    while i < len(l):
+        c = l[i]
+        if q:
+            if q == '"' and c == "\\": i += 1
+            elif c == q:
+                if q == "'" and l[i + 1:i + 2] == "'": i += 1
+                else: q = ""
+        elif fresh and c in "\"'": q, fresh = c, False
+        elif c == "#" and i and l[i - 1].isspace(): return l[:i]
+        else: fresh = c.isspace() or c in ",[-"
+        i += 1
+    return l
+if op == "pr-empty":
+    p, end = pr_span()
+    region = [] if p is None else [lines[p][3:]] + [re.sub(r"^\s*-(\s|$)", "", l) for l in lines[p + 1:end] if not l.startswith("#")]
+    items = ",".join(uncomment(l) for l in region).strip().strip("[]").split(",")
+    sys.exit(1 if any(x.strip().strip("\"'") not in ("", "null", "~") for x in items) else 0)
 if op == "returned":
     r = returned(); print(r or ""); sys.exit(0 if r else 1)
 if op == "write":  # <status> <note> [<pr-url>]
@@ -59,11 +78,10 @@ if op == "write":  # <status> <note> [<pr-url>]
     if st is None: sys.exit(1)
     lines[st] = "status: " + args[0]
     if len(args) > 2:
-        p = next((i for i in range(1, close) if lines[i].startswith("pr:")), None)
+        p, end = pr_span()
         if p is None: lines.insert(close, "pr: [%s]" % args[2])
         else:
-            while p + 1 < close and re.match(r"\s+- ", lines[p + 1]): del lines[p + 1]; close -= 1
-            lines[p] = "pr: [%s]" % args[2]
+            lines[p:end] = ["pr: [%s]" % args[2]] + [l for l in lines[p + 1:end] if not l.strip() or l.lstrip().startswith("#")]
     at = next((i for i, l in enumerate(lines) if l.rstrip() == "# Notes"), None)
     if at is None:
         lines += ["", "# Notes", "", args[1]]
