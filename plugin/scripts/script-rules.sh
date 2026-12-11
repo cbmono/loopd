@@ -3,7 +3,9 @@
 # per read-only script of data/script-classes.txt, on the logical root, or its real path when the
 # logical one has whitespace. Reads allow rules on stdin and names the ones 1e replaces or keeps.
 # Out: `root<TAB><path>` (exit 0 and 5), then `want|stale|newer<TAB><rule>` and
-# `unowned<TAB><root/version path><TAB><rule>` (5 prints only these); `bad<TAB><path>` on 3.
+# `unowned|gone<TAB><root/version path><TAB><rule>` (5 prints only these); `bad<TAB><path>` on 3.
+# `gone`: an absolute path with no quote, `~` or `$` whose exact version is absent, or whose
+# whole-segment `*` version has no version left; init removes it. Any other foreign rule is `unowned`.
 # Exit: 0 printed · 2 usage · 3 the path cannot be named in a rule · 4 not a plugin cache install
 # · 5 the list is missing, empty, unparseable or names a script that is not there. Read by
 # init-bundle.sh and welcome.sh check; docs/operations.md -> "Per-instance settings".
@@ -46,24 +48,37 @@ cls=""
     if (pre != P && pre != R) next
     if (b || p[3] == "" || p[3] ~ /\*/ || p[3] == V || n != 5 || p[5] !~ /^[A-Za-z0-9_.-]+\.sh \*\)$/) next
     print (newer(p[3], V) ? "newer" : "stale") "\t" $0 }')"
-unowned=""
+gone() {
+  local d="${1%/*}" v="${1##*/}"
+  case "$1" in /*) ;; *) return 1 ;; esac
+  case "$1" in *[\'\"~\$]*) return 1 ;; esac
+  case "$d" in *\**) return 1 ;; esac
+  case "$v" in
+    \*) [ ! -d "$d" ] || { [ -r "$d" ] && [ -z "$(find "$d" -mindepth 1 -maxdepth 1 -type d 2>/dev/null)" ]; } ;;
+    ""|*\**) return 1 ;;
+    *) [ ! -d "$1" ] ;;
+  esac
+}
+extra=""
 while IFS=$'\t' read -r p r; do
-  case "$p" in "") continue ;; *[[:space:]]*|*\**) ;; *) [ -d "$p" ] && continue ;; esac
-  unowned="$unowned$(printf 'unowned\t%s\t%s' "$p" "$r")"$'\n'
+  [ -n "$p" ] || continue
+  if gone "$p"; then c=gone
+  else case "$p" in *[[:space:]]*|*\**) ;; *) [ -d "$p" ] && continue ;; esac; c=unowned; fi
+  extra="$extra$(printf '%s\t%s\t%s' "$c" "$p" "$r")"$'\n'
 done <<EOS
 $(printf '%s\n' "$cls" | sed -n 's/^cand	//p')
 EOS
-unowned="${unowned%$'\n'}"
+extra="${extra%$'\n'}"
 
 list="$base/data/script-classes.txt"
 ro="$(bash "$base/scripts/script-classes.sh" read-only "$list" 2>/dev/null)" &&
   wr="$(bash "$base/scripts/script-classes.sh" writing "$list" 2>/dev/null)" &&
   [ -n "$ro" ] &&
   [ "$(printf '%s\n' "$ro" "$wr" | grep -c .)" = "$(grep -c '[^[:space:]]' "$list")" ] ||
-  { [ -z "$unowned" ] || printf '%s\n' "$unowned"; exit 5; }
+  { [ -z "$extra" ] || printf '%s\n' "$extra"; exit 5; }
 while IFS= read -r n; do
-  case "$n" in "") ;; *[!A-Za-z0-9_.-]*|.*) [ -z "$unowned" ] || printf '%s\n' "$unowned"; exit 5 ;;
-    *) [ -f "$base/scripts/$n" ] || { [ -z "$unowned" ] || printf '%s\n' "$unowned"; exit 5; } ;; esac
+  case "$n" in "") ;; *[!A-Za-z0-9_.-]*|.*) [ -z "$extra" ] || printf '%s\n' "$extra"; exit 5 ;;
+    *) [ -f "$base/scripts/$n" ] || { [ -z "$extra" ] || printf '%s\n' "$extra"; exit 5; } ;; esac
 done <<EOS
 $ro
 $wr
@@ -71,5 +86,5 @@ EOS
 
 printf '%s\n' "$ro" | while IFS= read -r n; do printf 'want\tBash(%s/scripts/%s *)\n' "$base" "$n"; done
 printf '%s\n' "$cls" | grep -v -e '^cand	' -e '^$'
-[ -z "$unowned" ] || printf '%s\n' "$unowned"
+[ -z "$extra" ] || printf '%s\n' "$extra"
 exit 0
