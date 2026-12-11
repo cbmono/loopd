@@ -6,12 +6,14 @@
 # comment in .loopd/review-ledger/<YYYY-MM merged>.jsonl, its text (4,000 chars) only in gitignored .loopd/.review-text/,
 # at most 2,000 texts, the oldest dropped and its row marked `unlabelled: dropped`. Drops bare triggers, empty bodies,
 # CodeRabbit boilerplate and the PR author's own comments but a qa verdict; one row per hash a PR.
-# Exit 0 done, or .loopd/.review-harvest.lock held · 1 a read or write failed, the cursor at the last written PR · 2 usage.
-# Started detached by tick-end.sh close after a merge. Reasoning: learn-from-pr-reviews/task-001 (D1-D3).
+# Exit 0 done, or .loopd/.review-harvest.lock held · 1 a read or write failed or the 30-minute bound hit, the cursor at
+# the last written PR · 2 usage.
+# Started detached by tick-end.sh close. Reasoning: learn-from-pr-reviews/task-001 (D1-D3).
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-MAX_PRS="${REVIEW_HARVEST_MAX_PRS:-50}"; MAX_CHARS=4000; MAX_TEXTS="${REVIEW_HARVEST_MAX_TEXTS:-2000}"
+MAX_PRS=50; MAX_CHARS=4000; MAX_TEXTS="${REVIEW_HARVEST_MAX_TEXTS:-2000}"
+MAX_SECONDS="${REVIEW_HARVEST_MAX_SECONDS:-1800}"
 BOILER='auto-generated comment: (summarize|rate limited|skip review)|walkthrough_start|summary by coderabbit|rate limit exceeded|review skipped'
 
 usage() { echo "usage: review-harvest.sh [--instance <bundle>] [--repo <o>/<r>]" >&2; exit 2; }
@@ -39,13 +41,16 @@ if ! mkdir "$LOCK" 2>/dev/null; then
   mkdir "$LOCK" 2>/dev/null || { echo "review-harvest: $LOCK is held — nothing done"; exit 0; }
 fi
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/review-harvest.XXXXXX")" || { rmdir "$LOCK"; exit 1; }
-trap 'rm -rf "$WORK"; rm -f "$LOCK/pid" "$LOCK/.gitignore"; rmdir "$LOCK" 2>/dev/null' EXIT
+( sleep "$MAX_SECONDS"; kill $$ ) >/dev/null 2>&1 &
+WD=$!
+trap 'kill "$WD" 2>/dev/null; rm -rf "$WORK"; rm -f "$LOCK/pid" "$LOCK/.gitignore"; rmdir "$LOCK" 2>/dev/null' EXIT
+trap 'echo "review-harvest: stopped at its ${MAX_SECONDS} s bound" >&2; exit 1' TERM
 printf '*\n' > "$LOCK/.gitignore"; echo $$ > "$LOCK/pid"
 mkdir -p "$LEDGER" "$TEXT" || exit 1
 [ -e "$TEXT/.gitignore" ] || printf '*\n' > "$TEXT/.gitignore"
 
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi; }
-front() { # <field> <files...> — `<file>\t<value>` of a frontmatter field
+front() {
   local f="$1"; shift
   awk -v f="$f" 'FNR == 1 { n = 0 } /^---[ \t]*$/ { n++; next }
     n == 1 && index($0, f ":") == 1 { v = substr($0, length(f) + 2); gsub(/["\047]/, "", v); gsub(/^[ \t]+|[ \t]+$/, "", v); print FILENAME "\t" v }' "$@" 2>/dev/null
@@ -58,12 +63,12 @@ else
     front target_repo "$inst"/projects/*/project.md ${tasks[@]+"${tasks[@]}"} | cut -f2; } \
     | grep -E '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' | sort -u)"
 fi
-[ "${#tasks[@]}" -eq 0 ] || join -t $'\t' <(front branch "${tasks[@]}" | sort) <(front assignee "${tasks[@]}" | sort) \
+[ "${#tasks[@]}" -eq 0 ] || LC_ALL=C join -t $'\t' <(front branch "${tasks[@]}" | LC_ALL=C sort) <(front assignee "${tasks[@]}" | LC_ALL=C sort) \
   | awk -F'\t' '$2 != "" && $3 != "" { print $2 "\t" $3 }' > "$WORK/roles"
 touch "$WORK/roles"
 cat "$LEDGER"/*.jsonl 2>/dev/null | jq -Rr 'fromjson? | objects | "\(.pr)\t\(.hash)"' > "$WORK/seen"
 
-harvest_pr() { # <repo> <merged_at> <number> <url> <head> <author> <triggers json> <declared json>
+harvest_pr() {
   local repo="$1" at="$2" num="$3" url="$4" head="$5" author="$6" e role shard c h n=0
   for e in "pulls/$num/reviews" "pulls/$num/comments" "issues/$num/comments"; do
     gh api --paginate "repos/$repo/$e?per_page=100" 2>/dev/null | jq -s 'add // [] | if type == "array" then . else error end' \
@@ -101,13 +106,13 @@ harvest_pr() { # <repo> <merged_at> <number> <url> <head> <author> <triggers jso
   ROWS=$((ROWS + n))
 }
 
-set_cursor() { # <repo> <merged_at> <number>
+set_cursor() {
   local tmp; tmp="$(mktemp "$LEDGER/.cursor.XXXXXX")" || return 1
   { awk -F'\t' -v r="$1" '$1 != r' "$CUR" 2>/dev/null; printf '%s\t%s\t%s\n' "$1" "$2" "$3"; } | LC_ALL=C sort > "$tmp" \
     && mv -f "$tmp" "$CUR" || { rm -f "$tmp"; return 1; }
 }
 
-harvest_repo() { # <repo>
+harvest_repo() {
   local repo="$1" ca cn page=1 out last trig decl rv at num url head author done_=0
   IFS=$'\t' read -r ca cn < <(awk -F'\t' -v r="$repo" '$1 == r { print $2 "\t" $3 }' "$CUR" 2>/dev/null)
   : > "$WORK/prs"

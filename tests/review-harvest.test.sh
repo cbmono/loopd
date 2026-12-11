@@ -3,7 +3,7 @@
 # review-harvest.test.sh — plugin/scripts/review-harvest.sh (learn-from-pr-reviews/task-001) against a gh stub
 # serving fixtures: a row each for a review body, an inline and an issue comment; triggers, empty approvals,
 # CodeRabbit boilerplate and repeats dropped; qa typed by its trailer, never a CodeRabbit quote of it; the lock,
-# a re-run, the cursor after a failed shard write, the 50-PR, 4,000-character and text-cache bounds.
+# a re-run, the cursor after a failed shard write, the 50-PR, 4,000-character, text-cache and time bounds.
 set -uo pipefail
 unset CDPATH
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -21,6 +21,7 @@ cat > "$TMP/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$STUB_DIR/calls"
 [ "${1:-}" = api ] || exit 1
+[ -z "${STUB_SLEEP:-}" ] || sleep "$STUB_SLEEP"
 ep=""; for a in "$@"; do case "$a" in api|GET|-*) ;; *) ep="$a" ;; esac; done
 f="$STUB_DIR/fix/$(printf '%s' "${ep%%\?*}" | tr / _).json"
 case "$ep" in
@@ -132,6 +133,13 @@ ok "…the rest next run" "$(grep -o 'pulls/[0-9]*/reviews' "$TMP/calls")|$(cut 
 bundle 4; REVIEW_HARVEST_MAX_TEXTS=2 run --repo acme/app
 ok "texts over the cap: the oldest dropped" "$(ls "$B/.loopd/.review-text" | grep -c '\.txt$' | tr -d ' ')|$([ -e "$B/.loopd/.review-text/$(H "$LONG").txt" ] && echo newest-kept)" "2|newest-kept"
 ok "…and their rows marked unlabelled: dropped" "$(rows | jq -r 'select(.unlabelled == "dropped") | .pr' | sort | uniq -c | tr -s ' ')" " 5 $APP/1"
+
+bundle 5; t0=$(date +%s); STUB_SLEEP=3 REVIEW_HARVEST_MAX_SECONDS=1 run --repo acme/app; dt=$(( $(date +%s) - t0 ))
+ok "a hung read: stopped at its bound, exit 1, nothing appended" "$RC|$([ "$dt" -lt 10 ] && echo bounded)|$(count)" "1|bounded|0"
+ok "…its lock released" "$([ -e "$B/.loopd/.review-harvest.lock" ] && echo held || echo free)" free
+mkdir "$B/.loopd/.review-harvest.lock"; echo 999999 > "$B/.loopd/.review-harvest.lock/pid"
+run --repo acme/app
+ok "a lock whose pid is dead is taken over" "$RC|$(count)" "0|7"
 
 echo "== usage =="
 ok "no bundle: exit 2" "$(bash "$SCRIPT" --instance "$TMP/fix" >/dev/null 2>&1; echo $?)" 2
