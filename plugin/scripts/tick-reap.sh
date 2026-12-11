@@ -23,7 +23,7 @@
 # date whatever the session is doing: it writes a `not run` receipt for each critique AB_TICK_START/critiques
 # lists with no entry since the spawn, then stops the session and its children (verdict `bound`;
 # dispatch-pass.sh records the fingerprint). Every read and stop of the session runs under the
-# lock's `session_profile:`; a session that profile cannot read lingers to the bound like a working one. Every release prints `unpushed:` when HEAD is ahead of its upstream.
+# lock's `session_profile:`. Every release prints `unpushed:` when HEAD is ahead of its upstream.
 #
 # Exit: 0 nothing held, or reaped and released · 1 live, drop this fire (--wait: past budget)
 #       2 cannot tell, lock kept · 3 usage · 4 BLOCKED, lock kept · 5 --wait slice over, rerun
@@ -293,8 +293,8 @@ assess() {
     # A bg session does not exit after its turn, and `state` reads `working` while it
     # stays resident (measured 2026-10-31: 40m past a committed close, three fires dropped). `status: idle` is the turn over, so stop it
     # as for `blocked` rather than hold the lock an hour. Anything else is still finishing, up to the bound.
-    if [ "$state" = working ] || [ "$state" = unknown ]; then
-      if [ "$state" = working ] && [ "$(turn_status)" = idle ]; then state=idle-after-close
+    if [ "$state" = working ]; then
+      if [ "$(turn_status)" = idle ]; then state=idle-after-close
       else linger || return 2; state=bound; release bound "$closed"; fi
     fi
     release closed "$closed"; return

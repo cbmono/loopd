@@ -140,6 +140,7 @@ while :; do
     *) break ;;
   esac
 done
+[ "$prof" != "$(cur_profile)" ] || prof=""
 if [ -n "$prof" ]; then
   if ! readable "$prof"; then
     case "$1" in state) echo unknown ;; states) shift; [ "${1:-}" = --timeout ] && shift 2
