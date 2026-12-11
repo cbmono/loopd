@@ -119,7 +119,8 @@ hand-off text and icons follow `.claude/output-styles/brief.md`, the source of t
 - **What needs a decision goes last, and short** — one line per item, ending
   `Recommend: <answer> — <reason>`, nothing after but its reply as inline code
   (`prom 3`). A lone merge or close whose verb is the advice carries none; a choice, or
-  advice other than the verb (wait), keeps it.
+  advice other than the verb (wait), keeps it. Those items and the queue are one block:
+  `needs-you-block.sh --extra <file>` prints both (below).
 
 Reasoning belongs where it is durable — the task doc, the commit message, a
 `Finding` — not in a status message.
@@ -143,7 +144,9 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
   only because the reply types them. **Map every number to its document path before acting.**
   Copy `needs-you-block.sh`'s all-at-once line unchanged; never compose one for a relayed queue.
 - **Relay the `AWAITING.md` queue as `needs-you-block.sh` prints it, unchanged; your own items
-  go under a separate `ℹ️ **Also needs you:**` heading.**
+  join it through `needs-you-block.sh --extra <file>`**, one `<verb> | <target> | <ask> | <answer> — <reason>`
+  line each, never under a second heading. Each takes a stored id like a queue row: `reply.sh`
+  applies an owned verb on it, and hands a `do` item's `go N` back on `fallback:` for you.
 - **A range acts only on rows of the typed verb**: any other row in it, or a list replaced
   since printing, gets a one-line confirmation and no action.
 - **Run a `- #7` list's ids through `scripts/row-ids.sh resolve` first; confirm each

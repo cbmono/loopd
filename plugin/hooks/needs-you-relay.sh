@@ -2,7 +2,7 @@
 #
 # needs-you-relay.sh — Stop hook (loopd PLUGIN), the owner's main session only. When the reply
 # carries a `ℹ️ **Needs you:**` block, compares its row lines with `needs-you-block.sh --rows-only`
-# over AWAITING.md read now; on a difference appends one line to .loopd/needs-you-relay.log
+# over AWAITING.md read now, `- #N` --extra rows after them allowed; on a difference appends one line to .loopd/needs-you-relay.log
 # (ignored by the seed's `*.log`, pruned to the last 200 lines). Notes only: no output, no
 # refusal, no gh, no Python; always exit 0. Silent outside a bundle root, for a tick or role
 # session (`agent_id` or `agent_type` set), and without jq.
@@ -30,6 +30,8 @@ got="$(printf '%s\n' "$reply" | awk '
 page="$(bash "$(dirname "$0")/../scripts/needs-you-block.sh" --instance "$dir" --rows-only 2>/dev/null)"; rc=$?
 case "$rc" in 0) want="$(printf '%s\n' "$page" | rows)" ;; 1) want="" ;; *) exit 0 ;; esac
 [ "$got" = "$want" ] && exit 0
+n="$(printf '%s' "$want" | grep -c '^')"
+[ "$(printf '%s\n' "$got" | head -n "$n")" = "$want" ] && ! printf '%s\n' "$got" | tail -n "+$((n + 1))" | grep -qvE '^- #[0-9]+ ' && exit 0
 
 kind=rows
 printf '%s\n' "$got" | grep -qE '^[0-9]+\. ' && kind=composed

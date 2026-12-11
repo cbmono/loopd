@@ -24,7 +24,7 @@ while [ $# -gt 0 ]; do
     --instance) [ $# -ge 2 ] || { sed -n '14p' "$0" >&2; exit 5; }; inst="$2"; shift 2 ;;
     --rows-only) rows_only=yes; shift ;;
     --all-line) all_only=yes; shift ;;
-    --extra) [ $# -ge 2 ] && [ -r "$2" ] || { sed -n '14p' "$0" >&2; exit 5; }; extra="$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"; shift 2 ;;
+    --extra) [ $# -ge 2 ] && [ -f "$2" ] && [ -r "$2" ] || { sed -n '14p' "$0" >&2; exit 5; }; extra="$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"; shift 2 ;;
     *) sed -n '14p' "$0" >&2; exit 5 ;;
   esac
 done
