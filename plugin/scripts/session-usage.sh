@@ -12,8 +12,9 @@
 # which fills that task's last UNKNOWN dispatch line; UNKNOWN settles nothing.
 # Exit: 0 printed numbers (and settled, if asked) · 1 UNKNOWN · 2 cannot settle · 3 usage.
 # --detail prints `input=N cache_read=N cache_write=N output=N turns=N ctx_start=N ctx_end=N`
-# from the transcript alone (the store keeps no per-message context): turns = assistant messages,
-# ctx = input + cache_read + cache_write of the first and the last one.
+# from the transcript alone (the store keeps no per-message context): turns = assistant messages
+# (`<synthetic>` ones skipped), ctx = input + cache_read + cache_write of the first and the last
+# one; a zero ctx is UNKNOWN.
 #
 # tokens = fresh input + cache writes + output. cached = cache READS, kept apart: a
 # re-read prefix is real load but not new work, and summing it in would let one long
@@ -33,7 +34,7 @@ unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 UNKNOWN='usage UNKNOWN'
 
-usage() { sed -n '2,16p' "$0" >&2; exit 3; }
+usage() { sed -n '2,17p' "$0" >&2; exit 3; }
 unknown() { printf '%s\n' "$UNKNOWN"; exit 1; }
 
 id="${1:-}"; [ -n "$id" ] || usage; shift
@@ -104,10 +105,11 @@ if [ "$detail" = yes ]; then
     def ctx(i): .u[i] | (.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0);
     reduce (inputs | fromjson? | select(type == "object")) as $l
       ({u: {}, f: null, z: null};
-       if $l.type == "assistant" and ($l.message.usage | type) == "object" and ($l.message.id | type) == "string"
-         then .u[$l.message.id] = $l.message.usage | (.f //= $l.message.id) | .z = $l.message.id
+       if $l.type == "assistant" and $l.message.model != "<synthetic>" and ($l.message.usage | type) == "object" and ($l.message.id | type) == "string"
+         then (if .u[$l.message.id] == null then .z = $l.message.id else . end)
+              | .u[$l.message.id] = $l.message.usage | (.f //= $l.message.id)
          else . end)
-    | if .f == null then "UNKNOWN"
+    | if .f == null or ctx(.f) == 0 or ctx(.z) == 0 then "UNKNOWN"
       else "input=\(n("input_tokens")) cache_read=\(n("cache_read_input_tokens")) cache_write=\(n("cache_creation_input_tokens")) output=\(n("output_tokens")) turns=\(.u | length) ctx_start=\(ctx(.f)) ctx_end=\(ctx(.z))"
       end
   ' "$1" 2>/dev/null)" || unknown

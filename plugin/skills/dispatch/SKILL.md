@@ -147,7 +147,7 @@ form, then step 5; `once` ⇒ a single tick (`--as launcher`); `dry-run` ⇒ the
        ${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh --wait
 
    Exit **5**: run it again; **1**: budget spent, the next `/loopd:dispatch` reaps it; **4**,
-   **2**: step 0's. The `COST:` footer is `agent-usage.sh fmt` over the numbers `session-usage.sh` reads from the ended tick session's transcript. There is no model name in it; `usage UNKNOWN` ⇒ print no footer at all. The tick report ONLY. After a compaction, step 0 and `.tick-lock` answer what is in flight
+   **2**: step 0's. The `COST:` footer is `agent-usage.sh fmt` over the numbers `session-usage.sh` reads from the ended tick session's transcript, then its `--detail` breakdown (input, cache reads, cache writes, output, turns, context at start and end). There is no model name in it; `usage UNKNOWN` ⇒ print no footer at all. The tick report ONLY. After a compaction, step 0 and `.tick-lock` answer what is in flight
    (`project-manager.md` step 0.5, `docs/pm-design.md#launcher-step-2`). There is no step 2b
    (`docs/pm-design.md#launcher-advisor`).
 

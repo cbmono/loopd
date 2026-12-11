@@ -207,6 +207,20 @@ ok "--detail on the original fixture" "$(run "$SID" --detail)" "input=13 cache_r
 ok "--detail with no transcript: usage UNKNOWN" "$(run "ffffffff-0000-0000-0000-000000000000" --detail)" "usage UNKNOWN"
 ok "…exit 1" "$(run "ffffffff-0000-0000-0000-000000000000" --detail >/dev/null; echo $?)" 1
 ok "--detail on a transcript with no usage record: UNKNOWN, exit 1" "$(run "$E" --detail):$(run "$E" --detail >/dev/null; echo $?)" "usage UNKNOWN:1"
+DS="bbbbbbbb-0000-0000-0000-00000000000e"
+{ cat "$P/-work-wt-task-002/$DT.jsonl"
+  printf '%s\n' '{"type":"assistant","timestamp":"2026-01-01T00:00:05.000Z","message":{"id":"syn1","model":"<synthetic>","usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0,"output_tokens":0},"content":[{"type":"text","text":"API Error"}]}}'
+} > "$P/-work-wt-task-002/$DS.jsonl"
+ok "a trailing <synthetic> zero-usage message is skipped: same turns and ctx_end" "$(run "$DS" --detail)" "$DLINE"
+DR="bbbbbbbb-0000-0000-0000-00000000000f"
+{ cat "$P/-work-wt-task-002/$DT.jsonl"; dm 5 d1 4 600 50000 30 ''; } > "$P/-work-wt-task-002/$DR.jsonl"
+ok "an earlier id re-appearing last does not move ctx_end" "$(run "$DR" --detail)" "$DLINE"
+DZ="bbbbbbbb-0000-0000-0000-000000000010"
+printf '%s\n' '{"type":"assistant","timestamp":"2026-01-01T00:00:00.000Z","message":{"id":"z1","usage":{},"content":[]}}' > "$P/-work-wt-task-002/$DZ.jsonl"
+ok "an empty usage record alone: usage UNKNOWN, exit 1, never all zeros" "$(run "$DZ" --detail):$(run "$DZ" --detail >/dev/null; echo $?)" "usage UNKNOWN:1"
+DY="bbbbbbbb-0000-0000-0000-000000000011"
+printf '%s\n' '{"type":"assistant","timestamp":"2026-01-01T00:00:00.000Z","message":{"id":"y1","model":"<synthetic>","usage":{"input_tokens":0,"output_tokens":0},"content":[]}}' > "$P/-work-wt-task-002/$DY.jsonl"
+ok "only <synthetic> messages: usage UNKNOWN, exit 1" "$(run "$DY" --detail):$(run "$DY" --detail >/dev/null; echo $?)" "usage UNKNOWN:1"
 ok "--detail with --settle is a usage error" "$(bash "$SU" "$DT" --detail --settle "$TMP/x.md" --projects-dir "$P" >/dev/null 2>&1; echo $?)" 3
 
 echo "== settle fills the LAST UNKNOWN dispatch line, and nothing else =="

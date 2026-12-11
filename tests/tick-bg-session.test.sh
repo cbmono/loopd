@@ -221,6 +221,13 @@ ok "…and the COST token names each kind apart, turns and context" "$OUT" "reap
 ok "…tokens never swallows the cache reads (161108 + 10801700)" "$(has "$OUT" 'tokens=10962808')" no
 ok "…ticks.tsv column 2 is still tokens, the breakdown trails" "$(grep "^$ID	" "$B/.loopd/.tick-cost/ticks.tsv" | cut -f2,9 | tr '\t' '|')" "161108|${LONG#* ms=1800000 }"
 mv "$TMP/t.jsonl" "$CLAUDE_CONFIG_DIR/projects/p/$SID.jsonl"
+echo "== usage store on: tokens from the store, the breakdown from the tick's own transcript =="
+mkdir -p "$CLAUDE_CONFIG_DIR/plugins/store"
+printf '{"loopd.usage.%s":{"input":100,"cacheWrite":200,"output":700,"cacheRead":9,"ms":5,"toolErrors":0,"tools":{"Bash":2}}}\n' "$SID" > "$CLAUDE_CONFIG_DIR/plugins/store/loopd_t.json"
+again; closes "y"; reap --quiet
+ok "store-on reap: store tokens, transcript breakdown, each labelled" "$OUT" "reaped: $ID · full · COST: usage tokens=1000 tools=2 ms=5$D"
+ok "…column 2 the store's tokens, column 9 the transcript's breakdown" "$(grep "^$ID	" "$B/.loopd/.tick-cost/ticks.tsv" | cut -f2,9 | tr '\t' '|')" "1000|${D# }"
+rm -rf "$CLAUDE_CONFIG_DIR/plugins/store"
 again; bash "$SC/tick-delta.sh" record --idle --instance "$B" --tick-id "$ID" >/dev/null; commit "$B"; state done; reap --quiet
 ok "an idle close ⇒ the verdict reads idle" "$OUT" "reaped: $ID · idle · $COST"
 printf '# Awaiting you\n\n## 🔴 Awaiting you (1)\n* merge #13\n' > "$B/.loopd/AWAITING.md"
