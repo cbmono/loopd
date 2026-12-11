@@ -1840,7 +1840,8 @@ EOF
 # which runs `answer.sh` itself, names none. NARROW ENOUGH TO KEEP: only the script a stage
 # RUNS is judged — directly, or as a shell's first operand past flags, assignments and
 # wrappers — so the main thread, an agent's `commit-as.sh <role>` whose message names any of
-# them, and reading or grepping them all pass. A `claude` prompt naming one fails closed, except
+# them, reading or grepping them, and a heredoc body only a text writer takes (`_data_heredocs`)
+# all pass. A `claude` prompt naming one fails closed, except
 # the tick's own spawn and resume below. THE SCRIPTS are the `hook` column of the verb registry,
 # `plugin/data/verbs.tsv`, which `plugin/core` reads too; a missing or unparseable registry keeps
 # today's four.
@@ -1963,7 +1964,7 @@ rule_agent_commits_as_human() {
       return 0
     fi
   done <<EOF
-$(stages "$1")
+$(stages "$(_data_heredocs "$1")")
 EOF
   return 1
 }
