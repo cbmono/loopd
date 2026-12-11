@@ -253,6 +253,15 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
   the rule opened a 14,673-character body. A rule with no reader at the moment of writing
   is a rule that gets discovered at the moment of merging.
 
+- **Sign the body before the final check, label the PR once after it exists.** Run
+  `scripts/pr-footer.sh <file> --instance <bundle>` before the last `--body-file` check:
+  it appends the bundle's `prFooter` line (absent ⇒ `supported by **loopd** :space_invader:`;
+  `none` ⇒ nothing) after one blank line, once, so the body you check is the body you post
+  and the footer counts toward the 2,500. Then run
+  `scripts/pr-footer.sh --label --repo <o>/<r> --pr <n>` **once, after `gh pr create`** — it
+  adds `loopd` only where the repo already has that label. **A non-zero exit never blocks
+  `gh pr create` or `gh pr edit`**: post the body unsigned and report it in `# Result`.
+
 ### UI evidence: a screenshot per changed screen
 
 - **A PR counts as UI when its task sets `ui: true`, or its diff touches a glob in the
