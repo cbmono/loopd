@@ -56,7 +56,7 @@ fi
 
 json="$(bash "$HERE/resolve-config.sh" --instance "$inst" --json prFooter 2>/dev/null)"; rc=$?
 case "$rc" in
-  0) footer="$(printf '%s' "$json" | python3 -c '
+  0) footer="$(printf '%s' "$json" | python3 -I -c '
 import json, re, sys
 v = json.loads(sys.stdin.read())
 def refuse(why): sys.stderr.write("pr-footer: prFooter refused: %s\n" % why); sys.exit(2)

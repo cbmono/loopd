@@ -222,6 +222,11 @@ It does not replace the gate — `required-checks.sh` reads what the host serves
 `conventions/pr-body.md` → "Run the shape reader on your draft" — when a refusal's
 message does not tell you the fix.
 
+**Sign the body first:** run `scripts/pr-footer.sh <file> --instance <bundle>` before the
+final `--body-file` check, so the checked body is the posted one, and
+`scripts/pr-footer.sh --label --repo <o>/<r> --pr <n>` once after `gh pr create`. A
+non-zero exit never blocks `gh pr create`/`edit`: post unsigned and say so in `# Result`.
+
 **A UI PR** (task `ui: true`, or a diff touching the repo's `uiGlobs`) adds `--ui`: a
 screenshot path under the bundle's `deliverables/local/`, never pushed, test data only.
 Detail: `conventions/pr-body.md` → "UI evidence: a screenshot per changed screen" — when

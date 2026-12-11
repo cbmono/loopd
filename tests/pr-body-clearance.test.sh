@@ -1161,6 +1161,25 @@ serve "$(ui_body "Verified: [run 1](https://example.invalid/actions/runs/1) gree
 expect "--ui on a PR, screenshot path -> clear" 0 42 --ui
 
 echo
+echo "== a body signed by pr-footer.sh (loopd-core/task-024) =="
+FOOTER="$(dirname "$SCRIPT")/pr-footer.sh"
+FOOT_DEF='supported by **loopd** :space_invader:'
+mkdir -p "$TMP/footer-bundle"; printf '{"org": "acme"}\n' > "$TMP/footer-bundle/instance.config.json"
+sign() { bash "$FOOTER" "$1" --instance "$TMP/footer-bundle" >/dev/null 2>&1; printf '%s' "$1"; }
+FNONE="$(sign "$(good_body)")"
+ok "the signed body ends in the default footer" "$(tail -n 1 "$FNONE")" "$FOOT_DEF"
+expect "the footer after a none line -> CLEAR" 0 --body-file "$FNONE"
+sed "s/^$DECIDED_NONE\$/- Kept awk — alternatives: jq; why: no dependency; reversible: yes./" \
+  "$(good_body)" > "$TMP/footer-rows.md"
+FROWS="$(sign "$TMP/footer-rows.md")"
+ok "…the rows body carries a decision row" "$(grep -c '^- Kept awk' "$FROWS")" 1
+expect "the footer after Decided without asking rows -> CLEAR" 0 --body-file "$FROWS"
+FOOT_ADDS=$(( ${#FOOT_DEF} + 3 ))
+expect "signed exactly to the ceiling -> CLEAR" 0 --body-file "$(sign "$(sized_body $(( BODY_CEILING - FOOT_ADDS )))")"
+expect "the footer counts: one more character -> REFUSE" 4 --body-file "$(sign "$(sized_body $(( BODY_CEILING - FOOT_ADDS + 1 )))")"
+expect "…and the same body unsigned -> CLEAR" 0 --body-file "$(sized_body $(( BODY_CEILING - FOOT_ADDS + 1 )))"
+
+echo
 echo "== usage =="
 rc=0; "$SCRIPT" >/dev/null 2>&1 || rc=$?
 ok "no arguments -> usage error"   "$rc" 2

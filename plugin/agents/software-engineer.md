@@ -96,7 +96,8 @@ blocked session. This is for background sessions only: interactive ones keep the
    file — the full required body with every `acceptance_criteria` row
    `✗ — not yet verified` — check it with `pr-body-clearance.sh --body-file`, and open it
    with `gh pr create --draft`, so a round that stops early still leaves a PR whose body
-   clears. **Leave the task's `pr:` unset while it is a draft**: `check-dispatch.sh` lists
+   clears. **Sign every body with `pr-footer.sh` before its final check, and `--label`
+   once after `gh pr create`** (shared conventions → "Run the shape reader on your draft"). **Leave the task's `pr:` unset while it is a draft**: `check-dispatch.sh` lists
    the draft from `branch:` as UNRECORDED (exit 5), and a recorded `pr:` reads as finished
    work. Any round that finds a draft from its branch continues it (`gh pr edit --body-file`),
    never opens a second. **Flip each row to `✓`** with its command and result as you verify

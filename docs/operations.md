@@ -1416,6 +1416,22 @@ withholds clearance over it. **The `project-manager` reads it one step earlier**
 task's expected diff is already known to exceed it: it proposes splitting the *task*
 before dispatch, which is the only point at which the split is cheap.
 
+### Counting loopd's PRs: the footer and the label
+
+Every PR body a role agent posts ends with the tracked `prFooter` line, appended by
+`plugin/scripts/pr-footer.sh` (absent or null ⇒ `supported by **loopd** :space_invader:`;
+`none` or empty ⇒ no footer). `pr-footer.sh --label` adds the label `loopd` only where the
+repo already has one; it never creates it. Count either across an organisation:
+
+```sh
+gh search prs --owner <org> "supported by loopd" --json url --limit 1000 | jq length
+gh search prs --owner <org> label:loopd --json url --limit 1000 | jq length
+```
+
+- **1000 means UNKNOWN**, never 1000: the host returns at most 1,000 search results.
+- **Any PR quoting the phrase counts**, a human's included; the label is the stricter mark.
+- **A `none` or custom footer is not counted** by the first form.
+
 ### Merging on the override: the reason is read off the PR
 
 Whether to override at all is [autonomy.md](autonomy.md#under-quota-starvation-the-order-is-fixed--and-the-override-is-the-last-step-not-the-first)
