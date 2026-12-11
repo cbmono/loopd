@@ -912,9 +912,9 @@ _cred_neutral() { # <cmd> -> the command with every separator inside quotes turn
 # arithmetic with a plain-word delimiter: a fake opener (`echo "<<EOF"`, `$((1<<n))`) must not
 # hide real code. An UNQUOTED delimiter expands `$(…)` and backticks — a substitution can span
 # lines — and joins a trailing `\` onto the next line, so such a body is not blanked at all.
-# A `<<` after an unquoted `#` is a comment. Nothing is blanked once a `\`, backtick, `$(` or
-# `$'` precedes or shares an opener's line, or its line ends inside a quote: past plain quotes
-# this scanner and bash can disagree on where a quote or comment ends.
+# A `<<` after an unquoted `#` is a comment. Nothing is blanked unless every line up to an
+# opener's, outside '…', is plain — no `\`, backtick, bracket or `$` but `$NAME` and the special
+# parameters — and that line ends outside quotes: past that, bash and this scanner can disagree.
 _cred_noheredoc() { # <cmd> -> the command with each heredoc body blanked
   printf '%s' "$1" | awk 'BEGIN { RS = "\001" } {
     n = split($0, L, "\n"); q = ""; ar = 0; odd = 0
@@ -923,11 +923,12 @@ _cred_noheredoc() { # <cmd> -> the command with each heredoc body blanked
       for (i = 1; i <= m; i++) {
         c = substr(line, i, 1)
         if (q == "\047") { if (c == q) q = ""; continue }
-        if (c == "\\" || c == "`" || (c == "$" && substr(line, i + 1, 1) ~ /[(\047]/)) odd = 1
+        if (c == "\\" || c == "`" || (c == "$" && substr(line, i + 1, 1) !~ /[A-Za-z0-9_@*#?$!-]/)) odd = 1
         if (c == "\\") { i++; continue }
         if (q != "") { if (c == q) q = ""; continue }
         if (c == "\047" || c == "\"") { q = c; continue }
-        if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[ \t;&|()<>]/)) break
+        if (c ~ /[]()[{}]/) odd = 1
+        if (c == "#" && (i == 1 || substr(line, i - 1, 1) ~ /[ \t;&|<>]/)) break
         if (c == "(" && substr(line, i + 1, 1) == "(") { ar++; i++; continue }
         if (c == ")" && substr(line, i + 1, 1) == ")" && ar > 0) { ar--; i++; continue }
         if (ar > 0 || c != "<" || substr(line, i + 1, 1) != "<" || substr(line, i + 2, 1) == "<") continue

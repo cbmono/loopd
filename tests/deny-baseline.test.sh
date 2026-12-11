@@ -1343,11 +1343,12 @@ ok "…or to source"                                          "$(verdict_agent "
 ok "…or teed into bash"                                     "$(verdict_agent "$INSTROOT" "tee a.md <<'EOF' | bash${NL}$HD")" "$H"
 ok "…or written to a script that is then run"               "$(verdict_agent "$INSTROOT" "cat > x.sh <<'EOF'${NL}$HD${NL}bash x.sh")" "$H"
 ok "…and a real stage after a data heredoc is refused"      "$(verdict_agent "$INSTROOT" "cat > a.md <<'EOF'${NL}x${NL}EOF${NL}promote.sh a.md")" "$H"
-ok "…a << after a # comment opens no heredoc"              "$(verdict_agent "$INSTROOT" "cat /dev/null # <<'EOF'${NL}$HD")|$(verdict_agent "$INSTROOT" "cat /dev/null # <<'EOF'${NL}gh pr merge 5${NL}EOF")" "$H|deny:subagent_merge"
-ok "…a delimiter continued by \\ is not blanked"            "$(verdict_agent "$INSTROOT" "cat <<'EO'\\${NL}F${NL}EOF${NL}promote.sh a.md${NL}EO")" "$H"
-QB="cat <<'EOF'${NL}\"${NL}promote.sh a.md${NL}EOF"
-ok "…nor after an escaped space, a \$' or a quote in \$( )" "$(verdict_agent "$INSTROOT" "cat a\\ #\"${NL}$QB")|$(verdict_agent "$INSTROOT" "cat \$'\\' <<'EOF''${NL}$HD")|$(verdict_agent "$INSTROOT" "cat \"\$(echo \")\"\"${NL}$QB")" "$H|$H|$H"
-ok "…but a comment after the opener still leaves data"    "$(verdict_agent "$INSTROOT" "cat > a.md <<'EOF' # note${NL}$HD")" "allow"
+QB="cat <<'EOF'${NL}\"${NL}X${NL}EOF"
+for pre in "cat /dev/null # <<'EOF'" "cat <<'EO'\\${NL}F${NL}EOF" "cat a\\ #\"${NL}$QB" "cat \$'\\' <<'EOF''" "cat \"\$(echo \")\"\"${NL}$QB" \
+           "cat \"\${x#\"}\"\"${NL}$QB" "cat \`echo '\`${NL}cat <<'EOF'${NL}'\`${NL}X${NL}EOF" "cat \$[1<<EOF ]" "cat \${x:1<<EOF }" "cat @(<<EOF)"; do
+  ok "a line bash runs after: ${pre%%"$NL"*}"               "$(verdict_agent "$INSTROOT" "${pre//X/promote.sh a.md}${NL}promote.sh a.md${NL}EOF")|$(verdict_agent "$INSTROOT" "${pre//X/gh pr merge 5}${NL}gh pr merge 5${NL}EOF")" "$H|deny:subagent_merge"
+done
+ok "…but a comment after the opener, or a \$VAR, leaves data" "$(verdict_agent "$INSTROOT" "cat > a.md <<'EOF' # note${NL}$HD")|$(verdict_agent "$INSTROOT" "cat > \"\$TMP/b.md\" <<'EOF'${NL}$HD")" "allow|allow"
 ok "promote.sh sourced or eval'd is refused"               "$(verdict_agent "$INSTROOT" ". plugin/scripts/promote.sh a.md")|$(verdict_agent "$INSTROOT" "eval 'promote.sh a.md'")" "$H|$H"
 ANS="bash /opt/loopd/plugin/scripts/answer.sh projects/p/tasks/task-001-a.md Q1 1"
 UNB="bash /opt/loopd/plugin/scripts/unblock.sh projects/p/tasks/task-001-a.md --decision go"
