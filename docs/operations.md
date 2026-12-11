@@ -1432,6 +1432,25 @@ gh search prs --owner <org> label:loopd --json url --limit 1000 | jq length
 - **Any PR quoting the phrase counts**, a human's included; the label is the stricter mark.
 - **A `none` or custom footer is not counted** by the first form.
 
+**`adoption-report.sh` is the weekly view**, and it reads only:
+
+```sh
+plugin/scripts/adoption-report.sh --org <org> [--since YYYY-MM-DD] [--instance <bundle>]
+```
+
+It counts a PR whose body carries a `### Criteria (<N> ✓ / <M> ✗` heading or the bundle's
+resolved `prFooter` line (`none` ⇒ the heading alone; no `--instance` ⇒ the cwd repo's
+`.git/loopd-bundle`). It prints two Markdown tables: PRs and merged per ISO week of creation
+(UTC), and each author's first loopd PR since `--since` (**90 days ago** when absent),
+oldest first — logins and PR URLs only. It splits the search by creation date until every
+window is under the 1,000-result cap, so a large org still gets a full count.
+
+- **`UNKNOWN: <why>`, exit 2, never a short count**: more than 1,000 matches on one day, a
+  search the host marks incomplete, an unreadable page, the 30-per-minute search rate limit,
+  or a `prFooter` it cannot resolve. Zero matches prints both tables empty and exits 0.
+- **It cannot see** a PR in a private repo the token cannot read, a PR whose custom footer
+  was changed after it merged and that has no criteria heading, or a body edited to drop both.
+
 ### Merging on the override: the reason is read off the PR
 
 Whether to override at all is [autonomy.md](autonomy.md#under-quota-starvation-the-order-is-fixed--and-the-override-is-the-last-step-not-the-first)

@@ -1,4 +1,5 @@
 add-task.sh writing writes, commits and pushes a draft task in an open project
+adoption-report.sh read-only
 agent-sessions.sh writing save writes the session listing and round marks merge-hold.sh reads
 agent-usage.sh writing appends usage lines to a task doc
 answer.sh writing answers a task's question and commits through unblock.sh
@@ -79,6 +80,7 @@ plugin-name.sh read-only
 pr-body-clearance.sh writing records a clearance receipt for the PR it reads
 pr-body-from-criteria.sh read-only
 pr-comment-clearance.sh read-only
+pr-footer-line.sh read-only
 pr-footer.sh writing appends the prFooter line to a PR body file, and --label adds the loopd label to a PR on the host
 pr-quality.sh read-only
 pr-state-check.sh read-only

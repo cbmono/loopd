@@ -11,7 +11,6 @@
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "$0")" && pwd)"
-DEFAULT='supported by **loopd** :space_invader:'
 usage() { echo "usage: pr-footer.sh <body-file> [--instance <bundle>] | --label --repo <o>/<r> --pr <n>" >&2; exit 2; }
 
 body=; inst=; label=0; repo=; pr=
@@ -48,31 +47,16 @@ fi
 [ -n "$body" ] && [ -z "$repo" ] && [ -z "$pr" ] || usage
 [ -f "$body" ] && [ -r "$body" ] && [ -w "$body" ] || { echo "pr-footer: cannot read and write $body" >&2; exit 2; }
 
-if [ -z "$inst" ]; then
-  cd_="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" &&
-    [ -f "$cd_/loopd-bundle" ] && IFS= read -r inst < "$cd_/loopd-bundle"
-fi
-[ -n "$inst" ] && [ -f "$inst/instance.config.json" ] || { echo "footer: unknown" >&2; exit 0; }
-
-json="$(bash "$HERE/resolve-config.sh" --instance "$inst" --json prFooter 2>/dev/null)"; rc=$?
-case "$rc" in
-  0) footer="$(printf '%s' "$json" | python3 -I -c '
-import json, re, sys
-v = json.loads(sys.stdin.read())
-def refuse(why): sys.stderr.write("pr-footer: prFooter refused: %s\n" % why); sys.exit(2)
-if not isinstance(v, str): refuse("not a string")
-if v.strip() == "" or v.strip().lower() == "none": sys.exit(3)
-if "\n" in v or "\r" in v: refuse("it holds a newline")
-if len(v) > 120: refuse("over 120 characters")
-if re.match(r"(?i)\s|none|[-*+](\s|$)|\d+[.)](\s|$)|#|\||```|~~~", v): refuse("it opens with whitespace, none, a list marker, #, | or a fence")
-sys.stdout.write(v + "x")
-')"; rc=$?
-    case "$rc" in 0) footer="${footer%x}" ;; 3) exit 0 ;; *) exit 2 ;; esac ;;
-  1) footer="$DEFAULT" ;;
+footer="$(bash "$HERE/pr-footer-line.sh" ${inst:+--instance "$inst"})"
+case "$?" in
+  0) ;;
+  3) exit 0 ;;
+  2) exit 2 ;;
   *) echo "footer: unknown" >&2; exit 0 ;;
 esac
 
-signed="$(FA="$footer" FB="$DEFAULT" awk '
+def="$(bash "$HERE/pr-footer-line.sh" --default)" && [ -n "$def" ] || { echo "footer: unknown" >&2; exit 0; }
+signed="$(FA="$footer" FB="$def" awk '
   function rt(s) { sub(/[ \t\r]+$/, "", s); return s }
   BEGIN { a = rt(ENVIRON["FA"]); b = rt(ENVIRON["FB"]) }
   { l = rt($0); if (l == a || l == b) { print "yes"; exit } }' "$body")"
