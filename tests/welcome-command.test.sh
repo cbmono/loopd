@@ -52,6 +52,10 @@ TMP="$(mktemp -d "${TMPDIR:-/tmp}/welcome-command.XXXXXX")" || {
   echo "welcome-command.test: mktemp -d failed under TMPDIR=${TMPDIR:-/tmp} — create that directory first." >&2; exit 2; }
 case "$TMP" in /*) ;; *) echo "welcome-command.test: mktemp returned a relative path" >&2; exit 2 ;; esac
 trap 'rm -rf "$TMP"' EXIT
+_tpl_res="$(cd -- "$TPL" && pwd -P)"; _tmp_res="$(cd -- "$TMP" && pwd -P)"
+case "$_tmp_res/" in
+  "$_tpl_res"/*) echo "welcome-command.test: TMPDIR ($_tmp_res) is inside the template tree ($_tpl_res); the template copy would recurse. Point TMPDIR outside the checkout." >&2; exit 2 ;;
+esac
 
 pass=0; fail=0
 ok() { # <name> <actual> <expected>
@@ -886,6 +890,21 @@ mkdir -p "$SI/projects/held/tasks"; : > "$SI/projects/held/tasks/t.md"
 ok "a still-refused folder ⇒ one line: commit it or restore its project.md, never moved" \
    "$(sout | grep -c '^⚠ projects/held/ has no readable project.md and its work is tracked, untracked or a task document: commit it or restore its project.md — never moved by '"$PN"'$')" 1
 ok "…each folder one line, the live project none" "$(sout | grep -c '^⚠')/$(sout | grep -c 'projects/live')" 2/0
+
+# =======================================================================================
+echo "== tmpdir-inside: TMPDIR under the checkout's tmp/ exits 2 before the copy =="
+# =======================================================================================
+FX="$TMP/tmpdir-inside"
+mkdir -p "$FX/tests/tools" "$FX/plugin/scripts" "$FX/plugin/.claude-plugin" "$FX/.claude-plugin" "$FX/tmp/wt"
+cp "$TPL/tests/welcome-command.test.sh" "$FX/tests/"
+cp "$TPL/tests/tools/plugin-name.sh" "$FX/tests/tools/"
+cp "$TPL/plugin/scripts/bundle-paths.sh" "$TPL/plugin/scripts/welcome.sh" "$FX/plugin/scripts/"
+cp "$TPL/plugin/.claude-plugin/plugin.json" "$FX/plugin/.claude-plugin/"
+cp "$TPL/.claude-plugin/marketplace.json" "$FX/.claude-plugin/"
+out="$(TMPDIR="$FX/tmp/wt" bash "$FX/tests/welcome-command.test.sh" 2>&1)"; rc=$?
+ok "TMPDIR under \$TPL/tmp/<wt> ⇒ exits 2"               "$rc" 2
+ok "…naming TMPDIR"                                       "$(grep -c '^welcome-command.test: TMPDIR (.*) is inside the template tree' <<<"$out")" 1
+ok "…before the copy: no tplcopy, no section ran"         "$(find "$FX/tmp/wt" -name tplcopy | wc -l | tr -d ' ')/$(grep -c '^== ' <<<"$out")" 0/0
 
 printf '\npass=%s fail=%s\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
