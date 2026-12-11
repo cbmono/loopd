@@ -32,7 +32,9 @@ check-and-fix (config, tick locks: reported only); another bundle: `/loopd:init`
 exists: that file is bundle-local, reached by its absolute bundle path.** **Call a script
 one command per call, by its absolute path** — no `VAR=` path, `$(…)`, `~` or
 `; echo "EXIT=$?"`: a permission rule matches the command text, so each re-prompts;
-`/loopd:init` writes the rules that match. Find the path:
+`/loopd:init` writes the rules that match: exact, one per read-only script of one version
+(auto mode drops a wildcard path), so re-stamp after an update; writing scripts
+(`commit-as.sh`, `answer.sh`, `reply.sh`) and other versions are not pre-allowed. Find the path:
 
 ```sh
 ls -d ~/.claude/plugins/cache/*/loopd/*/scripts | sort -V | tail -1

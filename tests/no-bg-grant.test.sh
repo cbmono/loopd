@@ -138,7 +138,7 @@ printf '{ "permissions": { "allow": [ %s ], "deny": [ "%s" ] } }\n' "$(printf '"
 stamp "$MK" "$I"
 ok "the denied stop rule is still missing: the notice names it" "$(cnt -F "          $STOP" "$TMP/out")" 1
 ok "…and the conflicting deny is reported" "$(cnt -F "lists \`$STOP\` under permissions.deny" "$TMP/out")" 1
-ok "…without a yes, nothing is written" "$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))["permissions"]["allow"]))' "$L")" 4
+ok "…without a yes, nothing is written" "$(python3 -c 'import json,sys; print(sum(a.startswith("Bash(claude") for a in json.load(open(sys.argv[1]))["permissions"]["allow"]))' "$L")" 4
 tty_stamp "" "$I"
 ok "at a terminal it asks for the resume and stop rules" "$(cnt -F "$REST_PROMPT" "$TMP/out")" 1
 ok "…the yes lands it under allow, once" "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["permissions"]["allow"].count(sys.argv[2]))' "$L" "$STOP")" 1
@@ -218,7 +218,7 @@ import json,sys
 a=[r for r in json.load(open(sys.argv[1]))["permissions"]["allow"] if r.startswith("Bash(claude")]
 print(sum(r.count("*")==1 and r.endswith(" *)") and not set("\x27\"`") & set(r) for r in a))' "$L")" "$N"
 ok "the file parses as JSON" "$(yn python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$L")" yes
-ok "the script allowlist written beside it survives" "$(cnt -F '/scripts/*)"' "$L")" 2
+ok "the script allowlist written beside it survives" "$(cnt -F '"Bash('"$MK"'/scripts/bundle-paths.sh *)"' "$L")" 1
 ok "no trust key anywhere" "$(trust_written "$I")" 0
 BEFORE="$(cat "$L")"
 tty_stamp "" "$I"

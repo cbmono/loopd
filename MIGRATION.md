@@ -103,7 +103,7 @@ bundle already holds are yours to edit. Each names the marketplace cache, whose 
 | `CLAUDE.md` — the scripts-path line | `ls -d ~/.claude/plugins/cache/*/ai-bridge/*/scripts \| sort -V \| tail -1` | `ls -d ~/.claude/plugins/cache/*/loopd/*/scripts \| sort -V \| tail -1` |
 | `CLAUDE.md` — every command and dispatch name | `/ai-bridge:<cmd>`, `ai-bridge:<role>` | `/loopd:<cmd>`, `loopd:<role>` — a bare role name does not resolve |
 | `.claude/ai-bridge-statusline.sh` | `"$cache"/*/ai-bridge/*/scripts/status-line.sh` | `"$cache"/*/loopd/*/scripts/status-line.sh` |
-| `.claude/settings.local.json` | `Bash(…/plugins/cache/ai-bridge/ai-bridge/*/scripts/*)` | `/loopd:init` adds the `loopd/loopd` rule; delete the old pair |
+| `.claude/settings.local.json` | `Bash(…/plugins/cache/ai-bridge/ai-bridge/*/scripts/*)` | `/loopd:init` writes one exact rule per read-only script of the `loopd/loopd/<version>` root (no wildcard inside a path: auto mode drops it), so re-stamp each bundle after an update; writing scripts (`commit-as.sh`, `answer.sh`, `reply.sh`) and other versions are not pre-allowed. Delete the old pair |
 
 Find them with `grep -rn 'ai-bridge[:@]\|/ai-bridge/' CLAUDE.md .claude/`. Commit the edit.
 
