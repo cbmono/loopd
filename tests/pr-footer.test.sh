@@ -22,14 +22,15 @@ cfg() { printf '{"org": "acme", "prFooter": %s}\n' "$1" > "$B/instance.config.js
 body() { printf '## Description\n\nAdds a retry.\n' > "$TMP/body.md"; }
 run() { bash "$SCRIPT" "$TMP/body.md" --instance "$B" 2>"$TMP/err"; echo $?; }
 last() { tail -n 1 "$TMP/body.md"; }
+fromend() { awk -v k="$1" '{ l[NR] = $0 } END { print l[NR - k + 1] }' "$TMP/body.md"; }
 sum() { cksum < "$TMP/body.md"; }
 
 echo "== the value domain =="
 printf '{"org": "acme"}\n' > "$B/instance.config.json"; body
 ok "absent -> exit 0"                                   "$(run)" 0
 ok "…the default is the last line"                      "$(last)" "$DEF"
-ok "…after exactly one blank line"                      "$(tail -n 2 "$TMP/body.md" | head -n 1)" ""
-ok "…and the line above that is the body's"             "$(tail -n 3 "$TMP/body.md" | head -n 1)" "Adds a retry."
+ok "…after exactly one blank line"                      "$(fromend 2)" ""
+ok "…and the line above that is the body's"             "$(fromend 3)" "Adds a retry."
 cfg null; body
 ok "null -> the default"                                "$(run; last)" "$(printf '0\n%s' "$DEF")"
 cfg '"signed by acme-bot"'; body
@@ -52,9 +53,9 @@ echo "== signing is idempotent =="
 cfg null; body; bash "$SCRIPT" "$TMP/body.md" --instance "$B" 2>/dev/null; once="$(sum)"
 ok "a second run is byte-identical"                     "$(run; sum)" "$(printf '0\n%s' "$once")"
 printf '## Description\n\nAdds a retry.' > "$TMP/body.md"
-ok "no final newline -> one added first"                "$(run; tail -n 3 "$TMP/body.md" | head -n 1)" "$(printf '0\nAdds a retry.')"
+ok "no final newline -> one added first"                "$(run; fromend 3)" "$(printf '0\nAdds a retry.')"
 printf '## Description\n\nAdds a retry.\n\n\n\n' > "$TMP/body.md"
-ok "trailing blank lines collapse to one before it"     "$(run; tail -n 3 "$TMP/body.md" | head -n 1)" "$(printf '0\nAdds a retry.')"
+ok "trailing blank lines collapse to one before it"     "$(run; fromend 3)" "$(printf '0\nAdds a retry.')"
 printf '## Description\r\n\r\nAdds a retry.\r\n\r\n%s  \r\n' "$DEF" > "$TMP/body.md"; before="$(sum)"
 ok "CRLF and trailing blanks still count as signed"     "$(run; sum)" "$(printf '0\n%s' "$before")"
 OPEN='<!-- This is an auto-generated comment: release notes by coderabbit.ai -->'
