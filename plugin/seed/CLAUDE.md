@@ -162,6 +162,7 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
   never by hand-editing a task doc (perl, sed or Edit).
 - **A conditional grant** ("wait, then promote") **is `answer.sh --grant <task> <text>`**,
   never auto-memory, which the PM and other clones cannot see, and never by hand.
+  A main-session recovery note is `answer.sh --note <task> <text>`, never a grant.
 
 ## Ad-hoc requests vs. the project loop
 **Tracked work** (anything that becomes a PR or a `projects/` deliverable) flows

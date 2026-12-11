@@ -225,6 +225,19 @@ ok "then the words unblock it: exit 0"       "$RC" 0
 ok "…status ready"                           "$(field "$B" status)" ready
 
 echo
+echo "== NOTE: answer.sh --note stamps one main-session note, never a grant; status and stall_count untouched =="
+for st in draft blocked in-review; do
+  B="$(fixture "note-$st" "$st")"
+  fm0="$(sed -n '/^status:/p; /^stall_count:/p' "$B/$TASK_REL")"
+  OUT="$(ans "$B" --note --text lost auth, round re-dispatched 2>&1)"; RC=$?
+  ok "$st: --note exits 0"                     "$RC" 0
+  ok "…one stamped note line under # Notes"    "$(sed -n '/^# Notes/,$p' "$B/$TASK_REL" | grep -cE "^- [0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:]{8}Z by example-user-007: note — \(main session, at $st\) lost auth, round re-dispatched$")" 1
+  ok "…and no grant line"                      "$(grep -c ': grant — ' "$B/$TASK_REL" | tr -d ' ')" 0
+  ok "…status and stall_count byte-identical"  "$(sed -n '/^status:/p; /^stall_count:/p' "$B/$TASK_REL")" "$fm0"
+  ok "…committed as the human and pushed"      "$(git -C "$B" status --porcelain | wc -l | tr -d ' '),$(git -C "$B.git" log -1 --format=%s main)" "0,docs: note on task-001-x"
+done
+
+echo
 echo "== OUT-OF-TICK RENDER: --grant and unblock re-render AWAITING.md from any cwd =="
 . "$REPO/plugin/scripts/bundle-paths.sh"
 G="$TMP/grant"; bash "$REPO/tests/fixtures/simple-board/mk.sh" "$G" >/dev/null 2>&1 || { echo "fixture failed"; exit 2; }

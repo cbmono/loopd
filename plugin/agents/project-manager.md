@@ -100,7 +100,7 @@ When in doubt, act as `gated`.
    **Open, each on purpose:** `coverOwners` (`instance.config.local.json`) opens every tick
    write for a named owner while they read absent — never dispatch, never recovery of a
    session this machine cannot list — and is removed when that owner returns; promotion by
-   either human; every human-started command (`answer.sh`, `reply.sh`, `answer.sh --grant`,
+   either human; every human-started command (`answer.sh`, `reply.sh`, `answer.sh --grant`, `answer.sh --note`,
    `/loopd:add-task`, `/loopd:close-project`, `/loopd:handoff`, step 0.95's web queue); an
    unowned project, as before; and an in-flight task stays with the clone that dispatched
    it until it is terminal, then the project owner's clone takes over. A `held-dep` line —

@@ -408,6 +408,38 @@ ok "--carry: an untouched merge row keeps the mark once" "$(grep '\[After A\]' "
 bash "$SH" --instance "$GM" --carry --touched "$GM/projects/demo/tasks/task-001-a.md" >/dev/null 2>&1
 ok "--carry --touched: the merge row keeps the mark once" "$(grep '\[After A\]' "$GM/$AB_AWAITING" | grep -o 'deferred by grant' | grep -c . | tr -d ' ')/$(grep -c '\[After A\].* · grant: merge after the release$' "$GM/$AB_AWAITING" | tr -d ' ')" 1/1
 
+echo
+echo "== a main-session note is not a grant: no trailer, no mark, the mrg token and merge line stay =="
+NB="$TMP/notegrant"; inst "$NB"; : > "$NB/$AB_AWAITING"; : > "$NB/projects/demo/design.md"
+nl() { printf -- '- %s by example-user-007: note — %s' "$1" "$2"; }
+gtask "$NB" task-001-a "Note A" draft "$(nl 2026-12-10T10:00:00Z '(main session, at draft) lost auth, re-dispatched')"
+gtask "$NB" task-002-b "Newer B" in-review "$(gl 2026-12-10T09:00:00Z '(at in-review) merge after the release')" \
+  "$(nl 2026-12-10T10:00:00Z '(main session, at in-review) usage limit, resumed')"
+gtask "$NB" task-003-c "Note C" in-review "$(nl 2026-12-10T10:00:00Z '(at in-review) 90-minute cap, resumed')"
+NH=0123456789abcdef0123456789abcdef01234567; mkdir -p "$TMP/notegh"
+printf '#!/bin/sh\necho "%s OPEN true false false"\n' "$NH" > "$TMP/notegh/gh"; chmod +x "$TMP/notegh/gh"
+npins() { # <scripts dir> -> the three pins: note-only draft, note newer than a grant, in-review note with --merge
+  local b
+  bash "$1/build-awaiting.sh" --instance "$NB" \
+    --merge "$NB/projects/demo/tasks/task-002-b.md=[r#2](https://github.com/o/r/pull/2) · head $NH" \
+    --merge "$NB/projects/demo/tasks/task-003-c.md=[r#3](https://github.com/o/r/pull/3) · head $NH" \
+    --note "$NB/projects/demo/tasks/task-003-c.md=criteria: ok" >/dev/null 2>&1
+  b="$(PATH="$TMP/notegh:$PATH" bash "$1/needs-you-block.sh" --instance "$NB" 2>/dev/null)"
+  printf '%s|%s|%s\n' "$(grep '\[Note A\]' "$NB/$AB_AWAITING" | grep -cE ' · grant|deferred by grant' | tr -d ' ')/$(has_tok "$NB/$AB_AWAITING" prom 'Note A')" \
+    "$(grep '\[Newer B\]' "$NB/$AB_AWAITING" | grep -c ' · deferred by grant · grant: merge after the release$' | tr -d ' ')/$(has_tok "$NB/$AB_AWAITING" mrg 'Newer B')" \
+    "$(has_tok "$NB/$AB_AWAITING" mrg 'Note C')/$(grep -A1 '\[Note C\]' <<<"$b" | sed -n 2p)"
+}
+NPIN="$(npins "$REPO/plugin/scripts")"
+ok "a note-only draft: no grant trailer, no mark, its prom token stays" "${NPIN%%|*}" 0/in
+NREST="${NPIN#*|}"
+ok "a note newer than a real grant: the grant still defers the merge row" "${NREST%%|*}" 1/out
+ok "an (at in-review) note with --merge: the mrg token and the merge line stay" "${NREST#*|}" "in/\`gh pr merge 3 --repo o/r --squash --match-head-commit $NH\`"
+mkdir -p "$TMP/notemut"; cp -R "$REPO/plugin/scripts/." "$TMP/notemut/"
+sed -i.bak '/^grant_line()/,/^}/s/: grant — \//: (grant|note) — \//' "$TMP/notemut/build-awaiting.sh"
+MPIN="$(npins "$TMP/notemut")"; MREST="${MPIN#*|}"
+ok "mutant: grant_line widened to (grant|note) turns every pin red" \
+   "$([ "${MPIN%%|*}" != 0/in ] && echo red)/$([ "${MREST%%|*}" != 1/out ] && echo red)/$([ "${MREST#*|}" != "in/\`gh pr merge 3 --repo o/r --squash --match-head-commit $NH\`" ] && echo red)" red/red/red
+
 # =====================================================================================
 # THE --merge VALUE IS A SCRIPT'S, NOT THE TICK'S: review-next.sh --merge-row prints it only
 # on merge-path, and merge-path needs a live read showing 0 unresolved non-author threads.
