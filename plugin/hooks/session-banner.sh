@@ -1617,6 +1617,21 @@ if [ -d "$root/projects" ]; then
 fi
 
 # ---------------------------------------------------------------------------------------
+# 7b. THE SPACE-FREE CALL PATH — model only, as tick-spawn.sh hands it to the tick.
+# ---------------------------------------------------------------------------------------
+case "$plugin_root" in *[[:space:]]*)
+  call_root=""
+  [ -f "$bin/script-rules.sh" ] &&
+    call_root="$(bash "$bin/script-rules.sh" "$plugin_root" </dev/null 2>/dev/null | awk -F'\t' '$1 == "root" { print $2; exit }')"
+  case "$call_root" in ""|*[!A-Za-z0-9/._@+-]*) ;; *)
+    {
+      echo
+      echo "Plugin scripts   call them through $call_root/scripts/ — \${CLAUDE_PLUGIN_ROOT} expands to a path with a space that no allow rule matches"
+    } | model_only ;;
+  esac ;;
+esac
+
+# ---------------------------------------------------------------------------------------
 # 8. STATE THAT COULD BE WRONG — `welcome.sh check`, problems only.
 # ---------------------------------------------------------------------------------------
 # THIS IS THE READER FOR A TRAP THAT HAD NONE. "Pulling the template half-upgrades every

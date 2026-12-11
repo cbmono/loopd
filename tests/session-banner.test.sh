@@ -1386,6 +1386,23 @@ assert "…and is strictly shorter"                  \
 assert "…and --full gates the claudeAccount probe, not just its row" \
   "$(has 'FULL" -eq 1 ] && [ -n "$dump"' "$(cat "$HOOK")")"
 
+# =======================================================================================
+echo "== 15. a plugin root with a space hands the model the space-free call path =="
+# =======================================================================================
+. "$HERE/tools/plugin-name.sh"
+RCACHE="$TMP/real/.claude/plugins/cache/mk/$PN/9.9.9"; mkdir -p "${RCACHE%/*}"; cp -R "$TPL/plugin" "$RCACHE"
+mkdir -p "$TMP/Application Support/p"; ln -s "$TMP/real/.claude/plugins" "$TMP/Application Support/p/plugins"
+SPROOT="$TMP/Application Support/p/plugins/cache/mk/$PN/9.9.9"
+sp_ctx() { # <plugin root> <field>
+  CLAUDE_PROJECT_DIR="$INST" CLAUDE_PLUGIN_ROOT="$1" bash "$1/hooks/session-banner.sh" --format json 2>/dev/null \
+  | python3 -c 'import json,sys
+d = json.load(sys.stdin); sys.stdout.write(d["hookSpecificOutput"]["additionalContext"] if sys.argv[1] == "model" else d["systemMessage"])' "$2"; }
+assert "spaced root: the model's copy names the real root's scripts/" \
+  "$(has "Plugin scripts   call them through $(cd "$RCACHE" && pwd -P)/scripts/ " "$(sp_ctx "$SPROOT" model)")"
+assert "…and the human's copy does not" "$(hasnt 'Plugin scripts   call them' "$(sp_ctx "$SPROOT" human)")"
+assert "a space-free root: no such line" "$(hasnt 'Plugin scripts   call them' "$(sp_ctx "$RCACHE" model)")"
+assert "…while that run still has a model copy" "$([ -n "$(sp_ctx "$RCACHE" model)" ] && echo 0 || echo 1)"
+
 echo
 printf 'pass=%d fail=%d skipped=%d\n' "$pass" "$fail" "$skipped"
 # A SKIP IS AS RED AS A FAILURE: it means a mutant never applied, and a mutant that never

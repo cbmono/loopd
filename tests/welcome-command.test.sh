@@ -785,6 +785,26 @@ OUT9d="$(chk "$SPR" "$INST9")"
 ok "after the stamp: no finding, all allowed" \
   "$(printf '%s\n' "$OUT9d" | grep -c '^⚠.*script rules' | tr -d ' '):$(printf '%s\n' "$OUT9d" | grep -c "^✓ script rules: all $n_ro read-only script rules for 9.9.9 are allowed" | tr -d ' ')" 0:1
 
+# A rule under a root or version that is gone is a warn; the root is named only in the safe charset.
+GN="$TMP/gone-root/.claude/plugins/cache/mk/${PN}/9.9.5"; GS="$TMP/Application Support/gone/plugins/cache/mk/${PN}/9.9.5"
+ok "fixture: the gone root is in the safe charset" "$(printf '%s' "$GN" | grep -c '^[A-Za-z0-9/._@+-]*$' | tr -d ' ')" 1
+{ cat "$L9" | python3 -c 'import json,sys; [print(a) for a in json.load(sys.stdin)["permissions"]["allow"]]'
+  printf 'Bash(%s/scripts/%s *)\n' "$GN" bundle-paths.sh "$GN" merge-queue.sh; } > "$TMP/l9g"
+mkallow "$L9" < "$TMP/l9g"
+OUT9g="$(chk "$SPR" "$INST9" --only-problems)"
+ok "gone, safe root: one warn with the count and the root" \
+  "$(printf '%s\n' "$OUT9g" | grep -c "^⚠.*script rules: 2 plugin rule(s) under $GN/ name a root or version that is gone; /${PN}:init $INST9 removes them" | tr -d ' ')" 1
+grep -v "$GN" "$TMP/l9g" > "$TMP/l9s"; printf 'Bash(%s/scripts/%s *)\n' "$GS" bundle-paths.sh "$GS" merge-queue.sh >> "$TMP/l9s"
+mkallow "$L9" < "$TMP/l9s"
+OUT9h="$(chk "$SPR" "$INST9" --only-problems)"
+ok "gone, root outside the charset: the count alone" \
+  "$(printf '%s\n' "$OUT9h" | grep -c "^⚠.*script rules: 2 plugin rule(s) name a root or version that is gone" | tr -d ' '):$(printf '%s\n' "$OUT9h" | grep -cF 'Application Support' | tr -d ' ')" 1:0
+HOME="$TMP/home" CLAUDE_CONFIG_DIR="$TMP/home/.claude" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TMP/home/none" \
+  bash "$SPR/scripts/init-bundle.sh" --verbose "$INST9" </dev/null >"$TMP/stamp9g" 2>&1
+ok "the stamp the warn names removes both gone rules" \
+  "$(grep -c "^  removed Bash($GS/scripts/" "$TMP/stamp9g" | tr -d ' '):$(grep -cF "$GS" "$L9" | tr -d ' ')" 2:0
+ok "…and check is quiet again" "$(chk "$SPR" "$INST9" --only-problems | grep -c 'gone' | tr -d ' ')" 0
+
 # /loopd:update re-stamps only the bundle it ran in, so another bundle holds the old version's set.
 INST9u="$TMP/inst9u"; mkinstance "$INST9u"
 rules9 9.9.8 | mkallow "$INST9u/.claude/settings.local.json"
