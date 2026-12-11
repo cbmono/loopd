@@ -3,8 +3,8 @@
 #   pr-footer-line.sh [--instance <bundle>]   (else the cwd repo's .git/loopd-bundle)
 #   pr-footer-line.sh --default               the default line, no bundle read
 # Absent/null ⇒ the default; none, empty ⇒ nothing printed, exit 3.
-# Exit 0 the line on stdout · 1 unknown (no bundle, an unreadable config) · 2 usage, or a
-# value it refuses (why on stderr) · 3 none.
+# Exit 0 the line on stdout · 1 unknown (no bundle, an unreadable config) · 2 usage, a
+# value it refuses (why on stderr) or a validator that failed · 3 none.
 # Callers: pr-footer.sh, adoption-report.sh. Rules: tests/pr-footer.test.sh.
 set -uo pipefail
 unset CDPATH
@@ -39,7 +39,7 @@ if len(v) > 120: refuse("over 120 characters")
 if re.match(r"(?i)\s|none|[-*+](\s|$)|\d+[.)](\s|$)|#|\||```|~~~", v): refuse("it opens with whitespace, none, a list marker, #, | or a fence")
 sys.stdout.write(v + "\n")
 '; rc=$?
-    case "$rc" in 0|2|3) exit "$rc" ;; *) exit 1 ;; esac ;;
+    case "$rc" in 0|3) exit "$rc" ;; *) exit 2 ;; esac ;;
   1) printf '%s\n' "$DEFAULT" ;;
   *) exit 1 ;;
 esac

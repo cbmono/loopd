@@ -55,7 +55,8 @@ case "$?" in
   *) echo "footer: unknown" >&2; exit 0 ;;
 esac
 
-signed="$(FA="$footer" FB="$(bash "$HERE/pr-footer-line.sh" --default)" awk '
+def="$(bash "$HERE/pr-footer-line.sh" --default)" && [ -n "$def" ] || { echo "footer: unknown" >&2; exit 0; }
+signed="$(FA="$footer" FB="$def" awk '
   function rt(s) { sub(/[ \t\r]+$/, "", s); return s }
   BEGIN { a = rt(ENVIRON["FA"]); b = rt(ENVIRON["FB"]) }
   { l = rt($0); if (l == a || l == b) { print "yes"; exit } }' "$body")"

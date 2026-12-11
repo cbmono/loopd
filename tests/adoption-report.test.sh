@@ -40,10 +40,18 @@ key = "Criteria" if '"Criteria"' in f["q"] else "loopd"
 prs = [p for p in json.load(open(log + "/prs.json")) if key.lower() in p["body"].lower() and lo <= p["created"][:10] <= hi]
 total = len(prs) + (50 if mode == "short" else 0)
 page = [] if mode == "short" and n > 1 else prs[(n - 1) * 100:n * 100]
+if mode == "dup" and n == 2:
+    page = prs[:1]
+if mode == "badtype":
+    page = [dict(p, merged="x") for p in page]
+if mode == "drift" and n == 2:
+    total += 1
+if f.get("sort") != "created" or f.get("order") != "asc":
+    sys.stderr.write("stub: unsorted search\n"); sys.exit(1)
 print(json.dumps({"total_count": total, "incomplete_results": mode == "incomplete", "items": [
     {"html_url": p["url"], "user": {"login": p["login"], "email": p["login"] + "@example.com"},
      "created_at": p["created"], "state": "closed" if p["merged"] else "open", "body": p["body"],
-     "pull_request": {"merged_at": "2026-11-30T00:00:00Z" if p["merged"] else None}} for p in page]}))
+     "pull_request": "x" if p["merged"] == "x" else {"merged_at": "2026-11-30T00:00:00Z" if p["merged"] else None}} for p in page]}))
 STUB
 chmod +x "$TMP/bin/gh"
 export STUB_DIR="$TMP" PATH="$TMP/bin:$PATH"
@@ -107,11 +115,27 @@ ok "…UNKNOWN, never a short count"                           "$(cat "$TMP/out"
   'UNKNOWN: 1001 PRs created on 2026-11-20 match "Criteria", past the 1000-result search cap'
 
 echo "== a read it cannot trust is UNKNOWN, exit 2 =="
-for m in incomplete garbage page2 short ratelimit; do
+python3 - "$TMP/prs.json" <<'PY'
+import json, sys
+p = [{"url": "https://github.com/acme/app/pull/%d" % i, "login": "example-user-007", "merged": True,
+      "body": "### Criteria (1 ✓ / 0 ✗)", "created": "2026-11-20T10:00:00Z"} for i in range(101)]
+json.dump(p, open(sys.argv[1], "w"))
+PY
+ok "101 PRs, two pages, read whole -> exit 0"                "$(run --instance "$TMP/none")" 0
+ok "…all 101 counted"                                        "$(grep '^| 20' "$TMP/out")" "| 2026-W47 | 101 | 101 |"
+ok "…page 2 was asked for"                                   "$(grep -c 'page=2' "$TMP/calls")" 1
+ok "page 2 repeats a page-1 PR -> exit 2"                    "$(STUB_MODE=dup run --instance "$TMP/none")" 2
+ok "…UNKNOWN naming the shortfall, never 100"                "$(cat "$TMP/out")" 'UNKNOWN: a search for "Criteria" returned 100 of 101 PRs'
+for m in incomplete garbage page2 short drift badtype ratelimit; do
   ok "$m -> exit 2"                                          "$(STUB_MODE=$m run --instance "$TMP/none")" 2
   ok "…prints UNKNOWN and no table"                          "$(grep -c '^UNKNOWN: ' "$TMP/out")/$(grep -c '^|' "$TMP/out")" 1/0
 done
 ok "the rate limit is named"                                 "$(cat "$TMP/out")" "UNKNOWN: the search rate limit answered"
+
+echo "== a non-ASCII footer is searched whole =="
+mkdir -p "$TMP/de"; printf '{"org": "acme", "prFooter": "unterstützt von loopd"}\n' > "$TMP/de/instance.config.json"
+ok "exit 0"                                                  "$(run --instance "$TMP/de")" 0
+ok "…the phrase keeps the umlaut word"                       "$(grep -c '"unterstützt von loopd" in:body' "$TMP/calls")" 1
 
 echo "== zero matches: header-only tables =="
 echo '[]' > "$TMP/prs.json"

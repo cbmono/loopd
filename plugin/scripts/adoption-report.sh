@@ -58,6 +58,7 @@ if start > today:
 
 def page(q, n):
     r = subprocess.run(["gh", "api", "-X", "GET", "search/issues", "-f", "q=" + q,
+                        "-f", "sort=created", "-f", "order=asc",
                         "-f", "per_page=100", "-f", "page=%d" % n],
                        capture_output=True, text=True)
     if r.returncode != 0:
@@ -85,13 +86,16 @@ def search(term, a, b):
         mid = a + (b - a) // 2
         return search(term, a, mid) + search(term, mid + DAY, b)
     items, n = d["items"], 1
-    while len(items) < total:
+    while len(urls(items)) < total:
         n += 1
-        more = page(q, n)["items"] if n <= 10 else []
-        if not more:
-            unknown("a search for %s returned %d of %d PRs" % (term, len(items), total))
-        items += more
+        more = page(q, n) if n <= 10 else {"items": [], "total_count": total}
+        if not more["items"] or more["total_count"] != total:
+            unknown("a search for %s returned %d of %d PRs" % (term, len(urls(items)), total))
+        items += more["items"]
     return items
+
+def urls(items):
+    return {it.get("html_url") if isinstance(it, dict) else None for it in items}
 
 def has_footer(body):
     want = footer.rstrip()
@@ -100,7 +104,7 @@ def has_footer(body):
 found = {}
 terms = [('"Criteria"', lambda b: HEADING.search(b) is not None)]
 if footer:
-    words = re.findall(r"[A-Za-z0-9]+", footer)
+    words = re.findall(r"[^\W_]+", footer)
     if not words:
         unknown("prFooter has no word to search for")
     terms.append(('"%s"' % " ".join(words), has_footer))
@@ -111,9 +115,9 @@ for term, match in terms:
             merged = (it.get("pull_request") or {}).get("merged_at") is not None
             body = it.get("body") or ""
             when = dt.datetime.strptime(created, "%Y-%m-%dT%H:%M:%SZ")
-        except (KeyError, TypeError, ValueError):
+        except (AttributeError, KeyError, TypeError, ValueError):
             unknown("a search result could not be read")
-        if not (isinstance(url, str) and URL.match(url) and isinstance(login, str) and LOGIN.match(login)):
+        if not (isinstance(body, str) and isinstance(url, str) and URL.match(url) and isinstance(login, str) and LOGIN.match(login)):
             unknown("a search result could not be read")
         if match(body):
             found[url] = (when, login, merged)
