@@ -82,6 +82,12 @@ ok "park-session parks nothing" "$rc:$(grep -c '^status: blocked' "$T/task-002-x
 out="$(bash "$SC/check-dispatch.sh" "$T/task-002-x.md" 2>&1)"
 ok "check-dispatch says do not unblock or re-dispatch" "$(grep -c 'do not unblock or re-dispatch' <<<"$out")" 1
 
+G="$TMP/repo/cfg"; mkdir -p "$G"; command git -C "$TMP/repo" init -q; cp "$A/rows.json" "$G/rows.json"
+task task-005-g.md "$SA" "$G"
+ok "a profile inside a git work tree is not trusted: unknown" "$(bash "$SESS" --profile-of "$T/task-005-g.md" state "$SA" 2>/dev/null):$?" "unknown:4"
+ok "two tasks naming one id under two profiles read unknown" "$(bash "$SESS" states --instance "$B" "$SA")" "$SA unknown"
+rm -f "$T/task-005-g.md"
+
 echo "== a task with no recorded profile keeps today's behaviour =="
 ok "state reads the current profile" "$(bash "$SESS" --profile-of "$T/task-003-n.md" state "$SN")" working
 ok "a session not listed there is gone" "$(bash "$SESS" --profile-of "$T/task-003-n.md" state "$SX")" gone
@@ -109,6 +115,13 @@ printf '[%s]\n' "$(row "$SA" working "$R")" > "$A/rows.json"; : > "$STOPS"
 out="$(bash "$SC/tick-reap.sh" --instance "$R" 2>&1)"; rc=$?
 ok "tick-reap at the bound releases the lock read from B" "$rc:$([ -e "$R/.loopd/.tick-lock" ] && echo held || echo released)" "0:released"
 ok "…and stops the tick under A in the same run" "$(cat "$STOPS")" "$A|${SA%%-*}"
+
+V="$TMP/vb"; mkdir -p "$V/projects/p/tasks"; printf '{}\n' > "$V/instance.config.json"
+printf -- '---\ntype: Project\ntitle: p\nstatus: active\n---\n' > "$V/projects/p/project.md"
+printf -- '---\ntype: Task\ntitle: t\ndescription: d\nstatus: in-progress\nkind: build\ntimestamp: 2026-12-11T00:00:00Z\nsession: %s\nsession_profile: %s\n---\n# Context\n' \
+  "$SA" "$A" > "$V/projects/p/tasks/task-001-t.md"
+( cd "$V" && bash "$SC/validate-bundle.sh" projects/p/tasks/task-001-t.md >/dev/null 2>&1 )
+ok "validate-bundle.sh accepts session_profile:" "$?" 0
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -81,8 +81,11 @@
 #                                             -> every mode reads, and `stop` stops, under that
 #                                                profile; none recorded keeps the current one
 #
+# A recorded profile other than the current one is used only when it is a directory this user
+# owns, nobody else can write, and outside every git work tree: a tracked task names it, and a
+# config dir is code `claude` runs.
 # Exit 0 answered · 2 unknown (no `claude`, no `python3`, unreadable JSON) · 4 unknown: the
-# recorded profile is not readable here (`state` prints `unknown`) — never gone, and unknown is
+# recorded profile is not usable here (`state` prints `unknown`) — never gone, and unknown is
 # never a zero, because "nothing is running" is what a broken read and an idle loop both
 # look like. Reasoning: docs/pm-design.md#step-3-background.
 # Verified by tests/background-dispatch.test.sh, tests/agent-view.test.sh,
@@ -90,13 +93,18 @@
 # tests/session-profiles.test.sh.
 set -uo pipefail
 
-usage() { sed -n '3,87p' "$0" >&2; exit 2; }
+usage() { sed -n '3,90p' "$0" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 
 here="$(dirname "${BASH_SOURCE[0]:-$0}")"
 
 cur_profile() { local d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; (cd "$d" 2>/dev/null && pwd -P) || printf '%s\n' "$d"; }
-readable() { [ -d "$1" ] && [ -r "$1" ] && [ -x "$1" ]; }
+readable() { # <dir> -> 0 the current profile, or one this user alone controls outside any git work tree
+  [ -d "$1" ] && [ -r "$1" ] && [ -x "$1" ] || return 1
+  [ "$(cd "$1" && pwd -P)" = "$(cur_profile)" ] && return 0
+  [ -O "$1" ] && [ -z "$(find "$1" -maxdepth 0 \( -perm -g+w -o -perm -o+w \) 2>/dev/null)" ] \
+    && ! git -C "$1" rev-parse --is-inside-work-tree >/dev/null 2>&1
+}
 recorded_profile() { # <task-doc|lock> -> its `session_profile:`, or nothing
   awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit }
        index($0, "session_profile:") == 1 { sub(/^session_profile:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, "")
@@ -112,8 +120,9 @@ recorded_sessions() { # <bundle-root> -> `<session> TAB <file>` per task, and th
           if ($0 != "") print $0 "\t" f; exit }' "$f" 2>/dev/null
     done
 }
-states_elsewhere() { # <id TAB file> -> its `states` line under the file's recorded profile, `unknown` unread
-  local o; o="$(bash "$0" --profile-of "${1#*$'\t'}" states "${1%%$'\t'*}" 2>/dev/null)"
+MIXED=$'\n'
+states_elsewhere() { # <id TAB file|nothing> -> its `states` line under the file's recorded profile, `unknown` unread
+  local o=""; [ -z "${1#*$'\t'}" ] || o="$(bash "$0" --profile-of "${1#*$'\t'}" states "${1%%$'\t'*}" 2>/dev/null)"
   [ -n "$o" ] && printf '%s\n' "$o" || echo "${1%%$'\t'*} unknown"
 }
 prof=""
@@ -128,7 +137,7 @@ if [ -n "$prof" ]; then
   if ! readable "$prof"; then
     case "$1" in state) echo unknown ;; states) shift; [ "${1:-}" = --timeout ] && shift 2
       for i; do echo "$i unknown"; done ;; esac
-    echo "agent-sessions: recorded under profile $prof, which this machine cannot read — unknown" >&2
+    echo "agent-sessions: recorded under profile $prof, which is not readable or not trusted here — unknown" >&2
     exit 4
   fi
   prof="$(cd "$prof" && pwd -P)"
@@ -231,8 +240,13 @@ case "$1" in
       [ $# -ge 2 ] && [ -d "$2" ] || usage
       map="$(recorded_sessions "$2")"; shift 2; here_ids=()
       for i; do
-        f="$(I="$i" awk -F '\t' '$1 == ENVIRON["I"] || index($1, ENVIRON["I"] "-") == 1 { print $2; exit }' <<<"$map")"
-        p=""; [ -z "$f" ] || p="$(recorded_profile "$f")"
+        f="$(I="$i" awk -F '\t' '$1 == ENVIRON["I"] || index($1, ENVIRON["I"] "-") == 1 { print $2 }' <<<"$map")"
+        p=""; n=0
+        while IFS= read -r g; do
+          [ -n "$g" ] || continue; n=$((n + 1)); q="$(recorded_profile "$g")"
+          [ "$n" -eq 1 ] && { p="$q"; f="$g"; } || [ "$q" = "$p" ] || p="$MIXED"
+        done <<<"$f"
+        if [ "$p" = "$MIXED" ]; then elsewhere+=("$i"$'\t'); continue; fi
         if [ -z "$p" ] || { readable "$p" && [ "$(cd "$p" && pwd -P)" = "$(cur_profile)" ]; }; then here_ids+=("$i")
         else elsewhere+=("$i"$'\t'"$f"); fi
       done
@@ -642,6 +656,6 @@ PY
     exit 0
     ;;
 
-  -h|--help) sed -n '3,87p' "$0"; exit 0 ;;
+  -h|--help) sed -n '3,90p' "$0"; exit 0 ;;
   *) usage ;;
 esac
