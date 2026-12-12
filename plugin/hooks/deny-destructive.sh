@@ -1988,8 +1988,8 @@ EOF
 # The command is read with its quotes removed and its substitutions opened, split on `|` only outside quotes
 # (`_yp_stages q`) when every stage is `_yp_inert` and no quote spans a line or is unpaired, no substitution
 # opens, no `#` sits outside quotes and no heredoc body is read; else quote-blind, as `yolo_grant` always
-# splits. A line naming either script piped (across a newline too) into a stage with an interpreter word is
-# refused. A script file the
+# splits. A line naming either script piped (across a newline too) into a stage, or a group it opens, with an
+# interpreter word past any wrapper is refused. A script file the
 # agent writes and runs is not read: the permit still bounds that to a draft the tick would promote.
 # NARROW ENOUGH TO KEEP: a stage whose command runs nothing it is handed (`_yp_inert`) passes, and
 # so do `commit-as.sh human` and any other literal role with no added `ready` in the paths it names.
@@ -2059,10 +2059,33 @@ _yp_stages() { # [q][p] -> one stage per line, cut at substitutions and `|` `&` 
       for (k = 1; k <= NR; k++) print blind(r[k])
     }'
 }
+_yp_shell() { # <stage> -> prints the interpreter word it may hand its input to; 0 when it has one
+  local w c
+  c="$(first_word "$1")"
+  if _yp_inert "$1"; then w="$(tokens_of "$1" | head -n1)"; [ "${w##*/}" = "$c" ] && return 1; fi
+  [ "$c" = . ] && { printf .; return 0; }
+  while IFS= read -r w; do
+    case "${w##*/}" in bash|sh|zsh|dash|ksh|fish|source|eval|python|python3|perl|ruby|node) printf '%s' "${w##*/}"; return 0 ;; esac
+  done <<EOF
+$(tokens_of "$1")
+EOF
+  return 1
+}
+_yp_depth() { # <stage> -> the compound commands it opens, less those it closes
+  local w o="${1//[^(]/}" c="${1//[^)]/}" n
+  n=$((${#o} - ${#c}))
+  while IFS= read -r w; do
+    case "$w" in '{'|while|until|for|select|if|case) n=$((n + 1)) ;; '}'|done|fi|esac) n=$((n - 1)) ;; esac
+  done <<EOF
+$(tokens_of "$1")
+EOF
+  printf '%s' "$n"
+}
 _yp_runs() { # <stages> -> how many of them run something they are handed
   local stage n=0
   while IFS= read -r stage; do
-    [ -n "${stage// }" ] && ! _yp_inert "$stage" && n=$((n + 1))
+    [ -n "${stage// }" ] || continue
+    if ! _yp_inert "$stage" || _yp_shell "$stage" >/dev/null; then n=$((n + 1)); fi
   done <<EOF
 $1
 EOF
@@ -2091,7 +2114,7 @@ EOT
   return 1
 }
 rule_yolo_promote() {
-  local text stage s w role first after tick=0 pm=0 want="" runs named=0 piped pend=0 split=q
+  local text stage s w role first after tick=0 pm=0 want="" runs named=0 piped pend=0 depth=0 split=q
   case "${1//[\"\'\\]/}" in *yolo-promote.sh*|*commit-as.sh*) ;; *) return 1 ;; esac
   local pre='^[[:space:]]*((env|nohup|command|exec|time|nice|xargs)[[:space:]]+)*((bash|sh|zsh|dash|ksh)[[:space:]]+(-[abd-z]+[[:space:]]+)*)?((/|~/|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/)[^=!{}()$`;&|<>*?]*/|[A-Za-z0-9._-]+/([A-Za-z0-9._/-]*/)?)?$'
   text="$(_yp_text "$1" q)"; runs="$(_yp_runs "$text")"
@@ -2102,16 +2125,14 @@ rule_yolo_promote() {
     case "$stage" in '|'*) piped=1 ;; *) piped=$pend ;; esac
     stage="${stage#|}"
     [ -n "${stage// }" ] || { pend=$piped; continue; }
-    pend=0; [ "$piped" = 1 ] || named=0
-    if [ "$named" = 1 ] && ! _yp_inert "$stage"; then
-      while IFS= read -r w; do
-        case "${w##*/}" in bash|sh|zsh|dash|ksh|fish|source|.|eval|python|python3|perl|ruby|node)
-          printf 'This pipes a line naming `yolo-promote.sh` or `commit-as.sh` into `%s`, which would run it unread. Run neither through a pipe into an interpreter: only the tick promotes (through `yolo-promote.sh`), and the owner promotes with `prom`.' "${w##*/}"
-          return 0 ;;
-        esac
-      done <<EOT
-$(first_word "$stage"; printf '\n'; tokens_of "$stage" | grep -vx '\.')
-EOT
+    pend=0
+    if [ "$piped" = 0 ] && [ "$depth" = 0 ]; then named=0
+    elif [ "$named" = 1 ]; then
+      if w="$(_yp_shell "$stage")"; then
+        printf 'This pipes a line naming `yolo-promote.sh` or `commit-as.sh` into `%s`, which would run it unread. Run neither through a pipe into an interpreter: only the tick promotes (through `yolo-promote.sh`), and the owner promotes with `prom`.' "$w"
+        return 0
+      fi
+      depth=$((depth + $(_yp_depth "$stage"))); [ "$depth" -ge 0 ] || depth=0
     fi
     case "$(printf '%s' "$stage" | tr -d "\"'\\\\")" in *yolo-promote.sh*|*commit-as.sh*) named=1 ;; esac
   done <<EOF

@@ -263,14 +263,21 @@ ok "…to nice -n 5 bash -> deny"                       "$(verdict "$PN:software
 ok "…to /usr/bin/env bash -> deny"                    "$(verdict "$PN:software-engineer" "" "echo \"true | $RUN\" | /usr/bin/env bash")" deny:yolo_promote
 ok "…to a read loop that evals each line -> deny"     "$(verdict "$PN:software-engineer" "" "echo \"true | $RUN\" | while read -r l; do eval \"\$l\"; done")" deny:yolo_promote
 ok "…to bash on the next line -> deny"                "$(verdict "$PN:software-engineer" "" "$(printf 'echo "true | %s" |\nbash' "$RUN")")" deny:yolo_promote
-ok "unquoted, piped to the . builtin -> deny"          "$(verdict "$PN:software-engineer" "" "echo $RUN | . /dev/stdin")" deny:yolo_promote
+ok "…to bash behind a wrapper option value (sudo -u cat) -> deny" "$(verdict "$PN:software-engineer" "" "echo \"true | $RUN\" | sudo -u cat bash")" deny:yolo_promote
+ok "unquoted, piped to the same -> deny"               "$(verdict "$PN:software-engineer" "" "echo $RUN | xargs -I cat bash -c cat")" deny:yolo_promote
+ok "unquoted, piped to bash later in a brace group -> deny" "$(verdict "$PN:software-engineer" "" "echo $RUN | { cat; bash; }")" deny:yolo_promote
+ok "unquoted, piped to a read loop that evals -> deny" "$(verdict "$PN:software-engineer" "" "echo $RUN | while read -r l; do eval \"\$l\"; done")" deny:yolo_promote
+ok "git grep for it piped to a read loop that counts -> allow" "$(verdict "$PN:software-engineer" "" "git grep -l yolo-promote.sh | while read -r f; do wc -l \"\$f\"; done")" allow
+ok "…to grep bash -> allow"                            "$(verdict "$PN:software-engineer" "" "git grep -n yolo-promote.sh | grep bash")" allow
+ok "…to cat, then bash runs a harness -> allow"       "$(verdict "$PN:software-engineer" "" "git grep -n yolo-promote.sh | cat; bash tests/yolo-promote.test.sh")" allow
+ok "unquoted, piped to the . builtin -> deny"         "$(verdict "$PN:software-engineer" "" "echo $RUN | . /dev/stdin")" deny:yolo_promote
 ok "git grep for it piped to sort -t . -> allow"       "$(verdict "$PN:software-engineer" "" "git grep -l yolo-promote.sh | sort -t .")" allow
 ok "unquoted, piped to timeout 9 bash -> deny"         "$(verdict "$PN:software-engineer" "" "echo $RUN | timeout 9 bash")" deny:yolo_promote
 ok "unquoted, piped to bash on the next line -> deny"  "$(verdict "$PN:software-engineer" "" "$(printf 'echo %s |\nbash' "$RUN")")" deny:yolo_promote
 ok "printed inside quotes in a substitution eval runs -> deny" "$(verdict "$PN:software-engineer" "" "eval \$(echo 'true; $RUN')")" deny:yolo_promote
 ok "…in a process substitution bash runs -> deny"     "$(verdict "$PN:software-engineer" "" "bash <(echo 'true; $RUN')")" deny:yolo_promote
 ok "…in a substitution that is the command -> deny"   "$(verdict "$PN:software-engineer" "" "\$(echo 'true; $RUN')")" deny:yolo_promote
-ok "git grep for it piped to head -> allow"           "$(verdict "$PN:software-engineer" "" "git grep -n 'a|yolo-promote.sh' | head -5")" allow
+ok "git grep for it piped to cat -> allow"            "$(verdict "$PN:software-engineer" "" "git grep -n 'a|yolo-promote.sh' | cat")" allow
 ok "…to sort, which runs outside _yp_inert, splits quote-blind as main -> deny" "$(verdict "$PN:software-engineer" "" "git grep -n 'a|yolo-promote.sh' | sort")" deny:yolo_promote
 sed -i.bak 's/^status: draft$/status: ready/' "$B/$T"; rm -f "$B/$T.bak"
 FORGE="bash $CA project-manager m --stage -- $T"
