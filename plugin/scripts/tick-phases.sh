@@ -394,7 +394,7 @@ awk -F'\t' -v a="$from" -v b="$to" -v d="$days" -v fmt="$FORMAT" 'NF >= 5 && $1 
   END { printf "spend rows=%d tokens=%.0f unknown=%d days=%.4f tokens_per_day=%s format=%s\n", n, t, u, d,
     (d > 0 ? sprintf("%.0f", t / d) : "-"), fmt }' "$rows" 2>/dev/null
 
-# Fingerprint spawns: rows whose column 8 is a moved fingerprint, by the key its first line names; a row from before the key is unknown.
+# Fingerprint spawns: ticks.tsv column 8 by its moved key, `unknown` before the key.
 awk -F'\t' -v a="$from" -v b="$to" -v fmt="$FORMAT" 'NF >= 8 && $1 ~ /^tick-/ && $5 >= a && $5 < b && !s[$1]++ && $8 ~ /DELTA: the fingerprint moved —/ {
     k = $8; sub(/.*DELTA: the fingerprint moved —/, "", k); sub(/ · .*/, "", k); gsub(/ /, "", k); if (k == "") k = "unknown"
     n[k]++; if ($2 ~ /^[0-9]+$/) t[k] += $2 }

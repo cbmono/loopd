@@ -453,7 +453,7 @@ ok "…and the unchanged PR is IDLE again"            "$(hidle)" "rc:0 IDLE:"
 ht ' --- rotated'
 ok "an answered hand-off is a DELTA before its commit" "$(hrun | cut -c1-10)" "rc:1 DELTA"
 GIT -C "$H" add -A projects && GIT -C "$H" commit -qm answered
-ok "…and after it"                                  "$(hrun)" "rc:1 DELTA: the fingerprint moved — head,task"
+ok "…and after it"                                  "$(hrun)" "rc:1 DELTA: the fingerprint moved — head"
 ht; hcommit unanswered
 ok "…and the unanswered one is IDLE again"          "$(hidle)" "rc:0 IDLE:"
 

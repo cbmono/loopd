@@ -1487,12 +1487,12 @@ EOF
       echo "IDLE: fingerprint unchanged since $(sed -n 's/^recorded: //p' "$STATE" | head -n1) — nothing moved$deferred; next check $next_check."
       exit 0
     fi
-    mv="$(diff <(printf '%s\n' "$OLD") <(printf '%s\n' "$FP") 2>/dev/null | grep '^[<>]')"
+    moved="$(diff <(printf '%s\n' "$OLD") <(printf '%s\n' "$FP") 2>/dev/null | grep '^[<>]')"
     echo "DELTA: the fingerprint moved — $(awk '{ k = $2; sub(/:$/, "", k); if (k == "") k = "-" } !s[k]++ { n++; if (n <= 3) o = o (n > 1 ? "," : "") k }
-      END { print (o == "" ? "unknown" : o) (n > 3 ? ",+" n - 3 : "") }' <<<"$mv")"
+      END { print (o == "" ? "unknown" : o) (n > 3 ? ",+" n - 3 : "") }' <<<"$moved")"
     # Named, not just detected: the full tick re-derives everything anyway, so these
     # lines are a hint for the report, never the orientation.
-    sed -e 's/^</  was: /' -e 's/^>/  now: /' <<<"$mv" | head -20
+    sed -e 's/^</  was: /' -e 's/^>/  now: /' <<<"$moved" | head -20
     exit 1
     ;;
 esac
