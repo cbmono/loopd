@@ -1493,7 +1493,13 @@ ok "a role agent passing --yolo-grant is refused" "$(verdict_bg "$INSTROOT" "$PN
 ok "…the top-level tick too"                     "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$YG")" "deny:yolo_grant"
 ok "…through bash -c"                            "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "bash -c '$YG'")" "deny:yolo_grant"
 ok "…with the flag behind a variable"            "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "f=--yolo-grant; /opt/$PN/scripts/init-bundle.sh \$f $INSTROOT")" "deny:yolo_grant"
+ok "…with the flag assembled from two halves"    "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "f=--yolo; /opt/$PN/scripts/init-bundle.sh \${f}-grant $INSTROOT")" "deny:yolo_grant"
+ok "…from a substitution"                        "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "/opt/$PN/scripts/init-bundle.sh \$(cat args) $INSTROOT")" "deny:yolo_grant"
+ok "…through xargs"                              "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "cat args | xargs /opt/$PN/scripts/init-bundle.sh")" "deny:yolo_grant"
+ok "…a copy of the script passing it"            "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "cp /opt/$PN/scripts/init-bundle.sh x.sh && bash x.sh --yolo-grant $INSTROOT")" "deny:yolo_grant"
+ok "…a heredoc piped to a shell"                 "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "$(printf 'cat <<EOF | bash\n%s\nEOF' "$YG")")" "deny:yolo_grant"
 ok "the main thread passing it -> allow"         "$(verdict_bg "$INSTROOT" "" "$YG")" "allow"
+ok "a role agent's commit message naming it -> allow" "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "$(printf "git commit -F - <<'EOF'\nfeat: init-bundle.sh --yolo-grant\nEOF")")" "allow"
 ok "a role agent's plain stamp -> allow"         "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "/opt/$PN/scripts/init-bundle.sh $INSTROOT")" "allow"
 ok "…grepping for the flag -> allow"             "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "grep -n -- --yolo-grant plugin/scripts/init-bundle.sh")" "allow"
 

@@ -2104,19 +2104,25 @@ EOF
 # JUSTIFIED BY: `init-bundle.sh --yolo-grant` writes the allow rule that lets the tick promote with no
 # classifier in the way, and that consent is the owner's, so no session with an `agent_type` passes it,
 # the tick included (`agent_type_refused --tick`). The human types `/<plugin>:init --yolo-grant <bundle>`.
-# NARROW ENOUGH TO KEEP: only a command naming both `init-bundle` and `--yolo-grant` is read, and a stage
-# whose command runs nothing it is handed (`_yp_inert`: grep, cat, a commit message) passes.
+# The flag can be assembled (`f=--yolo; init-bundle.sh ${f}-grant`) or the script copied, so a command
+# naming `init-bundle` that expands anything (`$`, a backtick, `eval`, `xargs`) and runs any stage is
+# refused, as is any running stage naming the flag and a heredoc piped onward. A script file the agent
+# writes and runs, or a direct edit of the settings file, is not seen: this stops named shapes only.
+# NARROW ENOUGH TO KEEP: a stamp with literal arguments and no `--yolo-grant`, and a command whose stages
+# run nothing they are handed (`_yp_inert`: grep, cat, a commit message heredoc), pass.
 rule_yolo_grant() {
   agent_type_refused --tick || return 1
-  local text stage s
-  case "${1//[\"\'\\]/}" in *--yolo-grant*) ;; *) return 1 ;; esac
+  local raw="${1//[\"\'\\]/}" text stage s exp=0
+  case "$raw" in *init-bundle*|*--yolo-grant*) ;; *) return 1 ;; esac
+  case "$raw" in *init-bundle*) case "$raw" in *'$'*|*'`'*|*eval*|*xargs*) exp=1 ;; esac ;; esac
+  case "$raw" in *--yolo-grant*) printf '%s\n' "$raw" | grep -qE '<<.*\|' && exp=1 ;; esac
   text="$(_yp_text "$1")"
-  case "$(printf '%s' "$text" | tr -d "\"'\\\\")" in *init-bundle*) ;; *) return 1 ;; esac
   while IFS= read -r stage; do
-    s="$(printf '%s' "$stage" | tr -d "\"'\\\\")"
-    case "$s" in *init-bundle*|*--yolo-grant*) ;; *) continue ;; esac
+    [ -n "${stage// }" ] || continue
     _yp_inert "$stage" && continue
-    printf '`init-bundle.sh --yolo-grant` writes the allow rule that lets the tick promote drafts, and that grant is the owner'"'"'s, so a session with an `agent_type` may not pass it. Leave it to the human: `/%s:init --yolo-grant <bundle>` in their own session.' "${PLUGIN_NAME:-<plugin>}"
+    s="$(printf '%s' "$stage" | tr -d "\"'\\\\")"
+    case "$s" in *--yolo-grant*) ;; *) [ "$exp" = 1 ] || continue ;; esac
+    printf '`init-bundle.sh --yolo-grant` writes the allow rule that lets the tick promote drafts, and that grant is the owner'"'"'s, so a session with an `agent_type` may not pass it, nor run a stamp whose arguments an expansion (`$`, a backtick, `eval`, `xargs`) builds. Leave it to the human: `/%s:init --yolo-grant <bundle>` in their own session.' "${PLUGIN_NAME:-<plugin>}"
     return 0
   done <<EOF
 $text

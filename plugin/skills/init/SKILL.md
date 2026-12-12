@@ -110,21 +110,11 @@ without your yes`, followed by the rules still missing. When you see that note:
 
 ## The yolo grant: only the human passes `--yolo-grant`
 
-Under `autonomy: yolo` the tick promotes a clean draft through the `loopd-yolo` companion's
-`yolo-promote.sh`, and one allow rule in `.claude/settings.local.json` lets it run without the
-auto-mode classifier. The rule names the companion's and core's versions, so:
-
-- **`--yolo-grant` writes it** for the installed pair, verifies it, and removes this install's
-  older rules; a newer one, another companion's or a wildcard rule is named, never removed.
-  With no companion to name it warns and writes nothing.
-- **A plain stamp carries a rule the owner granted for older versions** to the installed pair
-  and prints one `carried` line; with no prior rule it writes nothing and, on a bundle with an
-  open `autonomy: yolo` project and no `gate` guard, prints a `note` naming
-  `/loopd:init --yolo-grant <bundle>`. A deny or ask entry naming the script, or an old core
-  `installed_plugins.json` still lists, stops the carry with a note.
-- **Never pass `--yolo-grant` yourself**, not even on a yes: relay the note, and the human types
-  `/loopd:init --yolo-grant <bundle>`. `deny-destructive.sh` refuses it to any agent session.
-  Removing the rule from `permissions.allow` revokes the grant; no stamp writes it back.
+The allow rule that lets the tick run `yolo-promote.sh` names the companion and core versions.
+`--yolo-grant` writes it for the installed pair and removes this install's older ones. A plain
+stamp only carries a rule granted for older versions forward (one `carried` line), or prints a
+`note` naming `/loopd:init --yolo-grant <bundle>`. **Never pass the flag yourself**: relay the
+note; `deny-destructive.sh` refuses it to agent sessions. Removing the rule revokes the grant.
 
 ## What you must not do with the output
 
