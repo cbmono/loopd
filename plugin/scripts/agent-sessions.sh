@@ -4,8 +4,10 @@
 #
 #   agent-sessions.sh state <session-id>      -> the raw state `claude agents` reports
 #                                                (working|blocked|done|gone, …) on stdout
-#   agent-sessions.sh states [--timeout <s>] <session-id>...
-#                                             -> `<id> <state> [<status>]` per id from ONE listing,
+#   agent-sessions.sh states [--timeout <s>] [--instance <root>] <session-id>...
+#                                             -> `<id> <state> [<status>]` per id from ONE listing
+#                                                (`--instance`: an id the bundle records under another
+#                                                profile is read there, after the rest),
 #                                                bounded (20s), `dead` for a working/blocked row with no
 #                                                live pid (row or roster); exit 2 on a timeout or unreadable rows
 #   agent-sessions.sh listing [--timeout <s>] -> that listing's JSON, validated as `states` does;
@@ -71,18 +73,118 @@
 #   agent-sessions.sh resume-id <full-id> <resume stdout|->
 #                                             -> `same <uuid>` or `copy <new uuid>`; exit 1
 #                                                `unresolved <short>`, a copy `full` misses
+#   agent-sessions.sh profile                 -> the current profile (resolved CLAUDE_CONFIG_DIR)
+#   agent-sessions.sh remember <bundle-root> <session-id>
+#                                             -> records the current profile for that session in
+#                                                this clone's ignored .loopd/.sessions/profiles/
+#   agent-sessions.sh forget <bundle-root> <session-id>
+#                                             -> `forgot <id>`: drops that record, so the session
+#                                                reads under the current profile again; exit 1 none
+#   agent-sessions.sh profile-of <bundle-root> <session-id>
+#                                             -> its recorded profile, or nothing
+#   agent-sessions.sh profiles <bundle-root>  -> each usable recorded profile but this one
+#   agent-sessions.sh stop|logs <session-id>  -> `claude stop|logs <its first field>` under the profile
+#   [--profile <dir> | --profile-of <task-doc|lock>] <mode> …
+#                                             -> every mode reads, and `stop` stops, under that
+#                                                profile, or the one recorded for the file's
+#                                                `session:`; none recorded keeps the current one.
+#                                                With neither, a mode taking a session id, run
+#                                                inside a bundle, uses the one recorded there
 #
-# Exit 0 answered · 2 unknown (no `claude`, no `python3`, unreadable JSON) — and unknown is
+# A recorded profile other than the current one is used only when this user owns it and its
+# entries, nobody else can write them or (unless sticky) a parent, and it is outside every git
+# work tree: a config dir is code `claude` runs, and the record outlives the session.
+# Exit 0 answered · 2 unknown (no `claude`, no `python3`, unreadable JSON) · 4 unknown: the
+# recorded profile is not usable here (`state` prints `unknown`) — never gone, and unknown is
 # never a zero, because "nothing is running" is what a broken read and an idle loop both
 # look like. Reasoning: docs/pm-design.md#step-3-background.
 # Verified by tests/background-dispatch.test.sh, tests/agent-view.test.sh,
-# tests/resume-full-id.test.sh, tests/blocked-recorded.test.sh and tests/dead-session-sweep.test.sh.
+# tests/resume-full-id.test.sh, tests/blocked-recorded.test.sh, tests/dead-session-sweep.test.sh and
+# tests/session-profiles.test.sh.
 set -uo pipefail
+unset CDPATH
 
-usage() { sed -n '3,73p' "$0" >&2; exit 2; }
+usage() { sed -n '3,100p' "$0" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 
 here="$(dirname "${BASH_SOURCE[0]:-$0}")"
+
+cur_profile() { local d="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"; (cd "$d" 2>/dev/null && pwd -P) || printf '%s\n' "$d"; }
+readable() { # <dir> -> 0 the current profile, or one this user alone controls outside any git work tree
+  local d me; [ -d "$1" ] && [ -r "$1" ] && [ -x "$1" ] && d="$(cd "$1" && pwd -P)" || return 1
+  [ "$d" = "$(cur_profile)" ] && return 0
+  local bad; me="$(id -u)"
+  bad="$(find "$d" -maxdepth 1 \( ! -user "$me" -o ! -type l \( -perm -g+w -o -perm -o+w \) \) -print 2>/dev/null)" && [ -z "$bad" ] \
+    && ! git -C "$d" rev-parse --is-inside-work-tree >/dev/null 2>&1 || return 1
+  while [ "$d" != / ]; do
+    d="$(dirname "$d")"
+    bad="$(find "$d" -maxdepth 0 \( \( ! -user 0 ! -user "$me" \) -o \( \( -perm -g+w -o -perm -o+w \) ! -perm -1000 \) \) -print 2>/dev/null)" \
+      && [ -z "$bad" ] || return 1
+  done
+}
+bundle_of() { # <path> -> the bundle root above it (its instance.config.json)
+  local d; d="$(cd "$(dirname "$1")" 2>/dev/null && pwd)" || return 1
+  while [ "$d" != / ]; do [ -f "$d/instance.config.json" ] && { printf '%s\n' "$d"; return 0; }; d="$(dirname "$d")"; done
+  return 1
+}
+store_of() { . "$here/bundle-paths.sh" 2>/dev/null && printf '%s/%s/profiles\n' "$1" "$(dirname "$AB_SESSIONS_SAVED")"; }
+sid_ok() { [[ "$1" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$ ]]; }
+rec_files() { # <store> <session-id> -> the record of a full id, or each record a short id prefixes
+  local f
+  case "$2" in *-*) [ -f "$1/$2" ] && printf '%s\n' "$1/$2"; return 0 ;; esac
+  for f in "$1/$2"-*; do case "${f##*/}" in *.*) ;; *) [ -f "$f" ] && printf '%s\n' "$f" ;; esac; done
+}
+profile_for() { # <bundle-root> <session-id> -> the profile this clone recorded for it, or nothing
+  local s f; sid_ok "$2" && s="$(store_of "$1")" || return 0
+  f="$(rec_files "$s" "$2")"
+  case "$f" in ''|*$'\n'*) return 0 ;; esac
+  head -n1 "$f" 2>/dev/null
+}
+recorded_profile() { # <task-doc|lock> -> the profile recorded for its `session:`, or nothing
+  local r s; r="$(bundle_of "$1")" || return 0
+  s="$(awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit }
+       index($0, "session:") == 1 { sub(/^session:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, ""); gsub(/["\047 ]/, ""); print; exit }' "$1" 2>/dev/null)"
+  [ -z "$s" ] || profile_for "$r" "$s"
+}
+recorded_sessions() { # <bundle-root> -> `<session> TAB <file>` per task, and the tick lock, recording one
+  local f
+  { for f in "$1"/projects/*/tasks/*.md; do [ -f "$f" ] && printf '%s\n' "$f"; done
+    . "$here/bundle-paths.sh" 2>/dev/null && [ -f "$1/$AB_LOCK" ] && printf '%s\n' "$1/$AB_LOCK"; } \
+  | while IFS= read -r f; do
+      awk -v f="$f" 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit }
+        index($0, "session:") == 1 { sub(/^session:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, ""); gsub(/["\047 ]/, "")
+          if ($0 != "") print $0 "\t" f; exit }' "$f" 2>/dev/null
+    done
+}
+states_elsewhere() { # <id TAB file> -> its `states` line under the file's recorded profile, `unknown` unread
+  local o; o="$(bash "$0" --profile-of "${1#*$'\t'}" states "${1%%$'\t'*}" 2>/dev/null)"
+  [ -n "$o" ] && printf '%s\n' "$o" || echo "${1%%$'\t'*} unknown"
+}
+prof=""; named=0
+while :; do
+  case "${1:-}" in
+    --profile) [ $# -ge 3 ] && [ -n "$2" ] || usage; prof="$2"; named=1; shift 2 ;;
+    --profile-of) [ $# -ge 3 ] && [ -f "$2" ] || usage; prof="$(recorded_profile "$2")"; named=1; shift 2 ;;
+    *) break ;;
+  esac
+done
+if [ "$named" = 0 ] && [ $# -ge 2 ]; then
+  case "$1" in
+    state|row|full|resolve|stalled|recorded|children|worker|stop|logs)
+      r="$(bundle_of "$PWD/.")" && prof="$(profile_for "$r" "$2")" ;;
+  esac
+fi
+[ "$prof" != "$(cur_profile)" ] || prof=""
+if [ -n "$prof" ]; then
+  if ! readable "$prof"; then
+    case "$1" in state) echo unknown ;; states) shift; [ "${1:-}" = --timeout ] && shift 2
+      for i; do echo "$i unknown"; done ;; esac
+    echo "agent-sessions: recorded under profile $prof, which is not readable or not trusted here — unknown" >&2
+    exit 4
+  fi
+  prof="$(cd "$prof" && pwd -P)"
+  [ "$prof" = "$(cur_profile)" ] || { export CLAUDE_CONFIG_DIR="$prof"; unset AB_SESSIONS_LISTING; }
+fi
 command -v python3 >/dev/null 2>&1 || {
   echo "agent-sessions: python3 is required to read \`claude agents --json\`" >&2; exit 2; }
 
@@ -158,7 +260,7 @@ holds_slot() { # <state> <session-id> -> 0 holds a slot, 1 frees it
   local t
   for t in $TERMINAL; do [ "$1" = "$t" ] && return 1; done
   case "$1" in
-    working|blocked) ;;
+    working|blocked|unknown) ;;
     *) echo "agent-sessions: unrecognised state '$1' for session $2 — counted live" >&2 ;;
   esac
   return 0
@@ -175,6 +277,22 @@ case "$1" in
     mode="$1"; shift; secs=20
     if [ "${1:-}" = --timeout ]; then secs="${2:-}"; shift 2 || usage; fi
     case "$secs" in ''|*[!0-9]*) usage ;; esac
+    elsewhere=()
+    if [ "$mode" = states ] && [ "${1:-}" = --instance ]; then
+      [ $# -ge 2 ] && [ -d "$2" ] || usage
+      map="$(recorded_sessions "$2")"; shift 2; here_ids=()
+      for i; do
+        f="$(I="$i" awk -F '\t' '$1 == ENVIRON["I"] || index($1, ENVIRON["I"] "-") == 1 { print $2; exit }' <<<"$map")"
+        p=""; [ -z "$f" ] || p="$(recorded_profile "$f")"
+        if [ -z "$p" ] || { readable "$p" && [ "$(cd "$p" && pwd -P)" = "$(cur_profile)" ]; }; then here_ids+=("$i")
+        else elsewhere+=("$i"$'\t'"$f"); fi
+      done
+      set -- ${here_ids[@]+"${here_ids[@]}"}
+      if [ $# -eq 0 ] && [ ${#elsewhere[@]} -gt 0 ]; then
+        for e in "${elsewhere[@]}"; do states_elsewhere "$e"; done
+        exit 0
+      fi
+    fi
     if [ "$mode" = states ]; then [ $# -ge 1 ] || usage; else [ $# -eq 0 ] || usage; fi
     [ -n "${AB_SESSIONS_LISTING:-}" ] || command -v claude >/dev/null 2>&1 \
       || { echo "agent-sessions: no \`claude\` on PATH" >&2; exit 2; }
@@ -216,6 +334,7 @@ for want in sys.argv[3:]:
             break
     print(want, *out)
 PY
+    for e in ${elsewhere[@]+"${elsewhere[@]}"}; do states_elsewhere "$e"; done
     ;;
 
   save)
@@ -385,7 +504,13 @@ PY
       sid="$(printf '%s\n' "$fm" | sed -n 's/^session:[[:space:]]*//p' | head -1 \
              | tr -d '"'"'"' ' | sed 's/#.*$//')"
       [ -n "$sid" ] || continue
-      st="$(state_of "$sid" "$json")" || { echo "agent-sessions: could not read the session list" >&2; exit 2; }
+      p="$(recorded_profile "$task")"
+      if [ -n "$p" ] && ! { readable "$p" && [ "$(cd "$p" && pwd -P)" = "$(cur_profile)" ]; }; then
+        st="$(bash "$0" --profile "$p" state "$sid" 2>/dev/null)"
+        case $? in 0|4) ;; *) echo "agent-sessions: could not read the session list under $p" >&2; exit 2 ;; esac
+      else
+        st="$(state_of "$sid" "$json")" || { echo "agent-sessions: could not read the session list" >&2; exit 2; }
+      fi
       holds_slot "$st" "$sid" && live=$((live+1))
       printf '%-8s %s  %s\n' "$st" "$sid" "$task" >&2
     done
@@ -522,6 +647,39 @@ PY
     echo "copy $uuid"
     ;;
 
+  profile) [ $# -eq 1 ] || usage; cur_profile ;;
+
+  remember|forget|profile-of)
+    [ $# -eq 3 ] && [ -d "$2" ] && sid_ok "$3" || usage
+    s="$(store_of "$2")" || exit 2
+    case "$1" in
+      remember)
+        mkdir -p "$s" && { [ -f "${s%/*}/.gitignore" ] || printf '*\n' > "${s%/*}/.gitignore"; } \
+          && cur_profile > "$s/$3.$$" && mv -f "$s/$3.$$" "$s/$3" || exit 2 ;;
+      forget)
+        f="$(rec_files "$s" "$3")"
+        case "$f" in
+          '') echo "agent-sessions: no profile recorded for $3" >&2; exit 1 ;;
+          *$'\n'*) echo "agent-sessions: more than one record matches $3 — give the full id" >&2; exit 1 ;;
+        esac
+        rm -f "$f" || exit 2
+        echo "forgot $3" ;;
+      profile-of) profile_for "$2" "$3" ;;
+    esac
+    ;;
+
+  profiles)
+    [ $# -eq 2 ] && [ -d "$2" ] || usage
+    s="$(store_of "$2")" || exit 2
+    for f in "$s"/*; do
+      [ -f "$f" ] || continue
+      p="$(head -n1 "$f")"; [ -n "$p" ] && readable "$p" && (cd "$p" && pwd -P)
+    done | sort -u | grep -vxF "$(cur_profile)"
+    exit 0
+    ;;
+
+  stop|logs) [ $# -eq 2 ] || usage; command -v claude >/dev/null 2>&1 || exit 2; claude "$1" "${2%%-*}" </dev/null ;;
+
   # An Agent-tool subagent runs inside a session, so `claude agents` never lists it; its
   # transcript (<project dir>/<session>/subagents/agent-<id>.jsonl, a Claude Code internal)
   # moving is the only sign it works. DISPLAY ONLY — the pane and the status band: nothing
@@ -556,6 +714,6 @@ PY
     exit 0
     ;;
 
-  -h|--help) sed -n '3,73p' "$0"; exit 0 ;;
+  -h|--help) sed -n '3,100p' "$0"; exit 0 ;;
   *) usage ;;
 esac

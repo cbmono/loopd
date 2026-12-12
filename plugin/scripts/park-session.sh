@@ -7,7 +7,8 @@
 #   park-session.sh note <task-doc>                          the `parked:` note a blocked task renders, if current
 #
 # Exit 0 done (recheck: dispatch, the note on stdout) · 1 refused, written nothing (park: not ready/in-progress
-# with an empty `pr:`; recheck: re-parked or recorded in-review; note: none) · 2 usage or unknown · 3 a write failed.
+# with an empty `pr:`; recheck: re-parked or recorded in-review; note: none) · 2 usage or unknown (park and
+# recheck: a recorded profile this clone cannot use, so never an unblock) · 3 a write failed.
 # Note grammar and reasoning: docs/pm-design.md#step-4.
 set -uo pipefail
 unset CDPATH
@@ -129,6 +130,11 @@ pr_part() { # <url> <state> -> ` · <url> <state> · checks <c>`
 }
 
 write() { doc_py write "$@" || { echo "park-session: could not write $doc" >&2; exit 3; }; }
+SESS=(bash "$HERE/agent-sessions.sh" --profile-of "$doc")
+profile_known() {
+  "${SESS[@]}" profile >/dev/null 2>&1 \
+    || { echo "park-session: $(basename "$doc") has a session whose recorded profile this clone cannot use — session unknown, nothing written" >&2; exit 2; }
+}
 
 case "$mode" in
   park)
@@ -137,6 +143,7 @@ case "$mode" in
     st="$(doc_py field status)"; st="${st%% *}"
     case "$st" in ready|in-progress) ;; *) echo "park-session: $(basename "$doc") is ${st:-without a status}, not ready/in-progress — left as it is"; exit 1 ;; esac
     doc_py pr-empty || { echo "park-session: $(basename "$doc") records a PR in pr: — left as it is"; exit 1; }
+    profile_known
     list="$(prs open)"; rc=$?
     tail=""
     if [ $rc -ne 0 ]; then tail=" · pr unknown"
@@ -166,11 +173,12 @@ case "$mode" in
       write blocked "$line"; echo "$line"; exit 1
     fi
     if [ -n "$sess" ]; then
-      state="$(bash "$HERE/agent-sessions.sh" state "$sess" 2>/dev/null)" || { echo "park-session: agent-sessions.sh state $sess unknown, nothing written" >&2; exit 2; }
+      profile_known
+      state="$("${SESS[@]}" state "$sess" 2>/dev/null)" || { echo "park-session: agent-sessions.sh state $sess unknown, nothing written" >&2; exit 2; }
       live=""
       case "$state" in done|gone|stopped|completed|cancelled|failed|error|exited) ;; *[!a-z]*) live=live ;; *) live="$state" ;; esac
       if [ -z "$live" ]; then
-        bash "$HERE/agent-sessions.sh" worker "$sess" >/dev/null 2>&1; wrc=$?
+        "${SESS[@]}" worker "$sess" >/dev/null 2>&1; wrc=$?
         case $wrc in 0) live=worker ;; 1) ;; *) echo "park-session: agent-sessions.sh worker $sess unknown, nothing written" >&2; exit 2 ;; esac
       fi
       if [ -n "$live" ]; then

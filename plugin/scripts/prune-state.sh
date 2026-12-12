@@ -75,7 +75,7 @@ done
 
 while IFS="$TAB" read -r d f; do ids_of "${f#"$AB_DIR/$d/"}"; done < "$work/cand" | sort -u > "$work/ids"
 if [ -s "$work/ids" ]; then
-  if bash "$HERE/agent-sessions.sh" states $(cat "$work/ids") > "$work/states" 2>/dev/null; then
+  if bash "$HERE/agent-sessions.sh" states --instance "$root" $(cat "$work/ids") > "$work/states" 2>/dev/null; then
     awk -v t="$TERMINAL" 'index(t, " " $2 " ") == 0 { print $1 }' "$work/states" > "$work/live"
   else
     echo "prune-state: session states unreadable — every file naming a session id kept" >&2

@@ -1080,12 +1080,12 @@ $prs"
       local states e ss
       bash "$SESS" listing > "$LISTING" 2>/dev/null || { cause "\`claude agents\` listing failed (agent-sessions.sh listing)"; return 1; }
       # shellcheck disable=SC2086
-      states="$(AB_SESSIONS_LISTING="$LISTING" bash "$SESS" states $sids 2>/dev/null)" || { cause "agent-sessions.sh states could not read the listing"; return 1; }
+      states="$(AB_SESSIONS_LISTING="$LISTING" bash "$SESS" states --instance "$inst" $sids 2>/dev/null)" || { cause "agent-sessions.sh states could not read the listing"; return 1; }
       sess="$(printf '%s\n' "$states" | sed 's/^/session /')"
       printf '%s\n' "$sess"
       for e in $ipsids; do
         ss="$(printf '%s\n' "$states" | awk -v s="${e%%=*}" '$1 == s { print $2; exit }')"
-        case "$ss" in working|blocked) ;; *) printf 'unmonitored %s %s\n' "${e#*=}" "${ss:-gone}" ;; esac
+        case "$ss" in working|blocked|unknown) ;; *) printf 'unmonitored %s %s\n' "${e#*=}" "${ss:-gone}" ;; esac
       done
       dues="$(AB_SESSIONS_LISTING="$LISTING" bash "$SESS" stop-ids "$inst" 2>/dev/null | awk '{ print "due", $1, $4 }' | sort
               exit "${PIPESTATUS[0]}")" || { cause "agent-sessions.sh stop-ids failed"; return 1; }

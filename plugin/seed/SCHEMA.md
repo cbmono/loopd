@@ -353,6 +353,17 @@ session: <id>                          # optional, BUILD only. MACHINE-READ by s
 #
 # NEVER run `claude rm` on one of these: it deletes a session AND its worktree, while a
 # role agent's worktree belongs to `prune-worktrees.sh` and the human who runs it.
+#
+# THE PROFILE IT RAN UNDER IS NOT IN THIS DOCUMENT. `claude agents` lists only the current
+# profile's sessions (`CLAUDE_CONFIG_DIR`, absent `~/.claude`), so the spawn also runs
+# `agent-sessions.sh remember <bundle root> <id>`, which writes the resolved profile to this
+# clone's ignored `.loopd/.sessions/profiles/<id>` — per clone, because a config directory is
+# code `claude` runs and a path on one machine means nothing on another. `tick-spawn.sh` does
+# the same for the tick's session. Every read and `claude stop` of the session then runs under
+# it. A recorded profile that is gone or not usable here reads UNKNOWN, never `gone`: it holds
+# its slot, nothing parks, unblocks or re-dispatches on it, and `AWAITING.md` carries a `do`
+# row with the owner's one way out, `agent-sessions.sh forget <bundle root> <id>` once that
+# session is over. No record reads the current profile, as before.
 interfaces:                           # optional, BUILD-shaped. NOT machine-read.
   consumes: [ "<exact name/signature this task depends on>", ... ]
   produces: [ "<exact name/signature this task exposes>", ... ]

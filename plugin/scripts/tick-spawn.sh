@@ -84,6 +84,8 @@ if [ "$rc" -ne 0 ] || [ -z "$short" ]; then
 fi
 session="$(bash "$HERE/agent-sessions.sh" full "$short" 2>/dev/null)" \
   || session="$(bash "$HERE/agent-sessions.sh" full "$short" 2>/dev/null)" || session="$short"
+bash "$HERE/agent-sessions.sh" remember "$inst" "$session" 2>/dev/null \
+  || echo "note: could not record this tick's profile; the reaper reads it under the current one" >&2
 printf 'session: %s\nspawned: %s\n' "$session" "$(date -u +%s)" >> "$LOCK" \
   || die 1 "spawned $short but could not record it on $LOCK — run: claude stop $short"
 echo "spawned: $tick · session $short · model ${model:-session default}${effort:+ · effort $effort} · $mode"

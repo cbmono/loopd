@@ -386,7 +386,8 @@ session_note() { # [draft]: an open PR from branch: is already established
   sid="$(field session)"
   [ -n "$sid" ] || return 0
   here="$(dirname "${BASH_SOURCE[0]:-$0}")"
-  st="$(bash "$here/agent-sessions.sh" state "$sid" 2>/dev/null)" || st="unknown"
+  st="$(bash "$here/agent-sessions.sh" --profile-of "$TASK" state "$sid" 2>/dev/null)"
+  case $? in 0) ;; 4) st=profile ;; *) st=unknown ;; esac
   case "$st" in
     working) echo "        SESSION $sid is WORKING — it has not parked; give it time." >&2 ;;
     blocked) echo "        SESSION $sid is BLOCKED on a prompt nobody can answer, and it" >&2
@@ -395,6 +396,8 @@ session_note() { # [draft]: an open PR from branch: is already established
                echo "        SESSION $sid has EXITED with the draft open, before gh pr ready." >&2
              else echo "        SESSION $sid has EXITED without opening the pull request." >&2; fi ;;
     gone)    echo "        SESSION $sid is not listed: it never started, or was removed." >&2 ;;
+    profile) echo "        SESSION $sid: state unknown — its recorded profile is not usable here," >&2
+             echo "        so it may still be working; do not unblock or re-dispatch it." >&2 ;;
     *)       echo "        SESSION $sid: state unknown — the session list did not answer." >&2 ;;
   esac
 }

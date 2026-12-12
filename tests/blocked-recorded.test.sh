@@ -133,7 +133,7 @@ echo "== step 4: stop unconditionally, never rm, resume only an owed round by th
 ok "step 4 runs the one read"                   "$(has "$S4" 'scripts/agent-sessions.sh recorded <the task')" yes
 ok "…after the advance"                         "$(has "$S4" '**After** the advance above')" yes
 ok "a recorded round is stopped unconditionally" "$(has "$S4" '**Stop it, unconditionally:**')" yes
-ok "…by the short id"                           "$(grep -c '`claude stop <the UUID'"'"'s first field>`, then `agent-sessions.sh state <the UUID>`' "$S4" | tr -d ' ')" 2
+ok "…through agent-sessions.sh stop"           "$(grep -c '`agent-sessions.sh stop <the UUID>`, then `agent-sessions.sh state <the UUID>`' "$S4" | tr -d ' ')" 2
 ok "no line in step 4 runs claude rm"           "$(grep -E 'claude rm' "$S4" | grep -vcE 'Never `claude rm`|`rm` is the human' | tr -d ' ')" 0
 ok "resume only when a round is owed"           "$(has "$S4" '**Resume it only when a round is OWED**')" yes
 ok "…only to the session that round addresses"  "$(has "$S4" '**only to the session that round addresses**')" yes
