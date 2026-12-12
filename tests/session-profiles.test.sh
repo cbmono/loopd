@@ -27,7 +27,7 @@ printf -- '---\ntype: Project\ntitle: "P"\nstatus: active\n---\n' > "$B/projects
 command git -C "$B" init -q
 u() { printf '%s-0000-4000-8000-%012d' "$1" 0; }
 SA="$(u 0000aaaa)"; SN="$(u 0000bbbb)"; SX="$(u 0000cccc)"; SF="$(u 0000dddd)"; SD="$(u 0000eeee)"
-SG="$(u 0000a1a1)"; SW="$(u 0000a2a2)"
+SG="$(u 0000a1a1)"; SW="$(u 0000a2a2)"; SK="$(u 0000a3a3)"; SK2="0000a3a3-0000-4000-8000-000000000001"
 LIVE=$$
 
 cat > "$TMP/bin/claude" <<'STUB'
@@ -41,6 +41,7 @@ case "${1:-}" in
 for r in rows:
     if r["sessionId"].split("-")[0]==w: r["state"]="stopped"; r.pop("pid",None)
 json.dump(rows,open(p,"w"))' "$f" "$2" ;;
+  logs) printf 'logs %s|%s\n' "$CLAUDE_CONFIG_DIR" "$2" >> "$STOPS" ;;
   *) exit 1 ;;
 esac
 STUB
@@ -121,6 +122,30 @@ ok "a session not listed there is gone" "$(bash "$SESS" state "$SX")" gone
 : > "$STOPS"; bash "$SESS" --profile-of "$T/task-003-n.md" stop "$SN" >/dev/null 2>&1
 ok "its stop runs under the current profile" "$(cat "$STOPS")" "$Bp|${SN%%-*}"
 ok "profile prints the resolved current profile" "$(bash "$SESS" profile)" "$Bp"
+
+echo "== step 4, run from the bundle root, needs no flag: the record decides =="
+printf '[%s,%s,%s]\n' "$(row "$SA" working "$TMP/wt/t1")" "$(row "$SF" done "$B")" "$(row "$SK" working "$TMP/wt/t1")" > "$A/rows.json"; : > "$STOPS"
+ok "control: outside a bundle it reads gone" "$(cd "$TMP" && bash "$SESS" state "$SA")" gone
+ok "state <id> from the bundle root reads working under A" "$(cd "$B" && bash "$SESS" state "$SA")" working
+ok "…and from a task directory" "$(cd "$T" && bash "$SESS" state "$SA")" working
+(cd "$B" && bash "$SESS" stop "$SA" >/dev/null 2>&1 && bash "$SESS" logs "$SA" >/dev/null 2>&1)
+ok "stop and logs <id> run under A" "$(tr '\n' ';' < "$STOPS")" "$A|${SA%%-*};logs $A|${SA%%-*};"
+out="$(cd "$B" && bash "$SESS" state "$SX" 2>/dev/null)"; rc=$?
+ok "an unreadable record: unknown, exit 4" "$out:$rc" "unknown:4"
+S4="$REPO/plugin/tick-steps/step-4-advance.md"
+ok "step 4 runs no claude stop or logs of its own" "$(grep -cE '`claude (stop|logs) <the' "$S4")" 0
+ok "step 4 never resumes under another profile" "$(grep -cF 'Never resume a session recorded under another profile' "$S4")" 1
+
+echo "== a forked resume's copy is remembered, so it reads under the profile it ran under =="
+task task-007-k.md "$SK"
+ok "control: a copy nobody remembered reads gone from B" "$(cd "$B" && bash "$SESS" state "$SK")" gone
+(cd "$B" && CLAUDE_CONFIG_DIR="$A" bash "$SESS" remember . "$SK")
+ok "remembered after a resume under A, it reads working from B" "$(cd "$B" && bash "$SESS" state "$SK")" working
+ok "step 4 remembers the copy" "$(grep -cF 'agent-sessions.sh remember <bundle root> <that UUID>' "$S4")" 1
+rem "$A" "$SK2"
+ok "forget by a shared short id refuses" "$(bash "$SESS" forget "$B" "${SK%%-*}" 2>/dev/null; echo $?)" 1
+ok "forget by full id drops that record alone" "$(bash "$SESS" forget "$B" "$SK"):$(bash "$SESS" profile-of "$B" "$SK2")" "forgot $SK:$A"
+rm -f "$T/task-007-k.md"
 
 echo "== the tick: spawned under A, read from B, stopped under A at the bound =="
 R="$TMP/reap"; mkdir -p "$R/.loopd"

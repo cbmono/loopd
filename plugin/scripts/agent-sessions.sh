@@ -83,11 +83,13 @@
 #   agent-sessions.sh profile-of <bundle-root> <session-id>
 #                                             -> its recorded profile, or nothing
 #   agent-sessions.sh profiles <bundle-root>  -> each usable recorded profile but this one
-#   agent-sessions.sh stop <session-id>       -> `claude stop <its first field>` under the profile
+#   agent-sessions.sh stop|logs <session-id>  -> `claude stop|logs <its first field>` under the profile
 #   [--profile <dir> | --profile-of <task-doc|lock>] <mode> …
 #                                             -> every mode reads, and `stop` stops, under that
 #                                                profile, or the one recorded for the file's
-#                                                `session:`; none recorded keeps the current one
+#                                                `session:`; none recorded keeps the current one.
+#                                                With neither, a mode taking a session id, run
+#                                                inside a bundle, uses the one recorded there
 #
 # A recorded profile other than the current one is used only when this user owns it and its
 # entries, nobody else can write them or (unless sticky) a parent, and it is outside every git
@@ -102,7 +104,7 @@
 set -uo pipefail
 unset CDPATH
 
-usage() { sed -n '3,98p' "$0" >&2; exit 2; }
+usage() { sed -n '3,100p' "$0" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 
 here="$(dirname "${BASH_SOURCE[0]:-$0}")"
@@ -127,9 +129,14 @@ bundle_of() { # <path> -> the bundle root above it (its instance.config.json)
 }
 store_of() { . "$here/bundle-paths.sh" 2>/dev/null && printf '%s/%s/profiles\n' "$1" "$(dirname "$AB_SESSIONS_SAVED")"; }
 sid_ok() { [[ "$1" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})?$ ]]; }
+rec_files() { # <store> <session-id> -> the record of a full id, or each record a short id prefixes
+  local f
+  case "$2" in *-*) [ -f "$1/$2" ] && printf '%s\n' "$1/$2"; return 0 ;; esac
+  for f in "$1/$2"-*; do case "${f##*/}" in *.*) ;; *) [ -f "$f" ] && printf '%s\n' "$f" ;; esac; done
+}
 profile_for() { # <bundle-root> <session-id> -> the profile this clone recorded for it, or nothing
   local s f; sid_ok "$2" && s="$(store_of "$1")" || return 0
-  f="$s/$2"; [ -f "$f" ] || f="$(ls -d "$s/${2%%-*}"* 2>/dev/null | head -n2)"
+  f="$(rec_files "$s" "$2")"
   case "$f" in ''|*$'\n'*) return 0 ;; esac
   head -n1 "$f" 2>/dev/null
 }
@@ -153,14 +160,20 @@ states_elsewhere() { # <id TAB file> -> its `states` line under the file's recor
   local o; o="$(bash "$0" --profile-of "${1#*$'\t'}" states "${1%%$'\t'*}" 2>/dev/null)"
   [ -n "$o" ] && printf '%s\n' "$o" || echo "${1%%$'\t'*} unknown"
 }
-prof=""
+prof=""; named=0
 while :; do
   case "${1:-}" in
-    --profile) [ $# -ge 3 ] && [ -n "$2" ] || usage; prof="$2"; shift 2 ;;
-    --profile-of) [ $# -ge 3 ] && [ -f "$2" ] || usage; prof="$(recorded_profile "$2")"; shift 2 ;;
+    --profile) [ $# -ge 3 ] && [ -n "$2" ] || usage; prof="$2"; named=1; shift 2 ;;
+    --profile-of) [ $# -ge 3 ] && [ -f "$2" ] || usage; prof="$(recorded_profile "$2")"; named=1; shift 2 ;;
     *) break ;;
   esac
 done
+if [ "$named" = 0 ] && [ $# -ge 2 ]; then
+  case "$1" in
+    state|row|full|resolve|stalled|recorded|children|worker|stop|logs)
+      r="$(bundle_of "$PWD/.")" && prof="$(profile_for "$r" "$2")" ;;
+  esac
+fi
 [ "$prof" != "$(cur_profile)" ] || prof=""
 if [ -n "$prof" ]; then
   if ! readable "$prof"; then
@@ -644,8 +657,12 @@ PY
         mkdir -p "$s" && { [ -f "${s%/*}/.gitignore" ] || printf '*\n' > "${s%/*}/.gitignore"; } \
           && cur_profile > "$s/$3.$$" && mv -f "$s/$3.$$" "$s/$3" || exit 2 ;;
       forget)
-        n=0; for f in "$s/$3" "$s/${3%%-*}"*; do [ -f "$f" ] && rm -f "$f" && n=$((n + 1)); done
-        [ "$n" -gt 0 ] || { echo "agent-sessions: no profile recorded for $3" >&2; exit 1; }
+        f="$(rec_files "$s" "$3")"
+        case "$f" in
+          '') echo "agent-sessions: no profile recorded for $3" >&2; exit 1 ;;
+          *$'\n'*) echo "agent-sessions: more than one record matches $3 — give the full id" >&2; exit 1 ;;
+        esac
+        rm -f "$f" || exit 2
         echo "forgot $3" ;;
       profile-of) profile_for "$2" "$3" ;;
     esac
@@ -661,7 +678,7 @@ PY
     exit 0
     ;;
 
-  stop) [ $# -eq 2 ] || usage; command -v claude >/dev/null 2>&1 || exit 2; claude stop "${2%%-*}" </dev/null ;;
+  stop|logs) [ $# -eq 2 ] || usage; command -v claude >/dev/null 2>&1 || exit 2; claude "$1" "${2%%-*}" </dev/null ;;
 
   # An Agent-tool subagent runs inside a session, so `claude agents` never lists it; its
   # transcript (<project dir>/<session>/subagents/agent-<id>.jsonl, a Claude Code internal)
@@ -697,6 +714,6 @@ PY
     exit 0
     ;;
 
-  -h|--help) sed -n '3,98p' "$0"; exit 0 ;;
+  -h|--help) sed -n '3,100p' "$0"; exit 0 ;;
   *) usage ;;
 esac

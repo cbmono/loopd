@@ -23,7 +23,11 @@ Skip another owner's project: core gate 3.
    **COMPLETION IS READ, NEVER AWAITED — there is no notification to wait for.** Role
    agents are detached sessions (step 3), so an agent's state is **two reads and
    nothing else**: `${CLAUDE_PLUGIN_ROOT}/scripts/agent-sessions.sh state <the task's `session:`>` and the
-   PR. Never hold the tick open for one, and never treat silence as a verdict.
+   PR. Never hold the tick open for one, and never treat silence as a verdict. Run from the
+   bundle root, every `agent-sessions.sh` call on a session reads, stops (`stop <id>`) and
+   shows (`logs <id>`) it under the profile this clone recorded for it (`remember`), so a
+   session spawned under another profile is never read as `gone` — call `claude stop` and
+   `claude logs` only through it.
 
    | `agent-sessions.sh state` | …and the PR | What it is |
    |---|---|---|
@@ -84,7 +88,7 @@ Skip another owner's project: core gate 3.
 
    - **`recorded <uuid>` (exit 0)** — blocked, `check-dispatch.sh` exit 0, and the job
      record shows a finished turn with no live prompt. **Stop it, unconditionally:**
-     `claude stop <the UUID's first field>`, then `agent-sessions.sh state <the UUID>`
+     `agent-sessions.sh stop <the UUID>`, then `agent-sessions.sh state <the UUID>`
      once. `stopped`, `done` or `gone` means it landed — a "No job matching" from a
      session the CLI already retired included. Anything else: report it, resume nothing,
      and leave the rest to the next tick. Then settle its dispatch line exactly as above:
@@ -198,17 +202,17 @@ Skip another owner's project: core gate 3.
    **2** — it
    could not answer; treat as unknown, not as fine.
    **A non-zero verdict is never a re-dispatch.** On exit 1, read the agent's worktree
-   and `claude logs <the session's first field>` first: the work is usually already
+   and `agent-sessions.sh logs <the session>` first: the work is usually already
    committed, and one message asking it to open the PR on what it has recovers it — the
    same task and same PR,
    which is the resume step 3 allows. **The resume is three calls:
    `${CLAUDE_PLUGIN_ROOT}/scripts/agent-sessions.sh full <the recorded session>`, then
    `${CLAUDE_PLUGIN_ROOT}/scripts/control.sh round <the UUID full printed>`, then
    `cd <worktree> && claude --bg --resume <the UUID full printed> '<the message>'`**,
-   and nothing else. **Every `agent-sessions.sh` call here takes `--profile-of <task-path>`
-   first, `claude stop` is `agent-sessions.sh --profile-of <task-path> stop <id>`, and the
-   resume runs as `CLAUDE_CONFIG_DIR=<what agent-sessions.sh profile-of <bundle root> <id> prints>`** when it prints one,
-   so a session spawned under another profile is read, stopped and resumed there. `round` restarts the role session's `maxAgentMinutes` clock and
+   and nothing else. **Never resume a session recorded under another profile** — one
+   `agent-sessions.sh profile-of <bundle root> <id>` prints and `agent-sessions.sh profile`
+   does not: the resume would run under this one. Report it as a 🔴 item naming that
+   profile. `round` restarts the role session's `maxAgentMinutes` clock and
    repeat counter (nothing in the hook payload marks a new round, and without it the
    resumed round inherits the last one's elapsed time); it is a no-op on an unarmed
    bundle, and it leaves a `halt` or `gate` on that id standing until `control.sh clear`.
@@ -240,12 +244,13 @@ Skip another owner's project: core gate 3.
    `backgrounded · <short> · <name>`, and the id is unchanged: **`same <uuid>`** — leave
    `session:` alone and write one `# Notes` line `woke <that UUID>`. A resume that forked
    prints `… started a copy as <new short>.` then `backgrounded · <new short>`:
-   **`copy <uuid>`** is that new id's full UUID — write it as `session:` and one `# Notes`
+   **`copy <uuid>`** is that new id's full UUID — write it as `session:`, run
+   `agent-sessions.sh remember <bundle root> <that UUID>`, and write one `# Notes`
    line `resumed <that UUID>`. **Exit 1 or 2, the resume has launched anyway**: set
    the task `blocked`, write `resume launched; session id unresolved: <the printed id>`
    under `# Notes`, report it as a 🔴 item, and never resume the old recorded session.
    **`claude stop` and `claude logs` refuse a full UUID** ("No job matching"),
-   so give them its first field. Anything beyond that is the human's
+   so `agent-sessions.sh stop` and `logs` give them its first field. Anything beyond that is the human's
    call — surface it in `AWAITING.md` (measured case: `docs/pm-design.md#step-4`).
 
    **A STALLED RESUME falls back on the next tick — the one named exception to the
@@ -254,7 +259,7 @@ Skip another owner's project: core gate 3.
    at this sweep. It reads `claude agents --json` and that session's transcript — never
    `session-usage.sh`, which prints `usage UNKNOWN` for a live session. **Exit 0**
    (`stalled <uuid>`: `blocked`, no turn since the resume, and no `waitingFor`):
-   1. `claude stop <the UUID's first field>`, then `agent-sessions.sh state <the UUID>`
+   1. `agent-sessions.sh stop <the UUID>`, then `agent-sessions.sh state <the UUID>`
       once; anything but `stopped`, `done` or `gone` means the stop has not landed —
       report it and leave the rest to the next tick.
    2. `${CLAUDE_PLUGIN_ROOT}/scripts/stall-counter.sh record <task-doc> --blocker 'resume stalled'`.

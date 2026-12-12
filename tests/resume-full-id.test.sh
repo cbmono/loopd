@@ -231,7 +231,8 @@ ok "an ambiguous id -> not stalled, never guessed" "$(st bbbb2222)" "not-stalled
 echo "== step 4: the fallback is the one exception, and the other rules stand =="
 ok "the blocked row names the exception"       "$(has "$S4" '**One named exception: a stalled resume** (below)')" yes
 ok "the sweep reads it with \`stalled\`"       "$(has "$S4" 'agent-sessions.sh stalled <the task')" yes
-ok "…stops by the UUID's first field"          "$(has "$S4" '`claude stop <the UUID'"'"'s first field>`')" yes
+ok "…stops through agent-sessions.sh stop"     "$(has "$S4" '`agent-sessions.sh stop <the UUID>`')" yes
+ok "…which gives claude stop the first field"  "$(has "$S4" 'so `agent-sessions.sh stop` and `logs` give them its first field')" yes
 ok "…records the stall with stall-counter"     "$(has "$S4" "stall-counter.sh record <task-doc> --blocker 'resume stalled'")" yes
 ok "…and escalates a second one"               "$(has "$S4" 'exit 1 ⇒ `stall-counter.sh escalate <task-doc>`')" yes
 ok "a copy's full UUID becomes session:"      "$(has "$S4" "**\`copy <uuid>\`** is that new id's full UUID")" yes
