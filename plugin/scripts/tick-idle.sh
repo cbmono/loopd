@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tick-idle.sh — the IDLE path after `tick-delta.sh check` exit 0, for dispatch-pass.sh and the tick's step 0.9:
 # a fast-forward to origin when it is ahead by tick-ledger lines only (a union rebase when both sides are), session-sweep.sh, prune-state.sh --apply --offline, `tick-delta.sh record --idle`, a commit of the ledger file
-# it names, a push when `origin` exists, then `tick-delta.sh record`. A lock with no `session:` (a pass, no
+# it names, a push when `origin` exists, then `tick-delta.sh record --keep-recorded`. A lock with no `session:` (a pass, no
 # tick) also gets an `idle` ticks.tsv row with tokens 0. Releases nothing: the lock is the caller's.
 #   tick-idle.sh [--instance DIR] [--tick-id ID]
 # Exit: 0 idle recorded · 1 a full tick is owed, nothing recorded (a `U` line, a rebase in progress, origin ahead
@@ -82,6 +82,6 @@ grep -q '^session:' "$inst/$AB_LOCK" 2>/dev/null || [ -z "$id" ] || record_cost 
 if git -C "$inst" remote get-url origin >/dev/null 2>&1; then
   git -C "$inst" push --quiet origin HEAD >/dev/null 2>&1 || fail "the push of $file was rejected — the fingerprint is not recorded"
 fi
-bash "$HERE/tick-delta.sh" record --instance "$inst" >/dev/null 2>&1 || fail "tick-delta.sh record failed"
+bash "$HERE/tick-delta.sh" record --instance "$inst" --keep-recorded >/dev/null 2>&1 || fail "tick-delta.sh record failed"
 echo "$out"
 exit 0

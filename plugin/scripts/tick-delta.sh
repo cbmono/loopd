@@ -3,7 +3,7 @@
 # tick-delta.sh — the idle-tick fast-path probe: can this tick skip the full walk?
 #
 #   Usage: tick-delta.sh check  [--instance DIR] [--gap TEXT]
-#          tick-delta.sh record [--instance DIR]
+#          tick-delta.sh record [--instance DIR] [--keep-recorded]
 #          tick-delta.sh record --close TEXT [--tick ISO] [--tokens N] [--tools N] [--duration-ms N]
 #          tick-delta.sh record --idle [--tick-id ID] [--swept TEXT]
 #          tick-delta.sh digest [--instance DIR]
@@ -193,6 +193,9 @@
 # Exit codes — only 0 permits the fast path, and it is never the default:
 #   0  IDLE — matches the record; prints ONE `IDLE:` line, which IS the quiet tick's
 #      whole report, so it names the next check (`--gap`, else "the next tick").
+#      An `unmonitored` set equal to the record's defers until `recorded:` + 3600 s
+#      (TICK_DELTA_NOW clock) and the line names it; `record --keep-recorded` (the idle
+#      path) keeps `recorded:`. Reasoning: tick-cost-reduction/task-003 (D2, D15).
 #   1  DELTA — something moved; prints `DELTA:` lines naming what. Full tick.
 #   2  cannot answer — no record, no `gh`, not a git repo, probe error. Full tick.
 #   3  usage.
@@ -227,7 +230,7 @@ unset CDPATH
 STATE_NAME="$AB_STATE_DIR"
 
 usage() {
-  echo "Usage: $(basename "$0") check|record|digest [--instance DIR] [--gap TEXT]" >&2
+  echo "Usage: $(basename "$0") check|record|digest [--instance DIR] [--gap TEXT] [--keep-recorded]" >&2
   echo "       $(basename "$0") record --close TEXT [--tick ISO] [--tokens N] [--tools N] [--duration-ms N]" >&2
   echo "       $(basename "$0") record --idle [--tick-id ID] [--swept TEXT]" >&2
   echo "       $(basename "$0") ledger-target [--instance DIR]" >&2
@@ -246,12 +249,15 @@ fi
 inst="."
 gap=""
 close=""; close_set=0; tick=""; tokens=""; tools=""; ms=""
-idle=0; tick_id=""; swept=""
+idle=0; tick_id=""; swept=""; keep_rec=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --idle)
       [ "$cmd" = record ] || { echo "tick-delta: --idle is a \`record\` flag" >&2; exit 3; }
       idle=1; shift ;;
+    --keep-recorded)
+      [ "$cmd" = record ] || { echo "tick-delta: $1 is a \`record\` flag" >&2; exit 3; }
+      keep_rec=1; shift ;;
     --tick-id|--swept)
       [ "$cmd" = record ] || { echo "tick-delta: $1 is a \`record\` flag" >&2; exit 3; }
       [ $# -ge 2 ] || { echo "tick-delta: $1 needs a value" >&2; exit 3; }
@@ -1240,6 +1246,19 @@ remote_ahead() {
   bounded_git 20 fetch --quiet origin >/dev/null 2>&1 && tick_ledger_only "$inst" "$rsha" && return 0
   echo "DELTA: origin's HEAD ${rsha:0:12} is not in this HEAD — a deferred pull; the full tick owes the sync."; exit 1
 }
+GONE_RETRY_S=3600
+iso_at() { date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null; }
+gone_retry_at() { # <unmonitored lines> -> the epoch a repeat wakes at; 1 wakes now
+  local now rec at
+  [ -f "$STATE" ] || return 1
+  [ "$(sed -n 's/^unmonitored //p' "$STATE" | sort)" = "$(sort <<<"$1")" ] || return 1
+  now="${TICK_DELTA_NOW:-$(date +%s)}"
+  rec="$(grep -v '^#' "$STATE" | sed -n 's/^recorded: //p' | head -n1)"
+  [[ "$rec" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || return 1
+  at="$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$rec" +%s 2>/dev/null || date -u -d "$rec" +%s 2>/dev/null)"
+  [[ "$now" =~ ^[0-9]+$ && "$at" =~ ^[0-9]+$ ]] && [ "$at" -le "$now" ] && [ $((now - at)) -lt "$GONE_RETRY_S" ] || return 1
+  echo $((at + GONE_RETRY_S))
+}
 DREADY="$(dirname "${BASH_SOURCE[0]}")/dispatchable-ready.sh"
 MAXA="$(dirname "${BASH_SOURCE[0]}")/resolve-max-agents.sh"
 
@@ -1279,7 +1298,9 @@ case "$cmd" in
       printf '# tick-delta fingerprint — written by tick-delta.sh record at the END\n'
       printf '# of a tick, with the PR facts that tick read FIRST. Read by the next `check`; a byte-for-byte match is\n'
       printf '# the idle fast-path. Gitignored, per clone. Delete freely: absence = full tick.\n'
-      printf 'recorded: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      rat="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+      [ "$keep_rec" = 1 ] && [ -f "$STATE" ] && o="$(sed -n 's/^recorded: //p' "$STATE" | head -n1)" && [ -n "$o" ] && rat="$o"
+      printf 'recorded: %s\n' "$rat"
       printf 'self: %s\n' "$(printf '%s %s' "${CLAUDE_CODE_SESSION_ID:-}" "$(sed -n 's/^session:[[:space:]]*//p' "$inst/$AB_LOCK" 2>/dev/null)" \
         | tr -cs 'A-Za-z0-9-' ' ' | sed -e 's/^ //' -e 's/ $//')"
       printf '%s\n' "$FP"
@@ -1294,10 +1315,16 @@ case "$cmd" in
     exit 0
     ;;
   check)
-    um="$(printf '%s\n' "$FP" | sed -n 's/^unmonitored //p' | head -n1)"
+    um="$(printf '%s\n' "$FP" | sed -n 's/^unmonitored //p')"
+    deferred=""
     if [ -n "$um" ]; then
-      echo "DELTA: ${um% *} is in-progress with no live session to watch (${um##* }) — step 4 owes it."
-      exit 1
+      n="$(printf '%s\n' "$um" | wc -l | tr -d ' ')"; u1="$(head -n1 <<<"$um")"
+      if ra="$(gone_retry_at "$um")"; then
+        deferred="; ${u1% *} (${u1##* })$([ "$n" -gt 1 ] && echo " (+$((n - 1)) more)") has no live session, retried at $(iso_at "$ra")"
+      else
+        echo "DELTA: ${u1% *} is in-progress with no live session to watch (${u1##* }) — step 4 owes it."
+        exit 1
+      fi
     fi
     wq=0
     if [ -s "$inst/$AB_QUEUE" ]; then
@@ -1436,7 +1463,7 @@ EOF
       remote_ahead
       # Reported verbatim as the whole tick, so it names the next check — else a human
       # cannot tell a quiet loop from a stopped one.
-      echo "IDLE: fingerprint unchanged since $(sed -n 's/^recorded: //p' "$STATE" | head -n1) — nothing moved; next check $next_check."
+      echo "IDLE: fingerprint unchanged since $(sed -n 's/^recorded: //p' "$STATE" | head -n1) — nothing moved$deferred; next check $next_check."
       exit 0
     fi
     echo "DELTA: the fingerprint moved —"
