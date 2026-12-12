@@ -292,6 +292,18 @@ ok "a recorded MERGED pr on an in-review task is a DELTA" "$(run check)" "rc:1 D
 ok "…naming it unreflected"  "$(WITH check 2>&1 | grep -c "^DELTA: projects/proj-a/tasks/t9.md pr MERGED unreflected")" 1
 prj 9 CLOSED aaa9999 NONE; WITH record
 ok "…so is a recorded CLOSED one"  "$(WITH check 2>&1 | grep -c 'pr CLOSED unreflected')" 1
+held() { # <answer suffix>
+  printf -- '---\ntype: Task\nkind: build\nstatus: in-review\npr: ["%s"]\nopen_caveats: ["a caveat"]\nopen_questions:\n  - "Q1: do: check the ✗ criteria of %s, which criteria-owners could not read (x); answer done%s"\n---\n' \
+    "$PR9" "$PR9" "$1" > "$T9"; GIT -C "$INST" add -A && GIT -C "$INST" commit -qm held; WITH record
+}
+prj 9 MERGED aaa9999 NONE; held ""
+ok "an open criteria-owners do entry holds it out of the unreflected scan" "$(run check)" "rc:0 IDLE: finger"
+held " --- done"
+ok "…and its answer makes it unreflected again" "$(WITH check 2>&1 | grep -c 'pr MERGED unreflected')" 1
+printf -- '---\ntype: Task\nkind: build\nstatus: in-review\npr: ["%s"]\nopen_caveats: ["a caveat"]\n---\n' "$PR9" > "$T9"
+GIT -C "$INST" add -A && GIT -C "$INST" commit -qm caveat; WITH record
+ok "…and open_caveats alone never holds it (D125)" "$(WITH check 2>&1 | grep -c 'pr MERGED unreflected')" 1
+task "$T9" in-review "$PR9"; GIT -C "$INST" add -A && GIT -C "$INST" commit -qm unheld; WITH record
 task "$T9" done "$PR9"; GIT -C "$INST" add -A && GIT -C "$INST" commit -qm reflect; WITH record
 ok "…and the task reflected done is IDLE"       "$(run check)" "rc:0 IDLE: finger"
 printf -- '---\ntype: Task\nkind: build\nstatus: in-review\npr:\n  - %s\n---\n' "$PR9" > "$T9"
