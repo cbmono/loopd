@@ -4,11 +4,13 @@
 #
 #   Usage: qa-dispatch.sh mint|state --repo <o>/<n> --pr <n> --head <sha> [--instance <bundle>]
 #          qa-dispatch.sh check --repo <o>/<n> --pr <n> --head <sha> [--nonce <hex>] [--after <ISO>] [--instance <bundle>]
-#          qa-dispatch.sh session --repo <o>/<n> --pr <n> --head <sha> --session <id> [--instance <bundle>]
+#          qa-dispatch.sh session --repo <o>/<n> --pr <n> --head <sha> --session <full uuid> [--instance <bundle>]
 #          qa-dispatch.sh owe --repo <o>/<n> --pr <n> --head <sha> --task <task-doc> --url <pr url> [--instance <bundle>]
 #
-# mint prints a nonce and records its sha256; session appends `<head> <session>` beside the records; owe files one `do` entry per head.
-# state: none · live · unknown (no session line, a stale listing) · gone · spent (the 2nd gone at the head). Reasoning: step-4-advance.md.
+# mint prints a nonce and records its sha256; session appends `<head> <session> <epoch>` beside the records and remembers its profile;
+# owe files one `do` entry per head.
+# state: none · live · unknown (no session line, a listing stale or not older than it, another profile) · gone · spent (the 2nd gone
+# at the head). Reasoning: step-4-advance.md.
 # check: 0 a record matches (--nonce: its hash; --after: older) · 1 none, or no bundle · 2 usage or unreadable. Threat model: SCHEMA.md → clause 8.
 set -uo pipefail
 unset CDPATH
@@ -17,7 +19,7 @@ ROLE="loopd:qa-reviewer"
 usage() { sed -n '5,8p' "$0" | sed 's/^# *//' >&2; exit 2; }
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 FRESH_MINUTES=30
-TERMINAL=" done gone stopped completed cancelled failed error exited "
+TERMINAL=" done gone dead stopped completed cancelled failed error exited "
 
 cmd="${1:-}"; [ $# -gt 0 ] && shift
 repo=""; pr=""; head=""; nonce=""; after=""; inst=""; sid=""; task=""; url=""
@@ -35,7 +37,7 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
-case "$cmd" in mint|check|state) ;; session) [[ "$sid" =~ ^[A-Za-z0-9-]+$ ]] || usage ;;
+case "$cmd" in mint|check|state) ;; session) [[ "$sid" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || usage ;;
   owe) [ -f "$task" ] && [[ "$url" =~ ^https://[^[:space:]]+/pull/[0-9]+$ ]] || usage ;; *) usage ;; esac
 printf '%s' "$repo" | grep -Eqx '[a-z0-9._-]+/[a-z0-9._-]+' || usage
 printf '%s' "$pr" | grep -Eqx '[0-9]+' || usage
@@ -81,7 +83,8 @@ records_at() { awk -F '\t' -v r="$repo" -v p="$pr" -v h="$head" -v role="$ROLE" 
 
 if [ "$cmd" = session ]; then
   [ -r "$log" ] && [ "$(records_at)" -gt 0 ] || { echo "qa-dispatch: no dispatch record for $repo#$pr at $head: mint first" >&2; exit 1; }
-  printf '%s %s\n' "$head" "$sid" >> "$slog" || { echo "qa-dispatch: cannot append to $slog" >&2; exit 2; }
+  bash "$HERE/agent-sessions.sh" remember "$inst" "$sid" || { echo "qa-dispatch: cannot record the profile of $sid" >&2; exit 2; }
+  printf '%s %s %s\n' "$head" "$sid" "$(date +%s)" >> "$slog" || { echo "qa-dispatch: cannot append to $slog" >&2; exit 2; }
   exit 0
 fi
 
@@ -90,18 +93,24 @@ if [ "$cmd" = state ]; then
   [ -r "$log" ] || { echo "qa-dispatch: $log is unreadable" >&2; exit 2; }
   n="$(records_at)"
   [ "$n" -gt 0 ] || { echo none; exit 0; }
-  m=0; s=""
+  m=0; s=""; t=""
   if [ -e "$slog" ]; then
     [ -r "$slog" ] || { echo "qa-dispatch: $slog is unreadable" >&2; exit 2; }
     m="$(awk -v h="$head" '$1 == h { n++ } END { print n + 0 }' "$slog")"
-    s="$(awk -v h="$head" '$1 == h { s = $2 } END { print s }' "$slog")"
+    read -r s t <<<"$(awk -v h="$head" '$1 == h { s = $2; t = $3 } END { print s, t }' "$slog")"
   fi
   unknown() { echo "qa-dispatch: $1" >&2; echo unknown; exit 0; }
   [ "$m" -ge "$n" ] && [ -n "$s" ] || unknown "no session is recorded for the latest dispatch at $head"
   . "$HERE/bundle-paths.sh" || exit 2
   saved="$inst/$AB_SESSIONS_SAVED"
-  [ -f "$saved" ] && [ -z "$(find "$saved" -mmin +"$FRESH_MINUTES" 2>/dev/null)" ] && ! [ "$slog" -nt "$saved" ] \
-    || unknown "the saved session listing is absent, older than ${FRESH_MINUTES}m or older than session $s"
+  [ -f "$saved" ] && [ -z "$(find "$saved" -mmin +"$FRESH_MINUTES" 2>/dev/null)" ] \
+    || unknown "the saved session listing is absent or older than ${FRESH_MINUTES}m"
+  mt="$(stat -c %Y "$saved" 2>/dev/null || stat -f %m "$saved" 2>/dev/null)"
+  [[ "$t" =~ ^[0-9]+$ ]] && [[ "$mt" =~ ^[0-9]+$ ]] && [ "$t" -lt "$mt" ] \
+    || unknown "session $s was recorded no earlier than the saved listing"
+  p="$(bash "$HERE/agent-sessions.sh" profile-of "$inst" "$s" 2>/dev/null)"
+  [ -z "$p" ] || [ "$(cd "$p" 2>/dev/null && pwd -P)" = "$(bash "$HERE/agent-sessions.sh" profile 2>/dev/null)" ] \
+    || unknown "session $s runs under another profile"
   st="$(AB_SESSIONS_LISTING="$saved" bash "$HERE/agent-sessions.sh" states "$s" 2>/dev/null)" \
     || unknown "the saved session listing is unreadable"
   read -r _ st _ <<<"$st"

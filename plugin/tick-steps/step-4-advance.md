@@ -456,7 +456,7 @@ Skip another owner's project: core gate 3.
      what lets a verdict under the PR author's own login count (`SCHEMA.md` clause 8).
      The brief also names the task's `project.md` path, whose `acknowledged_decisions:` the
      reviewer reads beside `answered_questions`.
-     Then record its session id: `qa-dispatch.sh session … --session <id>`, same flags.
+     Then record its session id: `qa-dispatch.sh session … --session <full id>`, same flags.
      Say in the tick summary that you dispatched it and why.
    - **Fallback when none is configured — a SETUP decision, made once, not this.** If the
      repo runs **no** external reviewer at all, `qa-reviewer` is simply the independent

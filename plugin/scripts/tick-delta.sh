@@ -102,7 +102,8 @@
 #                           task, from ONE `claude agents` listing; `sessions unavailable` when
 #                           `claude` is not on PATH, so a clone without the CLI keeps its fast path.
 #   qa-session <url> <id> <state>  the qa-reviewer session `qa-dispatch.sh session` recorded last at an
-#                           OPEN in-review PR's head, from that same listing: one ending with no verdict wakes step 4.
+#                           OPEN in-review PR's head, from that same listing (`unknown` under another recorded profile):
+#                           one ending with no verdict wakes step 4.
 #   due <uuid> <class>      `agent-sessions.sh stop-ids` over that same listing, minus its moving
 #                           age: a stop coming due with time alone is a DELTA once per crossing.
 #                           `record` keeps its own session ids as `self:`, and `check` drops a
@@ -1100,7 +1101,10 @@ $prs"
       # shellcheck disable=SC2086
       states="$(AB_SESSIONS_LISTING="$LISTING" bash "$SESS" states --instance "$inst" $sids $qsids 2>/dev/null)" || { cause "agent-sessions.sh states could not read the listing"; return 1; }
       qout="$(printf '%s' "$qmap" | while read -r pu qs; do
-                printf 'qa-session %s %s %s\n' "$pu" "$qs" "$(awk -v s="$qs" '$1 == s { print $2; exit }' <<<"$states")"; done)"
+                ss="$(awk -v s="$qs" '$1 == s { print $2; exit }' <<<"$states")"
+                p="$(bash "$SESS" profile-of "$inst" "$qs" 2>/dev/null)"
+                [ -z "$p" ] || [ "$(cd "$p" 2>/dev/null && pwd -P)" = "$(bash "$SESS" profile 2>/dev/null)" ] || ss=unknown
+                printf 'qa-session %s %s %s\n' "$pu" "$qs" "$ss"; done)"
       [ -z "$qout" ] || printf '%s\n' "$qout"
       [ -n "$sids" ] || states=""
       sess="$(printf '%s\n' "$states" | awk -v q=" $qsids " 'NF && index(q, " " $1 " ") == 0' | sed 's/^/session /')"

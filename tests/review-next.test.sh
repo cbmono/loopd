@@ -193,13 +193,20 @@ ok "tick 1: the recorded rate limit -> dispatch QA" "$(live)" dispatch-qa
 n="$("$REPO/plugin/scripts/qa-dispatch.sh" mint --repo acme/widgets --pr 42 --head "$H")"
 ok "tick 2: the dispatch record at the head -> hold, no second QA" "$(live)" hold
 QDS="$REPO/plugin/scripts/qa-dispatch.sh"; SAVED="$B/.loopd/.sessions/listing.json"; mkdir -p "$B/.loopd/.sessions"
-listing() { # <session short id> <state> — the listing step 4 saves, newer than the session line
-  printf '[{"id":"%s","sessionId":"%s-0000-4000-8000-000000000000","state":"%s","pid":%s}]\n' "$1" "$1" "$2" "$$" > "$SAVED"
+listing() { # <session short id> <state> [pid] — the listing step 4 saves
+  printf '[{"id":"%s","sessionId":"%s-0000-4000-8000-000000000000","state":"%s","pid":%s}]\n' "$1" "$1" "$2" "${3:-$$}" > "$SAVED"
   touch "$SAVED"
 }
+QSL="$B/.loopd/.qa-dispatch/sessions"
+stamp() { # <head> <epoch offset from the saved listing's mtime> — rewrite that head's session line time
+  python3 -c 'import os, sys; p, h, d = sys.argv[1:4]; t = int(os.stat(sys.argv[4]).st_mtime) + int(d)
+l = [(x.split()[:2] + [str(t)]) if x.split()[0] == h else x.split() for x in open(p).read().splitlines()]
+open(p, "w").write("".join(" ".join(f) + "\n" for f in l))' "$QSL" "$1" "$2" "$SAVED"
+}
+qsession() { "$QDS" session --repo acme/widgets --pr 42 --head "$1" --session "$2" && stamp "$1" -60; }
 listing a1a10001 stopped
 ok "…a record with no session line (legacy, loopd#790) holds as today" "$(live)" hold
-"$QDS" session --repo acme/widgets --pr 42 --head "$H" --session a1a10001; listing a1a10001 working
+qsession "$H" a1a10001-0000-4000-8000-000000000000; listing a1a10001 working
 ok "a recorded QA session working at the head -> hold" "$(live)" hold
 listing a1a10001 stopped; touch -t 202001010000 "$SAVED"
 ok "…stopped, but the saved listing is stale -> hold" "$(live)" hold
@@ -207,12 +214,25 @@ for st in gone done stopped; do
   listing a1a10001 "$st"
   ok "the QA session $st with no verdict -> dispatch QA once" "$(live)" dispatch-qa
 done
+sh -c "exit 0" & DEADPID=$!; wait "$DEADPID"
+listing a1a10001 working "$DEADPID"
+ok "…working with no live pid (dead, D187) -> dispatch QA once" "$(live)" dispatch-qa
+Y="2222222222222222222222222222222222222222"
+"$QDS" mint --repo acme/widgets --pr 42 --head "$Y" >/dev/null; "$QDS" session --repo acme/widgets --pr 42 --head "$Y" --session e5e50005-0000-4000-8000-000000000000
+stamp "$Y" 5
+ok "…another head's session line newer than the listing does not hide it (D188)" "$(live)" dispatch-qa
+PF="$B/.loopd/.sessions/profiles/a1a10001-0000-4000-8000-000000000000"; cp "$PF" "$PF.keep"; printf '%s\n' "$TMP" > "$PF"
+ok "…recorded under another profile -> hold (D189)" "$(live)" hold
+mv "$PF.keep" "$PF"; stamp "$H" 0
+ok "…its line in the listing's own second -> hold (D188)" "$(live)" hold
+stamp "$H" -60
 ok "…--clear answers no merge kind" "$("$SCRIPT" 42 --repo acme/widgets --clear 2>/dev/null; echo "rc=$?")" rc=1
 mkdir -p "$B/projects/p/tasks"; TK="$B/projects/p/tasks/task-001-x.md"
 printf -- '---\ntype: Task\nstatus: in-review\nopen_questions: []\n---\n\n# Notes\n' > "$TK"
 ok "…--merge-row prints no row"   "$("$SCRIPT" 42 --repo acme/widgets --merge-row projects/p/tasks/task-001-x.md 2>/dev/null; echo "rc=$?")" rc=1
 "$QDS" mint --repo acme/widgets --pr 42 --head "$H" >/dev/null
-"$QDS" session --repo acme/widgets --pr 42 --head "$H" --session b2b20002; listing a1a10001 stopped
+"$QDS" session --repo acme/widgets --pr 42 --head "$H" --session b2b20002-0000-4000-8000-000000000000; listing a1a10001 stopped
+stamp "$H" -60
 ok "a second QA session gone at the head -> hold" "$("$SCRIPT" 42 --repo acme/widgets --record "$TK" 2>"$TMP/spent.err")" hold
 ok "…naming it, and the do entry it filed" \
    "$(grep -c 'second qa-reviewer session at this head ended with no verdict' "$TMP/spent.err")/$(grep -c "^review-next: owed Q1: commit $TK" "$TMP/spent.err")" 1/1
