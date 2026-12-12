@@ -268,8 +268,8 @@ PY
 }
 
 # An open question's recommendation as row text, from its `### Q<n>` block through
-# fold-answers.sh --block, escaped and capped at a word. A Q<n> entry without one says so;
-# an unlabelled or `advisor:` entry without one prints nothing.
+# fold-answers.sh --block, escaped and capped at a word. `none — <reason>` is `no recommendation
+# — <reason>`; a Q<n> entry with neither says `— not given`; an unlabelled or `advisor:` one, nothing.
 rec_of() { # <file> <entry> -> <the block's hash> US <the recommendation text>
   local o h=""
   [[ "$2" =~ ^(Q[0-9]+): ]] || return 0
@@ -280,11 +280,14 @@ except ValueError: b = {}
 r = b.get("recommendation", "").strip()
 if len(r) > 160:
     cut = r.rfind(" ", 0, 160); r = r[:cut if cut > 0 else 160].rstrip() + " …"
-print(b.get("hash", "") + "\x1f" + ("recommended: " + re.sub(r"([\\`*_\[\]()<>|~!#])", r"\\\1", r) if r else "no recommendation"), end="")
+esc = lambda t: re.sub(r"([\\`*_\[\]()<>|~!#])", r"\\\1", t)
+none = re.match(r"(?i)none\b[\s:—-]*(.*)", r, re.S)
+out = ("no recommendation — " + (esc(none.group(1).strip()) or "not given")) if none else ("recommended: " + esc(r) if r else "")
+print(b.get("hash", "") + "\x1f" + out, end="")
 ' 2>/dev/null)"
   case "$o" in *$'\x1f'*) h="${o%%$'\x1f'*}"; o="${o#*$'\x1f'}" ;; esac
-  o="${o:-no recommendation}"
-  case "$o|${2#*: }" in 'no recommendation|advisor:'*) o="" ;; esac
+  o="${o:-no recommendation — not given}"
+  case "$o|${2#*: }" in 'no recommendation — not given|advisor:'*) o="" ;; esac
   printf '%s\x1f%s' "$h" "$o"
 }
 
@@ -515,7 +518,7 @@ row() { printf '* %s **%s**%s — [%s](%s) · %s\n' "$1" "$2" "${3:+ #$3}" "$4" 
 qlabel() { [[ "$1" =~ ^(Q[0-9]+): ]] && printf '%s' "${BASH_REMATCH[1]}"; }
 
 row_txt=(); row_key=(); row_node=(); row_sev=(); row_design=(); row_tok=(); cur_design=""; cur_grant=""; all_rec=0
-row_hash=(); row_rec=(); row_handoff=(); cur_hash=""; cur_handoff=""
+not_given=""; row_hash=(); row_rec=(); row_handoff=(); cur_hash=""; cur_handoff=""
 cur_grant_status=""; DEFER=' · deferred by grant'
 node_lines=""; node=0
 sev_of() { case "$1" in grant) echo 0 ;; unblock) echo 1 ;; do) echo 2 ;; answer) echo 3 ;; review) echo 4 ;;
@@ -691,6 +694,7 @@ for pm in "$inst"/projects/*/project.md; do
         Q[0-9]*': do: deploy '*|Q[0-9]*': do: slack post '*|Q[0-9]*': do: '*'hand-off '*) do_row "$e" "$f" "$rel" "$t"; continue ;;
       esac
       r="$(rec_of "$f" "$e")"; rh="${r%%$'\x1f'*}"; r="${r#*$'\x1f'}"
+      [ "$r" != "no recommendation — not given" ] || not_given="$not_given$rel $(qlabel "$e")"$'\n'
       [ -z "$rh" ] || rh="$(qlabel "$e")=$rh"
       if is_grant "$e"; then
         all_rec=0; [ "${r#recommended: }" = "$r" ] || all_rec=1
@@ -1013,14 +1017,14 @@ for k, (rid, glyph, verb, title, link, text, rec, digest, handoff, tr, prs) in e
            "kind": "project" if link.endswith("/project.md") else "task"}
     m = re.search(r" `((?:prom|mrg|cls|ans|ok) %s)`$" % rid, head)
     if m: row["reply"] = m.group(1); row["text"] = head = head[:m.start()]
-    found = re.findall(r"recommended: ((?:\\.|[^)\\])*)\)", head)
+    found = re.findall(r"recommended: ((?:\\.|[^)\\])*)\)", text)
     if verb in ("answer", "grant"):
         if rec == "1": row["recommendation"] = "; ".join(found)
     elif found: row["recommendation"] = found[0]
     if len(under) > notes: row["command"] = under[0]
     if notes: row["note"] = "\n".join(under[len(under) - notes:])
-    if " · deferred by grant · grant: " in "\n".join([head] + under): row["deferred"] = True
-    m = re.search(r"\]\((https://github\.com/[^)\s]+/pull/\d+)\)", head)
+    if " · deferred by grant · grant: " in "\n".join([text] + under): row["deferred"] = True
+    m = re.search(r"\]\((https://github\.com/[^)\s]+/pull/\d+)\)", text)
     if m and verb in ("merge", "held"): row["link"] = m.group(1)
     if digest: row["hash"] = digest
     if handoff:
@@ -1043,4 +1047,5 @@ PY
   rm -f "$blk" "$recs" "$json".tmp.*
 }
 [ "$real" != 1 ] || write_json || true
+printf '%s' "$not_given" | sed '/^$/d; s/^/awaiting: no recommendation given: /'
 echo "awaiting: $n item(s) -> $out"

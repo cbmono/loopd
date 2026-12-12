@@ -5,8 +5,8 @@
 #   Usage: reply.sh [--instance DIR] --text-file <file>
 #
 # Verbs ok/appr, ans/q, prom/prm, mrg, cncl/del; ids, a-b, lists, skip N, all, `; ` groups. Ids resolve through
-# row-ids.sh, writes go through answer.sh and promote.sh --no-publish, mrg prints merge-line.sh's line and merges
-# nothing. Only the printed all-at-once line takes each `### Q<n>` recommendation.
+# row-ids.sh (a needs-you-block.sh --extra item's too), writes go through answer.sh and promote.sh --no-publish, mrg
+# prints merge-line.sh's line and merges nothing. Only the printed all-at-once line takes each `### Q<n>` recommendation.
 # Exit: 0 all applied · 1 some rows refused · 2 usage · 3 some groups not owned, handed back on `fallback:`
 #       4 committed, but the push failed. Reasoning: reply-sh-deterministic-reply-dispatcher/task-001.
 set -uo pipefail
@@ -121,7 +121,8 @@ lock_gate() {
 
 # Resolve, after the wait and the reap
 all_line="$(ab_all_at_once "$inst" 2>/dev/null)"
-aao=0; [ -n "$all_line" ] && [ "$reply" = "$all_line" ] && aao=1
+printed="$(bash "$HERE/needs-you-block.sh" --instance "$inst" --all-line 2>/dev/null)"
+aao=0; { [ -n "$all_line" ] && [ "$reply" = "$all_line" ]; } || { [ -n "$printed" ] && [ "$reply" = "$printed" ]; } && aao=1
 maxid="$(awk "$(cat "$HERE/lib/row-id.awk")"'{ x = rowid($0); if (x + 0 > m) m = x + 0 } END { print m + 0 }' "$inst/$AB_AWAITING" 2>/dev/null)"
 I_text=(); I_verb=(); I_kind=(); I_fixed=()
 T_item=(); T_id=(); T_verb=(); T_rv=(); T_path=(); T_label=(); T_st=(); T_extra=(); T_doc=()
@@ -250,7 +251,7 @@ answer_rows() { # <target index>
       own_row "${T_path[$k]}" "$q" && continue
     fi
     rec="$(rec_text "$doc" "$q")"
-    if [ -z "$rec" ]; then
+    if [ -z "$rec" ] || [[ "$rec" =~ ^[Nn]one([^[:alnum:]]|$) ]]; then
       T_extra[$k]="${T_extra[$k]}$id $q"$'\t'"ans"$'\t'"refused: $q has no recommendation; use /$PLUGIN_NAME:answer"$'\n'; continue
     fi
     if [[ "$rec" =~ ^([0-9]+|more|later)$ ]] || [[ "$rec" == *" --- "* ]]; then

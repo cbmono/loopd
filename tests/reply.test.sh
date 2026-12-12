@@ -341,6 +341,20 @@ kill -TERM "$pid" "$(cat "$TMP/commit.pid" 2>/dev/null)" 2>/dev/null; wait "$pid
 ok "killed mid-batch: exit 143"                "$RC" 143
 ok "…no uncommitted change, no status: ready, no commit" "$(clean "$B")|$(grep -l '^status: ready' "$B"/projects/p/tasks/*.md | wc -l | tr -d ' ')|$(( $(commits "$B") - c0 ))" "0|0|0"
 
+echo "== --extra: a session item needs-you-block.sh numbered takes its reply like a queue row =="
+B="$(fixture extra)"; unset XPATH
+sed -i.bak 's/^acknowledged_decisions:/  - "D4: choice 4 — alternatives: none; why: test; reversible: yes"\
+acknowledged_decisions:/' "$B/projects/p/project.md" && rm -f "$B/projects/p/project.md.bak"
+publish "$B" "D4 after the render"; c0="$(commits "$B")"
+printf 'review | projects/p/project.md D4 | keep the queue in one file | ok — one writer is simpler\ndo | - | stop the idle agent | yes — it idled two hours\n' > "$TMP/items.txt"
+BLK="$(bash "$P/needs-you-block.sh" --instance "$B" --extra "$TMP/items.txt")"
+x="$(sed -n 's/^- #\([0-9]*\) 👀 \*\*review\*\* — .* · D4: keep the queue in one file · Recommend: ok — one writer is simpler `ok \1`$/\1/p' <<<"$BLK")"
+y="$(sed -n 's/^- #\([0-9]*\) 👉 \*\*do\*\* — stop the idle agent .*`go \1`$/\1/p' <<<"$BLK")"
+ok "the block numbers both items, after the queue rows" "$([ -n "$x" ] && [ -n "$y" ] && echo ids):$(grep -c '^- #' <<<"$BLK"):$(grep -c 'Also' <<<"$BLK")" "ids:11:0"
+run "$B" "ok $x; go $y"
+ok "ok on the review item applies, go is handed back: exit 3" "$RC|$(row "$x")|$(tail -n1 <<<"$OUT")" "3|ok | ok|fallback: go $y"
+ok "…D4 is acknowledged ok in one commit" "$(dec "$B" | grep -c '^D4: .* --- ok$')|$(( $(commits "$B") - c0 ))|$(clean "$B")" "1|1|0"
+
 echo "== NO ALLOW RULE: reply.sh is a writing script, so script-rules.sh never offers it =="
 ok "script-classes.txt lists it as writing"    "$(awk '$1 == "reply.sh" { print $2 }' "$REPO/plugin/data/script-classes.txt")" writing
 ok "…so it is in no read-only rule set"        "$(bash "$REPO/plugin/scripts/script-classes.sh" read-only "$REPO/plugin/data/script-classes.txt" | grep -cx reply.sh)" 0

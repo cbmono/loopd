@@ -6,7 +6,7 @@
   {
    "id": 2,
    "verb": "unblock",
-   "text": "⛔ **unblock** — [Blocked](/projects/p/tasks/u.md) · blocked — run `/loopd:answer <task path>` with your decision",
+   "text": "⛔ **unblock** — [Blocked](/projects/p/tasks/u.md) · blocked · Recommend: none — not given",
    "task": "/projects/p/tasks/u.md",
    "kind": "task",
    "reply": "ans 2"
@@ -14,7 +14,7 @@
   {
    "id": 4,
    "verb": "unblock",
-   "text": "⛔ **unblock** — [Parked](/projects/p/tasks/k.md) · parked: session gone · [r#5](https://github.com/o/r/pull/5) draft · checks fail · read 2026-12-09T09:00:00Z — run `/loopd:answer <task path>` with your decision (recommended: unblock — fresh round on the kept branch)",
+   "text": "⛔ **unblock** — [Parked](/projects/p/tasks/k.md) · parked: session gone · [r#5](https://github.com/o/r/pull/5) draft · checks… · Recommend: unblock — fresh round on the kept branch",
    "task": "/projects/p/tasks/k.md",
    "kind": "task",
    "reply": "ans 4",
@@ -23,14 +23,14 @@
   {
    "id": 3,
    "verb": "do",
-   "text": "👉 **do** — [Handed](/projects/p/tasks/h.md) · rotate the key · then answer Q2 `done`",
+   "text": "👉 **do** — [Handed](/projects/p/tasks/h.md) · rotate the key · Recommend: do — only you can · then answer Q2 `done`",
    "task": "/projects/p/tasks/h.md",
    "kind": "task"
   },
   {
    "id": 5,
    "verb": "answer",
-   "text": "❓ **answer** — [Ask](/projects/p/tasks/q.md) · Q1: x (recommended: y)",
+   "text": "❓ **answer** — [Ask](/projects/p/tasks/q.md) · Q1: x · Recommend: y",
    "task": "/projects/p/tasks/q.md",
    "kind": "task",
    "reply": "ans 5",
@@ -39,7 +39,7 @@
   {
    "id": 6,
    "verb": "answer",
-   "text": "❓ **answer** — [Open](/projects/p/tasks/o.md) · Q1: z (no recommendation)",
+   "text": "❓ **answer** — [Open](/projects/p/tasks/o.md) · Q1: z · Recommend: none — not given",
    "task": "/projects/p/tasks/o.md",
    "kind": "task",
    "reply": "ans 6"
@@ -47,7 +47,7 @@
   {
    "id": 8,
    "verb": "review",
-   "text": "👀 **review** — [Proj](/projects/p/project.md) · D1: SENTINEL-DECISION (recommended: ok)",
+   "text": "👀 **review** — [Proj](/projects/p/project.md) · D1: SENTINEL-DECISION · Recommend: ok",
    "task": "/projects/p/project.md",
    "kind": "project",
    "reply": "ok 8",
@@ -56,7 +56,7 @@
   {
    "id": 10,
    "verb": "prom",
-   "text": "✅ **prom** — [A](/projects/p/tasks/a.md) · refined",
+   "text": "✅ **prom** — [A](/projects/p/tasks/a.md) · refined · Recommend: prom — no flag on it",
    "task": "/projects/p/tasks/a.md",
    "kind": "task",
    "reply": "prom 10"
@@ -64,7 +64,7 @@
   {
    "id": 11,
    "verb": "prom",
-   "text": "✅ **prom** — [B](/projects/p/tasks/b.md) · refined · deferred by grant · grant: not yet",
+   "text": "✅ **prom** — [B](/projects/p/tasks/b.md) · refined · Recommend: wait — deferred by grant",
    "task": "/projects/p/tasks/b.md",
    "kind": "task",
    "reply": "prom 11",
@@ -73,7 +73,7 @@
   {
    "id": 12,
    "verb": "prom",
-   "text": "✅ **prom** — [C](/projects/p/tasks/c.md) · refined",
+   "text": "✅ **prom** — [C](/projects/p/tasks/c.md) · refined · Recommend: prom — no flag on it",
    "task": "/projects/p/tasks/c.md",
    "kind": "task",
    "reply": "prom 12"
@@ -81,7 +81,7 @@
   {
    "id": 13,
    "verb": "prom",
-   "text": "✅ **prom** — [D](/projects/p/tasks/d.md) · unverified · refined",
+   "text": "✅ **prom** — [D](/projects/p/tasks/d.md) · unverified · refined · Recommend: wait — unverified",
    "task": "/projects/p/tasks/d.md",
    "kind": "task",
    "reply": "prom 13"
@@ -89,7 +89,7 @@
   {
    "id": 20,
    "verb": "merge",
-   "text": "🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3)",
+   "text": "🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · Recommend: mrg — cleared for merge",
    "task": "/projects/p/tasks/m.md",
    "kind": "task",
    "reply": "mrg 20",
@@ -100,7 +100,7 @@
   {
    "id": 21,
    "verb": "merge",
-   "text": "🔀 **merge** — [W](/projects/p/tasks/w.md) · [r#4](https://github.com/o/r/pull/4)",
+   "text": "🔀 **merge** — [W](/projects/p/tasks/w.md) · [r#4](https://github.com/o/r/pull/4) · Recommend: wait — see the warning",
    "task": "/projects/p/tasks/w.md",
    "kind": "task",
    "reply": "mrg 21",
@@ -110,12 +110,12 @@
   {
    "id": 30,
    "verb": "close",
-   "text": "🏁 **close** — [Proj](/projects/p/project.md) · all tasks terminal → `/close-project p`",
+   "text": "🏁 **close** — [Proj](/projects/p/project.md) · all tasks terminal · Recommend: cls — project finished",
    "task": "/projects/p/project.md",
    "kind": "project",
    "reply": "cls 30"
   }
  ],
  "all_at_once": "ans 5; ok 8; prom 10 12; mrg 20",
- "rendered": "ℹ️ **Needs you:**\n- #2 ⛔ **unblock** — [Blocked](/projects/p/tasks/u.md) · blocked — run `/loopd:answer <task path>` with your decision `ans 2`\n- #4 ⛔ **unblock** — [Parked](/projects/p/tasks/k.md) · parked: session gone · [r#5](https://github.com/o/r/pull/5) draft · checks fail · read 2026-12-09T09:00:00Z — run `/loopd:answer <task path>` with your decision (recommended: unblock — fresh round on the kept branch) `ans 4`\n- #3 👉 **do** — [Handed](/projects/p/tasks/h.md) · rotate the key · then answer Q2 `done`\n- #5 ❓ **answer** — [Ask](/projects/p/tasks/q.md) · Q1: x (recommended: y) `ans 5`\n- #6 ❓ **answer** — [Open](/projects/p/tasks/o.md) · Q1: z (no recommendation) `ans 6`\n- #8 👀 **review** — [Proj](/projects/p/project.md) · D1: SENTINEL-DECISION (recommended: ok) `ok 8`\n- #10 ✅ **prom** — [A](/projects/p/tasks/a.md) · refined `prom 10`\n- #11 ✅ **prom** — [B](/projects/p/tasks/b.md) · refined · deferred by grant · grant: not yet `prom 11`\n- #12 ✅ **prom** — [C](/projects/p/tasks/c.md) · refined `prom 12`\n- #13 ✅ **prom** — [D](/projects/p/tasks/d.md) · unverified · refined `prom 13`\n- #20 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) `mrg 20`\n`gh pr merge 3 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`\n  > criteria: 1 ✗\n- #21 🔀 **merge** — [W](/projects/p/tasks/w.md) · [r#4](https://github.com/o/r/pull/4) `mrg 21`\n  > warning: a deploy run is in progress on main; merging now cancels it\n- #30 🏁 **close** — [Proj](/projects/p/project.md) · all tasks terminal → `/close-project p` `cls 30`\n`ans 2 4-6`\n`prom 10 12 13`\n`mrg 20 21`\nAll items at once, with the recommendations: `ans 5; ok 8; prom 10 12; mrg 20`\n"
+ "rendered": "ℹ️ **Needs you:**\n- #2 ⛔ **unblock** — [Blocked](/projects/p/tasks/u.md) · blocked · Recommend: none — not given `ans 2`\n- #4 ⛔ **unblock** — [Parked](/projects/p/tasks/k.md) · parked: session gone · [r#5](https://github.com/o/r/pull/5) draft · checks… · Recommend: unblock — fresh round on the kept branch `ans 4`\n- #3 👉 **do** — [Handed](/projects/p/tasks/h.md) · rotate the key · Recommend: do — only you can · then answer Q2 `done`\n- #5 ❓ **answer** — [Ask](/projects/p/tasks/q.md) · Q1: x · Recommend: y `ans 5`\n- #6 ❓ **answer** — [Open](/projects/p/tasks/o.md) · Q1: z · Recommend: none — not given `ans 6`\n- #8 👀 **review** — [Proj](/projects/p/project.md) · D1: SENTINEL-DECISION · Recommend: ok `ok 8`\n- #10 ✅ **prom** — [A](/projects/p/tasks/a.md) · refined · Recommend: prom — no flag on it `prom 10`\n- #11 ✅ **prom** — [B](/projects/p/tasks/b.md) · refined · Recommend: wait — deferred by grant `prom 11`\n- #12 ✅ **prom** — [C](/projects/p/tasks/c.md) · refined · Recommend: prom — no flag on it `prom 12`\n- #13 ✅ **prom** — [D](/projects/p/tasks/d.md) · unverified · refined · Recommend: wait — unverified `prom 13`\n- #20 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · Recommend: mrg — cleared for merge `mrg 20`\n`gh pr merge 3 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`\n  > criteria: 1 ✗\n- #21 🔀 **merge** — [W](/projects/p/tasks/w.md) · [r#4](https://github.com/o/r/pull/4) · Recommend: wait — see the warning `mrg 21`\n  > warning: a deploy run is in progress on main; merging now cancels it\n- #30 🏁 **close** — [Proj](/projects/p/project.md) · all tasks terminal · Recommend: cls — project finished `cls 30`\n`ans 2 4-6`\n`prom 10 12 13`\n`mrg 20 21`\nAll items at once, with the recommendations: `ans 5; ok 8; prom 10 12; mrg 20`\n"
 }

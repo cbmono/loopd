@@ -56,7 +56,7 @@ run; ok "_None._: exit 1, one line" "$RC:$OUT" "1:Nothing needs you."
 printf '## 🔴 Awaiting you (0)\n\n## Later\n* not this\n' > "$B/.loopd/AWAITING.md"
 run; ok "a section with no row: exit 1, the next heading not read" "$RC:$OUT" "1:Nothing needs you."
 cp "$NYB/one-row.md" "$B/.loopd/AWAITING.md"
-run; ok "one row: exit 0, heading then the row" "$RC:$OUT" $'0:ℹ️ **Needs you:**\n- #3 ✅ **prom** — [T](/projects/p/tasks/t.md) · refined `prom 3`'
+run; ok "one row: exit 0, heading then the row" "$RC:$OUT" $'0:ℹ️ **Needs you:**\n- #3 ✅ **prom** — [T](/projects/p/tasks/t.md) · refined · Recommend: prom — no flag on it `prom 3`'
 OUT="$(cd "$TMP" && bash "$R" 2>&1)"; RC=$?
 ok "not an instance root: exit 2" "$RC:$(has "$OUT" 'is not an instance root')" "2:yes"
 bash "$R" --bogus >/dev/null 2>&1; ok "an unknown flag: exit 5" "$?" 5
@@ -68,11 +68,11 @@ ok "every state is in the header with its exit code" \
 echo "== --rows-only: rows and notes, no heading, no reply or all-at-once line, no gh read =="
 cp "$NYB/merge.md" "$B/.loopd/AWAITING.md"; : > "$TMP/gh.calls"
 run --rows-only
-ok "the rows, the merge row without its command" "$OUT" $'- #7 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) `mrg 7`\n- #8 ✅ **prom** — [P](/projects/p/tasks/p.md) · refined `prom 8`'
+ok "the rows, the merge row without its command" "$OUT" $'- #7 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · Recommend: mrg — cleared for merge `mrg 7`\n- #8 ✅ **prom** — [P](/projects/p/tasks/p.md) · refined · Recommend: prom — no flag on it `prom 8`'
 ok "…and 0 gh calls" "$(calls)" 0
 run; ok "the full block reads gh once, for the merge command (non-vacuity)" "$(has "$OUT" "--match-head-commit $MH"):$(calls)" "yes:1"
 cp "$NYB/note.md" "$B/.loopd/AWAITING.md"; run --rows-only
-ok "a note prints under its row" "$OUT" $'- #5 ❓ **answer** — [T](/projects/p/tasks/t.md) · Q1: x (recommended: y) `ans 5`\n  > criteria: 1 ✗'
+ok "a note prints under its row" "$OUT" $'- #5 ❓ **answer** — [T](/projects/p/tasks/t.md) · Q1: x · Recommend: y `ans 5`\n  > criteria: 1 ✗'
 cp "$NYB/zero-rows.md" "$B/.loopd/AWAITING.md"; run --rows-only
 ok "a state with no row prints its state line" "$RC:$OUT" "1:Nothing needs you."
 
@@ -90,7 +90,7 @@ for page in zero-rows one-row id-less note deferred stray-all contract merge; do
     id-less) ok "…no reply token, ranged or all-at-once line" "$(grep -cE '`(prom|ans|ok|mrg|cls) [0-9]|All items at once' <<<"$BLK" | tr -d ' ')" 0
              ok "…each row unnumbered, verbatim" "$(grep -c '^- ✅ \*\*prom\*\* — ' <<<"$BLK")" 2 ;;
     deferred) ok "…the deferred row keeps its token, joins neither line" \
-                "$(grep -c '^- #2 .* · deferred by grant · grant: not yet `prom 2`$' <<<"$BLK"):$(grep '^`prom' <<<"$BLK"):$(grep -o 'recommendations: .*' <<<"$BLK")" \
+                "$(grep -c '^- #2 .* · Recommend: wait — deferred by grant `prom 2`$' <<<"$BLK"):$(grep '^`prom' <<<"$BLK"):$(grep -o 'recommendations: .*' <<<"$BLK")" \
                 '1:`prom 1 3`:recommendations: `prom 1 3`' ;;
     stray-all) ok "…an all-at-once line naming an id no row has: not printed" "$(has "$BLK" 'All items at once')" no ;;
     merge) ok "…the merge command from merge-line.sh under its row" "$(grep -A1 '^- #7 ' <<<"$BLK" | sed -n 2p)" "\`gh pr merge 3 --repo o/r --squash --match-head-commit $MH\`" ;;
@@ -102,11 +102,67 @@ ok "neither caller keeps a row loop or section regex" "$(grep -c 'Awaiting you\|
 ok "both callers name needs-you-block.sh" "$(grep -l 'needs-you-block.sh' "$SC/whats-up.sh" "$SC/tick-reap.sh" | wc -l | tr -d ' ')" 2
 ok "the renderer runs no command it prints" "$(grep -v '^[[:space:]]*#' "$R" | grep -cE '(^|[;&|(][[:space:]]*)gh pr merge|promote\.sh|merge-permit\.sh')" 0
 
+echo "== one line a row, a recommendation each, answered rows left out, the session's own items =="
+C="$TMP/c"; mkdir -p "$C/projects/p/tasks" "$C/.loopd"; echo '{}' > "$C/instance.config.json"; : > "$C/.loopd/AWAITING.md"
+printf -- '---\ntype: Project\ntitle: "P"\nstatus: active\n---\n' > "$C/projects/p/project.md"
+ctask() { printf -- '---\ntype: Task\ntitle: "%s"\nstatus: %s\nacceptance_criteria: [ "x" ]\nopen_questions: [ %s ]\n---\n\n## Question details\n%s' "$2" "$3" "$4" "$5" > "$C/projects/p/tasks/$1.md"; }
+blk() { printf '\n### %s\nRecommendation: %s\nOptions:\n1. a\n' "$1" "$2"; }
+LONG="$(printf 'A very long task title that keeps on going %.0s' 1 2 3 4 | cut -c1-150)"
+MULTI='Q1: Should the importer retry on a 429? The upstream rate-limits at night. Run `gh api /rate_limit` to see it. The batch must finish by six.'
+ctask t1 "$LONG" draft "\"$MULTI\"" "$(blk Q1 'yes — the batch finishes inside its window')"
+ctask t2 Budget draft '"Q1: which tier?"' "$(blk Q1 "none — it needs the owner's budget")"
+ctask t3 Legacy draft '"Q1: which colour?"' ''
+ctask t5 Answer draft '"Q1: ship it?"' "$(blk Q1 'yes — it is green')"
+ctask t4 "Promote me" draft '' ''
+( cd "$C" && git init -q -b main && git config user.name t && git config user.email t@example.com && git add -A && git commit -qm fixture )
+BAOUT="$(bash "$SC/build-awaiting.sh" --instance "$C" 2>&1)"
+OUT="$(bash "$R" --instance "$C" 2>&1)"; RC=$?
+rows() { grep '^- ' <<<"$1"; }
+widest() { rows "$1" | python3 -c 'import re, sys
+print(max(len(re.sub(r"\[((?:\\.|[^\]\\])*)\]\([^)\s]*\)", r"\1", l.rstrip("\n")).replace("**", "")) for l in sys.stdin))'; }
+ok "a 150-character title and a 4-sentence question: five rows, one line each" "$RC:$(rows "$OUT" | grep -c .):$(grep -c '^  ' <<<"$OUT")" "0:5:0"
+ok "…every row at most 200 characters as shown (a link counts its label)" "$([ "$(widest "$OUT")" -le 200 ] && echo yes || widest "$OUT")" yes
+ok "…the title cut to at most 60 characters, an ellipsis ending it" "$(rows "$OUT" | grep -o '^- #[0-9]* ❓ \*\*answer\*\* — \[A very[^]]*\]' | sed 's/.*\[//; s/\]$//' | python3 -c 'import sys; t = sys.stdin.read().strip(); print(len(t) <= 60, t.endswith("…"))')" "True True"
+ok "…one clause of the question, its command and later sentences left in the task" \
+   "$(rows "$OUT" | grep -c 'Q1: Should the importer retry on a 429? · Recommend: yes — the batch finishes'):$(grep -c 'rate_limit\|rate-limits at night\|by six' <<<"$OUT")" "1:0"
+ok "a stated none: Recommend: none — the reason the block gives" "$(rows "$OUT" | grep -c "\[Budget\].*· Q1: which tier? · Recommend: none — it needs the owner's budget \`ans ")" 1
+ok "neither recommendation nor reason: Recommend: none — not given" "$(rows "$OUT" | grep -c '\[Legacy\].* · Recommend: none — not given `ans ')" 1
+ok "…build-awaiting.sh names that task for the tick report, and only it" "$(grep '^awaiting: no recommendation given: ' <<<"$BAOUT")" "awaiting: no recommendation given: /projects/p/tasks/t3.md Q1"
+ok "…and AWAITING.md carries no bare (no recommendation)" "$(grep -c '(no recommendation)' "$C/.loopd/AWAITING.md")" 0
+ok "two rows with a known recommendation: the all-at-once line" "$(grep -c '^All items at once, with the recommendations: `ans [0-9]* [0-9]*`$' <<<"$OUT")" 1
+
+echo "-- an answer recorded under a held tick lock leaves the block at once"
+bash "$SC/tick-lock.sh" acquire --instance "$C" >/dev/null 2>&1
+AOUT="$(cd "$C" && bash "$SC/answer.sh" projects/p/tasks/t5.md Q1 --text yes 2>&1)"
+ok "answer.sh records it and leaves AWAITING.md: not rebuilt, HELD" "$(grep -c '^awaiting: AWAITING.md not rebuilt: HELD' <<<"$AOUT"):$(grep -c 't5.md' "$C/.loopd/AWAITING.md")" "1:1"
+OUT="$(bash "$R" --instance "$C" 2>&1)"
+ok "…the answered row is left out; the other four stay" "$(rows "$OUT" | grep -c '\[Answer\]'):$(rows "$OUT" | grep -c .)" "0:4"
+ok "…one row with a known recommendation left: no all-at-once line" "$(grep -c 'All items at once' <<<"$OUT")" 0
+ok "…--all-line agrees: nothing" "$(bash "$R" --instance "$C" --all-line)" ""
+bash "$SC/tick-lock.sh" release --instance "$C" >/dev/null 2>&1
+
+echo "-- --extra: the session's own items join the numbered block"
+printf 'answer | projects/p/tasks/t3.md Q2 | pick the importer font | serif — it matches the brand\nprom | projects/p/tasks/t4.md | promote the importer | prom — refined\ndo | - | stop the stuck agent | yes — it idled for two hours\n' > "$TMP/extra"
+OUT="$(bash "$R" --instance "$C" --extra "$TMP/extra" 2>&1)"; RC=$?
+PX="$(sed -n 's/^- #\([0-9]*\) ❓ \*\*answer\*\* — \[Legacy\](.*) · Q2: pick the importer font · Recommend: serif — it matches the brand `ans \1`$/\1/p' <<<"$OUT")"
+DX="$(sed -n 's/^- #\([0-9]*\) 👉 \*\*do\*\* — stop the stuck agent · Recommend: yes — it idled for two hours `go \1`$/\1/p' <<<"$OUT")"
+ok "one heading, the queue rows, then the new items with ids and reply tokens" "$RC:$(grep -c 'Needs you' <<<"$OUT"):$(rows "$OUT" | grep -c .):$([ -n "$PX" ] && [ -n "$DX" ] && echo ids)" "0:1:6:ids"
+ok "…ids above every queue id, and no Also heading" \
+   "$(rows "$OUT" | sed 's/^- #\([0-9]*\) .*/\1/' | awk -v p="$PX" -v d="$DX" '$1 != p && $1 != d && $1 + 0 > m { m = $1 + 0 } END { print (p > m && d > m) }'):$(grep -c 'Also' <<<"$OUT")" "1:0"
+ok "row-ids.sh resolve maps both" "$(bash "$SC/row-ids.sh" resolve --instance "$C" "$PX" "$DX" | cut -f1-3 | tr '\t\n' ' |')" "$PX answer /projects/p/tasks/t3.md|$DX do -|"
+ok "…an item that is a queue row already prints once, under the queue's id" "$(rows "$OUT" | grep -c 'Promote me')" 1
+ok "the same items again keep their ids" "$(bash "$R" --instance "$C" --extra "$TMP/extra" | grep -c "\`ans $PX\`\|\`go $DX\`")" 2
+for bad in 'merge | projects/p/tasks/t4.md | x | y' 'prom | projects/p/../p/tasks/t4.md | x | y' 'prom | /etc/hosts | x | y' 'answer | projects/p/tasks/t4.md | x | y'; do
+  printf '%s\n' "$bad" > "$TMP/bad"; bash "$R" --instance "$C" --extra "$TMP/bad" >/dev/null 2>&1
+  ok "a refused item ($bad): exit 5" "$?" 5
+done
+bash "$R" --instance "$C" --rows-only --extra "$TMP/extra" >/dev/null 2>&1; ok "--extra with --rows-only: exit 5" "$?" 5
+
 echo "== the pane parity fixture: write-snapshot.sh and needs-you-block.sh on one AWAITING.md =="
 NP="$(sed -n 's/^const NEEDS_PARITY = //p' "$REPO/plugin/hooks/tests/pane.test.ts")"
 P="$TMP/par"; mkdir -p "$P/.loopd" "$P/projects/alpha/tasks"; echo '{}' > "$P/instance.config.json"; echo '{}' > "$P/.loopd/SNAPSHOT.json"
 printf -- '---\ntype: Project\ntitle: Alpha\nstatus: active\n---\n' > "$P/projects/alpha/project.md"
-for t in 1 2 3; do printf -- '---\ntype: Task\ntitle: T%s\nstatus: draft\n---\n' "$t" > "$P/projects/alpha/tasks/task-00$t.md"; done
+for t in 1 2 3; do printf -- '---\ntype: Task\ntitle: T%s\nstatus: draft\nopen_questions:\n  - "Q1: x"\n---\n' "$t" > "$P/projects/alpha/tasks/task-00$t.md"; done
 cp "$NYB/parity.md" "$P/.loopd/AWAITING.md"
 ( cd "$P" && bash "$SC/write-snapshot.sh" --quiet )
 ok "the snapshot's items and all-at-once tokens are NEEDS_PARITY's" "$(python3 -c '
