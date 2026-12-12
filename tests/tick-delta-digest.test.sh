@@ -432,7 +432,7 @@ hrun() { local out rc; out="$(HW check 2>&1)"; rc=$?; printf 'rc:%s %s' "$rc" "$
 hcommit() { GIT -C "$H" add -A projects && GIT -C "$H" commit -qm "$1" && htick; }
 hidle() { hrun | cut -c1-10; }
 UNL() { printf 'rc:1 DELTA: projects/%s/project.md has a design.md task no project critique saw — step 2 owes one.' "$1"; }
-MOVED="rc:1 DELTA: the fingerprint moved —"
+MOVED="rc:1 DELTA: the fingerprint moved — pr"
 hpr
 ok "the first check has no record: exit 2"           "$(hrun | cut -c1-4)" "rc:2"
 HW record
@@ -453,7 +453,7 @@ ok "…and the unchanged PR is IDLE again"            "$(hidle)" "rc:0 IDLE:"
 ht ' --- rotated'
 ok "an answered hand-off is a DELTA before its commit" "$(hrun | cut -c1-10)" "rc:1 DELTA"
 GIT -C "$H" add -A projects && GIT -C "$H" commit -qm answered
-ok "…and after it"                                  "$(hrun)" "$MOVED"
+ok "…and after it"                                  "$(hrun)" "rc:1 DELTA: the fingerprint moved — head,task"
 ht; hcommit unanswered
 ok "…and the unanswered one is IDLE again"          "$(hidle)" "rc:0 IDLE:"
 
