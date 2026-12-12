@@ -3,7 +3,8 @@
 # ledger, task docs (a closed project's from git, lib/closed-tasks.sh), .loopd/citations/, the usage store, tick-reap.sh's AB_TICK_COST and the
 # PRs task docs name, read through gh into AB_PR_CACHE (frozen once merged or closed, at most
 # METRICS_GH_MAX_PRS reads a run, 20 when unset; 0 reads none and marks a due PR's figures
-# stale). Usage: metrics.sh <bundle-root>. Written only where SNAPSHOT.json exists and `board`
+# stale). Usage: metrics.sh <bundle-root>; `--window <from> <to> <bundle-root>` prints tokens per merged PR for tasks
+# reflected in [from, to) from METRICS.json and writes nothing (docs/metrics.md). Written only where SNAPSHOT.json exists and `board`
 # is not false; a failed gh read keeps the previous gh figures, marked stale. Atomic. One run a
 # root: a mkdir lock in AB_METRICS_RUN, waited on METRICS_LOCK_WAIT seconds (30 when unset),
 # taken over after 10 min. METRICS_NOW pins generated_at. Schema: docs/metrics.md.
@@ -17,6 +18,25 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/lib/closed-tasks.sh" || exit 2
 
 die() { echo "metrics: $2" >&2; exit "$1"; }
+if [ "${1:-}" = --window ]; then
+  [ "$#" -eq 4 ] || die 3 "usage: metrics.sh --window <from> <to> <bundle-root>"
+  ts_re='^[0-9]{4}-[0-9]{2}-[0-9]{2}(T[0-9]{2}:[0-9]{2}(:[0-9]{2})?Z)?$'
+  [[ $2 =~ $ts_re && $3 =~ $ts_re ]] || die 3 "usage: metrics.sh --window <from> <to> <bundle-root> (dates as YYYY-MM-DD[THH:MM[:SS]Z])"
+  [ -f "$4/instance.config.json" ] && [ -d "$4/$AB_DIR" ] || die 3 "not a bundle root: $4"
+  command -v jq >/dev/null 2>&1 || die 2 "jq not found"
+  jq -er --arg a "$2" --arg b "$3" '
+    def s: if test("T[0-9]{2}:[0-9]{2}Z$") then sub("Z$"; ":00Z") else . end;
+    def pp($t; $p): if $p == 0 then "-" else $t / $p | round end;
+    ($a | s) as $a | ($b | s) as $b
+    | [.tasks // {} | .[] | select(.reflected != null and .reflected >= $a and .reflected < $b)] as $r
+    | ($r | map(select(.tokens_from == "total"))) as $t
+    | def line: (map(.tokens) | add // 0) as $tok | (map(.merged_prs) | add // 0) as $p
+        | "tasks=\(length) merged_prs=\($p) tokens=\($tok) tokens_per_merged_pr=\(pp($tok; $p)) fix_rounds=\(map(.fix_rounds // 0) | add // 0)";
+    "window from=\($a) to=\($b) reflected=\($r | length) unmeasured=\(($r | length) - ($t | length)) \($t | line) generated_at=\(.generated_at)",
+    ($t | group_by(.project) | sort_by(-(map(.tokens) | add)) | .[] | "project \(.[0].project) \(line)")' "$4/$AB_METRICS" \
+    || die 2 "cannot read $AB_METRICS — run metrics.sh <bundle-root> first"
+  exit 0
+fi
 [ "$#" -eq 1 ] || die 3 "usage: metrics.sh <bundle-root>"
 root="$1"
 [ -f "$root/instance.config.json" ] && [ -d "$root/$AB_DIR" ] || die 3 "not a bundle root: $root"
