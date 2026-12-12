@@ -1084,8 +1084,9 @@ and ends the pass on it.
   messages) and `ctx_start`/`ctx_end` (input + cache_read + cache_write of the first and the
   last message; `<synthetic>` messages skipped, a zero context reads UNKNOWN and drops the
   breakdown). The breakdown is the tick session's own transcript; when the usage store answers,
-  `tokens` comes from the store and counts children too, so it can exceed input + cache_write +
-  output. `ticks.tsv` keeps `tokens` in column 2 and the breakdown in column 9. A role agent's numbers are on its
+  `tokens` comes from the store and counts children too, so the breakdown appends `children=N`
+  (input + cache_write + output of the `<session>/subagents/agent-*.jsonl` messages the parent
+  does not hold) and input + cache_write + output + children = `tokens`. `ticks.tsv` keeps `tokens` in column 2 and the breakdown in column 9. A role agent's numbers are on its
   task document as a `* DISPATCH` line instead (`project-manager.md` step 3).
 - **The tick's standing guardrails are its brief**, `skills/dispatch/tick-brief.md`, which
   `tick-spawn.sh` fills; `tests/tick-bg-session.test.sh` asserts each line reaches the
