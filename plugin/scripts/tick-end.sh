@@ -8,7 +8,8 @@
 #   written · 3 the commit failed, close line written · 4 a pull conflict, rebase aborted, not pushed · 5 the push
 #   was rejected twice · 6 the rest landed but a `partial:` line names a step that did not · 9 usage. Every
 #   `partial:` line is printed before any exit after the first step.
-# After a committed close whose facts name a merge, review-harvest.sh starts detached, never awaited, its exit ignored.
+# The close commits .loopd/review-ledger/ too unless the harvest lock is held; after a committed close whose facts name
+# a merge, review-harvest.sh starts detached, never awaited, its exit ignored.
 # record exit: 0 recorded or skipped · 2 not recorded, carry on · 9 usage. Reasoning: loopd-orchestration-cost-and-consistency/task-006.
 set -uo pipefail
 unset CDPATH
@@ -84,6 +85,8 @@ if [ "${#kb[@]}" -gt 0 ]; then
     esac
   fi
 fi
+[ -d "$inst/.loopd/.review-harvest.lock" ] || [ -z "$(git -C "$inst" status --porcelain -- .loopd/review-ledger 2>/dev/null)" ] \
+  || own+=(.loopd/review-ledger)
 out="$( cd "$inst" && bash "$HERE/commit-as.sh" project-manager "$msg" --stage -- "${own[@]}" 2>&1 )" \
   || { echo "tick-end: the commit failed — $(printf '%s' "$out" | tail -n1); $ledger holds the close line, uncommitted"; bail 3; }
 echo "committed: ${own[*]}"; committed=1
