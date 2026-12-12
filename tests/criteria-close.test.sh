@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # criteria-close.test.sh — plugin/scripts/criteria-close.sh and the core's criteria-owners on a fixture
-# bundle, `gh` stubbed: no interpreter or the flag off prints done; a verb exception holds; the incident
-# files four drafts once; an existing owner, an ownerless ✗ and two bodies that tick each other print
-# done; no criteria table writes one do entry, once, and its answer releases it; a failing add-task.sh
-# or nine missing owners print in-review. Section 0 runs anywhere; the rest needs a Python 3.15
-# (loopd-python): a named skip locally, a failure in CI.
+# bundle, `gh` stubbed: no interpreter or the flag off prints done, a resolver exit other than 3 is
+# recorded; a verb exception holds; the incident files four drafts once; an existing owner, an ownerless
+# ✗ and two bodies that tick each other print done; no criteria table writes one do entry, once, and its
+# answer releases it; a failing add-task.sh or nine missing owners print in-review. Section 0 runs
+# anywhere; the rest needs a Python 3.15 (loopd-python): a named skip locally, a failure in CI.
 # Exit: 0 all pass · 1 one failed · 2 no fixture. Reasoning: loopd-core/task-034, task-037.
 set -uo pipefail
 
@@ -74,6 +74,12 @@ stub 'exit 3'; copy
 ok "loopd-python failing prints done" "$out|$rc" "done|0"
 ok "…with one stderr line" "$(grep -c . "$TMP/err")|$(grep -c 'no Python 3.15' "$TMP/err")" "1|1"
 ok "…and files nothing" "$(drafts)|$(q1)|$(git -C "$B" status --porcelain | grep -c .)" "0|0|0"
+ok "…and records no resolver failure" "$(cat "$B"/.loopd/.core-diff/*.jsonl 2>/dev/null | grep -c '"k":"resolver"')" "0"
+stub 'exit 2'; copy
+ok "loopd-python exiting 2 prints done, one stderr line" "$out|$rc|$(grep -c . "$TMP/err")" "done|0|1"
+ok "…and records resolver exit 2 for criteria-close.sh" \
+  "$(cat "$B"/.loopd/.core-diff/*.jsonl 2>/dev/null | grep '"k":"resolver","exit":2,' | grep -c '"script":"scripts/criteria-close.sh"')" "1"
+ok "…filing nothing" "$(drafts)|$(q1)|$(git -C "$B" status --porcelain | grep -c .)" "0|0|0"
 flag off; close
 ok "core.criteria-owners off prints done" "$out|$rc" "done|0"
 ok "…with one stderr line, filing nothing" "$(grep -c . "$TMP/err")|$(drafts)|$(q1)" "1|0|0"

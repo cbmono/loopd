@@ -2,7 +2,8 @@
 # criteria-close.sh <task-doc> [--instance <bundle>] — step 5's call before it writes `done`: the core's
 # read-only `criteria-owners` resolves the ✗ criteria of the task's merged PRs; prints the status to write.
 #   an open `criteria owners unknown` do entry → `in-review`, before the core · core.criteria-owners `off`
-#   or no Python 3.15 → `done`, one stderr line · verb 0 → `done` · 1 → one draft per missing owner
+#   or no Python 3.15 → `done`, one stderr line (a loopd-python exit other than 3 is also recorded through
+#   core-shadow.sh resolver) · verb 0 → `done` · 1 → one draft per missing owner
 #   (add-task.sh --as project-manager --no-push), then `done`, or `in-review` if add-task.sh fails
 #   · anything else, or over MAX_DRAFTS owners → one `Q<n>: do:` entry, then `in-review`; once that
 #   entry is answered, `done` with one stderr line and no second entry.
@@ -35,7 +36,10 @@ q="$(bash "$HERE/fold-answers.sh" --list "$TASK" open_questions 2>/dev/null |
 if [ "$(bash "$HERE/core-shim.sh" --instance "$inst" --flag criteria-owners 2>/dev/null)" = off ]; then
   echo "criteria-close: core.criteria-owners is off; ✗ owners not checked" >&2; echo done; exit 0
 fi
-if ! py="$("$HERE/loopd-python" 2>/dev/null)" || [ ! -f "$HERE/../core/__main__.py" ]; then
+py="$("$HERE/loopd-python" 2>/dev/null)"; found=$?
+if [ "$found" -ne 0 ] || [ ! -f "$HERE/../core/__main__.py" ]; then
+  [ "$found" -eq 0 ] || [ "$found" -eq 3 ] ||
+    bash "$HERE/core-shadow.sh" "$inst" scripts/criteria-close.sh resolver "$found" </dev/null >/dev/null 2>&1
   echo "criteria-close: no Python 3.15 (loopd-python); ✗ owners not checked" >&2; echo done; exit 0
 fi
 "$py" -I -X "pycache_prefix=${XDG_CACHE_HOME:-${HOME:-}/.cache}/loopd/pycache" "$HERE/../core" \
