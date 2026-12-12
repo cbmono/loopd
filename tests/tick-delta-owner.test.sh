@@ -108,7 +108,7 @@ ok "its PR is read" "$(n "^pr $URL/2 ")" 1
 ok "a done task's worktree owes a reclaim" "$(n '^reclaim owed projects/pb/tasks/task-002-done.md')" 1
 ok "an all-terminal project is close due" "$(n '^close due projects/pc/project.md')" 1
 ok "steps 4, 5 and 6 are named" "$(grep '^steps:' <<<"$D" | grep -oE 'step-[456]' | tr '\n' ' ')" "step-4 step-5 step-6 "
-ok "check is a DELTA" "$(run)" "rc:1 DELTA: proje"
+ok "check is a DELTA, the reclaim owed first while the gone line defers (D2)" "$(run)" "rc:1 DELTA: a don"
 
 echo "== another owner's in-flight task is dropped from the walk =="
 owners "$THEM"; rec; D="$(dig)"
