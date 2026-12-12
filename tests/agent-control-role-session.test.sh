@@ -150,9 +150,13 @@ run bg-pm-tick "$S6" p1 "$PM" Bash "bash /p/scripts/tick-end.sh close --summary 
 run bg-pm-tick "$S6" p1 "$PM" Bash "bash /p/scripts/tick-end.sh close --summary \"\$(make test)\"" "$INST"; ok "past the cap: a substitution in the summary denied" "$(verdict)" deny
 run bg-pm-tick "$S6" p1 "$PM" Bash "bash /p/scripts/tick-lock.sh release" "$INST"; ok "past the cap: any other script denied" "$(verdict)" deny
 run bg-pm-tick "$S6" p1 "$PM" Edit "$TASKDOC" "$INST"; ok "past the cap: Edit denied" "$(verdict)" deny
-ML="$(printf '%s \\\n  %s \\\n  %s' "/p/scripts/tick-end.sh close --tick 2026-12-11T00:00:00Z --summary \"refined task-1; dispatched task-2\"" \
-  '--message "chore(tick): close 2026-12-11T00:00:00Z" --tokens 10 --tools 2 --duration-ms 30' '-- projects/p/tasks/task-001.md AWAITING.md')"
+ML="$(awk '/^ *```bash$/ { b = 1; next } b && /^ *```$/ { if (m) exit; b = 0 } b && /tick-end\.sh close/ { m = 1 } b && m' "$REPO/plugin/agents/project-manager.md" \
+  | sed -e 's/^   //' -e 's/<the <ts> step 0 printed>/2026-12-11T00:00:00Z/' -e 's/<[^<>]*>\.\.\./AWAITING.md/' -e 's/<[^<>]*>/v1/g')"
+ok "project-manager.md's close: multi-line, placeholders filled" "$(printf '%s\n' "$ML" | awk 'END { print (NR > 1) }')$(printf '%s' "$ML" | grep -c '[<>]')" 10
 run bg-pm-tick "$S6" p1 "$PM" Bash "$ML" "$INST"; ok "past the cap: project-manager.md's multi-line close allowed" "$(verdict)" allowed
+run bg-pm-tick "$S6" p1 "$PM" Bash "$(printf '/p/scripts/tick-end.sh clo\\\nse --summary x')" "$INST"
+ok "past the cap: a continuation inside a word joins it, as bash does" "$(verdict)" allowed
+run bg-pm-tick "$S6" p1 "$PM" Bash "$(printf 'cd\\\nk deploy')" "$INST"; ok "past the cap: cd⏎k deploy (bash runs cdk deploy) denied" "$(verdict)" deny
 run bg-pm-tick "$S6" p1 "$PM" Bash "$(printf '/p/scripts/tick-end.sh close --summary x \\\n  && make test')" "$INST"
 ok "past the cap: a continuation chaining more work denied" "$(verdict)" deny
 run bg-pm-tick "$S6" p1 "$PM" Bash "$(printf '/p/scripts/tick-end.sh close --summary x\\\\\nmake test')" "$INST"
