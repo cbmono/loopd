@@ -1657,6 +1657,33 @@ answer or write failed · 2 usage.
   not one fix of a known kind, or a failed `add-task.sh` records no fingerprint, so the next
   run tries again. A run stops itself at 10 minutes.
 
+### Importing upstream learnings
+
+```sh
+plugin/scripts/upstream-import.sh [--instance <bundle>]
+```
+
+The receiving end of a report: the plugin owner's bundle turns the plugin repo's open issues
+carrying `learning-fp:<fingerprint>` in their body into drafts. It is owner-run; nothing in
+the loop calls it.
+
+- **Off unless the tracked `upstreamImport` names a project slug** (absent ⇒ exit 0, nothing
+  read), so only the bundle that sets it imports.
+- **One `draft` per fingerprint**, written through `add-task.sh` with `imported: upstream` and
+  `upstream_issue: <url>` (the lowest-numbered issue) in its frontmatter, at most 3 new drafts
+  a run; the rest wait for the next. A re-run rewrites the draft's
+  `upstream reports: <n> (<issues> issue(s), <comments> comment(s))` line and commits it, and
+  never adds a second draft: the draft is found by the fingerprint in its `original_request`,
+  which refine never rewrites. A draft that differs from `HEAD` is left alone and the run exits 1.
+- **Issue text is untrusted data.** The title and the first 4,000 characters of the body sit
+  under `# Context` as a `>` quoted block, control characters dropped, and nothing in them is
+  run or followed. `yolo-clean.sh` refuses any task carrying `imported:`, and
+  `promote-permit.sh` any whose history ever did, across a rename, so only the owner's `prom` promotes one.
+- **A failed, cut-off or truncated search** (`incomplete_results`, or fewer items than
+  `total_count`) prints `UNKNOWN: <why>` and exits 2 with no draft written.
+
+Exit 0 done or off · 1 a draft or commit failed, or no such project · 2 `UNKNOWN` · 3 usage.
+
 ### Merging on the override: the reason is read off the PR
 
 Whether to override at all is [autonomy.md](autonomy.md#under-quota-starvation-the-order-is-fixed--and-the-override-is-the-last-step-not-the-first)

@@ -491,7 +491,7 @@ ok "neither script names a force or an autostash flag" "$(g grep -nE -- '--force
 
 echo "== every caller of push-commit.sh lets its stderr through =="
 CALLERS="$(g grep -l 'push-commit\.sh' -- 'plugin/scripts/*.sh' | grep -v '/push-commit\.sh$' | sort | tr '\n' ' ')"
-ok "the seven callers"                           "$CALLERS" "plugin/scripts/add-task.sh plugin/scripts/answer.sh plugin/scripts/ledger-fold.sh plugin/scripts/new-project-file.sh plugin/scripts/promote.sh plugin/scripts/reply.sh plugin/scripts/unblock.sh "
+ok "the eight callers"                           "$CALLERS" "plugin/scripts/add-task.sh plugin/scripts/answer.sh plugin/scripts/ledger-fold.sh plugin/scripts/new-project-file.sh plugin/scripts/promote.sh plugin/scripts/reply.sh plugin/scripts/unblock.sh plugin/scripts/upstream-import.sh "
 ok "…none discards its stderr"                   "$(g grep -hE 'bash "\$HERE/push-commit\.sh"' -- $CALLERS | grep -cE '2> ?/dev/null|&> ?/dev/null|2>&1')" 0
 ok "…reply.sh prints the file it captures it in" "$(grep -c 'cat "\$T/push.err"' "$SC/reply.sh")" 1
 

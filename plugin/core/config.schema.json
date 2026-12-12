@@ -51,6 +51,8 @@
       "doc": {"absent": "**ask** — `review-causes.sh` queues each loopd-generic cluster as a `report` row; `off` queues and posts nothing", "note": "what leaves the bundle is a policy both clones must agree on"}},
     "upstreamWeeklyCap": {"type": ["integer"], "absent": 1, "file": "tracked", "seeded": false,
       "doc": {"absent": "**1** issue or comment per bundle per ISO week; over it `report-upstream.sh` posts nothing and the row waits"}},
+    "upstreamImport": {"type": ["string"], "absent": null, "file": "tracked", "seeded": false,
+      "doc": {"absent": "**off** — `upstream-import.sh` reads nothing; a project slug is where it imports the plugin repo's `learning-fp` issues as drafts", "note": "only the plugin owner's bundle sets it"}},
     "awaiting": {"type": ["boolean"], "absent": true, "file": "tracked",
       "doc": {"absent": "**on** — `.loopd/AWAITING.md` is created on any stamp that finds it missing"}},
     "board": {"type": ["boolean"], "absent": true, "file": "tracked",

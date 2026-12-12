@@ -159,6 +159,7 @@ tick-spawn.sh writing starts a claude --bg session
 tick-wanted.sh writing writes the .tick-wanted marker under the tick-cost directory
 unblock.sh writing commits and pushes a task doc
 update-plugin.sh writing updates the installed plugin outside the bundle
+upstream-import.sh writing writes draft tasks through add-task.sh and commits their report counts
 validate-baseline.sh read-only
 validate-bundle.sh writing reaches build-kb-index.sh, which regenerates knowledge/index.md; --write-baseline writes the baseline
 verified-facts.sh writing fetches into the product clone outside the bundle

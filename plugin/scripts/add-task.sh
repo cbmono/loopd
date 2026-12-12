@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 #
 # add-task.sh — write the next draft task into one open project, shaped like a seed task.
-#   Usage: add-task.sh [--instance DIR] [--as <role>] [--no-push|--no-commit] [--imported <source>] <project-slug> <description | --text-file <f>> [kind=<build|research>]
+#   Usage: add-task.sh [--instance DIR] [--as <role>] [--no-push|--no-commit] [--imported <source>] [--imported-from <issue-url> --context-file <f>] <project-slug> <description | --text-file <f>> [kind=<build|research>]
 #
 # kind and target_repo come from project.md; the description (or the file's text) is original_request.
 # --as commits as that role (default human); --no-push commits only, no push or snapshot (the tick's call); --no-commit
 # writes only (review-propose.sh); --imported writes `imported: <source>`, which yolo-clean.sh refuses.
+# --imported-from writes `imported: upstream` and `upstream_issue:`, and appends the file under # Context (upstream-import.sh).
 # Exit: 0 written, committed and pushed (or no origin) · 1 empty description · 2 usage or I/O
 #       3 slug is not one folder name · 4 written, but the commit or push failed · 5 no such project
 #       6 project is done · 7 kind= differs from the project · 8 failed validate-bundle.sh, removed
-# Reasoning: prefer-tasks-in-open-projects/task-001, task-003.
+# Reasoning: prefer-tasks-in-open-projects/task-001, task-003; learn-from-pr-reviews/task-006.
 set -uo pipefail
 unset CDPATH
 
@@ -17,7 +18,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '4p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "add-task: python3 is required" >&2; exit 2; }
 
-inst="."; role=human; push=1; commit=1; imported=""
+inst="."; role=human; push=1; commit=1; imported=""; from=""; ctx=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || usage; inst="$2"; shift 2 ;;
@@ -25,10 +26,13 @@ while [ $# -gt 0 ]; do
     --no-push) push=0; shift ;;
     --no-commit) commit=0; shift ;;
     --imported) [ $# -ge 2 ] && [[ "$2" =~ ^[a-z][a-z0-9-]*$ ]] || usage; imported="$2"; shift 2 ;;
+    --imported-from) [ $# -ge 2 ] && [[ "$2" =~ ^https://[A-Za-z0-9./_-]+$ ]] || usage; from="$2"; shift 2 ;;
+    --context-file) [ $# -ge 2 ] && [ -f "$2" ] && [ -r "$2" ] || usage; ctx="$2"; shift 2 ;;
     *) break ;;
   esac
 done
-[ $# -ge 2 ] || usage
+[ $# -ge 2 ] && { [ -n "$from" ] || [ -z "$ctx" ]; } && { [ -z "$from" ] || [ -n "$ctx" ]; } || usage
+[ -z "$from" ] || { [ -z "$imported" ] || [ "$imported" = upstream ] || usage; imported=upstream; }
 slug="$1"; shift; want=""
 if [ "$1" = "--text-file" ]; then
   [ $# -ge 2 ] || usage
@@ -47,9 +51,9 @@ inst="$(cd "$inst" && pwd -P)"
 [[ "$slug" =~ ^[A-Za-z0-9._-]+$ ]] && [ "$slug" != . ] && [ "$slug" != .. ] ||
   { echo "add-task: '$slug' is not a project folder name" >&2; exit 3; }
 
-made="$(python3 - "$inst/projects/$slug" "$desc" "$want" "$imported" <<'PY'
+made="$(python3 - "$inst/projects/$slug" "$desc" "$want" "$imported" "$from" "$ctx" <<'PY'
 import datetime, glob, json, os, re, sys
-base, desc, want, imported = sys.argv[1:5]
+base, desc, want, imported, src, ctx = sys.argv[1:7]
 def out(code, msg):
     print("add-task: " + msg, file=sys.stderr); sys.exit(code)
 if not os.path.isdir(base):
@@ -82,13 +86,15 @@ q = lambda v: json.dumps(v, ensure_ascii=False)
 repo = field("target_repo")
 extra = ("target_repo: %s\npr: []\n" % repo if repo else "pr: []\n") if kind == "build" else "artifacts: []\n"
 extra += "imported: %s\n" % imported if imported else ""
+extra += "upstream_issue: %s\n" % src if src else ""
+more = "\n" + open(ctx, encoding="utf-8").read() if ctx else ""
 os.makedirs(os.path.join(base, "tasks"), exist_ok=True)
 path = os.path.join(base, "tasks", tid + ".md")
 with open(path, "x", encoding="utf-8") as fh:
     fh.write("---\ntype: Task\ntitle: %s\ndescription: %s\nkind: %s\nstatus: draft\nassignee:\n"
              "original_request: %s\nacceptance_criteria: []\nopen_questions: []\n%stimestamp: %s\n---\n\n"
              "# Context\n\nAdded to this project by /loopd:add-task. The project manager refines it;\n"
-             "only a person promotes it.\n" % (q(title), q(one), kind, q(one), extra, ts))
+             "only a person promotes it.\n%s" % (q(title), q(one), kind, q(one), extra, ts, more))
 print(tid)
 PY
 )"; rc=$?
