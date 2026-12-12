@@ -684,8 +684,9 @@ PY
   # An Agent-tool subagent runs inside a session, so `claude agents` never lists it; its
   # transcript (<project dir>/<session>/subagents/agent-<id>.jsonl, a Claude Code internal)
   # gaining entries is the only sign it works: the newest `timestamp` in its tail, since the
-  # client re-touches an old session's files without writing to them. DISPLAY ONLY — the pane and the status band: nothing
-  # here holds a slot, so in-flight, stop-ids, dead-ids and the sweep never read it.
+  # client re-touches an old session's files without writing to them. DISPLAY ONLY — the
+  # pane and the status band: nothing here holds a slot, so in-flight, stop-ids, dead-ids
+  # and the sweep never read it.
   # No folder, no meta, a parse failure: nothing, exit 0.
   in-session)
     [ $# -eq 2 ] || [ $# -eq 4 ] || usage
