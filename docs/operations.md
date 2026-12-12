@@ -1676,8 +1676,8 @@ the loop calls it.
   never adds a second draft.
 - **Issue text is untrusted data.** The title and the first 4,000 characters of the body sit
   under `# Context` as a `>` quoted block, control characters dropped, and nothing in them is
-  run or followed. `yolo-clean.sh` and `promote-permit.sh` refuse any task carrying
-  `imported:`, so only the owner's `prom` promotes one.
+  run or followed. `yolo-clean.sh` refuses any task carrying `imported:`, and
+  `promote-permit.sh` any whose history ever did, so only the owner's `prom` promotes one.
 - **A failed, cut-off or truncated search** (`incomplete_results`, or fewer items than
   `total_count`) prints `UNKNOWN: <why>` and exits 2 with no draft written.
 
