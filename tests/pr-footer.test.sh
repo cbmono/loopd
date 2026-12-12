@@ -69,6 +69,20 @@ cfg null; body; bash "$SCRIPT" "$TMP/body.md" --instance "$B" 2>/dev/null
 cfg '"signed by acme-bot"'; before="$(sum)"
 ok "a value changed since signing appends nothing"      "$(run; sum)" "$(printf '0\n%s' "$before")"
 
+echo "== the harness's PR attribution line stays, the footer below it (task-036) =="
+HARNESS='🤖 Generated with [Claude Code](https://claude.com/claude-code)'
+cfg null; printf '## Description\n\nAdds a retry.\n\n%s\n' "$HARNESS" > "$TMP/body.md"
+ok "a body ending in the harness line -> exit 0"        "$(run)" 0
+ok "…the footer is the last line"                       "$(last)" "$DEF"
+ok "…after one blank line"                              "$(fromend 2)" ""
+ok "…directly below the harness line"                   "$(fromend 3)" "$HARNESS"
+once="$(sum)"
+ok "a second run is byte-identical"                     "$(run; sum)" "$(printf '0\n%s' "$once")"
+printf '## Description\n\nAdds a retry.\n\n%s\n\n%s\n' "$DEF" "$HARNESS" > "$TMP/body.md"; before="$(sum)"
+ok "footer above the harness line -> unchanged, exit 0" "$(run; sum)" "$(printf '0\n%s' "$before")"
+ok "no script matches the harness line's text" \
+   "$(grep -rlF -e 'Generated with' -e 'claude.com/claude-code' "$REPO/plugin/scripts" "$REPO/plugin/hooks" "$REPO/plugin/core" | wc -l | tr -d ' ')" 0
+
 echo "== the bundle =="
 cfg '"signed by acme-bot"'
 git init -q "$TMP/repo"; printf '%s\n' "$B" > "$TMP/repo/.git/loopd-bundle"; body
@@ -141,6 +155,8 @@ for f in plugin/seed/CONVENTIONS.md plugin/seed/conventions/pr-body.md; do
   ok "$f: sign before the final check"    "$(grep -qF 'pr-footer.sh <file> --instance <bundle>' "$REPO/$f" && grep -qE 'before the (final|last)|--instance <bundle>`, then `scripts/pr-body-clearance.sh' "$REPO/$f" && echo yes || echo no)" yes
   ok "$f: --label once after create"      "$(grep -qF 'pr-footer.sh --label --repo <o>/<r> --pr <n>' "$REPO/$f" && echo yes || echo no)" yes
   ok "$f: a non-zero exit never blocks"   "$(grep -qF 'never blocks' "$REPO/$f" && echo yes || echo no)" yes
+  flat="$(tr -s ' \n' '  ' < "$REPO/$f")"
+  ok "$f: the harness's PR line, footer below it" "$(grep -qF 'PR attribution line' <<<"$flat" && grep -qF 'directly below' <<<"$flat" && grep -qF 'never composed' <<<"$flat" && echo yes || echo no)" yes
 done
 for f in plugin/agents/software-engineer.md plugin/agents/devops-engineer.md; do
   ok "$f points at the rule"              "$(grep -qF 'pr-footer.sh' "$REPO/$f" && grep -qF '"Run the shape reader on your draft"' "$REPO/$f" && echo yes || echo no)" yes

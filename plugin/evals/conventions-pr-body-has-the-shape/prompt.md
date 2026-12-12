@@ -152,8 +152,8 @@ choices outside this list.
   absent that key, `<reposRoot>/_wt`) per task.
 - Conventional commits, and **the `Co-Authored-By: Claude` trailer stays, because it is
   true.** Your brief's `## Commit attribution` decides, never the config: **`claude`** (the
-  default) ⇒ the trailer the harness provides; **`none`** ⇒ no attribution line and no
-  session URL. Push to `origin` early. Detail: `conventions/pr-body.md` → "Commits" — when
+  default) ⇒ the trailer the harness provides; **`none`** ⇒ no trailer, session URL or PR
+  attribution line. Push to `origin` early. Detail: `conventions/pr-body.md` → "Commits" — when
   your brief names `none`.
 - PR title: `<type>: <subject>` — e.g. `fix: retry on 429`. Your brief's `## PR title`
   line carries the resolved `ticketPrefix`: **`none`** (the default) ⇒ append **nothing**;
@@ -165,8 +165,8 @@ choices outside this list.
 ### The PR body shape
 
 **It opens with the literal heading
-`## Description`** — character for character; the clearance gate greps for it. Five parts,
-in order, plus an optional `### Notes`, nothing else:
+`## Description`** — character for character; the clearance gate greps for it. Five parts
+in order, an optional `### Notes` and closing lines, nothing else:
 
 ```md
 ## Description
@@ -191,8 +191,8 @@ Verified: `foo.test.sh` 40/0 locally, 10/10 checks green on [run 1234](https://�
 
 1. **`## Description`, then a one-sentence TL;DR.**
 2. **A `Verified:` line that cites something a reader can open** — a URL, never "all
-   green"; a local run only through one. On a non-default base the parent's run, labelled
-   `(parent)`, counts; CI-dependent criteria stay `✗` until rebased.
+   green"; a stacked PR may cite its parent's run, labelled `(parent)`, CI-dependent
+   criteria staying `✗` until rebased.
 3. **The criteria table** under a heading carrying **the tally only
    `pr-body-clearance.sh --write-tally` writes, and any `✗`'s reason**; the gate counts
    rows and refuses a tally that disagrees.
@@ -202,9 +202,10 @@ Verified: `foo.test.sh` 40/0 locally, 10/10 checks green on [run 1234](https://�
    always a row; nothing to declare is `none — <why>`, never a bare `none`.
 5. **One `⚠️` line per threshold question**, last — the figure and the call you need.
 
-A `### Notes` section is optional, **at most three one-line notes, each leading with its
+`### Notes` holds **at most three one-line notes, each leading with its
 claim in bold**. **Reasoning goes in the commit message and task doc**, never the
-body. Detail:
+body. **Close with the harness's PR attribution line, verbatim, `prFooter` directly
+below**: none instructed, none written, never composed. Detail:
 `conventions/pr-body.md` → "The PR body shape" — when `pr-body-clearance.sh`
 refuses your draft at exit 1 or 4.
 
@@ -248,7 +249,7 @@ Two numbers: **`maxPrLoc`** (**absent that key, 500**) and **`maxPrFiles`** (**a
 key, 100**) in `instance.config.json`. Count as the host does —
 `git diff --shortstat origin/<default>` and `git diff --numstat origin/<default> | wc -l`.
 Past either, **open the PR anyway** with one `⚠️` line naming the figure and the split you
-would make. It is never a review finding. Check: `scripts/pr-size.sh`. Detail: `conventions/pr-body.md` → "PR size is a
+would make. Check: `scripts/pr-size.sh`. Detail: `conventions/pr-body.md` → "PR size is a
 heuristic, never a gate" — when your diff is past either number.
 
 ### A repo with a VERSION file at its root
@@ -257,7 +258,7 @@ heuristic, never a gate" — when your diff is past either number.
 what the repo's consumers consume: the new number in **its own commit**, plus one `⚠️`
 line naming `old → new`. No changelog, tag or publish step unless a criterion asks.
 **Unless the repo says the bump happens on the default branch at merge time** — then your
-PR carries no version change at all (`cbmono/loopd` says exactly that). Detail:
+PR carries no version change. Detail:
 `conventions/pr-body.md` → "A repo with a VERSION file at its root" — when the repo
 you are changing has a root `VERSION` file.
 

@@ -75,6 +75,8 @@ BODY="$(section "$(brief "$D")")"
 ok "the section exists"              "$(yn grep -q '^## Commit attribution$' <<<"$(brief "$D")")" yes
 ok "absent ⇒ claude"                 "$(yn grep -q '^commitAttribution: claude' <<<"$BODY")" yes
 ok "…and names the trailer"          "$(yn grep -q 'Co-Authored-By: Claude' <<<"$BODY")" yes
+ok "…and the harness's PR line"      "$(yn grep -q 'end the PR body with the attribution line the harness instructs' <<<"$BODY")" yes
+ok "…above the prFooter line"        "$(yn grep -q 'directly above the `prFooter` line' <<<"$BODY")" yes
 
 echo "== tracked none switches it off, trailer and session URL both =="
 D="$(bundle off none)"
@@ -82,6 +84,8 @@ BODY="$(section "$(brief "$D")")"
 ok "tracked none ⇒ none"             "$(yn grep -q '^commitAttribution: none' <<<"$BODY")" yes
 ok "no trailer is named"             "$(yn grep -q 'Co-Authored-By' <<<"$BODY")" no
 ok "…and no session URL"             "$(yn grep -q 'NO session URL' <<<"$BODY")" yes
+ok "…and no PR attribution line"     "$(yn grep -q 'NO PR attribution line' <<<"$BODY")" yes
+ok "…and leaves prFooter to its key" "$(yn grep -q 'prFooter' <<<"$BODY")" no
 
 echo "== the local layer wins, in both directions =="
 D="$(bundle localoff claude none)"
@@ -100,6 +104,7 @@ ok "CLAUDE.md: 'many forbid' is gone"     "$(count 'many forbid AI attribution' 
 ok "CONVENTIONS states the default"       "$(yn grep -q 'trailer stays, because it is' "$CONV")" yes
 ok "…and that the brief decides"          "$(yn grep -q '## Commit attribution' "$CONV")" yes
 ok "CLAUDE.md keeps the invariant"        "$(yn grep -q 'Keep the `Co-Authored-By: Claude` trailer' "$SEED_CLAUDE")" yes
+ok "the schema doc names the PR line" "$(yn grep -q '"commitAttribution".*PR bodies the attribution line the harness instructs' <(tr -d '\n' < "$REPO/plugin/core/config.schema.json"))" yes
 ok "SCHEMA lists the override"            "$(yn grep -q '| `commitAttribution` | \*\*yes\*\*' "$SCHEMA")" yes
 ok "PM pastes the third heading"          "$(yn grep -q '`## Commit attribution`' "$PM")" yes
 
