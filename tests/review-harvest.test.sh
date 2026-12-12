@@ -3,7 +3,8 @@
 # review-harvest.test.sh — plugin/scripts/review-harvest.sh (learn-from-pr-reviews/task-001) against a gh stub
 # serving fixtures: a row each for a review body, an inline and an issue comment; triggers, empty approvals,
 # CodeRabbit boilerplate and repeats dropped; qa typed by its trailer, never a CodeRabbit quote of it; the lock,
-# a re-run, the cursor after a failed shard write, the 50-PR, 4,000-character, text-cache and time bounds.
+# a re-run, the cursor after a failed shard write, the 50-PR, 4,000-character, text-cache and time bounds. No claude on
+# PATH, as in CI: the labeller it runs after (review-label.test.sh) labels nothing here.
 set -uo pipefail
 unset CDPATH
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -31,7 +32,8 @@ case "$ep" in
 esac
 STUB
 chmod +x "$TMP/bin/gh"
-export STUB_DIR="$TMP" PATH="$TMP/bin:$PATH"
+ln -s "$(command -v jq)" "$TMP/bin/jq"
+export STUB_DIR="$TMP" PATH="$TMP/bin:$(printf '%s' "$PATH" | tr ':' '\n' | while IFS= read -r d; do [ -x "$d/claude" ] || printf '%s:' "$d"; done | sed 's/:$//')"
 
 fx() { printf '%s\n' "$2" > "$TMP/fix/$(printf '%s' "$1" | tr / _).json"; }
 u() { printf '{"login":"%s","type":"%s","email":"%s@example.com"}' "$1" "${2:-User}" "$1"; }
