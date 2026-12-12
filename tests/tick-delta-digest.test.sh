@@ -107,8 +107,10 @@ ok "…its in-progress task, status unchanged"     "$(printf '%s\n' "$D" | grep 
 ok "…its in-review task, status unchanged"       "$(printf '%s\n' "$D" | grep -c 'held/tasks/rev.md status=in-review')" 1
 ok "…and the digest calls its gone session unmonitored" "$(printf '%s\n' "$D" | grep -cx 'unmonitored projects/held/tasks/run.md gone')" 1
 ok "…and its PR is still read from the host"     "$(printf '%s\n' "$D" | grep -c 'pr https://github.com/example-org/example-repo/pull/8 OPEN fed4321 NONE')" 1
+ok "check is DELTA, never IDLE, on a new gone line in a paused project (loopd#480)" "$(crun check)" "rc:1 DELTA: proje"
 CLW record
-ok "check is DELTA, never IDLE, while an agent runs in a paused project" "$(crun check)" "rc:1 DELTA: proje"
+ok "…its repeat defers (D2)" "$(crun check)" "rc:0 IDLE: finger"
+ok "…and 3600 s on, it is a DELTA again" "$(TICK_DELTA_NOW="$(( $(date +%s) + 3600 ))" crun check)" "rc:1 DELTA: proje"
 rm -rf "$INST/projects/held" "$GHDIR/8"; GIT -C "$INST" add -A && GIT -C "$INST" commit -qm unheld
 WITH record
 

@@ -30,6 +30,7 @@ chk() { # [env...] -> "rc:<n> <first line>"
   printf 'rc:%s %s' "$rc" "$(head -1 <<<"$out")"
 }
 nocl() { env PATH="$NOCL" GHDIR="$GHDIR" "$SH" "$@" --instance "$INST" 2>&1; }
+nchk() { local out rc; out="$(nocl check)"; rc=$?; printf 'rc:%s %s' "$rc" "$(head -1 <<<"$out")"; }
 later() { echo "TICK_DELTA_NOW=$(( $(date +%s) + ${1:-3600} ))"; }
 gone() { printf '%s working\n' "$S1" > "$CLDIR/states"; }
 S1=11111111-aaaa-bbbb-cccc-000000000001
@@ -84,7 +85,7 @@ ok "sessions-unavailable -> gone wakes"                   "$(chk | why)" gone
 CLW record >/dev/null 2>&1; t7 ""; nocl digest >/dev/null; nocl record >/dev/null
 ok "…a no-session record defers"                          "$(nocl check | cut -c1-5)" "IDLE:"
 t7 "$SG"
-ok "no-session -> sessions-unavailable wakes"             "$(nocl check | head -1 | sed 's/^/rc:1 /' | why)" sessions-unavailable
+ok "no-session -> sessions-unavailable wakes"             "$(nchk | why)" sessions-unavailable
 
 echo "== a deferred line beside a due step-4 hold is a DELTA naming the hold =="
 gone; t7 "$SG" "$PR7"; CLW record >/dev/null 2>&1
