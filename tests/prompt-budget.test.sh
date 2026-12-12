@@ -42,6 +42,7 @@ plugin/skills/init/SKILL.md                    9047   9952
 plugin/skills/metrics/SKILL.md                 1695   1865
 plugin/skills/new-project/SKILL.md            43217  47539
 plugin/skills/prune-wt/SKILL.md                2255   2481
+plugin/skills/report-upstream/SKILL.md        1783   1962
 plugin/skills/update/SKILL.md                  2791   3071
 plugin/skills/welcome/SKILL.md                 4399   4839
 plugin/skills/whats-up/SKILL.md                2593   2853

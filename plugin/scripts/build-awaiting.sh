@@ -756,6 +756,17 @@ for m in "$inst/$AB_GATE_MERGES"/*; do
     "the loop merged this gate-file PR at ${ghead:0:7} (recommended: read it before \`/loopd:update\` installs it)"
 done
 
+# A `👉 report` row per loopd-generic cause review-causes.sh queued (D13): never a question, so no yolo tick answers it.
+UPQ=.loopd/review-ledger/upstream-pending.txt
+if [ -s "$inst/$UPQ" ] && [ "$(bash "$HERE/resolve-config.sh" --instance "$inst" upstreamLearnings 2>/dev/null)" != off ]; then
+  while IFS=$'\t' read -r ufp ucat _; do
+    [[ "$ufp" =~ ^[0-9a-f]{12}$ ]] && [[ "$ucat" =~ ^[a-z-]+$ ]] || continue
+    add_node "$inst/$UPQ" "/$UPQ" upstream
+    add "👉" report "" "report to loopd? $ucat" "/$UPQ" \
+      "a review cause seen across PRs here, maybe in other installations too · \`/loopd:report-upstream $ufp\` shows the exact text before anything is posted (no recommendation)"
+  done < <(awk -F'\t' '!s[$1]++' "$inst/$UPQ")
+fi
+
 order_rows() { # -> row indexes, one per line, in render order
   local i
   { printf '%s' "$node_lines"

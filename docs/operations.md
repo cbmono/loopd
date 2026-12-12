@@ -11,7 +11,7 @@ board. Procedures here; the reasoning behind each one is linked.
 
 | Half | What it carries | Scope | Installed / refreshed by |
 |---|---|---|---|
-| the **plugin** (`loopd`) | every slash command — `/loopd:dispatch`, `:dispatch-pass`, `:new-project`, `:add-task`, `:close-project`, `:answer`, `:board`, `:fanout`, `:handoff`, `:init`, `:update`, `:prune-wt`, `:welcome`, `:whats-up`, `:metrics` — the two `PreToolUse` enforcement hooks (`deny-destructive.sh`, `agent-control.sh`), and the role agents | **per machine**, once, for every bundle on it | `/plugin marketplace add cbmono/loopd`, then `/plugin install loopd@loopd` at **user scope** — core with its three mods; `loopd-yolo` is a separate, deliberate install; `/loopd:update` to update it later |
+| the **plugin** (`loopd`) | every slash command — `/loopd:dispatch`, `:dispatch-pass`, `:new-project`, `:add-task`, `:close-project`, `:answer`, `:board`, `:fanout`, `:handoff`, `:init`, `:update`, `:prune-wt`, `:report-upstream`, `:welcome`, `:whats-up`, `:metrics` — the two `PreToolUse` enforcement hooks (`deny-destructive.sh`, `agent-control.sh`), and the role agents | **per machine**, once, for every bundle on it | `/plugin marketplace add cbmono/loopd`, then `/plugin install loopd@loopd` at **user scope** — core with its three mods; `loopd-yolo` is a separate, deliberate install; `/loopd:update` to update it later |
 | the **bundle** (`plugin/seed/` content + your data) | `projects/`, `knowledge/`, `objectives/`, `instance.config*.json`, the seed docs (`CLAUDE.md`, `README.md`, `SCHEMA.md`, `CONVENTIONS.md`, `agents/index.md`, `.claude/settings.json`), the managed `.gitignore` lines, and the `repos/` links | **per bundle** | `/loopd:init <dir>` |
 
 **THE SECOND HALF NO LONGER CARRIES MACHINERY, AND THAT IS THE CHANGE.** A bundle used to
@@ -1553,7 +1553,7 @@ plugin/scripts/review-causes.sh [--instance <bundle>] [--since <YYYY-MM-DD>] [--
 plugin/scripts/review-causes.sh --rate --repo <o>/<r> [--limit 100] [--record] [--instance <bundle>]
 ```
 
-No model call in either mode. Exit 0 printed · 1 `rate.tsv` not written · 2 `UNKNOWN: <why>` · 3 usage.
+No model call in either mode. Exit 0 printed · 1 `rate.tsv` or the upstream queue not written · 2 `UNKNOWN: <why>` · 3 usage.
 
 - **Counts**: the ledger's comments per category, repo, reviewer type and authoring role. A row
   with no label (pending, `dropped` or `failed`) counts as `unlabelled`, never dropped. The
@@ -1576,6 +1576,44 @@ No model call in either mode. Exit 0 printed · 1 `rate.tsv` not written · 2 `U
 - **`UNKNOWN`, exit 2, never a short count**: no ledger, a ledger row that does not parse, an
   unreadable search or reviews page, a search the host marks incomplete or returns short, a
   round count `review-rounds.sh` cannot give, or no merged PRs.
+
+### Reporting a loopd-generic cause upstream
+
+```sh
+plugin/scripts/report-upstream.sh [--instance <bundle>] [--shown <hash>] <fingerprint>
+plugin/scripts/scrub-check.sh [--lines] [--deny <word>]... [--text-file <f>] [--instance <bundle>] < text
+```
+
+A loopd-generic cluster is reported to the plugin's own repo (the `repository` in its
+manifest), which is public, so nothing leaves the bundle without the owner reading it first.
+
+- **Two config keys, both tracked.** `upstreamLearnings`: `ask` (**the default when absent**)
+  or `off`. `upstreamWeeklyCap`: issues or comments per bundle per ISO week, **1 when absent**.
+- **The queue.** Unless the key is `off`, each loopd-generic cluster `review-causes.sh`
+  prints whose fingerprint no line of `.loopd/review-ledger/upstream-pending.txt` or
+  `upstream-reported.txt` names is appended to the first, and the run prints it under
+  `== upstream`. `build-awaiting.sh` renders one `👉 report` row per pending fingerprint
+  whose command is `/loopd:report-upstream <fingerprint>`. It is no `open_questions` entry,
+  so no yolo tick can answer it (D13); `off` hides the rows and posts nothing.
+- **The draft** is the category, its taxonomy line and the ledger rows' one-line causes (at
+  most 10), never a comment's text, ending in a `learning-fp:<fingerprint>` token.
+  `scrub-check.sh --text-file --instance` refuses it on a URL, email, token or secret shape,
+  ticket key, hostname, path, login, code, or a word from the bundle's repos (`repo`), `org`
+  and repo owners (`org`) or `people` (`person`), and nothing is posted (exit 1).
+- **Show, then post.** With no `--shown` the script searches the repo's issues for the token
+  and prints what it will do (comment on the issue it found, else open one), the `gh` login
+  it posts as, the exact title and body, and `shown: <hash>`; it writes nothing. Only
+  `--shown <that hash>` posts, and a hash that no longer matches posts nothing (exit 7).
+  The `/loopd:report-upstream` skill relays the text verbatim and asks the owner first.
+- **After a post** the fingerprint leaves the pending file and a line
+  `<ISO 8601> <fingerprint> <url> <opened|commented> <ISO week>` joins `upstream-reported.txt`;
+  `tick-end.sh close` commits the directory. Over the cap, exit 5 posts nothing and the row
+  waits for next week.
+- **Human only.** `report-upstream.sh` is a `human` verb in `plugin/data/verbs.tsv`, so the
+  deny hook refuses it to any session with an `agent_type`.
+
+Exit 0 shown or posted · 1 scrub refused · 2 `UNKNOWN: <why>` · 3 usage · 4 off or not
+queued · 5 over the cap · 7 changed since shown.
 
 ### Merging on the override: the reason is read off the PR
 

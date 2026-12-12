@@ -166,7 +166,7 @@ ok "e.g., i.e. and a decimal stay clean" "$(sc 'A 1.5 s delay, e.g. on retry, i.
 ok "PascalCase" "$(sc 'UserService skips the retry.')" "code
 1"
 ok "--lines: one verdict per line" "$(printf 'Fine.\nSee x.io\n' | bash "$SCRUB" --lines; echo "$?")" "ok
-path
+hostname
 1"
 ok "a path" "$(sc 'The helper in lib/util is duplicated.')" "path
 1"

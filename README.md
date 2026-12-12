@@ -136,6 +136,7 @@ A walkthrough of the first hour, including what to expect at each step:
 | `/loopd:fanout <asks>` | send several small, independent jobs to background agents at once |
 | `/loopd:handoff <path> <login>` | hand a task or project to another person |
 | `/loopd:prune-wt` | delete finished worktrees, after asking you |
+| `/loopd:report-upstream <fingerprint>` | report a review cause every installation may share, after you read the exact text |
 
 `/pane` shows the board beside your session. Every option and flag is in
 [docs/reference.md](docs/reference.md#commands).

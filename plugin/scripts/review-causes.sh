@@ -3,15 +3,17 @@
 #   review-causes.sh [--instance <bundle>] [--since <YYYY-MM-DD>] [--window-days 90]
 #   review-causes.sh --rate --repo <o>/<r> [--limit 100] [--record] [--instance <bundle>]
 # Counts: per category (`unlabelled` when none), repo, reviewer type and role over the merge months the window touches;
-# a cluster is a category (per repo for an org cause) on 3+ distinct PRs, fingerprinted by scope, category and window bucket.
+# a cluster is a category (per repo for an org cause) on 3+ distinct PRs, fingerprinted by scope, category and window bucket;
+# unless upstreamLearnings is off, a loopd-generic one no pending or reported line names joins upstream-pending.txt (D13).
 # Rate: of the last N merged PRs (newest created first), those with a CHANGES_REQUESTED review, a qa `changes-requested`
 # verdict at any head or more than one qa or CodeRabbit round (review-rounds.sh), each once; --record appends
-# `<ISO 8601> <repo> <rate> <n>` to .loopd/review-ledger/rate.tsv. Exit 0 printed · 1 rate.tsv not written · 2 `UNKNOWN: <why>` · 3 usage.
-# Reasoning: learn-from-pr-reviews/task-003 (D6, D17).
+# `<ISO 8601> <repo> <rate> <n>` to .loopd/review-ledger/rate.tsv. Exit 0 printed · 1 rate.tsv or the queue not written · 2 `UNKNOWN: <why>` · 3 usage.
+# Reasoning: learn-from-pr-reviews/task-003 (D6, D17), task-005 (D13).
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 MIN_PRS=3
+PENDING=upstream-pending.txt; REPORTED=upstream-reported.txt
 
 usage() { sed -n '3,4p' "$0" | sed 's/^# *//' >&2; exit 3; }
 unknown() { echo "UNKNOWN: $*"; exit 2; }
@@ -66,7 +68,14 @@ if [ "$rate" -eq 0 ]; then
     | map(select(.n >= $min)) | sort_by(.scope != "org", -.n, .repo, .label) | .[] | [.scope, .repo, .label, .n] | @tsv' "$WORK/rows" \
     | while IFS=$'\t' read -r scope r cat n; do
         printf '%s\t%s\t%s\t%s\t%s\n' "$scope" "$r" "$cat" "$n" "$(printf '%s\t%s\t%s\t%s' "$scope" "$r" "$cat" "$bucket" | sha | cut -c1-12)"
-      done
+      done | tee "$WORK/clusters"
+  [ "$(bash "$HERE/resolve-config.sh" --instance "$inst" upstreamLearnings 2>/dev/null)" != off ] || exit 0
+  { echo; cat "$LEDGER/$PENDING" "$LEDGER/$REPORTED" 2>/dev/null; } > "$WORK/seen"
+  awk -F'\t' -v s="$since" 'NR == FNR { seen[$1] = 1; seen[$2] = 1; next }
+    $1 == "loopd-generic" && !seen[$5]++ { print $5 "\t" $3 "\t" s }' "$WORK/seen" "$WORK/clusters" > "$WORK/queue"
+  [ -s "$WORK/queue" ] || exit 0
+  cat "$WORK/queue" >> "$LEDGER/$PENDING" || { echo "review-causes: cannot append to $LEDGER/$PENDING" >&2; exit 1; }
+  echo "== upstream: queued for /loopd:report-upstream =="; cut -f1,2 "$WORK/queue"
   exit 0
 fi
 

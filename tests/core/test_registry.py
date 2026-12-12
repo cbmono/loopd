@@ -54,6 +54,7 @@ def test_the_human_rows() -> None:
         "answer": "answer.sh",
         "unblock": "unblock.sh",
         "reply": "reply.sh",
+        "report-upstream": "report-upstream.sh",
         "add-task": None,
     }
 
