@@ -632,7 +632,7 @@ ok "--window after: 27,349,372 over 54 PRs, from in and to out" "$rc $(head -n1 
 ok "--window: one line per project, largest tokens first" "$(sed -n '2,$p' <<<"$out" | tr '\n' '|')" \
   "project p1 tasks=1 merged_prs=40 tokens=20000000 tokens_per_merged_pr=500000 fix_rounds=1|project p2 tasks=1 merged_prs=14 tokens=7349372 tokens_per_merged_pr=524955 fix_rounds=3|"
 ok "--window before: 11,893,467 over 32 PRs" \
-  "$(bash "$M" --window 2026-12-04T22:54:50Z 2026-12-08T15:02:25Z "$WB" | head -n1 | tr ' ' '\n' | grep -E '^(tasks|merged_prs|tokens_per_merged_pr)=' | tr '\n' ' ')" \
+  "$(out="$(bash "$M" --window 2026-12-04T22:54:50Z 2026-12-08T15:02:25Z "$WB")"; sed -n 1p <<<"$out" | tr ' ' '\n' | grep -E '^(tasks|merged_prs|tokens_per_merged_pr)=' | tr '\n' ' ')" \
   "tasks=1 merged_prs=32 tokens_per_merged_pr=371671 "
 ok "--window: an empty window prints - for the ratio" \
   "$(bash "$M" --window 2026-01-01 2026-01-02 "$WB" | tr ' ' '\n' | grep '^tokens_per_merged_pr=')" "tokens_per_merged_pr=-"
