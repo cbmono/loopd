@@ -261,6 +261,16 @@ tick counting as oversight. Its rows, each with its population:
 **No backfill.** A metric logged for the first time starts empty, so its trend and
 `--since` start empty too. Nothing reconstructs it from history.
 
+## A window: `metrics.sh --window <from> <to> <bundle-root>`
+
+Reads `.loopd/METRICS.json`, writes nothing, takes no lock. It prints `tokens.merged_prs.per_pr`'s
+figure for the tasks whose `reflected` is in `[from, to)` (dates as `YYYY-MM-DD[THH:MM[:SS]Z]`):
+one `window` line with `reflected=`, `unmeasured=` (no `total` tokens, left out), `tasks=`,
+`merged_prs=`, `tokens=`, `tokens_per_merged_pr=` (`-` with no merged PR), `fix_rounds=` and
+the file's `generated_at=`, then one `project <slug>` line per project, most tokens first. No
+`METRICS.json` is exit 2; run `metrics.sh <bundle-root>` first. Ticks.tsv tokens per window-day
+are `tick-phases.sh --window`'s `spend` line.
+
 ## The report
 
 `/loopd:metrics` runs `plugin/scripts/metrics-report.sh` from the bundle root and relays its
