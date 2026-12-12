@@ -62,7 +62,7 @@
     "codegraphSkip": {"type": ["string"], "absent": "", "file": "tracked",
       "doc": {"absent": "index every product repo"}},
     "core": {"type": ["object"], "absent": {}, "file": "either",
-      "doc": {"absent": "every verb `shadow`: the bash runs and wins, then the typed core runs detached and a difference is recorded in `.loopd/.core-diff/`. A map of verb → `off`, `shadow` or `on`; any other value reads as `off`", "note": "local wins, per verb"}},
+      "doc": {"absent": "every verb `shadow`: the bash runs and wins, then the typed core runs detached and a difference is recorded in `.loopd/.core-diff/`. A map of verb → `off`, `shadow` or `on`; any other value reads as `off`. The exception is `criteria-owners`, which has no bash twin: absent or `shadow` it runs as `on` does and its answer wins; only `off` skips it", "note": "local wins, per verb"}},
     "knowledgeSources": {"type": ["array"], "absent": [], "file": "tracked"},
     "ticketPrefix": {"type": ["string"], "absent": null, "file": "tracked"},
     "prFooter": {"type": ["string"], "absent": "supported by **loopd** :space_invader:", "file": "tracked",
