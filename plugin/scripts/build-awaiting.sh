@@ -28,7 +28,7 @@
 #
 # ROW ORDER IS AN EXECUTION ORDER, read top to bottom, so it is sorted after the walk rather
 # than left in glob order: (1) a task's blocker above it, via `depends_on`, transitively
-# through tasks that have no row; (2) then grant, unblock, do, answer, review, prom, merge and held, close, continue, inputs;
+# through tasks that have no row; (2) then grant, unblock, do, answer, review, prom, merge and held, close, continue, inputs, report;
 # (3) then glob order, so an unchanged bundle renders the same page. A cycle or a reference
 # to no live task drops only that edge. The sort reorders `row()`'s output and never
 # composes or drops a row: a failed sort renders glob order.
@@ -520,7 +520,7 @@ cur_grant_status=""; DEFER=' · deferred by grant'
 node_lines=""; node=0
 sev_of() { case "$1" in grant) echo 0 ;; unblock) echo 1 ;; do) echo 2 ;; answer) echo 3 ;; review) echo 4 ;;
                         prom) echo 5 ;; merge) echo 6 ;; held) echo 6 ;; waits) echo 6 ;; close) echo 7 ;; continue) echo 8 ;; inputs) echo 9 ;;
-                        *) echo 10 ;; esac; }
+                        report) echo 10 ;; *) echo 11 ;; esac; }
 old_row() { # <verb> <link> -> OLD, the first unused old row's index, or -1
   local i; OLD=-1
   for ((i = 0; i < ${#o_verb[@]}; i++)); do
