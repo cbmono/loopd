@@ -75,7 +75,7 @@ UNL="rc:1 DELTA: $P has a design.md task no project critique saw — step 2 owes
 fx build draft ""
 ok "an existing design.md with no receipt is owed a critique"      "$(check)" "$UNL"
 fx build done ""
-ok "…whatever its tasks' statuses"                                 "$(check)" "$UNL"
+ok "…whatever its tasks' statuses"                                 "$(TICK_DELTA_NOW=$(( $(date +%s) + 3600 )) check)" "$UNL"
 fx research draft ""
 ok "…never on a research project"                                  "$(check | cut -c1-10)" "rc:0 IDLE:"
 fx build draft "2026-11-17T10:00:00Z $NC · saw: task-001 task-002"
