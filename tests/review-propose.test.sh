@@ -31,11 +31,8 @@ else
     exit) exit 1 ;;
     json) r='I would add a lint rule.' ;;
     kind) r='{"kind": "rewrite", "title": "Rewrite it.", "why": "x", "task": "y"}' ;;
-    *) r="$(jq -nc --arg k "${STUB_MODE:-check}" '{kind: $k, title: "Fail the build on an untested branch.", why: "A check is cheapest.",
-         task: "Add a coverage gate for changed branches."}')"
-       r="\`\`\`json
-$r
-\`\`\`" ;;
+    *) r="$(jq -nc --arg k "${STUB_MODE:-check}" '{kind: $k, title: "Fail the build on an untested branch.", why: "A check is cheapest.", task: "Add a coverage gate for changed branches."}')"
+       r="$(printf '%s\n%s\n%s' '```json' "$r" '```')" ;;
   esac
 fi
 jq -n --arg r "$r" '{type: "result", is_error: false, result: $r, usage: {input_tokens: 900, output_tokens: 60}}'
