@@ -1498,6 +1498,10 @@ ok "…from a substitution"                        "$(verdict_bg "$INSTROOT" "$P
 ok "…through xargs"                              "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "cat args | xargs /opt/$PN/scripts/init-bundle.sh")" "deny:yolo_grant"
 ok "…a copy of the script passing it"            "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "cp /opt/$PN/scripts/init-bundle.sh x.sh && bash x.sh --yolo-grant $INSTROOT")" "deny:yolo_grant"
 ok "…a heredoc piped to a shell"                 "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "$(printf 'cat <<EOF | bash\n%s\nEOF' "$YG")")" "deny:yolo_grant"
+BR='--yolo-{grant,}'
+ok "…a brace-built flag"                         "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "/opt/$PN/scripts/init-bundle.sh $BR $INSTROOT")" "deny:yolo_grant"
+ok "…a glob-built flag"                          "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "/opt/$PN/scripts/init-bundle.sh --yolo-gr?nt $INSTROOT")" "deny:yolo_grant"
+ok "…echoed into a shell"                        "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "echo '$YG' | bash")" "deny:yolo_grant"
 ok "the main thread passing it -> allow"         "$(verdict_bg "$INSTROOT" "" "$YG")" "allow"
 ok "a role agent's commit message naming it -> allow" "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "$(printf "git commit -F - <<'EOF'\nfeat: init-bundle.sh --yolo-grant\nEOF")")" "allow"
 ok "a role agent's plain stamp -> allow"         "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "/opt/$PN/scripts/init-bundle.sh $INSTROOT")" "allow"
