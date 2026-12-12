@@ -4,10 +4,12 @@
 # counts.json and the status line's `N working`.
 #
 # THE PROPERTIES:
-#   * AN IN-SESSION SUBAGENT IS SEEN BY ITS TRANSCRIPT MOVING. `claude agents` never lists an
-#     Agent-tool subagent, so one whose <project dir>/<session>/subagents/agent-<id>.jsonl
-#     changed inside the window (120 s) is listed `<agentType> TAB <description>`, the
-#     description on one line; an older one is not.
+#   * AN IN-SESSION SUBAGENT IS SEEN BY ITS TRANSCRIPT'S NEWEST ENTRY. `claude agents` never
+#     lists an Agent-tool subagent, so one whose <project dir>/<session>/subagents/agent-<id>.jsonl
+#     tail holds a `timestamp` inside the window (120 s) is listed `<agentType> TAB <description>`,
+#     the description on one line; an older one is not, even with its file touched now.
+#   * THE TAIL IS BOUNDED AND TOLERANT: 256 KiB doubling to 4 MiB, a torn last line or a
+#     malformed sibling costs nothing, no timestamp is no row.
 #   * ABSENCE IS NOTHING: no project dir, no subagents dir, no meta, a broken meta — no line,
 #     exit 0.
 #   * DISPLAY ONLY. The status band and counts.json count it as working; `in-flight` and
@@ -50,6 +52,9 @@ flight() { bash "$SESS" in-flight "$B" </dev/null 2>/dev/null; }
 summary() { bash "$SESS" view "$B" --summary </dev/null 2>/dev/null; }
 sl() { rm -rf "$XDG_CACHE_HOME"; bash "$SL" --instance "$B" --color never </dev/null 2>/dev/null; }
 band() { grep -oE '[0-9?]+ working · [0-9?]+ idle · [0-9?]+ dead' <<<"$1"; }
+iso() { python3 -c 'import sys, time; t = time.time() + float(sys.argv[1]); print(time.strftime("%Y-%m-%dT%H:%M:%S", time.gmtime(t)) + ".123Z")' "$1"; }
+entry() { printf '{"type":"%s","timestamp":"%s"}\n' "$1" "$2"; }
+NOW="$(iso 0)"; OLD="2020-01-01T00:00:00.000Z"
 jget() { python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); print(eval(sys.argv[2], {"d": d}))' "$B/.loopd/counts.json" "$1" 2>&1; }
 
 echo "== 1. absence is nothing, exit 0 =="
@@ -58,7 +63,7 @@ ok "…exit 0"                                 "$(rc)" 0
 mkdir -p "$CLAUDE_CONFIG_DIR/projects/$KEY/11111111-2222-3333-4444-555555555555"
 ok "a session with no subagents dir: nothing" "$(ins)" ""
 mkdir -p "$SUB"
-: > "$SUB/agent-a1.jsonl"
+entry user "$NOW" > "$SUB/agent-a1.jsonl"
 ok "a fresh transcript with no meta: nothing" "$(ins)" ""
 printf 'not json' > "$SUB/agent-a1.meta.json"
 ok "…a broken meta: nothing"                 "$(ins)" ""
@@ -73,9 +78,9 @@ ok "baseline: counts.json in_session is 0"   "$(jget 'd["sessions"]["in_session"
 echo "== 2. a fresh transcript is listed; a stale one is not =="
 printf '{"agentType":"general-purpose","description":"Design owed line,\\n\\tDELTA and \\"approve\\" mark \\\\ x","toolUseId":"t"}\n' \
   > "$SUB/agent-fresh.meta.json"
-: > "$SUB/agent-fresh.jsonl"
+entry assistant "$NOW" > "$SUB/agent-fresh.jsonl"
 printf '{"agentType":"loopd:qa-reviewer","description":"Old review"}\n' > "$SUB/agent-stale.meta.json"
-: > "$SUB/agent-stale.jsonl"
+entry assistant "$OLD" > "$SUB/agent-stale.jsonl"
 touch -t 202001010000 "$SUB/agent-stale.jsonl"
 want="$(printf 'general-purpose\tDesign owed line, DELTA and "approve" mark \\ x')"
 ok "fresh: listed, its description on one line" "$(ins)" "$want"
@@ -93,6 +98,48 @@ ok "in-flight is unchanged by it"            "$(flight)" "$BASE_FLIGHT"
 ok "view --summary is unchanged by it"       "$(summary)" "$BASE_SUMMARY"
 # A failing listing stays `?`: an in-session agent never turns unknown into a number.
 ok "an unknown listing stays ? on the band"  "$(band "$(AB_SESSIONS_LISTING="$TMP/missing.json" sl)")" "? working · ? idle · ? dead"
+
+echo "== 4. the newest entry's timestamp decides, never the mtime =="
+rm -f "$SUB"/agent-*
+meta() { printf '{"agentType":"t","description":"%s"}\n' "$1" > "$SUB/agent-$1.meta.json"; }
+has() { ins | grep -c "	$1\$"; }
+meta old13; { entry user "$(iso -1123200)"; entry assistant "$(iso -1123200)"; } > "$SUB/agent-old13.jsonl"
+touch "$SUB/agent-old13.jsonl"
+ok "a 13-day-old transcript touched now: no row" "$(ins)" ""
+ok "…counts.sh CNT_IN_SESSION is 0"          "$(CNT_FRESH=1 bash -c '. "$1/bundle-paths.sh"; . "$1/counts.sh"; ab_counts "$2"; echo "$CNT_IN_SESSION"' _ "$REPO/plugin/scripts" "$B")" 0
+ok "…the band shows no in-session working"  "$(band "$(sl)")" "1 working · 0 idle · 0 dead"
+ok "…counts.json reads (0, [])"              "$(jget 'd["sessions"]["in_session"], d["in_session_agents"]')" "(0, [])"
+ok "…in-flight is unchanged"                 "$(flight)" "$BASE_FLIGHT"
+ok "…view --summary is unchanged"            "$(summary)" "$BASE_SUMMARY"
+meta recent; entry assistant "$(iso -30)" > "$SUB/agent-recent.jsonl"; touch -t 202001010000 "$SUB/agent-recent.jsonl"
+ok "a last entry inside the window: listed"  "$(ins --window 999999999 | grep -c '	recent$')" 1
+touch "$SUB/agent-recent.jsonl"
+ok "…and with its mtime now"                 "$(has recent)" 1
+ok "…under TZ=Asia/Tokyo too"                "$(TZ=Asia/Tokyo ins | grep -c '	recent$')" 1
+meta future; entry assistant "$(iso 3600)" > "$SUB/agent-future.jsonl"
+ok "a future timestamp is listed"            "$(has future)" 1
+meta maxts; { entry assistant "$NOW"; entry attachment "$(iso -600)"; } > "$SUB/agent-maxts.jsonl"
+ok "the largest timestamp wins, not the last line" "$(has maxts)" 1
+meta big; { entry user "$OLD"
+  python3 -c 'import sys; print("{\"type\":\"assistant\",\"timestamp\":\"%s\",\"pad\":\"%s\"}" % (sys.argv[1], "x" * 300000))' "$NOW"; } \
+  > "$SUB/agent-big.jsonl"
+ok "a fresh final entry over 256 KiB: listed" "$(has big)" 1
+meta torn; { entry assistant "$NOW"; printf '{"type":"assistant","timestamp":"20'; } > "$SUB/agent-torn.jsonl"
+ok "a torn last line after a fresh entry: listed" "$(has torn)" 1
+meta nots; printf '{"type":"user"}\n{"type":"assistant","message":{"timestamp":"%s"}}\n' "$NOW" > "$SUB/agent-nots.jsonl"
+ok "no timestamped entry: no row"            "$(has nots)" 0
+meta deep; { python3 -c 'print("[" * 100000 + "]" * 100000)'; entry assistant "$NOW"; } > "$SUB/agent-deep.jsonl"
+ok "a line too deep to parse is no timestamp: listed" "$(has deep)" 1
+meta frag; { entry user "$OLD"; python3 -c 'import sys
+o = "{\"type\":\"assistant\",\"timestamp\":\"%s\",\"pad\":\"\"}" % sys.argv[1]
+o = o[:-2] + "x" * (262143 - len(o)) + o[-2:]
+print("x" * 1000 + o)' "$NOW"; } > "$SUB/agent-frag.jsonl"
+ok "a leading fragment that parses is dropped: no row" "$(has frag)" 0
+meta 0bad; { printf 'not json\n[1]\n\377\376\n'; printf '{"timestamp":12345}\n{"timestamp":null}\n{"timestamp":"soon"}\n'; } > "$SUB/agent-0bad.jsonl"
+python3 -c 'print("[" * 100000 + "]" * 100000)' > "$SUB/agent-0deep.meta.json"; entry assistant "$NOW" > "$SUB/agent-0deep.jsonl"
+meta 1good; entry assistant "$NOW" > "$SUB/agent-1good.jsonl"
+ok "a malformed transcript or meta: no row, exit 0" "$(has 0bad):$(ins | grep -c 0deep):$(rc)" 0:0:0
+ok "…its later sibling is still listed"      "$(has 1good)" 1
 
 echo
 echo "in-session-agents: $pass passed, $fail failed"

@@ -62,7 +62,8 @@ hooks modules Claude Code runs inside every session, each a switch in `/config`,
 
 The pane's IN PROGRESS and the status line's `working` also show **in-session agents** — Agent-tool
 subagents running inside a session, which `claude agents` never lists — inferred from transcript
-activity: one whose `subagents/agent-<id>.jsonl` changed in the last 120 s counts as working and
+activity: one whose `subagents/agent-<id>.jsonl` holds an entry whose own `timestamp` is in the last
+120 s counts as working — the file's mtime never decides, since the client re-touches old sessions — and
 gets a row `<agentType>  <description>  in-session`. Display only: the tick's slot count never includes them.
 
 **Flags `/loopd:new-project` accepts:**

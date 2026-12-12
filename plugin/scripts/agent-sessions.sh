@@ -39,8 +39,9 @@
 #                                                session on stderr
 #   agent-sessions.sh in-session <bundle-root> [--window <s>]
 #                                             -> `<agentType> TAB <description>` per in-session
-#                                                (Agent-tool) subagent whose transcript moved in
-#                                                the window (120); DISPLAY ONLY, never a slot
+#                                                (Agent-tool) subagent whose newest transcript
+#                                                entry's `timestamp` is inside the window (120),
+#                                                never its file mtime; DISPLAY ONLY, never a slot
 #   agent-sessions.sh view <bundle-root> [--summary|--counts]
 #                                             -> this bundle's background sessions, one
 #                                                row each: task, state, process, age, id;
@@ -682,7 +683,8 @@ PY
 
   # An Agent-tool subagent runs inside a session, so `claude agents` never lists it; its
   # transcript (<project dir>/<session>/subagents/agent-<id>.jsonl, a Claude Code internal)
-  # moving is the only sign it works. DISPLAY ONLY — the pane and the status band: nothing
+  # gaining entries is the only sign it works: the newest `timestamp` in its tail, since the
+  # client re-touches an old session's files without writing to them. DISPLAY ONLY — the pane and the status band: nothing
   # here holds a slot, so in-flight, stop-ids, dead-ids and the sweep never read it.
   # No folder, no meta, a parse failure: nothing, exit 0.
   in-session)
@@ -695,16 +697,44 @@ PY
     [ -d "$dir" ] || exit 0
     python3 - "$dir" "$win" <<'PY' || true
 import glob, json, os, re, sys, time
+from datetime import datetime
 d, win, now = sys.argv[1], int(sys.argv[2]), time.time()
+
+def stamp(line):
+    try:
+        e = json.loads(line)
+        t = e.get("timestamp") if isinstance(e, dict) else None
+        return datetime.fromisoformat(str(t).replace("Z", "+00:00")).timestamp() if isinstance(t, str) else None
+    except Exception:
+        return None
+
+def newest(f):
+    with open(f, "rb") as fh:
+        size = fh.seek(0, os.SEEK_END)
+        chunk = 256 << 10
+        while True:
+            start = max(0, size - chunk)
+            fh.seek(start)
+            lines = fh.read(size - start).split(b"\n")
+            if start:
+                lines = lines[1:]
+            ts = [t for t in map(stamp, lines) if t is not None]
+            if ts or not start or chunk >= 4 << 20:
+                return max(ts) if ts else None
+            chunk *= 2
+
 for f in sorted(glob.glob(os.path.join(glob.escape(d), "*", "subagents", "agent-*.jsonl"))):
     try:
         if now - os.stat(f).st_mtime > win:
             continue
         with open(f[:-len(".jsonl")] + ".meta.json", encoding="utf-8") as fh:
             m = json.load(fh)
-    except (OSError, ValueError):
+        if not isinstance(m, dict):
+            continue
+        t = newest(f)
+    except Exception:
         continue
-    if not isinstance(m, dict):
+    if t is None or now - t > win:
         continue
     kind = re.sub(r"[^A-Za-z0-9:_.-]", "", str(m.get("agentType") or "")) or "agent"
     desc = m.get("description")
