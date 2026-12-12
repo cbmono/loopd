@@ -7,6 +7,7 @@
 # plugin/core alone. With no interpreter (loopd-python exit 3) or no plugin/core it runs the bash
 # command alone and says nothing. <caller> is relative to the plugin root (scripts/kb-sync.sh).
 # forge shadows on recorded fixtures only (D24): its shadow is the bash command alone.
+# criteria-owners has no bash twin: criteria-close.sh reads --flag, and absent or shadow runs it as on.
 # Exit: the command's own · 2 usage. Reasoning: docs/loopd-core-adr.md. Tests: tests/core.test.sh.
 set -uo pipefail
 unset CDPATH

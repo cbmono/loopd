@@ -149,7 +149,7 @@ READER="$SCRIPTS/script-classes.sh"
 ok "the shim and the runner are classed writing, so no read-only script may reach them" \
   "$("$READER" writing | grep -cxE 'core-(shim|shadow)\.sh')" 2
 WRAPPERS=" plugin/hooks/worktree-create.sh plugin/scripts/tick-delta.sh plugin/scripts/dispatch-brief.sh plugin/scripts/kb-migrate.sh
- plugin/scripts/kb-sync.sh plugin/scripts/lib/core-state.sh plugin/scripts/metrics.sh plugin/scripts/awaiting-core.sh "
+ plugin/scripts/kb-sync.sh plugin/scripts/lib/core-state.sh plugin/scripts/metrics.sh plugin/scripts/awaiting-core.sh plugin/scripts/criteria-close.sh "
 WRAPPERS="$(printf '%s' "$WRAPPERS" | tr '\n' ' ')"
 strays() { # <tree> — scripts and hooks naming the shim or the runner that are not a cfg() wrapper, the state seam or the render runner
   (cd "$1" && grep -rlE 'core-(shim|shadow)\.sh' plugin/scripts plugin/hooks 2>/dev/null) | LC_ALL=C sort | while IFS= read -r f; do
@@ -175,7 +175,7 @@ gated() { # <tree> — what the gate scripts reach of the shim, the resolver or 
     reach "$1" "plugin/scripts/$s.sh" | grep -E 'core-(shim|shadow)\.sh$|/loopd-python$|^plugin/core/' | sed "s#^#$s.sh -> #"
   done
 }
-ok "nothing but a shadowed cfg() wrapper, tick-delta.sh, metrics.sh, lib/core-state.sh or awaiting-core.sh names the shim" "$(strays "$REPO")" ""
+ok "nothing but a shadowed cfg() wrapper, tick-delta.sh, metrics.sh, lib/core-state.sh, awaiting-core.sh or criteria-close.sh names the shim" "$(strays "$REPO")" ""
 hosts() { # <tree> — the gate scripts that reach the render runner
   local s
   for s in promote answer add-task unblock reply; do

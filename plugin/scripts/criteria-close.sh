@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
 # criteria-close.sh <task-doc> [--instance <bundle>] — step 5's call before it writes `done`: the core's
 # read-only `criteria-owners` resolves the ✗ criteria of the task's merged PRs; prints the status to write.
-#   verb 0 → `done` · 1 → one draft per distinct missing owner (add-task.sh --as project-manager --no-push
-#   --text-file, opening `Slice N of task-NNN:`), then `done`, or `in-review` if add-task.sh fails
-#   · 2, no interpreter or over MAX_DRAFTS missing owners → one `Q<n>: do:` entry, written once as reflect-deploy.sh writes it, then `in-review`.
-# Filed drafts and the Q<n> go to stderr. Exit: 0 printed a status · 2 usage, or the Q<n> write failed.
-# Reasoning: loopd-core/task-034.
+#   an open `criteria owners unknown` do entry → `in-review`, before the core · core.criteria-owners `off`
+#   or no Python 3.15 → `done`, one stderr line (a loopd-python exit other than 3 is also recorded through
+#   core-shadow.sh resolver) · verb 0 → `done` · 1 → one draft per missing owner
+#   (add-task.sh --as project-manager --no-push), then `done`, or `in-review` if add-task.sh fails
+#   · anything else, or over MAX_DRAFTS owners → one `Q<n>: do:` entry, then `in-review`; once that
+#   entry is answered, `done` with one stderr line and no second entry.
+# Exit: 0 printed a status · 2 usage, or the Q<n> write failed. Reasoning: loopd-core/task-034, task-037.
 set -uo pipefail
 unset CDPATH
 
@@ -21,7 +23,6 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ -n "$TASK" ] && [ -f "$TASK" ] && [ -r "$TASK" ] || usage
-command -v python3 >/dev/null 2>&1 || { echo "criteria-close: python3 is required" >&2; exit 2; }
 TASK="$(cd "$(dirname "$TASK")" && pwd -P)/$(basename "$TASK")"
 slug="$(basename "$(dirname "$(dirname "$TASK")")")"
 [ -n "$inst" ] || inst="$(dirname "$(dirname "$(dirname "$(dirname "$TASK")")")")"
@@ -29,18 +30,27 @@ pid="$(basename "$TASK" | grep -oE '^task-[0-9]+')" || usage
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/criteria-close.XXXXXX")" || exit 2
 trap 'rm -rf "$WORK"' EXIT
 
-rc=2
-if py="$("$HERE/loopd-python" 2>/dev/null)" && [ -f "$HERE/../core/__main__.py" ]; then
-  "$py" -I -X "pycache_prefix=${XDG_CACHE_HOME:-${HOME:-}/.cache}/loopd/pycache" "$HERE/../core" \
-    --instance "$inst" criteria-owners "$TASK" </dev/null >"$WORK/owners" 2>/dev/null
-  rc=$?
-else
-  printf 'unknown\t-\tno Python 3.15 to run criteria-owners (loopd-python)\n' >"$WORK/owners"
+q="$(bash "$HERE/fold-answers.sh" --list "$TASK" open_questions 2>/dev/null |
+     grep -E '^Q[0-9]+: do: check the ✗ criteria' | grep -vF ' --- ' | head -n 1 | grep -oE '^Q[0-9]+')"
+[ -n "$q" ] && { echo "criteria-close: $q is open" >&2; echo in-review; exit 0; }
+if [ "$(bash "$HERE/core-shim.sh" --instance "$inst" --flag criteria-owners 2>/dev/null)" = off ]; then
+  echo "criteria-close: core.criteria-owners is off; ✗ owners not checked" >&2; echo done; exit 0
 fi
+py="$("$HERE/loopd-python" 2>/dev/null)"; found=$?
+if [ "$found" -ne 0 ] || [ ! -f "$HERE/../core/__main__.py" ]; then
+  [ "$found" -eq 0 ] || [ "$found" -eq 3 ] ||
+    bash "$HERE/core-shadow.sh" "$inst" scripts/criteria-close.sh resolver "$found" </dev/null >/dev/null 2>&1
+  echo "criteria-close: no Python 3.15 (loopd-python); ✗ owners not checked" >&2; echo done; exit 0
+fi
+"$py" -I -X "pycache_prefix=${XDG_CACHE_HOME:-${HOME:-}/.cache}/loopd/pycache" "$HERE/../core" \
+  --instance "$inst" criteria-owners "$TASK" </dev/null >"$WORK/owners" 2>/dev/null
+rc=$?
 
 who="$(awk -F'\t' '$1 == "missing" { print $2 }' "$WORK/owners" | awk '!seen[$0]++')"
 n="$(printf '%s' "$who" | grep -c .)"
-if [ "$rc" = 1 ] && [ "$n" -gt "$MAX_DRAFTS" ]; then
+if [ "$rc" = 1 ] && [ "$n" = 0 ]; then
+  rc=2; printf 'unknown\t-\tcriteria-owners exited 1 with no missing owner\n' >"$WORK/owners"
+elif [ "$rc" = 1 ] && [ "$n" -gt "$MAX_DRAFTS" ]; then
   rc=2; printf 'unknown\t-\t%s missing owners, over the %s one close files as drafts\n' "$n" "$MAX_DRAFTS" >"$WORK/owners"
 fi
 
@@ -69,7 +79,8 @@ esac
 why="$(awk -F'\t' '$1 == "unknown" { print $3; exit }' "$WORK/owners" | tr -d '\000-\037' | sed 's/---*/-/g' | cut -c1-200)"
 [ -n "$why" ] || why="criteria-owners exited $rc"
 q="$(grep -oE '· criteria owners unknown · .* · Q[0-9]+$' "$TASK" | head -n 1 | grep -oE 'Q[0-9]+$')"
-[ -n "$q" ] && { echo "criteria-close: already $q" >&2; echo in-review; exit 0; }
+[ -n "$q" ] && { echo "criteria-close: still unknown after $q was answered ($why)" >&2; echo done; exit 0; }
+command -v python3 >/dev/null 2>&1 || { echo "criteria-close: python3 is required" >&2; echo in-review; exit 2; }
 
 fm="$(awk 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit } { print }' "$TASK")"
 prs="$(printf '%s\n' "$fm" | awk '/^pr:/ { on = 1 } on && /^[A-Za-z_]+:/ && !/^pr:/ { exit } on' |

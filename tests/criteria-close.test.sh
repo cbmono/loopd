@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # criteria-close.test.sh — plugin/scripts/criteria-close.sh and the core's criteria-owners on a fixture
-# bundle, `gh` stubbed: the incident files four drafts once; an existing owner, an ownerless ✗ and two
-# bodies that tick each other print done; no criteria table writes one do entry, once; a failing
-# add-task.sh or nine missing owners print in-review. Needs a Python 3.15 (loopd-python): a named
-# skip locally, a failure in CI.
-# Exit: 0 all pass · 1 one failed · 2 no fixture. Reasoning: loopd-core/task-034.
+# bundle, `gh` stubbed: no interpreter or the flag off prints done, a resolver exit other than 3 is
+# recorded; a verb exception holds; the incident files four drafts once; an existing owner, an ownerless
+# ✗ and two bodies that tick each other print done; no criteria table writes one do entry, once, and its
+# answer releases it; a failing add-task.sh or nine missing owners print in-review. Section 0 runs
+# anywhere; the rest needs a Python 3.15 (loopd-python): a named skip locally, a failure in CI.
+# Exit: 0 all pass · 1 one failed · 2 no fixture. Reasoning: loopd-core/task-034, task-037.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -15,10 +16,6 @@ ok() { # <name> <actual> <expected>
   if [ "$2" = "$3" ]; then printf '  PASS  %s\n' "$1"; pass=$((pass+1))
   else printf '  FAIL  %s — got [%s], want [%s]\n' "$1" "$2" "$3"; fail=$((fail+1)); fi
 }
-if ! "$S/loopd-python" --no-write >/dev/null 2>&1; then
-  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "  FAIL  no Python 3.15 — required in CI"; echo "pass=0 fail=1"; exit 1; fi
-  echo "  SKIP  no Python 3.15 (loopd-python)"; echo "pass=0 fail=0"; exit 0
-fi
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/criteria-close.XXXXXX")" || exit 2
 TMP="$(cd "$TMP" && pwd -P)"
 trap 'rm -rf "$TMP"' EXIT
@@ -62,6 +59,42 @@ other() { printf -- '---\ntype: Task\ntitle: "%s"\nstatus: %s\ntimestamp: 2026-1
 close() { out="$(bash "$S/criteria-close.sh" "$P/task-034-route-table.md" 2>"$TMP/err")"; rc=$?; }
 drafts() { ls "$P" | grep -cv '^task-034-'; }
 
+q1() { bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -c "^Q1: do: check the ✗ criteria"; }
+answer() { bash "$S/fold-answers.sh" --answer-only "$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep '^Q1: do:')" done "$P/task-034-route-table.md" >/dev/null; }
+flag() { jq --arg m "$1" '.core = {"criteria-owners": $m}' "$B/instance.config.json" > "$TMP/cfg" && mv "$TMP/cfg" "$B/instance.config.json"; }
+C="$TMP/scripts"; mkdir -p "$C"; ln -s "$REPO/plugin/core" "$TMP/core"
+for f in "$S"/*; do case "${f##*/}" in loopd-python|criteria-close.sh) ;; *) ln -s "$f" "$C/" ;; esac; done
+cp "$S/criteria-close.sh" "$C/"
+stub() { printf '#!/usr/bin/env bash\n%s\n' "$1" > "$C/loopd-python"; chmod +x "$C/loopd-python"; }
+copy() { out="$(bash "$C/criteria-close.sh" "$P/task-034-route-table.md" 2>"$TMP/err")"; rc=$?; }
+
+echo "== 0. no interpreter, core.criteria-owners off, a verb exception =="
+bundle; pr 1 MERGED $'Just a description.\n'
+stub 'exit 3'; copy
+ok "loopd-python failing prints done" "$out|$rc" "done|0"
+ok "…with one stderr line" "$(grep -c . "$TMP/err")|$(grep -c 'no Python 3.15' "$TMP/err")" "1|1"
+ok "…and files nothing" "$(drafts)|$(q1)|$(git -C "$B" status --porcelain | grep -c .)" "0|0|0"
+ok "…and records no resolver failure" "$(cat "$B"/.loopd/.core-diff/*.jsonl 2>/dev/null | grep -c '"k":"resolver"')" "0"
+stub 'exit 2'; copy
+ok "loopd-python exiting 2 prints done, one stderr line" "$out|$rc|$(grep -c . "$TMP/err")" "done|0|1"
+ok "…and records resolver exit 2 for criteria-close.sh" \
+  "$(cat "$B"/.loopd/.core-diff/*.jsonl 2>/dev/null | grep '"k":"resolver","exit":2,' | grep -c '"script":"scripts/criteria-close.sh"')" "1"
+ok "…filing nothing" "$(drafts)|$(q1)|$(git -C "$B" status --porcelain | grep -c .)" "0|0|0"
+flag off; close
+ok "core.criteria-owners off prints done" "$out|$rc" "done|0"
+ok "…with one stderr line, filing nothing" "$(grep -c . "$TMP/err")|$(drafts)|$(q1)" "1|0|0"
+bundle; pr 1 MERGED "$(cat "$REPO/tests/fixtures/pr-body/loopd-slices-incident.md")"
+printf '#!/usr/bin/env bash\necho Traceback >&2; exit 1\n' > "$TMP/boom"; chmod +x "$TMP/boom"
+stub "echo $TMP/boom"; copy
+ok "a verb exception (exit 1, no missing line) prints in-review" "$out|$rc" "in-review|0"
+ok "…and files its do entry, no draft" "$(q1)|$(drafts)" "1|0"
+ok "…naming the exit" "$(grep -c 'do: check the ✗ criteria.*exited 1 with no missing owner' "$P/task-034-route-table.md")" 1
+
+if ! "$S/loopd-python" --no-write >/dev/null 2>&1; then
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "  FAIL  no Python 3.15 — required in CI"; echo "pass=$pass fail=$((fail+1))"; exit 1; fi
+  echo "  SKIP  sections 1-6: no Python 3.15 (loopd-python)"; echo "pass=$pass fail=$fail"; [ "$fail" -eq 0 ]; exit
+fi
+
 echo "== 1. the incident: 9 ✗ rows, slices 2-5 on the heading, no slice task =="
 bundle; pr 1 MERGED "$(cat "$REPO/tests/fixtures/pr-body/loopd-slices-incident.md")"
 close
@@ -100,6 +133,20 @@ close
 ok "a second run prints in-review" "$out|$rc" "in-review|0"
 ok "a second run writes no second entry" "$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -c 'do: check')" 1
 ok "and files no draft" "$(drafts)" 0
+answer
+close
+ok "answered, still unknown: prints done" "$out|$rc" "done|0"
+ok "…with one stderr line and no second entry" \
+  "$(grep -c 'still unknown after Q1 was answered' "$TMP/err")|$(grep -c '· criteria owners unknown ·' "$P/task-034-route-table.md")|$(drafts)" "1|1|0"
+pr 1 MERGED "$(cat "$REPO/tests/fixtures/pr-body/loopd-slices-incident.md")"
+close
+ok "answered, one missing: files the drafts, then done" "$out|$(drafts)" "done|4"
+bundle; pr 1 MERGED $'Just a description.\n'; close
+answer
+bash "$S/fold-answers.sh" "$P/task-034-route-table.md" >/dev/null
+pr 1 MERGED "## C (1 ✓ / 0 ✗)"$'\n\n'"$ROWS| 1 | the a row | ✓ | x.sh 1/0 |"$'\n'
+close
+ok "answered and folded, none missing: done" "$out|$rc|$(drafts)" "done|0|0"
 
 echo "== 4. add-task.sh fails: in-review, nothing claimed =="
 bundle done; pr 1 MERGED "$(cat "$REPO/tests/fixtures/pr-body/loopd-slices-incident.md")"
@@ -113,6 +160,12 @@ close
 ok "nine missing owners print in-review" "$out|$rc" "in-review|0"
 ok "and file no draft" "$(drafts)" 0
 ok "the do entry names the cap" "$(grep -c 'do: check the ✗ criteria.*9 missing owners, over the 8' "$P/task-034-route-table.md")" 1
+
+echo "== 6. core.criteria-owners absent, shadow and on all run the verb =="
+for m in absent shadow on; do
+  bundle; [ "$m" = absent ] || flag "$m"; pr 1 MERGED $'Just a description.\n'
+  close; ok "$m: no criteria table holds it" "$out|$(q1)" "in-review|1"
+done
 
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

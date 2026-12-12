@@ -1423,7 +1423,10 @@ case "$cmd" in
         ps="$(U="$u" awk '$1 == "pr" && $2 == ENVIRON["U"] { print $3; exit }' <<<"$OLD")"
         case "$ps" in MERGED|CLOSED) shut="$ps" ;; *) live=1 ;; esac
       done
-      [ -n "$shut" ] && [ "$live" = 0 ] && { echo "DELTA: $t pr $shut unreflected — the full tick owes it."; exit 1; }
+      [ -n "$shut" ] && [ "$live" = 0 ] || continue
+      bash "$FOLD" --list "$inst/$t" open_questions 2>/dev/null \
+        | grep -E '^Q[0-9]+: do: check the ✗ criteria' | grep -qvF ' --- ' && continue
+      echo "DELTA: $t pr $shut unreflected — the full tick owes it."; exit 1
     done <<EOF
 $(printf '%s\n' "$FP" | grep '^task ')
 EOF

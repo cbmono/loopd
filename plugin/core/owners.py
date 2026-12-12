@@ -21,13 +21,18 @@ DELIM_CELL = re.compile(r":?-+:?")
 TALLY = re.compile(r"([0-9]+)[ \t]*" + CHK + r"[ \t]*/[ \t]*([0-9]+)[ \t]*" + CRS)
 TASK_ID = re.compile(r"task-([0-9]+)")
 OWNER = re.compile(
-    r"\btask-(?P<task>[0-9]{1,4})(?![0-9])"
-    r"|\bslices?[ \t]+(?P<lo>[0-9]{1,3})(?:[ \t]*[-\u2013\u2014][ \t]*(?P<hi>[0-9]{1,3}))?(?![0-9])"
+    r"\btask-(?P<task>[0-9]+)"
+    r"|\bslices?[ \t]+(?P<lo>[0-9]+)(?:[ \t]*[-\u2013\u2014][ \t]*(?P<hi>[0-9]+))?"
     r"|(?:(?<![\w&])#|\bPR[ \t]*#?)(?P<pr>[0-9]{1,6})(?![0-9])",
     re.IGNORECASE,
 )
 MAX_RANGE = 20
 QUERY = "state body"
+BAD_TALLY = ("noheading", "nottallied", "mismatch")
+
+
+class Unreadable(ValueError):
+    pass
 
 
 @dataclass(frozen=True)
@@ -224,10 +229,16 @@ def owners(text: str) -> list[str]:
     out: list[str] = []
     for hit in OWNER.finditer(text):
         if hit.group("task"):
+            if len(hit.group("task")) > 4:
+                raise Unreadable(f"task-{hit.group('task')} is not a task id")
             found = [f"task-{int(hit.group('task')):03d}"]
         elif hit.group("lo"):
             lo, hi = int(hit.group("lo")), int(hit.group("hi") or hit.group("lo"))
-            found = [f"slice {n}" for n in range(lo, hi + 1)] if hi - lo < MAX_RANGE else []
+            if max(len(hit.group("lo")), len(hit.group("hi") or "")) > 3:
+                raise Unreadable(f"{hit.group(0)} is not a slice number")
+            if hi < lo or hi - lo >= MAX_RANGE:
+                raise Unreadable(f"{hit.group(0)} is reversed or spans {MAX_RANGE} or more")
+            found = [f"slice {n}" for n in range(lo, hi + 1)]
         else:
             found = [f"#{int(hit.group('pr'))}"]
         out += [o for o in found if o not in out]
@@ -340,7 +351,14 @@ def run(fx: Effects, args: Sequence[str]) -> tuple[int, str]:
         table = scan(body)
         if table.state != "ok":
             return unknown(f"no criteria table in the body of {url}")
-        reason = owners(table.tally[3]) if table.tally[:1] == ("ok",) else []
+        crossed = any(row.mark == "crs" for row in table.rows)
+        if table.tally[0] in BAD_TALLY and (crossed or table.tally[0] == "mismatch"):
+            return unknown(f"{tally_line(body)[1].strip()} in {url}")
+        try:
+            reason = owners(table.tally[3]) if table.tally[0] == "ok" else []
+            own = {row: owners(row.rest) for row in table.rows if row.mark == "crs"}
+        except Unreadable as err:
+            return unknown(f"{err} in {url}")
         for row in table.rows:
             key = (
                 " ".join(row.criterion.split()).casefold() or " ".join(row.rest.split()).casefold()
@@ -349,7 +367,7 @@ def run(fx: Effects, args: Sequence[str]) -> tuple[int, str]:
                 done.add(key)
             elif row.mark == "crs":
                 got = open_rows.setdefault(key, [clean(row.criterion or row.rest)])
-                got += [o for o in (owners(row.rest) or reason) if o not in got]
+                got += [o for o in (own[row] or reason) if o not in got]
     tasks = siblings(fx, task)
     if tasks is None:
         return unknown(f"cannot list the tasks beside {task.name}")

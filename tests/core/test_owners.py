@@ -3,7 +3,6 @@ criterion's owner resolved against the tasks beside the closing one."""
 
 import json
 import re
-import shutil
 import subprocess
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
@@ -38,7 +37,6 @@ def bodies() -> list[tuple[str, str]]:
     return files + sorted(EDGES.items())
 
 
-@pytest.mark.skipif(shutil.which("jq") is None, reason="pr-body-clearance.sh needs jq")
 @pytest.mark.parametrize(("name", "body"), bodies())
 def test_the_tally_line_agrees_with_pr_body_clearance(name: str, body: str, tmp_path: Path) -> None:
     path = tmp_path / name
@@ -68,11 +66,19 @@ def test_the_incident_body_reads_nine_crossed_rows_and_the_heading_reason() -> N
         ("PR 2, PR #3", ["#2", "#3"]),
         ("a later slice", []),
         ("&#123; and colour#1", []),
-        ("slices 1-99", []),
+        ("slices 1-20", [f"slice {n}" for n in range(1, 21)]),
     ],
 )
 def test_the_owner_grammar(text: str, want: list[str]) -> None:
     assert owners.owners(text) == want
+
+
+@pytest.mark.parametrize(
+    "text", ["slices 1-99", "slices 0-20", "slice 5-3", "slice 1000", "task-12345"]
+)
+def test_an_owner_it_cannot_read_raises(text: str) -> None:
+    with pytest.raises(owners.Unreadable):
+        owners.owners(text)
 
 
 class Fake:
@@ -236,3 +242,45 @@ def test_an_unreadable_answer_is_exit_2(
     code, out, _ = verb({}, prs, pr)
     assert code == 2
     assert out[0].startswith("unknown\t-\t") and why in out[0]
+
+
+CROSS = ROWS + "| 1 | a | ✓ | x.sh 1/0 |\n| 2 | the b row | ✗ | later |\n"
+
+
+@pytest.mark.parametrize(
+    ("body", "why"),
+    [
+        ("## C (1 ✓ / 0 ✗)\n\n" + CROSS, "the heading claims 0 ✗, the table carries 1 ✗"),
+        ("## C (1 ✓ / 2 ✗ — later)\n\n" + CROSS, "the heading claims 2 ✗, the table carries 1 ✗"),
+        ("## Criteria\n\n" + CROSS, "no N ✓ / M ✗ tally"),
+        (CROSS, "no heading over the criteria table"),
+        (
+            "## C (0 ✓ / 1 ✗ — slices 5-3)\n\n" + ROWS + "| 1 | a | ✗ | x |\n",
+            "slices 5-3 is reversed",
+        ),
+        ("## C (0 ✓ / 1 ✗ — slices 2-40)\n\n" + ROWS + "| 1 | a | ✗ | x |\n", "spans 20 or more"),
+        (
+            "## C (0 ✓ / 1 ✗ — later)\n\n" + ROWS + "| 1 | a | ✗ | slice 1000 |\n",
+            "slice 1000 is not",
+        ),
+        (
+            "## C (0 ✓ / 1 ✗ — later)\n\n" + ROWS + "| 1 | a | ✗ | task-12345 |\n",
+            "task-12345 is not",
+        ),
+    ],
+)
+def test_a_bad_tally_or_owner_is_unknown_never_accepted(body: str, why: str) -> None:
+    code, out, _ = verb({}, {1: ("MERGED", body)})
+    assert code == 2 and len(out) == 1
+    assert out[0].startswith("unknown\t-\t") and why in out[0] and f"{URL}1" in out[0]
+
+
+def test_an_unknown_body_wins_over_another_bodys_missing_owner() -> None:
+    bad = "## C (1 ✓ / 0 ✗)\n\n" + CROSS
+    code, out, _ = verb({}, {1: ("MERGED", INCIDENT), 2: ("MERGED", bad)}, pr=(1, 2))
+    assert (code, len(out)) == (2, 1) and f"{URL}2" in out[0]
+
+
+def test_a_tally_with_no_cross_needs_no_tally() -> None:
+    body = "## Criteria\n\n" + ROWS + "| 1 | a | ✓ | x.sh 1/0 |\n"
+    assert verb({}, {1: ("MERGED", body)})[:2] == (0, [])
