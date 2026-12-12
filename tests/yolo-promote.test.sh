@@ -127,6 +127,10 @@ ok "…naming this draft, uncommitted -> still 0 (HEAD is the record)" "$(prc)" 
 git -C "$B" commit -qam ledger2
 ok "a proposed draft first committed without imported: (refined before the close) -> 1" "$(prc)" 1
 ok "…named from proposed.txt at HEAD"            "$(has "$(permit)" 'proposed.txt records it as review-propose.sh'"'"'s draft (cluster fp-this)')" yes
+sed -i.bak '/fp-this/d' "$B/.loopd/review-ledger/proposed.txt"; rm -f "$B/.loopd/review-ledger/proposed.txt.bak"; git -C "$B" commit -qam unledger
+ok "…its row deleted in a later commit -> still named from the ledger's history" "$(has "$(permit)" '(cluster fp-this)')" yes
+git -C "$B" mv "$T" projects/demo/tasks/task-003-c.md; git -C "$B" commit -qm mv3
+ok "…renamed -> still named, by any path it has had" "$(has "$(cd "$B" && bash "$S/promote-permit.sh" --bundle "$B" --role project-manager projects/demo/tasks/task-003-c.md 2>&1)" '(cluster fp-this)')" yes
 bundle "$B"; sed -i.bak 's/^open_questions: .*/open_questions: [ "Q1: which?" ]/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam q
 ok "an open question -> 1"                       "$(prc)" 1
 bundle "$B"; sed -i.bak 's/^status: draft$/status: blocked/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam blk

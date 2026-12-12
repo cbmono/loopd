@@ -1646,8 +1646,9 @@ answer or write failed · 2 usage.
   it (`git log --follow`, colour, textconv and diff attributes off), so deleting the line, a
   re-add or a plain rename does not reopen it; a rename that also rewrites over half the file
   escapes `--follow`, as a new task would. The draft is first committed after that tick's
-  refine, so it also refuses any draft `proposed.txt` at HEAD names (column 4): a refine that
-  drops `imported:` before the first commit leaves no history, and the ledger row still holds. It never writes `knowledge/`, a prompt or an agent
+  refine, so it also refuses a draft any committed version of `proposed.txt` names (column 4)
+  under any path the draft has had: a refine that drops `imported:` before the first commit
+  leaves no history, and the ledger row still holds, deleted or renamed. It never writes `knowledge/`, a prompt or an agent
   file, and never commits: the next `tick-end.sh close` commits the draft with
   `.loopd/review-ledger/` while it is still untracked, unless the lock is held then. A later
   edit to that task is never committed by the close.
