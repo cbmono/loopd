@@ -1641,8 +1641,8 @@ answer or write failed · 2 usage.
   item), `prompt` (prompt text, last).
 - **The draft**: one `draft` through `add-task.sh --no-commit --imported review-causes`, then
   `<fingerprint> <ISO 8601> <kind> <draft path>` appended to `proposed.txt`. `imported:` makes
-  `yolo-clean.sh` refuse it, and `promote-permit.sh` reads it off the blob the draft was added
-  with, so deleting the line later does not reopen it: only the owner promotes it. It never writes `knowledge/`, a
+  `yolo-clean.sh` refuse it, and `promote-permit.sh` refuses any draft whose history ever carried
+  it, so deleting the line, a re-add or a rename does not reopen it: only the owner promotes it. It never writes `knowledge/`, a
   prompt or an agent file, and never commits: the next `tick-end.sh close` commits the draft
   with `.loopd/review-ledger/`, unless the lock is held then.
 - **A failure proposes nothing**: no model for the deep tier, a non-zero exit, an answer that is

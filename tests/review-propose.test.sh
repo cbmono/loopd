@@ -148,6 +148,9 @@ ok "the harvest labels the third PR, then proposes its cluster: two calls, one d
 ok "…labeller first, proposer second" "$(sed -n 's/.*\[--model\] \[\([^]]*\)\].*/\1/p' "$TMP/calls" | tr '\n' ' ')" "claude-haiku-5-5 opus "
 ok "…neither refused by the harvest's lock, which is released" \
   "$(grep -c 'is held' <<<"$OUT" | tr -d ' ')|$([ -e "$B/.loopd/.review-harvest.lock" ] && echo held || echo free)" "0|free"
+bundle 10; row 1 tests "The branch has no test."; row 2 tests "The branch has no test."
+OUT="$(STUB_MODE=exit bash "$REPO/plugin/scripts/review-harvest.sh" --instance "$B" --repo acme/app 2>&1)"; RC=$?
+ok "a failed proposal leaves the harvest's exit 0 and names it on stderr" "$RC|$(drafts)|$(grep -c 'review-propose.sh exit 1' <<<"$OUT" | tr -d ' ')" "0|0|1"
 
 echo "== usage and class =="
 ok "no bundle: exit 2" "$(bash "$SCRIPT" --instance "$TMP/none" >/dev/null 2>&1; echo $?)" 2

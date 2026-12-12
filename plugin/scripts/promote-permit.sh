@@ -70,9 +70,10 @@ for t in "${tasks[@]}"; do
   [ "$mode" = yolo ] || refuse "$name: its project is \`${mode:-gated}\` at HEAD, so the owner promotes"
   was="$(git -C "$root" show "HEAD:$rel" 2>/dev/null | fm status)"
   [ "$was" = draft ] || refuse "$name: status at HEAD is \`${was:-absent}\`, not \`draft\`"
-  first="$(git -C "$root" log --diff-filter=A --format=%H HEAD -- "$rel" 2>/dev/null | head -n1)"
-  src="$([ -z "$first" ] || git -C "$root" show "$first:$rel" 2>/dev/null | fm imported)"
-  [ -z "$src" ] || refuse "$name: it was added with \`imported: $src\`, so the owner promotes it"
+  hist="$(git -C "$root" log --follow -p -U0 --format= HEAD -- "$rel" 2>/dev/null)" || \
+    refuse "$name: its history could not be read, so the owner promotes it"
+  src="$(grep -m1 -E '^\+imported:[[:space:]]*[^[:space:]]' <<<"$hist" | sed 's/^+imported:[[:space:]]*//')"
+  [ -z "$src" ] || refuse "$name: its history carries \`imported: $src\`, so the owner promotes it"
   if [ "$staged" = 1 ]; then
     change="$(igit diff --cached --no-color --no-renames -U0 HEAD -- ":(top,literal)$rel" 2>/dev/null | awk 'h && /^[-+]/ { print } /^@@/ { h = 1 }')" || \
       refuse "$name: its staged change could not be read"
