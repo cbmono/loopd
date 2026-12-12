@@ -199,7 +199,12 @@
 # (input + cache writes + output, one count per message id); cost uses `model-prices.json`.
 # `control.sh round` zeroes the total and moves the offset to the transcript's size then (its
 # path is the state file's second line), so the budget is per round. Every write is a rename:
-# parallel tool calls run the hook concurrently.
+# parallel tool calls run the hook concurrently. A missing state file for a session already in
+# the roster starts at the transcript's size: an undercount, never a false deny.
+# At or past `tokens` the hook creates `<key>.budget` once (O_EXCL, one `agent-budget` line)
+# and denies, after the time cap and the doom loop, all but the cap's wrap-up allowlist until
+# `control.sh round`. An unread figure never denies: one `tokens=unknown` line per round.
+# The ceiling covers the session's own transcript; its `agent_id` children are never denied.
 #
 # Verified by tests/agent-control.test.sh and tests/agent-control-meter.test.sh.
 
@@ -615,7 +620,7 @@ meter_load() {
 # then the last message's id, its four counts and model, so a message whose lines straddle
 # the offset is replaced rather than counted twice. A partial trailing line is left unread.
 METER_JQ='
-  ($st | split(" ")) as $s | ($p[0].models // {}) as $P
+  ($st | split(" ")) as $s | ([$p | fromjson? | objects | .models | objects][0] // {}) as $P
   | def num: tonumber? // 0;
     def rate($m): $P[$m] // ($P | to_entries | map(select(.key as $k | $m | startswith($k + "-") and (.[($k | length) + 1:] | test("^[0-9]{8}$")))) | .[0].value);
     def cls($u): [$u.input_tokens, $u.cache_creation_input_tokens, $u.output_tokens, $u.cache_read_input_tokens] | map(if type == "number" then . else 0 end);
@@ -638,40 +643,56 @@ METER_JQ='
   | [($s[1] | num) + $used, 1] + .tot + [.cost, (if .ok then 1 else 0 end), .last.id] + .last.c + [.last.model]
   | map(tostring) | join(" ")'
 
-METER=""
+METER=""; BUDGET=""
 meter_run() {
-  local k f st calls off ok rest size new every ceil started tok cost
+  local k f st calls off ok rest size new every ceil started tok cost last=- total pf
   [ "$role_session" = 1 ] || return 0
   meter_load
   [ "$METER_CFG" != off ] || return 0
   k="$(agent_key)" || return 0
   f="$AGENTSTATE/$k.meter"
+  read -r ceil every <<<"$METER_CFG"
+  size=""; [ -f "$transcript" ] && [ -r "$transcript" ] && size="$(wc -c < "$transcript" 2>/dev/null)"
+  size="${size//[[:space:]]/}"
   st=""; [ -r "$f" ] && IFS= read -r st < "$f" 2>/dev/null
-  case "$st" in [0-9]*" "[0-9]*" "[01]" "*) ;; *) st="0 0 1 0 0 0 0 0 1 - 0 0 0 0 -" ;; esac
+  case "$st" in
+    [0-9]*" "[0-9]*" "[01]" "*) ;;
+    *) off=0; [ "$roster_new" = 1 ] || case "$size" in ''|*[!0-9]*) ;; *) off="$size" ;; esac
+       st="0 $off 1 0 0 0 0 0 1 - 0 0 0 0 -" ;;
+  esac
   read -r calls off ok rest <<<"$st"
+  [ "$ok" = 0 ] || { set -- $rest; last=$(($1 + $2 + $3)); }
+  pf="$METER_PRICES"; [ -r "$pf" ] || pf=/dev/null
   if [ "$ok" = 1 ]; then
-    size=""; [ -f "$transcript" ] && [ -r "$transcript" ] && size="$(wc -c < "$transcript" 2>/dev/null)"
-    size="${size//[[:space:]]/}"
     case "$size" in
       ''|*[!0-9]*) ok=0 ;;
       *) if [ "$size" -lt "$off" ]; then ok=0
          elif [ "$size" -gt "$off" ]; then
            new="$(tail -c +"$((off + 1))" "$transcript" 2>/dev/null \
-             | jq -Rrs --arg st "$st" --slurpfile p "$METER_PRICES" "$METER_JQ" 2>/dev/null)" || new=""
+             | jq -Rrs --arg st "$st" --rawfile p "$pf" "$METER_JQ" 2>/dev/null)" || new=""
            case "$new" in [0-9]*" 1 "*) read -r off ok rest <<<"$new" ;; *) ok=0 ;; esac
          fi ;;
     esac
   fi
   calls=$((calls + 1))
   mkdir -p "$AGENTSTATE" 2>/dev/null || true
-  { printf '%s %s %s %s\n%s\n' "$calls" "$off" "$ok" "$rest" "$transcript" > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"; } 2>/dev/null \
+  { printf '%s %s %s %s\n%s\n%s\n' "$calls" "$off" "$ok" "$rest" "$transcript" "$ceil" > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"; } 2>/dev/null \
     || rm -f "$f.tmp.$$" 2>/dev/null
-  read -r ceil every <<<"$METER_CFG"
+  total=""; [ "$ok" = 0 ] || { set -- $rest; total=$(($1 + $2 + $3)); }
+  if [ "$ceil" != - ]; then
+    if [ -z "$total" ]; then
+      [ -e "$AGENTSTATE/$k.unmetered" ] || ! ( set -C; : > "$AGENTSTATE/$k.unmetered" ) 2>/dev/null \
+        || note agent-budget "$agent_id" "$agent_type" "$tool_name" "tokens=unknown ceiling=$ceil"
+    elif [ "$total" -ge "$ceil" ] && [ ! -e "$AGENTSTATE/$k.budget" ] && ( set -C; : > "$AGENTSTATE/$k.budget" ) 2>/dev/null; then
+      note agent-budget "$agent_id" "$agent_type" "$tool_name" "tokens=$total last=$last ceiling=$ceil"
+    fi
+    [ ! -e "$AGENTSTATE/$k.budget" ] || cap_allows || BUDGET="${total:-unknown} $ceil"
+  fi
   [ "$((calls % every))" = 0 ] || return 0
   tok="tokens unknown"; cost="cost unknown"
   if [ "$ok" = 1 ]; then
     set -- $rest
-    tok="$(($1 + $2 + $3)) tokens this round"
+    tok="$total tokens this round"
     [ "$6" != 1 ] || cost="$(LC_ALL=C printf 'cost $%.2f' "$5" 2>/dev/null)" || cost="cost unknown"
   fi
   started="$(cap_started)" && started="$(( (epoch - started) / 60 )) min elapsed" || started="elapsed unknown"
@@ -772,7 +793,9 @@ fi
 # losing the oldest entries is harmless — and it is the RECENT agents that anyone
 # ever wants to halt.
 ROSTER_KEEP=200
+roster_new=0
 if [ ! -e "$ROSTER" ] || ! awk -F'\t' -v id="$agent_id" '$1==id { found=1; exit } END { exit !found }' "$ROSTER" 2>/dev/null; then
+  roster_new=1
   printf '%s\t%s\t%s\n' "$agent_id" "$agent_type" "$now" >> "$ROSTER" 2>/dev/null || true
   lines="$(wc -l < "$ROSTER" 2>/dev/null | tr -d ' ')" || lines=0
   case "$lines" in ''|*[!0-9]*) lines=0 ;; esac
@@ -793,6 +816,9 @@ fi
 
 stuck_limit_load
 [ "$STUCK_C" = off ] || [ "$poll" = 1 ] || stuck_call
+
+role_note=""; [ "$role_session" = 0 ] || role_note=" A role session may also Edit or Write its task document under projects/*/tasks/ to record pr: and its result."
+WRAP_UP="Wrap up now: commit and push what you have, open or update the pull request, and report what is done and what is not. Still allowed so that report is accurate: Read, Grep, Glob, SubagentHandback, and a Bash made only of git add|commit|push, commit-as.sh, cd and gh pr create|edit|view|checks, joined by && or ; — a quoted message may span lines and carry parentheses, but no pipe, redirect or unquoted \$( is admitted. Nothing else is.${role_note} Do not start new work and do not work around this."
 
 # ------------------------------------------------------------------- the wall clock
 # Ahead of the doom-loop counter: an agent past its budget is being told to wrap up, which
@@ -820,8 +846,7 @@ if [ "$CAP_N" != off ]; then
         : > "$mark" 2>/dev/null || true
         note agent-cap "$agent_id" "$agent_type" "$tool_name" "elapsed=${elapsed}m budget=${CAP_N}m"
       fi
-      role_note=""; [ "$role_session" = 0 ] || role_note=" A role session may also Edit or Write its task document under projects/*/tasks/ to record pr: and its result."
-      body="TIME CAP: this agent has been running ${elapsed} minutes and the budget ($CAP_SRC) is ${CAP_N}, so $tool_name is refused. Wrap up now: commit and push what you have, open or update the pull request, and report what is done and what is not. Still allowed so that report is accurate: Read, Grep, Glob, SubagentHandback, and a Bash made only of git add|commit|push, commit-as.sh, cd and gh pr create|edit|view|checks, joined by && or ; — a quoted message may span lines and carry parentheses, but no pipe, redirect or unquoted \$( is admitted. Nothing else is.${role_note} Do not start new work and do not work around this."
+      body="TIME CAP: this agent has been running ${elapsed} minutes and the budget ($CAP_SRC) is ${CAP_N}, so $tool_name is refused. $WRAP_UP"
       jq -n --arg r "$body" '{
         hookSpecificOutput: {
           hookEventName: "PreToolUse",
@@ -894,6 +919,12 @@ fi
 
 # ------------------------------------------------------------------- the meter
 meter_run
+if [ -n "$BUDGET" ]; then
+  read -r total ceil <<<"$BUDGET"
+  body="TOKEN BUDGET: this round has used $total tokens and its ceiling (agentBudget.tokens) is $ceil, so $tool_name is refused. $WRAP_UP"
+  jq -n --arg r "$body" '{hookSpecificOutput: {hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason: $r}}'
+  exit 0
+fi
 allow() {
   [ -z "$METER" ] || jq -n --arg r "$METER" '{hookSpecificOutput: {hookEventName: "PreToolUse", additionalContext: $r}}'
   exit 0
