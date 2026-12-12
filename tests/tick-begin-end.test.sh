@@ -264,7 +264,9 @@ echo b > "$B/projects/b.md"; end_close -- projects/b.md
 ok "a draft proposed.txt names is committed with the close (D16); another file is not" \
   "$RC|$(git -C "$O" show --name-only --format= main -- projects/fix | tr '\n' ' ')|$(git -C "$B" status --porcelain -- projects/fix)" \
   "0|$PD |?? projects/fix/tasks/task-002-b.md"
-begin; TS="$(open_ts)"; printf 'status: ready\n' >> "$B/$PD"; echo c > "$B/projects/b.md"; end_close -- projects/b.md
+fresh; mkdir -p "$B/$RL" "$B/projects/fix/tasks"; echo d > "$B/$PD"; git -C "$B" add "$PD"; git -C "$B" commit -qm draft
+printf 'ab12\t2026-12-12T00:00:00Z\tcheck\t%s\n' "$PD" > "$B/$RL/proposed.txt"; printf 'status: ready\n' >> "$B/$PD"
+begin; TS="$(open_ts)"; echo b > "$B/projects/b.md"; end_close -- projects/b.md
 ok "a later edit to a committed proposed draft is never committed by the close" \
   "$RC|$(git -C "$B" show --name-only --format= HEAD -- projects/fix | grep -c . | tr -d ' ')|$(git -C "$B" status --porcelain -- "$PD")" "0|0| M $PD"
 
