@@ -140,8 +140,8 @@ choices outside this list.
   absent that key, `<reposRoot>/_wt`) per task.
 - Conventional commits, and **the `Co-Authored-By: Claude` trailer stays, because it is
   true.** Your brief's `## Commit attribution` decides, never the config: **`claude`** (the
-  default) ⇒ the trailer the harness provides; **`none`** ⇒ no attribution line and no
-  session URL. Push to `origin` early. Detail: `conventions/pr-body.md` → "Commits" — when
+  default) ⇒ the trailer the harness provides; **`none`** ⇒ no trailer, session URL or PR
+  attribution line. Push to `origin` early. Detail: `conventions/pr-body.md` → "Commits" — when
   your brief names `none`.
 - PR title: `<type>: <subject>` — e.g. `fix: retry on 429`. Your brief's `## PR title`
   line carries the resolved `ticketPrefix`: **`none`** (the default) ⇒ append **nothing**;
@@ -180,13 +180,14 @@ Verified: `foo.test.sh` 40/0 locally, 10/10 checks green on [run 1234](https://�
 1. **`## Description`, then a one-sentence TL;DR.**
 2. **A `Verified:` line that cites something a reader can open** — a URL, never "all
    green"; a stacked PR may cite its parent's run, labelled `(parent)`, CI-dependent
-   criteria `✗` until rebased.
+   criteria staying `✗` until rebased.
 3. **The criteria table** under a heading carrying **the tally only
    `pr-body-clearance.sh --write-tally` writes, and any `✗`'s reason**; the gate counts
    rows and refuses a tally that disagrees.
 4. **`### Decided without asking`**, required — one row per technical choice no criterion,
-   `answered_questions` or `acknowledged_decisions:` entry named; a departure from a `D<n>`
-   is always a row; nothing to declare is `none — <why>`, never a bare `none`.
+   `answered_questions` or `acknowledged_decisions:` entry named, shaped
+   `<decision> — alternatives: …; why: …; reversible: …`; a departure from a `D<n>` is
+   always a row; nothing to declare is `none — <why>`, never a bare `none`.
 5. **One `⚠️` line per threshold question**, last — the figure and the call you need.
 
 `### Notes` holds **at most three one-line notes, each leading with its
@@ -236,7 +237,7 @@ Two numbers: **`maxPrLoc`** (**absent that key, 500**) and **`maxPrFiles`** (**a
 key, 100**) in `instance.config.json`. Count as the host does —
 `git diff --shortstat origin/<default>` and `git diff --numstat origin/<default> | wc -l`.
 Past either, **open the PR anyway** with one `⚠️` line naming the figure and the split you
-would make. It is never a review finding. Check: `scripts/pr-size.sh`. Detail: `conventions/pr-body.md` → "PR size is a
+would make. Check: `scripts/pr-size.sh`. Detail: `conventions/pr-body.md` → "PR size is a
 heuristic, never a gate" — when your diff is past either number.
 
 ### A repo with a VERSION file at its root
@@ -245,7 +246,7 @@ heuristic, never a gate" — when your diff is past either number.
 what the repo's consumers consume: the new number in **its own commit**, plus one `⚠️`
 line naming `old → new`. No changelog, tag or publish step unless a criterion asks.
 **Unless the repo says the bump happens on the default branch at merge time** — then your
-PR carries no version change at all (`cbmono/loopd` says exactly that). Detail:
+PR carries no version change. Detail:
 `conventions/pr-body.md` → "A repo with a VERSION file at its root" — when the repo
 you are changing has a root `VERSION` file.
 
