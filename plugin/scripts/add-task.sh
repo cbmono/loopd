@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
 # add-task.sh — write the next draft task into one open project, shaped like a seed task.
-#
-#   Usage: add-task.sh [--instance DIR] <project-slug> <description | --text-file <f>> [kind=<build|research>]
+#   Usage: add-task.sh [--instance DIR] [--as <role>] [--no-push] <project-slug> <description | --text-file <f>> [kind=<build|research>]
 #
 # kind and target_repo come from project.md; the description (or the file's text) is original_request.
+# --as commits as that role (default human); --no-push commits only, no push or snapshot (the tick's call).
 # Exit: 0 written, committed and pushed (or no origin) · 1 empty description · 2 usage or I/O
 #       3 slug is not one folder name · 4 written, but the commit or push failed · 5 no such project
 #       6 project is done · 7 kind= differs from the project · 8 failed validate-bundle.sh, removed
@@ -13,11 +13,18 @@ set -uo pipefail
 unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '5p' "$0" >&2; exit 2; }
+usage() { sed -n '4p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "add-task: python3 is required" >&2; exit 2; }
 
-inst="."
-[ "${1:-}" = "--instance" ] && { [ $# -ge 2 ] || usage; inst="$2"; shift 2; }
+inst="."; role=human; push=1
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --instance) [ $# -ge 2 ] || usage; inst="$2"; shift 2 ;;
+    --as) [ $# -ge 2 ] && [[ "$2" =~ ^[a-z][a-z0-9-]*$ ]] || usage; role="$2"; shift 2 ;;
+    --no-push) push=0; shift ;;
+    *) break ;;
+  esac
+done
 [ $# -ge 2 ] || usage
 slug="$1"; shift; want=""
 if [ "$1" = "--text-file" ]; then
@@ -91,8 +98,9 @@ if ! ( cd "$inst" && bash "$HERE/validate-bundle.sh" "$rel" ) >/dev/null 2>&1; t
 fi
 echo "added $rel (draft)"
 root="$(git -C "$inst" rev-parse --show-toplevel 2>/dev/null)" || exit 0
-( cd "$root" && bash "$HERE/commit-as.sh" human "feat: add $(cut -d- -f1-2 <<<"$made") to $slug" --stage -- "$inst/$rel" >/dev/null ) ||
+( cd "$root" && bash "$HERE/commit-as.sh" "$role" "feat: add $(cut -d- -f1-2 <<<"$made") to $slug" --stage -- "$inst/$rel" >/dev/null ) ||
   { echo "add-task: written, but the commit failed — commit it by hand" >&2; exit 4; }
+[ "$push" -eq 1 ] || exit 0
 bash "$HERE/push-commit.sh" "$root"; rc=$?
 [ ! -f "$inst/instance.config.json" ] || ( cd "$inst" && bash "$HERE/write-snapshot.sh" --quiet >/dev/null )
 [ $rc -ne 3 ] || ! git -C "$root" remote get-url origin >/dev/null 2>&1 ||

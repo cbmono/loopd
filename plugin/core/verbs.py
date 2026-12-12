@@ -10,6 +10,7 @@ from typing import Literal
 import awaiting
 import config
 import forge
+import owners
 import slack
 import state
 from effects import Effects
@@ -123,6 +124,10 @@ def export(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Resu
     return Result(*state.export(fx, instance))
 
 
+def criteria_owners(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Result:
+    return Result(*owners.run(fx, args))
+
+
 VERBS: dict[str, Verb] = {
     "version": Verb(read_only=True, run=version),
     "config": Verb(read_only=True, run=resolve_config),
@@ -130,6 +135,7 @@ VERBS: dict[str, Verb] = {
     "forge": Verb(read_only=True, run=forge_verb),
     "state": Verb(read_only=True, run=read_state),
     "render": Verb(read_only=True, run=render),
+    "criteria-owners": Verb(read_only=True, run=criteria_owners),
     "export": Verb(read_only=False, run=export),
     "slack": Verb(read_only=False, run=slack_verb),
 }
