@@ -119,6 +119,8 @@ cfg '{"agentBudget":{"tokens":100000000,"everyCalls":1}}'
 S="$(sid 5)"; msg "$S" p1 claude-opus-4-5-20251101 1000000 0 100000 1000000
 msg "$S" p2 '<synthetic>' 0 0 0 0
 run bg-agent "$S" "$RT"; ok "a dated id prices at its key; zero-usage synthetic is free" "$(ctx | grep -o 'cost \$[0-9.]*')" 'cost $8.00'
+S="$(sid 29)"; msg "$S" p1 claude-opus-5-5 1000000 1000000 100000 1000000
+run bg-agent "$S" "$RT"; ok "a 5.x model prices every rate" "$(ctx | grep -o 'cost \$[0-9.]*')" 'cost $11.20'
 S="$(sid 6)"; msg "$S" q1 claude-unpriced-9 10 0 10 0
 run bg-agent "$S" "$RT"; ok "an unpriced model prints cost unknown" "$(ctx | grep -o 'cost unknown')" "cost unknown"
 ok "…tokens still counted" "$(meter_tokens)" 20
