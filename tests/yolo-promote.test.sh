@@ -137,6 +137,11 @@ git -C "$B" mv "$U" projects/demo/tasks/task-004-d.md; git -C "$B" commit -qm mv
 ok "…a ledger row naming a non-ASCII path, renamed to ASCII -> still named (no quoted path)" "$(has "$(cd "$B" && bash "$S/promote-permit.sh" --bundle "$B" --role project-manager projects/demo/tasks/task-004-d.md 2>&1)" '(cluster fp-u)')" yes
 bundle "$B"; sed -i.bak 's/^open_questions: .*/open_questions: [ "Q1: which?" ]/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam q
 ok "an open question -> 1"                       "$(prc)" 1
+bundle "$B"; sed -i.bak 's/^status: draft$/status: draft\nimported: upstream/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam imp
+ok "yolo-clean.sh refuses imported: upstream (upstream-import.sh's) -> 1" "$(bash "$S/yolo-clean.sh" "$B/$T")|$?" "not yolo-clean: imported: upstream, so the owner promotes it|1"
+sed -i.bak '/^imported: upstream$/d' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam unimp
+git -C "$B" mv "$T" projects/demo/tasks/task-009-renamed.md; git -C "$B" commit -qm mv
+ok "…dropped, then renamed -> promote-permit.sh refuses it for its history" "$(cd "$B" && bash "$S/promote-permit.sh" --bundle "$B" --role project-manager projects/demo/tasks/task-009-renamed.md 2>&1)|$?" "task-009-renamed: its history carries \`imported: upstream\`, so the owner promotes it|1"
 bundle "$B"; sed -i.bak 's/^status: draft$/status: blocked/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam blk
 ok "status at HEAD is not draft -> 1"            "$(prc)" 1
 bundle "$B"
