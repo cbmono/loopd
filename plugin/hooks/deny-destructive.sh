@@ -403,7 +403,7 @@ covers() { # <p> <x>
 # the tools falls through in microseconds. Narrowing one of these silently disables part of
 # a rule, so derive it from the rule body, and note that the deny half of that rule's tests
 # is what proves the filter still lets the real shapes through.
-RULES="terraform_destroy k8s_irreversible_delete k8s_production_target sql_destructive_remote rm_rf_repo_root force_push_protected secret_exfiltration credential_write subagent_merge subagent_push_default kb_apply_human_docs baseline_write agent_commits_as_human yolo_promote launcher_diagnoses_nothing"
+RULES="terraform_destroy k8s_irreversible_delete k8s_production_target sql_destructive_remote rm_rf_repo_root force_push_protected secret_exfiltration credential_write subagent_merge subagent_push_default kb_apply_human_docs baseline_write agent_commits_as_human yolo_promote yolo_grant launcher_diagnoses_nothing"
 
 # --- terraform_destroy --------------------------------------------------------------- #
 # JUSTIFIED BY: `destroy` deletes real infrastructure and there is no legitimate agent
@@ -2093,6 +2093,30 @@ EOF
       role="an indirect run"
     fi
     printf 'Outside the top-level `%s:project-manager` tick, `commit-as.sh` runs only as its own command with your own role spelled out, never as `%s`, and never through a substitution, `-exec`, an alias, an interpreter or `-c`: only the tick promotes (through `yolo-promote.sh`). Commit under your own role; the owner promotes with `prom`.' "${PLUGIN_NAME:-<plugin>}" "$role"
+    return 0
+  done <<EOF
+$text
+EOF
+  return 1
+}
+
+# --- yolo_grant -------------------------------------------------------------------------- #
+# JUSTIFIED BY: `init-bundle.sh --yolo-grant` writes the allow rule that lets the tick promote with no
+# classifier in the way, and that consent is the owner's, so no session with an `agent_type` passes it,
+# the tick included (`agent_type_refused --tick`). The human types `/<plugin>:init --yolo-grant <bundle>`.
+# NARROW ENOUGH TO KEEP: only a command naming both `init-bundle` and `--yolo-grant` is read, and a stage
+# whose command runs nothing it is handed (`_yp_inert`: grep, cat, a commit message) passes.
+rule_yolo_grant() {
+  agent_type_refused --tick || return 1
+  local text stage s
+  case "${1//[\"\'\\]/}" in *--yolo-grant*) ;; *) return 1 ;; esac
+  text="$(_yp_text "$1")"
+  case "$(printf '%s' "$text" | tr -d "\"'\\\\")" in *init-bundle*) ;; *) return 1 ;; esac
+  while IFS= read -r stage; do
+    s="$(printf '%s' "$stage" | tr -d "\"'\\\\")"
+    case "$s" in *init-bundle*|*--yolo-grant*) ;; *) continue ;; esac
+    _yp_inert "$stage" && continue
+    printf '`init-bundle.sh --yolo-grant` writes the allow rule that lets the tick promote drafts, and that grant is the owner'"'"'s, so a session with an `agent_type` may not pass it. Leave it to the human: `/%s:init --yolo-grant <bundle>` in their own session.' "${PLUGIN_NAME:-<plugin>}"
     return 0
   done <<EOF
 $text

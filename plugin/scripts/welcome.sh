@@ -1167,25 +1167,20 @@ PY
 # replaces. `script-rules.sh` derives both for the stamp and for this row.
 # `/<plugin>:update` re-stamps only the bundle it ran in, so every other bundle reads stale at
 # its next session start. Never writes; a rule under a gone root is a warn a stamp removes, and
-# any other rule that matches nothing is a note.
+# any other rule that matches nothing is a note. The yolo promotion rule is `yolo-promote-rules.sh`'s
+# verdict, the one init 1e' reads, and warns only with an open `autonomy: yolo` project and no `gate` guard.
 check_script_rules() {
-  local y=0 r=0 yr yrc=0
+  local y=0 r=0 yo yrc=0
   _warned=0
-  yr="$(bash "$BIN/yolo-promote-path.sh" --bundle "$ROOT" --rule 2>/dev/null)" || yrc=$?
-  if [ "$yrc" = 0 ] && command -v python3 >/dev/null 2>&1 && ! python3 - "$yr" "$ROOT/.claude/settings.local.json" "$ROOT/.claude/settings.json" <<'PY' 2>/dev/null
-import json,sys
-for p in sys.argv[2:]:
-    try: d=json.load(open(p))
-    except Exception: continue
-    perms=d.get("permissions") if isinstance(d,dict) else None
-    allow=perms.get("allow") if isinstance(perms,dict) else None
-    if isinstance(allow,list) and sys.argv[1] in allow: sys.exit(0)
-sys.exit(1)
-PY
-  then
+  yo="$(bash "$BIN/yolo-promote-rules.sh" --bundle "$ROOT" 2>/dev/null)" || yrc=$?
+  if [ "$yrc" = 0 ] && ! printf '%s\n' "$yo" | grep -qE '^(current|blocked)	' && printf '%s\n' "$yo" | grep -qx 'hint	-	-	yes'; then
     warn "script rules: the rule for the installed yolo companion's yolo-promote.sh is absent, so the auto-mode classifier judges each promotion"
-    printf '    absent  %s\n' "$yr"
-    hint "add it to permissions.allow in .claude/settings.local.json (never written for you); after a companion update, replace the old version's"
+    printf '    absent  %s\n' "$(printf '%s\n' "$yo" | awk -F'\t' '$1 == "want" { print $4 }')"
+    if printf '%s\n' "$yo" | grep -q '^stale	' && ! printf '%s\n' "$yo" | grep -qE '^(newer|live)	'; then
+      hint "run /$PLUGIN_NAME:init $ROOT — it carries the rule you granted for an older version to the installed one"
+    else
+      hint "run /$PLUGIN_NAME:init --yolo-grant $ROOT to write it into .claude/settings.local.json"
+    fi
     y=1
   fi
   _check_script_rules || r=$?

@@ -3,7 +3,7 @@
 #   yolo-promote-path.sh [--bundle DIR] [--rule]
 # Prints two lines, both `pwd -P` (no symlink, so the operator's allow rule can match them): the
 # script resolve-autonomy.sh's companion ships, then core's own plugin root for its `--core`.
-# --rule prints instead the one allow rule for it, `Bash(<script> --core <root> *)`, which nothing writes.
+# --rule prints instead the one allow rule for it, `Bash(<script> --core <root> *)`, which init writes on --yolo-grant.
 # Exit 0 printed · 1 none: no companion, a bundle-root AUTONOMY.md, or no script beside it · 2 usage
 # · 3 --rule only: the path holds whitespace or a rule metacharacter, so no rule can name it.
 # Read by the tick (step 2), deny-destructive.sh and /loopd:init. Reasoning: AUTONOMY.md → "Promotion under `yolo`".

@@ -1937,6 +1937,26 @@ from both settings files) or remove (from `settings.local.json`, the one it edit
 nothing. `/loopd:update` re-stamps only the bundle it ran in, so another bundle's fix is
 `/loopd:init` there.
 
+**The yolo promotion rule** — `Bash(<companion>/scripts/yolo-promote.sh --core <core root> *)`,
+the one the tick needs to promote a `yolo-clean` draft without the classifier — names both the
+`loopd-yolo` and the `loopd` version. A plugin does not grant itself a bypass, so it is written
+only by **`/loopd:init --yolo-grant <bundle>`**, which the human types: `deny-destructive.sh`
+refuses the flag to every agent session, the tick included. That grant is then **standing
+consent**: a stamp that finds this install's rule for an older companion or core version, and
+none for the installed pair, replaces it with the installed pair's rule and prints one
+`carried` line naming both version pairs and that removing it revokes; with no prior rule it
+writes nothing. **The carry happens only in `/loopd:init` (and so `/loopd:update`), only on the
+bundle being stamped** — never in a tick, a hook or a session start — so every other bundle's
+rule stops matching at a plugin update until that bundle is stamped, and `/loopd:welcome
+check` names the re-run there. `yolo-promote-rules.sh` is the one classifier both read: a stamp
+carries and removes only `settings.local.json` allow entries equal to the installed rule but
+for their two version segments, with neither version newer; keeps a newer one; names any other
+entry (a wildcard, a `bash `-prefixed rule, another companion's) and never touches it; reports
+a stale rule in the tracked `settings.json` without rewriting it; and does not carry while a
+deny or ask entry names the script or `installed_plugins.json` still lists the old rule's core
+at any scope. The welcome warning and the `--yolo-grant` hint print only with an open
+`autonomy: yolo` project and no `gate` in `yoloKeepGuards`.
+
 ### A stable scripts path, for your terminal only
 
 The scripts directory is version-pinned, so a literal `PATH` entry rots at the next plugin

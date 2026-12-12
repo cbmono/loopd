@@ -1487,6 +1487,16 @@ ok "a role agent running yolo-promote.sh is refused" \
    "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "/opt/loopd-yolo/scripts/yolo-promote.sh --core /opt/loopd a.md")" "deny:yolo_promote"
 ok "…reading it is not"                        "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "grep -n status plugin-yolo/scripts/yolo-promote.sh")" "allow"
 
+echo "== yolo_grant: init-bundle.sh --yolo-grant is the human's, refused to every agent session"
+YG="/opt/$PN/scripts/init-bundle.sh --yolo-grant $INSTROOT"
+ok "a role agent passing --yolo-grant is refused" "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "$YG")" "deny:yolo_grant"
+ok "…the top-level tick too"                     "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$YG")" "deny:yolo_grant"
+ok "…through bash -c"                            "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "bash -c '$YG'")" "deny:yolo_grant"
+ok "…with the flag behind a variable"            "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "f=--yolo-grant; /opt/$PN/scripts/init-bundle.sh \$f $INSTROOT")" "deny:yolo_grant"
+ok "the main thread passing it -> allow"         "$(verdict_bg "$INSTROOT" "" "$YG")" "allow"
+ok "a role agent's plain stamp -> allow"         "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "/opt/$PN/scripts/init-bundle.sh $INSTROOT")" "allow"
+ok "…grepping for the flag -> allow"             "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "grep -n -- --yolo-grant plugin/scripts/init-bundle.sh")" "allow"
+
 # EVERY RULE MUST BE EXERCISED HERE. Without this, a rule added to `RULES` and never tested
 # is exactly the false comfort this baseline exists to avoid — it ships, it is documented,
 # and nobody has ever seen it fire.
