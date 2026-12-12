@@ -342,9 +342,13 @@ ok "…while still holding Bash to render" "$(grep -qx 'Bash' <<<"$(tick_tools)"
 # those artifacts exist.
 TICK_RENDER="$REPO/plugin/tick-steps/step-8-render.md"
 ok "the render half exists"              "$([ -f "$TICK_RENDER" ] && echo yes || echo no)" yes
-ok "tick re-reads board at tick time"    "$(has "$TICK_RENDER" 'Read `board` from `instance.config.json`')" yes
-ok "…false skips in silence"             "$(has "$TICK_RENDER" 'skip the rest of this step in silence')" yes
-ok "…absent or true renders"             "$(has "$TICK_RENDER" 'Absent or `true`')" yes
+# The render half is one `tick-end.sh render` call since tick-cost-reduction/task-001: the board switch,
+# the build and the BOARD: lines bind in that script, pinned by tests/tick-begin-end.test.sh.
+TICK_END="$REPO/plugin/scripts/tick-end.sh"
+ok "the tick renders through one call"   "$(has "$TICK_RENDER" 'scripts/tick-end.sh render -- ')" yes
+ok "tick re-reads board at tick time"    "$(has "$TICK_END" "'\"board\"[[:space:]]*:[[:space:]]*false' instance.config.json")" yes
+ok "…false skips in silence"             "$(has "$TICK_RENDER" 'skips the rest of this step in silence')" yes
+ok "…absent or true renders"             "$(has "$TICK_RENDER" 'absent or `true`')" yes
 ok "…and it does NOT replace the stamp-time reader" "$(has "$TICK_RENDER" 'cfg_bool board true')" yes
 ok "…reading the same tracked file"      "$(has "$TICK_RENDER" '**tracked**')" yes
 ok "tick renders the board"              "$(has "$TICK_RENDER" 'build-board.sh --standalone')" yes
@@ -352,7 +356,7 @@ ok "…to the path watch-board.sh uses"    "$(has "$TICK_RENDER" '.loopd/.board-
 # AND IT PASSES NO --out. The hardcoded one that stood here named the pre-3.0 root path
 # and overrode the resolver, so the tick rendered where nothing reads it.
 ok "…passing no --out, so the resolver decides" \
-  "$(has "$TICK_RENDER" 'Pass no `--out`')" yes
+  "$(has "$TICK_END" 'build-board.sh" --standalone 2>&1')|$(grep -c -- '--out' "$TICK_END" | tr -d ' ')" "yes|0"
 ok "…and never the pre-3.0 root literal" \
   "$(grep -c -- '--out[= ]\.board-live' "$TICK_RENDER" | tr -d ' ')" 0
 # `--layout` was DELETED, not defaulted away (see build-board.sh's header): a tick that
@@ -371,13 +375,13 @@ ok "tick: a render is not a change"      "$(has "$TICK_RENDER" 'A render is not 
 # tool search for one returns nothing. So "never names it" becomes "names it through the
 # resolver, acts on `local`, and is told in as many words not to try".
 ok "tick asks the resolver which layer holds the URL key" \
-  "$(has "$TICK_RENDER" "scripts/resolve-config.sh --source $URL_KEY")" yes
+  "$(has "$TICK_END" "resolve-config.sh\" --source $URL_KEY")" yes
 ok "…and prints the refresh line instead of publishing" \
   "$(has "$TICK_RENDER" 'BOARD: run /'"${PN}:"'board publish to refresh the published page')" yes
 ok "…and is told not to attempt one"     "$(has "$TICK_RENDER" 'not attempt a publish')" yes
 # A `tracked` value is the deleted shape and the banner drops it; the two readers of this
 # key must agree, or one of them is publishing a promise the other silently breaks.
-ok "…and ignores a tracked value, as the banner does" "$(has "$TICK_RENDER" 'a first field of `tracked`')" yes
+ok "…and ignores a tracked value, as the banner does" "$(has "$TICK_END" '!= local ] || echo "BOARD: run')" yes
 # The retired renderer must not come back as the thing the tick runs.
 ok "tick names no retired renderer"      "$(has "$TICK" 'build-artifact-board')" no
 ok "launcher names no retired renderer"  "$(has "$LAUNCHER" 'build-artifact-board')" no
