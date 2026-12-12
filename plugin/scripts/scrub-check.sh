@@ -64,7 +64,10 @@ if [ -n "$inst" ]; then
   for r in ${repos[@]+"${repos[@]}"}; do case "$r" in */*) orgs+=("${r%%/*}") ;; esac; done
   words org ${orgs[@]+"${orgs[@]}"}
   people=()
-  while IFS= read -r p; do [ -n "$p" ] && people+=("$p"); done < <(cfg --json people | jq -r '.. | (objects | keys[]), strings' 2>/dev/null)
+  while IFS= read -r p; do [ -n "$p" ] && people+=("$p"); done < <(
+    { cfg --json people | jq -r '.. | (objects | keys[]), strings' 2>/dev/null
+      cat "$inst"/.loopd/review-ledger/[0-9]*.jsonl 2>/dev/null | jq -Rr 'fromjson? | .login? // empty | strings'
+    } | awk '{ print; n = split($0, t, /[^A-Za-z0-9_-]+/); for (i = 1; i <= n; i++) if (length(t[i]) >= 3) print t[i] }' | sort -u)
   words person ${people[@]+"${people[@]}"}
 fi
 n="$(printf '%s\n' "$t" | wc -l | tr -d ' ')"; rc=0

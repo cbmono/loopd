@@ -1518,8 +1518,8 @@ exit changes no harvest exit, no tick exit and no merge. Run alone, it takes the
 
 - **The taxonomy**: `plugin/data/review-taxonomy.txt`, 12 categories plus `other`. A change is
   a PR. Each label also carries `generic` (the cause is loopd's tooling, not the codebase) and
-  a `cause` of at most 120 characters that `scrub-check.sh` passes: ASCII only; no URL, IP, path,
-  dotted word (a host, file or member; `e.g.`, `i.e.` and decimals pass), login, code or CamelCase;
+  a `cause` of at most 120 characters that `scrub-check.sh` passes: ASCII only; no URL, IP, email, token or secret
+  shape, ticket key, hostname, path, dotted word (a host, file or member; `e.g.`, `i.e.` and decimals pass), login, code or CamelCase;
   and none of the batch's repo, org, reviewer logins or logins its comments `@`-mention.
 - **The cache**: a hash labelled on any row is copied to the rest at **0 calls**.
 - **The call**: at most **25 texts and 9,000 characters** a call, **10 calls a run**, oldest first:

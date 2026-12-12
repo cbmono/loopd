@@ -46,7 +46,7 @@ mkdir -p "$(dirname "$B/$AW")"; : > "$B/$AW"; printf '# S\n' > "$B/$SC"
 conf() { local x="${1:-}"; [ -n "$x" ] || x='{}'; jq -n --argjson x "$x" '{org: "acme", defaultRepo: "acme/widgets", people: {jdoe: "Jane Roe"}} + $x' > "$B/instance.config.json"; }
 conf
 printf -- '---\ntarget_repo: acme/gizmo\n---\n' > "$B/projects/p/project.md"
-r() { printf '{"pr":"https://github.com/acme/app/pull/%s","repo":"acme/app","login":"x","type":"human","role":"human","hash":"h%s","label":"%s","generic":%s,"cause":"%s"}\n' "$@"; }
+r() { printf '{"pr":"https://github.com/acme/app/pull/%s","repo":"acme/app","login":"octo-reviewer[bot]","type":"human","role":"human","hash":"h%s","label":"%s","generic":%s,"cause":"%s"}\n' "$@"; }
 M="$(date -u +%Y-%m)"
 { r 1 1 tests true "The new branch has no test for the empty input."
   r 2 2 tests true "A guard is asserted in one direction only."
@@ -82,7 +82,7 @@ for c in 'url|See https://x for it.' 'email|Mail ops at a@corp.example now.' 'to
   'token|Set password: hunter2 there.' 'ticket|Fixes ABC-123 today.' 'hostname|Calls api.example.com directly.' \
   'path|The helper in lib/util is duplicated.' 'login|As @someone said.' 'code|Wrap it in `quotes` here.' \
   'repo|The widgets build differs.' 'repo|The gizmo build differs.' 'org|The Acme team does it.' 'person|Ask Jane Roe.' \
-  'person|Ask jdoe first.'; do
+  'person|Ask jdoe first.' 'person|Ask Jane about it.' 'person|As octo-reviewer said.'; do
   ok "${c%%|*}: ${c#*|}" "$(sc "${c#*|}" | tr '\n' ' ')" "${c%%|*} 1 "
 done
 printf 'A clean line.\n\nAnother one, e.g. a list:\n- item one\n' > "$TMP/t"
