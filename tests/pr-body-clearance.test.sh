@@ -339,7 +339,6 @@ expect "the ${INCIDENT_CHARS}-character incident body -> now REFUSE" 4 42
 
 echo
 echo "== the harness's PR attribution line above the footer (loopd-core/task-036) =="
-# A fixture of the line Claude Code instructs today; no script under plugin/ names it.
 HARNESS_LINE='🤖 Generated with [Claude Code](https://claude.com/claude-code)'
 FOOTER_LINE='supported by **loopd** :space_invader:'
 closing() { printf '\n\n%s\n\n%s\n' "$HARNESS_LINE" "$FOOTER_LINE" >> "$1"; printf '%s' "$1"; }

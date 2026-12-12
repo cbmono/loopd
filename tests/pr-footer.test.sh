@@ -156,7 +156,7 @@ for f in plugin/seed/CONVENTIONS.md plugin/seed/conventions/pr-body.md; do
   ok "$f: --label once after create"      "$(grep -qF 'pr-footer.sh --label --repo <o>/<r> --pr <n>' "$REPO/$f" && echo yes || echo no)" yes
   ok "$f: a non-zero exit never blocks"   "$(grep -qF 'never blocks' "$REPO/$f" && echo yes || echo no)" yes
   flat="$(tr -s ' \n' '  ' < "$REPO/$f")"
-  ok "$f: the harness's PR line, footer below it" "$(grep -qF 'PR attribution line' <<<"$flat" && grep -qF 'directly below it' <<<"$flat" && grep -qF 'never composed' <<<"$flat" && echo yes || echo no)" yes
+  ok "$f: the harness's PR line, footer below it" "$(grep -qF 'PR attribution line' <<<"$flat" && grep -qF 'directly below' <<<"$flat" && grep -qF 'never composed' <<<"$flat" && echo yes || echo no)" yes
 done
 for f in plugin/agents/software-engineer.md plugin/agents/devops-engineer.md; do
   ok "$f points at the rule"              "$(grep -qF 'pr-footer.sh' "$REPO/$f" && grep -qF '"Run the shape reader on your draft"' "$REPO/$f" && echo yes || echo no)" yes

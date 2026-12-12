@@ -166,7 +166,7 @@ choices outside this list.
 
 **It opens with the literal heading
 `## Description`** — character for character; the clearance gate greps for it. Five parts,
-in order, plus an optional `### Notes` and the two closing lines below, nothing else:
+in order, plus an optional `### Notes` and closing lines, nothing else:
 
 ```md
 ## Description
@@ -194,19 +194,16 @@ Verified: `foo.test.sh` 40/0 locally, 10/10 checks green on [run 1234](https://�
    green"; a local run only through one. On a non-default base the parent's run, labelled
    `(parent)`, counts; CI-dependent criteria stay `✗` until rebased.
 3. **The criteria table** under a heading carrying **the tally only
-   `pr-body-clearance.sh --write-tally` writes, and any `✗`'s reason**; the gate counts
-   rows and refuses a tally that disagrees.
+   `pr-body-clearance.sh --write-tally` writes, and any `✗`'s reason**.
 4. **`### Decided without asking`**, required — one row per technical choice no criterion,
-   `answered_questions` or `acknowledged_decisions:` entry named, shaped
-   `<decision> — alternatives: …; why: …; reversible: …`; a departure from a `D<n>` is
-   always a row; nothing to declare is `none — <why>`, never a bare `none`.
+   `answered_questions` or `acknowledged_decisions:` entry named; a departure from a `D<n>`
+   is always a row; nothing to declare is `none — <why>`, never a bare `none`.
 5. **One `⚠️` line per threshold question**, last — the figure and the call you need.
 
-A `### Notes` section is optional, **at most three one-line notes, each leading with its
+`### Notes` holds **at most three one-line notes, each leading with its
 claim in bold**. **Reasoning goes in the commit message and task doc**, never the
-body. **Last, the PR attribution line the harness instructs, verbatim, then the `prFooter`
-line directly below it** (`pr-footer.sh`); none instructed means none written, never
-composed. Detail:
+body. **Close with the harness's PR attribution line, verbatim, `prFooter` directly
+below**: none instructed, none written, never composed. Detail:
 `conventions/pr-body.md` → "The PR body shape" — when `pr-body-clearance.sh`
 refuses your draft at exit 1 or 4.
 
