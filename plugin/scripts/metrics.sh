@@ -28,7 +28,7 @@ if [ "${1:-}" = --window ]; then
     def s: if test("T[0-9]{2}:[0-9]{2}Z$") then sub("Z$"; ":00Z") else . end;
     def pp($t; $p): if $p == 0 then "-" else $t / $p | round end;
     ($a | s) as $a | ($b | s) as $b
-    | [.tasks // {} | to_entries[] | .value + {key: .key} | select(.reflected != null and .reflected >= $a and .reflected < $b)] as $r
+    | [.tasks // {} | .[] | select(.reflected != null and .reflected >= $a and .reflected < $b)] as $r
     | ($r | map(select(.tokens_from == "total"))) as $t
     | def line: (map(.tokens) | add // 0) as $tok | (map(.merged_prs) | add // 0) as $p
         | "tasks=\(length) merged_prs=\($p) tokens=\($tok) tokens_per_merged_pr=\(pp($tok; $p)) fix_rounds=\(map(.fix_rounds // 0) | add // 0)";
