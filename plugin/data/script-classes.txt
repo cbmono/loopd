@@ -123,6 +123,7 @@ resolve-review-config.sh read-only
 resolve-reviewer.sh writing writes its detection cache under .loopd/.reviewer-cache
 resource-gate.sh read-only
 review-clearance.sh writing records a clearance receipt and --record writes a task doc
+review-causes.sh writing --rate --record appends .loopd/review-ledger/rate.tsv; --rate reaches review-rounds.sh, which writes gate state
 review-harvest.sh writing appends the review ledger and its cursor, caches comment text under .loopd
 review-label.sh writing labels the review ledger, appends label-usage.tsv, deletes labelled comment text under .loopd
 review-next.sh writing records a clearance receipt

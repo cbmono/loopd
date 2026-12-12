@@ -1503,7 +1503,8 @@ costs the tick nothing and a failure holds no merge. Run it by hand at any time.
 - **The bound**: a run stops itself at **30 minutes**, killing an in-flight `gh` read and releasing
   its lock; the cursor keeps what it wrote.
 - Exit 0 done or locked · 1 a read or write failed (the cursor stays at the last written PR) ·
-  2 usage. The harvest writes and never commits.
+  2 usage. The harvest writes and never commits; the next `tick-end.sh close` commits
+  `.loopd/review-ledger/` by path with its close line, unless the lock is held then.
 
 ### Labelling the review ledger
 
@@ -1544,6 +1545,37 @@ exit changes no harvest exit, no tick exit and no merge. Run alone, it takes the
   tracked `.loopd/review-ledger/label-usage.tsv` (`prs`: distinct PRs a call labelled, so a
   PR split across two runs counts in both). `--usage` prints tokens per merged PR over the
   window, `unknown` when no PR was labelled — never 0.
+
+### Counting causes and the changes-requested rate
+
+```sh
+plugin/scripts/review-causes.sh [--instance <bundle>] [--since <YYYY-MM-DD>] [--window-days 90]
+plugin/scripts/review-causes.sh --rate --repo <o>/<r> [--limit 100] [--record] [--instance <bundle>]
+```
+
+No model call in either mode. Exit 0 printed · 1 `rate.tsv` not written · 2 `UNKNOWN: <why>` · 3 usage.
+
+- **Counts**: the ledger's comments per category, repo, reviewer type and authoring role. A row
+  with no label (pending, `dropped` or `failed`) counts as `unlabelled`, never dropped. The
+  window is `--since`, else the last `--window-days` (90), read by **merge month**: a row
+  carries no merge date, so every shard whose month the window touches counts whole.
+- **Clusters**: a category seen on **3 or more distinct PRs** in the window — per repo for an
+  org cause, across repos for a loopd-generic one. Each has a fingerprint: the first 12 hex
+  of sha256 of `<scope> <repo or -> <category> <window-days>d-<bucket>`, where the bucket is
+  the days since 1970-01-01 divided by `--window-days`, rounded down. It is the same in every
+  bundle for the same cluster in the same bucket, and changes when the bucket does, so a
+  recorded fingerprint silences a cluster for one window, not forever. The cause text is not
+  part of it: two installations never phrase a cause alike.
+- **The rate**: of the last `--limit` (100, at most 1,000) merged PRs, newest created first,
+  through the search API, the share with a formal `CHANGES_REQUESTED` review, a qa
+  `changes-requested` verdict at any head (`review-rounds.sh --for qa --verdicts`), or more
+  than one qa or CodeRabbit round (`review-rounds.sh`, its counts cached in `.loopd/.pr-cache/`).
+  A PR counts once; the line names the first source that matched. It reads no ledger and no labels.
+- **`--record`** appends `<ISO 8601> <repo> <rate> <n>` to `.loopd/review-ledger/rate.tsv` and
+  never rewrites a row; `tick-end.sh close` commits the directory.
+- **`UNKNOWN`, exit 2, never a short count**: no ledger, a ledger row that does not parse, an
+  unreadable search or reviews page, a search the host marks incomplete or returns short, a
+  round count `review-rounds.sh` cannot give, or no merged PRs.
 
 ### Merging on the override: the reason is read off the PR
 
