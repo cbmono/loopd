@@ -5,8 +5,9 @@
 # one before it, the first's to first_write=; <phase>.cost = tokens + cached / CACHE_READ_DIV. Children join their
 # Agent call's phase by toolUseId; store = phases + first_write + children, transcript = phases + first_write.
 # --window: an `idle` row with tokens 0 is an idle pass (`passes=`); `launcher` sums the /loopd:dispatch sessions; `skip`
-# counts closes whose facts are all zero; `model` is per-model medians of full ticks.tsv rows. turns= is distinct message.id;
-# <phase>.turns= weighs a message 1/n across its n phases, and turns_per_day= is a class's turns over the window's days.
+# counts closes whose facts are all zero; `spend` is ticks.tsv tokens per window-day; `model` is per-model medians of full
+# ticks.tsv rows. turns= is distinct message.id; <phase>.turns= weighs a message 1/n across its n phases, and
+# turns_per_day= is a class's turns over the window's days.
 #   tick-phases.sh <transcript> [--store-dir <dir>] [--no-split]
 #   tick-phases.sh --window <from> <to> --bundle <root> [--projects-dir <dir>] [--store-dir <dir>] [--no-split]
 # Every line carries format=FORMAT, so a pre-format window reads as format-less.
@@ -383,6 +384,14 @@ cat "$bundle/$AB_LEDGER_DIR"/*.md "$bundle/$AB_LEDGER" 2>/dev/null | awk -v a="$
       if (v !~ /^[0-9]+$/) num = 0; else if (v + 0) zero = 0 }
     if (k && num) { n++; z += zero } }
   END { printf "skip full_facts=%d all_zero=%d format=%s\n", n, z, fmt }'
+
+# Spend: ticks.tsv tokens (column 2) of the window's rows, per window-day of (to - from).
+days="$(jq -rn --arg a "$from" --arg b "$to" 'def e: if test("T") then . else . + "T00:00:00Z" end | fromdateiso8601;
+  ($b | e) - ($a | e) | . / 86400')"
+awk -F'\t' -v a="$from" -v b="$to" -v d="$days" -v fmt="$FORMAT" 'NF >= 5 && $1 ~ /^tick-/ && $5 >= a && $5 < b && !s[$1]++ {
+    n++; if ($2 ~ /^[0-9]+$/) t += $2; else u++ }
+  END { printf "spend rows=%d tokens=%.0f unknown=%d days=%.4f tokens_per_day=%s format=%s\n", n, t, u, d,
+    (d > 0 ? sprintf("%.0f", t / d) : "-"), fmt }' "$rows" 2>/dev/null
 
 # Per model: median ticks.tsv tokens (column 2) and tool calls (column 3) of full rows; the model is the
 # transcript first assistant turn's, `unknown` without exactly one transcript.

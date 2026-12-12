@@ -615,6 +615,32 @@ variant '.'; out="$(cd "$V" && PATH="$TMP/nojq" "$BASH" "$MR" 2>&1)"; rc=$?
 ok "without jq: exit 2 and a named error" "$rc $(has "$out" 'jq not found')" "2 1"
 ok "metrics-report.sh never uses python3" "$(grep -c python3 "$MR" | tr -d ' ')" 0
 
+echo "== --window: tokens per merged PR for tasks reflected in [from, to) =="
+WB="$TMP/window"; mkdir -p "$WB/.loopd"; echo '{}' > "$WB/instance.config.json"
+jq -n '{generated_at: "2026-12-12T07:10:52Z", tasks: {
+  "p1/task-001": {project: "p1", reflected: "2026-12-08T15:02:25Z", tokens: 20000000, tokens_from: "total", merged_prs: 40, fix_rounds: 1},
+  "p2/task-001": {project: "p2", reflected: "2026-12-12T07:09:59Z", tokens: 7349372, tokens_from: "total", merged_prs: 14, fix_rounds: 3},
+  "p1/task-002": {project: "p1", reflected: "2026-12-10T00:00:00Z", tokens: 500, tokens_from: "dispatch", merged_prs: 1, fix_rounds: 0},
+  "p1/task-003": {project: "p1", reflected: "2026-12-12T07:10:00Z", tokens: 999, tokens_from: "total", merged_prs: 1, fix_rounds: 0},
+  "p1/task-004": {project: "p1", reflected: null, tokens: 999, tokens_from: "total", merged_prs: null, fix_rounds: null},
+  "p3/task-001": {project: "p3", reflected: "2026-12-05T00:00:00Z", tokens: 11893467, tokens_from: "total", merged_prs: 32, fix_rounds: 18}}}' \
+  > "$WB/.loopd/METRICS.json"
+before="$(cksum < "$WB/.loopd/METRICS.json")"
+out="$(bash "$M" --window 2026-12-08T15:02:25Z 2026-12-12T07:10:00Z "$WB")"; rc=$?
+ok "--window after: 27,349,372 over 54 PRs, from in and to out" "$rc $(head -n1 <<<"$out")" \
+  "0 window from=2026-12-08T15:02:25Z to=2026-12-12T07:10:00Z reflected=3 unmeasured=1 tasks=2 merged_prs=54 tokens=27349372 tokens_per_merged_pr=506470 fix_rounds=4 generated_at=2026-12-12T07:10:52Z"
+ok "--window: one line per project, largest tokens first" "$(sed -n '2,$p' <<<"$out" | tr '\n' '|')" \
+  "project p1 tasks=1 merged_prs=40 tokens=20000000 tokens_per_merged_pr=500000 fix_rounds=1|project p2 tasks=1 merged_prs=14 tokens=7349372 tokens_per_merged_pr=524955 fix_rounds=3|"
+ok "--window before: 11,893,467 over 32 PRs" \
+  "$(out="$(bash "$M" --window 2026-12-04T22:54:50Z 2026-12-08T15:02:25Z "$WB")"; sed -n 1p <<<"$out" | tr ' ' '\n' | grep -E '^(tasks|merged_prs|tokens_per_merged_pr)=' | tr '\n' ' ')" \
+  "tasks=1 merged_prs=32 tokens_per_merged_pr=371671 "
+ok "--window: an empty window prints - for the ratio" \
+  "$(bash "$M" --window 2026-01-01 2026-01-02 "$WB" | tr ' ' '\n' | grep '^tokens_per_merged_pr=')" "tokens_per_merged_pr=-"
+ok "--window writes nothing: METRICS.json unchanged, no run dir" "$(cksum < "$WB/.loopd/METRICS.json") $([ -e "$WB/.loopd/.metrics-run" ] && echo run || echo none)" "$before none"
+ok "--window: a bad date is a usage error, exit 3" "$(bash "$M" --window yesterday 2026-01-02 "$WB" >/dev/null 2>&1; echo $?)" 3
+rm "$WB/.loopd/METRICS.json"
+ok "--window: no METRICS.json is exit 2, never a zero" "$(bash "$M" --window 2026-01-01 2026-01-02 "$WB" 2>/dev/null; echo "rc=$?")" "rc=2"
+
 echo
 echo "metrics.test: $pass passed, $fail failed"
 [ "$fail" -eq 0 ]
