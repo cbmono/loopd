@@ -91,7 +91,7 @@
 #
 # A recorded profile other than the current one is used only when this user owns it and its
 # entries, nobody else can write them or (unless sticky) a parent, and it is outside every git
-# work tree: a tracked task names it, and a config dir is code `claude` runs.
+# work tree: a config dir is code `claude` runs, and the record outlives the session.
 # Exit 0 answered · 2 unknown (no `claude`, no `python3`, unreadable JSON) · 4 unknown: the
 # recorded profile is not usable here (`state` prints `unknown`) — never gone, and unknown is
 # never a zero, because "nothing is running" is what a broken read and an idle loop both
