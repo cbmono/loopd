@@ -68,9 +68,6 @@ for t in "${tasks[@]}"; do
   name="$(basename "$rel" .md)"; slug="${rel#projects/}"; slug="${slug%%/*}"
   mode="$(git -C "$root" show "HEAD:projects/$slug/project.md" 2>/dev/null | fm autonomy)"
   [ "$mode" = yolo ] || refuse "$name: its project is \`${mode:-gated}\` at HEAD, so the owner promotes"
-  ever="$(git -C "$root" log --follow -G '^imported:' --format=%h HEAD -- ":(top,literal)$rel" 2>/dev/null)" || \
-    refuse "$name: its history could not be read for \`imported:\`"
-  [ -z "$ever" ] || refuse "$name: carried \`imported:\` at $(tail -n1 <<<"$ever"), so only the owner promotes it"
   was="$(git -C "$root" show "HEAD:$rel" 2>/dev/null | fm status)"
   [ "$was" = draft ] || refuse "$name: status at HEAD is \`${was:-absent}\`, not \`draft\`"
   hist="$(git -C "$root" log --follow -p -U0 --no-color --text --no-textconv --no-ext-diff --format= HEAD -- "$rel" 2>/dev/null)" || \
@@ -94,7 +91,6 @@ for t in "${tasks[@]}"; do
   fi
   tmp="$(mktemp "$d/.promote-permit.XXXXXX")" && igit show ":$rel" > "$tmp" 2>/dev/null && mv "$tmp" "$tmp.md" && tmp="$tmp.md" || \
     refuse "$name: its blob in the index could not be read"
-  imp="$(fm imported < "$tmp")"; [ -z "$imp" ] || refuse "$name: imported: $imp, so only the owner promotes it"
   ( cd "$root" && bash "$HERE/task-owner.sh" "${tmp#"$root"/}" >/dev/null 2>&1 ) || \
     refuse "$name: task-owner.sh does not clear it for this clone, so its owner promotes"
   why="$(bash "$HERE/yolo-clean.sh" "$tmp" 2>&1)" || refuse "$name: ${why:-yolo-clean.sh could not answer}"

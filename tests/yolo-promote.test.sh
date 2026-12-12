@@ -138,13 +138,10 @@ ok "…a ledger row naming a non-ASCII path, renamed to ASCII -> still named (no
 bundle "$B"; sed -i.bak 's/^open_questions: .*/open_questions: [ "Q1: which?" ]/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam q
 ok "an open question -> 1"                       "$(prc)" 1
 bundle "$B"; sed -i.bak 's/^status: draft$/status: draft\nimported: upstream/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam imp
-ok "yolo-clean.sh refuses imported: upstream -> 1" "$(bash "$S/yolo-clean.sh" "$B/$T")|$?" "not yolo-clean: imported: upstream, so only the owner promotes it|1"
-ok "promote-permit.sh refuses it by its own check -> 1" "$(permit | sed 's/ at [0-9a-f]*,/ at <sha>,/')|$(prc)" "task-001-a: carried \`imported:\` at <sha>, so only the owner promotes it|1"
+ok "yolo-clean.sh refuses imported: upstream (upstream-import.sh's) -> 1" "$(bash "$S/yolo-clean.sh" "$B/$T")|$?" "not yolo-clean: imported: upstream, so the owner promotes it|1"
 sed -i.bak '/^imported: upstream$/d' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam unimp
-ok "…and still once a later commit drops the line -> 1" "$(prc)|$(bash "$S/yolo-clean.sh" "$B/$T" >/dev/null; echo $?)" "1|0"
-T0="$T"; T="${T%/*}/task-009-renamed.md"; git -C "$B" mv "$T0" "$T"; git -C "$B" commit -qm mv
-ok "…and still after a git mv to a new name -> 1" "$(permit | sed 's/ at [0-9a-f]*,/ at <sha>,/')|$(prc)" "task-009-renamed: carried \`imported:\` at <sha>, so only the owner promotes it|1"
-T="$T0"
+git -C "$B" mv "$T" projects/demo/tasks/task-009-renamed.md; git -C "$B" commit -qm mv
+ok "…dropped, then renamed -> promote-permit.sh refuses it for its history" "$(cd "$B" && bash "$S/promote-permit.sh" --bundle "$B" --role project-manager projects/demo/tasks/task-009-renamed.md 2>&1)|$?" "task-009-renamed: its history carries \`imported: upstream\`, so the owner promotes it|1"
 bundle "$B"; sed -i.bak 's/^status: draft$/status: blocked/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam blk
 ok "status at HEAD is not draft -> 1"            "$(prc)" 1
 bundle "$B"
