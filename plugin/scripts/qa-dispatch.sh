@@ -11,6 +11,7 @@
 # state: none · live · unknown (no session line, a stale listing) · gone · spent (the 2nd gone at the head). Reasoning: step-4-advance.md.
 # check: 0 a record matches (--nonce: its hash; --after: older) · 1 none, or no bundle · 2 usage or unreadable. Threat model: SCHEMA.md → clause 8.
 set -uo pipefail
+unset CDPATH
 
 ROLE="loopd:qa-reviewer"
 usage() { sed -n '5,8p' "$0" | sed 's/^# *//' >&2; exit 2; }
