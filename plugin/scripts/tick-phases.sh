@@ -5,10 +5,9 @@
 # one before it, the first's to first_write=; <phase>.cost = tokens + cached / CACHE_READ_DIV. Children join their
 # Agent call's phase by toolUseId; store = phases + first_write + children, transcript = phases + first_write.
 # --window: an `idle` row with tokens 0 is an idle pass (`passes=`); `launcher` sums the /loopd:dispatch sessions; `skip`
-# counts closes whose facts are all zero; `model` is per-model medians of full ticks.tsv rows. turns= is distinct message.id;
-# <phase>.turns= weighs a message 1/n across its n phases, and turns_per_day= is a class's turns over the window's days.
 # counts closes whose facts are all zero; `spend` is ticks.tsv tokens per window-day; `model` is per-model medians of full
-# ticks.tsv rows. turns= is distinct message.id.
+# ticks.tsv rows. turns= is distinct message.id; <phase>.turns= weighs a message 1/n across its n phases, and
+# turns_per_day= is a class's turns over the window's days.
 #   tick-phases.sh <transcript> [--store-dir <dir>] [--no-split]
 #   tick-phases.sh --window <from> <to> --bundle <root> [--projects-dir <dir>] [--store-dir <dir>] [--no-split]
 # Every line carries format=FORMAT, so a pre-format window reads as format-less.
