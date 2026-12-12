@@ -418,7 +418,7 @@ CAP_SCAN='
       | if $m.hd then (if ($m.b | split("\n") | any(. == $m.t)) then "(" else "MSG" end)
         elif $m.dq then (if ($m.dq | test("\\$\\(|`")) then "(" else ($m.dq[1:-1] | safe) end)
         elif $m.sq then ($m.sq[1:-1] | safe)
-        elif $fold and $m.esc == "\\\n" then " "
+        elif $fold and $m.esc == "\\\n" then ""
         else "\\" end)
   | [splits("&&|;|\n") | gsub("(^|[ \t])2>&1(?=[ \t]|$)"; " ") | sub("^\\s+"; "") | sub("\\s+$"; "")
      | select(. != "")] as $segs
@@ -452,7 +452,7 @@ cap_task_doc() {
 # `maxTickToolCalls` (tracked; absent ⇒ off) bounds a top-level `<plugin>:project-manager` session's
 # tool calls (bg-role-agent-guards D1 overridden by loopd-orchestration-cost-and-consistency D18). Past it
 # only Read, Grep, Glob and a Bash of `cd` and `tick-end.sh close|record` run (an unquoted line continuation
-# folds), so a capped tick closes.
+# folds away, as the shell deletes it), so a capped tick closes.
 TICK_ALLOW_BASH='^(cd +[^ ]+|(bash +)?([^ ]*/)?tick-end\.sh +(close|record))([[:space:]]|$)'
 tick_cap() {
   local cfg="$root/instance.config.json" c="" n f k="" body
