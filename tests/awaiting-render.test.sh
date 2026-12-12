@@ -165,6 +165,15 @@ bash "$SH" --instance "$D" >/dev/null 2>&1
 ok "…and stays gone once folded"             "$(grep -c '^\* 👉' "$D/$AB_AWAITING" | tr -d ' ')" 0
 
 echo
+echo "== an in-review task's do: qa rerun entry (qa-dispatch.sh owe) is one 👉 do row =="
+Q="$TMP/qarerun"; inst "$Q"; : > "$Q/$AB_AWAITING"
+QQ="Q1: do: qa rerun https://github.com/demo/web/pull/9 at $(printf 'a%.0s' $(seq 40)) — two loopd:qa-reviewer sessions ended with no verdict at this head, so review-next.sh holds the PR; find why, push a new head, then answer done"
+task "$Q" task-001-a "Twice gone" in-review '"x"' "\"$QQ\""
+bash "$SH" --instance "$Q" >/dev/null 2>&1
+ok "one do row, and no answer row" \
+   "$(grep -c '^\* 👉 \*\*do\*\* #1 — \[Twice gone\](/projects/demo/tasks/task-001-a.md) · Q1: do: qa rerun ' "$Q/$AB_AWAITING" | tr -d ' ')/$(grep -c '^\* ❓' "$Q/$AB_AWAITING" | tr -d ' ')" 1/0
+
+echo
 echo "== the flow-list parser is NOT re-implemented here =="
 # One parser, one place it can cut an entry in half. A second regex over these lists is
 # the defect measured on 2026-09-12, so its absence is the assertion.

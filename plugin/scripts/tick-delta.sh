@@ -101,6 +101,9 @@
 #   session <id> <state> [<status>]  each `session:` on an `in-progress`/`in-review`/`blocked`
 #                           task, from ONE `claude agents` listing; `sessions unavailable` when
 #                           `claude` is not on PATH, so a clone without the CLI keeps its fast path.
+#   qa-session <url> <id> <state>  the qa-reviewer session `qa-dispatch.sh session` recorded last at an
+#                           OPEN in-review PR's head, from that same listing (`unknown` under another recorded profile):
+#                           one ending with no verdict wakes step 4.
 #   due <uuid> <class>      `agent-sessions.sh stop-ids` over that same listing, minus its moving
 #                           age: a stop coming due with time alone is a DELTA once per crossing.
 #                           `record` keeps its own session ids as `self:`, and `check` drops a
@@ -667,6 +670,7 @@ owes4() { # <the walk's pr, wait-expired, session and due lines>; stdin `<status
       o="$(keyed pr "$rec" "$u")"
       [ -n "$o" ] && [ "$o" != "pr $u unread" ] && [ "$o" = "$(keyed pr "$now" "$u")" ] || return 0
       [ "$(keyed wait-expired "$now" "$u")" = "$(keyed wait-expired "$rec" "$u")" ] || return 0
+      [ "$(keyed qa-session "$now" "$u")" = "$(keyed qa-session "$rec" "$u")" ] || return 0
       for m in "$inst/$AB_MERGE_HOLDS"/*; do
         [ -f "$m" ] || continue
         IFS=$'\t' read -r _ _ mst mrepo mpr _ < "$m" || continue
@@ -1106,15 +1110,30 @@ $prs"
     { printf '%s' "$heads" > "$HEADS.$$" && mv "$HEADS.$$" "$HEADS"; } 2>/dev/null
   fi
 
-  local sess="" dues=""
-  if [ -n "$sids" ]; then
+  local sess="" dues="" qout="" qmap="" qsids="" qlog="$inst/$AB_DIR/.qa-dispatch/sessions" qs pu pst psha
+  if [ -f "$qlog" ]; then
+    while read -r _ pu pst psha _; do
+      case "$pst $rvurls" in "OPEN "*" $pu "*) ;; *) continue ;; esac
+      qs="$(H="$psha" awk '$1 == ENVIRON["H"] { s = $2 } END { print s }' "$qlog" 2>/dev/null)"
+      case "$qs" in ''|*[!A-Za-z0-9-]*) continue ;; esac
+      qsids="$qsids $qs"; qmap="$qmap$pu $qs"$'\n'
+    done <<<"$(printf '%s' "$prout" | grep '^pr ')"
+  fi
+  if [ -n "$sids$qsids" ]; then
     if command -v claude >/dev/null 2>&1; then
       local states e ss
       bash "$SESS" listing > "$LISTING" 2>/dev/null || { cause "\`claude agents\` listing failed (agent-sessions.sh listing)"; return 1; }
       # shellcheck disable=SC2086
-      states="$(AB_SESSIONS_LISTING="$LISTING" bash "$SESS" states --instance "$inst" $sids 2>/dev/null)" || { cause "agent-sessions.sh states could not read the listing"; return 1; }
-      sess="$(printf '%s\n' "$states" | sed 's/^/session /')"
-      printf '%s\n' "$sess"
+      states="$(AB_SESSIONS_LISTING="$LISTING" bash "$SESS" states --instance "$inst" $sids $qsids 2>/dev/null)" || { cause "agent-sessions.sh states could not read the listing"; return 1; }
+      qout="$(printf '%s' "$qmap" | while read -r pu qs; do
+                ss="$(awk -v s="$qs" '$1 == s { print $2; exit }' <<<"$states")"
+                p="$(bash "$SESS" profile-of "$inst" "$qs" 2>/dev/null)"
+                [ -z "$p" ] || [ "$(cd "$p" 2>/dev/null && pwd -P)" = "$(bash "$SESS" profile 2>/dev/null)" ] || ss=unknown
+                printf 'qa-session %s %s %s\n' "$pu" "$qs" "$ss"; done)"
+      [ -z "$qout" ] || printf '%s\n' "$qout"
+      [ -n "$sids" ] || states=""
+      sess="$(printf '%s\n' "$states" | awk -v q=" $qsids " 'NF && index(q, " " $1 " ") == 0' | sed 's/^/session /')"
+      [ -z "$sids" ] || printf '%s\n' "$sess"
       for e in $ipsids; do
         ss="$(printf '%s\n' "$states" | awk -v s="${e%%=*}" '$1 == s { print $2; exit }')"
         case "$ss" in working|blocked|unknown) ;; *) printf 'unmonitored %s %s\n' "${e#*=}" "${ss:-gone}" ;; esac
@@ -1138,7 +1157,7 @@ $prs"
         || { cause "dispatchable-ready.sh could not read the tasks: $(head -n1 "$PERR")"; return 1; }
       [ -n "$r" ] && step3=1
     fi
-    owes4 "$prout$wout$sess"$'\n'"$dues" <<<"$live" && step4=1
+    owes4 "$prout$wout$sess"$'\n'"$qout"$'\n'"$dues" <<<"$live" && step4=1
   fi
 
   # Emitted from INSIDE the walk: the caller reads this function through a command

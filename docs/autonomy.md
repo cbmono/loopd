@@ -218,7 +218,9 @@ before its last round, or `coderabbitRounds: 0`) dispatches one `qa-reviewer` in
 tick, no ask; the "currently processing" placeholder, exit 3 and exit 8 never do. Each QA
 dispatch is recorded first (`scripts/qa-dispatch.sh mint`, a nonce in the brief and only
 its hash on disk), which both stops a second QA at the same head and is the only way a
-verdict under the PR author's own login counts (`SCHEMA.md` clause 8). Open threads at the
+verdict under the PR author's own login counts (`SCHEMA.md` clause 8). A recorded QA
+session that ends with no verdict is re-dispatched once at that head; a second one holds
+and files a `do` entry for the owner. Open threads at the
 head (exit 6) are an `implementer-round`; once a fix lands after the last round it merges
 with no re-review, bounded by `reviewFixMaxLines` over the PR's own files — files only a
 base merge brought in count 0, a PR file reverted to the base counts (`AUTONOMY.md` → "Merge after the last round"). Every `merge-path`, that one included, needs a live read showing 0 unresolved
