@@ -14,7 +14,8 @@
 # --detail prints `input=N cache_read=N cache_write=N output=N turns=N ctx_start=N ctx_end=N`
 # from the transcript alone (the store keeps no per-message context): turns = assistant messages
 # (`<synthetic>` ones skipped), ctx = input + cache_read + cache_write of the first and the last
-# one; a zero ctx is UNKNOWN.
+# one; a zero ctx is UNKNOWN. When the store answers it appends `children=N`, input + cache_write +
+# output of the `<id>/subagents/agent-*.jsonl` messages the parent lacks: the line sums to its tokens.
 #
 # tokens = fresh input + cache writes + output. cached = cache READS, kept apart: a
 # re-read prefix is real load but not new work, and summing it in would let one long
@@ -34,7 +35,7 @@ unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 UNKNOWN='usage UNKNOWN'
 
-usage() { sed -n '2,17p' "$0" >&2; exit 3; }
+usage() { sed -n '2,18p' "$0" >&2; exit 3; }
 unknown() { printf '%s\n' "$UNKNOWN"; exit 1; }
 
 id="${1:-}"; [ -n "$id" ] || usage; shift
@@ -100,20 +101,24 @@ set -- "$dir"/*/"$id"*.jsonl
 [ "$#" -eq 1 ] || unknown
 
 if [ "$detail" = yes ]; then
-  line="$(jq -Rrn '
+  kids=(); on=false
+  if nums="$(from_store)" && valid_line "$nums"; then on=true; kids=("${1%.jsonl}"/subagents/agent-*.jsonl); fi
+  line="$(jq -Rrn --arg p "$1" --argjson on "$on" '
     def n(k): [.u[] | .[k] // 0] | add // 0;
     def ctx(i): .u[i] | (.input_tokens // 0) + (.cache_read_input_tokens // 0) + (.cache_creation_input_tokens // 0);
     reduce (inputs | fromjson? | select(type == "object")) as $l
-      ({u: {}, f: null, z: null};
+      ({u: {}, k: {}, f: null, z: null};
        if $l.type == "assistant" and $l.message.model != "<synthetic>" and ($l.message.usage | type) == "object" and ($l.message.id | type) == "string"
-         then (if .u[$l.message.id] == null then .z = $l.message.id else . end)
-              | .u[$l.message.id] = $l.message.usage | (.f //= $l.message.id)
+         then if input_filename != $p then .k[$l.message.id] = $l.message.usage
+              else (if .u[$l.message.id] == null then .z = $l.message.id else . end)
+                   | .u[$l.message.id] = $l.message.usage | (.f //= $l.message.id) end
          else . end)
     | if .f == null or ctx(.f) == 0 or ctx(.z) == 0 then "UNKNOWN"
       else "input=\(n("input_tokens")) cache_read=\(n("cache_read_input_tokens")) cache_write=\(n("cache_creation_input_tokens")) output=\(n("output_tokens")) turns=\(.u | length) ctx_start=\(ctx(.f)) ctx_end=\(ctx(.z))"
+           + if $on then " children=\(.u as $u | [.k | to_entries[] | select($u[.key] == null) | .value | (.input_tokens // 0) + (.cache_creation_input_tokens // 0) + (.output_tokens // 0)] | add // 0)" else "" end
       end
-  ' "$1" 2>/dev/null)" || unknown
-  [[ $line =~ ^input=[0-9]+\ cache_read=[0-9]+\ cache_write=[0-9]+\ output=[0-9]+\ turns=[0-9]+\ ctx_start=[0-9]+\ ctx_end=[0-9]+$ ]] || unknown
+  ' "$1" ${kids[@]+"${kids[@]}"} 2>/dev/null)" || unknown
+  [[ $line =~ ^input=[0-9]+\ cache_read=[0-9]+\ cache_write=[0-9]+\ output=[0-9]+\ turns=[0-9]+\ ctx_start=[0-9]+\ ctx_end=[0-9]+(\ children=[0-9]+)?$ ]] || unknown
   printf '%s\n' "$line"; exit 0
 fi
 

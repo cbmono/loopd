@@ -20,6 +20,8 @@
 #     a record from the usage mod (core's own store file) prints the same six-key line; a corrupt file, two
 #     records, a non-number, a name outside the grammar or only the `.ended` flag is "not
 #     there" — never a figure, and never UNKNOWN while a transcript can still answer.
+#   * --detail ADDS UP: with the store on, `children=` counts the subagent transcripts' messages
+#     the parent does not hold, so input + cache_write + output + children = tokens; store off, none.
 #   * TOKENS, NEVER MONEY.
 # Fixtures live under mktemp; no real transcript and no real store is read. ok() compares
 # actual to expected.
@@ -222,6 +224,34 @@ DY="bbbbbbbb-0000-0000-0000-000000000011"
 printf '%s\n' '{"type":"assistant","timestamp":"2026-01-01T00:00:00.000Z","message":{"id":"y1","model":"<synthetic>","usage":{"input_tokens":0,"output_tokens":0},"content":[]}}' > "$P/-work-wt-task-002/$DY.jsonl"
 ok "only <synthetic> messages: usage UNKNOWN, exit 1" "$(run "$DY" --detail):$(run "$DY" --detail >/dev/null; echo $?)" "usage UNKNOWN:1"
 ok "--detail with --settle is a usage error" "$(bash "$SU" "$DT" --detail --settle "$TMP/x.md" --projects-dir "$P" >/dev/null 2>&1; echo $?)" 3
+
+echo "== --detail with the store on: children= makes the breakdown add up to the store's tokens =="
+DC="bbbbbbbb-0000-0000-0000-000000000012"
+K="$P/-work-wt-task-002/$DC/subagents"; mkdir -p "$K"
+{ dm 1 p1 3 500 40000 20 '{"type":"tool_use","id":"dc1","name":"Agent","input":{}}'; dm 2 p2 2 100 40500 10 ''; } > "$P/-work-wt-task-002/$DC.jsonl"
+{ printf '%s\n' '{"type":"fork-context-ref","agentId":"a1"}'
+  dm 1 p1 3 500 40000 20 '{"type":"tool_use","id":"dc1","name":"Agent","input":{}}'
+  dm 3 k1 5 300 10000 40 ''; dm 3 k1 5 300 10000 40 ''; dm 4 k2 1 0 10300 9 ''
+} > "$K/agent-a1.jsonl"
+{ dm 3 b1 7 1000 0 60 ''
+  printf '%s\n' '{"type":"assistant","message":{"id":"syn2","model":"<synthetic>","usage":{"input_tokens":0,"output_tokens":0},"content":[]}}'
+} > "$K/agent-b2.jsonl"
+printf '{"agentType":"fork"}\n' > "$K/agent-a1.meta.json"
+PLINE="input=5 cache_read=80500 cache_write=600 output=30 turns=2 ctx_start=40503 ctx_end=40602"
+printf '{"loopd.usage.%s":%s}\n' "$DC" "$(rec 18 1900 139 100800 9000 0 '{"Agent":1}')" > "$ST"
+got="$(run "$DC" --detail)"
+ok "store on: children= appended, turns and ctx parent-only" "$got" "$PLINE children=1422"
+ok "…input + cache_write + output + children = the store's tokens" \
+  "$(( $(val "$got" input) + $(val "$got" cache_write) + $(val "$got" output) + $(val "$got" children) ))" "$(val "$(run "$DC")" tokens)"
+ok "…the store's tokens are the fixture's own" "$(val "$(run "$DC")" tokens)" 2057
+rm -f "$ST"
+got="$(run "$DC" --detail)"
+ok "store off: no children=, the parent line alone" "$got" "$PLINE"
+ok "…input + cache_write + output = the transcript's tokens" \
+  "$(( $(val "$got" input) + $(val "$got" cache_write) + $(val "$got" output) ))" "$(val "$(run "$DC")" tokens)"
+printf '{"loopd.usage.%s":%s}\n' "$DT" "$(rec 7 800 115 151400 4000 0 '{"Bash":1}')" > "$ST"
+ok "store on, no subagents dir: children=0" "$(run "$DT" --detail)" "$DLINE children=0"
+rm -f "$ST"
 
 echo "== settle fills the LAST UNKNOWN dispatch line, and nothing else =="
 DOC="$TMP/task.md"
