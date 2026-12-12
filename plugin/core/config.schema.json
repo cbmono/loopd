@@ -5,6 +5,8 @@
       "doc": {"absent": "— (the seed's placeholder)", "note": "a shared fact"}},
     "defaultRepo": {"type": ["string"], "absent": null, "file": "tracked",
       "doc": {"absent": "`/loopd:new-project` asks for a repo"}},
+    "reviewFixProject": {"type": ["string"], "absent": null, "file": "tracked", "seeded": false,
+      "doc": {"absent": "`review-propose.sh` proposes nothing", "note": "the project slug fix drafts from recurring review causes go to"}},
     "group": {"type": ["string"], "absent": null, "file": "tracked",
       "doc": {"absent": "the bundle **directory** name minus `_ai-bridge-` / `_loopd-`", "note": "one bundle, one name"}},
     "reposRoot": {"type": ["string"], "absent": null, "file": "local", "seeded": false,

@@ -102,9 +102,13 @@ ok "…and one this clone owns -> 0"               "$(prc)" 0
 bundle "$B"; sed -i.bak 's/^advisor_notes: .*/advisor_notes: [ ]/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam nocrit
 ok "no ran critique receipt (not yolo-clean) -> 1" "$(prc)" 1
 ok "…named by yolo-clean.sh"                     "$(has "$(permit)" 'not yolo-clean: no ran critique receipt')" yes
-bundle "$B"; sed -i.bak 's/^kind: build$/kind: build\nimported: review-causes/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam imp
+bundle "$B"; cp "$B/$T" "$TMP/t.keep"; git -C "$B" rm -q "$T"; git -C "$B" commit -qm rm; mkdir -p "$B/${T%/*}"
+sed 's/^kind: build$/kind: build\nimported: review-causes/' "$TMP/t.keep" > "$B/$T"; git -C "$B" add "$T"; git -C "$B" commit -qm imp
 ok "an imported: draft (review-propose.sh's, D14) -> 1" "$(prc)" 1
-ok "…named by yolo-clean.sh"                     "$(has "$(permit)" 'not yolo-clean: imported: review-causes')" yes
+ok "…and yolo-clean.sh refuses it by name"       "$(has "$(bash "$S/yolo-clean.sh" "$B/$T")" 'not yolo-clean: imported: review-causes')" yes
+sed -i.bak '/^imported: /d' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam unmark
+ok "…the line removed in a later commit -> still 1" "$(prc)" 1
+ok "…named by the first commit's blob"           "$(has "$(permit)" 'it was added with `imported: review-causes`')" yes
 bundle "$B"; sed -i.bak 's/^open_questions: .*/open_questions: [ "Q1: which?" ]/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam q
 ok "an open question -> 1"                       "$(prc)" 1
 bundle "$B"; sed -i.bak 's/^status: draft$/status: blocked/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam blk
