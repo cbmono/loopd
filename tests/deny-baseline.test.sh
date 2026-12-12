@@ -1377,6 +1377,10 @@ ok "…in a claude prompt"                                    "$(verdict_bg "$IN
 ok "the top-level tick may not run reply.sh"                "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$RPL")" "$H"
 ok "the MAIN thread runs reply.sh untouched"                "$(verdict "$INSTROOT" "$RPL")" "allow"
 ok "an agent reading reply.sh or running its harness passes" "$(verdict_agent "$INSTROOT" "grep -n mrg plugin/scripts/reply.sh")|$(verdict_bg "$GITREPO" loopd:software-engineer "bash tests/reply.test.sh")" "allow|allow"
+UPS="bash /opt/loopd/plugin/scripts/report-upstream.sh --shown $(printf '%064d' 0) 0a1b2c3d4e5f"
+ok "a subagent's report-upstream.sh is refused"             "$(verdict_agent "$INSTROOT" "$UPS")" "$H"
+ok "…a bg agent's, from a worktree, and the tick's"         "$(verdict_bg "$GITREPO" loopd:software-engineer "$UPS")|$(verdict_bg "$INSTROOT" "$PN:project-manager" "$UPS")" "$H|$H"
+ok "the MAIN thread runs report-upstream.sh"                "$(verdict "$INSTROOT" "$UPS")" "allow"
 ok "an agent may read, grep and list with fold-answers.sh"  "$(verdict_agent "$INSTROOT" "cat plugin/scripts/answer.sh; grep -n exit plugin/scripts/unblock.sh; bash plugin/scripts/fold-answers.sh --list a.md open_questions")" "allow"
 ok "…run the answer harness, or commit a message naming both" "$(verdict_bg "$GITREPO" loopd:software-engineer "bash tests/answer.test.sh && commit-as.sh software-engineer 'fix: answer.sh and unblock.sh' -- a.md")" "allow"
 

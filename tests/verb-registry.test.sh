@@ -49,7 +49,7 @@ mutated() { registry $ROWS 'promote|human|-' 'add-task|human|add-task.sh' "$@"; 
 echo "== 1. the shipped registry: today's verdicts =="
 ok "promote.sh, reply.sh and commit-as.sh human refused, add-task.sh allowed" "$(four)" "$LITERAL"
 ok "the refusal names the four scripts and commit-as.sh human" \
-  "$(answer "bash $S/answer.sh 1 ok" | jq -r .hookSpecificOutput.permissionDecisionReason | grep -c '^`promote.sh`, `answer.sh`, `unblock.sh`, `reply.sh` and `commit-as.sh human` commit')" 1
+  "$(answer "bash $S/answer.sh 1 ok" | jq -r .hookSpecificOutput.permissionDecisionReason | grep -c '^`promote.sh`, `answer.sh`, `unblock.sh`, `reply.sh`, `report-upstream.sh` and `commit-as.sh human` commit')" 1
 
 echo "== 2. the hook reads the file: a mutated registry flips the verdict both ways =="
 mutated > "$REG"

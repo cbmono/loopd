@@ -13,4 +13,5 @@ promote	human	promote.sh
 answer	human	answer.sh
 unblock	human	unblock.sh
 reply	human	reply.sh
+report-upstream	human	report-upstream.sh
 add-task	human	-
