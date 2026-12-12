@@ -1629,7 +1629,8 @@ lock itself. Exit 0 proposed, nothing to propose, no `reviewFixProject` or locke
 answer or write failed · 2 usage.
 
 - **Where**: the project the tracked `instance.config.json` key `reviewFixProject` names.
-  Absent, it prints `no reviewFixProject` and proposes nothing.
+  Absent, it prints `no reviewFixProject` and proposes nothing; a missing or `done` project
+  exits 1 before any call.
 - **Which cluster**: the first org cluster `review-causes.sh` prints (90-day window, most PRs
   first) whose fingerprint `.loopd/review-ledger/proposed.txt` lacks. **One a run**; a
   loopd-generic cluster is never proposed here.
@@ -1642,9 +1643,12 @@ answer or write failed · 2 usage.
 - **The draft**: one `draft` through `add-task.sh --no-commit --imported review-causes`, then
   `<fingerprint> <ISO 8601> <kind> <draft path>` appended to `proposed.txt`. `imported:` makes
   `yolo-clean.sh` refuse it, and `promote-permit.sh` refuses any draft whose history ever carried
-  it, so deleting the line, a re-add or a rename does not reopen it: only the owner promotes it. It never writes `knowledge/`, a
-  prompt or an agent file, and never commits: the next `tick-end.sh close` commits the draft
-  with `.loopd/review-ledger/`, unless the lock is held then.
+  it (`git log --follow`, colour, textconv and diff attributes off), so deleting the line, a
+  re-add or a plain rename does not reopen it; a rename that also rewrites over half the file
+  escapes `--follow`, as a new task would. It never writes `knowledge/`, a prompt or an agent
+  file, and never commits: the next `tick-end.sh close` commits the draft with
+  `.loopd/review-ledger/` while it is still untracked, unless the lock is held then. A later
+  edit to that task is never committed by the close.
 - **A failure proposes nothing**: no model for the deep tier, a non-zero exit, an answer that is
   not one fix of a known kind, or a failed `add-task.sh` records no fingerprint, so the next
   run tries again. A run stops itself at 10 minutes.

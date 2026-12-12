@@ -27,6 +27,9 @@ inst="$(cd "$inst" && pwd -P)"
 command -v jq >/dev/null 2>&1 || { echo "review-propose: jq is required" >&2; exit 1; }
 slug="$(jq -r '.reviewFixProject // empty | strings' "$inst/instance.config.json" 2>/dev/null)"
 [ -n "$slug" ] || { echo "review-propose: no reviewFixProject — nothing proposed"; exit 0; }
+proj="$inst/projects/$slug/project.md"
+[ -f "$proj" ] && ! grep -qxE 'status:[[:space:]]*"?done"?[[:space:]]*' "$proj" \
+  || { echo "review-propose: reviewFixProject $slug is no open project — nothing proposed" >&2; exit 1; }
 LEDGER="$inst/.loopd/review-ledger"; DONE="$LEDGER/proposed.txt"; LOCK="$inst/.loopd/.review-harvest.lock"
 
 # shellcheck source=lib/review-lock.sh

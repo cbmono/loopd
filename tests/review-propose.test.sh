@@ -119,7 +119,9 @@ ok "the next run calls again and proposes" "$RC|$(calls)|$(drafts)|$(proposed | 
 bundle 6 '{"reviewFixProject": "fixes"}'; cluster tests; run
 ok "no model for the deep tier: exit 1, no call" "$RC|$(calls)|$(drafts)" "1|0|0"
 bundle 7 '{"reviewFixProject": "nope", "models": {"deep": "opus"}}'; cluster tests; run
-ok "no such project: exit 1, nothing recorded" "$RC|$(proposed | grep -c .)" "1|0"
+ok "no such project: exit 1 before any call, nothing recorded" "$RC|$(calls)|$(proposed | grep -c .)" "1|0|0"
+bundle 11; sed -i.bak 's/^status: active$/status: done/' "$B/projects/fixes/project.md"; rm -f "$B/projects/fixes/project.md.bak"; cluster tests; run
+ok "a done project: exit 1 before any call" "$RC|$(calls)|$(drafts)" "1|0|0"
 
 echo "== the lock =="
 bundle 8; cluster tests

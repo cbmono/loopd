@@ -264,6 +264,9 @@ echo b > "$B/projects/b.md"; end_close -- projects/b.md
 ok "a draft proposed.txt names is committed with the close (D16); another file is not" \
   "$RC|$(git -C "$O" show --name-only --format= main -- projects/fix | tr '\n' ' ')|$(git -C "$B" status --porcelain -- projects/fix)" \
   "0|$PD |?? projects/fix/tasks/task-002-b.md"
+begin; TS="$(open_ts)"; printf 'status: ready\n' >> "$B/$PD"; echo c > "$B/projects/b.md"; end_close -- projects/b.md
+ok "a later edit to a committed proposed draft is never committed by the close" \
+  "$RC|$(git -C "$B" show --name-only --format= HEAD -- projects/fix | grep -c . | tr -d ' ')|$(git -C "$B" status --porcelain -- "$PD")" "0|0| M $PD"
 
 OUT="$(RECORD_RC=2 bash "$S/tick-end.sh" record --instance "$B" 2>&1)"; RC=$?
 ok "record failure: exit 2, one line" "$RC|$(has "$OUT" 'record: not recorded')" "2|yes"

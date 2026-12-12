@@ -70,7 +70,7 @@ for t in "${tasks[@]}"; do
   [ "$mode" = yolo ] || refuse "$name: its project is \`${mode:-gated}\` at HEAD, so the owner promotes"
   was="$(git -C "$root" show "HEAD:$rel" 2>/dev/null | fm status)"
   [ "$was" = draft ] || refuse "$name: status at HEAD is \`${was:-absent}\`, not \`draft\`"
-  hist="$(git -C "$root" log --follow -p -U0 --format= HEAD -- "$rel" 2>/dev/null)" || \
+  hist="$(git -C "$root" log --follow -p -U0 --no-color --text --no-textconv --no-ext-diff --format= HEAD -- "$rel" 2>/dev/null)" || \
     refuse "$name: its history could not be read, so the owner promotes it"
   src="$(grep -m1 -E '^\+imported:[[:space:]]*[^[:space:]]' <<<"$hist" | sed 's/^+imported:[[:space:]]*//')"
   [ -z "$src" ] || refuse "$name: its history carries \`imported: $src\`, so the owner promotes it"

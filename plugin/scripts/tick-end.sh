@@ -8,7 +8,7 @@
 #   written · 3 the commit failed, close line written · 4 a pull conflict, rebase aborted, not pushed · 5 the push
 #   was rejected twice · 6 the rest landed but a `partial:` line names a step that did not · 9 usage. Every
 #   `partial:` line is printed before any exit after the first step.
-# The close commits .loopd/review-ledger/ and the drafts its proposed.txt names too unless the harvest lock is held;
+# The close commits .loopd/review-ledger/ and the untracked drafts its proposed.txt names unless the harvest lock is held;
 # after a committed close whose facts name a merge, review-harvest.sh starts detached, never awaited, its exit ignored.
 # record exit: 0 recorded or skipped · 2 not recorded, carry on · 9 usage. Reasoning: loopd-orchestration-cost-and-consistency/task-006.
 set -uo pipefail
@@ -89,7 +89,7 @@ if [ ! -d "$inst/.loopd/.review-harvest.lock" ]; then
   [ -z "$(git -C "$inst" status --porcelain -- .loopd/review-ledger 2>/dev/null)" ] || own+=(.loopd/review-ledger)
   while IFS= read -r p; do own+=("$p"); done < <(cut -f4 "$inst/.loopd/review-ledger/proposed.txt" 2>/dev/null \
     | grep -E '^projects/[A-Za-z0-9._-]+/tasks/[A-Za-z0-9._-]+\.md$' | sort -u \
-    | while IFS= read -r p; do [ -z "$(git -C "$inst" status --porcelain -- "$p" 2>/dev/null)" ] || echo "$p"; done)
+    | while IFS= read -r p; do [ "$(git -C "$inst" status --porcelain --untracked-files=all -- "$p" 2>/dev/null | cut -c1-2)" != "??" ] || echo "$p"; done)
 fi
 out="$( cd "$inst" && bash "$HERE/commit-as.sh" project-manager "$msg" --stage -- "${own[@]}" 2>&1 )" \
   || { echo "tick-end: the commit failed — $(printf '%s' "$out" | tail -n1); $ledger holds the close line, uncommitted"; bail 3; }

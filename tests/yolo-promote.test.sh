@@ -109,10 +109,15 @@ ok "…and yolo-clean.sh refuses it by name"       "$(has "$(bash "$S/yolo-clean
 sed -i.bak '/^imported: /d' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam unmark
 ok "…the line removed in a later commit -> still 1" "$(prc)" 1
 ok "…named from its history"                     "$(has "$(permit)" 'its history carries `imported: review-causes`')" yes
+git -C "$B" config color.ui always
+ok "…with color.ui=always -> still named from its history" "$(has "$(permit)" 'its history carries `imported: review-causes`')" yes
+git -C "$B" config --unset color.ui; printf '*.md -diff\n' > "$B/.gitattributes"; git -C "$B" add .gitattributes; git -C "$B" commit -qm attr
+ok "…with a *.md -diff attribute -> still named from its history" "$(has "$(permit)" 'its history carries `imported: review-causes`')" yes
+git -C "$B" rm -q .gitattributes; git -C "$B" commit -qm noattr
 git -C "$B" rm -q "$T"; git -C "$B" commit -qm rm2; mkdir -p "$B/${T%/*}"; cp "$TMP/t.keep" "$B/$T"; git -C "$B" add "$T"; git -C "$B" commit -qm readd
-ok "…deleted and re-added without it -> still 1" "$(prc)" 1
+ok "…deleted and re-added without it -> refused for its history" "$(has "$(permit)" 'its history carries `imported: review-causes`')" yes
 git -C "$B" mv "$T" projects/demo/tasks/task-002-b.md; git -C "$B" commit -qm mv
-ok "…renamed -> still 1"                         "$(cd "$B" && bash "$S/promote-permit.sh" --bundle "$B" --role project-manager projects/demo/tasks/task-002-b.md >/dev/null 2>&1; echo $?)" 1
+ok "…renamed -> refused for its history"         "$(has "$(cd "$B" && bash "$S/promote-permit.sh" --bundle "$B" --role project-manager projects/demo/tasks/task-002-b.md 2>&1)" 'its history carries `imported: review-causes`')" yes
 bundle "$B"; sed -i.bak 's/^open_questions: .*/open_questions: [ "Q1: which?" ]/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam q
 ok "an open question -> 1"                       "$(prc)" 1
 bundle "$B"; sed -i.bak 's/^status: draft$/status: blocked/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam blk
