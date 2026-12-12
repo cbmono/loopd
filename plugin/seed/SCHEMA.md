@@ -1033,7 +1033,9 @@ gate — unless an external reviewer cleared the head, where no checker table is
 **The QA dispatch record, and exactly what it stops.** When the project-manager dispatches
 `loopd:qa-reviewer` it runs `qa-dispatch.sh mint`, which appends the PR, the head SHA, the
 role and the **sha256 of a fresh nonce** to the bundle's ignored `.loopd/.qa-dispatch/records`
-and prints the nonce, which goes into the `qa-reviewer`'s brief and nowhere else. A verdict
+and prints the nonce, which goes into the `qa-reviewer`'s brief and nowhere else. The spawned
+session id goes in a second file beside it (`qa-dispatch.sh session`, `<head> <session>` per
+line), so `records` keeps its six fields and the nonce match is unchanged. A verdict
 under the PR author's own login counts — in `review-clearance.sh` route B, in
 `pr-verdict-clearance.sh` and in `review-rounds.sh`'s QA count alike — only when its
 `okf-verdict` trailer names that head, carries `dispatch: <nonce>` hashing to that record,

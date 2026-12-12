@@ -178,5 +178,21 @@ base; prj 1 abc1234 SUCCESS UNKNOWN UNKNOWN; rec
 ok "a recorded UNKNOWN merge state is IDLE" "$(run)" "rc:0 IDLE: finger"
 prj 1; ok "…and settling to CLEAN is one DELTA" "$(run)" "rc:1 DELTA: the f"
 
+echo "== a recorded QA session at an in-review PR's head wakes step 4 when it ends (D184) =="
+QL="$B/$AB_DIR/.qa-dispatch"; mkdir -p "$QL"; printf 'abc1234 %s\n' "$(u c3c30003)" > "$QL/sessions"
+QROW="c3c30003 - working busy background 1"
+qa() { base; rows "$QROW"; rec; }
+qa; ok "a working QA session, nothing else moved, is IDLE" "$(run)" "rc:0 IDLE: finger"
+ok "…recorded beside its PR" "$(grep -cx "qa-session $URL/2 $(u c3c30003) working" "$B/$AB_STATE_DIR")" 1
+ok "…and the digest names no step 4" "$(rm -rf "$B/$AB_TICK_START"; bash "$TD" digest --instance "$B" 2>/dev/null | tail -n 1 | grep -c 'step-4')" 0
+for st in done stopped; do
+  qa; rows "${QROW/working/$st}"
+  ok "the QA session $st with no verdict is a DELTA" "$(run)" "rc:1 DELTA: the f"
+  ok "…naming it" "$(bash "$TD" check --instance "$B" 2>&1 | grep -c "now: *qa-session $URL/2 $(u c3c30003) $st\$")" 1
+  ok "…and the digest names step 4" "$(rm -rf "$B/$AB_TICK_START"; bash "$TD" digest --instance "$B" 2>/dev/null | tail -n 1 | grep -c 'step-4')" 1
+done
+qa; rows; ok "the QA session gone from the listing is a DELTA" "$(run)" "rc:1 DELTA: the f"
+rm -rf "$QL"
+
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
