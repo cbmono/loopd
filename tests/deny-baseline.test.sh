@@ -1506,6 +1506,9 @@ ok "the main thread passing it -> allow"         "$(verdict_bg "$INSTROOT" "" "$
 ok "a role agent's commit message naming it -> allow" "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "$(printf "git commit -F - <<'EOF'\nfeat: init-bundle.sh --yolo-grant\nEOF")")" "allow"
 ok "a role agent's plain stamp -> allow"         "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "/opt/$PN/scripts/init-bundle.sh $INSTROOT")" "allow"
 ok "…grepping for the flag -> allow"             "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "grep -n -- --yolo-grant plugin/scripts/init-bundle.sh")" "allow"
+ok "…a sed read of the script -> allow"          "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "sed -n '1090,\$p' plugin/scripts/init-bundle.sh")" "allow"
+ok "…an awk read of the script -> allow"         "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "awk '/yolo/ {print}' plugin/scripts/init-bundle.sh")" "allow"
+ok "…a variable-named script with a built flag"  "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "s=/opt/$PN/scripts/init-bundle.sh; \$s --yolo-gr?nt $INSTROOT")" "deny:yolo_grant"
 
 # EVERY RULE MUST BE EXERCISED HERE. Without this, a rule added to `RULES` and never tested
 # is exactly the false comfort this baseline exists to avoid — it ships, it is documented,

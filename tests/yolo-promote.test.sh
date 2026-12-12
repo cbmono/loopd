@@ -378,6 +378,8 @@ jq '.yoloKeepGuards = ["gate"]' "$I/instance.config.json" > "$I/c.t" && mv "$I/c
 ok "a gate guard: no warn"                             "$(chk | grep -c 'yolo-promote.sh is absent')" 0
 git -C "$I" revert --no-edit HEAD >/dev/null; sed -i.bak 's/^status: active$/status: done/' "$I/projects/y/project.md"; rm -f "$I/projects/y/project.md.bak"
 ok "no open yolo project: no warn"                     "$(chk | grep -c 'yolo-promote.sh is absent')" 0
+sed -i.bak 's/^status: done$/status: active/' "$I/projects/y/project.md"; rm -f "$I/projects/y/project.md.bak"
+ok "an open yolo project again: it warns"              "$(chk | grep -c 'yolo-promote.sh is absent')" 1
 allow "[\"$RULE\"]"
 ok "the rule in place: quiet"                          "$(chk | grep -c 'yolo-promote.sh is absent')" 0
 registry ""
