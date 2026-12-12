@@ -31,7 +31,7 @@
     "roleEffort": {"type": ["object"], "absent": null, "file": "either",
       "doc": {"absent": "no effort is passed: an Agent-tool spawn runs at the agent's frontmatter `effort:`, a `claude --bg` spawn at the machine's `modelSettings[<model>].effortLevel` (else the model default); seeded on the next stamp — medium for orchestration roles, high for those that write code or adjudicate", "note": "seeded like `roleTiers`"}},
     "commitAttribution": {"type": ["string"], "absent": "claude", "file": "either",
-      "doc": {"absent": "`claude` — target-repo commits keep the `Co-Authored-By: Claude` trailer; `none` drops it"}},
+      "doc": {"absent": "`claude` — target-repo commits keep the `Co-Authored-By: Claude` trailer and PR bodies the attribution line the harness instructs; `none` drops both"}},
     "externalReviewer": {"type": ["string"], "absent": null, "file": "tracked",
       "doc": {"absent": "the CodeRabbit CLI", "note": "it names where code may be sent"}},
     "coderabbitRounds": {"type": ["integer"], "absent": 1, "file": "tracked",

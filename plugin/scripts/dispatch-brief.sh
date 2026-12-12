@@ -167,9 +167,9 @@ printf 'Turns: be making your first edit by turn ~%s. Still only reading past ~%
 # typo and an absent key, is the documented `claude` default (seed instance.config.json).
 printf '\n%s\n\n' "$ATTRIBUTION_HEADING"
 if [ "$(cfg commitAttribution claude)" = none ]; then
-  printf 'commitAttribution: none — write NO attribution trailer and NO session URL on a target-repo commit. This installation opted out.\n'
+  printf 'commitAttribution: none — write NO attribution trailer and NO session URL on a target-repo commit, and NO PR attribution line in a PR body. This installation opted out.\n'
 else
-  printf 'commitAttribution: claude — end every target-repo commit with the `Co-Authored-By: Claude <model> <noreply@anthropic.com>` trailer the harness provides.\n'
+  printf 'commitAttribution: claude — end every target-repo commit with the `Co-Authored-By: Claude <model> <noreply@anthropic.com>` trailer the harness provides, and end the PR body with the attribution line the harness instructs, verbatim, directly above the `prFooter` line.\n'
 fi
 
 # Only a Jira-shaped key is a prefix; anything else is absent, so the default is no tag.

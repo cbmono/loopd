@@ -35,7 +35,8 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
   less"). Its reader is a **human deciding whether to merge** — not an agent
   reconstructing how you worked. **It opens with the
   literal heading `## Description`.** Five required parts, in this order, plus an
-  optional `## Notes` section (below) and nothing else:
+  optional `## Notes` section (below), then the PR attribution line the harness instructs
+  and the `prFooter` line directly below it ("Sign the body" below), and nothing else:
 
   ```md
   ## Description
@@ -257,7 +258,11 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
   `scripts/pr-footer.sh <file> --instance <bundle>` before the last `--body-file` check:
   it appends the bundle's `prFooter` line (absent ⇒ `supported by **loopd** :space_invader:`;
   `none` ⇒ nothing) after one blank line, once, so the body you check is the body you post
-  and the footer counts toward the 2,500. Then run
+  and the footer counts toward the 2,500. **The PR attribution line your harness instructs
+  comes first**: write it verbatim as the body's last line before you sign, so the footer
+  lands directly below it; none instructed (your brief's `## Commit attribution` says
+  `none`, or the harness names none) means none written, never composed. It counts toward
+  the 2,500 like the footer. Then run
   `scripts/pr-footer.sh --label --repo <o>/<r> --pr <n>` **once, after `gh pr create`** — it
   adds `loopd` only where the repo already has that label. **A non-zero exit never blocks
   `gh pr create` or `gh pr edit`**: post the body unsigned and report it in `# Result`.

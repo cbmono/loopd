@@ -338,6 +338,26 @@ serve "$(sized_body "$INCIDENT_CHARS")"
 expect "the ${INCIDENT_CHARS}-character incident body -> now REFUSE" 4 42
 
 echo
+echo "== the harness's PR attribution line above the footer (loopd-core/task-036) =="
+# A fixture of the line Claude Code instructs today; no script under plugin/ names it.
+HARNESS_LINE='🤖 Generated with [Claude Code](https://claude.com/claude-code)'
+FOOTER_LINE='supported by **loopd** :space_invader:'
+closing() { printf '\n\n%s\n\n%s\n' "$HARNESS_LINE" "$FOOTER_LINE" >> "$1"; printf '%s' "$1"; }
+CLOSING_CHARS="$(printf '\n\n%s\n\n%s\n' "$HARNESS_LINE" "$FOOTER_LINE" | "$REAL_JQ" -Rs length)"
+SIGNED="$(closing "$(good_body)")"
+ok "the fixture ends in the harness line, then the footer" \
+   "$(tail -n 3 "$SIGNED" | tr '\n' '|')" "$HARNESS_LINE||$FOOTER_LINE|"
+serve "$SIGNED"
+expect "a conforming body ending in both lines -> CLEAR" 0 42
+expect "…and from its file -> CLEAR"                     0 --body-file "$SIGNED"
+serve "$(closing "$(sized_body "$(( BODY_CEILING - CLOSING_CHARS ))")")"
+expect "both lines counted, AT the ceiling -> CLEAR"     0 42
+says   "  ...counting them like the footer"              "body is $BODY_CEILING characters"
+serve "$(closing "$(sized_body "$(( BODY_CEILING - CLOSING_CHARS + 1 ))")")"
+expect "one character past it with both lines -> REFUSE" 4 42
+says   "  ...one counted character over"                 "is $(( BODY_CEILING + 1 )) characters"
+
+echo
 echo "== the ceiling measures the AUTHORED half: ai-bridge#195, verbatim =="
 # THE REAL CASE, captured as a fixture for the reason the row corpus is: a body anyone can
 # edit is not a baseline — #195's has been edited three times since. This is the state it

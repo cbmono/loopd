@@ -166,7 +166,7 @@ choices outside this list.
 
 **It opens with the literal heading
 `## Description`** — character for character; the clearance gate greps for it. Five parts,
-in order, plus an optional `### Notes`, nothing else:
+in order, plus an optional `### Notes` and the two closing lines below, nothing else:
 
 ```md
 ## Description
@@ -204,7 +204,9 @@ Verified: `foo.test.sh` 40/0 locally, 10/10 checks green on [run 1234](https://�
 
 A `### Notes` section is optional, **at most three one-line notes, each leading with its
 claim in bold**. **Reasoning goes in the commit message and task doc**, never the
-body. Detail:
+body. **Last, the PR attribution line the harness instructs, verbatim, then the `prFooter`
+line directly below it** (`pr-footer.sh`); none instructed means none written, never
+composed. Detail:
 `conventions/pr-body.md` → "The PR body shape" — when `pr-body-clearance.sh`
 refuses your draft at exit 1 or 4.
 
