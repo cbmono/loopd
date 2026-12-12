@@ -247,8 +247,10 @@ rm -rf "$INST/$(dirname "$AB_QUEUE")"
 
 task "$INST/projects/proj-a/tasks/t1.md" in-progress
 GIT -C "$INST" add -A && GIT -C "$INST" commit -qm dispatch
+ok "a new in-progress task with no session: is a DELTA (loopd#480)" "$(run check)" "rc:1 DELTA: proje"
 WITH record
-ok "an in-progress task with no session: is a DELTA against its own record" "$(run check)" "rc:1 DELTA: proje"
+ok "…repeated against its own record, it defers (D2)" "$(run check)" "rc:0 IDLE: finger"
+ok "…and 3600 s on, it is a DELTA again"        "$(TICK_DELTA_NOW="$(( $(date +%s) + 3600 ))" run check)" "rc:1 DELTA: proje"
 S9=99999999-aaaa-bbbb-cccc-000000000009
 printf '#!/usr/bin/env bash\necho %s\n' "'[{\"id\":\"x\",\"sessionId\":\"$S9\",\"state\":\"working\",\"status\":\"busy\",\"pid\":$$}]'" > "$BIN/claude"
 chmod +x "$BIN/claude"; printf 'session: %s\n' "$S9" >> "$INST/projects/proj-a/tasks/t1.md"
@@ -405,17 +407,28 @@ t7() { printf -- '---\ntype: Task\nkind: build\nstatus: %s\n%spr: []\n---\n' "$1
 }" > "$T7"; GIT -C "$INST" add -A && GIT -C "$INST" commit -qm "t7 $1"; }
 why7() { "$@" 2>&1 | sed -n 's#^DELTA: projects/proj-a/tasks/t7.md is in-progress with no live session to watch (\(.*\)).*#\1#p'; }
 printf '%s working\n' "$S1" > "$CLDIR/states"
-t7 in-progress "$SG"; CLW record
-ok "an in-progress task whose session is gone is a DELTA" "$(crun check)" "rc:1 DELTA: proje"
+later() { echo $(( $(date +%s) + 3600 )); }
+t7 in-progress "$SG"
+ok "a new gone line is a DELTA (loopd#480, narrowed by D2)" "$(crun check)" "rc:1 DELTA: proje"
 ok "…naming the gone session"                   "$(why7 CLW check)" gone
+CLW record
+ok "…repeated against its own record, it defers: IDLE" "$(crun check)" "rc:0 IDLE: finger"
+ok "…and 3600 s on, it wakes again"             "$(TICK_DELTA_NOW="$(later)" why7 CLW check)" gone
 t7 blocked "$SG"; CLW record
 ok "…set blocked and re-recorded, check is IDLE" "$(crun check)" "rc:0 IDLE: finger"
-t7 in-progress; CLW record
-ok "no-session still gives exit 1"              "$(why7 CLW check; echo "rc:${PIPESTATUS[0]}")" "no-session
+t7 in-progress
+ok "a new no-session line gives exit 1"         "$(why7 CLW check; echo "rc:${PIPESTATUS[0]}")" "no-session
+rc:1"
+CLW record
+ok "…repeated, it defers: IDLE"                 "$(crun check)" "rc:0 IDLE: finger"
+ok "…and 3600 s on, exit 1 again"               "$(TICK_DELTA_NOW="$(later)" why7 CLW check; echo "rc:${PIPESTATUS[0]}")" "no-session
 rc:1"
 t7 in-progress "$SG"
-rm -rf "$INST/$AB_TICK_START"; PATH="$NOCL" GHDIR="$GHDIR" "$SH" record --instance "$INST" >/dev/null 2>&1
-ok "sessions-unavailable still gives exit 1"    "$(why7 env PATH="$NOCL" GHDIR="$GHDIR" "$SH" check --instance "$INST"; echo "rc:${PIPESTATUS[0]}")" "sessions-unavailable
+ok "a new sessions-unavailable line gives exit 1" "$(why7 env PATH="$NOCL" GHDIR="$GHDIR" "$SH" check --instance "$INST"; echo "rc:${PIPESTATUS[0]}")" "sessions-unavailable
+rc:1"
+PATH="$NOCL" GHDIR="$GHDIR" "$SH" record --instance "$INST" >/dev/null 2>&1
+ok "…repeated, it defers: IDLE"                 "$(PATH="$NOCL" GHDIR="$GHDIR" "$SH" check --instance "$INST" 2>&1 | cut -c1-5)" "IDLE:"
+ok "…and 3600 s on, exit 1 again"               "$(why7 env TICK_DELTA_NOW="$(later)" PATH="$NOCL" GHDIR="$GHDIR" "$SH" check --instance "$INST"; echo "rc:${PIPESTATUS[0]}")" "sessions-unavailable
 rc:1"
 rm -f "$T7"; GIT -C "$INST" add -A && GIT -C "$INST" commit -qm unt7
 WITH record
