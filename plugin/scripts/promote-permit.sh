@@ -75,7 +75,7 @@ for t in "${tasks[@]}"; do
   src="$(grep -m1 -E '^\+imported:[[:space:]]*[^[:space:]]' <<<"$hist" | sed 's/^+imported:[[:space:]]*//')"
   [ -z "$src" ] || refuse "$name: its history carries \`imported: $src\`, so the owner promotes it"
   led=.loopd/review-ledger/proposed.txt
-  names="$(git -C "$root" log --follow --name-only --format= HEAD -- "$rel" 2>/dev/null)" && \
+  names="$(git -C "$root" -c core.quotePath=false log --follow --name-only --format= HEAD -- "$rel" 2>/dev/null)" && \
     rows="$(git -C "$root" log -p -U0 --no-color --text --no-textconv --no-ext-diff --format= HEAD -- "$led" 2>/dev/null)" || \
     refuse "$name: its paths or $led's history could not be read, so the owner promotes it"
   rec="$(awk -F'\t' 'NR == FNR { if ($0 != "") p[$0] = 1; next } /^\+[^+]/ && ($4 in p) { print substr($1, 2); exit }' \
