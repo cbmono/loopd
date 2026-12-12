@@ -70,6 +70,17 @@ for t in "${tasks[@]}"; do
   [ "$mode" = yolo ] || refuse "$name: its project is \`${mode:-gated}\` at HEAD, so the owner promotes"
   was="$(git -C "$root" show "HEAD:$rel" 2>/dev/null | fm status)"
   [ "$was" = draft ] || refuse "$name: status at HEAD is \`${was:-absent}\`, not \`draft\`"
+  hist="$(git -C "$root" log --follow -p -U0 --no-color --text --no-textconv --no-ext-diff --format= HEAD -- "$rel" 2>/dev/null)" || \
+    refuse "$name: its history could not be read, so the owner promotes it"
+  src="$(grep -m1 -E '^\+imported:[[:space:]]*[^[:space:]]' <<<"$hist" | sed 's/^+imported:[[:space:]]*//')"
+  [ -z "$src" ] || refuse "$name: its history carries \`imported: $src\`, so the owner promotes it"
+  led=.loopd/review-ledger/proposed.txt
+  names="$(git -C "$root" -c core.quotePath=false log --follow --name-only --format= HEAD -- "$rel" 2>/dev/null)" && \
+    rows="$(git -C "$root" log -p -U0 --no-color --text --no-textconv --no-ext-diff --format= HEAD -- "$led" 2>/dev/null)" || \
+    refuse "$name: its paths or $led's history could not be read, so the owner promotes it"
+  rec="$(awk -F'\t' 'NR == FNR { if ($0 != "") p[$0] = 1; next } /^\+[^+]/ && ($4 in p) { print substr($1, 2); exit }' \
+    <(printf '%s\n%s\n' "$rel" "$names") <(printf '%s\n' "$rows"))"
+  [ -z "$rec" ] || refuse "$name: $led records it as review-propose.sh's draft (cluster $rec), so the owner promotes it"
   if [ "$staged" = 1 ]; then
     change="$(igit diff --cached --no-color --no-renames -U0 HEAD -- ":(top,literal)$rel" 2>/dev/null | awk 'h && /^[-+]/ { print } /^@@/ { h = 1 }')" || \
       refuse "$name: its staged change could not be read"

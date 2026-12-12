@@ -102,6 +102,39 @@ ok "…and one this clone owns -> 0"               "$(prc)" 0
 bundle "$B"; sed -i.bak 's/^advisor_notes: .*/advisor_notes: [ ]/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam nocrit
 ok "no ran critique receipt (not yolo-clean) -> 1" "$(prc)" 1
 ok "…named by yolo-clean.sh"                     "$(has "$(permit)" 'not yolo-clean: no ran critique receipt')" yes
+bundle "$B"; cp "$B/$T" "$TMP/t.keep"; git -C "$B" rm -q "$T"; git -C "$B" commit -qm rm; mkdir -p "$B/${T%/*}"
+sed 's/^kind: build$/kind: build\nimported: review-causes/' "$TMP/t.keep" > "$B/$T"; git -C "$B" add "$T"; git -C "$B" commit -qm imp
+ok "an imported: draft (review-propose.sh's, D14) -> 1" "$(prc)" 1
+ok "…and yolo-clean.sh refuses it by name"       "$(has "$(bash "$S/yolo-clean.sh" "$B/$T")" 'not yolo-clean: imported: review-causes')" yes
+sed -i.bak '/^imported: /d' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam unmark
+ok "…the line removed in a later commit -> still 1" "$(prc)" 1
+ok "…named from its history"                     "$(has "$(permit)" 'its history carries `imported: review-causes`')" yes
+git -C "$B" config color.ui always
+ok "…with color.ui=always -> still named from its history" "$(has "$(permit)" 'its history carries `imported: review-causes`')" yes
+git -C "$B" config --unset color.ui; printf '*.md -diff\n' > "$B/.gitattributes"; git -C "$B" add .gitattributes; git -C "$B" commit -qm attr
+ok "…with a *.md -diff attribute -> still named from its history" "$(has "$(permit)" 'its history carries `imported: review-causes`')" yes
+git -C "$B" rm -q .gitattributes; git -C "$B" commit -qm noattr
+git -C "$B" rm -q "$T"; git -C "$B" commit -qm rm2; mkdir -p "$B/${T%/*}"; cp "$TMP/t.keep" "$B/$T"; git -C "$B" add "$T"; git -C "$B" commit -qm readd
+ok "…deleted and re-added without it -> refused for its history" "$(has "$(permit)" 'its history carries `imported: review-causes`')" yes
+git -C "$B" mv "$T" projects/demo/tasks/task-002-b.md; git -C "$B" commit -qm mv
+ok "…renamed -> refused for its history"         "$(has "$(cd "$B" && bash "$S/promote-permit.sh" --bundle "$B" --role project-manager projects/demo/tasks/task-002-b.md 2>&1)" 'its history carries `imported: review-causes`')" yes
+bundle "$B"; mkdir -p "$B/.loopd/review-ledger"
+printf 'fp-other\t2026-12-01T09:00:00Z\tcheck\tprojects/demo/tasks/task-009-z.md\n' > "$B/.loopd/review-ledger/proposed.txt"
+git -C "$B" add .loopd; git -C "$B" commit -qm ledger
+ok "proposed.txt naming another draft -> 0"      "$(prc)" 0
+printf 'fp-this\t2026-12-01T09:00:00Z\tcheck\t%s\n' "$T" >> "$B/.loopd/review-ledger/proposed.txt"
+ok "…naming this draft, uncommitted -> still 0 (HEAD is the record)" "$(prc)" 0
+git -C "$B" commit -qam ledger2
+ok "a proposed draft first committed without imported: (refined before the close) -> 1" "$(prc)" 1
+ok "…named from proposed.txt at HEAD"            "$(has "$(permit)" 'proposed.txt records it as review-propose.sh'"'"'s draft (cluster fp-this)')" yes
+sed -i.bak '/fp-this/d' "$B/.loopd/review-ledger/proposed.txt"; rm -f "$B/.loopd/review-ledger/proposed.txt.bak"; git -C "$B" commit -qam unledger
+ok "…its row deleted in a later commit -> still named from the ledger's history" "$(has "$(permit)" '(cluster fp-this)')" yes
+git -C "$B" mv "$T" projects/demo/tasks/task-003-c.md; git -C "$B" commit -qm mv3
+ok "…renamed -> still named, by any path it has had" "$(has "$(cd "$B" && bash "$S/promote-permit.sh" --bundle "$B" --role project-manager projects/demo/tasks/task-003-c.md 2>&1)" '(cluster fp-this)')" yes
+bundle "$B"; U=projects/demo/tasks/task-001-é.md; git -C "$B" mv "$T" "$U"; git -C "$B" commit -qm mvu; mkdir -p "$B/.loopd/review-ledger"
+printf 'fp-u\t2026-12-01T09:00:00Z\tcheck\t%s\n' "$U" > "$B/.loopd/review-ledger/proposed.txt"; git -C "$B" add .loopd; git -C "$B" commit -qm ledgeru
+git -C "$B" mv "$U" projects/demo/tasks/task-004-d.md; git -C "$B" commit -qm mvd
+ok "…a ledger row naming a non-ASCII path, renamed to ASCII -> still named (no quoted path)" "$(has "$(cd "$B" && bash "$S/promote-permit.sh" --bundle "$B" --role project-manager projects/demo/tasks/task-004-d.md 2>&1)" '(cluster fp-u)')" yes
 bundle "$B"; sed -i.bak 's/^open_questions: .*/open_questions: [ "Q1: which?" ]/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam q
 ok "an open question -> 1"                       "$(prc)" 1
 bundle "$B"; sed -i.bak 's/^status: draft$/status: blocked/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam blk

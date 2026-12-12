@@ -1514,7 +1514,7 @@ plugin/scripts/review-label.sh [--instance <bundle>]
 plugin/scripts/review-label.sh --usage [--since <YYYY-MM-DD>]
 ```
 
-`review-harvest.sh` runs it last, in the same detached process and under the same lock; its
+`review-harvest.sh` runs it after the harvest, in the same detached process and under the same lock; its
 exit changes no harvest exit, no tick exit and no merge. Run alone, it takes the lock itself.
 
 - **The taxonomy**: `plugin/data/review-taxonomy.txt`, 12 categories plus `other`. A change is
@@ -1617,6 +1617,45 @@ manifest), which is public, so nothing leaves the bundle without the owner readi
 
 Exit 0 shown or posted · 1 scrub refused · 2 `UNKNOWN: <why>` · 3 usage · 4 off or not
 queued · 5 over the cap · 7 changed since shown.
+
+### Proposing the cheapest fix for a recurring cause
+
+```sh
+plugin/scripts/review-propose.sh [--instance <bundle>]
+```
+
+`review-harvest.sh` runs it after `review-label.sh`, in the same detached process and under the
+same lock; its exit changes no harvest exit, no tick exit and no merge. Run alone, it takes the
+lock itself. Exit 0 proposed, nothing to propose, no `reviewFixProject` or locked · 1 a call,
+answer or write failed · 2 usage.
+
+- **Where**: the project the tracked `instance.config.json` key `reviewFixProject` names.
+  Absent, it prints `no reviewFixProject` and proposes nothing; a missing or `done` project
+  exits 1 before any call.
+- **Which cluster**: the first org cluster `review-causes.sh` prints (90-day window, most PRs
+  first) whose fingerprint `.loopd/review-ledger/proposed.txt` lacks. **One a run**; a
+  loopd-generic cluster is never proposed here.
+- **The call**: one headless call with the labeller's flags (no tools, MCP, settings, skills or
+  user plugins) on `resolve-model.sh --tier deep`. Its input is the category, the PR and
+  comment counts and up to 40 unique one-line causes; never comment text, a login or a URL.
+  It names one fix kind, cheapest first: `check` (a deterministic check), `finding` (a KB
+  Finding the cataloguer writes at its next run), `checklist` (a plan-architect checklist
+  item), `prompt` (prompt text, last).
+- **The draft**: one `draft` through `add-task.sh --no-commit --imported review-causes`, then
+  `<fingerprint> <ISO 8601> <kind> <draft path>` appended to `proposed.txt`. `imported:` makes
+  `yolo-clean.sh` refuse it, and `promote-permit.sh` refuses any draft whose history ever carried
+  it (`git log --follow`, colour, textconv and diff attributes off), so deleting the line, a
+  re-add or a plain rename does not reopen it; a rename that also rewrites over half the file
+  escapes `--follow`, as a new task would. The draft is first committed after that tick's
+  refine, so it also refuses a draft any committed version of `proposed.txt` names (column 4)
+  under any path the draft has had: a refine that drops `imported:` before the first commit
+  leaves no history, and the ledger row still holds, deleted or renamed. It never writes `knowledge/`, a prompt or an agent
+  file, and never commits: the next `tick-end.sh close` commits the draft with
+  `.loopd/review-ledger/` while it is still untracked, unless the lock is held then. A later
+  edit to that task is never committed by the close.
+- **A failure proposes nothing**: no model for the deep tier, a non-zero exit, an answer that is
+  not one fix of a known kind, or a failed `add-task.sh` records no fingerprint, so the next
+  run tries again. A run stops itself at 10 minutes.
 
 ### Merging on the override: the reason is read off the PR
 

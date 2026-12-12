@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # yolo-clean.sh — may the loop promote this build draft under yolo, by its own content?
 #   yolo-clean.sh <task-doc>
-# Clean: `kind: build`, `acceptance_criteria` filled, `open_questions` empty, a `## Verified
+# Clean: `kind: build`, no `imported:`, `acceptance_criteria` filled, `open_questions` empty, a `## Verified
 # facts` section, a ran critique receipt in `advisor_notes`, and well-specified.sh exit 0.
 # Prints `not yolo-clean: <why>` for the first that fails. The one definition build-awaiting.sh
 # (the yolo-clean mark) and promote-permit.sh read. Exit 0 clean · 1 not · 2 usage.
@@ -18,6 +18,7 @@ fm() { awk -v key="$2" 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { ex
 list() { bash "$HERE/fold-answers.sh" --list "$1" "$2" 2>/dev/null; }
 
 [ "$(fm "$1" kind)" = build ] || not "not a kind: build task"
+src="$(fm "$1" imported)"; [ -z "$src" ] || not "imported: $src, so the owner promotes it"
 crit="$(list "$1" acceptance_criteria)" || not "acceptance_criteria unreadable"; [ -n "${crit//[[:space:]]/}" ] || not "acceptance_criteria is empty"
 oq="$(list "$1" open_questions)" || not "open_questions unreadable"; [ -z "${oq//[[:space:]]/}" ] || not "open_questions is not empty"
 bash "$HERE/verified-facts.sh" --presence "$1" >/dev/null 2>&1 || not "no Verified facts section"

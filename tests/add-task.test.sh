@@ -96,6 +96,14 @@ ok "…original_request is the file's text, quotes kept" "$(yaml "$(fm "$D/proje
 ok "…with kind= after it" "$(run build-p --text-file "$TMP/desc" kind=build)" 0
 ok "an unreadable --text-file → 2, nothing written" "$(run build-p --text-file "$TMP/absent")|$(ls "$D/projects/build-p/tasks" | wc -l | tr -d ' ')" "2|3"
 
+echo "== 2c. --no-commit --imported: written and marked, nothing committed (review-propose.sh) =="
+fresh
+ok "exits 0, no commit, the file untracked" \
+  "$(run --no-commit --imported review-causes build-p "Add a check")|$(git -C "$D" rev-list --count HEAD)|$(git -C "$D" status --porcelain | cut -c1-2)" "0|1|??"
+ok "…imported: review-causes in its frontmatter" "$(fm "$D/projects/build-p/tasks/$(new build-p)" imported)" review-causes
+ok "…and validate-bundle.sh passes it" "$(cd "$D" && bash "$S/validate-bundle.sh" "projects/build-p/tasks/$(new build-p)" >/dev/null 2>&1; echo $?)" 0
+ok "a bad --imported value is usage → 2" "$(run --imported 'Bad Value' build-p "Do it")" 2
+
 echo "== 3. refusals: distinct exits, one line, nothing written =="
 refuse() { # <name> <want rc> <args...>
   local name="$1" want="$2"; shift 2; fresh

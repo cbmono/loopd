@@ -128,6 +128,7 @@ review-causes.sh writing appends .loopd/review-ledger/upstream-pending.txt; --ra
 review-harvest.sh writing appends the review ledger and its cursor, caches comment text under .loopd
 review-label.sh writing labels the review ledger, appends label-usage.tsv, deletes labelled comment text under .loopd
 review-next.sh writing records a clearance receipt
+review-propose.sh writing writes one draft task through add-task.sh --no-commit and appends .loopd/review-ledger/proposed.txt
 review-rounds.sh writing reaches review-clearance.sh and qa-dispatch.sh, which write gate state
 role-signature.sh read-only
 row-ids.sh read-only
