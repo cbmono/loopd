@@ -5,7 +5,7 @@
 #
 #   Usage: review-next.sh <pr> [--repo <o>/<n>] [--head <sha>] [--record <task-doc>] [--instance <bundle>] [--clear | --merge-row <task-path>]
 #          review-next.sh --decide rc=<0-8> class=<placeholder|declined|-> crr=<n> qar=<n> \
-#                         crd=<n> qad=<n> qlast=<none|pass|fail|unknown> qhead=<yes|no> qrec=<yes|no> thr=<n|unknown> \
+#                         crd=<n> qad=<n> qlast=<none|pass|fail|unknown> qhead=<yes|no> qrec=<yes|no|gone|spent> thr=<n|unknown> \
 #                         rk=<coderabbit|configured|qa|list> rl=<login> req=<no|yes|expired> cr=<on|off> [mode=all|first rv=…]
 #
 # Exit 0 decided · 2 unknown input (stdout still `hold`). The same answer under gated and yolo.
@@ -31,6 +31,8 @@
 # and at the reviewed commit (compare <base>...<reviewed>), so a file the fix reverts counts: base-only files count 0.
 # A hold from unread threads or reviewer state says `cause: threads-unread|reviewer-unread` on stderr; the default
 # mode marks those and unread input with step4-hold.sh (`bound: …` on stderr at its bound), clearing on any other answer.
+# qrec (qa-dispatch.sh state): a QA record at the head, live or unread (yes), its session ended with no verdict (gone: one more
+# dispatch) or a 2nd one did (spent: hold; with --record, qa-dispatch.sh owe files its `do` entry, `owed Q<n>` on stderr).
 # Reasoning and the table: step-4-advance.md → "What next on a PR" and its merge-path row.
 set -uo pipefail
 unset CDPATH
@@ -55,6 +57,7 @@ decide() {
     case "$n" in ''|*[!0-9]*) echo "review-next: crr, qar, crd and qad must be integers" >&2; echo hold; return 2 ;; esac
   done
   case "$thr" in unknown) ;; ''|*[!0-9]*) echo "review-next: thr must be an integer or unknown" >&2; echo hold; return 2 ;; esac
+  case "$qrec" in yes|no|gone|spent) ;; *) echo "review-next: qrec must be yes|no|gone|spent" >&2; echo hold; return 2 ;; esac
   case "$rk:$req" in coderabbit:no|qa:no|list:no|configured:no|configured:yes|configured:expired) ;;
     *) echo "review-next: rk must be coderabbit|configured|qa|list, and req no|yes|expired (configured only)" >&2; echo hold; return 2 ;; esac
   local v nrv=0
@@ -120,6 +123,8 @@ decide() {
       [ "$qlast" = pass ] || { say implementer-round "QA round $qad found problems at the head, no fix yet"; return 1; }
       return 0
     elif [ "$qrec" = yes ]; then say hold "a QA round is in flight at this head"
+    elif [ "$qrec" = spent ]; then QA_SPENT=yes; say hold "a second qa-reviewer session at this head ended with no verdict: hold for the human"
+    elif [ "$qrec" = gone ]; then say dispatch-qa "the qa-reviewer session at this head ended with no verdict: one more round replaces${1}"
     elif [ "$qad" -ge "$qar" ]; then say hold "QA reached qaRounds ($qar) and$1 has no review at this head: hold for the human"
     else say dispatch-qa "${1# } not reviewed at this head within its wait or rounds: one qa-reviewer round replaces it"; fi
     return 1
@@ -163,7 +168,7 @@ decide() {
     qa="$rn has not reviewed within reviewerWaitMinutes of its trigger at this head"
   elif [ -n "$noask" ] && [ "$crd" -lt "$crr" ] && case "$rc" in 3|4|8) true ;; *) false ;; esac; then
     qa="CodeRabbit is off, so its next round is not asked"
-  elif [ "$qad" -ge 1 ] || [ "$qrec" = yes ]; then qa="QA rounds already began on this PR"
+  elif [ "$qad" -ge 1 ] || [ "$qrec" != no ]; then qa="QA rounds already began on this PR"
   fi
 
   if [ -n "$qa" ]; then
@@ -173,6 +178,8 @@ decide() {
       say implementer-round "QA round $qad found problems at the head, no fix yet"; return 0
     fi
     [ "$qrec" = yes ] && { say hold "a QA round is in flight at this head"; return 0; }
+    [ "$qrec" = spent ] && { QA_SPENT=yes; say hold "a second qa-reviewer session at this head ended with no verdict: hold for the human"; return 0; }
+    [ "$qrec" = gone ] && { say dispatch-qa "the qa-reviewer session at this head ended with no verdict: one more round"; return 0; }
     [ "$qar" -eq 0 ] && [ -n "$refused" ] && [ "$qad" -eq 0 ] && { say merge-path "$qa and qaRounds is 0" qa-zero; return 0; }
     [ "$qad" -eq 0 ] && { say dispatch-qa "$qa"; return 0; }
     [ "$qlast" = pass ] && { say merge-path "QA stopped at its first pass" last-round-qa; return 0; }
@@ -240,9 +247,15 @@ mark() { # <cause|""> — the default mode only
   return 0
 }
 decided() {
-  NEXT_CAUSE=""; decide "$@"; local r=$?
+  NEXT_CAUSE=""; QA_SPENT=""; decide "$@"; local r=$?
   [ "$r" = 0 ] || NEXT_CAUSE=input-unread
-  mark "$NEXT_CAUSE"; exit "$r"
+  mark "$NEXT_CAUSE"
+  if [ -n "$QA_SPENT" ] && [ -n "$record" ] && [ -z "$clear$mrow" ]; then
+    local q
+    q="$("$D/qa-dispatch.sh" owe --repo "$nwo" --pr "$num" --head "$head" --task "$record" --url "$url" --instance "$inst" 2>/dev/null)" \
+      && echo "review-next: owed $q: commit $record" >&2 || echo "review-next: the do entry for the spent QA could not be written to $record" >&2
+  fi
+  exit "$r"
 }
 unknown() {
   echo "review-next: $1 — holding" >&2
@@ -409,9 +422,12 @@ if [ -n "$last" ]; then
   case "${last#* }" in pass) qlast=pass ;; changes-requested) qlast=fail ;; *) qlast=unknown ;; esac
   [ "${last%% *}" = "$head" ] && qhead=yes
 fi
-qerr="$("$D/qa-dispatch.sh" check --repo "$nwo" --pr "$num" --head "$head" --instance "$inst" 2>&1 >/dev/null)"; qrc=$?
-qerr="$(printf '%s\n' "$qerr" | head -n 1 | tr -d '[:cntrl:]' | cut -c1-200)"
-case $qrc in 0) qrec=yes ;; 1) qrec=no ;; *) unknown "${qerr:-qa-dispatch.sh exit $qrc}" ;; esac
+qall="$("$D/qa-dispatch.sh" state --repo "$nwo" --pr "$num" --head "$head" --instance "$inst" 2>&1)"; qrc=$?
+qst="$(printf '%s\n' "$qall" | grep -v '^qa-dispatch: ' | tail -n 1)"
+qmsg="$(printf '%s\n' "$qall" | grep '^qa-dispatch: ' | head -n 1 | tr -d '[:cntrl:]' | cut -c1-200)"
+[ "$qrc" = 0 ] || unknown "${qmsg:-qa-dispatch.sh exit $qrc}"
+case "$qst" in none) qrec=no ;; live) qrec=yes ;; unknown) qrec=yes; echo "review-next: QA record at the head read as in flight: $qmsg" >&2 ;;
+  gone|spent) qrec="$qst" ;; *) unknown "qa-dispatch.sh state answered '$qst'" ;; esac
 
 tout="$("$D/review-clearance.sh" "$num" --repo "$nwo" --head "$head" --threads 2>/dev/null)"
 case $? in 0|6) thr="$(printf '%s\n' "$tout" | sed -n 's/^threads: //p' | head -n 1)" ;; *) thr=unknown ;; esac

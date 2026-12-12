@@ -58,6 +58,25 @@ ok "record at the head, no verdict yet -> hold"    "$(d rc=1 class=declined crr=
 ok "…also when coderabbitRounds is 0"              "$(d rc=8 crr=0 qar=1 crd=0 qad=0 qrec=yes)" hold
 ok "record at the head, round 1 failed earlier -> hold" "$(d rc=1 class=declined crr=1 qar=2 crd=0 qad=1 qlast=fail qhead=no qrec=yes)" hold
 
+echo "== a QA session ended with no verdict at the head: one more dispatch, then hold (D158, D185) =="
+dw() { "$SCRIPT" --decide thr=0 "$@" 2>&1 >/dev/null; }
+ok "single: the session gone -> dispatch QA once"   "$(d rc=1 class=declined crr=1 qar=1 crd=0 qad=0 qrec=gone)" dispatch-qa
+ok "…exit 4 under coderabbitRounds -> dispatch QA, not request-review" "$(d rc=4 crr=1 qar=1 crd=0 qad=0 qrec=gone)" dispatch-qa
+ok "…round 1 failed earlier, its fix gone too -> dispatch QA" "$(d rc=8 crr=0 qar=2 crd=0 qad=1 qlast=fail qrec=gone)" dispatch-qa
+ok "…a verdict at the head still decides"           "$(d rc=1 class=declined crr=1 qar=2 crd=0 qad=1 qlast=pass qhead=yes qrec=gone)" merge-path
+ok "single: a second gone session -> hold"          "$(d rc=1 class=declined crr=1 qar=1 crd=0 qad=0 qrec=spent)" hold
+ok "…naming it"                                     "$(dw rc=4 crr=1 qar=1 crd=0 qad=0 qrec=spent)" \
+   "review-next: a second qa-reviewer session at this head ended with no verdict: hold for the human"
+L="rc=3 crr=1 qar=1 crd=0 qad=0 rk=list rv=a:3:spent rv=b:0:no"
+ok "replaced(): a listed reviewer spent, the QA session gone -> dispatch QA" "$(d $L qrec=gone)" dispatch-qa
+ok "…a second gone session -> hold"                 "$(d $L qrec=spent)" hold
+ok "…a live session -> hold"                        "$(d $L qrec=yes)" hold
+F="rc=3 crr=0 qar=1 crd=0 qad=0 rk=list mode=first rv=a:3:expired rv=b:3:unrunnable"
+ok "first mode: every reviewer passed, the QA session gone -> dispatch QA" "$(d $F qrec=gone)" dispatch-qa
+ok "…a second gone session -> hold"                 "$(d $F qrec=spent)" hold
+ok "qrec outside yes|no|gone|spent -> hold, exit 2" "$("$SCRIPT" --decide rc=1 crr=1 qar=1 crd=0 qad=0 qrec=dead 2>/dev/null; echo "rc=$?")" "hold
+rc=2"
+
 echo "== QA rounds =="
 ok "round 1 PASS at the head -> merge path (stop)" "$(d rc=1 class=declined crr=1 qar=2 crd=0 qad=1 qlast=pass qhead=yes qrec=yes)" merge-path
 ok "round 1 PASS, a commit after it -> merge path, no round 2" "$(d rc=1 class=declined crr=1 qar=2 crd=0 qad=1 qlast=pass qhead=no)" merge-path
@@ -173,6 +192,36 @@ S7="${H:0:7}"
 ok "tick 1: the recorded rate limit -> dispatch QA" "$(live)" dispatch-qa
 n="$("$REPO/plugin/scripts/qa-dispatch.sh" mint --repo acme/widgets --pr 42 --head "$H")"
 ok "tick 2: the dispatch record at the head -> hold, no second QA" "$(live)" hold
+QDS="$REPO/plugin/scripts/qa-dispatch.sh"; SAVED="$B/.loopd/.sessions/listing.json"; mkdir -p "$B/.loopd/.sessions"
+listing() { # <session short id> <state> — the listing step 4 saves, newer than the session line
+  printf '[{"id":"%s","sessionId":"%s-0000-4000-8000-000000000000","state":"%s","pid":%s}]\n' "$1" "$1" "$2" "$$" > "$SAVED"
+  touch "$SAVED"
+}
+listing a1a10001 stopped
+ok "…a record with no session line (legacy, loopd#790) holds as today" "$(live)" hold
+"$QDS" session --repo acme/widgets --pr 42 --head "$H" --session a1a10001; listing a1a10001 working
+ok "a recorded QA session working at the head -> hold" "$(live)" hold
+listing a1a10001 stopped; touch -t 202001010000 "$SAVED"
+ok "…stopped, but the saved listing is stale -> hold" "$(live)" hold
+for st in gone done stopped; do
+  listing a1a10001 "$st"
+  ok "the QA session $st with no verdict -> dispatch QA once" "$(live)" dispatch-qa
+done
+ok "…--clear answers no merge kind" "$("$SCRIPT" 42 --repo acme/widgets --clear 2>/dev/null; echo "rc=$?")" rc=1
+mkdir -p "$B/projects/p/tasks"; TK="$B/projects/p/tasks/task-001-x.md"
+printf -- '---\ntype: Task\nstatus: in-review\nopen_questions: []\n---\n\n# Notes\n' > "$TK"
+ok "…--merge-row prints no row"   "$("$SCRIPT" 42 --repo acme/widgets --merge-row projects/p/tasks/task-001-x.md 2>/dev/null; echo "rc=$?")" rc=1
+"$QDS" mint --repo acme/widgets --pr 42 --head "$H" >/dev/null
+"$QDS" session --repo acme/widgets --pr 42 --head "$H" --session b2b20002; listing a1a10001 stopped
+ok "a second QA session gone at the head -> hold" "$("$SCRIPT" 42 --repo acme/widgets --record "$TK" 2>"$TMP/spent.err")" hold
+ok "…naming it, and the do entry it filed" \
+   "$(grep -c 'second qa-reviewer session at this head ended with no verdict' "$TMP/spent.err")/$(grep -c "^review-next: owed Q1: commit $TK" "$TMP/spent.err")" 1/1
+ok "…one do entry, with its Question details" \
+   "$(grep -c "Q1: do: qa rerun https://github.com/acme/widgets/pull/42 at $H " "$TK")/$(grep -cx '### Q1' "$TK")" 1/1
+"$SCRIPT" 42 --repo acme/widgets --record "$TK" >/dev/null 2>&1
+ok "…filed once per head" "$(grep -c 'do: qa rerun ' "$TK")" 1
+ok "…--clear answers no merge kind" "$("$SCRIPT" 42 --repo acme/widgets --clear 2>/dev/null; echo "rc=$?")" rc=1
+rm -f "$TK"
 v="$(printf 'Verified.\n\n— dev-qa\n\n<!-- okf-verdict v1\nverdict: pass\nhead_sha: %s\nreviewer: qa-reviewer\nlenses: correctness=done security=done repro=done\nunverified_criteria: none\ncaveats: none\ndispatch: %s\n-->\n' "$H" "$n")"
 "$REAL_JQ" --arg b "$v" '. + [{user:{login:"dev"}, body:$b, created_at:"2099-01-01T00:00:00Z"}]' \
   "$FIX/comments_json" > "$FIX/c2" && mv "$FIX/c2" "$FIX/comments_json"
