@@ -35,7 +35,7 @@ WT="$TMP/wt"; git -C "$PROD" worktree add -q "$WT" -b task-001 >/dev/null 2>&1
 printf '%s\n' "$INST" > "$PROD/.git/loopd-bundle"
 RT="$(jq -r .name "$REPO/plugin/.claude-plugin/plugin.json"):software-engineer"
 
-cfg() { printf '%s\n' "$1" > "$INST/instance.config.json"; }
+cfg() { printf '%s\n' "$1" > "$INST/instance.config.json"; rm -f "$CTL"/repeat-limit "$CTL"/agent-cap*; }
 sid() { printf '11111111-aaaa-4bbb-8ccc-%012d' "$1"; }
 # msg <session> <id> <model> <in> <cacheWrite> <out> <cacheRead> [lines] — one message, one line per block
 msg() {
@@ -127,7 +127,7 @@ echo "== unknowns never deny"
 S="$(sid 7)"; run bg-agent "$S" "$RT"
 ok "no transcript: tokens unknown" "$(ctx | grep -o 'tokens unknown')" "tokens unknown"
 ok "…and the call is not denied" "$(printf '%s' "$OUT" | jq -r '.hookSpecificOutput.permissionDecision // "none"')" none
-cfg '{"agentBudget":{"everyCalls":1},"maxAgentMinutes":0}'; rm -f "$CTL"/agent-cap*
+cfg '{"agentBudget":{"everyCalls":1},"maxAgentMinutes":0}'
 S="$(sid 8)"; msg "$S" e1 claude-opus-4-5 1 0 1 0; run bg-agent "$S" "$RT"
 ok "no tokens key: a meter with no ceiling" "$(ctx | grep -o 'no ceiling')" "no ceiling"
 ok "no .started record: elapsed unknown" "$(ctx | grep -o 'elapsed unknown')" "elapsed unknown"
@@ -209,6 +209,10 @@ bad=0; for j in 1 2 3 4 5 6 7 8; do ( CLAUDE_PROJECT_DIR="$WT" bash "$HOOK" < "$
 for j in 1 2 3 4 5 6 7 8; do OUT="$(cat "$TMP/o.$j")"; [ "$(dec)" = deny ] || bad=$((bad+1)); done
 ok "9 calls past the ceiling, 8 in parallel: all denied" "$bad" 0
 ok "…and the mark is logged once" "$(blog "$S")" 1
+S="$(sid 28)"; msg "$S" a1 claude-opus-4-5 5000 0 0 0; runt "$S" Read "$INST/CLAUDE.md"
+printf '%s\n' "$(( $(date +%s) - 3600 ))" > "$CTL/agents.d/$S.started"
+runt "$S" Bash "make test"
+ok "past the time cap and the ceiling: the time cap's deny wins (Q13 order)" "$(printf '%s' "$OUT" | jq -r .hookSpecificOutput.permissionDecisionReason | cut -c1-9)" "TIME CAP:"
 
 echo "== a missing state file for a session in the roster starts at the transcript's end"
 S="$(sid 22)"; msg "$S" a1 claude-opus-4-5 5000 0 0 0
