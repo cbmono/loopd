@@ -11,10 +11,12 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
    `answer.sh`, `unblock.sh` and a `commit-as.sh` commit that moves a task `draft → ready`
    already re-render it with `--carry` (`lib/rerender-awaiting.sh`), keeping the rows below
    that only you supply, while no tick runs (a closed tick awaiting the reaper does not
-   count), and keep your `Last refreshed:` under their `Updated:`. **You never format the page**:
+   count), and keep your `Last refreshed:` under their `Updated:`. **You never format the page,
+   and the whole render half is ONE call** from the bundle root — everything after `--` goes to
+   `${CLAUDE_PLUGIN_ROOT}/scripts/build-awaiting.sh` unchanged:
 
    ```bash
-   ${CLAUDE_PLUGIN_ROOT}/scripts/build-awaiting.sh \
+   ${CLAUDE_PLUGIN_ROOT}/scripts/tick-end.sh render -- \
      --trailer <task-path>='<the one sentence that ends that row>' \
      --merge   <task-path>='[<repo>#<n>](<pr-url>)' \
      --note    <task-path>='<one line under that row>' \
@@ -83,68 +85,42 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
    one drops that row. Exit 3 means a task document it could not read or parse: the page is
    left as it was, and its `build-awaiting:` line goes in the tick report verbatim.
 
-   **Refresh the board snapshot — again, only if it already exists.** At the very end
-   of the tick, after the curation commit and the queue rewrite, run
-   `${CLAUDE_PLUGIN_ROOT}/scripts/write-snapshot.sh --quiet` — the script, never hand-assembled JSON (the
-   field allowlist is a data-governance boundary). **No `SNAPSHOT.json` ⇒ it writes
-   nothing and exits 0** — the presence rule above. Never stage or commit it.
+   **The snapshot, the metrics and the board come from the same call, and nothing else.**
+   `tick-end.sh render` runs, after the queue and in this order, at the very end of the tick:
 
-   **Then refresh the metrics, under the same switch.** Run
-   `${CLAUDE_PLUGIN_ROOT}/scripts/metrics.sh .` from the bundle root. It writes
-   `.loopd/METRICS.json` only where `SNAPSHOT.json` exists and `board` is not `false`, keeps
-   the previous file on any failure, and reads `gh` only for the PRs task docs name that are
-   not yet cached as merged or closed (at most 20 a run); offline, it keeps the previous `gh`
-   figures marked stale and exits 0. A non-zero exit goes in the tick report as its
-   `metrics:` line; it never stops the tick. Never stage or commit it.
+   - `${CLAUDE_PLUGIN_ROOT}/scripts/write-snapshot.sh --quiet` — the script, never
+     hand-assembled JSON (the field allowlist is a data-governance boundary). **No
+     `SNAPSHOT.json` ⇒ it writes nothing and exits 0** — the presence rule above.
+   - `${CLAUDE_PLUGIN_ROOT}/scripts/metrics.sh .` from the bundle root. It writes
+     `.loopd/METRICS.json` only where `SNAPSHOT.json` exists and `board` is not `false`, keeps
+     the previous file on any failure, and reads `gh` only for the PRs task docs name that are
+     not yet cached as merged or closed (at most 20 a run); offline, it keeps the previous `gh`
+     figures marked stale and exits 0. A non-zero exit prints one `metrics: exit <n> — …` line,
+     which goes in the tick report; it never stops the tick.
+   - The board, which publishes nothing (that path is deleted — `docs/pm-design.md#step-8`).
+     It reads `board` from `instance.config.json` — the **tracked** file, the same key the
+     installer reads as `cfg_bool board true` at stamp time (not per-machine overridable).
+     `false` ⇒ it skips the rest of this step in silence; absent or `true` ⇒
+     `${CLAUDE_PLUGIN_ROOT}/scripts/build-board.sh --standalone`, from the bundle root, with
+     no `--out`: the renderer resolves `AB_BOARD_DIR` itself — today
+     `.loopd/.board-live/board.html`, the path `watch-board.sh` writes, `board-serve.sh`
+     serves and `/loopd:init` gitignores. No readable snapshot ⇒ nothing is written and no
+     line is printed. Otherwise it prints `BOARD: rendered <path>`, the **absolute** path, and
+     where `resolve-config.sh --source boardArtifactUrl` names a `local` value (the page this
+     clone published; `tracked` is the deleted, account-scoped shape the SessionStart banner
+     ignores too) one more: `BOARD: run /loopd:board publish to refresh the published page`.
 
-   **Then re-render the page, if this instance has a board.** Nothing here publishes
-   anything (that path is deleted — `docs/pm-design.md#step-8`). Immediately after the
-   writer:
+   Nothing it renders is staged or committed — no tracked `/board.html` either; the bundle's
+   board is served locally by `/loopd:board serve` (`board-serve.sh`), which reads the file it
+   just wrote. **Report every line it printed, unchanged, and end your report with its
+   `BOARD:` lines.** An instance that has never published gets no publish line, which is why
+   the absent case is silence rather than an invitation.
 
-   1. Read `board` from `instance.config.json` — the **tracked** file, the same key
-      the installer reads as `cfg_bool board true` at stamp time (not per-machine
-      overridable). `false` ⇒ **skip the rest of this step in silence**.
-      Absent or `true` ⇒ render.
-   2. Render to the bundle's live path:
-      `${CLAUDE_PLUGIN_ROOT}/scripts/build-board.sh --standalone`, from the bundle
-      root. `--standalone` is required (a file opened straight in a browser needs the
-      full HTML wrapper). **Pass no `--out`**: the renderer resolves `AB_BOARD_DIR`
-      itself — today `.loopd/.board-live/board.html` — which is the path
-      `watch-board.sh` writes, `board-serve.sh` serves and `/loopd:init` gitignores. A hardcoded `--out` overrides that resolver, and
-      the one that used to stand here named the pre-3.0 root path — so the page
-      landed where nothing reads it, untracked and un-ignored. Never stage or commit it. No
-      readable snapshot ⇒ the renderer writes nothing and exits 0 ⇒ stop here, in
-      silence.
-   3. End your report with exactly one line — `BOARD: rendered <path>` — giving the
-      **absolute** path from item 2. **No tracked `/board.html` is written or
-      committed**: the bundle's board is served locally by `/loopd:board serve`
-      (`board-serve.sh`), which reads the very file item 2 just wrote.
-   4. **If this machine publishes a board, say that it is now stale, and stop there.**
-      `boardArtifactUrl` in `instance.config.local.json` records the page this clone
-      published. Ask the resolver, never the file:
-
-      ```bash
-      ${CLAUDE_PLUGIN_ROOT}/scripts/resolve-config.sh --source boardArtifactUrl
-      ```
-
-      Exit 1, or a first field of `tracked`, ⇒ **no line**. `tracked` is the deleted shape
-      — publishing is account-scoped, so a shared URL is a page this clone cannot write —
-      and the SessionStart banner ignores it for the same reason; the two must agree.
-      A first field of `local` ⇒ add exactly one more line to your report:
-
-      ```text
-      BOARD: run /loopd:board publish to refresh the published page
-      ```
-
-      An instance that has never published does not need telling about a page it does not
-      have, which is why the absent case is silence rather than an invitation.
-
-      **You cannot publish it yourself, and that is measured rather than assumed.** On
-      Claude Code 2.1.261 a headless `claude -p` session's tool inventory carries no
-      artifact tool, and a tool search for one returns nothing — so a tick that tried
-      would fail, and a tick that stayed silent would leave a human reading a page whose
-      data moved this tick. The line is the whole of what the tick can do about it. Do
-      not attempt a publish, and do not treat the absence as an error.
+   **You cannot publish the board yourself, and that is measured rather than assumed.** On
+   Claude Code 2.1.261 a headless `claude -p` session's tool inventory carries no artifact
+   tool, and a tool search for one returns nothing — so a tick that tried would fail. The
+   publish line is the whole of what the tick can do about it. Do not attempt a publish, and
+   do not treat the absence as an error.
 
    **Say the path, never that it is live.** A rendered file is only as fresh as the
    tick that wrote it; the masthead timestamp says how stale. A human who wants a live

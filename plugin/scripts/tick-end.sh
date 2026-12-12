@@ -1,16 +1,17 @@
 #!/usr/bin/env bash
 # tick-end.sh — step 8's ordering. `close`: tick-outcome.sh, `tick-delta.sh record --close`, a commit by path (knowledge/
 # paths through kb-sync.sh when it mounts one), the pull (a still-dirty tree through a stash), a push, one re-pull and retry.
-# init-bundle.sh's owed stamp paths (git-path loopd-stamp-owed) join it. `record`, after the render: awaiting-core.sh, detached, then `tick-delta.sh record`. --dry-run closes and commits, never pulls, pushes or records.
 #   tick-end.sh close --tick ISO --summary TEXT [--message MSG] [--tokens N --tools N --duration-ms N] [--dry-run] [--instance DIR] [-- <path>...]
-#   tick-end.sh record [--dry-run] [--instance DIR]
+#   tick-end.sh render [--instance DIR] [-- <build-awaiting.sh argument>...] | record [--dry-run] [--instance DIR]
+# init-bundle.sh's owed stamp paths (git-path loopd-stamp-owed) join the close. `record`, after the render: awaiting-core.sh, detached, then `tick-delta.sh record`. --dry-run closes and commits, never pulls, pushes or records.
+# `render`: build-awaiting.sh, write-snapshot.sh --quiet, metrics.sh, then unless `board` is false build-board.sh --standalone and its BOARD: lines.
 # close exit: 0 closed, committed, pushed or no remote · 1 record --close refused, nothing written · 2 no close line
 #   written · 3 the commit failed, close line written · 4 a pull conflict, rebase aborted, not pushed · 5 the push
 #   was rejected twice · 6 the rest landed but a `partial:` line names a step that did not · 9 usage. Every
 #   `partial:` line is printed before any exit after the first step.
 # The close commits .loopd/review-ledger/ and the untracked drafts its proposed.txt names unless the harvest lock is held;
 # after a committed close whose facts name a merge, review-harvest.sh starts detached, never awaited, its exit ignored.
-# record exit: 0 recorded or skipped · 2 not recorded, carry on · 9 usage. Reasoning: loopd-orchestration-cost-and-consistency/task-006.
+# render exit: 0 always, each failed step a line · record exit: 0 recorded or skipped · 2 not recorded, carry on · 9 usage. Reasoning: loopd-orchestration-cost-and-consistency/task-006, tick-cost-reduction/task-001.
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -18,8 +19,8 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 
 usage() { sed -n '4,5p' "$0" | sed 's/^# *//' >&2; exit 9; }
 verb="${1:-}"; [ $# -gt 0 ] && shift
-case "$verb" in close|record) ;; *) usage ;; esac
-inst="."; tick=""; summary=""; summary_set=0; msg=""; dry=0; usage_args=(); paths=()
+case "$verb" in close|render|record) ;; *) usage ;; esac
+inst="."; tick=""; summary=""; summary_set=0; msg=""; dry=0; usage_args=(); paths=(); aw=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance|--tick|--summary|--message|--tokens|--tools|--duration-ms)
@@ -32,13 +33,31 @@ while [ $# -gt 0 ]; do
     --summary) summary="$2"; summary_set=1; shift 2 ;;
     --message) msg="$2"; shift 2 ;;
     --tokens|--tools|--duration-ms) usage_args+=("$1" "$2"); shift 2 ;;
-    --dry-run) dry=1; shift ;;
-    --) shift; [ "$verb" = close ] || usage; paths=("$@"); break ;;
+    --dry-run) [ "$verb" != render ] || usage; dry=1; shift ;;
+    --) shift; case "$verb" in close) paths=("$@") ;; render) aw=("$@") ;; *) usage ;; esac; break ;;
     *) usage ;;
   esac
 done
 [ -d "$inst" ] || { echo "tick-end: no such instance directory: $inst" >&2; exit 9; }
 inst="$(cd "$inst" && pwd -P)"
+
+if [ "$verb" = render ]; then
+  cd "$inst" || exit 9
+  . "$HERE/bundle-paths.sh" || exit 9
+  step() { local name="$1" out rc; shift; out="$("$@" 2>&1)"; rc=$?
+    [ -z "$out" ] || printf '%s\n' "$out"
+    [ "$rc" -eq 0 ] || echo "$name: exit $rc${out:+ — $(printf '%s' "$out" | tail -n1)}"; }
+  step build-awaiting bash "$HERE/build-awaiting.sh" ${aw[@]+"${aw[@]}"}
+  step snapshot bash "$HERE/write-snapshot.sh" --quiet
+  out="$(bash "$HERE/metrics.sh" . 2>&1)" || echo "metrics: exit $? — $(printf '%s' "$out" | tail -n1)"
+  ! grep -q '"board"[[:space:]]*:[[:space:]]*false' instance.config.json 2>/dev/null || exit 0
+  out="$(bash "$HERE/build-board.sh" --standalone 2>&1)" || { echo "BOARD: not rendered — $(printf '%s' "$out" | tail -n1)"; exit 0; }
+  grep -q '^build-board: wrote ' <<<"$out" || exit 0
+  echo "BOARD: rendered $inst/$AB_BOARD_DIR/board.html"
+  src="$(bash "$HERE/resolve-config.sh" --source boardArtifactUrl 2>/dev/null)" || exit 0
+  [ "${src%%[[:space:]]*}" != local ] || echo "BOARD: run /loopd:board publish to refresh the published page"
+  exit 0
+fi
 
 if [ "$verb" = record ]; then
   [ "$dry" -eq 0 ] || { echo "record: skipped (dry run)"; exit 0; }
