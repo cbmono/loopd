@@ -245,6 +245,11 @@ ok "a quoted pipe before it -> deny"                   "$(verdict "$PN:software-
 ok "inside a command substitution in double quotes -> deny" "$(verdict "$PN:software-engineer" "" "echo \"\$(true | $RUN)\"")" deny:yolo_promote
 ok "a heredoc apostrophe before it -> deny"            "$(verdict "$PN:software-engineer" "" "$(printf "cat <<'EOF'\nit's\nEOF\ntrue | %s" "$RUN")")" deny:yolo_promote
 ok "an unpaired quote before it -> deny"               "$(verdict "$PN:software-engineer" "" "echo it's | $RUN")" deny:yolo_promote
+ok "between escaped quotes, which quote nothing -> deny" "$(verdict "$PN:software-engineer" "" "echo \\' | $RUN \\'")" deny:yolo_promote
+ok "after a substitution opener inside single quotes and a comment -> deny" "$(verdict "$PN:software-engineer" "" "echo '\$(echo' | $RUN #'")" deny:yolo_promote
+ok "after a quote that spans a newline -> deny"       "$(verdict "$PN:software-engineer" "" "$(printf "echo 'x\necho' | %s '\n'" "$RUN")")" deny:yolo_promote
+ok "after an apostrophe in a comment -> deny"         "$(verdict "$PN:software-engineer" "" "$(printf "true # don't\necho ; %s # '" "$RUN")")" deny:yolo_promote
+ok "a heredoc body fed to python3 splits quote-blind -> deny" "$(verdict "$PN:software-engineer" "" "$(printf 'python3 <<EOF\ntrue = os.system("x | %s")\nEOF' "$RUN")")" deny:yolo_promote
 ok "printed inside quotes and piped to bash -> deny"   "$(verdict "$PN:software-engineer" "" "echo \"true | $RUN\" | bash")" deny:yolo_promote
 ok "printed and piped to sh -> deny"                   "$(verdict "$PN:software-engineer" "" "echo $RUN | sh")" deny:yolo_promote
 sed -i.bak 's/^status: draft$/status: ready/' "$B/$T"; rm -f "$B/$T.bak"
