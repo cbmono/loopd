@@ -458,11 +458,11 @@ ht; hcommit unanswered
 ok "…and the unanswered one is IDLE again"          "$(hidle)" "rc:0 IDLE:"
 
 hd open; printf -- '---\ntype: Project\nkind: build\nstatus: active\n---\n' > "$H/projects/open/project.md"; hcommit never-paused
-ok "a critique owed on a never-paused project is its DELTA line" "$(hrun)" "$(UNL open)"
+ok "a critique owed on a never-paused project is its DELTA line" "$(TICK_DELTA_NOW=$(( $(date +%s) + 3600 )) hrun)" "$(UNL open)"
 rm -rf "$H/projects/open"; hcommit rm-open
 ok "…and without that project: IDLE"                "$(hidle)" "rc:0 IDLE:"
 hp active; hcommit un-paused
-ok "the paused project un-paused, recorded: its critique owed line" "$(hrun)" "$(UNL held)"
+ok "the paused project un-paused, recorded: its critique owed line" "$(TICK_DELTA_NOW=$(( $(date +%s) + 3600 )) hrun)" "$(UNL held)"
 hp paused; hcommit re-paused
 mv "$H/$AB_SCHEMA" "$TMP/held.schema"
 ok "a pause that cannot be read (exit 2) defers nothing" "$(hrun)" "$(UNL held)"
