@@ -1509,6 +1509,9 @@ ok "…grepping for the flag -> allow"             "$(verdict_bg "$INSTROOT" "$P
 ok "…a sed read of the script -> allow"          "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "sed -n '1090,\$p' plugin/scripts/init-bundle.sh")" "allow"
 ok "…an awk read of the script -> allow"         "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "awk '/yolo/ {print}' plugin/scripts/init-bundle.sh")" "allow"
 ok "…a variable-named script with a built flag"  "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "s=/opt/$PN/scripts/init-bundle.sh; \$s --yolo-gr?nt $INSTROOT")" "deny:yolo_grant"
+ok "…a built flag behind a wrapper (timeout)"     "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "timeout 9 /opt/$PN/scripts/init-bundle.sh --yolo-gr?nt $INSTROOT")" "deny:yolo_grant"
+ok "…awk running it through system()"            "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "awk 'BEGIN{system(\"/opt/$PN/scripts/init-bundle.sh --yolo-gr\" \"ant\")}'")" "deny:yolo_grant"
+ok "…sed with an e command"                      "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "sed -n '1e /opt/$PN/scripts/init-bundle.sh \$G' x")" "deny:yolo_grant"
 
 # EVERY RULE MUST BE EXERCISED HERE. Without this, a rule added to `RULES` and never tested
 # is exactly the false comfort this baseline exists to avoid — it ships, it is documented,
