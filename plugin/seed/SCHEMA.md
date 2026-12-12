@@ -284,6 +284,7 @@ kind: build | research                # inherits the project's kind if omitted
 status: draft                         # initial state; see lifecycle below
 assignee:                             # BUILD: role slug set by PM (software-engineer | devops-engineer | qa-reviewer). RESEARCH: usually empty (human-driven)
 owner: <github-username>              # optional: overrides the project's `owner` for this one task, on a shared instance. Absent ⇒ the project's owner; absent there too ⇒ this clone's. See "Ownership on a shared instance". Gates this task's dispatch; the project's owner decides its other writes. Omit the key entirely when the project's owner is right — an empty value reads as absent, and a placeholder would read as a declared owner.
+imported: upstream                    # optional, written only by `upstream-import.sh` beside `upstream_issue: <url>`: the task came from a public issue, so `yolo-clean.sh` and `promote-permit.sh` refuse it whatever the value and only the owner promotes it.
 model:                                # optional: override model routing — a tier (light|standard|deep|apex) or any raw model alias (e.g. haiku|sonnet|opus). PM resolves tiers via instance.config.json and passes aliases verbatim.
 target_repo: <org>/<repo>             # BUILD only: inherits project default if omitted
 objective: /objectives/<slug>.md

@@ -91,6 +91,7 @@ for t in "${tasks[@]}"; do
   fi
   tmp="$(mktemp "$d/.promote-permit.XXXXXX")" && igit show ":$rel" > "$tmp" 2>/dev/null && mv "$tmp" "$tmp.md" && tmp="$tmp.md" || \
     refuse "$name: its blob in the index could not be read"
+  imp="$(fm imported < "$tmp")"; [ -z "$imp" ] || refuse "$name: imported: $imp, so only the owner promotes it"
   ( cd "$root" && bash "$HERE/task-owner.sh" "${tmp#"$root"/}" >/dev/null 2>&1 ) || \
     refuse "$name: task-owner.sh does not clear it for this clone, so its owner promotes"
   why="$(bash "$HERE/yolo-clean.sh" "$tmp" 2>&1)" || refuse "$name: ${why:-yolo-clean.sh could not answer}"
