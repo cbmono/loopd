@@ -139,7 +139,9 @@ bundle "$B"; sed -i.bak 's/^open_questions: .*/open_questions: [ "Q1: which?" ]/
 ok "an open question -> 1"                       "$(prc)" 1
 bundle "$B"; sed -i.bak 's/^status: draft$/status: draft\nimported: upstream/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam imp
 ok "yolo-clean.sh refuses imported: upstream -> 1" "$(bash "$S/yolo-clean.sh" "$B/$T")|$?" "not yolo-clean: imported: upstream, so only the owner promotes it|1"
-ok "promote-permit.sh refuses it by its own check -> 1" "$(permit)|$(prc)" "task-001-a: imported: upstream, so only the owner promotes it|1"
+ok "promote-permit.sh refuses it by its own check -> 1" "$(permit | sed 's/ at [0-9a-f]*,/ at <sha>,/')|$(prc)" "task-001-a: carried \`imported:\` at <sha>, so only the owner promotes it|1"
+sed -i.bak '/^imported: upstream$/d' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam unimp
+ok "…and still once a later commit drops the line -> 1" "$(prc)|$(bash "$S/yolo-clean.sh" "$B/$T" >/dev/null; echo $?)" "1|0"
 bundle "$B"; sed -i.bak 's/^status: draft$/status: blocked/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam blk
 ok "status at HEAD is not draft -> 1"            "$(prc)" 1
 bundle "$B"

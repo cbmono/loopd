@@ -4,6 +4,7 @@ title: Flow lists across lines
 kind: research
 status: in-progress
 assignee: qa-reviewer
+imported: upstream
 depends_on: [ /projects/demo/tasks/task-001-a.md,
   /projects/demo/tasks/task-003-c.md ]
 pr: https://github.com/example-org/example-repo/pull/7

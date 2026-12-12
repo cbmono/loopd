@@ -91,7 +91,7 @@ if [ "${#changed[@]}" -gt 0 ]; then
 fi
 [ "$made" -gt 0 ] || [ "${#changed[@]}" -gt 0 ] || { echo "upstream-import: nothing new from $up"; exit "$rc"; }
 git -C "$root" remote get-url origin >/dev/null 2>&1 || exit "$rc"
-bash "$HERE/push-commit.sh" "$root" >/dev/null 2>&1; prc=$?
+bash "$HERE/push-commit.sh" "$root" >/dev/null; prc=$?
 ( cd "$inst" && bash "$HERE/write-snapshot.sh" --quiet >/dev/null 2>&1 )
 case $prc in 0) ;; *) echo "upstream-import: committed, but the push failed (push-commit.sh exit $prc)"; rc=1 ;; esac
 exit "$rc"
