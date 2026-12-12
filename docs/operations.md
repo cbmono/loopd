@@ -1673,11 +1673,12 @@ the loop calls it.
   `upstream_issue: <url>` (the lowest-numbered issue) in its frontmatter, at most 3 new drafts
   a run; the rest wait for the next. A re-run rewrites the draft's
   `upstream reports: <n> (<issues> issue(s), <comments> comment(s))` line and commits it, and
-  never adds a second draft.
+  never adds a second draft: the draft is found by the fingerprint in its `original_request`,
+  which refine never rewrites. A draft that differs from `HEAD` is left alone and the run exits 1.
 - **Issue text is untrusted data.** The title and the first 4,000 characters of the body sit
   under `# Context` as a `>` quoted block, control characters dropped, and nothing in them is
   run or followed. `yolo-clean.sh` refuses any task carrying `imported:`, and
-  `promote-permit.sh` any whose history ever did, so only the owner's `prom` promotes one.
+  `promote-permit.sh` any whose history ever did, across a rename, so only the owner's `prom` promotes one.
 - **A failed, cut-off or truncated search** (`incomplete_results`, or fewer items than
   `total_count`) prints `UNKNOWN: <why>` and exits 2 with no draft written.
 

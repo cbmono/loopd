@@ -68,7 +68,7 @@ for t in "${tasks[@]}"; do
   name="$(basename "$rel" .md)"; slug="${rel#projects/}"; slug="${slug%%/*}"
   mode="$(git -C "$root" show "HEAD:projects/$slug/project.md" 2>/dev/null | fm autonomy)"
   [ "$mode" = yolo ] || refuse "$name: its project is \`${mode:-gated}\` at HEAD, so the owner promotes"
-  ever="$(git -C "$root" log -G '^imported:' --format=%h HEAD -- ":(top,literal)$rel" 2>/dev/null)" || \
+  ever="$(git -C "$root" log --follow -G '^imported:' --format=%h HEAD -- ":(top,literal)$rel" 2>/dev/null)" || \
     refuse "$name: its history could not be read for \`imported:\`"
   [ -z "$ever" ] || refuse "$name: carried \`imported:\` at $(tail -n1 <<<"$ever"), so only the owner promotes it"
   was="$(git -C "$root" show "HEAD:$rel" 2>/dev/null | fm status)"

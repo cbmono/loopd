@@ -79,6 +79,18 @@ ok "unchanged: exit 0, no draft, no commit" "$RC|$(drafts)|$(( $(commits) - c0 )
 run
 ok "more comments: exit 0, still two drafts, one commit" "$RC|$(drafts)|$(( $(commits) - c0 ))" "0|2|1"
 ok "…the count line is replaced, never added" "$(grep -c '^upstream reports: ' "$DA")|$(grep -c '^upstream reports: 7 (2 issue(s), 5 comment(s))$' "$DA")" "1|1"
+sed -i.bak -e 's/^description: .*/description: "Refined: tests flake on a shared port"/' -e '/^imported: upstream$/d' "$DA"; rm -f "$DA.bak"
+git -C "$B" commit -qam refine
+{ issue 5 5 "learning-fp:$FA"; issue 9 1 "learning-fp:$FA"; issue 7 0 "learning-fp:$FB"; } | search
+run
+ok "after refine rewrote description and dropped imported: still two drafts, the count moved" \
+  "$RC|$(drafts)|$(grep -c '^upstream reports: 8 (2 issue(s), 6 comment(s))$' "$DA")" "0|2|1"
+sed -i.bak 's/^status: draft$/status: ready/' "$DA"; rm -f "$DA.bak"
+{ issue 5 6 "learning-fp:$FA"; issue 9 1 "learning-fp:$FA"; issue 7 0 "learning-fp:$FB"; } | search
+c0="$(commits)"; run
+ok "an uncommitted edit to the draft: exit 1, no commit, HEAD still draft" \
+  "$RC|$(( $(commits) - c0 ))|$(git -C "$B" show "HEAD:${DA#"$B"/}" | fm /dev/stdin status)" "1|0|draft"
+git -C "$B" checkout -q -- "${DA#"$B"/}"
 
 echo "== 4. issue text is stored verbatim as quoted data and nothing it names runs =="
 MARK="$TMP/ran-1"; MARK2="$TMP/ran-2"

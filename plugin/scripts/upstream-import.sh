@@ -4,7 +4,8 @@
 # Runs only where the tracked key upstreamImport names a project slug (absent ⇒ exit 0, nothing read). One draft
 # per fingerprint through add-task.sh, `imported: upstream` and the issue URL in its frontmatter, the issue's title
 # and first 4,000 characters of body quoted under # Context as data; at most 3 new drafts a run. A fingerprint
-# that has a draft only has its `upstream reports:` line updated. yolo-clean.sh and promote-permit.sh refuse it.
+# that has a draft (by its original_request) only has its `upstream reports:` line updated, never one that differs
+# from HEAD. yolo-clean.sh and promote-permit.sh refuse it.
 # Exit 0 done or off · 1 a draft or commit failed, or the project is missing · 2 `UNKNOWN: <why>`, no draft
 # written · 3 usage. Reasoning: learn-from-pr-reviews/task-006 (D9, D19).
 set -uo pipefail
@@ -50,11 +51,11 @@ jq -s --arg up "$up" -c '[.[].items[]] | unique_by(.number) | .[]
   | {fp: $m.fp, number, url: .html_url, comments: (.comments // 0), title: (.title // ""), body: (.body // "")}' \
   "$WORK/pages" > "$WORK/issues" 2>/dev/null || unknown "the search of $up could not be parsed"
 
-draft_of() { # <fp>: the task document whose frontmatter imports that fingerprint
+draft_of() { # <fp>: the task whose original_request, never rewritten (SCHEMA.md), names that fingerprint
   local f; for f in "$inst/projects/$slug/tasks"/task-*.md; do
     [ -f "$f" ] || continue
-    awk -v fp="learning-fp:$1" 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit }
-      /^imported:[ \t]*upstream[ \t]*$/ { i = 1 } /^description:/ && index($0, fp) { d = 1 } END { exit !(i && d) }' "$f" && { echo "$f"; return; }
+    awk -v re="learning-fp:$1([^0-9a-f]|$)" 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit }
+      /^original_request:/ && $0 ~ re { d = 1 } END { exit !d }' "$f" && { echo "$f"; return; }
   done; }
 clean() { jq -r "$1"' | gsub("\r"; "") | gsub("[\u0000-\u0008\u000b-\u001f\u007f]"; "")' "$2"; }
 
@@ -66,6 +67,7 @@ for fp in $(jq -r .fp "$WORK/issues" | awk '!s[$0]++'); do
   doc="$(draft_of "$fp")"
   if [ -n "$doc" ]; then
     grep -qxF "$line" "$doc" && continue
+    git -C "$inst" diff --quiet HEAD -- "$doc" 2>/dev/null || { echo "upstream-import: ${doc#"$inst"/} differs from HEAD, count not updated"; rc=1; continue; }
     awk -v l="$line" '!d && /^upstream reports: / { print l; d = 1; next } { print }' "$doc" > "$WORK/doc" && cat "$WORK/doc" > "$doc" \
       && changed+=("$doc") && echo "upstream-import: ${doc#"$inst"/}: $line" || { echo "upstream-import: could not update $doc"; rc=1; }
     continue
