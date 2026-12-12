@@ -245,5 +245,13 @@ assert "newlines and tabs fold to single spaces"    "$(eq "$(fm last_blocker)" '
 assert "…so last_blocker is always ONE yaml line"   "$(eq "$(grep -c '^last_blocker:' "$DOC")" 1)"
 
 echo
+echo "== a budget line is counted, so a task's spend is at most rounds × ceiling =="
+
+reset
+assert "round 1 at the token ceiling -> DISPATCH"   "$(rc record "$DOC" --blocker budget --note '* 2026-12-12T01:00:00Z budget: 1200')"
+assert "round 2 at the ceiling again -> exit 1"     "$(eq "$(rc record "$DOC" --blocker budget --note '* 2026-12-12T02:00:00Z budget: 1350')" 1)"
+assert "…each round's budget note under # Notes"    "$(eq "$(sed -n '/^# Notes/,$p' "$DOC" | grep -c '^\* 2026-12-12T0[12]:00:00Z budget: 1[23][05]0$')" 2)"
+
+echo
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

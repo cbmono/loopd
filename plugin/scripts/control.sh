@@ -238,12 +238,17 @@ round)
   # The hook files a role session under its id as-is only when it is a safe short name.
   case "$1" in *[!A-Za-z0-9._-]*) echo "error: not a session id: '$1'" >&2; exit 1 ;; esac
   [ "${#1}" -le 64 ] || { echo "error: not a session id: '$1'" >&2; exit 1; }
-  rm -f "$CTL/agents.d/$1.started" "$CTL/agents.d/$1.capped" "$CTL/agents.d/$1.unclocked" "$CTL/repeats/$1" \
-    "$CTL/stuck/$1" "$CTL/stuck/$1.n" "$CTL/stuck/$1.logged" \
-    || { echo "error: could not reset $1" >&2; exit 1; }
   m="$CTL/agents.d/$1.meter"
   if [ -f "$m" ]; then
-    { read -r _ off _ _ _ _ _ _ _ last _ _ _ _ model; IFS= read -r tp; } < "$m" 2>/dev/null || true
+    { read -r _ off ok in cw out _ _ _ last _ _ _ _ model; IFS= read -r tp; IFS= read -r ceil; } < "$m" 2>/dev/null || true
+    tok=unknown; [ "${ok:-}" != 1 ] || case "x${in:-}x${cw:-}x${out:-}x" in *xx*|*[!0-9x]*) ;; *) tok=$((in + cw + out)) ;; esac
+    at="$(awk -F'\t' -v id="$1" '$1 == id { t = $2 } END { print t }' "$CTL/agents" 2>/dev/null)"
+    printf '%s\tagent-budget\t%s\t%s\tround\ttokens=%s ceiling=%s\n' "$(now)" "$1" "${at:--}" "$tok" "${ceil:--}" >> "$ACTIONLOG" 2>/dev/null || true
+  fi
+  rm -f "$CTL/agents.d/$1.started" "$CTL/agents.d/$1.capped" "$CTL/agents.d/$1.unclocked" "$CTL/repeats/$1" \
+    "$CTL/agents.d/$1.budget" "$CTL/agents.d/$1.unmetered" "$CTL/stuck/$1" "$CTL/stuck/$1.n" "$CTL/stuck/$1.logged" \
+    || { echo "error: could not reset $1" >&2; exit 1; }
+  if [ -f "$m" ]; then
     [ -n "${tp:-}" ] && [ -f "$tp" ] && size="$(wc -c < "$tp" 2>/dev/null)" && size="${size//[[:space:]]/}" \
       && case "$size" in ''|*[!0-9]*) ;; *) off="$size" ;; esac
     case "${off:-}" in ''|*[!0-9]*) rm -f "$m" ;;

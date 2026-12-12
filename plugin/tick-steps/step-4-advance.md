@@ -315,6 +315,16 @@ Skip another owner's project: core gate 3.
    PR is normally already open — treat it like any other reported task, never as a failure
    to re-dispatch. Accepted loss: an `agent-cap` line leaves no `step4-hold.sh` mark, so it waits for the next full tick.
 
+   **A token ceiling is reflected the same way, and COUNTED as a stall.** With `agentBudget.tokens`
+   set, the hook logs `agent-budget <agent_id> <agent_type> <tool> tokens=… last=… ceiling=…` once
+   per round when a role session reaches its ceiling and is told to wrap up. Map it as above and run
+   `stall-counter.sh record <task-doc> --blocker budget --note '* <UTC> budget: <tokens>'` — that
+   writes the one `budget:` `# Notes` line, and a resume's fresh ceiling escalates at
+   `maxStallRounds` (absent ⇒ 2), so a task's spend is at most rounds × ceiling. Exit 1 ⇒
+   `stall-counter.sh escalate <task-doc>`. A `tokens=unknown` line (an unread figure: the round ran
+   unbudgeted) and the `round` line `control.sh round` writes with the round's final total are
+   records, never counted.
+
    **Independent verification (the verifier edge).** A PR must be checked by an
    **independent** reviewer — fresh context, judged on real signals — before it is
    eligible to merge; the implementing agent's own "it's done" never counts. **Each

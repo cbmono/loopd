@@ -3,7 +3,8 @@
 # agent-control-meter.test.sh — `plugin/hooks/agent-control.sh` shows a top-level role session
 # its round's tokens, cost, elapsed minutes and ceiling every `agentBudget.everyCalls` calls,
 # from a running total over its own transcript that matches a full `session-usage.sh` re-read;
-# off, unarmed and every non-role shape stay silent and write no meter state.
+# off, unarmed and every non-role shape stay silent and write no meter state; at its ceiling the
+# session is denied all but the wrap-up, logged once per round, and an unread figure never denies.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -114,6 +115,7 @@ printf '%s\n' "${full:40}" >> "$PROJ/$S.jsonl"
 run bg-agent "$S" "$RT"; ok "…and counted once it completes" "$(meter_tokens)" "$(usage_tokens "$S")"
 
 echo "== cost: one price table, the model from the transcript"
+cfg '{"agentBudget":{"tokens":100000000,"everyCalls":1}}'
 S="$(sid 5)"; msg "$S" p1 claude-opus-4-5-20251101 1000000 0 100000 1000000
 msg "$S" p2 '<synthetic>' 0 0 0 0
 run bg-agent "$S" "$RT"; ok "a dated id prices at its key; zero-usage synthetic is free" "$(ctx | grep -o 'cost \$[0-9.]*')" 'cost $8.00'
@@ -125,7 +127,7 @@ echo "== unknowns never deny"
 S="$(sid 7)"; run bg-agent "$S" "$RT"
 ok "no transcript: tokens unknown" "$(ctx | grep -o 'tokens unknown')" "tokens unknown"
 ok "…and the call is not denied" "$(printf '%s' "$OUT" | jq -r '.hookSpecificOutput.permissionDecision // "none"')" none
-cfg '{"agentBudget":{"everyCalls":1},"maxAgentMinutes":0}'
+cfg '{"agentBudget":{"everyCalls":1},"maxAgentMinutes":0}'; rm -f "$CTL"/agent-cap*
 S="$(sid 8)"; msg "$S" e1 claude-opus-4-5 1 0 1 0; run bg-agent "$S" "$RT"
 ok "no tokens key: a meter with no ceiling" "$(ctx | grep -o 'no ceiling')" "no ceiling"
 ok "no .started record: elapsed unknown" "$(ctx | grep -o 'elapsed unknown')" "elapsed unknown"
@@ -164,6 +166,88 @@ echo "== a same-call steer carries the meter in one JSON object"
 run bg-agent "$S" "$RT"
 ok "one JSON object" "$(printf '%s' "$OUT" | jq -s length)" 1
 ok "…holding the steer and the meter" "$(ctx | grep -c -e 'STEER from' -e 'loopd meter:')" 2
+
+echo "== at its ceiling a role session is denied all but the wrap-up, once logged per round"
+# runt <session> <tool> <arg> [shape] — Bash takes a command, any other tool a file_path
+runt() {
+  jq --arg s "$1" --arg n "$2" --arg a "$3" --arg t "$RT" --arg tp "$PROJ/$1.jsonl" '
+      .session_id = $s | .hook_event_name = "PreToolUse" | .tool_name = $n | .transcript_path = $tp
+      | .agent_type = $t | (if has("agent_id") then .agent_id = "sub-1" else . end)
+      | .tool_input = (if $n == "Bash" then {command: $a} else {file_path: $a, old_string: "a", new_string: "b"} end)' \
+    "$FIX/${4:-bg-agent}.PreToolUse.Bash.json" > "$TMP/payload"
+  OUT="$(CLAUDE_PROJECT_DIR="$WT" bash "$HOOK" < "$TMP/payload" 2>/dev/null)"
+}
+dec() { [ -n "$OUT" ] || { echo none; return; }; printf '%s' "$OUT" | jq -r '.hookSpecificOutput.permissionDecision // "none"' 2>/dev/null; }
+blog() { grep -c "$(printf 'agent-budget\t%s\t' "$1")" "$CTL/control.log" 2>/dev/null | tr -d ' '; }
+cfg '{"agentBudget":{"tokens":1000,"everyCalls":1},"maxAgentMinutes":45}'
+S="$(sid 20)"; msg "$S" a1 claude-opus-4-5 600 0 399 0
+runt "$S" Bash "make test"; ok "999 of 1000: the last call under the ceiling is allowed" "$(dec)" none
+msg "$S" b1 claude-opus-4-5 1 0 0 0
+runt "$S" Bash "make test"; ok "1000 of 1000 (>=, not >): the next call is denied" "$(dec)" deny
+ok "…with the wrap-up message" "$(printf '%s' "$OUT" | jq -r .hookSpecificOutput.permissionDecisionReason | grep -c '^TOKEN BUDGET: this round has used 1000 tokens and its ceiling (agentBudget.tokens) is 1000, so Bash is refused. Wrap up now: commit and push')" 1
+ok "…and one mark line: tokens, the last under-ceiling total, the ceiling" "$(grep -c "$(printf '\tagent-budget\t%s\t%s\tBash\ttokens=1000 last=999 ceiling=1000$' "$S" "$RT")" "$CTL/control.log")" 1
+runt "$S" Write "$INST/CLAUDE.md"; ok "a second refusal: still denied" "$(dec)" deny
+ok "…and still one line this round" "$(blog "$S")" 1
+runt "$S" Read "$INST/CLAUDE.md"; ok "wrap-up: Read allowed" "$(dec)" none
+runt "$S" Bash "git add -A && git commit -m wip && git push origin task-001"; ok "wrap-up: git add, commit, push allowed" "$(dec)" none
+runt "$S" Bash "gh pr edit 7 --body-file b.md"; ok "wrap-up: gh pr edit allowed" "$(dec)" none
+mkdir -p "$INST/projects/p/tasks"; printf -- '---\ntype: Task\nsession: %s\n---\n' "$S" > "$INST/projects/p/tasks/task-001.md"
+runt "$S" Edit "$INST/projects/p/tasks/task-001.md"; ok "wrap-up: its own task document allowed" "$(dec)" none
+printf -- '---\ntype: Task\nsession: other\n---\n' > "$INST/projects/p/tasks/task-002.md"
+runt "$S" Edit "$INST/projects/p/tasks/task-002.md"; ok "another task's document denied" "$(dec)" deny
+runt "$S" Bash "make test" subagent; ok "its agent_id child after the mark: allowed (own transcript only)" "$(dec)" none
+( cd "$INST" && bash scripts/control.sh round "$S" ) >/dev/null 2>&1
+ok "control.sh round logs the round's final total" "$(grep -c "$(printf '\tagent-budget\t%s\t%s\tround\ttokens=1000 ceiling=1000$' "$S" "$RT")" "$CTL/control.log")" 1
+runt "$S" Bash "make test"; ok "round 2 is fresh: allowed" "$(dec)" none
+ok "…at zero" "$(meter_tokens)" 0
+msg "$S" c1 claude-opus-4-5 1000 0 0 0
+runt "$S" Bash "make test"; ok "…and denied again at its own ceiling" "$(dec)" deny
+
+S="$(sid 21)"; msg "$S" a1 claude-opus-4-5 5000 0 0 0
+runt "$S" Bash "make test"
+bad=0; for j in 1 2 3 4 5 6 7 8; do ( CLAUDE_PROJECT_DIR="$WT" bash "$HOOK" < "$TMP/payload" > "$TMP/o.$j" 2>/dev/null ) & done; wait
+for j in 1 2 3 4 5 6 7 8; do OUT="$(cat "$TMP/o.$j")"; [ "$(dec)" = deny ] || bad=$((bad+1)); done
+ok "9 calls past the ceiling, 8 in parallel: all denied" "$bad" 0
+ok "…and the mark is logged once" "$(blog "$S")" 1
+
+echo "== a missing state file for a session in the roster starts at the transcript's end"
+S="$(sid 22)"; msg "$S" a1 claude-opus-4-5 5000 0 0 0
+cfg '{"maxAgentMinutes":45}'; runt "$S" Bash "make test"
+cfg '{"agentBudget":{"tokens":1000,"everyCalls":1},"maxAgentMinutes":45}'
+runt "$S" Bash "make test"; ok "agentBudget set mid-session: allowed" "$(dec)" none
+ok "…counting from zero" "$(meter_tokens)" 0
+S="$(sid 23)"; msg "$S" a1 claude-opus-4-5 10 0 0 0; runt "$S" Bash "make test"
+msg "$S" b1 claude-opus-4-5 5000 0 0 0; rm -f "$CTL/agents.d/$S.meter"
+runt "$S" Bash "make test"; ok "state swept after 1,440 idle minutes: allowed" "$(dec)" none
+S="$(sid 24)"; cfg '{"maxAgentMinutes":45}'; msg "$S" a1 claude-opus-4-5 5000 0 0 0; runt "$S" Bash "make test"
+( cd "$INST" && bash scripts/control.sh round "$S" ) >/dev/null 2>&1
+cfg '{"agentBudget":{"tokens":1000,"everyCalls":1},"maxAgentMinutes":45}'
+runt "$S" Bash "make test"; ok "control.sh round with no state file: allowed" "$(dec)" none
+S="$(sid 25)"; msg "$S" a1 claude-opus-4-5 5000 0 0 0
+runt "$S" Bash "make test"; ok "a session new to the roster counts from byte 0" "$(dec)" deny
+
+echo "== a sticky unread figure leaves the round unbudgeted until control.sh round"
+S="$(sid 26)"; msg "$S" a1 claude-opus-4-5 10 0 0 0; runt "$S" Bash "make test"
+: > "$PROJ/$S.jsonl"; runt "$S" Bash "make test"
+ok "a shrunk transcript: tokens unknown, allowed" "$(dec) $(ctx | grep -o 'tokens unknown')" "none tokens unknown"
+msg "$S" b1 claude-opus-4-5 5000 0 0 0
+runt "$S" Bash "make test"; ok "…over the ceiling while unknown: still allowed" "$(dec)" none
+ok "…one tokens=unknown line this round" "$(grep -c "$(printf '\tagent-budget\t%s\t%s\tBash\ttokens=unknown ceiling=1000$' "$S" "$RT")" "$CTL/control.log")" 1
+( cd "$INST" && bash scripts/control.sh round "$S" ) >/dev/null 2>&1
+ok "control.sh round logs tokens=unknown" "$(grep -c "$(printf '\tround\ttokens=unknown ceiling=1000$')" "$CTL/control.log")" 1
+msg "$S" c1 claude-opus-4-5 2000 0 0 0
+runt "$S" Bash "make test"; ok "after the round it is metered and denied again" "$(dec)" deny
+
+echo "== a price-table fault costs the cost figure only"
+cfg '{"agentBudget":{"tokens":1000,"everyCalls":1}}'
+cp "$PLUG/hooks/model-prices.json" "$TMP/prices"
+printf 'not json\n' > "$PLUG/hooks/model-prices.json"
+S="$(sid 27)"; msg "$S" a1 claude-opus-4-5 10 0 10 0; run bg-agent "$S" "$RT"
+ok "unparseable prices: tokens counted, cost unknown" "$(meter_tokens) $(ctx | grep -o 'cost unknown')" "20 cost unknown"
+rm -f "$PLUG/hooks/model-prices.json"
+msg "$S" b1 claude-opus-4-5 990 0 0 0; run bg-agent "$S" "$RT"
+ok "missing prices: the ceiling still denies" "$(dec)" deny
+cp "$TMP/prices" "$PLUG/hooks/model-prices.json"
 
 echo "== per-call cost on a 2,000-message transcript"
 S="$(sid 10)"; msg "$S" z0 claude-opus-4-5 10 10 10 10 2
