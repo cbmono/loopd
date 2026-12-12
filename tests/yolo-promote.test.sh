@@ -118,6 +118,15 @@ git -C "$B" rm -q "$T"; git -C "$B" commit -qm rm2; mkdir -p "$B/${T%/*}"; cp "$
 ok "…deleted and re-added without it -> refused for its history" "$(has "$(permit)" 'its history carries `imported: review-causes`')" yes
 git -C "$B" mv "$T" projects/demo/tasks/task-002-b.md; git -C "$B" commit -qm mv
 ok "…renamed -> refused for its history"         "$(has "$(cd "$B" && bash "$S/promote-permit.sh" --bundle "$B" --role project-manager projects/demo/tasks/task-002-b.md 2>&1)" 'its history carries `imported: review-causes`')" yes
+bundle "$B"; mkdir -p "$B/.loopd/review-ledger"
+printf 'fp-other\t2026-12-01T09:00:00Z\tcheck\tprojects/demo/tasks/task-009-z.md\n' > "$B/.loopd/review-ledger/proposed.txt"
+git -C "$B" add .loopd; git -C "$B" commit -qm ledger
+ok "proposed.txt naming another draft -> 0"      "$(prc)" 0
+printf 'fp-this\t2026-12-01T09:00:00Z\tcheck\t%s\n' "$T" >> "$B/.loopd/review-ledger/proposed.txt"
+ok "…naming this draft, uncommitted -> still 0 (HEAD is the record)" "$(prc)" 0
+git -C "$B" commit -qam ledger2
+ok "a proposed draft first committed without imported: (refined before the close) -> 1" "$(prc)" 1
+ok "…named from proposed.txt at HEAD"            "$(has "$(permit)" 'proposed.txt records it as review-propose.sh'"'"'s draft (cluster fp-this)')" yes
 bundle "$B"; sed -i.bak 's/^open_questions: .*/open_questions: [ "Q1: which?" ]/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam q
 ok "an open question -> 1"                       "$(prc)" 1
 bundle "$B"; sed -i.bak 's/^status: draft$/status: blocked/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam blk

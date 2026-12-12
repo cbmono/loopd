@@ -74,6 +74,12 @@ for t in "${tasks[@]}"; do
     refuse "$name: its history could not be read, so the owner promotes it"
   src="$(grep -m1 -E '^\+imported:[[:space:]]*[^[:space:]]' <<<"$hist" | sed 's/^+imported:[[:space:]]*//')"
   [ -z "$src" ] || refuse "$name: its history carries \`imported: $src\`, so the owner promotes it"
+  led=.loopd/review-ledger/proposed.txt; rec=""
+  if git -C "$root" cat-file -e "HEAD:$led" 2>/dev/null; then
+    rec="$(git -C "$root" show "HEAD:$led" 2>/dev/null)" || refuse "$name: $led at HEAD could not be read, so the owner promotes it"
+    rec="$(awk -F'\t' -v p="$rel" '$4 == p { print $1; exit }' <<<"$rec")"
+  fi
+  [ -z "$rec" ] || refuse "$name: $led records it as review-propose.sh's draft (cluster $rec), so the owner promotes it"
   if [ "$staged" = 1 ]; then
     change="$(igit diff --cached --no-color --no-renames -U0 HEAD -- ":(top,literal)$rel" 2>/dev/null | awk 'h && /^[-+]/ { print } /^@@/ { h = 1 }')" || \
       refuse "$name: its staged change could not be read"
