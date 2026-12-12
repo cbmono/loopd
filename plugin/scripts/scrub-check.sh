@@ -5,8 +5,8 @@
 # token, ticket, hostname, path, login, code, name (a --deny word) or, with --instance, repo, org or person (a word from
 # its repos, org or people). A dot between two word characters is a host, file or member (e.g., i.e. and decimals
 # excepted). --lines checks each line as one text and prints `ok` or its class per line.
-# Exit 0 clean · 1 a hit · 2 usage. Gates every review-label.sh cause (D14) and report-upstream.sh's text.
-# Reasoning: learn-from-pr-reviews/task-002, task-005.
+# Exit 0 clean · 1 a hit · 2 usage · 3 `unreadable: <why>`: an --instance config or ledger it cannot read, never a pass.
+# Gates every review-label.sh cause (D14) and report-upstream.sh's text. Reasoning: learn-from-pr-reviews/task-002, task-005.
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -52,22 +52,34 @@ words() { # <class> <word>... — marks each line naming one as a whole word, ca
 }
 words name ${deny[@]+"${deny[@]}"}
 if [ -n "$inst" ]; then
-  cfg() { bash "$HERE/resolve-config.sh" --instance "$inst" "$@" 2>/dev/null; }
+  unreadable() { echo "unreadable: $*"; exit 3; }
+  command -v jq >/dev/null 2>&1 || unreadable "jq is not on PATH"
+  for f in instance.config.json instance.config.local.json; do
+    [ ! -e "$inst/$f" ] || jq -e 'type == "object"' "$inst/$f" >/dev/null 2>&1 || unreadable "$f does not parse as a JSON object"
+  done
+  cfg() { # <var> <resolve-config.sh args>: absent is empty, any other failure exits 3
+    local out rc; out="$(bash "$HERE/resolve-config.sh" --instance "$inst" "${@:2}" 2>/dev/null)"; rc=$?
+    [ "$rc" -le 1 ] || unreadable "resolve-config.sh exited $rc reading ${*:2}"; printf -v "$1" '%s' "$out"; }
+  cfg org org; cfg dflt defaultRepo; cfg ppl --json people
+  led=""; shards=( "$inst"/.loopd/review-ledger/[0-9]*.jsonl )
+  if [ -e "${shards[0]}" ]; then
+    led="$(cat "${shards[@]}" | jq -r '(.repo | strings), (.login | strings | "L\t" + .)' 2>/dev/null)" \
+      || unreadable "a review ledger shard does not parse"
+  fi
   repos=()
   while IFS= read -r r; do [ -n "$r" ] && repos+=("$r" "${r#*/}"); done < <(
-    { cfg defaultRepo
-      cat "$inst"/.loopd/review-ledger/[0-9]*.jsonl 2>/dev/null | jq -Rr 'fromjson? | .repo? // empty | strings'
+    { printf '%s\n%s\n' "$dflt" "$led" | grep -v '^L	'
       cat "$inst"/projects/*/project.md "$inst"/projects/*/tasks/*.md 2>/dev/null | sed -nE 's/^target_repo:[[:space:]]*"?([^"[:space:]]+).*/\1/p'
     } | grep -E '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$' | sort -u)
   words repo ${repos[@]+"${repos[@]}"}
-  orgs=(); o="$(cfg org)" && orgs+=("$o")
+  orgs=(); [ -z "$org" ] || orgs+=("$org")
   for r in ${repos[@]+"${repos[@]}"}; do case "$r" in */*) orgs+=("${r%%/*}") ;; esac; done
   words org ${orgs[@]+"${orgs[@]}"}
+  pw="$(printf '%s' "$ppl" | jq -r '.. | (objects | keys[]), strings' 2>/dev/null)" || unreadable "people does not parse"
   people=()
   while IFS= read -r p; do [ -n "$p" ] && people+=("$p"); done < <(
-    { cfg --json people | jq -r '.. | (objects | keys[]), strings' 2>/dev/null
-      cat "$inst"/.loopd/review-ledger/[0-9]*.jsonl 2>/dev/null | jq -Rr 'fromjson? | .login? // empty | strings'
-    } | awk '{ print; n = split($0, t, /[^A-Za-z0-9_-]+/); for (i = 1; i <= n; i++) if (length(t[i]) >= 3) print t[i] }' | sort -u)
+    { printf '%s\n' "$pw"; printf '%s\n' "$led" | sed -n 's/^L	//p'; } \
+    | awk '{ print; n = split($0, t, /[^A-Za-z0-9_-]+/); for (i = 1; i <= n; i++) if (length(t[i]) >= 3) print t[i] }' | sort -u)
   words person ${people[@]+"${people[@]}"}
 fi
 n="$(printf '%s\n' "$t" | wc -l | tr -d ' ')"; rc=0

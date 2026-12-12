@@ -1599,7 +1599,9 @@ manifest), which is public, so nothing leaves the bundle without the owner readi
   most 10), never a comment's text, ending in a `learning-fp:<fingerprint>` token.
   `scrub-check.sh --text-file --instance` refuses it on a URL, email, token or secret shape,
   ticket key, hostname, path, login, code, or a word from the bundle's repos (`repo`), `org`
-  and repo owners (`org`) or `people` (`person`), and nothing is posted (exit 1).
+  and repo owners (`org`) or `people` (`person`), and nothing is posted (exit 1). A config or
+  ledger shard it cannot read, or a `resolve-config.sh` failure, is exit 3 `unreadable: <why>`,
+  never a pass; `report-upstream.sh` reads its own keys the same way and says `UNKNOWN` (exit 2).
 - **Show, then post.** With no `--shown` the script searches the repo's issues for the token
   and prints what it will do (comment on the issue it found, else open one), the `gh` login
   it posts as, the exact title and body, and `shown: <hash>`; it writes nothing. Only

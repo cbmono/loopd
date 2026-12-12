@@ -89,6 +89,22 @@ printf 'A clean line.\n\nAnother one, e.g. a list:\n- item one\n' > "$TMP/t"
 ok "clean multi-line text passes" "$(bash "$SCRUB" --text-file "$TMP/t" --instance "$B"; echo "$?")" 0
 ok "stdin still refuses two lines" "$(printf 'One.\nTwo.' | bash "$SCRUB"; echo "$?")" "multiline
 1"
+printf 'The widgets team.\n' > "$TMP/t"
+cp "$B/instance.config.json" "$TMP/conf.keep"; printf '{"org":"acme",\n' > "$B/instance.config.json"
+ok "fails closed: a truncated instance.config.json exits 3 naming it" "$(bash "$SCRUB" --text-file "$TMP/t" --instance "$B"; echo "$?")" \
+  "unreadable: instance.config.json does not parse as a JSON object
+3"
+cp "$TMP/conf.keep" "$B/instance.config.json"; mkdir -p "$TMP/py"; printf '#!/bin/sh\nexit 127\n' > "$TMP/py/python3"; chmod +x "$TMP/py/python3"
+ok "fails closed: python3 exiting 127 exits 3 naming resolve-config.sh" "$(PATH="$TMP/py:$PATH" bash "$SCRUB" --text-file "$TMP/t" --instance "$B"; echo "$?")" \
+  "unreadable: resolve-config.sh exited 127 reading org
+3"
+cp "$L/$M.jsonl" "$TMP/shard.keep"; echo '{"pr":' >> "$L/$M.jsonl"
+ok "fails closed: a ledger shard that does not parse exits 3" "$(bash "$SCRUB" --text-file "$TMP/t" --instance "$B"; echo "$?")" \
+  "unreadable: a review ledger shard does not parse
+3"
+cp "$TMP/shard.keep" "$L/$M.jsonl"
+ok "…and the restored bundle refuses the repo word again" "$(bash "$SCRUB" --text-file "$TMP/t" --instance "$B"; echo "$?")" "repo
+1"
 
 echo "== 3. report-upstream.sh: show writes nothing, only the shown hash posts =="
 : > "$TMP/writes"
@@ -133,6 +149,11 @@ ok "a cause naming a bundle repo: exit 1, the class named, no write" "$RC|$OUT|$
   "1|report-upstream: the scrub check refused the draft (repo), so nothing is posted|2"
 conf '{"upstreamLearnings":"off"}'
 ok "off: exit 4" "$(bash "$UP" --instance "$B" abcdef012345 >/dev/null 2>&1; echo $?)" 4
+printf '{"upstreamLearnings":' > "$B/instance.config.json"
+ok "a truncated config: UNKNOWN exit 2, no write" "$(bash "$UP" --instance "$B" abcdef012345; echo "$?")|$(writes)" \
+  "UNKNOWN: instance.config.json does not parse as a JSON object
+2|2"
+conf
 ok "usage: exit 3" "$(bash "$UP" --instance "$B" not-a-fp >/dev/null 2>&1; echo $?)|$(bash "$UP" --instance "$B" >/dev/null 2>&1; echo $?)" "3|3"
 
 echo "== 6. classes, the human verb and the docs =="

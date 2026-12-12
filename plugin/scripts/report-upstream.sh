@@ -28,16 +28,22 @@ inst="$(cd "$inst" && pwd -P)"
 command -v jq >/dev/null 2>&1 || unknown "jq is not on PATH"
 command -v gh >/dev/null 2>&1 || unknown "gh is not on PATH"
 LEDGER="$inst/.loopd/review-ledger"; PENDING="$LEDGER/upstream-pending.txt"; REPORTED="$LEDGER/upstream-reported.txt"
-cfg() { bash "$HERE/resolve-config.sh" --instance "$inst" "$1" 2>/dev/null; }
+cfg() { # <var> <key>: absent is empty, any other failure is UNKNOWN
+  local out rc; out="$(bash "$HERE/resolve-config.sh" --instance "$inst" "$2" 2>/dev/null)"; rc=$?
+  [ "$rc" -le 1 ] || unknown "resolve-config.sh exited $rc reading $2"; printf -v "$1" '%s' "$out"; }
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi; }
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/report-upstream.XXXXXX")" || exit 2
 trap 'rm -rf "$WORK"' EXIT
 
-[ "$(cfg upstreamLearnings)" != off ] || { echo "report-upstream: upstreamLearnings is off, so nothing is reported"; exit 4; }
+for f in instance.config.json instance.config.local.json; do
+  [ ! -e "$inst/$f" ] || jq -e 'type == "object"' "$inst/$f" >/dev/null 2>&1 || unknown "$f does not parse as a JSON object"
+done
+cfg learn upstreamLearnings; cfg cap upstreamWeeklyCap
+[ "$learn" != off ] || { echo "report-upstream: upstreamLearnings is off, so nothing is reported"; exit 4; }
 IFS=$'\t' read -r _ cat since < <(awk -F'\t' -v f="$fp" '$1 == f { print; exit }' "$PENDING" 2>/dev/null)
 [[ "${cat:-}" =~ ^[a-z-]+$ ]] && [[ "${since:-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
   || { echo "report-upstream: $fp is not queued in $PENDING"; exit 4; }
-cap="$(cfg upstreamWeeklyCap)"; [ -n "$cap" ] || cap=1
+[ -n "$cap" ] || cap=1
 [[ "$cap" =~ ^[0-9]+$ ]] || unknown "upstreamWeeklyCap is not a whole number: $cap"
 week="$(date -u +%G-W%V)"
 used="$(awk -F'\t' -v w="$week" '$5 == w' "$REPORTED" 2>/dev/null | grep -c .)"
@@ -69,9 +75,9 @@ login="$(gh api user --jq .login 2>/dev/null </dev/null)"
 } > "$WORK/body"
 title="Review learning: $cat"
 { [ -n "$num" ] || printf '%s\n\n' "$title"; cat "$WORK/body"; } > "$WORK/text"
-if ! cls="$(bash "$HERE/scrub-check.sh" --text-file "$WORK/text" --instance "$inst")"; then
-  echo "report-upstream: the scrub check refused the draft ($cls), so nothing is posted"; exit 1
-fi
+cls="$(bash "$HERE/scrub-check.sh" --text-file "$WORK/text" --instance "$inst")"; rc=$?
+[ "$rc" -ne 1 ] || { echo "report-upstream: the scrub check refused the draft ($cls), so nothing is posted"; exit 1; }
+[ "$rc" -eq 0 ] || unknown "the scrub check could not run (exit $rc: $cls), so nothing is posted"
 if [ -n "$num" ]; then target="comment on $up#$num"; else target="open an issue on $up"; fi
 { printf 'report-upstream: will %s as %s\n' "$target" "$login"
   [ -n "$num" ] || printf -- '--- title ---\n%s\n' "$title"
