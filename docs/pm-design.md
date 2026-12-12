@@ -1276,9 +1276,11 @@ bundle, permanently, which is a trigger that means nothing.
 <a id="step-8"></a>
 ### Step 8 — curation, the queue, the board, and the lock
 
-**Two calls, because the render sits between them**: `tick-end.sh close` runs the outcome
+**Three calls, because the render sits between them**: `tick-end.sh close` runs the outcome
 count, the close line, the commit by path, the pull (a still-dirty tree through the same
-stash), the push and one re-pull and retry; `tick-end.sh record` takes the fingerprint after the queue and the board are rendered.
+stash), the push and one re-pull and retry; `tick-end.sh render` writes the queue, the snapshot, the
+metrics and the board in one call; `tick-end.sh record` takes the fingerprint after them. The render
+was five calls, each a turn of its own (tick-cost-reduction/task-001).
 
 **Why the open line is no longer rewritten, and why a script writes the close.** Until
 ai-bridge-v3/task-001 step 8 *replaced* the `open:` line with the closed summary, so the
