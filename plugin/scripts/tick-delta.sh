@@ -53,9 +53,9 @@
 #                           each tracked dirty path (`git status --porcelain=v1 -z`) with its
 #                           index and working-copy `<mode>:<blob>`, `deleted` when absent, both paths of
 #                           a rename: dirt that has not moved since the record is idle, any
-#                           change is a DELTA naming the paths. A dirty path under projects/
-#                           is an immediate DELTA whatever the record holds — an appended
-#                           answer is exactly this.
+#                           change is a DELTA naming the paths. Dirt under projects/ is an
+#                           immediate DELTA (an appended answer is exactly this) unless the
+#                           record holds the same set its tick's first read saw (AB_TICK_START/dirt): that defers.
 #   untracked <blob|unhashed> <path>
 #                           each untracked file under projects/ (`ls-files --others -z`, per
 #                           file), `unhashed` when it cannot be hashed (unreadable, a symlink).
@@ -135,6 +135,7 @@
 #                           whatever its tasks' statuses. A paused project (project-paused.sh
 #                           exit 1) defers the two dispatching kinds, `not-run` and `unlaunched`:
 #                           no line until it is un-paused. `untriaged` is a PM write and stays.
+#                           A set of `unlaunched` lines alone, recorded from the first read, defers.
 #   taken default           not a line: an `answered_questions` entry cleared as
 #                           ` --- yolo default: D<n>` whose project records no such `D<n>` is an
 #                           immediate DELTA (yolo-default.sh writes both; step 2 owes the record).
@@ -194,9 +195,10 @@
 # Exit codes — only 0 permits the fast path, and it is never the default:
 #   0  IDLE — matches the record; prints ONE `IDLE:` line, which IS the quiet tick's
 #      whole report, so it names the next check (`--gap`, else "the next tick").
-#      An `unmonitored` set equal to the record's defers until `recorded:` + 3600 s
-#      (TICK_DELTA_NOW clock) and the line names it; `record --keep-recorded` (the idle
-#      path) keeps `recorded:`. Reasoning: tick-cost-reduction/task-003 (D2, D15).
+#      An `unmonitored`, `critique owed … unlaunched` or projects/ dirt set equal to the
+#      record's defers until `recorded:` + 3600 s (TICK_DELTA_NOW clock) and the line names
+#      it; `record --keep-recorded` (the idle path) keeps `recorded:`. No other owed line
+#      defers. Reasoning: tick-cost-reduction/task-003 and task-004 (D2, D4, D14, D15).
 #   1  DELTA — something moved; prints `DELTA:` lines naming what. Full tick.
 #   2  cannot answer — no record, no `gh`, not a git repo, probe error. Full tick.
 #   3  usage.
@@ -317,6 +319,8 @@ STATE="$inst/$STATE_NAME"
 REASON="$inst/$AB_TICK_START/digest-stderr"
 SKIPPED="$inst/$AB_TICK_START/unparseable"
 HEADS="$inst/$AB_TICK_START/heads"
+START="$inst/$AB_TICK_START/pr"
+DSTART="$inst/$AB_TICK_START/dirt"
 FACTS="$inst/$AB_TICK_START/facts"
 OBASE="$inst/$AB_TICK_START/outcome-base"
 [ "$cmd" = record ] || rm -f "$HEADS" 2>/dev/null
@@ -442,6 +446,20 @@ name_paths() { # stdin: paths -> at most five, then a count
   awk 'NF && !seen[$0]++ { if (++n <= 5) out = out (n > 1 ? ", " : "") $0 }
        END { printf "%s", out; if (n > 5) printf " (+%d more)", n - 5 }'
 }
+RETRY_S=3600
+iso_at() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null; }
+retry_at() { # <lines now> <the record's lines> -> the epoch a repeat wakes at; 1 wakes now
+  local now rec at
+  [ -f "$STATE" ] && [ -n "$1" ] || return 1
+  [ "$(sort <<<"$2")" = "$(sort <<<"$1")" ] || return 1
+  now="${TICK_DELTA_NOW:-$(date +%s)}"
+  rec="$(grep -v '^#' "$STATE" | sed -n 's/^recorded: //p' | head -n1)"
+  [[ "$rec" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || return 1
+  at="$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$rec" +%s 2>/dev/null || date -u -d "$rec" +%s 2>/dev/null)"
+  [[ "$now" =~ ^[0-9]+$ && "$at" =~ ^[0-9]+$ ]] && [ "$at" -le "$now" ] && [ $((now - at)) -lt "$RETRY_S" ] || return 1
+  echo $((at + RETRY_S))
+}
+projects_dirt() { awk '$1 == "dirty" { p = $0; sub(/^dirty [^ ]+ [^ ]+ /, "", p); if (p ~ /^projects\//) print }'; }
 DIRTY=""
 if [ "$cmd" != digest ]; then
   DIRTY="$(dirty_set)" || {
@@ -451,13 +469,21 @@ if [ "$cmd" != digest ]; then
 fi
 
 # --- immediate deltas: a draft or an answer mid-edit is never idle ----------------------
-# Checked before any fingerprint: work under projects/ is the record's to commit, so its
-# dirt can never legitimately match.
+# Checked before any fingerprint; the same dirt a full tick's first read saw and recorded defers.
+deferred=""
 if [ "$cmd" = check ]; then
-  pd="$(printf '%s\n' "$DIRTY" | awk '$1 == "dirty" { sub(/^dirty [^ ]+ [^ ]+ /, ""); print }' | grep '^projects/' || true)"
-  if [ -n "$pd" ]; then
-    echo "DELTA: tracked files are dirty under projects/ ($(name_paths <<<"$pd")) — someone is mid-edit (an appended answer looks exactly like this)."
-    exit 1
+  pdl="$(printf '%s\n' "$DIRTY" | projects_dirt)"
+  if [ -n "$pdl" ]; then
+    [ -e "$START" ] || [ -e "$DSTART" ] || { mkdir -p "$(dirname "$DSTART")" \
+      && { [ -e "$(dirname "$DSTART")/.gitignore" ] || printf '*\n' > "$(dirname "$DSTART")/.gitignore"; } \
+      && printf '%s\n' "$pdl" > "$DSTART"; } 2>/dev/null
+    pd="$(sed 's/^dirty [^ ]* [^ ]* //' <<<"$pdl")"
+    if ra="$(retry_at "$pdl" "$(grep -v '^#' "$STATE" 2>/dev/null | projects_dirt)")"; then
+      deferred="; tracked files dirty under projects/ ($(name_paths <<<"$pd")), retried at $(iso_at "$ra")"
+    else
+      echo "DELTA: tracked files are dirty under projects/ ($(name_paths <<<"$pd")) — someone is mid-edit (an appended answer looks exactly like this)."
+      exit 1
+    fi
   fi
 fi
 
@@ -726,7 +752,6 @@ steps_line() {
 }
 
 PR_RE='[A-Z]+ [0-9a-f]+ [A-Z_]+ merge=[A-Z_]+/[A-Z_]+ threads=[0-9]+ reviews=[0-9]+:[^ ]+:([A-Z_]+|-) comments=[^ :]+:[^ :]+ status=\[.*\]'
-START="$inst/$AB_TICK_START/pr"
 own_ids() { # <pr url> -> the ids `own` recorded on it, space-separated; nothing at all when any of the set is unreadable
   local d="$inst/$AB_OWN_COMMENTS" u f ids=""
   u="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
@@ -1247,19 +1272,6 @@ remote_ahead() {
   bounded_git 20 fetch --quiet origin >/dev/null 2>&1 && tick_ledger_only "$inst" "$rsha" && return 0
   echo "DELTA: origin's HEAD ${rsha:0:12} is not in this HEAD — a deferred pull; the full tick owes the sync."; exit 1
 }
-GONE_RETRY_S=3600
-iso_at() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null; }
-gone_retry_at() { # <unmonitored lines> -> the epoch a repeat wakes at; 1 wakes now
-  local now rec at
-  [ -f "$STATE" ] || return 1
-  [ "$(sed -n 's/^unmonitored //p' "$STATE" | sort)" = "$(sort <<<"$1")" ] || return 1
-  now="${TICK_DELTA_NOW:-$(date +%s)}"
-  rec="$(grep -v '^#' "$STATE" | sed -n 's/^recorded: //p' | head -n1)"
-  [[ "$rec" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] || return 1
-  at="$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' "$rec" +%s 2>/dev/null || date -u -d "$rec" +%s 2>/dev/null)"
-  [[ "$now" =~ ^[0-9]+$ && "$at" =~ ^[0-9]+$ ]] && [ "$at" -le "$now" ] && [ $((now - at)) -lt "$GONE_RETRY_S" ] || return 1
-  echo $((at + GONE_RETRY_S))
-}
 DREADY="$(dirname "${BASH_SOURCE[0]}")/dispatchable-ready.sh"
 MAXA="$(dirname "${BASH_SOURCE[0]}")/resolve-max-agents.sh"
 
@@ -1272,8 +1284,10 @@ FP="$(fingerprint "$mode")" || {
 if [ "$cmd" = record ]; then
   if [ -f "$START" ]; then UNTRACKED="$(grep '^untracked ' "$START" || true)"
   elif [ -n "$UNTRACKED" ]; then UNTRACKED="untracked unread"; fi
-  FP="$(printf '%s\n' "$FP" | S="$START" awk 'BEGIN { while ((getline l < ENVIRON["S"]) > 0) if (l ~ /^unmonitored /) seen[l] = 1 }
-    !/^unmonitored / || ($0 in seen)')"
+  FP="$(printf '%s\n' "$FP" | S="$START" D="$DSTART" awk 'BEGIN { while ((getline l < ENVIRON["S"]) > 0) if (l ~ /^(unmonitored|critique owed) /) seen[l] = 1
+      while ((getline l < ENVIRON["D"]) > 0) seen[l] = 1 }
+    function pdirt(p) { if ($1 != "dirty") return 0; p = $0; sub(/^dirty [^ ]+ [^ ]+ /, "", p); return p ~ /^projects\// }
+    !(/^(unmonitored|critique owed) / || pdirt()) || ($0 in seen)')"
 fi
 [ -n "$UNTRACKED" ] && [ "$cmd" != digest ] && FP="$FP"$'\n'"$UNTRACKED"
 
@@ -1282,7 +1296,7 @@ fi
 if [ "$cmd" != record ] && [ ! -e "$START" ]; then
   sd="$(dirname "$START")"
   mkdir -p "$sd" 2>/dev/null && { [ -e "$sd/.gitignore" ] || printf '*\n' > "$sd/.gitignore"; } 2>/dev/null \
-    && { { printf '%s\n' "$FP" | grep -E '^(pr|wait-expired|unmonitored) '; printf '%s\n' "$UNTRACKED" | grep '^untracked '; } > "$START.$$"; mv "$START.$$" "$START"; } 2>/dev/null
+    && { { printf '%s\n' "$FP" | grep -E '^(pr|wait-expired|unmonitored|critique owed) '; printf '%s\n' "$UNTRACKED" | grep '^untracked '; } > "$START.$$"; mv "$START.$$" "$START"; } 2>/dev/null
 fi
 
 case "$cmd" in
@@ -1309,7 +1323,7 @@ case "$cmd" in
       printf '%s\n' "$FP"
     } > "$tmp" || { rm -f "$tmp" 2>/dev/null; fail2 "cannot write $STATE"; }
     mv "$tmp" "$STATE" || { rm -f "$tmp" 2>/dev/null; fail2 "cannot write $STATE"; }
-    rm -f "$START" "$SKIPPED" "$HEADS"
+    rm -f "$START" "$DSTART" "$SKIPPED" "$HEADS"
     for f in "$inst/$AB_OWN_COMMENTS"/*; do
       [ -f "$f" ] || continue
       t="$(head -n1 "$f" 2>/dev/null)"
@@ -1319,11 +1333,10 @@ case "$cmd" in
     ;;
   check)
     um="$(printf '%s\n' "$FP" | sed -n 's/^unmonitored //p')"
-    deferred=""
     if [ -n "$um" ]; then
       n="$(printf '%s\n' "$um" | wc -l | tr -d ' ')"; u1="$(head -n1 <<<"$um")"
-      if ra="$(gone_retry_at "$um")"; then
-        deferred="; ${u1% *} (${u1##* })$([ "$n" -gt 1 ] && echo " (+$((n - 1)) more)") has no live session, retried at $(iso_at "$ra")"
+      if ra="$(retry_at "$um" "$(sed -n 's/^unmonitored //p' "$STATE" 2>/dev/null)")"; then
+        deferred="$deferred; ${u1% *} (${u1##* })$([ "$n" -gt 1 ] && echo " (+$((n - 1)) more)") has no live session, retried at $(iso_at "$ra")"
       else
         echo "DELTA: ${u1% *} is in-progress with no live session to watch (${u1##* }) — step 4 owes it."
         exit 1
@@ -1412,7 +1425,12 @@ case "$cmd" in
       echo "DELTA: ${rd%/design.md} changed what its $rd was drawn from (a decision, a criterion or an answer) — step 2 owes it a redraw."
       exit 1
     fi
-    pc="$(printf '%s\n' "$FP" | sed -n 's/^critique owed //p' | head -n1)"
+    pcs="$(printf '%s\n' "$FP" | sed -n 's/^critique owed //p')"; pc="$(head -n1 <<<"$pcs")"
+    if [ -n "$pcs" ] && ! grep -qv ' unlaunched$' <<<"$pcs" \
+       && ra="$(retry_at "$pcs" "$(sed -n 's/^critique owed //p' "$STATE" 2>/dev/null)")"; then
+      deferred="$deferred; ${pc% *} has a design.md task no project critique saw, retried at $(iso_at "$ra")"
+      pc=""
+    fi
     case "${pc##* }" in
       untriaged)  echo "DELTA: ${pc% *} has an untriaged project critique — step 2 owes it a triage."; exit 1 ;;
       not-run)    echo "DELTA: ${pc% *} project critique not run — re-dispatch owed"; exit 1 ;;

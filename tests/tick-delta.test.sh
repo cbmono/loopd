@@ -73,11 +73,17 @@ for i in 1 2 3 4 5 6 7; do printf 'y\n' >> "$INST/f$i.txt"; done
 ok "the DELTA names at most five paths, then a count" "$(first | grep -c '(f1.txt, f2.txt, f3.txt, f4.txt, f5.txt (+2 more))\.$')" 1
 GIT -C "$INST" checkout -q -- 'f*.txt'
 
-echo "== dirt under projects/ stays an immediate DELTA, whatever the record holds =="
+echo "== dirt under projects/ is a DELTA, deferred an hour once a full tick saw and recorded it (D2, D4) =="
 printf 'answer\n' >> "$INST/projects/proj-a/tasks/t1.md"; WITH record
-ok "a recorded dirty path under projects/ is still a DELTA" "$(run check)" "rc:1 DELTA: track"
+ok "dirt no first read saw is not recorded: still a DELTA" "$(run check)" "rc:1 DELTA: track"
 ok "…keeping the literal text and naming the path" \
    "$(first | grep -c '^DELTA: tracked files are dirty under projects/ (projects/proj-a/tasks/t1.md)')" 1
+rm -rf "${INST:?}/$AB_TICK_START"; RAW check >/dev/null; RAW digest >/dev/null; RAW record
+ok "the same dirt a full tick saw and recorded defers"  "$(run check)" "rc:0 IDLE: finger"
+ok "…the IDLE line naming it and its retry time" "$(first | grep -c 'tracked files dirty under projects/ (projects/proj-a/tasks/t1.md), retried at ')" 1
+ok "…and 3600 s on, it wakes"                    "$(TICK_DELTA_NOW="$(( $(date +%s) + 3600 ))" run check)" "rc:1 DELTA: track"
+printf 'more\n' >> "$INST/projects/proj-a/tasks/t1.md"
+ok "an edit to the deferred dirt wakes at once"  "$(run check)" "rc:1 DELTA: track"
 GIT -C "$INST" checkout -q -- projects; WITH record
 ok "control: README.md's recorded dirt alone is IDLE" "$(run check)" "rc:0 IDLE: finger"
 
