@@ -257,6 +257,13 @@ ok "a written ledger is committed with the close and pushed" "$RC|$(git -C "$B" 
 fresh; begin; TS="$(open_ts)"; mkdir -p "$B/$RL" "$B/.loopd/.review-harvest.lock"; printf 'r\n' > "$B/$RL/2026-12.jsonl"
 echo b > "$B/projects/b.md"; end_close -- projects/b.md
 ok "a held harvest lock leaves the ledger for the next close" "$RC|$(git -C "$B" status --porcelain -- "$RL")" "0|?? $RL/"
+PD=projects/fix/tasks/task-001-a.md
+fresh; begin; TS="$(open_ts)"; mkdir -p "$B/$RL" "$B/projects/fix/tasks"; echo d > "$B/$PD"; echo x > "$B/projects/fix/tasks/task-002-b.md"
+printf 'ab12\t2026-12-12T00:00:00Z\tcheck\t%s\nff00\t2026-12-12T00:00:00Z\tcheck\t../etc/x.md\n' "$PD" > "$B/$RL/proposed.txt"
+echo b > "$B/projects/b.md"; end_close -- projects/b.md
+ok "a draft proposed.txt names is committed with the close (D16); another file is not" \
+  "$RC|$(git -C "$O" show --name-only --format= main -- projects/fix | tr '\n' ' ')|$(git -C "$B" status --porcelain -- projects/fix)" \
+  "0|$PD |?? projects/fix/tasks/task-002-b.md"
 
 OUT="$(RECORD_RC=2 bash "$S/tick-end.sh" record --instance "$B" 2>&1)"; RC=$?
 ok "record failure: exit 2, one line" "$RC|$(has "$OUT" 'record: not recorded')" "2|yes"

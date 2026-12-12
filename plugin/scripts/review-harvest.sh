@@ -8,7 +8,7 @@
 # CodeRabbit boilerplate and the PR author's own comments but a qa verdict; one row per hash a PR.
 # Exit 0 done, or .loopd/.review-harvest.lock held · 1 a read or write failed or the 30-minute bound hit, the cursor at
 # the last written PR · 2 usage. learn-from-pr-reviews (D1-D3).
-# Then review-label.sh under this lock, its exit ignored. Started detached by tick-end.sh close. Reasoning: task-001/002.
+# Then review-label.sh and review-propose.sh under this lock, exits ignored. Started detached by tick-end.sh close. Reasoning: task-001/002/004.
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -158,4 +158,6 @@ cap_texts || { echo "review-harvest: marking dropped texts failed" >&2; rc=1; }
 echo "review-harvest: $ROWS row(s) appended"
 bg "$WORK/label" bash "$HERE/review-label.sh" --instance "$inst"; lrc=$?
 cat "$WORK/label" 2>/dev/null; [ "$lrc" -eq 0 ] || echo "review-harvest: review-label.sh exit $lrc — the rows stay unlabelled" >&2
+bg "$WORK/propose" bash "$HERE/review-propose.sh" --instance "$inst"; prc=$?
+cat "$WORK/propose" 2>/dev/null; [ "$prc" -eq 0 ] || echo "review-harvest: review-propose.sh exit $prc — nothing proposed" >&2
 exit "$rc"

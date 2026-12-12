@@ -4,6 +4,7 @@
 #
 #   Usage: resolve-model.sh <agent-name> [--instance DIR]
 #          resolve-model.sh --all        [--instance DIR]
+#          resolve-model.sh --tier <tier> [--instance DIR]   (models[<tier>] alone, no role)
 #
 # WHY THIS EXISTS AS A SCRIPT AND NOT A SENTENCE.
 # `roleTiers`/`models` lived only as prose in SCHEMA.md, project-manager.md,
@@ -63,7 +64,7 @@ set -uo pipefail
 unset CDPATH
 _pn="$(dirname "${BASH_SOURCE[0]:-$0}")/plugin-name.sh"; if [ -r "$_pn" ]; then . "$_pn"; fi
 
-agent=""; inst="."; all=0
+agent=""; inst="."; all=0; tier=""
 while [ $# -gt 0 ]; do
   case "$1" in
     # `[ $# -ge 2 ]` first: a bare trailing `--instance` leaves one argument, and
@@ -73,12 +74,17 @@ while [ $# -gt 0 ]; do
       [ $# -ge 2 ] || { echo "resolve-model: --instance needs a directory" >&2; exit 2; }
       inst="$2"; shift 2 ;;
     --all) all=1; shift ;;
-    -h|--help) sed -n '3,6p' "$0"; exit 0 ;;
+    --tier)
+      [ $# -ge 2 ] || { echo "resolve-model: --tier needs a tier name" >&2; exit 2; }
+      tier="$2"; shift 2 ;;
+    -h|--help) sed -n '3,7p' "$0"; exit 0 ;;
     -*) echo "resolve-model: unknown flag $1" >&2; exit 2 ;;
     *) agent="$1"; shift ;;
   esac
 done
-if [ "$all" -eq 1 ]; then
+if [ -n "$tier" ]; then
+  [ -z "$agent" ] && [ "$all" -eq 0 ] || { echo "resolve-model: --tier takes no agent name and no --all" >&2; exit 2; }
+elif [ "$all" -eq 1 ]; then
   [ -z "$agent" ] || { echo "resolve-model: --all takes no agent name (got '$agent')" >&2; exit 2; }
 else
   [ -n "$agent" ] || {
@@ -160,6 +166,11 @@ resolve_one() {
   return 0
 }
 
+if [ -n "$tier" ]; then
+  lookup models "$tier" && [ -n "$LEAF_VALUE" ] || { echo "resolve-model: neither config file maps tier '$tier' to a model alias" >&2; exit 1; }
+  printf '%s\n' "$LEAF_VALUE"
+  exit 0
+fi
 if [ "$all" -eq 0 ]; then
   resolve_one "$agent" || exit 1
   printf '%s\n' "$RES_MODEL"

@@ -102,6 +102,9 @@ ok "…and one this clone owns -> 0"               "$(prc)" 0
 bundle "$B"; sed -i.bak 's/^advisor_notes: .*/advisor_notes: [ ]/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam nocrit
 ok "no ran critique receipt (not yolo-clean) -> 1" "$(prc)" 1
 ok "…named by yolo-clean.sh"                     "$(has "$(permit)" 'not yolo-clean: no ran critique receipt')" yes
+bundle "$B"; sed -i.bak 's/^kind: build$/kind: build\nimported: review-causes/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam imp
+ok "an imported: draft (review-propose.sh's, D14) -> 1" "$(prc)" 1
+ok "…named by yolo-clean.sh"                     "$(has "$(permit)" 'not yolo-clean: imported: review-causes')" yes
 bundle "$B"; sed -i.bak 's/^open_questions: .*/open_questions: [ "Q1: which?" ]/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam q
 ok "an open question -> 1"                       "$(prc)" 1
 bundle "$B"; sed -i.bak 's/^status: draft$/status: blocked/' "$B/$T"; rm -f "$B/$T.bak"; git -C "$B" commit -qam blk

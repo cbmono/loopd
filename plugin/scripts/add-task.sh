@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 #
 # add-task.sh — write the next draft task into one open project, shaped like a seed task.
-#   Usage: add-task.sh [--instance DIR] [--as <role>] [--no-push] <project-slug> <description | --text-file <f>> [kind=<build|research>]
+#   Usage: add-task.sh [--instance DIR] [--as <role>] [--no-push|--no-commit] [--imported <source>] <project-slug> <description | --text-file <f>> [kind=<build|research>]
 #
 # kind and target_repo come from project.md; the description (or the file's text) is original_request.
-# --as commits as that role (default human); --no-push commits only, no push or snapshot (the tick's call).
+# --as commits as that role (default human); --no-push commits only, no push or snapshot (the tick's call); --no-commit
+# writes only (review-propose.sh); --imported writes `imported: <source>`, which yolo-clean.sh refuses.
 # Exit: 0 written, committed and pushed (or no origin) · 1 empty description · 2 usage or I/O
 #       3 slug is not one folder name · 4 written, but the commit or push failed · 5 no such project
 #       6 project is done · 7 kind= differs from the project · 8 failed validate-bundle.sh, removed
@@ -16,12 +17,14 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 usage() { sed -n '4p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "add-task: python3 is required" >&2; exit 2; }
 
-inst="."; role=human; push=1
+inst="."; role=human; push=1; commit=1; imported=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || usage; inst="$2"; shift 2 ;;
     --as) [ $# -ge 2 ] && [[ "$2" =~ ^[a-z][a-z0-9-]*$ ]] || usage; role="$2"; shift 2 ;;
     --no-push) push=0; shift ;;
+    --no-commit) commit=0; shift ;;
+    --imported) [ $# -ge 2 ] && [[ "$2" =~ ^[a-z][a-z0-9-]*$ ]] || usage; imported="$2"; shift 2 ;;
     *) break ;;
   esac
 done
@@ -44,9 +47,9 @@ inst="$(cd "$inst" && pwd -P)"
 [[ "$slug" =~ ^[A-Za-z0-9._-]+$ ]] && [ "$slug" != . ] && [ "$slug" != .. ] ||
   { echo "add-task: '$slug' is not a project folder name" >&2; exit 3; }
 
-made="$(python3 - "$inst/projects/$slug" "$desc" "$want" <<'PY'
+made="$(python3 - "$inst/projects/$slug" "$desc" "$want" "$imported" <<'PY'
 import datetime, glob, json, os, re, sys
-base, desc, want = sys.argv[1:4]
+base, desc, want, imported = sys.argv[1:5]
 def out(code, msg):
     print("add-task: " + msg, file=sys.stderr); sys.exit(code)
 if not os.path.isdir(base):
@@ -78,6 +81,7 @@ ts = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 q = lambda v: json.dumps(v, ensure_ascii=False)
 repo = field("target_repo")
 extra = ("target_repo: %s\npr: []\n" % repo if repo else "pr: []\n") if kind == "build" else "artifacts: []\n"
+extra += "imported: %s\n" % imported if imported else ""
 os.makedirs(os.path.join(base, "tasks"), exist_ok=True)
 path = os.path.join(base, "tasks", tid + ".md")
 with open(path, "x", encoding="utf-8") as fh:
@@ -97,6 +101,7 @@ if ! ( cd "$inst" && bash "$HERE/validate-bundle.sh" "$rel" ) >/dev/null 2>&1; t
   exit 8
 fi
 echo "added $rel (draft)"
+[ "$commit" -eq 1 ] || exit 0
 root="$(git -C "$inst" rev-parse --show-toplevel 2>/dev/null)" || exit 0
 ( cd "$root" && bash "$HERE/commit-as.sh" "$role" "feat: add $(cut -d- -f1-2 <<<"$made") to $slug" --stage -- "$inst/$rel" >/dev/null ) ||
   { echo "add-task: written, but the commit failed — commit it by hand" >&2; exit 4; }
