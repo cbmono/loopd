@@ -250,7 +250,7 @@ GIT -C "$INST" add -A && GIT -C "$INST" commit -qm dispatch
 ok "a new in-progress task with no session: is a DELTA (loopd#480)" "$(run check)" "rc:1 DELTA: proje"
 WITH record
 ok "…repeated against its own record, it defers (D2)" "$(run check)" "rc:0 IDLE: finger"
-ok "…and 3600 s on, it is a DELTA again"        "$(TICK_DELTA_NOW="$(( $(date +%s) + 3600 ))" run check)" "rc:1 DELTA: proje"
+ok "…and 3600 s on, it is a DELTA naming it again" "$(TICK_DELTA_NOW="$(( $(date +%s) + 3600 ))" WITH check 2>&1 | grep -c 't1.md is in-progress with no live session')" 1
 S9=99999999-aaaa-bbbb-cccc-000000000009
 printf '#!/usr/bin/env bash\necho %s\n' "'[{\"id\":\"x\",\"sessionId\":\"$S9\",\"state\":\"working\",\"status\":\"busy\",\"pid\":$$}]'" > "$BIN/claude"
 chmod +x "$BIN/claude"; printf 'session: %s\n' "$S9" >> "$INST/projects/proj-a/tasks/t1.md"
@@ -423,7 +423,7 @@ CLW record
 ok "…repeated, it defers: IDLE"                 "$(crun check)" "rc:0 IDLE: finger"
 ok "…and 3600 s on, exit 1 again"               "$(TICK_DELTA_NOW="$(later)" why7 CLW check; echo "rc:${PIPESTATUS[0]}")" "no-session
 rc:1"
-t7 in-progress "$SG"
+t7 in-progress "$SG"; rm -rf "$INST/$AB_TICK_START"
 ok "a new sessions-unavailable line gives exit 1" "$(why7 env PATH="$NOCL" GHDIR="$GHDIR" "$SH" check --instance "$INST"; echo "rc:${PIPESTATUS[0]}")" "sessions-unavailable
 rc:1"
 PATH="$NOCL" GHDIR="$GHDIR" "$SH" record --instance "$INST" >/dev/null 2>&1

@@ -3,7 +3,7 @@
 # tick-delta-gone-retry.test.sh — `tick-delta.sh check` defers a repeated no-live-session line to one
 # wake per 3600 s after the last full tick's `recorded:`, and every other change still wakes: a moved
 # fingerprint, a new unmonitored task, a changed why, no record, a bad or future `recorded:`, a due
-# step-4 hold. A task step 4 leaves standing (gone session, `pr:` recorded, park refused) defers, and six
+# step-4 hold, a line new since the tick's first read, a why an idle pass's sweep changes. A task step 4 leaves standing (gone session, `pr:` recorded, park refused) defers, and six
 # idle passes through tick-idle.sh keep `recorded:`, so the 3600 s wake still lands. Fixture:
 # tests/tick-delta.lib.sh. Reasoning: tick-cost-reduction/task-003 (D2, D15). Exit 0 pass, 1 fail, 2 setup.
 set -uo pipefail
@@ -58,6 +58,12 @@ ok "a moved fingerprint wakes"                            "$(chk | cut -c1-34)" 
 deferred
 printf -- '---\ntype: Task\nkind: build\nstatus: in-progress\npr: []\n---\n' > "$T8"; commit t8
 ok "a newly unmonitored task wakes, naming it"            "$(chk | cut -c1-60)" "rc:1 DELTA: projects/proj-a/tasks/t8.md is in-progress with "
+rm -f "$T8"; commit unt8
+deferred; chk >/dev/null
+printf -- '---\ntype: Task\nkind: build\nstatus: in-progress\npr: []\n---\n' > "$T8"; commit t8
+env PATH="$BIN:$PATH" GHDIR="$GHDIR" CLDIR="$CLDIR" "$SH" record --instance "$INST" >/dev/null 2>&1
+ok "a line new since the tick's first read is not recorded" "$(grep -c '^unmonitored .*t8\.md' "$INST/$AB_STATE_DIR")" 0
+ok "…so the next check wakes, naming it"                 "$(chk | cut -c1-60)" "rc:1 DELTA: projects/proj-a/tasks/t8.md is in-progress with "
 rm -f "$T8"; commit unt8
 deferred; rm -f "$INST/$AB_STATE_DIR"
 ok "no STATE wakes (exit 1, never a deferral)"            "$(chk | cut -c1-60)" "rc:1 DELTA: projects/proj-a/tasks/t7.md is in-progress with "
@@ -115,6 +121,10 @@ ok "six IDLE checks, six idle passes recorded"            "$idles" 6
 ok "…each committed, so HEAD moved"                       "$([ "$(GIT -C "$INST" rev-parse HEAD)" != "$h0" ] && echo yes || echo no)" yes
 ok "…and recorded: is still the full tick's"              "$(sed -n 's/^recorded: //p' "$INST/$AB_STATE_DIR")" "$rec0"
 ok "…so 3600 s after the full tick, it wakes"             "$(chk "$(later)" | cut -c1-60)" "rc:1 DELTA: projects/proj-a/tasks/t7.md is in-progress with "
+printf '#!/usr/bin/env bash\nprintf "%%s done\\n" %s > "$CLDIR/states"\n' "$SG" > "$INST/scripts/session-sweep.sh"; commit sweep-stub; CLW record >/dev/null 2>&1
+ok "an idle pass whose sweep changes the why starts IDLE" "$(chk | cut -c1-10)" "rc:0 IDLE:"
+PATH="$BIN:$PATH" GHDIR="$GHDIR" CLDIR="$CLDIR" bash "$INST/scripts/tick-idle.sh" --instance "$INST" >/dev/null 2>&1
+ok "…and the next check wakes on the new why"             "$(chk | why)" done
 sleep 1; CLW record >/dev/null 2>&1
 ok "a full tick's record moves recorded: (no --keep-recorded)" "$([ "$(sed -n 's/^recorded: //p' "$INST/$AB_STATE_DIR")" != "$rec0" ] && echo yes || echo no)" yes
 

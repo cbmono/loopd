@@ -83,7 +83,8 @@
 #                           unreadable one, or a git read error, is exit 2. The tick reports it and
 #                           never moves the folder.
 #   unmonitored <path> <why>  an `in-progress` task with no `session:`, or one not
-#                           `working`/`blocked`: an immediate DELTA, step 4 owes its recovery.
+#                           `working`/`blocked`: step 4 owes its recovery. A DELTA when new; `record`
+#                           keeps only the lines the tick's first read saw, and a repeat defers (exit 0).
 #   pr <url> <state> <head> <decision> merge=<mergeable>/<mss> threads=<n> reviews=<n>:<id>:<state> comments=<id>:<login> status=<json>
 #                           every PR on an `in-progress`/`in-review` task, from the host: a
 #                           pushed head, a merge, a close, a review decision, mergeability
@@ -1247,7 +1248,7 @@ remote_ahead() {
   echo "DELTA: origin's HEAD ${rsha:0:12} is not in this HEAD — a deferred pull; the full tick owes the sync."; exit 1
 }
 GONE_RETRY_S=3600
-iso_at() { date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null; }
+iso_at() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -r "$1" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null; }
 gone_retry_at() { # <unmonitored lines> -> the epoch a repeat wakes at; 1 wakes now
   local now rec at
   [ -f "$STATE" ] || return 1
@@ -1271,6 +1272,8 @@ FP="$(fingerprint "$mode")" || {
 if [ "$cmd" = record ]; then
   if [ -f "$START" ]; then UNTRACKED="$(grep '^untracked ' "$START" || true)"
   elif [ -n "$UNTRACKED" ]; then UNTRACKED="untracked unread"; fi
+  FP="$(printf '%s\n' "$FP" | S="$START" awk 'BEGIN { while ((getline l < ENVIRON["S"]) > 0) if (l ~ /^unmonitored /) seen[l] = 1 }
+    !/^unmonitored / || ($0 in seen)')"
 fi
 [ -n "$UNTRACKED" ] && [ "$cmd" != digest ] && FP="$FP"$'\n'"$UNTRACKED"
 
@@ -1279,7 +1282,7 @@ fi
 if [ "$cmd" != record ] && [ ! -e "$START" ]; then
   sd="$(dirname "$START")"
   mkdir -p "$sd" 2>/dev/null && { [ -e "$sd/.gitignore" ] || printf '*\n' > "$sd/.gitignore"; } 2>/dev/null \
-    && { { printf '%s\n' "$FP" | grep -E '^(pr|wait-expired) '; printf '%s\n' "$UNTRACKED" | grep '^untracked '; } > "$START.$$"; mv "$START.$$" "$START"; } 2>/dev/null
+    && { { printf '%s\n' "$FP" | grep -E '^(pr|wait-expired|unmonitored) '; printf '%s\n' "$UNTRACKED" | grep '^untracked '; } > "$START.$$"; mv "$START.$$" "$START"; } 2>/dev/null
 fi
 
 case "$cmd" in

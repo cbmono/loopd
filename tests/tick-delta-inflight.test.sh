@@ -126,7 +126,7 @@ nosess() { # <what> <mutate>
   ok "$1 is a DELTA when new" "$(run)" "rc:1 DELTA: proje"
   ok "…naming the task" "$(bash "$TD" check --instance "$B" 2>&1 | grep -c 'task-001-run.md is in-progress with no live session')" 1
   rec; ok "…repeated against its own record, it defers" "$(run)" "rc:0 IDLE: finger"
-  ok "…and 3600 s on, it is a DELTA again" "$(TICK_DELTA_NOW="$(( $(date +%s) + 3600 ))" run)" "rc:1 DELTA: proje"
+  ok "…and 3600 s on, it is a DELTA naming it again" "$(TICK_DELTA_NOW="$(( $(date +%s) + 3600 ))" bash "$TD" check --instance "$B" 2>&1 | grep -c 'task-001-run.md is in-progress with no live session')" 1
   GIT -C "$B" checkout -q HEAD~1 -- projects; GIT -C "$B" commit -q --allow-empty -m undo
 }
 nosess "an in-progress task with no session:" 'task task-001-run in-progress - 1'

@@ -110,7 +110,7 @@ ok "…and its PR is still read from the host"     "$(printf '%s\n' "$D" | grep 
 ok "check is DELTA, never IDLE, on a new gone line in a paused project (loopd#480)" "$(crun check)" "rc:1 DELTA: proje"
 CLW record
 ok "…its repeat defers (D2)" "$(crun check)" "rc:0 IDLE: finger"
-ok "…and 3600 s on, it is a DELTA again" "$(TICK_DELTA_NOW="$(( $(date +%s) + 3600 ))" crun check)" "rc:1 DELTA: proje"
+ok "…and 3600 s on, it is a DELTA naming it again" "$(TICK_DELTA_NOW="$(( $(date +%s) + 3600 ))" CLW check 2>&1 | grep -c 'held/tasks/run.md is in-progress with no live session')" 1
 rm -rf "$INST/projects/held" "$GHDIR/8"; GIT -C "$INST" add -A && GIT -C "$INST" commit -qm unheld
 WITH record
 
