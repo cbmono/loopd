@@ -89,6 +89,8 @@ for i in 1 2 3 4 5 6 7 8; do printf 'i%s\t1\t1\t1000\tx\t0\tidle\n' "$i"; done >
 reap; t=$(( ( $(spawn_epoch) + 600 + 59 ) / 60 * 60 ))
 ok "aimed at spawn + p75 of full rows (600s; eight 1s idle rows ignored)" "$(field cron)" "$(cron_at "$t")"
 d=$(( $(field in | tr -d s) + $(date +%s) - t )); ok "…and the delay agrees (within 2s of the clock)" "$(( d >= 0 && d <= 2 ))" 1
+C1="$(field cron)"; awk -F'\t' -v OFS='\t' 'NR % 2 { $(NF + 1) = "version=4.33.0" } 1' "$TC/ticks.tsv" > "$TC/mixed" && mv "$TC/mixed" "$TC/ticks.tsv"
+reap; ok "…the same with version-tagged rows mixed among 7- and 9-column ones" "$(field cron)" "$C1"
 sp=$(( $(date +%s) - 3600 )); sed -i.bak "s/^spawned: .*/spawned: $sp/" "$B/.loopd/.tick-lock"
 reap; ok "a tick 60m in, p75 10m: backs off to spawn + 80m, not a minute out" "$(field cron)" "$(cron_at $(( (sp + 4800 + 59) / 60 * 60 )))"
 reap --quiet; ok "--quiet keeps the line last" "$RC:$(has "$LAST" 'tick-wanted ')" "1:yes"
@@ -116,7 +118,7 @@ ok "two extra fires pending, both counted" "$(cat "$TC/wanted.pending"):$(field 
 closed; reap --quiet
 ok "the reaped row's 6th column is 2, pending cleared" "$(tail -n1 "$TC/ticks.tsv" | cut -f1,6):$([ -e "$TC/wanted.pending" ] && echo yes || echo no)" "$ID	2:no"
 spawned; want; d="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-printf 'x\t1\t1\t60000\t%s\t20\ny\t1\t1\t60000\t2000-01-01T00:00:00Z\t9\nz\t1\t1\t60000\t%s\t3\n' "$d" "$d" > "$TC/ticks.tsv"
+printf 'x\t1\t1\t60000\t%s\t20\ny\t1\t1\t60000\t2000-01-01T00:00:00Z\t9\nz\t1\t1\t60000\t%s\t3\tfull\tversion=4.33.0\n' "$d" "$d" > "$TC/ticks.tsv"
 reap; ok "23 today (another day's 9 not counted): still arms" "$(field extra):$(has "$LAST" ' · cron ')" "23/24 today:yes"
 reap --extra; ok "the 24th fire: capped, no cron" "$RC:$LAST" "1:tick-wanted 0m · capped 24/24 today"
 

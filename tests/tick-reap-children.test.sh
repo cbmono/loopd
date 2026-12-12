@@ -160,6 +160,8 @@ listing blocked; job blocked; reap
 ok "a measured reap writes its own tokens, tools and ms" "$RC:$(cut -f1-4 "$B/.loopd/.tick-cost/ticks.tsv")" "0:$ID	123	2	4000"
 costs() { grep -o 'COST: ' <<<"$OUT" | wc -l | tr -d ' '; }
 ok "…and prints exactly one COST:" "$(costs)" 1
+ok "…and ends with the running plugin.json version" "$(tail -1 "$B/.loopd/.tick-cost/ticks.tsv" | awk -F'\t' '{ print $NF }')" \
+  "version=$(jq -r .version "$REPO/plugin/.claude-plugin/plugin.json")"
 spawned; closed; SID="$(awk '/^session:/ { print $2 }' "$B/.loopd/.tick-lock")"
 printf '{"loopd.usage.%s":{"input":100,"cacheWrite":20,"output":3,"cacheRead":9,"ms":4000,"toolErrors":0,"tools":{"Bash":2}}}\n' "$SID" \
   > "$CLAUDE_CONFIG_DIR/plugins/store/loopd_t.json"
