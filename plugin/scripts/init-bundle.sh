@@ -12,6 +12,9 @@
 #                                       # identity values instead of deriving them (4c)
 #     init-bundle.sh --spawn-grant [TARGET]  # "yes" to the spawn-grant question (1f) from
 #                                       # a session with no terminal; never written otherwise
+#     init-bundle.sh --yolo-grant [TARGET]  # write the yolo promotion rule (1e'); without it a
+#                                       # stamp only carries a rule the owner granted for an
+#                                       # older companion or core version forward
 #     init-bundle.sh --org ORG [--name REPO] [TARGET]
 #                                       # the ORG'S bundle: clone <ORG>/<REPO> when it is
 #                                       # there, else create it private and push (step 0).
@@ -150,6 +153,7 @@ ID_REPOS_FLAG=""
 # The human's "yes" to step 1f's question, given from a session that has no terminal to
 # ask it in. 0 means ask at a terminal, and write nothing anywhere else.
 SPAWN_GRANT_FLAG=0
+YOLO_GRANT_FLAG=0
 VERBOSE=0
 # The ORGANISATION whose bundle this is, and the repo name under it. Empty means the old
 # behaviour exactly: a local folder, no host call, no remote.
@@ -172,6 +176,7 @@ while [ "$#" -gt 0 ]; do
     # default because it rewrites a TRACKED file.
     --normalise-config) NORMALISE_CONFIG=1 ;;
     --spawn-grant) SPAWN_GRANT_FLAG=1 ;;
+    --yolo-grant) YOLO_GRANT_FLAG=1 ;;
     --verbose) VERBOSE=1 ;;
     # A BARE directory argument has always meant "stamp a bundle here" — three live
     # instances and the welcome skill call it that way — so `--instance` is only the
@@ -190,7 +195,7 @@ while [ "$#" -gt 0 ]; do
       # line) — extend it when you add lines there, or --help truncates silently.
       # tests/team-setup.test.sh and tests/no-bg-grant.test.sh assert the last header
       # line is in the output, which is what notices a stale range.
-      sed -n '3,83p' "$0" | sed 's/^# \{0,1\}//'
+      sed -n '3,85p' "$0" | sed 's/^# \{0,1\}//'
       exit 0 ;;
     --owner|--email|--repos-root|--org|--name)
       [ "$#" -ge 2 ] || { echo "error: $arg needs a value" >&2; exit 2; }
@@ -1060,15 +1065,55 @@ else
   echo "  warn  script allowlist not changed: $BIN_DIR/script-rules.sh exited $al_rc." >&2
 fi
 
-# 1e'. THE YOLO PROMOTION RULE — printed, never written: a plugin does not grant itself a bypass.
-yp_rc=0; yp_rule="$(bash "$BIN_DIR/yolo-promote-path.sh" --bundle "$TARGET" --rule 2>/dev/null)" || yp_rc=$?
-yp_have="$(bg_list "$AL_FILE" allow || true; bg_list "$TARGET/.claude/settings.json" allow || true)"
-if [ "$yp_rc" = 0 ] && grep -qxF -- "$yp_rule" <<<"$yp_have"; then
-  echo "  keep  yolo promotion rule (.claude/settings.local.json already allows yolo-promote.sh)"
-elif [ "$yp_rc" = 0 ]; then
-  echo "  note  the tick promotes yolo-clean drafts through the yolo companion's yolo-promote.sh; this stamp never"
-  echo "        writes its allow rule. To pre-allow it in auto mode, add to permissions.allow in .claude/settings.local.json:"
-  echo "          $yp_rule"
+# 1e'. THE YOLO PROMOTION RULE — written on --yolo-grant. Without it a stamp writes one only to carry a rule
+# the owner granted for an older companion or core version to the installed pair: standing consent, never
+# inferred. yolo-promote-rules.sh classifies; docs/operations.md -> "Per-instance settings".
+yp_rc=0; yp_out="$(bash "$BIN_DIR/yolo-promote-rules.sh" --bundle "$TARGET" 2>/dev/null)" || yp_rc=$?
+yp_col() { printf '%s\n' "$yp_out" | awk -F'\t' -v c="$1" -v n="${2:-4}" '$1 == c { print $n }'; }
+if [ "$yp_rc" = 0 ]; then
+  yp_want="$(yp_col want)"; yp_cur="$(yp_col current)"; yp_stale="$(yp_col stale)"
+  yp_add=""; yp_rm=""; yp_line=""
+  printf '%s\n' "$yp_out" | awk -F'\t' '
+    $1 == "other" { printf "  note  %s has `%s`, which names yolo-promote.sh but is not this install'"'"'s rule: never carried or removed\n", $2, $4 }
+    $1 == "tracked" { printf "  note  %s (tracked) allows the older `%s`: reported, never rewritten here — remove it there\n", $2, $4 }
+    $1 == "blocked" { printf "  note  %s lists `%s` under permissions.deny or ask, so no yolo promotion rule is carried\n", $2, $4 }
+    $1 == "live" { printf "  note  yolo promotion rule `%s` not carried: installed_plugins.json still lists its core, so a scope may still run it\n", $4 }
+    $1 == "newer" { printf "  keep  yolo promotion rule for the newer %s (companion/core): an older stamp never replaces it\n", $3 }'
+  if [ "$YOLO_GRANT_FLAG" = 1 ]; then
+    [ -n "$yp_cur" ] || yp_add="$yp_want"; yp_rm="$yp_stale"
+    yp_line="  granted yolo promotion rule in .claude/settings.local.json: $yp_want — removing it from permissions.allow revokes it"
+  elif [ -n "$yp_cur" ]; then
+    echo "  keep  yolo promotion rule (the settings already allow the installed yolo-promote.sh)"
+    yp_rm="$yp_stale"
+  elif [ -n "$(yp_col newer)$(yp_col live)$(yp_col blocked)" ]; then :
+  elif [ -n "$yp_stale" ]; then
+    yp_add="$yp_want"; yp_rm="$yp_stale"
+    yp_line="  carried yolo promotion rule from $(yp_col stale 3 | paste -sd ',' - | sed 's/,/, /g') to $(yp_col want 3) (companion/core) in .claude/settings.local.json — the grant you gave; removing it from permissions.allow revokes it"
+  elif [ "$(yp_col hint)" = yes ]; then
+    echo "  note  the tick promotes yolo-clean drafts through the yolo companion's yolo-promote.sh, and no allow rule names it,"
+    echo "        so the auto-mode classifier judges each promotion. To grant it: /${PLUGIN_NAME}:init --yolo-grant $TARGET"
+  fi
+  if [ -n "$yp_add$yp_rm" ]; then
+    yp_tmp="$AL_FILE.yolo.$$"
+    if [ ! -L "$AL_FILE" ] && mkdir -p "$TARGET/.claude" && bg_write_json "$yp_add" "$yp_rm" > "$yp_tmp" \
+       && bg_verify "$yp_tmp" "$yp_add" "$yp_rm" && mv "$yp_tmp" "$AL_FILE" \
+       && bg_verify "$AL_FILE" "$yp_add" "$yp_rm"; then
+      [ -z "$yp_line" ] || echo "$yp_line"
+      printf '%s\n' "$yp_rm" | awk 'NF { print "  removed " $0 }'
+    else
+      rm -f "$yp_tmp"
+      echo "  warn  yolo promotion rule not written: no safe edit of $AL_FILE (it must parse as JSON and not be a symlink)." >&2
+    fi
+  elif [ -n "$yp_line" ]; then
+    echo "  keep  yolo promotion rule (--yolo-grant: the settings already allow the installed yolo-promote.sh)"
+  fi
+elif [ "$YOLO_GRANT_FLAG" = 1 ]; then
+  case "$yp_rc" in
+    1) echo "  warn  --yolo-grant wrote nothing: no yolo companion shipping yolo-promote.sh resolves for this bundle, or a bundle-root AUTONOMY.md shadows it." >&2 ;;
+    3) echo "  warn  --yolo-grant wrote nothing: the yolo companion's yolo-promote.sh sits on a path with whitespace or a rule metacharacter, so no allow rule can name it." >&2 ;;
+    4) echo "  warn  --yolo-grant wrote nothing: reading the settings needs python3, and it is not here." >&2 ;;
+    *) echo "  warn  --yolo-grant wrote nothing: yolo-promote-rules.sh exited $yp_rc." >&2 ;;
+  esac
 elif [ "$yp_rc" = 3 ]; then
   echo "  warn  the yolo companion's yolo-promote.sh sits on a path with whitespace, so no allow rule can name it." >&2
 fi

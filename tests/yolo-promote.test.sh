@@ -3,7 +3,9 @@
 # yolo-promote.test.sh — the loop's promotion of a yolo-clean draft: core's promote-permit.sh,
 # yolo-clean.sh and yolo-promote-path.sh, the companion's plugin-yolo/scripts/yolo-promote.sh,
 # commit-as.sh's two guards (an added `ready`, an `autonomy:` change), deny-destructive.sh's
-# `yolo_promote` rule and build-awaiting.sh's promote row. Both directions for each.
+# `yolo_promote` rule, build-awaiting.sh's promote row, and the allow rule: init-bundle.sh
+# --yolo-grant, the carry of an older grant (yolo-promote-rules.sh) and welcome.sh check's row.
+# Both directions for each.
 #
 # The plugins are COPIED into a fixture cache tree with a registry, so resolve-autonomy.sh reads
 # them as installed; verified-facts.sh's network read is stubbed by $VF in the copied core.
@@ -292,24 +294,98 @@ ok "a grant does not defer the row under yolo"           "$(has "$(prom_row)" 'd
 sed -i.bak 's/^autonomy: yolo$/autonomy: gated/' "$B/projects/demo/project.md"; rm -f "$B/projects/demo/project.md.bak"; git -C "$B" commit -qam gated
 ok "…and still defers it under gated"                    "$(has "$(prom_row)" 'deferred by grant')" yes
 
-echo "== /loopd:init prints the allow rule and never writes it; /loopd:welcome check names it absent =="
+echo "== /loopd:init: --yolo-grant writes the rule, a stamp carries an older grant forward and never infers one =="
 RULE="Bash($YP --core $CORE *)"
 ok "yolo-promote-path.sh --rule names the pwd -P path" "$(bash "$S/yolo-promote-path.sh" --bundle "$B" --rule)" "$RULE"
-I="$TMP/stamp"; mkdir -p "$I" "$TMP/home"; git -C "$I" init -q
-stamp() { HOME="$TMP/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TMP/home/none" bash "$S/init-bundle.sh" --verbose "$I" </dev/null 2>&1; }
-SOUT="$(stamp)"
-ok "the stamp prints the rule"                         "$(grep -cxF "          $RULE" <<<"$SOUT")" 1
-ok "…and writes it nowhere"                            "$(grep -rlF "$RULE" "$I/.claude" 2>/dev/null | wc -l | tr -d ' ')" 0
+# The second core and the 4.9.1 companion are copied plugin trees, as an update leaves them.
+C432="$CACHE/$PN/4.32.0"; Y491="$CACHE/loopd-yolo/4.9.1"
+mkdir -p "$C432" "$Y491"; cp -R "$REPO/plugin/." "$C432/"; cp -R "$REPO/plugin-yolo/." "$Y491/"
+OLD="Bash($Y491/scripts/yolo-promote.sh --core $C432 *)"
+reg() { # <core version> <companion version or empty> [another core version, at project scope]
+  { printf '{\n  "version": 2,\n  "plugins": {\n    "%s@%s": [\n      { "scope": "user",\n        "installPath": "%s" }' "$PN" "$PMK" "$SP/$PN/$1"
+    [ -z "${3:-}" ] || printf ',\n      { "scope": "project",\n        "installPath": "%s" }' "$SP/$PN/$3"
+    printf '\n    ]'
+    [ -z "$2" ] || printf ',\n    "loopd-yolo@%s": [\n      { "scope": "user",\n        "installPath": "%s" }\n    ]' "$PMK" "$SP/loopd-yolo/$2"
+    printf '\n  }\n}\n'; } > "$TMP/cfg/plugins/installed_plugins.json"
+}
+I="$TMP/stamp"; AL="$I/.claude/settings.local.json"; mkdir -p "$I" "$TMP/home"; git -C "$I" init -q
+git -C "$I" config user.name tester; git -C "$I" config user.email t@example.com
+stamp() { # <core version> [flag] — that core's init-bundle.sh; non-verbose, as /loopd:update runs it
+  HOME="$TMP/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TMP/home/none" bash "$CACHE/$PN/$1/scripts/init-bundle.sh" ${2:+"$2"} "$I" </dev/null 2>&1; }
+rules() { jq -r '.permissions.allow[]? | select(contains("yolo-promote.sh"))' "$AL" 2>/dev/null; }
+allow() { # <json array> [tracked json object] — this bundle's yolo rules are exactly these
+  jq --argjson a "$1" '.permissions.allow = ([.permissions.allow[]? | select(contains("yolo-promote.sh") | not)] + $a)' "$AL" > "$AL.t" && mv "$AL.t" "$AL"
+  if [ -n "${2:-}" ]; then printf '%s\n' "$2" > "$I/.claude/settings.json"; else rm -f "$I/.claude/settings.json"; fi
+}
+reg 4.32.0 4.9.1
+SOUT="$(stamp 4.32.0)"
+ok "no prior rule and no yolo project: nothing written, nothing hinted" "$(rules | wc -l | tr -d ' ')/$(grep -cE 'yolo-grant|yolo promotion' <<<"$SOUT")" "0/0"
+mkdir -p "$I/projects/y"; printf -- '---\ntype: Project\ntitle: "Y"\nautonomy: yolo\nstatus: active\n---\n' > "$I/projects/y/project.md"
+git -C "$I" add -A; git -C "$I" commit -qm yolo
+SOUT="$(stamp 4.32.0)"
+ok "an open yolo project: still nothing written"       "$(rules | wc -l | tr -d ' ')" 0
+ok "…and the note names the --yolo-grant re-run"       "$(grep -cF "To grant it: /$PN:init --yolo-grant $I" <<<"$SOUT")" 1
+SOUT="$(stamp 4.32.0 --yolo-grant)"
+ok "--yolo-grant with no prior rule writes the 4.9.1 / 4.32.0 rule" "$(rules)" "$OLD"
+ok "…and says removing it revokes"                     "$(grep -c '^  granted yolo promotion rule.*removing it from permissions.allow revokes it' <<<"$SOUT")" 1
+
+reg 9.9.9 4.9.1
+SOUT="$(stamp 9.9.9)"
+ok "core-only bump: exactly one rule, on the new core" "$(rules)" "Bash($Y491/scripts/yolo-promote.sh --core $CORE *)"
+ok "…one carried line on a non-verbose stamp, old and new versions, how to revoke" \
+   "$(grep -c '^  carried yolo promotion rule from 4.9.1/4.32.0 to 4.9.1/9.9.9 (companion/core).*removing it from permissions.allow revokes it$' <<<"$SOUT")" 1
+SUM="$(shasum "$AL")"; stamp 9.9.9 >/dev/null
+ok "a second run is byte-identical"                    "$(shasum "$AL")" "$SUM"
+reg 9.9.9 9.9.9
+SOUT="$(stamp 9.9.9)"
+ok "companion-only bump: exactly the installed pair's rule" "$(rules)" "$RULE"
+allow "[\"$OLD\"]"; SOUT="$(stamp 9.9.9)"
+ok "both bumped: exactly the installed pair's rule"   "$(rules)" "$RULE"
+allow "[\"$RULE\", \"$OLD\"]"; SOUT="$(stamp 9.9.9)"
+ok "the current rule found: older own rules are removed" "$(rules)" "$RULE"
+ok "…with the keep line"                               "$(stamp 9.9.9 --verbose | grep -c 'keep  yolo promotion rule')" 1
+allow "[]"; stamp 9.9.9 >/dev/null
+ok "the owner deletes the only rule: it stays deleted"  "$(rules | wc -l | tr -d ' ')" 0
+
+echo "== which entries are own, and what stops a carry =="
+NEWER="Bash($CACHE/loopd-yolo/10.0.0/scripts/yolo-promote.sh --core $CORE *)"
+allow "[\"$NEWER\", \"$OLD\"]"; SOUT="$(stamp 9.9.9)"
+ok "a newer own rule is kept, and nothing is carried"  "$(rules | paste -sd '|' -)" "$NEWER|$OLD"
+for o in "Bash($CACHE/loopd-yolo/*/scripts/yolo-promote.sh --core $C432 *)" "Bash(bash $Y491/scripts/yolo-promote.sh --core $C432 *)" \
+         "Bash($TMP/elsewhere/loopd-yolo/4.9.1/scripts/yolo-promote.sh --core $C432 *)"; do
+  allow "[\"$o\"]"; SOUT="$(stamp 9.9.9)"
+  ok "not own, never carried or removed: ${o:5:24}…${o: -40}" "$(rules)|$(grep -c 'not this install.s rule' <<<"$SOUT")" "$o|1"
+done
+allow "[]" "{ \"permissions\": { \"allow\": [\"$OLD\"] } }"; SOUT="$(stamp 9.9.9)"
+ok "a stale rule in the tracked settings.json: reported, never rewritten" \
+   "$(rules | wc -l | tr -d ' ')|$(jq -r '.permissions.allow[0]' "$I/.claude/settings.json")|$(grep -c 'reported, never rewritten' <<<"$SOUT")" "0|$OLD|1"
+for k in deny ask; do
+  allow "[\"$OLD\"]" "{ \"permissions\": { \"$k\": [\"$OLD\"] } }"; SOUT="$(stamp 9.9.9)"
+  ok "a $k entry naming the script stops the carry, with a note" "$(rules)|$(grep -c 'no yolo promotion rule is carried' <<<"$SOUT")" "$OLD|1"
+done
+allow "[\"$OLD\"]"; reg 9.9.9 9.9.9 4.32.0; SOUT="$(stamp 9.9.9)"
+ok "installed_plugins.json still lists the old core: no carry, a note" "$(rules)|$(grep -c 'still lists its core' <<<"$SOUT")" "$OLD|1"
+reg 9.9.9 9.9.9
+
+echo "== /loopd:welcome check names the re-run, only where the loop would promote =="
 chk() { CLAUDE_PLUGIN_ROOT="$CORE" bash "$S/welcome.sh" check --instance "$I" 2>&1; }
-ok "welcome check names it absent, with the edit"      "$(chk | grep -cxF "    absent  $RULE")/$(chk | grep -c 'add it to permissions.allow in .claude/settings.local.json')" "1/1"
-python3 -c 'import json,sys; p=sys.argv[1]; d=json.load(open(p)); d.setdefault("permissions",{}).setdefault("allow",[]).append(sys.argv[2]); json.dump(d,open(p,"w"),indent=2)' \
-  "$I/.claude/settings.local.json" "$RULE"
-ok "once the operator adds it, welcome check is quiet" "$(chk | grep -c 'yolo-promote.sh is absent')" 0
-SOUT="$(stamp)"
-ok "…and the stamp keeps it"                           "$(grep -c 'keep  yolo promotion rule' <<<"$SOUT")" 1
-[ "$(grep -c 'keep  yolo promotion rule' <<<"$SOUT")" = 1 ] || grep -iE 'yolo|allow' <<<"$SOUT" | sed 's/^/        | /'
+allow "[]"
+ok "welcome check names it absent"                     "$(chk | grep -cxF "    absent  $RULE")" 1
+ok "…and the --yolo-grant re-run"                      "$(chk | grep -cF "run /$PN:init --yolo-grant $I to write it")" 1
+allow "[\"$OLD\"]"
+ok "with an older grant it names the plain re-run, which carries it" "$(chk | grep -cF "run /$PN:init $I — it carries the rule")" 1
+jq '.yoloKeepGuards = ["gate"]' "$I/instance.config.json" > "$I/c.t" && mv "$I/c.t" "$I/instance.config.json"; git -C "$I" commit -qam gate
+ok "a gate guard: no warn"                             "$(chk | grep -c 'yolo-promote.sh is absent')" 0
+git -C "$I" revert --no-edit HEAD >/dev/null; sed -i.bak 's/^status: active$/status: done/' "$I/projects/y/project.md"; rm -f "$I/projects/y/project.md.bak"
+ok "no open yolo project: no warn"                     "$(chk | grep -c 'yolo-promote.sh is absent')" 0
+sed -i.bak 's/^status: done$/status: active/' "$I/projects/y/project.md"; rm -f "$I/projects/y/project.md.bak"
+ok "an open yolo project again: it warns"              "$(chk | grep -c 'yolo-promote.sh is absent')" 1
+allow "[\"$RULE\"]"
+ok "the rule in place: quiet"                          "$(chk | grep -c 'yolo-promote.sh is absent')" 0
 registry ""
-ok "no companion: the stamp names no rule"             "$(stamp | grep -c 'yolo-promote')" 0
+ok "no companion: the stamp names no rule"             "$(stamp 9.9.9 --verbose | grep -c 'yolo-promote')" 0
+ok "--yolo-grant with no companion warns, writes nothing, exits 0" \
+   "$(stamp 9.9.9 --yolo-grant | grep -c 'warn  --yolo-grant wrote nothing')|$(stamp 9.9.9 --yolo-grant >/dev/null; echo $?)|$(rules)" "1|0|$RULE"
 registry "$SP/loopd-yolo/9.9.9"
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"

@@ -172,3 +172,4 @@ yolo-default.sh writing --apply records a D<n> in project.md and clears the task
 yolo-clean.sh writing reaches well-specified.sh, which rewrites task docs
 yolo-keep-guards.sh read-only
 yolo-promote-path.sh read-only
+yolo-promote-rules.sh read-only

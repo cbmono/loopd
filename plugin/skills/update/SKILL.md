@@ -33,6 +33,8 @@ A skill cannot run `/reload-plugins`; the human types it.
   the `needs` line names, or `--spawn-grant` for the grant. Never re-run
   `${CLAUDE_PLUGIN_ROOT}/scripts/init-bundle.sh` from here: it is the old version until
   the reload. Never pass a flag on the human's behalf.
+- **A `carried yolo promotion rule` line**: relay it as is. The yolo-grant `note`: relay as
+  **after `/reload-plugins`, run `/loopd:init --yolo-grant <bundle>`**.
 - `stale`, `CONFLICT`, `UNKNOWN` and a vanished `AUTONOMY.md`: the same non-actions as
   `/loopd:init` → "What you must not do with the output".
 

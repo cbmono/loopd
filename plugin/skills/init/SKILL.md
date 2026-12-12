@@ -1,7 +1,7 @@
 ---
 name: init
 description: Create a new loopd bundle, refresh an existing one, or convert a symlink-era bundle in place. Data only — a bundle it stamps carries no machinery and no link into any checkout.
-argument-hint: "<dir>  [--org O [--name R]] [--with-objectives] [--normalise-config] [--owner L] [--email A] [--repos-root D] [--spawn-grant] [--verbose]"
+argument-hint: "<dir>  [--org O [--name R]] [--with-objectives] [--normalise-config] [--owner L] [--email A] [--repos-root D] [--spawn-grant] [--yolo-grant] [--verbose]"
 disable-model-invocation: true
 allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/init-bundle.sh:*), Bash(pwd), Bash(ls:*), Read, Glob
 ---
@@ -16,8 +16,8 @@ ${CLAUDE_PLUGIN_ROOT}/scripts/init-bundle.sh $ARGUMENTS
 `$ARGUMENTS` is the bundle directory, optionally followed by `--org <org>` (see "One org,
 one bundle"),
 `--with-objectives`, `--normalise-config`, one of `--owner <login>` / `--email
-<address>` / `--repos-root <dir>` (see "When it says `needs`"), or `--spawn-grant` (see
-"The spawn grant"). No directory means the current one. **A re-stamp prints a summary**: one
+<address>` / `--repos-root <dir>` (see "When it says `needs`"), `--spawn-grant` (see
+"The spawn grant") or `--yolo-grant` (see "The yolo grant"). No directory means the current one. **A re-stamp prints a summary**: one
 `init:` count line (files written and removed), each `CONFLICT` or `UNKNOWN` seed file as
 one line with its `diff -u` command, and any `needs`, note, warning or failing check. Add
 `--verbose` only when the human asks for the full report. A first stamp, `--org` and
@@ -107,6 +107,14 @@ without your yes`, followed by the rules still missing. When you see that note:
   `--bg` approves any inserted flag), saying what it removed.
 - On a no, nothing: the rule stays printed for them. **Never write the rule yourself**, and
   never on a bundle whose stamp printed no such note.
+
+## The yolo grant: only the human passes `--yolo-grant`
+
+The allow rule that lets the tick run `yolo-promote.sh` names the companion and core versions.
+`--yolo-grant` writes it for the installed pair and removes this install's older ones. A plain
+stamp only carries a rule granted for older versions forward (one `carried` line), or prints a
+`note` naming `/loopd:init --yolo-grant <bundle>`. **Never pass the flag yourself**: relay the
+note; `deny-destructive.sh` refuses it to agent sessions. Removing the rule revokes the grant.
 
 ## What you must not do with the output
 

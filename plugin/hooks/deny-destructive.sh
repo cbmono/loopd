@@ -403,7 +403,7 @@ covers() { # <p> <x>
 # the tools falls through in microseconds. Narrowing one of these silently disables part of
 # a rule, so derive it from the rule body, and note that the deny half of that rule's tests
 # is what proves the filter still lets the real shapes through.
-RULES="terraform_destroy k8s_irreversible_delete k8s_production_target sql_destructive_remote rm_rf_repo_root force_push_protected secret_exfiltration credential_write subagent_merge subagent_push_default kb_apply_human_docs baseline_write agent_commits_as_human yolo_promote launcher_diagnoses_nothing"
+RULES="terraform_destroy k8s_irreversible_delete k8s_production_target sql_destructive_remote rm_rf_repo_root force_push_protected secret_exfiltration credential_write subagent_merge subagent_push_default kb_apply_human_docs baseline_write agent_commits_as_human yolo_promote yolo_grant launcher_diagnoses_nothing"
 
 # --- terraform_destroy --------------------------------------------------------------- #
 # JUSTIFIED BY: `destroy` deletes real infrastructure and there is no legitimate agent
@@ -2093,6 +2093,54 @@ EOF
       role="an indirect run"
     fi
     printf 'Outside the top-level `%s:project-manager` tick, `commit-as.sh` runs only as its own command with your own role spelled out, never as `%s`, and never through a substitution, `-exec`, an alias, an interpreter or `-c`: only the tick promotes (through `yolo-promote.sh`). Commit under your own role; the owner promotes with `prom`.' "${PLUGIN_NAME:-<plugin>}" "$role"
+    return 0
+  done <<EOF
+$text
+EOF
+  return 1
+}
+
+# --- yolo_grant -------------------------------------------------------------------------- #
+# JUSTIFIED BY: `init-bundle.sh --yolo-grant` writes the allow rule that lets the tick promote with no
+# classifier in the way, and that consent is the owner's, so no session with an `agent_type` passes it,
+# the tick included (`agent_type_refused --tick`). The human types `/<plugin>:init --yolo-grant <bundle>`.
+# The flag can be assembled (`${f}-grant`, `--yolo-{grant,}`, a glob), piped to a shell or passed to a
+# copy, so FAIL CLOSED: a command naming `--yolo-grant` anywhere, or naming `init-bundle` beside any
+# expansion syntax (`$ \` { * ? [`, `eval`, `xargs`), is refused when any of its stages runs something
+# (a `gh` comment naming the flag included). A glob on the script name, a script file the agent writes and
+# runs, or a direct edit of the settings file, is not seen: this stops named shapes only.
+# NARROW ENOUGH TO KEEP: a stamp with literal arguments and no flag, a command whose stages all run nothing
+# they are handed (`_yp_inert`), and beside expansion syntax a print-only `sed` or `awk` read (`_yg_reads`).
+_yg_reads() { # <stage> -> 0 when it is `sed -n <addr>p <file>` or an awk program with no exec, pipe or write
+  local w n=0 a='([0-9]+|\$|/[^/]*/)'
+  case "$(tokens_of "$1" | head -n1)" in
+    sed) while IFS= read -r w; do
+           n=$((n + 1)); [ "$n" = 1 ] && continue
+           case "$w" in -n|-E|-r|--) continue ;; -*|*'`'*|*'*'*|*'?'*|*'['*|*'{'*) return 1 ;; esac
+           [[ "$w" =~ ^($a(,$a)?)?p$ ]] || [[ "$w" =~ ^[A-Za-z0-9._/~-]+$ ]] || return 1
+         done <<EOT
+$(tokens_of "$1")
+EOT
+         return 0 ;;
+    awk) case "$1" in *system*|*getline*|*'|'*|*'>'*|*' -f'*|*--file*|*' -v'*|*@*|*'`'*) return 1 ;; esac
+         return 0 ;;
+  esac
+  return 1
+}
+rule_yolo_grant() {
+  agent_type_refused --tick || return 1
+  local raw="${1//[\"\'\\]/}" text stage built=0
+  case "$raw" in
+    *--yolo-grant*) ;;
+    *init-bundle*) case "$raw" in *'$'*|*'`'*|*'{'*|*'*'*|*'?'*|*'['*|*eval*|*xargs*) built=1 ;; *) return 1 ;; esac ;;
+    *) return 1 ;;
+  esac
+  text="$(_yp_text "$1")"
+  while IFS= read -r stage; do
+    [ -n "${stage// }" ] || continue
+    _yp_inert "$stage" && continue
+    [ "$built" = 1 ] && _yg_reads "$stage" && continue
+    printf '`init-bundle.sh --yolo-grant` writes the allow rule that lets the tick promote drafts, and that grant is the owner'"'"'s, so a session with an `agent_type` may not pass it, nor run a stamp whose arguments an expansion (`$`, a backtick, `eval`, `xargs`) builds. Leave it to the human: `/%s:init --yolo-grant <bundle>` in their own session.' "${PLUGIN_NAME:-<plugin>}"
     return 0
   done <<EOF
 $text
