@@ -239,6 +239,14 @@ ok "a project-manager subagent (agent_id) -> deny"     "$(verdict "$TICK" a1 "$R
 ok "the main thread -> deny"                           "$(verdict "" "" "$RUN")" deny:yolo_promote
 ok "a role agent reading it -> allow"                  "$(verdict "$PN:software-engineer" "" "grep -n status $YP && git add plugin-yolo/scripts/yolo-promote.sh")" allow
 ok "…or running its harness -> allow"                  "$(verdict "$PN:software-engineer" "" "bash tests/yolo-promote.test.sh")" allow
+ok "a role agent's git grep with it last in a quoted alternation -> allow" "$(verdict "$PN:software-engineer" "" "git grep -nE 'other|yolo-promote.sh' -- plugin")" allow
+ok "…piped to a reader -> allow"                       "$(verdict "$PN:software-engineer" "" "git grep -n 'a|yolo-promote.sh' | wc -l")" allow
+ok "a quoted pipe before it -> deny"                   "$(verdict "$PN:software-engineer" "" "echo 'a|b' | $RUN")" deny:yolo_promote
+ok "inside a command substitution in double quotes -> deny" "$(verdict "$PN:software-engineer" "" "echo \"\$(true | $RUN)\"")" deny:yolo_promote
+ok "a heredoc apostrophe before it -> deny"            "$(verdict "$PN:software-engineer" "" "$(printf "cat <<'EOF'\nit's\nEOF\ntrue | %s" "$RUN")")" deny:yolo_promote
+ok "an unpaired quote before it -> deny"               "$(verdict "$PN:software-engineer" "" "echo it's | $RUN")" deny:yolo_promote
+ok "printed inside quotes and piped to bash -> deny"   "$(verdict "$PN:software-engineer" "" "echo \"true | $RUN\" | bash")" deny:yolo_promote
+ok "printed and piped to sh -> deny"                   "$(verdict "$PN:software-engineer" "" "echo $RUN | sh")" deny:yolo_promote
 sed -i.bak 's/^status: draft$/status: ready/' "$B/$T"; rm -f "$B/$T.bak"
 FORGE="bash $CA project-manager m --stage -- $T"
 ok "a role agent's commit-as.sh project-manager with a ready -> deny" "$(verdict "$PN:software-engineer" "" "$FORGE")" deny:yolo_promote
