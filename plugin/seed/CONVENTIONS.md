@@ -153,8 +153,8 @@ choices outside this list.
 ### The PR body shape
 
 **It opens with the literal heading
-`## Description`** — character for character; the clearance gate greps for it. Five parts,
-in order, plus an optional `### Notes` and closing lines, nothing else:
+`## Description`** — character for character; the clearance gate greps for it. Five parts
+in order, an optional `### Notes` and closing lines, nothing else:
 
 ```md
 ## Description
@@ -179,10 +179,11 @@ Verified: `foo.test.sh` 40/0 locally, 10/10 checks green on [run 1234](https://�
 
 1. **`## Description`, then a one-sentence TL;DR.**
 2. **A `Verified:` line that cites something a reader can open** — a URL, never "all
-   green"; a local run only through one. On a non-default base the parent's run, labelled
-   `(parent)`, counts; CI-dependent criteria stay `✗` until rebased.
+   green"; a stacked PR may cite its parent's run, labelled `(parent)`, CI-dependent
+   criteria `✗` until rebased.
 3. **The criteria table** under a heading carrying **the tally only
-   `pr-body-clearance.sh --write-tally` writes, and any `✗`'s reason**.
+   `pr-body-clearance.sh --write-tally` writes, and any `✗`'s reason**; the gate counts
+   rows and refuses a tally that disagrees.
 4. **`### Decided without asking`**, required — one row per technical choice no criterion,
    `answered_questions` or `acknowledged_decisions:` entry named; a departure from a `D<n>`
    is always a row; nothing to declare is `none — <why>`, never a bare `none`.
