@@ -28,9 +28,9 @@ inst="$(cd "$inst" && pwd -P)"
 command -v jq >/dev/null 2>&1 || unknown "jq is not on PATH"
 command -v gh >/dev/null 2>&1 || unknown "gh is not on PATH"
 LEDGER="$inst/.loopd/review-ledger"; PENDING="$LEDGER/upstream-pending.txt"; REPORTED="$LEDGER/upstream-reported.txt"
-cfg() { # <var> <key>: absent is empty, any other failure is UNKNOWN
-  local out rc; out="$(bash "$HERE/resolve-config.sh" --instance "$inst" "$2" 2>/dev/null)"; rc=$?
-  [ "$rc" -le 1 ] || unknown "resolve-config.sh exited $rc reading $2"; printf -v "$1" '%s' "$out"; }
+cfg() { # <key> <var>: absent is empty, any other failure is UNKNOWN
+  local out rc; out="$(bash "$HERE/resolve-config.sh" --instance "$inst" "$1" 2>/dev/null)"; rc=$?
+  [ "$rc" -le 1 ] || unknown "resolve-config.sh exited $rc reading $1"; printf -v "$2" '%s' "$out"; }
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi; }
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/report-upstream.XXXXXX")" || exit 2
 trap 'rm -rf "$WORK"' EXIT
@@ -38,7 +38,8 @@ trap 'rm -rf "$WORK"' EXIT
 for f in instance.config.json instance.config.local.json; do
   [ ! -e "$inst/$f" ] || jq -e 'type == "object"' "$inst/$f" >/dev/null 2>&1 || unknown "$f does not parse as a JSON object"
 done
-cfg learn upstreamLearnings; cfg cap upstreamWeeklyCap
+cfg upstreamLearnings learn
+cfg upstreamWeeklyCap cap
 [ "$learn" != off ] || { echo "report-upstream: upstreamLearnings is off, so nothing is reported"; exit 4; }
 IFS=$'\t' read -r _ cat since < <(awk -F'\t' -v f="$fp" '$1 == f { print; exit }' "$PENDING" 2>/dev/null)
 [[ "${cat:-}" =~ ^[a-z-]+$ ]] && [[ "${since:-}" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \

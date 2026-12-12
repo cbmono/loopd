@@ -57,10 +57,12 @@ if [ -n "$inst" ]; then
   for f in instance.config.json instance.config.local.json; do
     [ ! -e "$inst/$f" ] || jq -e 'type == "object"' "$inst/$f" >/dev/null 2>&1 || unreadable "$f does not parse as a JSON object"
   done
-  cfg() { # <var> <resolve-config.sh args>: absent is empty, any other failure exits 3
-    local out rc; out="$(bash "$HERE/resolve-config.sh" --instance "$inst" "${@:2}" 2>/dev/null)"; rc=$?
-    [ "$rc" -le 1 ] || unreadable "resolve-config.sh exited $rc reading ${*:2}"; printf -v "$1" '%s' "$out"; }
-  cfg org org; cfg dflt defaultRepo; cfg ppl --json people
+  cfg() { # [--json] <key> <var>: absent is empty, any other failure exits 3
+    local out rc n=$(($# - 1)); out="$(bash "$HERE/resolve-config.sh" --instance "$inst" "${@:1:$n}" 2>/dev/null)"; rc=$?
+    [ "$rc" -le 1 ] || unreadable "resolve-config.sh exited $rc reading ${*:1:$n}"; printf -v "${!#}" '%s' "$out"; }
+  cfg org org
+  cfg defaultRepo dflt
+  cfg --json people ppl
   led=""; shards=( "$inst"/.loopd/review-ledger/[0-9]*.jsonl )
   if [ -e "${shards[0]}" ]; then
     led="$(cat "${shards[@]}" | jq -r '(.repo | strings), (.login | strings | "L\t" + .)' 2>/dev/null)" \
