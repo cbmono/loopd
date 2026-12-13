@@ -968,6 +968,21 @@ anything a human could answer, which is why it alone is stopped without one — 
 other `waitingFor` prompt would park a fresh round too, so it stays the human's — once per round, and a second
 stall goes to `stall-counter.sh`.
 
+**A permission prompt is the one `waitingFor` the tick stops** (`prompt-stall.sh`). On
+4.33.0 a `qa-reviewer` sat 8 hours on a `F=…; sed -n` read that matched no allow rule, and
+no tick acted. Measured on CLI 2.1.346: that call prompts in a `--bg` role session whose
+mode prompts, and the row reads `"state": "blocked", "waitingFor": "permission prompt"`;
+under `auto` the classifier allowed it. A rewritten call — the Read tool, or one script by
+absolute path matching an exact rule — ran with no prompt, which is why `dispatch-brief.sh`
+steers every brief that way. Only that exact value is matched, so a login or startup dialog
+keeps the rule above. The age is the pending call's — a `tool_use` with no `tool_result` at
+or after `startedAt`, since the row carries no timestamp for its wait; past
+`maxPromptMinutes` (absent ⇒ 15) the session is stopped and resumed once with the cause
+named, and a second stall is one `do` entry, not an escalation, because the fix is an allow
+rule or a rewritten call — the human's either way. The call itself is agent text, so it goes
+only to the ignored `.loopd/.prompts/`, as a hand-off's `needs` does. A QA session is only
+stopped: `review-next.sh` already bounds its reruns.
+
 **A lost session is parked `blocked`, PR or not.** On 2026-12-09 two tasks lost their
 sessions (an account switch, a usage limit) with draft PRs open; step 4 left them
 `in-progress` because a PR existed, `build-awaiting.sh` rows only `blocked`, and

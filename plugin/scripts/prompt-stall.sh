@@ -100,8 +100,8 @@ d = json.load(open(src, encoding="utf-8"))
 tool, inp, cwd = d.get("tool") or "unknown", d.get("input"), d.get("cwd") or "<session cwd>"
 cmd = inp.get("command") if tool == "Bash" and isinstance(inp, dict) and isinstance(inp.get("command"), str) else None
 call = cmd if cmd is not None else json.dumps(inp, sort_keys=True)
-simple = r"[A-Za-z0-9_./@%+,:-]+"
-if cmd is not None and re.fullmatch(simple + r"( " + r"[A-Za-z0-9_./@%+,:=-]+" + r")*", cmd) and "=" not in cmd.split(" ")[0]:
+first, arg = r"[A-Za-z0-9_./@%+,:-]+", r"[A-Za-z0-9_./@%+,:=-]+"
+if cmd is not None and re.fullmatch(first + "( " + arg + ")*", cmd):
     rule = "Bash(%s) — exact match; add it to permissions.allow in %s" % (cmd, os.path.join(cwd, ".claude", "settings.local.json"))
 else:
     rule = "no rule matches: rewrite as one command per call"
