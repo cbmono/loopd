@@ -707,7 +707,12 @@ perr() { sed -n '1s/^fold-answers: //p' "$PERR" 2>/dev/null; }
 # answered in either list, and no delivery note follows it. What `--owed` refuses (a chore,
 # a QA `done`/`accept`, no `* DISPATCH` role, a replaced session) is not owed here either.
 transport_open() { # <task> -> 0 an open hand-off's stored jobs are the CLI's transport error alone · 1 not
-  local open; open="$(bash "$FOLD" --list "$1" open_questions 2>/dev/null)" || return 1
+  local h open any=""
+  for h in $(grep -oE 'needs handed off [0-9a-f-]+ · hand-off [0-9a-f]{8}-[0-9a-f]{8}' "$1" | awk '{ print $NF }'); do
+    [ -f "$inst/$AB_HANDOFFS/$h.txt" ] && any=1
+  done
+  [ -n "$any" ] || return 1
+  open="$(bash "$FOLD" --list "$1" open_questions 2>/dev/null)" || return 1
   PYTHONPATH="$(dirname "${BASH_SOURCE[0]}")" python3 - "$inst/$AB_HANDOFFS" "$open" <<'PY'
 import os, re, sys
 from transport_error import stored_transport_only

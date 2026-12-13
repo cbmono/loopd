@@ -635,6 +635,37 @@ rm -f "$HO/$EX.txt"
 ok "no stored text: stays open" "$(evs "$TT")" "open $EX no-text rc=0"
 rm -f "$TT" "$TT.bak"; all_blocked
 
+echo "== interrupted-round.sh: counted and resumed once per interruption; an outage ends in escalate =="
+TEPY="$REPO/plugin/scripts/transport_error.py"
+ok "the classifier parses as Python 3.9 and imports nothing from plugin/core" \
+   "$(python3 -c 'import ast, sys; t = ast.parse(open(sys.argv[1]).read(), feature_version=(3, 9)); print(any("core" in (getattr(n, "module", "") or "") or any("core" in a.name for a in getattr(n, "names", [])) for n in ast.walk(t) if isinstance(n, (ast.Import, ast.ImportFrom))))' "$TEPY")" False
+IR="$REPO/plugin/scripts/interrupted-round.sh"
+irs() { ( cd "$B" && bash "$IR" "$@" 2>/dev/null ); echo "rc=$?"; }
+ir() { irs "$@" | paste -sd' ' -; }
+TT="$T/task-091-resume.md"; mkdir -p "$TMP/wt91"; CFG0="$(cat "$B/instance.config.json")"
+printf '{ "org": "example-user-008", "maxStallRounds": 3 }\n' > "$B/instance.config.json"
+mk "$TT" in-review "$U9"; sed -i.bak "s#^status: in-review\$#status: in-review\nworktree: $TMP/wt91#" "$TT"; printf "$DISP" software-engineer >> "$TT"
+( cd "$B" && bash "$SESS" remember "$B" "$U9" )
+outage() { job "$U9" "$ENF"; solo blocked 1791557000040; one "$TT" >/dev/null; }
+ok "no interrupted round: not owed" "$(ir "$TT")" "not-owed no-interrupted-round rc=1"
+outage; : > "$TMP/calls"
+ok "tick 1: the interrupted round resumed by its full id" "$(ir "$TT"):$(cnt "$TMP/calls" "resume $U9 The tick stopped this session: its round ended on a Claude API or network error.")" "woke $U9 rc=0:1"
+ok "…the tagged note and the count written" \
+   "$(grep -c "woke $U9 for interrupted round" "$TT"):$(bash "$REPO/plugin/scripts/stall-counter.sh" status "$TT" | cut -d' ' -f1,3)" "1:stall_count=1 last_blocker=transport"
+solo stopped 1791557000040
+ok "…once: the same tick again is not owed" "$(ir "$TT")" "not-owed already-resumed rc=1"
+outage
+ok "tick 2: the next interruption is counted and resumed" "$(ir "$TT"):$(bash "$REPO/plugin/scripts/stall-counter.sh" status "$TT" | cut -d' ' -f1)" "woke $U9 rc=0:stall_count=2"
+outage
+ok "tick 3 at maxStallRounds: escalated, the task blocked" "$(ir "$TT"):$(grep -c '^status: blocked$' "$TT")" "escalated rc=0:1"
+ok "…three outage ticks: two resumes, no fresh dispatch" "$(grep -c '^resume ' "$TMP/calls"):$(grep -vc '^resume \|^stop ' "$TMP/calls")" "2:0"
+mk "$TT" in-review "$U9"; sed -i.bak "s#^status: in-review\$#status: in-review\nworktree: $TMP/wt91#" "$TT"; printf "$DISP" qa-reviewer >> "$TT"
+outage
+ok "an interrupted qa-reviewer round is not resumed" "$(ir "$TT")" "not-owed qa-reviewer rc=1"
+sed -i.bak 's/^status: in-review$/status: done/' "$TT"
+ok "nor one on a done task" "$(ir "$TT")" "not-owed task-done rc=1"
+printf '%s\n' "$CFG0" > "$B/instance.config.json"; rm -f "$TT" "$TT.bak"; all_blocked
+
 echo "== not its case, and unknown =="
 : > "$TMP/calls"
 ok "blocked with no needs" "$(one "$T/task-031-none.md")" "not-handed-off no-needs rc=1"

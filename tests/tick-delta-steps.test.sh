@@ -183,6 +183,8 @@ txo "Run the marketing backfill from 2025-10-20"
 ok "a genuine post-merge job on a done task: check owes no close" "$(gdig | grep -c '^transport close owed')" 0
 ok "…--evidence leaves it open"                              "$(tev)" "open $TX no-url"
 ok "…and its do row stays until the owner answers"           "$(gaw)" 1
+txo "$ENF"; rm -f "$G/$AB_HANDOFFS/$TX.txt"
+ok "no stored text on this clone: check owes no close"       "$(gdig | grep -c '^transport close owed')" 0
 gtask t in-review "kind: build\n" "$GU"; rm -f "$G/$AB_HANDOFFS/$TX.txt" "$AWG"; gpr; gc txo-reset
 
 echo "== the tick's own comment: keyed by the id its POST returned, never by login =="
