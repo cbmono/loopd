@@ -101,6 +101,7 @@ case "${1:-} ${2:-}" in
     esac
     exit 0 ;;
   *) case "${2:-}" in
+       repos/acme/widgets) echo '{"default_branch":"main"}' | "$REAL_JQ" -r "$filter"; exit 0 ;;
        */activity*) src="$FIX/activity_json" ;;
        */pulls/*/commits*) src="$FIX/commits_json" ;;
        */pulls/*/reviews*) src="$FIX/reviews_json" ;;
