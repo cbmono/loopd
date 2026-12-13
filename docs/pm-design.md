@@ -955,7 +955,8 @@ started a copy as 277e00db` — every round after the first ran as a copy, and t
 original's process stayed behind in the worktree — while a **flag-free** resume printed
 `note: woke session <short> with its saved options (…)` and `backgrounded · <short>`,
 kept the id, and reset the row's `startedAt` to the resume time (1792089555834 →
-1792141798653). That reset is what keeps `stalled` right on a `woke` session, whose
+1792141798653). The `--effort` is one of those saved options: on 2.1.310 a flag-free wake of a
+stopped session ran at the spawn's level, and a copy ran at the model default. That reset is what keeps `stalled` right on a `woke` session, whose
 transcript still holds every earlier round. So the resume carries no flags, and
 `agent-sessions.sh resume-id` reads the `backgrounded` line to tell the two apart. `agent-sessions.sh full` refuses on zero or two matches rather
 than taking the first, which is what `state` does. **So step 3 records the full id in
@@ -967,6 +968,30 @@ has taken no turn since it started and carries no `waitingFor` cannot be waiting
 anything a human could answer, which is why it alone is stopped without one — a login or
 other `waitingFor` prompt would park a fresh round too, so it stays the human's — once per round, and a second
 stall goes to `stall-counter.sh`.
+
+**A permission prompt is the one `waitingFor` the tick stops** — a `prompt` class of
+`agent-sessions.sh stop-ids`, so the session sweep stops it on any tick, IDLE ones included,
+and its crossing is a `due … prompt` fingerprint line. On 4.33.0 a `qa-reviewer` sat 8 hours
+on a `F=…; sed -n` read that matched no allow rule, and no tick acted. Measured on CLI
+2.1.346: that call prompts in a `--bg` role session whose mode prompts, and the row reads
+`"state": "blocked", "waitingFor": "permission prompt"`; under `auto` the classifier allowed
+it. A rewritten call — the Read tool, or one script by absolute path matching an exact rule —
+ran with no prompt, which is why `dispatch-brief.sh` steers every brief that way. Only that
+exact value is matched, so a login or startup dialog keeps the rule above. The age is the
+pending call's — a `tool_use` with no `tool_result` at or after `startedAt` and the task's
+newest `woke`/`resumed` note, since the row carries no timestamp for its wait. A stop then a
+flag-free wake (2.1.346) reset `startedAt` to the wake and wrote a `tool_result` "Tool call
+interrupted" for the stopped call, so the woken session's old call is never counted again.
+Past `maxPromptMinutes` (absent ⇒ 15) `session-handoff.sh --prompt` stops the session and the
+next step 4 resumes it once with the cause named; a second stall after the same `* DISPATCH`
+is a hand-off, not an escalation and not a `stall_count` (which any other blocker resets),
+because the fix is an allow rule or a rewritten call — the human's either way — and a hand-off
+already owns the `do` row, the merge hold and the owed round. The call itself is agent text, so
+it goes only to the ignored `.loopd/.prompts/`; the rule it suggests is exact for one simple
+command, `/loopd:init` for a loopd read-only script (whose versioned path the next update
+changes), and none for a writing one. A task already `blocked` or holding an open hand-off,
+another owner's task and a session under another profile are left alone (their `claude
+attach` row stays). A QA session is only stopped: `review-next.sh` already bounds its reruns.
 
 **A lost session is parked `blocked`, PR or not.** On 2026-12-09 two tasks lost their
 sessions (an account switch, a usage limit) with draft PRs open; step 4 left them

@@ -106,6 +106,7 @@ ok "…and so on a blocked task"                              "$(gs4 blocked blo
 ok "…a blocked task's stopped session, unchanged, does not"  "$(gs4 stopped blocked)" 0
 ok "…unless its newest note is a stalled stop"              "$(gs4 stopped blocked "\n# Notes\n\n* 2026-12-05T10:00:00Z stalled stop $SG · pr head still abc1234\n")" 1
 ok "…or a woke naming its session"                          "$(gs4 stopped in-review "\n# Notes\n\n* 2026-12-05T10:00:00Z stalled stop $SG · x\n* 2026-12-05T11:00:00Z woke $SG\n")" 1
+ok "…or a prompt stall stop, never woken (QA round 1, 3)"   "$(gs4 stopped in-review "\n# Notes\n\n* 2026-12-05T10:00:00Z prompt stall stop $SG · Bash waited 20m on a permission prompt · record x\n")" 1
 ok "an in-progress task's working session does not"         "$(gs4 working in-progress)" 0
 ok "…its blocked session does"                              "$(gs4 blocked in-progress)" 1
 ok "…and so does its done one"                              "$(gs4 done in-progress)" 1

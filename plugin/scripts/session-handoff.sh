@@ -16,6 +16,12 @@
 #   session-handoff.sh --busy <task-doc>
 #                             -> as a hand-off, for a round past maxBgRoundMinutes: its `needs`,
 #                                or `busy past maxBgRoundMinutes — stopped` when it has none
+#   session-handoff.sh --prompt <task-doc>
+#                             -> its session past maxPromptMinutes (absent ⇒ 15) on a permission
+#                                prompt, stopped first: `redispatch <short> <id>` with a `prompt
+#                                stall stop` note, or `parked Q<n> <short> <hand-off id>`, a hand-off
+#                                naming the tool, when one already follows the newest `* DISPATCH`;
+#                                the call and its allow rule only in `$AB_PROMPTS/<id>.txt`
 #   session-handoff.sh --owed <task-doc>
 #                             -> `owed <uuid> <id>`, `round: resume` or `round: dispatch
 #                                <assignee>`, `answer: <text>`, then `tag: for hand-off <id>`,
@@ -60,17 +66,18 @@ unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
-usage() { sed -n '7,30p' "$0" >&2; exit 2; }
+usage() { sed -n '7,36p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "session-handoff: python3 is required" >&2; exit 2; }
 
-task=""; tasks=(); jobs=""; owed=0; busy=0; evidence=0
+task=""; tasks=(); jobs=""; owed=0; busy=0; evidence=0; prompt=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --jobs-dir) [ $# -ge 2 ] || usage; jobs="$2"; shift 2 ;;
     --owed)     owed=1; shift ;;
     --busy)     busy=1; shift ;;
+    --prompt)   prompt=1; busy=prompt; shift ;;
     --evidence) evidence=1; shift ;;
-    -h|--help)  sed -n '3,57p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '3,63p' "$0"; exit 0 ;;
     -*) usage ;;
     *) tasks+=("$1"); shift ;;
   esac
@@ -192,6 +199,8 @@ if os.path.exists(rec):
         sys.exit(2)
 uuid = row.get("sessionId") or d.get("sessionId") or sid
 needs = d.get("needs") if isinstance(d.get("needs"), str) else ""
+if sys.argv[4] == "prompt":
+    needs = os.environ.get("PROMPT_NEEDS", "")
 lines = [l for l in needs.splitlines() if l.strip()]
 kind = "chore" if sys.argv[4] != "1" and lines and all(l.lstrip().startswith("chore:") for l in lines) else "-"
 fold = lambda t: re.sub(r"\s+", " ", "".join(c if c.isprintable() else " " for c in t)).strip()
@@ -199,7 +208,7 @@ needs = fold(needs)
 if not needs and sys.argv[4] == "1":
     needs = "busy past maxBgRoundMinutes — stopped"
 # A live prompt is answered in the session, never filed: a fresh round would park on it.
-if not needs or row.get("waitingFor") or d.get("waitingFor"):
+if not needs or (sys.argv[4] != "prompt" and (row.get("waitingFor") or d.get("waitingFor"))):
     hid = "-"
 else:
     h = hashlib.sha256("\n".join([uuid, str(row.get("startedAt")), needs]).encode()).hexdigest()[:8]
@@ -210,6 +219,19 @@ for l in lines:
     print(fold(l))
 PY
 }
+if [ "$prompt" = 1 ]; then
+  case "$status" in blocked|done|cancelled) echo "not-handed-off task-$status"; exit 1 ;; esac
+  bash "$HERE/fold-answers.sh" --list "$task" open_questions 2>/dev/null \
+    | grep -E ": do: (chore |finish the agent's )?hand-off " | grep -qv ' --- [^[:space:]]' && { echo "not-handed-off hand-off-open"; exit 1; }
+  plim="$(bash "$HERE/resolve-config.sh" --instance "$root" maxPromptMinutes 2>/dev/null)"
+  case "$plim" in ''|null) plim=15 ;; *[!0-9]*) plim=0 ;; esac
+  ptmp="$(mktemp -d)" || exit 2; trap 'rm -rf "$ptmp"' EXIT
+  ps="$("${SESS[@]}" prompt-stall "$sid" --limit "$plim" --task "$task" --record "$ptmp")"; rc=$?
+  [ $rc -ne 1 ] || { echo "not-handed-off not-prompt ${ps#not-prompt }"; exit 1; }
+  [ $rc -eq 0 ] || exit 2
+  read -r _ _ pmin ptool rid <<<"$ps"
+  export PROMPT_NEEDS="a $ptool call waited on a permission prompt in two rounds (prompt stall $rid): the call and the allow rule that would match it are in $AB_PROMPTS/$rid.txt on the clone that stopped it — add the rule, or answer how its next round should make the call"
+fi
 info="$(read_needs "$row" "$rec" "$sid" "$busy")" || { echo "session-handoff: unreadable job record $rec" >&2; exit 2; }
 read -r state hid uuid waiting live kind <<EOF
 $info
@@ -270,6 +292,7 @@ file_it() { # -> prints Q<n>
   bash "$HERE/fold-answers.sh" --add "$tmp" "$entry" >/dev/null || { rm -f "$tmp"; return 2; }
   local why="A role session ended its round with jobs only you can do"
   [ "$busy" = 1 ] && why="A role session's round ran past maxBgRoundMinutes"
+  [ "$busy" = prompt ] && why="A role session waited on a permission prompt past maxPromptMinutes in two rounds"
   [ "$kind" = chore ] && why="A role session ended its round with steps before the merge only you can do, which its next round does not need"
   python3 - "$tmp" "$n" "$hid" "$uuid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$AB_HANDOFFS" "$why" "$(heads_at)" "$kind" <<'PY' || { rm -f "$tmp"; return 2; }
 import re, sys
@@ -372,6 +395,30 @@ handoff() { # -> 0 filed (or already filed), 2 a write failed; sets q
   [ -n "$q" ] && return 0
   q="$(file_it)" || { echo "session-handoff: could not file the hand-off in $task" >&2; return 2; }
 }
+
+if [ "$prompt" = 1 ]; then
+  # A stop that did not land writes nothing; the record is kept only beside a stop that did.
+  keep() { mkdir -p "$root/$AB_PROMPTS" && { [ -f "$root/$AB_PROMPTS/.gitignore" ] || printf '*\n' > "$root/$AB_PROMPTS/.gitignore"; } \
+    && mv -f "$ptmp/$rid.txt" "$root/$AB_PROMPTS/$rid.txt"; }
+  bound() { # -> `park` once a prompt stall stop follows the newest `* DISPATCH`, else `first`
+    python3 - "$task" <<'PY'
+import re, sys
+notes = open(sys.argv[1], encoding="utf-8").read().split("\n")
+d = max((i for i, l in enumerate(notes) if l.startswith("* DISPATCH ")), default=-1)
+print("park" if any(re.search(r" prompt stall stop [0-9a-f-]+ ", l) for l in notes[d + 1:]) else "first")
+PY
+  }
+  again="$(bound)" || exit 2
+  stop_it || exit 3
+  keep || exit 2
+  if [ "$again" = first ]; then
+    note_it "* $(date -u +%Y-%m-%dT%H:%M:%SZ) prompt stall stop $uuid · $ptool waited ${pmin}m on a permission prompt · record $rid" || exit 2
+    echo "redispatch $short $rid"; exit 0
+  fi
+  jobs_of=""
+  handoff || exit 2
+  echo "parked $q $short $hid"; exit 0
+fi
 
 case "$status" in
   done|cancelled)

@@ -120,6 +120,27 @@ ok "…named as dead" "$(bash "$TD" check --instance "$B" 2>&1 | grep -c "now: *
 base; rows "f1f10001 $B done idle background 5"; rec; rows "f1f10001 $B done idle background 6"
 ok "a recorded due row an hour older (only <age> moved) stays IDLE" "$(run)" "rc:0 IDLE: finger"
 
+echo "== GUARD: a permission prompt crossing maxPromptMinutes (absent ⇒ 15) is due =="
+prompt() { # <pending call minutes ago>
+  python3 -c 'import json, sys, time
+from datetime import datetime, timezone
+p, t, sid = sys.argv[1], float(sys.argv[2]), sys.argv[3]
+r = json.load(open(p))
+for x in r:
+    if x["sessionId"] == sid: x.update(state="blocked", status="waiting", waitingFor="permission prompt")
+json.dump(r, open(p, "w"))
+ts = datetime.fromtimestamp(time.time() - t * 60, timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+open(sys.argv[4], "a").write(json.dumps({"type": "assistant", "timestamp": ts,
+    "message": {"content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "x"}}]}}) + "\n")' \
+    "$FIXTURE" "$1" "$(u a1a10001)" "$TMP/cfg/projects/p/$(u a1a10001).jsonl"
+}
+base; prompt 5; rec
+ok "a prompt 5 minutes old, recorded, stays IDLE" "$(run)" "rc:0 IDLE: finger"
+rows; prompt 20
+ok "the same prompt at 20 minutes is a DELTA" "$(run)" "rc:1 DELTA: the f"
+ok "…named due as prompt" "$(bash "$TD" check --instance "$B" 2>&1 | grep -c "now: *due $(u a1a10001) prompt$")" 1
+rec; ok "…recorded, the same crossing is IDLE" "$(run)" "rc:0 IDLE: finger"
+
 echo "== NO SESSION: a new line wakes, its repeat defers, 3600 s on it wakes (loopd#480, narrowed by D2) =="
 nosess() { # <what> <mutate>
   base; eval "$2"; GIT -C "$B" add -A && GIT -C "$B" commit -q --allow-empty -m "$1"
