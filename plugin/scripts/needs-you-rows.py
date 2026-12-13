@@ -2,11 +2,13 @@
 block with each `- ` row cut to one line: `#<id>`, glyph, verb, the title at 60 characters, a
 one-clause ask, `Recommend: <answer> — <reason>`, then the reply token. Every other line passes
 unchanged. The full question and its commands stay in the linked task.
+--hidden: stdin is AWAITING.md's rows, stdout the id of each row whose one line hides a recommendation.
 Reasoning: loopd-core task-031. Verified by tests/needs-you-block.test.sh."""
 import re
 import sys
 
 TITLE, ASK, REC = 60, 44, 44
+RAW = re.compile(r"^\S+ \*\*[a-z]+\*\* #(\d+) — (.*)$")
 ROW = re.compile(r"^- (?:#(\d+) )?(\S+) \*\*([a-z]+)\*\* — (.*?)(?: `([a-z]+ \d+)`)?$")
 LINK = re.compile(r"\[(?:\\.|[^\]\\])*\]\([^)\s]*\)")
 HEAD = re.compile(r"^(\[(?:\\.|[^\]\\])*\])(\([^)\s]*\))(?: · (.*))?$")
@@ -53,6 +55,10 @@ def ask_of(trailer: str) -> str:
     return cut(first, ASK - len(more)) + more if first else ""
 
 
+def recs_of(trailer: str) -> list[str]:
+    return [p for inner in PAREN.findall(trailer) for p in re.split(r"; (?=Q\d+ )", inner)]
+
+
 def advice(verb: str, trailer: str, notes: str, deferred: bool, recs: list[str]) -> str:
     if recs:
         m = PART.match(recs[0])
@@ -87,7 +93,7 @@ def compact(line: str, notes: str) -> str:
     title, link, trailer = (head.group(1), head.group(2), head.group(3) or "") if head else ("", "", body)
     deferred = DEFER in trailer
     trailer = trailer.split(DEFER, 1)[0]
-    recs = [p for inner in PAREN.findall(trailer) for p in re.split(r"; (?=Q\d+ )", inner)]
+    recs = recs_of(trailer)
     trailer = PAREN.sub("", trailer)
     design = DESIGN.search(trailer)
     trailer = DESIGN.sub("", trailer)
@@ -109,6 +115,12 @@ def compact(line: str, notes: str) -> str:
 
 
 def main() -> None:
+    if sys.argv[1:] == ["--hidden"]:
+        for line in sys.stdin:
+            m = RAW.match(line.split("\x1e", 1)[0].rstrip("\n"))
+            if m and len(recs_of(m.group(2).split(DEFER, 1)[0])) > 1:
+                print(m.group(1))
+        return
     lines = sys.stdin.read().split("\n")
     out = []
     for n, line in enumerate(lines):

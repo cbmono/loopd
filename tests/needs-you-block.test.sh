@@ -158,6 +158,27 @@ for bad in 'merge | projects/p/tasks/t4.md | x | y' 'prom | projects/p/../p/task
 done
 bash "$R" --instance "$C" --rows-only --extra "$TMP/extra" >/dev/null 2>&1; ok "--extra with --rows-only: exit 5" "$?" 5
 
+echo "-- QA round 1: unlabelled open, hidden recommendation, empty --extra, an answer already queued"
+ctask t6 Unlabelled draft '"Q2: pick? --- yes", "Should we ship this in Q1 of next year?"' ''
+ctask t7 Colours draft '"Q1: colour?", "Q2: drop the old palette?"' "$(blk Q1 'blue — brand')$(blk Q2 'yes — unused since 2025')"
+ctask t8 Retry draft '"Q1: retry?"' "$(blk Q1 'yes — it is idempotent')"
+( cd "$C" && git add -A && git commit -qm round1 )
+bash "$SC/build-awaiting.sh" --instance "$C" >/dev/null 2>&1
+OUT="$(bash "$R" --instance "$C" 2>&1)"
+ok "an unlabelled open question naming Q1 keeps its row" "$(grep -c 'Unlabelled' "$C/.loopd/AWAITING.md"):$(rows "$OUT" | grep -c '\[Unlabelled\]')" "1:1"
+CX="$(rows "$OUT" | sed -n 's/^- #\([0-9]*\) .*\[Colours\].*/\1/p')"; RX="$(rows "$OUT" | sed -n 's/^- #\([0-9]*\) .*\[Retry\].*/\1/p')"
+ok "a row showing one of two recommendations: Q1's shown, Q2's not" "$(rows "$OUT" | grep -c '\[Colours\].*(+1 more) · Recommend: blue — brand'):$(rows "$OUT" | grep -c 'unused since 2025')" "1:0"
+ok "…its id is left out of the all-at-once line, the other rows stay in it" \
+   "$(grep '^All items at once' <<<"$OUT" | grep -oE '[0-9]+' | grep -cx "$CX"):$(grep '^All items at once' <<<"$OUT" | grep -oE '[0-9]+' | grep -cx "$RX")" "0:1"
+ok "…--all-line agrees with the printed line" "All items at once, with the recommendations: \`$(bash "$R" --instance "$C" --all-line)\`" "$(grep '^All items at once' <<<"$OUT")"
+: > "$TMP/empty"
+EOUT="$(bash "$R" --instance "$C" --extra "$TMP/empty" 2>&1)"; RC=$?
+ok "an empty --extra file: the block unchanged, every row keeps its id and token" "$RC:$([ "$EOUT" = "$OUT" ] && echo same || echo differs):$(rows "$EOUT" | grep -vc '^- #[0-9]')" "0:same:0"
+printf 'answer | projects/p/tasks/t8.md Q1 | retry? | yes — it is idempotent\n' > "$TMP/dup"
+DOUT="$(bash "$R" --instance "$C" --extra "$TMP/dup" 2>&1)"; RC=$?
+ok "an --extra answer the queue already holds prints once, under the queue's id" "$RC:$(rows "$DOUT" | grep -c 'retry?'):$(rows "$DOUT" | grep -c .)" "0:1:$(rows "$OUT" | grep -c .)"
+ok "…and the all-at-once line is unchanged" "$(grep '^All items at once' <<<"$DOUT")" "$(grep '^All items at once' <<<"$OUT")"
+
 echo "== the pane parity fixture: write-snapshot.sh and needs-you-block.sh on one AWAITING.md =="
 NP="$(sed -n 's/^const NEEDS_PARITY = //p' "$REPO/plugin/hooks/tests/pane.test.ts")"
 P="$TMP/par"; mkdir -p "$P/.loopd" "$P/projects/alpha/tasks"; echo '{}' > "$P/instance.config.json"; echo '{}' > "$P/.loopd/SNAPSHOT.json"

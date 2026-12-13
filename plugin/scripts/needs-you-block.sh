@@ -2,15 +2,15 @@
 #
 # needs-you-block.sh — THE Needs-you block, printed by whats-up.sh and tick-reap.sh unchanged:
 # AWAITING.md's rows under their stored ids, one line each (needs-you-rows.py), each 🔀 merge row's
-# merge-line.sh line and its `  > ` notes, one line per shared reply, then the all-at-once line. A row
-# whose every Q<n> has left its task's open_questions is left out. --extra <file>: the session's own
-# `<verb> | <target> | <ask> | <recommendation>` lines join the block under ids row-ids.sh maps.
+# merge-line.sh line and `  > ` notes, a line per shared reply, the all-at-once line less a row hiding a
+# recommendation. Out: a row whose every Q<n> left open_questions, no unlabelled one open. --extra <file>:
+# `<verb> | <target> | <ask> | <recommendation>` lines join under ids row-ids.sh maps, less a queued answer.
 # --rows-only: rows and notes alone (a state line otherwise), no gh read, for tick-reap.sh's hash.
 # Exit and text: 0 `ℹ️ **Needs you:**` · 1 `Nothing needs you.` (no row, `_None._`) · 2 `… not an
 # instance root` · 3 `… is not a regular file` / `… cannot be read` · 4 `… queue is off: …`
 # (`awaiting: false`), `… off until the next stamp …` (no file), `… not yet filled …` · 5 usage
 # · `--quiet` with unchanged rows: tick-reap.sh prints nothing (exit 0), with 0 gh reads.
-# core.render `on` with no row left out and no --extra: AWAITING.json's `rendered` (awaiting-core.sh).
+# core.render `on` with no row left out or hiding a recommendation and no --extra: AWAITING.json's `rendered` (awaiting-core.sh).
 #   needs-you-block.sh [--instance DIR] [--rows-only | --all-line | --extra FILE]   tests/needs-you-block.test.sh
 set -uo pipefail
 unset CDPATH
@@ -62,31 +62,36 @@ items="$(awk '/^##[[:space:]].*Awaiting you/ { inblk=1; next }
     print out line }')"
 
 # Answered since the last rebuild
-open_qs() { # <task doc> -> the Q<n> labels still unanswered in its open_questions
+open_qs() { # <task doc> -> the Q<n> labels still unanswered in its open_questions, `-` for an unlabelled one
   bash "$here/fold-answers.sh" --list "$1" open_questions 2>/dev/null \
     | awk '{ t = $0; if (index(t, " --- ")) { sub(/.* --- /, "", t); if (t ~ /[^ ]/) next } }
-           match($0, /^Q[0-9]+:/) { print substr($0, 1, RLENGTH - 1) }'
+           { if (match($0, /^Q[0-9]+:/)) print substr($0, 1, RLENGTH - 1); else print "-" }'
 }
-gone=" "; kept=""; qrow='^[^ ]+ [*][*](answer|grant|do)[*][*] (#([0-9]+) )?— [[][^]]*[]][(](/[^)]*)[)]'
+gone=" "; kept=""; queued=""; qrow='^[^ ]+ [*][*](answer|grant|do)[*][*] (#([0-9]+) )?— [[][^]]*[]][(](/[^)]*)[)]'
 while IFS= read -r it; do
   [ -n "$it" ] || continue
   head="${it%%$'\036'*}"
   if [[ "$head" =~ $qrow ]] && [ -f "${BASH_REMATCH[4]}" ]; then
     rid="${BASH_REMATCH[3]}"; doc="${BASH_REMATCH[4]}"
     named="$(grep -oE '(^|[^[:alnum:]])Q[0-9]+([^[:alnum:]]|$)' <<<"${head#*) · }" | grep -oE 'Q[0-9]+' | sort -u)"
-    if [ -n "$named" ] && open="$(open_qs "$doc")" && [ -z "$(comm -12 <(printf '%s\n' "$named") <(printf '%s\n' "$open" | sort -u))" ]; then
+    if [ -n "$named" ] && open="$(open_qs "$doc")" && ! grep -qx -- - <<<"$open" \
+      && [ -z "$(comm -12 <(printf '%s\n' "$named") <(printf '%s\n' "$open" | sort -u))" ]; then
       gone="$gone${rid:-x} "; continue
     fi
+    [ "${BASH_REMATCH[1]}" != answer ] || queued="$queued$(grep -oE '(^|; |[(])Q[0-9]+(:| recommended: | no recommendation)' <<<"${head#*) · }" \
+      | grep -oE 'Q[0-9]+' | awk -v d="$doc" '{ print d "\t" $0 }')"$'\n'
   fi
   kept="$kept$it"$'\n'
 done <<<"$items"
 items="${kept%$'\n'}"
+hidden=" $(printf '%s\n' "$items" | python3 "$here/needs-you-rows.py" --hidden | tr '\n' ' ')"
+skip="$gone${hidden# }"
 
-all_line() { # the page's all-at-once tokens less every row left out, or nothing under two ids
+all_line() { # the page's all-at-once tokens less every row left out or hiding a recommendation, or nothing under two ids
   local a; a="$(ab_all_at_once .)"
-  [ "$gone" != " " ] || { printf '%s' "$a"; return; }
+  [ "$skip" != " " ] || { printf '%s' "$a"; return; }
   [ -n "$a" ] || return 0
-  awk -v line="$a" -v gone="$gone" 'BEGIN {
+  awk -v line="$a" -v gone="$skip" 'BEGIN {
     g = split(line, grp, "; ")
     for (i = 1; i <= g; i++) {
       w = split(grp[i], t, " "); ids = ""
@@ -101,12 +106,12 @@ all_line() { # the page's all-at-once tokens less every row left out, or nothing
 if [ "$all_only" = yes ]; then all_line; exit 0; fi
 
 # The session's own items
-xrows=""; xset=" "
+xrows=""; xset=" "; xkeys=""
 if [ -n "$extra" ]; then
   xbad() { echo "needs-you-block: --extra line $1: $2" >&2; exit 5; }
   mkdir -p "$AB_ROW_IDS" 2>/dev/null && { [ -e "$AB_ROW_IDS/.gitignore" ] || printf '*\n' > "$AB_ROW_IDS/.gitignore"; } \
     || { echo "needs-you-block: cannot create $AB_ROW_IDS" >&2; exit 3; }
-  xn=0; xkeys=""; xtext=""
+  xn=0; xtext=""
   while IFS= read -r l || [ -n "$l" ]; do
     xn=$((xn + 1)); l="$(tr '\t' ' ' <<<"$l")"; [ -n "${l// /}" ] || continue
     IFS='|' read -r v tg ask rec <<<"$l"
@@ -131,6 +136,7 @@ if [ -n "$extra" ]; then
     elif [ "$v" != do ]; then xbad "$xn" "$v needs a document"
     fi
     [ "$v" = do ] && [ "$rel" = - ] && lb="$ask"
+    [ "$v" != answer ] || ! grep -qxF "$(pwd -P)$rel"$'\t'"$lb" <<<"$queued" || continue
     case "$rec" in
       "") r="no recommendation" ;;
       [Nn]one|[Nn]one\ *) r="${rec#[Nn]one}"; r="${r# }"; r="${r#— }"; r="no recommendation${r:+ — $r}" ;;
@@ -139,6 +145,8 @@ if [ -n "$extra" ]; then
     xkeys="$xkeys$v"$'\t'"$rel"$'\t'"$(printf '%s' "$lb" | tr '\n' ' ')"$'\n'
     xtext="$xtext$g"$'\t'"$v"$'\t'"$link${lb:+$([ "$v" = do ] && [ "$rel" = - ] || printf '%s: ' "$lb")}${ask//\(/\\(}"$'\t'"${r//\)/}"$'\n'
   done < "$extra"
+fi
+if [ -n "$xkeys" ]; then
   lockd="$AB_ROW_IDS/lock"; locked=""
   for _w in $(seq 1 50); do mkdir "$lockd" 2>/dev/null && { locked=1; break; }; sleep 0.1; done
   [ -n "$locked" ] || { echo "needs-you-block: the row-id map is locked: $lockd" >&2; exit 3; }
@@ -167,7 +175,7 @@ fi
 [ -n "$items$xrows" ] || { echo "Nothing needs you."; exit 1; }
 
 json="${f%.md}.json"
-if [ "$rows_only" = no ] && [ "$gone" = " " ] && [ -z "$extra" ] && [ -f "$json" ] && [ ! "$f" -nt "$json" ] && grep -q '"renderer": "core"' "$json"; then
+if [ "$rows_only" = no ] && [ "$skip" = " " ] && [ -z "$extra" ] && [ -f "$json" ] && [ ! "$f" -nt "$json" ] && grep -q '"renderer": "core"' "$json"; then
   core="$(python3 -c '
 import json, sys
 try: d = json.load(open(sys.argv[1], encoding="utf-8"))
