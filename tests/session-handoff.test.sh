@@ -648,7 +648,9 @@ mk "$TT" in-review "$U9"; sed -i.bak "s#^status: in-review\$#status: in-review\n
 ( cd "$B" && bash "$SESS" remember "$B" "$U9" )
 outage() { job "$U9" "$ENF"; solo blocked 1791557000040; one "$TT" >/dev/null; }
 ok "no interrupted round: not owed" "$(ir "$TT")" "not-owed no-interrupted-round rc=1"
-outage; : > "$TMP/calls"
+outage; : > "$TMP/calls"; mkdir -p "$TMP/other-profile"
+ok "recorded under another profile: unknown, nothing launched or counted" \
+   "$(CLAUDE_CONFIG_DIR="$TMP/other-profile" ir "$TT"):$(grep -c '^resume ' "$TMP/calls"):$(grep -c '^stall_count:' "$TT")" "rc=2:0:0"
 ok "tick 1: the interrupted round resumed by its full id" "$(ir "$TT"):$(cnt "$TMP/calls" "resume $U9 The tick stopped this session: its round ended on a Claude API or network error.")" "woke $U9 rc=0:1"
 ok "…the tagged note and the count written" \
    "$(grep -c "woke $U9 for interrupted round" "$TT"):$(bash "$REPO/plugin/scripts/stall-counter.sh" status "$TT" | cut -d' ' -f1,3)" "1:stall_count=1 last_blocker=transport"
@@ -664,6 +666,11 @@ outage
 ok "an interrupted qa-reviewer round is not resumed" "$(ir "$TT")" "not-owed qa-reviewer rc=1"
 sed -i.bak 's/^status: in-review$/status: done/' "$TT"
 ok "nor one on a done task" "$(ir "$TT")" "not-owed task-done rc=1"
+ok "step 4 calls it in one line, before the listing save" \
+   "$(awk '/scripts\/interrupted-round.sh <task-path>/ { a = NR } /Save the session listing once/ { b = NR } END { print (a && a < b) }' "$S4")" 1
+ok "…its stalled-resume check records the same blocker" "$(cnt "$S4" '(`transport` after a `for interrupted round` note)')" 1
+ok "…and the standing grant names the stop, in step 4 and the seed" \
+   "$(cnt "$S4" "lists the human's jobs or only the CLI's transport error, is the tick's"):$(cnt "$REPO/plugin/seed/CLAUDE.md" 'or found only a transport error')" 1:1
 printf '%s\n' "$CFG0" > "$B/instance.config.json"; rm -f "$TT" "$TT.bak"; all_blocked
 
 echo "== not its case, and unknown =="

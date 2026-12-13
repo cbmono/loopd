@@ -72,7 +72,8 @@ case "$status" in done|cancelled|blocked) echo "not-owed task-$status"; exit 1 ;
 state="$(bash "$SESS" state "$sid" 2>/dev/null)" || exit 2
 case "$state" in stopped|done) ;; *) echo "not-owed session-$state"; exit 1 ;; esac
 [ -d "$wt" ] || { echo "interrupted-round: no worktree: $wt" >&2; exit 2; }
-[ "$(bash "$SESS" profile-of "$root" "$sid" 2>/dev/null)" = "$(bash "$SESS" profile 2>/dev/null)" ] \
+pof="$(bash "$SESS" profile-of "$root" "$sid" 2>/dev/null)"
+[ -z "$pof" ] || [ "$pof" = "$(bash "$SESS" profile 2>/dev/null)" ] \
   || { echo "interrupted-round: $sid was recorded under another profile" >&2; exit 2; }
 if [ "$counted" = - ]; then
   bash "$HERE/stall-counter.sh" record "$task" --blocker transport --note "* $(now) transport stall counted $uuid" >/dev/null
