@@ -1,22 +1,24 @@
 #!/usr/bin/env bash
 # prompt-stall.sh — stop a session waiting past maxPromptMinutes (absent ⇒ 15; 0 off) on a permission prompt.
-#   prompt-stall.sh <task-doc> [--dry-run]               the task's `session:` -> `redispatch <uuid> <tool> <id>`
-#     (stall count 1: resume it once) | `parked Q<n> <uuid> <tool> <id>` (one `do` entry, status kept)
-#   prompt-stall.sh --qa <session> <task-doc> [--dry-run] -> `stopped-qa <uuid> <tool> <id>`: stop and note only
-#   prompt-stall.sh --owed <task-doc>                     -> `owed <uuid> <id>`, `answer: …`; stall count reset
-# The call and its allow rule go only to the ignored .loopd/.prompts/<id>.txt. Exit 0 acted · 1 nothing
-# (`skip|not-prompt|not-owed <why>`, `would-stop …`) · 2 unknown or a write failed · 3 the stop did not
-# land, nothing written. Reasoning: step-4-advance.md. Tests: tests/prompt-stall.test.sh.
+#   prompt-stall.sh <task-doc>  -> what `--role`, `--qa` (each PR head's newest QA session) and `--owed` acted on
+#   --role <task-doc> [--dry-run]           `redispatch <uuid> <tool> <id>` (stall count 1) | `parked Q<n> …`
+#   --qa <session> <task-doc> [--dry-run]   `stopped-qa <uuid> <tool> <id>`: stop and note only
+#   --owed <task-doc>                       `owed <uuid> <id>` once its `do` entry is answered; count reset
+# `redispatch`/`owed` add `message:` (the resume's) and `tag:` (its note's suffix). The call and its rule go
+# only to the ignored .loopd/.prompts/<id>.txt. Exit 0 acted · 1 nothing (`skip|not-prompt|not-owed <why>`,
+# `would-stop`) · 2 unknown or a write failed · 3 a stop did not land, nothing written. Reasoning:
+# step-4-advance.md. Tests: tests/prompt-stall.test.sh.
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-usage() { sed -n '2,9p' "$0" >&2; exit 2; }
+usage() { sed -n '2,10p' "$0" >&2; exit 2; }
 
-mode=role; task=""; qsid=""; dry=0; projects=()
+mode=all; task=""; qsid=""; dry=0; projects=()
 while [ $# -gt 0 ]; do
   case "$1" in
     --qa) [ $# -ge 2 ] || usage; mode=qa; qsid="$2"; shift 2 ;;
     --owed) mode=owed; shift ;;
+    --role) mode=role; shift ;;
     --dry-run) dry=1; shift ;;
     --projects-dir) [ $# -ge 2 ] || usage; projects=(--projects-dir "$2"); shift 2 ;;
     -*) usage ;;
@@ -29,6 +31,22 @@ command -v python3 >/dev/null 2>&1 || { echo "prompt-stall: python3 is required"
 root="$(cd "$(dirname "$task")/../../.." 2>/dev/null && pwd)"
 [ -n "$root" ] && [ -f "$root/instance.config.json" ] || { echo "prompt-stall: $task is not in a bundle" >&2; exit 2; }
 store="$root/$AB_PROMPTS"
+
+if [ "$mode" = all ]; then
+  rcs=""
+  each() { local o r; o="$(bash "$0" "$@" ${projects[@]+"${projects[@]}"})"; r=$?; rcs="$rcs $r"
+    [ "$r" = 1 ] || [ -z "$o" ] || printf '%s\n' "$o"; }
+  each --role "$task"
+  while read -r u; do
+    h="$(U="$u" awk '$1 == ENVIRON["U"] && $2 == "OPEN" { print $3; exit }' "$root/$AB_TICK_START/heads" 2>/dev/null)"
+    [[ "$h" =~ ^[0-9a-f]{40}$ ]] || continue
+    IFS=/ read -r _ o r _ n <<<"${u#https://}"
+    q="$(bash "$HERE/qa-dispatch.sh" latest --repo "$o/$r" --pr "$n" --head "$h" --instance "$root" 2>/dev/null)" && each --qa "$q" "$task"
+  done <<<"$(awk '/^---[[:space:]]*$/ { fm++; if (fm == 2) exit; next } fm == 1 && /^[A-Za-z_][A-Za-z0-9_-]*:/ { inpr = ($0 ~ /^pr:/) }
+      fm == 1 && inpr' "$task" | grep -oE 'https://[^] ,"'"'"']+/pull/[0-9]+' | sort -u)"
+  each --owed "$task"
+  case "$rcs " in *" 3 "*) exit 3 ;; *" 2 "*) exit 2 ;; *" 0 "*) exit 0 ;; *) exit 1 ;; esac
+fi
 
 fmval() { awk -v k="$1" 'NR == 1 && $0 != "---" { exit } /^---$/ { n++; if (n == 2) exit; next }
   n == 1 && index($0, k ":") == 1 { sub(/^[^:]*:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, ""); gsub(/["\047 ]/, ""); print; exit }' "$task"; }
@@ -60,7 +78,9 @@ for e in qs.splitlines():
     if body.startswith(q + ": do: prompt stall " + pid + " "):
         _, sep, ans = body.rpartition(" --- ")
         if sep and ans.strip():
-            print("owed %s %s" % (uuid, pid)); print("answer: " + ans.strip()); print("tag: for prompt stall " + pid)
+            print("owed %s %s" % (uuid, pid))
+            print("message: The human answered prompt stall %s: %s. Carry on with this task." % (pid, ans.strip()))
+            print("tag: for prompt stall " + pid)
             sys.exit(0)
 print("not-owed unanswered"); sys.exit(1)
 PY
@@ -161,7 +181,9 @@ count="$(printf '%s\n' "$count" | sed -n 's/^[A-Z]*  stall \([0-9][0-9]*\)\/.*/\
 [ $rc -le 1 ] && [[ "$count" =~ ^[0-9]+$ ]] || { echo "prompt-stall: stall-counter.sh could not count $task" >&2; exit 2; }
 if [ "$count" = 1 ]; then
   write_doc "$note · count 1 · redispatch" || exit 2
-  echo "redispatch $uuid $tool $id"; exit 0
+  echo "redispatch $uuid $tool $id"
+  echo "message: The tick stopped this session: a $tool call waited past maxPromptMinutes on a permission prompt (prompt stall $id). Read files with the Read tool and call each script as one command per call by its absolute path, then carry on with this task."
+  echo "tag: for prompt stall $id"; exit 0
 fi
 qn="$( { lists; sed -n 's/^### \(Q[0-9][0-9]*\)[[:space:]]*$/\1:/p' "$task"; } 2>/dev/null \
       | grep -oE '(^|[^A-Za-z0-9])Q[0-9]+:' | grep -oE '[0-9]+' | sort -n | tail -n 1)"

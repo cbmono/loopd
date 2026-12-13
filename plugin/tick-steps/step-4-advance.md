@@ -77,8 +77,7 @@ Skip another owner's project: core gate 3.
    (`CONVENTIONS.md`); the figure is the human's to read (`docs/pm-design.md#step-3-background`).
 
    **A `blocked` session whose round is RECORDED is the tick's to stop.** The CLI also
-   calls a session `blocked` when its turn ENDED with a message addressed to the human
-   (measured on 2.1.296: nearly every round whose criteria owe a merge or an answer).
+   calls a session `blocked` when its turn ENDED with a message addressed to the human.
    **After** the advance above has written what the agent reported — a `check-dispatch.sh`
    4 that advance fixes reads 0 — run, for each such task:
 
@@ -104,8 +103,7 @@ Skip another owner's project: core gate 3.
      count that round twice. Nothing owed ⇒ stop only; nothing reaches `AWAITING.md`.
    - **`unrecorded <uuid> check-dispatch=<n>`** — the human gate, as before: surface it,
      and this is the only `blocked` that puts a `claude stop` in `AWAITING.md`.
-   - **`prompt <uuid> needs`** — the round ended listing what it needs from the human
-     (measured on 2.1.303: "review, apply and merge terraform#866; re-login SSO …").
+   - **`prompt <uuid> needs`** — the round ended listing what it needs from the human.
      **Hand it off, never attach:**
      `${CLAUDE_PLUGIN_ROOT}/scripts/session-handoff.sh <task-path>`. The agent's text goes
      only to the ignored `.loopd/.handoffs/<id>.txt`, which `AWAITING.md` renders as one
@@ -122,8 +120,7 @@ Skip another owner's project: core gate 3.
      was resumed with or the answered chore its session filed: no entry, one `needs not filed again` note, the session stopped.
    - **`prompt <uuid> <why>`, any other why** — a `waitingFor` prompt, or nothing shows
      its turn ended. Never stopped by the tick: surface it as `claude attach <the UUID's
-     first field>` to answer it. A stalled resume (below) is checked first, and so is a
-     **prompt stall** (below): only a `permission prompt` past `maxPromptMinutes` is the tick's.
+     first field>` to answer it — but a prompt stall (below). A stalled resume is checked first.
    - **`not-blocked <state>`** — the rows above apply. **Exit 2** — unknown: change nothing.
 
    **A hand-off closes on evidence before the human answers it.** Once per tick, after step
@@ -174,37 +171,9 @@ Skip another owner's project: core gate 3.
    the round to end. Any other answer owes no round. At most one per task: a later late
    concern waits for the owner.
 
-   **A PROMPT STALL is the tick's to stop — a permission prompt only.** A session `blocked`
-   on `waitingFor: "permission prompt"` whose pending call is older than `maxPromptMinutes`
-   (absent ⇒ 15; `0` off) waits on a call matching no allow rule, and nobody answers it.
-   `prompt-stall.sh` owns the stop, its check, the count, the note and the `do` entry; the
-   tick only spawns. Any other `waitingFor` (a login, a startup dialog) keeps the row above.
-   Run, for each open task with a `session:`:
-
-   ```bash
-   ${CLAUDE_PLUGIN_ROOT}/scripts/prompt-stall.sh <task-path>
-   ```
-
-   - **`redispatch <uuid> <tool> <id>`** — stopped and counted once: resume it by the three
-     calls below with `The tick stopped this session: a <tool> call waited past
-     maxPromptMinutes on a permission prompt (prompt stall <id>). Read files with the Read
-     tool and call each script as one command per call by its absolute path, then carry on
-     with this task.`, and write the `woke`/`resumed` note as `woke <uuid> for prompt stall <id>`.
-   - **`parked Q<n> <uuid> <tool> <id>`** — the second stall: one `Q<n>: do: prompt stall
-     <id>` entry, the status kept, nothing escalated. Resume nothing.
-   - **`stop-failed <short>`** (exit 3) — nothing written; report it, the next tick retries.
-   - **Exit 1** (`skip …`, `not-prompt …`; DRY RUN adds `--dry-run` and gets `would-stop`) or
-     **2** — change nothing.
-
-   For a `qa-reviewer` session, `${CLAUDE_PLUGIN_ROOT}/scripts/qa-dispatch.sh latest --repo
-   <o>/<n> --pr <n> --head <sha>` prints the newest one at the PR's head; run
-   `prompt-stall.sh --qa <that session> <task-path>`: **`stopped-qa …`** means stopped and
-   noted only — `review-next.sh` then reads it `gone` and owes the rerun, and its second
-   no-verdict session is the `qa rerun` `do` entry, as for any QA session. **An answered
-   prompt-stall `do` entry owes one round:** `prompt-stall.sh --owed <task-path>` prints
-   `owed <uuid> <id>` and `answer: <text>` and resets the stall count; resume it with `The
-   human answered prompt stall <id>: <text>. Carry on with this task.` and write `woke
-   <uuid> for prompt stall <id>`. Exit 1 — nothing owed.
+   **A PROMPT STALL is the tick's** (`maxPromptMinutes`, absent ⇒ 15): per open task run
+   `${CLAUDE_PLUGIN_ROOT}/scripts/prompt-stall.sh <task-path>`; resume each `message:` by the
+   three calls below, noting `woke <uuid> ` and its `tag:` text.
 
    **Save the session listing once, after the stop and resume sweep above** —
    `${CLAUDE_PLUGIN_ROOT}/scripts/agent-sessions.sh save <bundle root>` writes one `claude agents`
@@ -250,14 +219,12 @@ Skip another owner's project: core gate 3.
    resumed round inherits the last one's elapsed time); it is a no-op on an unarmed
    bundle, and it leaves a `halt` or `gate` on that id standing until `control.sh clear`.
    The resume itself takes nothing else: the session keeps the agent, model, permission mode and add-dir it
-   was spawned with, and passing any of them starts a COPY under a new id (measured on
-   2.1.296). Its `--effort` is one of those saved options: a flag-free wake of a stopped
-   session ran at the spawn's level, and a copy ran at the model default (2.1.310). `full` runs on every recorded value, so a task
+   was spawned with, and passing any of them starts a COPY under a new id. Its `--effort` is one of those saved options: a flag-free wake of a stopped
+   session ran at the spawn's level, and a copy ran at the model default. `full` runs on every recorded value, so a task
    dispatched before step 3 recorded the full id — its `session:` still the short
    one — is resolved before any resume. **`--resume` takes the FULL session id, never the
    short one**: a short id is a picker search term, the picker finds "No sessions match",
-   and a `--bg` session parks `blocked` on it with no turn taken (three times on
-   2026-10-08/09). **A non-zero `full` is neither a resume nor a re-dispatch**: exit 1
+   and a `--bg` session parks `blocked` on it with no turn taken. **A non-zero `full` is neither a resume nor a re-dispatch**: exit 1
    (more than one match) or 2 (none, or unknown) on an `in-progress` task runs
    `${CLAUDE_PLUGIN_ROOT}/scripts/park-session.sh advance <task-doc>`, which answers
    **`ready`**: run `park-session.sh ready <task-doc>` (PR ready, `pr:`, `in-review`);

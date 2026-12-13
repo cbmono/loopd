@@ -955,7 +955,8 @@ started a copy as 277e00db` — every round after the first ran as a copy, and t
 original's process stayed behind in the worktree — while a **flag-free** resume printed
 `note: woke session <short> with its saved options (…)` and `backgrounded · <short>`,
 kept the id, and reset the row's `startedAt` to the resume time (1792089555834 →
-1792141798653). That reset is what keeps `stalled` right on a `woke` session, whose
+1792141798653). The `--effort` is one of those saved options: on 2.1.310 a flag-free wake of a
+stopped session ran at the spawn's level, and a copy ran at the model default. That reset is what keeps `stalled` right on a `woke` session, whose
 transcript still holds every earlier round. So the resume carries no flags, and
 `agent-sessions.sh resume-id` reads the `backgrounded` line to tell the two apart. `agent-sessions.sh full` refuses on zero or two matches rather
 than taking the first, which is what `state` does. **So step 3 records the full id in

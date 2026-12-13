@@ -105,28 +105,30 @@ rm -rf "$PD/p/$U1"
 echo "== prompt-stall.sh: stop, record, resume once =="
 { use 25 t0 Read x; result t0; use 20 t1 Bash "$SECRET"; } | transcript "$U1"
 agents blocked "permission prompt"; : > "$TMP/calls"; cp "$T" "$TMP/before.md"
-run "$T" --dry-run; ok "DRY RUN ⇒ would-stop, exit 1" "$RC:${OUT%% *}" "1:would-stop"
+run --role "$T" --dry-run; ok "DRY RUN ⇒ would-stop, exit 1" "$RC:${OUT%% *}" "1:would-stop"
 ok "…no stop, no write" "$(calls):$(yn cmp -s "$T" "$TMP/before.md")" "0:yes"
-STUB_NOSTOP=1 run "$T"; ok "a stop that did not land ⇒ exit 3" "$RC:$OUT" "3:stop-failed a1a1a1a1"
+STUB_NOSTOP=1 run --role "$T"; ok "a stop that did not land ⇒ exit 3" "$RC:$OUT" "3:stop-failed a1a1a1a1"
 ok "…writes nothing" "$(yn cmp -s "$T" "$TMP/before.md"):$(yn test -e "$B/.loopd/.prompts")" "yes:no"
 agents blocked "permission prompt" 5
 agents blocked "permission prompt"
 use 5 t1 Bash "$SECRET" | transcript "$U1"; : > "$TMP/calls"
-run "$T"; ok "5 minutes ⇒ left alone" "$RC:${OUT% *}:$(calls)" "1:not-prompt under-limit:0"
+run --role "$T"; ok "5 minutes ⇒ left alone" "$RC:${OUT% *}:$(calls)" "1:not-prompt under-limit:0"
 { use 25 t0 Read x; result t0; use 20 t1 Bash "$SECRET"; } | transcript "$U1"
-run "$T"; ok "20 minutes ⇒ stopped, redispatch" "$RC:${OUT% *}" "0:redispatch $U1 Bash"
+run --role "$T"; L1="$(head -n 1 <<<"$OUT")"; ok "20 minutes ⇒ stopped, redispatch" "$RC:${L1% *}" "0:redispatch $U1 Bash"
+ok "…with the resume's message naming the tool, and its tag" \
+  "$(grep -c '^message: The tick stopped this session: a Bash call waited past maxPromptMinutes on a permission prompt (prompt stall ' <<<"$OUT"):$(grep -c "^tag: for prompt stall ${L1##* }$" <<<"$OUT")" "1:1"
 ok "…one claude stop" "$(calls)" 1
 ok "…a note naming the tool, count 1" "$(grep -c "prompt stall stop $U1 · Bash waited 20m on a permission prompt · record .* · count 1 · redispatch" "$T")" 1
 ok "…stall_count 1, status kept" "$(grep -c '^stall_count: 1' "$T"):$(grep -c '^status: in-progress' "$T")" "1:1"
 ok "…the command is only in the ignored record" "$(grep -c PROMPTSTALLMARK "$T"):$(rec | grep -c PROMPTSTALLMARK)" "0:1"
 ok "…which git ignores" "$(yn git -C "$B" check-ignore -q "$B/.loopd/.prompts/x.txt")" yes
 ok "…a compound call gets no rule" "$(rec | grep -c '^rule: no rule matches: rewrite as one command per call$')" 1
-run "$T"; ok "run again ⇒ the stopped session is not acted on" "$RC:$OUT:$(calls)" "1:not-prompt stopped:1"
+run --role "$T"; ok "run again ⇒ the stopped session is not acted on" "$RC:$OUT:$(calls)" "1:not-prompt stopped:1"
 
 echo "== a second stall in the round parks one do entry =="
 agents blocked "permission prompt"; rm -f "$B/.loopd/.prompts/"*.txt
 { use 25 t0 Read x; result t0; use 20 t3 Bash "ls /tmp"; } | transcript "$U1"
-run "$T"; ok "second stall ⇒ parked Q1" "$RC:${OUT% *}" "0:parked Q1 $U1 Bash"
+run --role "$T"; ok "second stall ⇒ parked Q1" "$RC:${OUT% *}" "0:parked Q1 $U1 Bash"
 ID="${OUT##* }"
 ok "…one do entry naming the record" "$(bash "$REPO/plugin/scripts/fold-answers.sh" --list "$T" open_questions | grep -c "^Q1: do: prompt stall $ID — a Bash call .* .loopd/.prompts/$ID.txt")" 1
 ok "…its ### Q1 block" "$(grep -c '^### Q1$' "$T")" 1
@@ -139,26 +141,27 @@ bash "$REPO/plugin/scripts/build-awaiting.sh" --instance "$B" >/dev/null 2>&1
 ok "…AWAITING.md shows it as one do row, no command text" \
   "$(grep -c "👉.*do.*prompt stall $ID" "$B/.loopd/AWAITING.md"):$(grep -c PROMPTSTALLMARK "$B/.loopd/AWAITING.md")" "1:0"
 agents blocked "permission prompt"
-run "$T"; ok "an open do entry ⇒ skip" "$RC:$OUT" "1:skip hand-off-open"
+run --role "$T"; ok "an open do entry ⇒ skip" "$RC:$OUT" "1:skip hand-off-open"
 
 echo "== the answered do row owes one round =="
 agents stopped -
 run --owed "$T"; ok "unanswered ⇒ not owed" "$RC:$OUT" "1:not-owed unanswered"
 sed -i.bak "s|^  - \"Q1: do: prompt stall $ID \(.*\)\"$|  - \"Q1: do: prompt stall $ID \1 --- done\"|" "$T"
 sed -i.bak "s|^open_questions: \[\"Q1: do: prompt stall $ID \(.*\)\"\]$|open_questions: [\"Q1: do: prompt stall $ID \1 --- done\"]|" "$T"
-run --owed "$T"; ok "answered ⇒ owed, with the answer" "$RC:$(head -n 1 <<<"$OUT"):$(sed -n 2p <<<"$OUT")" "0:owed $U1 $ID:answer: done"
+run --owed "$T"; ok "answered ⇒ owed, the answer in its message" "$RC:$(head -n 1 <<<"$OUT"):$(sed -n 2p <<<"$OUT")" \
+  "0:owed $U1 $ID:message: The human answered prompt stall $ID: done. Carry on with this task."
 ok "…stall count reset" "$(grep -c '^stall_count: 0' "$T")" 1
 printf '* 2026-12-13T12:00:00Z woke %s for prompt stall %s\n' "$U1" "$ID" >> "$T"
 run --owed "$T"; ok "once resumed ⇒ not owed again" "$RC:$OUT" "1:not-owed already-resumed"
 
 echo "== skips: blocked, maxPromptMinutes 0 =="
 task blocked; agents blocked "permission prompt"; use 20 t1 Bash x | transcript "$U1"
-run "$T"; ok "a blocked task ⇒ skip" "$RC:$OUT" "1:skip task-blocked"
+run --role "$T"; ok "a blocked task ⇒ skip" "$RC:$OUT" "1:skip task-blocked"
 task in-progress; config ', "maxPromptMinutes": 0'; : > "$TMP/calls"
-run "$T"; ok "maxPromptMinutes: 0 ⇒ acts on none" "$RC:$OUT:$(calls)" "1:not-prompt off:0"
+run --role "$T"; ok "maxPromptMinutes: 0 ⇒ acts on none" "$RC:$OUT:$(calls)" "1:not-prompt off:0"
 config ', "defaultOwner": "example-user-008"'; printf '{ "ownerGithubUser": "example-user-007" }\n' > "$B/instance.config.local.json"
 cp "$T" "$TMP/before.md"
-run "$T"; ok "another owner's task ⇒ skip, no stop, no write" "$RC:$OUT:$(calls):$(yn cmp -s "$T" "$TMP/before.md")" "1:skip other-owner:0:yes"
+run --role "$T"; ok "another owner's task ⇒ skip, no stop, no write" "$RC:$OUT:$(calls):$(yn cmp -s "$T" "$TMP/before.md")" "1:skip other-owner:0:yes"
 rm -f "$B/instance.config.local.json"; config
 
 echo "== QA: stop and note only, and the latest-session read =="
@@ -172,6 +175,19 @@ H=0123456789abcdef0123456789abcdef01234567
 mkdir -p "$B/.loopd/.qa-dispatch"; printf '%s %s 1\n%s %s 2\n' "$H" "$U1" "$H" "$U2" > "$B/.loopd/.qa-dispatch/sessions"
 V="$(bash "$QD" latest --repo acme/w --pr 7 --head "$H" --instance "$B")"; ok "qa-dispatch.sh latest ⇒ the newest at the head" "$?:$V" "0:$U2"
 bash "$QD" latest --repo acme/w --pr 7 --head "${H%?}8" --instance "$B" >/dev/null 2>&1; ok "…none at another head ⇒ exit 1" "$?" 1
+
+echo "== one call per task: its role session, each PR head's QA session, and nothing else =="
+task in-progress; sed -i.bak "s|^open_questions: \[\]|pr: [\"https://github.com/acme/w/pull/7\"]\nopen_questions: []|" "$T"
+mkdir -p "$B/.loopd/.tick-start"; printf 'https://github.com/acme/w/pull/7 OPEN %s\n' "$H" > "$B/.loopd/.tick-start/heads"
+printf '[%s,%s]\n' "$(agents blocked "permission prompt" "$U1"; cat "$TMP/agents.json" | tr -d '[]\n')" \
+  "$(agents blocked "permission prompt" "$U2"; cat "$TMP/agents.json" | tr -d '[]\n')" > "$TMP/both.json"
+mv "$TMP/both.json" "$TMP/agents.json"
+use 20 t9 Bash "ls /tmp" | transcript "$U1"; use 20 q9 Bash "ls /var" | transcript "$U2"; : > "$TMP/calls"
+OUT="$(bash "$PS" "$T" --projects-dir "$PD" 2>/dev/null)"; RC=$?
+ok "both sessions stopped in one call" "$RC:$(calls):$(grep -c '^redispatch ' <<<"$OUT"):$(grep -c "^stopped-qa $U2 " <<<"$OUT")" "0:2:1:1"
+ok "…and no line for what it left alone" "$(grep -c '^not-\|^skip' <<<"$OUT")" 0
+OUT="$(bash "$PS" "$T" --projects-dir "$PD" 2>/dev/null)"; RC=$?
+ok "nothing left ⇒ exit 1, silent" "$RC:$OUT" "1:"
 
 echo "== no command text in any tracked file =="
 ok "git sees no file holding it" "$(git -C "$B" add -A >/dev/null 2>&1; git -C "$B" grep --cached -c PROMPTSTALLMARK | wc -l | tr -d ' ')" 0
