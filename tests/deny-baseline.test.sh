@@ -1506,6 +1506,28 @@ ok "…newline"                                  "$(tick "$TSPN '$YGB' < /dev/nu
 ok "eval on the init script is refused to a role agent" \
    "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "eval /opt/$PN/scripts/init-bundle.sh $INSTROOT")" "$G"
 ok "…and to the tick"                          "$(tick "eval /opt/$PN/scripts/init-bundle.sh $INSTROOT")" "$G"
+
+echo "== yolo_promote: the top-level tick's anchored spawn and resume may name the promote script (task-044)"
+P=deny:yolo_promote
+YPS='run plugin-yolo/scripts/yolo-promote.sh --core /opt/loopd a.md'
+YPB='Grounding: yolo-promote.sh $HOME `x` {a,b} *.sh x? [ab]'
+YPR="/opt/loopd-yolo/scripts/yolo-promote.sh --core /opt/loopd a.md"
+YPC='Fix.
+| commit-as.sh project-manager x |
+| bash |'
+got=""
+for pre in "$TSPN" "$TRSM"; do
+  got="$got$(tick "$pre '$YPS' < /dev/null")|$(tick "$pre 'Fix.${NL}$YPB'")|$(tick "$pre 'Fix.${NL}| $YPS | x |'")|"
+done
+ok "the tick's spawn and resume naming the promote script pass: in the stage, on a line beside expansions, in a cell" \
+   "$got" "allow|allow|allow|allow|allow|allow|"
+ok "…and a brief piping commit-as.sh project-manager into an interpreter cell" \
+   "$(tick "$TSPN '$YPC' < /dev/null")|$(tick "$TRSM '$YPC'")" "allow|allow"
+ok "a role agent's identical spawn is refused" "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "$TSPN '$YPB' < /dev/null")" "$P"
+ok "…a project-manager with an agent_id"      "$(verdict_role "$INSTROOT" "$PN:project-manager" "$TSPN '$YPB' < /dev/null")" "$P"
+ok "…the tick's spawn with the brief double-quoted" "$(tick "$TSPN \"$YPB\" < /dev/null")" "$P"
+ok "…a stage after the brief running the promote script: &&" "$(tick "$TSPN '$YPS' && $YPR")" "$P"
+ok "…newline"                                  "$(tick "$TSPN '$YPS' < /dev/null${NL}$YPR")" "$P"
 rm -rf "$INSTROOT/projects/p18" "$WTREE/sub18" "$WORK/wt-link18"
 rm -f "$MARKER"
 

@@ -1992,7 +1992,8 @@ EOF
 # interpreter word past any wrapper is refused. A script file the
 # agent writes and runs is not read: the permit still bounds that to a draft the tick would promote.
 # NARROW ENOUGH TO KEEP: a stage whose command runs nothing it is handed (`_yp_inert`) passes, and
-# so do `commit-as.sh human` and any other literal role with no added `ready` in the paths it names.
+# so do `commit-as.sh human` and any other literal role with no added `ready` in the paths it names,
+# and the top-level tick's anchored spawn or resume, whose brief is data (`_tick_spawn_exempt`, task-044).
 _yp_inert() { # <stage> -> 0 when its command word runs nothing it is handed
   local c w sub="" skip=0
   tokens_of "$1" | grep -qE '^[A-Za-z_][A-Za-z0-9_]*=' && return 1
@@ -2116,6 +2117,7 @@ EOT
 rule_yolo_promote() {
   local text stage s w role first after tick=0 pm=0 want="" runs named=0 piped pend=0 depth=0 split=q
   case "${1//[\"\'\\]/}" in *yolo-promote.sh*|*commit-as.sh*) ;; *) return 1 ;; esac
+  _tick_spawn_exempt "$1" && return 1
   local pre='^[[:space:]]*((env|nohup|command|exec|time|nice|xargs)[[:space:]]+)*((bash|sh|zsh|dash|ksh)[[:space:]]+(-[abd-z]+[[:space:]]+)*)?((/|~/|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/)[^=!{}()$`;&|<>*?]*/|[A-Za-z0-9._-]+/([A-Za-z0-9._/-]*/)?)?$'
   text="$(_yp_text "$1" q)"; runs="$(_yp_runs "$text")"
   [ "$runs" = 0 ] || { split=""; text="$(_yp_text "$1")"; runs="$(_yp_runs "$text")"; }
