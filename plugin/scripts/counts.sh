@@ -7,8 +7,8 @@
 #                           unknown), CNT_QUEUE (on|off|unreadable) and
 #                           CNT_TASKS (`<word> TAB <json task path>` lines, or `?`) and
 #                           CNT_STATUS (the same, `in-progress`/`in-review`, or `?`)
-#                           CNT_IN_SESSION (in-session Agent-tool subagents whose transcript
-#                           moved lately, never `?`) and CNT_IN_SESSION_ROWS (`<agentType>
+#                           CNT_IN_SESSION (in-session Agent-tool subagents whose newest
+#                           transcript entry is recent, never `?`) and CNT_IN_SESSION_ROWS (`<agentType>
 #                           TAB <description>` lines) — DISPLAY ONLY, kept out of CNT_WORKING
 #   ab_need_you <root> [-] prints CNT_NEED_YOU: one per AWAITING.md row, a run of one project's
 #                           `review` rows on `D<n>:` decisions once, as register.ts collapses
