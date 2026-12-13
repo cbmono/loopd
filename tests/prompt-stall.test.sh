@@ -163,6 +163,9 @@ config ', "defaultOwner": "example-user-008"'; printf '{ "ownerGithubUser": "exa
 cp "$T" "$TMP/before.md"
 run --role "$T"; ok "another owner's task ⇒ skip, no stop, no write" "$RC:$OUT:$(calls):$(yn cmp -s "$T" "$TMP/before.md")" "1:skip other-owner:0:yes"
 rm -f "$B/instance.config.local.json"; config
+mkdir -p "$TMP/loose" "$B/.loopd/.sessions/profiles"; chmod 777 "$TMP/loose"; printf '%s\n' "$TMP/loose" > "$B/.loopd/.sessions/profiles/$U1"
+run --role "$T"; ok "a profile this clone cannot trust ⇒ skip, no stop" "$RC:$OUT:$(calls)" "2:skip unknown:0"
+rm -f "$B/.loopd/.sessions/profiles/$U1"
 
 echo "== QA: stop and note only, and the latest-session read =="
 task in-progress
