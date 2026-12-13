@@ -5,10 +5,11 @@
 #   Usage: qa-dispatch.sh mint|state --repo <o>/<n> --pr <n> --head <sha> [--instance <bundle>]
 #          qa-dispatch.sh check --repo <o>/<n> --pr <n> --head <sha> [--nonce <hex>] [--after <ISO>] [--instance <bundle>]
 #          qa-dispatch.sh session --repo <o>/<n> --pr <n> --head <sha> --session <full uuid> [--instance <bundle>]
+#          qa-dispatch.sh latest --repo <o>/<n> --pr <n> --head <sha> [--instance <bundle>]
 #          qa-dispatch.sh owe --repo <o>/<n> --pr <n> --head <sha> --task <task-doc> --url <pr url> [--instance <bundle>]
 #
 # mint prints a nonce and records its sha256; session appends `<head> <session> <epoch>` beside the records and remembers its profile;
-# owe files one `do` entry per head.
+# latest prints the newest session recorded at the head (exit 1 none); owe files one `do` entry per head.
 # state: none · live · unknown (no session line, a listing stale or not older than it, another profile) · gone · spent (the 2nd gone
 # at the head). Reasoning: step-4-advance.md.
 # check: 0 a record matches (--nonce: its hash; --after: older) · 1 none, or no bundle · 2 usage or unreadable. Threat model: SCHEMA.md → clause 8.
@@ -16,7 +17,7 @@ set -uo pipefail
 unset CDPATH
 
 ROLE="loopd:qa-reviewer"
-usage() { sed -n '5,8p' "$0" | sed 's/^# *//' >&2; exit 2; }
+usage() { sed -n '5,9p' "$0" | sed 's/^# *//' >&2; exit 2; }
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 FRESH_MINUTES=30
 TERMINAL=" done gone dead stopped completed cancelled failed error exited "
@@ -37,7 +38,7 @@ while [ $# -gt 0 ]; do
     *) usage ;;
   esac
 done
-case "$cmd" in mint|check|state) ;; session) [[ "$sid" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || usage ;;
+case "$cmd" in mint|check|state|latest) ;; session) [[ "$sid" =~ ^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$ ]] || usage ;;
   owe) [ -f "$task" ] && [[ "$url" =~ ^https://[^[:space:]]+/pull/[0-9]+$ ]] || usage ;; *) usage ;; esac
 printf '%s' "$repo" | grep -Eqx '[a-z0-9._-]+/[a-z0-9._-]+' || usage
 printf '%s' "$pr" | grep -Eqx '[0-9]+' || usage
@@ -86,6 +87,14 @@ if [ "$cmd" = session ]; then
   bash "$HERE/agent-sessions.sh" remember "$inst" "$sid" || { echo "qa-dispatch: cannot record the profile of $sid" >&2; exit 2; }
   printf '%s %s %s\n' "$head" "$sid" "$(date +%s)" >> "$slog" || { echo "qa-dispatch: cannot append to $slog" >&2; exit 2; }
   exit 0
+fi
+
+if [ "$cmd" = latest ]; then
+  [ -e "$slog" ] || exit 1
+  [ -r "$slog" ] || { echo "qa-dispatch: $slog is unreadable" >&2; exit 2; }
+  s="$(awk -v h="$head" '$1 == h { s = $2 } END { print s }' "$slog")"
+  [ -n "$s" ] || exit 1
+  echo "$s"; exit 0
 fi
 
 if [ "$cmd" = state ]; then
@@ -142,7 +151,7 @@ end = src.find("\n---", 3) + 4
 top, lines = src[:end], src[end:].split("\n")
 block = ["", "### " + q, "Recommendation: done", "Options:", "1. done", "Context:",
     "- Depth 1: Two qa-reviewer sessions dispatched to %s at %s ended with no verdict, so the tick dispatches no third one there." % (url, head),
-    "- Depth 2: Read why with `claude logs <session>` (the ids are in .loopd/.qa-dispatch/sessions), push a fix as a new head, then answer done.",
+    "- Depth 2: Read why with `claude logs <session>` (the ids are in .loopd/.qa-dispatch/sessions; a session the tick stopped on a permission prompt has its blocked call in .loopd/.prompts/), push a fix as a new head, then answer done.",
     "- Depth 3: A new head owes QA afresh: one dispatch, and one more if that session also ends with no verdict (D158)."]
 at = next((i for i, l in enumerate(lines) if re.match(r"## Question details\s*$", l)), None)
 if at is None:

@@ -77,8 +77,7 @@ Skip another owner's project: core gate 3.
    (`CONVENTIONS.md`); the figure is the human's to read (`docs/pm-design.md#step-3-background`).
 
    **A `blocked` session whose round is RECORDED is the tick's to stop.** The CLI also
-   calls a session `blocked` when its turn ENDED with a message addressed to the human
-   (measured on 2.1.296: nearly every round whose criteria owe a merge or an answer).
+   calls a session `blocked` when its turn ENDED with a message addressed to the human.
    **After** the advance above has written what the agent reported — a `check-dispatch.sh`
    4 that advance fixes reads 0 — run, for each such task:
 
@@ -104,8 +103,7 @@ Skip another owner's project: core gate 3.
      count that round twice. Nothing owed ⇒ stop only; nothing reaches `AWAITING.md`.
    - **`unrecorded <uuid> check-dispatch=<n>`** — the human gate, as before: surface it,
      and this is the only `blocked` that puts a `claude stop` in `AWAITING.md`.
-   - **`prompt <uuid> needs`** — the round ended listing what it needs from the human
-     (measured on 2.1.303: "review, apply and merge terraform#866; re-login SSO …").
+   - **`prompt <uuid> needs`** — the round ended listing what it needs from the human.
      **Hand it off, never attach:**
      `${CLAUDE_PLUGIN_ROOT}/scripts/session-handoff.sh <task-path>`. The agent's text goes
      only to the ignored `.loopd/.handoffs/<id>.txt`, which `AWAITING.md` renders as one
@@ -122,7 +120,8 @@ Skip another owner's project: core gate 3.
      was resumed with or the answered chore its session filed: no entry, one `needs not filed again` note, the session stopped.
    - **`prompt <uuid> <why>`, any other why** — a `waitingFor` prompt, or nothing shows
      its turn ended. Never stopped by the tick: surface it as `claude attach <the UUID's
-     first field>` to answer it. A stalled resume (below) is checked first.
+     first field>` to answer it — a `permission prompt` past
+     `maxPromptMinutes` (absent ⇒ 15) is the sweep's. A stalled resume is checked first.
    - **`not-blocked <state>`** — the rows above apply. **Exit 2** — unknown: change nothing.
 
    **A hand-off closes on evidence before the human answers it.** Once per tick, after step
@@ -216,15 +215,12 @@ Skip another owner's project: core gate 3.
    repeat counter (nothing in the hook payload marks a new round, and without it the
    resumed round inherits the last one's elapsed time); it is a no-op on an unarmed
    bundle, and it leaves a `halt` or `gate` on that id standing until `control.sh clear`.
-   The resume itself takes nothing else: the session keeps the agent, model, permission mode and add-dir it
-   was spawned with, and passing any of them starts a COPY under a new id (measured on
-   2.1.296). Its `--effort` is one of those saved options: a flag-free wake of a stopped
-   session ran at the spawn's level, and a copy ran at the model default (2.1.310). `full` runs on every recorded value, so a task
+   The resume itself takes nothing else: the session keeps the agent, model, effort, permission mode and add-dir it
+   was spawned with, and passing any of them starts a COPY under a new id. `full` runs on every recorded value, so a task
    dispatched before step 3 recorded the full id — its `session:` still the short
    one — is resolved before any resume. **`--resume` takes the FULL session id, never the
    short one**: a short id is a picker search term, the picker finds "No sessions match",
-   and a `--bg` session parks `blocked` on it with no turn taken (three times on
-   2026-10-08/09). **A non-zero `full` is neither a resume nor a re-dispatch**: exit 1
+   and a `--bg` session parks `blocked` on it with no turn taken. **A non-zero `full` is neither a resume nor a re-dispatch**: exit 1
    (more than one match) or 2 (none, or unknown) on an `in-progress` task runs
    `${CLAUDE_PLUGIN_ROOT}/scripts/park-session.sh advance <task-doc>`, which answers
    **`ready`**: run `park-session.sh ready <task-doc>` (PR ready, `pr:`, `in-review`);
@@ -282,7 +278,10 @@ Skip another owner's project: core gate 3.
    session: PR head <sha> has not moved in maxStalledMinutes. Answer every open review
    thread, push, and update the task.`, read the id back with `resume-id` and write the
    `woke`/`resumed` note, which is what makes it once. At `maxStallRounds` the sweep has
-   already stopped it and escalated it to `blocked`: resume nothing.
+   already stopped it and escalated it to `blocked`: resume nothing. A `prompt stall
+   stop <uuid> · <tool> …` note is resumed the same way, with `The tick stopped this session:
+   a <tool> call waited on a permission prompt. Read files with the Read tool, call each
+   script as one command by its absolute path, then carry on.`
 
    **An `in-progress` task nobody reported on: ask the session, not the disk.** Run
    `${CLAUDE_PLUGIN_ROOT}/scripts/check-dispatch.sh <task-path>` over **every** build `in-progress` task, not

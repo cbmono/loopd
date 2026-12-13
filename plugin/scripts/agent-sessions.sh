@@ -25,6 +25,16 @@
 #                                             -> exit 0 `stalled <uuid>`: blocked, no
 #                                                `waitingFor`, and no assistant turn since
 #                                                it started; 1 not
+#   agent-sessions.sh prompt-stall <session-id> --limit <minutes> [--projects-dir <dir>] [--task <doc>] [--record <dir>]
+#                                             -> exit 0 `prompt-stall <uuid> <minutes> <tool> [<id>]`: blocked
+#                                                on `waitingFor: "permission prompt"` (the one value
+#                                                measured, CLI 2.1.346; any other is exit 1) and its
+#                                                one pending call (a tool_use with no tool_result, at or
+#                                                after startedAt and `--task`'s newest woke/resumed note;
+#                                                an Agent/Task one read through its subagent transcripts)
+#                                                older than the limit; `--record` writes the call and its
+#                                                allow rule to <dir>/<id>.txt. 1 not (`--limit 0`: off);
+#                                                2 several pending, no transcript or an unusable profile
 #   agent-sessions.sh recorded <session-id> <task-doc> [--jobs-dir <dir>]
 #                                             -> exit 0 `recorded <uuid>`: blocked, the task's
 #                                                round recorded (check-dispatch exit 0) and the
@@ -66,6 +76,8 @@
 #                                                `stalled` idle past maxStalledMinutes (30) with
 #                                                its newest open PR's head (tick-delta.sh's
 #                                                AB_TICK_START/heads) as old, then `<head sha>`
+#                                                ; `prompt` an open task's or QA session's `prompt-stall`
+#                                                past maxPromptMinutes (15; 0 off), then `<tool>`
 #   agent-sessions.sh worker <session-id> [--roster <file>]
 #                                             -> `worker <short> <pid>`: the daemon's live
 #                                                process for it (roster.json); exit 1 none
@@ -105,7 +117,7 @@
 set -uo pipefail
 unset CDPATH
 
-usage() { sed -n '3,100p' "$0" >&2; exit 2; }
+usage() { sed -n '3,112p' "$0" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 
 here="$(dirname "${BASH_SOURCE[0]:-$0}")"
@@ -171,7 +183,7 @@ while :; do
 done
 if [ "$named" = 0 ] && [ $# -ge 2 ]; then
   case "$1" in
-    state|row|full|resolve|stalled|recorded|children|worker|stop|logs)
+    state|row|full|resolve|stalled|prompt-stall|recorded|children|worker|stop|logs)
       r="$(bundle_of "$PWD/.")" && prof="$(profile_for "$r" "$2")" ;;
   esac
 fi
@@ -181,6 +193,7 @@ if [ -n "$prof" ]; then
     case "$1" in state) echo unknown ;; states) shift; [ "${1:-}" = --timeout ] && shift 2
       for i; do echo "$i unknown"; done ;; esac
     echo "agent-sessions: recorded under profile $prof, which is not readable or not trusted here — unknown" >&2
+    [ "$1" = prompt-stall ] && exit 2
     exit 4
   fi
   prof="$(cd "$prof" && pwd -P)"
@@ -418,6 +431,40 @@ print("stalled " + sid)
 PY
     ;;
 
+  prompt-stall)
+    [ $# -ge 4 ] && [ "$3" = --limit ] && [[ "$4" =~ ^[0-9]+$ ]] || usage
+    sid_in="$2"; limit="$4"; shift 4
+    projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"; ptask=""; store=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --projects-dir) [ $# -ge 2 ] || usage; projects="$2"; shift 2 ;;
+        --task) [ $# -ge 2 ] || usage; ptask="$2"; shift 2 ;;
+        --record) [ $# -ge 2 ] || usage; store="$2"; shift 2 ;;
+        *) usage ;;
+      esac
+    done
+    [ "$limit" -gt 0 ] || { echo "not-prompt off"; exit 1; }
+    json="$(sessions_json)" || { echo "agent-sessions: no \`claude\` on PATH" >&2; exit 2; }
+    row="$(match_of "$sid_in" "$json" 2>/dev/null)"; rc=$?
+    case $rc in 1|3) echo "not-prompt unresolved"; exit 1 ;; esac
+    [ $rc -eq 0 ] || exit 2
+    PYTHONPATH="$here" python3 - "$row" "$projects" "$limit" "$ptask" "$store" <<'PY'
+import json, sys
+import prompt_pending as pp
+r, projects, limit, task, store = json.loads(sys.argv[1]), sys.argv[2], int(sys.argv[3]), *sys.argv[4:6]
+try:
+    why, c = pp.call(r, projects, pp.woke_at(task, r["sessionId"]) if task else 0)
+    if why:
+        print("not-prompt " + why); sys.exit(1)
+    if not pp.past(c, limit):
+        print("not-prompt under-limit %d" % pp.minutes(c)); sys.exit(1)
+    rid = pp.record(store, r, c) if store else ""
+except Exception:
+    sys.exit(2)
+print(("prompt-stall %s %d %s %s" % (r["sessionId"], pp.minutes(c), c[1], rid)).rstrip())
+PY
+    ;;
+
   recorded)
     [ $# -eq 3 ] || [ $# -eq 5 ] || usage
     task="$3"; jobs="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs"
@@ -541,7 +588,7 @@ PY
       . "$here/bundle-paths.sh" || exit 2
       self="${CLAUDE_CODE_SESSION_ID:-} $(sed -n 's/^session:[[:space:]]*//p' "$root/$AB_LOCK" 2>/dev/null)"
       skip="$self"
-      for k in maxIdleMinutes:120 maxBgRoundMinutes:240 maxStalledMinutes:30; do
+      for k in maxIdleMinutes:120 maxBgRoundMinutes:240 maxStalledMinutes:30 maxPromptMinutes:15; do
         v="$(bash "$here/resolve-config.sh" --instance "$root" "${k%%:*}" 2>/dev/null)" || v=""
         bounds="$bounds ${v:-${k#*:}}"
       done
@@ -581,9 +628,10 @@ PY
     case "$mode" in dead-ids|stop-ids) [ "$unread" = 0 ] \
       || { echo "agent-sessions: a task file is unreadable — nothing selected" >&2; exit 2; } ;; esac
     skip="$skip $(printf '%s\n' "$recs" | cut -f1)"
+    qa=""; [ "$mode" = stop-ids ] && qa="$(awk '{ print $2 }' "$root/$AB_DIR/.qa-dispatch/sessions" 2>/dev/null)"
     out="$(python3 "$here/agent-sessions-classify.py" "$json" "$root" "$wtroot" "$TERMINAL" "$summary" "$tasks" \
       "$skip" "$recs" "$self" "$bounds" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" \
-      "$root/${AB_TICK_START:-}/heads" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs")" \
+      "$root/${AB_TICK_START:-}/heads" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs" "$qa")" \
       || { echo "agent-sessions: could not read the session list" >&2; exit 2; }
     case "$mode" in view|working) printf '%s\n' "$out"; exit 0 ;; esac
     # The daemon's roster is the second liveness witness; an unreadable entry keeps the row.

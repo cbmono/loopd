@@ -660,8 +660,8 @@ owes4() { # <the walk's pr, wait-expired, session and due lines>; stdin `<status
       else
         [ "$n" = "$(sline "$rec" "$sid")" ] || return 0
         case "$n" in "session $sid blocked"|"session $sid blocked "*) return 0 ;; esac
-        o="$(grep -oE '(stalled stop|woke|resumed) [0-9a-f-]{8,}' "$inst/$t" 2>/dev/null | tail -n1)"
-        case "$o" in "stalled stop "*) return 0 ;; ?*) case "${o##* }" in "$sid"*) return 0 ;; esac
+        o="$(grep -oE '(stalled stop|prompt stall stop|woke|resumed) [0-9a-f-]{8,}' "$inst/$t" 2>/dev/null | tail -n1)"
+        case "$o" in "stalled stop "*|"prompt stall stop "*) return 0 ;; ?*) case "${o##* }" in "$sid"*) return 0 ;; esac
                                                         case "$sid" in "${o##* }"*) return 0 ;; esac ;; esac
       fi
       [ "$(keyed due "$now" "$sid")" = "$(keyed due "$rec" "$sid")" ] || return 0

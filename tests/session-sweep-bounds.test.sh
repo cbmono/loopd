@@ -223,8 +223,8 @@ STEP4="$REPO/plugin/tick-steps/step-4-advance.md"
 para="$(awk '/A STALLED STOP is resumed/,/^$/' "$STEP4")"
 ok "step 4 names the sweep's stalled stop as a resume trigger" "$(grep -q 'stalled stop' <<<"$para" && echo yes)" yes
 ok "…and routes it through no hand-off" "$(grep -c 'session-handoff\|👉' <<<"$para" | tr -d ' ')" 0
-ok "the sweep calls session-handoff.sh once, on the busy branch only" \
-   "$(grep -v '^#' "$SWEEP" | grep -c 'session-handoff'):$(grep -v '^#' "$SWEEP" | grep -B1 'session-handoff' | grep -c '"$cls" = busy')" "1:1"
+ok "the sweep calls session-handoff.sh twice, on the busy and prompt branches only" \
+   "$(grep -v '^#' "$SWEEP" | grep -c 'session-handoff'):$(grep -v '^#' "$SWEEP" | grep -B1 'session-handoff' | grep -c '"$cls" = busy\|"$cls" = prompt ]; then$')" "2:2"
 for f in "$STEP5" "$PM" "$REPO/plugin/evals/pm-usage-unknown-never-zero/prompt.md"; do
   ok "${f#"$REPO"/} lists the stalled class" "$(grep -q '\*\*stalled\*\*\|stopped … stalled' "$f" && echo yes)" yes
 done
