@@ -88,7 +88,7 @@ cost() {
     u="$(bash "$HERE/agent-usage.sh" fmt --tokens "$t" --tools "$n" --duration-ms "$m")" || u="usage UNKNOWN"
   else u="usage UNKNOWN"; fi
   [ "$u" = "usage UNKNOWN" ] && t=unknown n=unknown m=unknown
-  record_cost "$inst" "$tick" "$t" "$n" "$m" "${rkind:-full}" "${spawned_why:-}" "$d"
+  record_cost "$inst" "$tick" "$t" "$n" "$m" "${rkind:-full}" "${spawned_why:--}" "$d"
   usage=""; [ "$u" = "usage UNKNOWN" ] || usage="COST: $u${d:+ $d}"
 }
 

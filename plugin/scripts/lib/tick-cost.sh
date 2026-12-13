@@ -1,7 +1,7 @@
 # tick-cost.sh — sourced, never run: the ONE writer of AB_TICK_COST/ticks.tsv rows, for tick-reap.sh
 # (a reaped tick session) and tick-idle.sh (an idle pass with no session, tokens 0). Needs bundle-paths.sh.
 # Row: id, tokens, tools, ms, reaped at, wanted (extra fires this row consumes), idle|full[, why spawned —
-# the lock's `check:` line, which dispatch-pass.sh writes before a spawn, `-` when absent before a breakdown]
+# the lock's `check:` line, which dispatch-pass.sh writes before a spawn, `-` when absent: tick-reap.sh always passes one]
 # [, breakdown — `session-usage.sh --detail`'s line], version=<plugin.json version, `unknown` when unreadable> —
 # always the last field, so columns 1-7 never move (D113); a row without it reads `unknown` (tick_cost_version).
 
