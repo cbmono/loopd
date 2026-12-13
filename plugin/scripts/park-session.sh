@@ -133,8 +133,8 @@ prs() { # <state> -> `<url> <draft|open|merged|closed>` per PR from `branch:`, n
   [ -n "$br" ] || return 0
   [[ "$br" =~ ^[A-Za-z0-9._/][A-Za-z0-9._/-]*$ ]] && [[ "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || return 2
   command -v gh >/dev/null 2>&1 || return 2
-  out="$(gh pr list --repo "$repo" --head "$br" --state "$1" --json url,isDraft,state \
-         --jq '.[] | "\(.url) \(if .state == "OPEN" then (if .isDraft then "draft" else "open" end) else (.state | ascii_downcase) end)"' 2>/dev/null)" || return 2
+  out="$(gh pr list --repo "$repo" --head "$br" --state "$1" --json url,isDraft,state,isCrossRepository \
+         --jq '.[] | select(.isCrossRepository | not) | "\(.url) \(if .state == "OPEN" then (if .isDraft then "draft" else "open" end) else (.state | ascii_downcase) end)"' 2>/dev/null)" || return 2
   printf '%s' "$out"
 }
 
@@ -163,10 +163,11 @@ TERMINAL_STATES="done gone stopped completed cancelled failed error exited"
 docabs="$(cd "$(dirname "$doc")" && pwd -P)/$(basename "$doc")"
 bundle() { local d="${docabs%/*}"; while [ "$d" != / ] && [ -n "$d" ] && [ ! -f "$d/instance.config.json" ]; do d="$(dirname "$d")"; done; [ -f "$d/instance.config.json" ] && printf '%s' "$d"; }
 
-view() { # <url> -> `<OPEN|MERGED|CLOSED> <true|false> <head sha>`; exit 2 unknown
+view() { # <url> -> `<OPEN|MERGED|CLOSED> <true|false> <head sha>`; exit 2 unknown or a fork's PR
   local out
   command -v gh >/dev/null 2>&1 || return 2
-  out="$(gh pr view "$1" --json state,isDraft,headRefOid --jq '"\(.state) \(.isDraft) \(.headRefOid)"' 2>/dev/null </dev/null)" || return 2
+  out="$(gh pr view "$1" --json state,isDraft,headRefOid,isCrossRepository \
+         --jq 'if .isCrossRepository then "fork" else "\(.state) \(.isDraft) \(.headRefOid)" end' 2>/dev/null </dev/null)" || return 2
   [[ "$out" =~ ^(OPEN|MERGED|CLOSED)\ (true|false)\ [0-9a-f]{40}$ ]] || return 2
   printf '%s' "$out"
 }

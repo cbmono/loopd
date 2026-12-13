@@ -250,6 +250,10 @@ echo "$URL draft" > "$S/list.open"
 bash "$PS" head "$T/ha.md" >/dev/null
 ok "a draft from branch: records its head for assignee:" "$(grep -cE "^- \S+ head: software-engineer $H$" "$T/ha.md")" 1
 atask hb "[$URL]"; bash "$PS" head "$T/hb.md" qa-reviewer >/dev/null
+ok "a fork's PR is never the task's: both reads filter isCrossRepository" \
+   "$(grep -c 'pr list --repo o/r --head fix/ha --state open --json url,isDraft,state,isCrossRepository' "$S/calls")|$(grep -c "pr view $URL --json state,isDraft,headRefOid,isCrossRepository" "$S/calls")" "2|2"
+echo fork > "$S/view.9"; atask hd "[https://github.com/o/r/pull/9]"
+ok "…and a recorded fork PR reads unknown: exit 2, nothing written" "$(bash "$PS" head "$T/hd.md" 2>/dev/null; echo "$?|$(grep -c ' head: ' "$T/hd.md")")" "2|0"
 ok "a recorded pr: and an explicit role" "$(grep -cE "^- \S+ head: qa-reviewer $H$" "$T/hb.md")|$(fm hb status)" "1|in-progress"
 rm -f "$S/view"; atask hc "[$URL]"; before="$(cksum < "$T/hc.md")"
 ok "an unreadable head writes nothing: exit 2" "$(bash "$PS" head "$T/hc.md" 2>/dev/null; echo "$?|$([ "$(cksum < "$T/hc.md")" = "$before" ] && echo same)")" "2|same"
