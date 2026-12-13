@@ -1,7 +1,8 @@
 # agent-sessions-classify.py — the one classifier behind `agent-sessions.sh view|working|dead-ids|
 # stop-ids`: reads one `claude agents --json --all` listing and prints that mode's rows.
 #   python3 agent-sessions-classify.py <listing-json> <root> <wtroot> <terminal> <summary> <tasks>
-#                                      <skip> <recs> <self-ids> <bounds> <projects-dir> <heads> <jobs-dir>
+#                                      <skip> <recs> <self-ids> <bounds> <projects-dir> <heads> <jobs-dir> [<qa-ids>]
+# <qa-ids> the recorded qa-reviewer sessions (.loopd/.qa-dispatch/sessions), for stop-ids' `prompt` class.
 # <heads> `<url> <state> <head> <committed ISO> <required pending>` per open PR (tick-delta.sh).
 # <tasks> `<worktree> TAB <status> TAB <branch> TAB <task file>` per task that records a worktree.
 # <summary> `counts`: `<working> <idle> <dead>`, `tick TAB <n>` (working sessions among
@@ -12,7 +13,9 @@
 import glob, json, os, re, subprocess, sys, time, unicodedata
 from datetime import datetime
 from pid_alive import alive
+import prompt_pending
 raw, root, wtroot, terminal, summary, tasks, skip, recs, self_ids, bounds, projects, heads, jobs = sys.argv[1:14]
+qa_ids = set((sys.argv[14] if len(sys.argv) > 14 else "").split())
 try:
     rows = json.loads(raw)
 except Exception:
@@ -65,7 +68,7 @@ for line in recs.splitlines():
 
 def bound(v):
     return int(v) * 60 if re.fullmatch(r"[0-9]+", v) and int(v) > 0 else None
-idle_s, busy_s, stall_s = (bound(v) for v in (bounds.split() + ["", "", ""])[:3])
+idle_s, busy_s, stall_s, prompt_s = (bound(v) for v in (bounds.split() + ["", "", "", ""])[:4])
 
 def user_text(e):
     c = (e.get("message") or {}).get("content") if isinstance(e.get("message"), dict) else None
@@ -138,6 +141,19 @@ def stalled(r, path, now):
         return None
     return head if isinstance(n, int) and not isinstance(n, bool) and n == 0 else None
 
+# An open task that is not `blocked` and holds no unanswered hand-off, or a recorded QA
+# session, on its one pending call past maxPromptMinutes; every doubt is no.
+def prompted(r, path, now):
+    try:
+        if path != "-":
+            if re.search(r"^\s*- .*Q\d+: do: (?:chore )?(?:finish the agent's )?hand-off (?!.* --- \S)",
+                         open(path, encoding="utf-8").read().split("\n---", 1)[0], re.M):
+                return None
+        why, c = prompt_pending.call(r, projects, prompt_pending.woke_at(path, r["sessionId"]) if path != "-" else 0)
+    except (prompt_pending.Unknown, OSError, UnicodeDecodeError):
+        return None
+    return c[1] if not why and now * 1000 - c[0] >= prompt_s * 1000 else None
+
 # Display only — classification above reads the raw value, as `in-flight` does.
 # Every printed field comes from JSON or a file name, so no control character reaches a terminal.
 def clean(v):
@@ -176,6 +192,11 @@ for r in rows:
             if (under(c, canon(root)) and not under(c, canon(wtroot))
                     and not any(under(c, w) for w, _, _ in by_wt)):
                 cls = "finished"
+        elif prompt_s and state == "blocked" and ((hit and hit[0] not in ("done", "cancelled", "blocked"))
+                                                  or (not hit and qa_ids & {sid, sid.split("-")[0]})):
+            tool = prompted(r, hit[1] if hit else "-", time.time())
+            if tool:
+                cls, hit = "prompt", (hit[0] if hit else "qa", (hit[1] if hit else "-") + " " + tool)
         elif hit and hit[0] not in ("done", "cancelled") and state not in terminal and state != "blocked":
             st, now = r.get("status"), time.time()
             if st == "idle" and (idle_s or stall_s):

@@ -139,6 +139,7 @@ ok "a prompt 5 minutes old, recorded, stays IDLE" "$(run)" "rc:0 IDLE: finger"
 rows; prompt 20
 ok "the same prompt at 20 minutes is a DELTA" "$(run)" "rc:1 DELTA: the f"
 ok "…named due as prompt" "$(bash "$TD" check --instance "$B" 2>&1 | grep -c "now: *due $(u a1a10001) prompt$")" 1
+rec; ok "…recorded, the same crossing is IDLE" "$(run)" "rc:0 IDLE: finger"
 
 echo "== NO SESSION: a new line wakes, its repeat defers, 3600 s on it wakes (loopd#480, narrowed by D2) =="
 nosess() { # <what> <mutate>

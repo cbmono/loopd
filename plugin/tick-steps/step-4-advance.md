@@ -120,7 +120,8 @@ Skip another owner's project: core gate 3.
      was resumed with or the answered chore its session filed: no entry, one `needs not filed again` note, the session stopped.
    - **`prompt <uuid> <why>`, any other why** — a `waitingFor` prompt, or nothing shows
      its turn ended. Never stopped by the tick: surface it as `claude attach <the UUID's
-     first field>` to answer it — but a prompt stall (below). A stalled resume is checked first.
+     first field>` to answer it — a `permission prompt` past
+     `maxPromptMinutes` (absent ⇒ 15) is the sweep's. A stalled resume is checked first.
    - **`not-blocked <state>`** — the rows above apply. **Exit 2** — unknown: change nothing.
 
    **A hand-off closes on evidence before the human answers it.** Once per tick, after step
@@ -171,10 +172,6 @@ Skip another owner's project: core gate 3.
    the round to end. Any other answer owes no round. At most one per task: a later late
    concern waits for the owner.
 
-   **A PROMPT STALL is the tick's** (`maxPromptMinutes`, absent ⇒ 15): per open task run
-   `${CLAUDE_PLUGIN_ROOT}/scripts/prompt-stall.sh <task-path>`; resume each `message:` by the
-   three calls below, noting `woke <uuid> ` and its `tag:` text.
-
    **Save the session listing once, after the stop and resume sweep above** —
    `${CLAUDE_PLUGIN_ROOT}/scripts/agent-sessions.sh save <bundle root>` writes one `claude agents`
    listing to the ignored `.loopd/.sessions/listing.json`, with each task's round mark beside
@@ -218,9 +215,8 @@ Skip another owner's project: core gate 3.
    repeat counter (nothing in the hook payload marks a new round, and without it the
    resumed round inherits the last one's elapsed time); it is a no-op on an unarmed
    bundle, and it leaves a `halt` or `gate` on that id standing until `control.sh clear`.
-   The resume itself takes nothing else: the session keeps the agent, model, permission mode and add-dir it
-   was spawned with, and passing any of them starts a COPY under a new id. Its `--effort` is one of those saved options: a flag-free wake of a stopped
-   session ran at the spawn's level, and a copy ran at the model default. `full` runs on every recorded value, so a task
+   The resume itself takes nothing else: the session keeps the agent, model, effort, permission mode and add-dir it
+   was spawned with, and passing any of them starts a COPY under a new id. `full` runs on every recorded value, so a task
    dispatched before step 3 recorded the full id — its `session:` still the short
    one — is resolved before any resume. **`--resume` takes the FULL session id, never the
    short one**: a short id is a picker search term, the picker finds "No sessions match",
@@ -282,7 +278,10 @@ Skip another owner's project: core gate 3.
    session: PR head <sha> has not moved in maxStalledMinutes. Answer every open review
    thread, push, and update the task.`, read the id back with `resume-id` and write the
    `woke`/`resumed` note, which is what makes it once. At `maxStallRounds` the sweep has
-   already stopped it and escalated it to `blocked`: resume nothing.
+   already stopped it and escalated it to `blocked`: resume nothing. A `prompt stall
+   stop <uuid> · <tool> …` note is resumed the same way, with `The tick stopped this session:
+   a <tool> call waited on a permission prompt. Read files with the Read tool, call each
+   script as one command by its absolute path, then carry on.`
 
    **An `in-progress` task nobody reported on: ask the session, not the disk.** Run
    `${CLAUDE_PLUGIN_ROOT}/scripts/check-dispatch.sh <task-path>` over **every** build `in-progress` task, not

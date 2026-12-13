@@ -112,8 +112,6 @@
 #                           `digest` save as `<url> <state> <head> <committed> <required pending>`
 #                           under AB_TICK_START/heads: removed before any read and by `record`, so a
 #                           tick that fails anywhere leaves none.
-#   due <uuid|pr url> prompt  a `blocked` session `agent-sessions.sh prompt-stall` finds past
-#                           maxPromptMinutes (absent ⇒ 15; a QA session keyed by its PR): wakes step 4.
 #   wait-expired <url> <comment id>
 #                           an OPEN PR on an `in-review` task whose repo has a `configured`
 #                           reviewer (resolve-reviewer.sh --configured, exit 2 ⇒ exit 2), whose
@@ -673,7 +671,6 @@ owes4() { # <the walk's pr, wait-expired, session and due lines>; stdin `<status
       [ -n "$o" ] && [ "$o" != "pr $u unread" ] && [ "$o" = "$(keyed pr "$now" "$u")" ] || return 0
       [ "$(keyed wait-expired "$now" "$u")" = "$(keyed wait-expired "$rec" "$u")" ] || return 0
       [ "$(keyed qa-session "$now" "$u")" = "$(keyed qa-session "$rec" "$u")" ] || return 0
-      [ "$(keyed due "$now" "$u")" = "$(keyed due "$rec" "$u")" ] || return 0
       for m in "$inst/$AB_MERGE_HOLDS"/*; do
         [ -f "$m" ] || continue
         IFS=$'\t' read -r _ _ mst mrepo mpr _ < "$m" || continue
@@ -1124,7 +1121,7 @@ $prs"
   fi
   if [ -n "$sids$qsids" ]; then
     if command -v claude >/dev/null 2>&1; then
-      local states e ss pstates plim pid pkey
+      local states e ss
       bash "$SESS" listing > "$LISTING" 2>/dev/null || { cause "\`claude agents\` listing failed (agent-sessions.sh listing)"; return 1; }
       # shellcheck disable=SC2086
       states="$(AB_SESSIONS_LISTING="$LISTING" bash "$SESS" states --instance "$inst" $sids $qsids 2>/dev/null)" || { cause "agent-sessions.sh states could not read the listing"; return 1; }
@@ -1134,7 +1131,6 @@ $prs"
                 [ -z "$p" ] || [ "$(cd "$p" 2>/dev/null && pwd -P)" = "$(bash "$SESS" profile 2>/dev/null)" ] || ss=unknown
                 printf 'qa-session %s %s %s\n' "$pu" "$qs" "$ss"; done)"
       [ -z "$qout" ] || printf '%s\n' "$qout"
-      pstates="$states"
       [ -n "$sids" ] || states=""
       sess="$(printf '%s\n' "$states" | awk -v q=" $qsids " 'NF && index(q, " " $1 " ") == 0' | sed 's/^/session /')"
       [ -z "$sids" ] || printf '%s\n' "$sess"
@@ -1144,13 +1140,6 @@ $prs"
       done
       dues="$(AB_SESSIONS_LISTING="$LISTING" bash "$SESS" stop-ids "$inst" 2>/dev/null | awk '{ print "due", $1, $4 }' | sort
               exit "${PIPESTATUS[0]}")" || { cause "agent-sessions.sh stop-ids failed"; return 1; }
-      plim="$(bash "$(dirname "$SESS")/resolve-config.sh" --instance "$inst" maxPromptMinutes 2>/dev/null)"
-      case "$plim" in ''|null) plim=15 ;; *[!0-9]*) plim=0 ;; esac
-      for pid in $(awk '$2 == "blocked" { print $1 }' <<<"$pstates"); do
-        AB_SESSIONS_LISTING="$LISTING" bash "$SESS" prompt-stall "$pid" --limit "$plim" >/dev/null 2>&1 || continue
-        pkey="$(awk -v s="$pid" '$2 == s { print $1; exit }' <<<"$qmap")"
-        dues="$(printf '%s\ndue %s prompt\n' "$dues" "${pkey:-$pid}" | grep . | sort)"
-      done
       [ -n "$dues" ] && printf '%s\n' "$dues"
     else
       sess="sessions unavailable"

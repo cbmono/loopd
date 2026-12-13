@@ -1,24 +1,33 @@
 #!/usr/bin/env bash
 # session-sweep.sh — stop what `agent-sessions.sh stop-ids` selects in this bundle, oldest
 # first, at most 20 a run, each id resolving back to itself through `full`; a `busy` one goes
-# through `session-handoff.sh --busy`, a stopped `stalled` one through `stall-counter.sh`.
+# through `session-handoff.sh --busy`, a stopped `stalled` one through `stall-counter.sh`, a
+# `prompt` one through `session-handoff.sh --prompt` (a QA session: stopped, its call recorded).
 #   session-sweep.sh <bundle-root>  -> `stopped <short> (<age>) <class>` | `handed-off …` |
 #     `stop-failed <short>` | `deferred <short> (<age>) <class>` | `escalated <short> (<age>) stalled`
 #     | `count-failed <short>` (stopped, but stall-counter.sh could not record or escalate it)
+#     | `redispatch <short> <id>` | `parked Q<n> <short> <id>`
 #
 # Another owner's task (`owner-gate.sh --write` exit 1) still has its session stopped, with no
-# hand-off and no stall count: those write its task document. The current profile is swept
+# hand-off and no stall count: those write its task document. A `prompt` one is left alone, as
+# is any under another profile: its `claude attach` row stays. The current profile is swept
 # first, then each other profile this clone recorded (`agent-sessions.sh remember`), under it.
 # Exit 0 swept (a refused stop included — never retried this run) · 2 the selection is
 # unknown, nothing stopped · 3 usage. Reasoning: docs/pm-design.md#step-5.
-# Verified by tests/dead-session-sweep.test.sh and tests/session-sweep-bounds.test.sh.
+# Verified by tests/dead-session-sweep.test.sh, tests/session-sweep-bounds.test.sh and
+# tests/prompt-stall.test.sh.
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+. "$HERE/bundle-paths.sh" || exit 2
 SESS="$HERE/agent-sessions.sh"; MAX=20
 [ $# -eq 1 ] && [ -d "$1" ] || { echo "Usage: $(basename "$0") <bundle-root>" >&2; exit 3; }
 
 root="$(cd "$1" && pwd -P)"
+plim="$(bash "$HERE/resolve-config.sh" --instance "$root" maxPromptMinutes 2>/dev/null)"
+case "$plim" in ''|null) plim=15 ;; *[!0-9]*) plim=0 ;; esac
+ptmp="$(mktemp -d)" || exit 2; trap 'rm -rf "$ptmp"' EXIT
+cur="$(bash "$SESS" profile 2>/dev/null)"
 writes() { # <task|-> -> 0 unless owner-gate.sh refuses this clone a write to its task document
   case "$1" in ''|-) return 0 ;; esac
   bash "$HERE/owner-gate.sh" --instance "$root" --offline --write "$1" >/dev/null 2>&1
@@ -32,9 +41,22 @@ sweep() { # [--profile <dir>]
     [ -n "$sid" ] || continue
     [ "$n" -lt "$MAX" ] || { echo "deferred $short ($age) $cls"; continue; }
     [ "$(bash "$SESS" "$@" full "$short" 2>/dev/null)" = "$sid" ] || continue
+    if [ "$cls" = prompt ]; then
+      task="${task% *}"; [ $# -eq 0 ] && writes "$task" || continue
+      pp="$(bash "$SESS" profile-of "$root" "$sid" 2>/dev/null)" || continue
+      [ -z "$pp" ] || [ "$(cd "$pp" 2>/dev/null && pwd -P)" = "$cur" ] || continue
+    fi
     n=$((n + 1)); head=-
     [ "$cls" = stalled ] && { head="${task##* }"; task="${task% *}"; }
-    if [ "$cls" = busy ] && writes "$task"; then
+    if [ "$cls" = prompt ] && [ "$task" = - ]; then
+      head="$(bash "$SESS" prompt-stall "$sid" --limit "$plim" --record "$ptmp" 2>/dev/null)" || continue
+      head="${head##* }"
+      if bash "$SESS" stop "$short" >/dev/null 2>&1 </dev/null; then tried+=("$sid $short $age $cls $head $task")
+      else echo "stop-failed $short"; fi
+    elif [ "$cls" = prompt ]; then
+      out="$(bash "$HERE/session-handoff.sh" --prompt "$task" 2>/dev/null </dev/null)"
+      case $? in 0) echo "$out" ;; 3) echo "stop-failed $short" ;; esac
+    elif [ "$cls" = busy ] && writes "$task"; then
       out="$(bash "$HERE/session-handoff.sh" --busy "$task" 2>/dev/null </dev/null)" && echo "$out" \
         || echo "stop-failed $short"
     elif bash "$SESS" "$@" stop "$short" >/dev/null 2>&1 </dev/null; then tried+=("$sid $short $age $cls $head $task")
@@ -50,6 +72,8 @@ sweep() { # [--profile <dir>]
     elif grep -q "^$sid " <<<"$after" || bash "$SESS" "$@" row "$sid" 2>/dev/null | bash "$SESS" alive -; then
       echo "stop-failed $short"; continue
     else echo "stopped $short ($age) $cls"; fi
+    [ "$cls" = prompt ] && { mkdir -p "$root/$AB_PROMPTS" && { [ -f "$root/$AB_PROMPTS/.gitignore" ] || printf '*\n' > "$root/$AB_PROMPTS/.gitignore"; }
+      mv -f "$ptmp/$head.txt" "$root/$AB_PROMPTS/$head.txt"; continue; }
     [ "$cls" = stalled ] && writes "$task" || continue
     bash "$HERE/stall-counter.sh" record "$task" --blocker "pr head still $head" \
       --note "* $(date -u +%Y-%m-%dT%H:%M:%SZ) stalled stop $sid · pr head still $head" >/dev/null 2>&1 </dev/null

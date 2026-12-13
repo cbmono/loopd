@@ -25,14 +25,15 @@
 #                                             -> exit 0 `stalled <uuid>`: blocked, no
 #                                                `waitingFor`, and no assistant turn since
 #                                                it started; 1 not
-#   agent-sessions.sh prompt-stall <session-id> --limit <minutes> [--projects-dir <dir>] [--input-to <file>]
-#                                             -> exit 0 `prompt-stall <uuid> <minutes> <tool>`: blocked
+#   agent-sessions.sh prompt-stall <session-id> --limit <minutes> [--projects-dir <dir>] [--task <doc>] [--record <dir>]
+#                                             -> exit 0 `prompt-stall <uuid> <minutes> <tool> [<id>]`: blocked
 #                                                on `waitingFor: "permission prompt"` (the one value
 #                                                measured, CLI 2.1.346; any other is exit 1) and its
 #                                                one pending call (a tool_use with no tool_result, at or
-#                                                after startedAt; an Agent/Task one read through its
-#                                                subagent transcripts) older than the limit; `--input-to`
-#                                                writes that call as JSON. 1 not (`--limit 0`: off);
+#                                                after startedAt and `--task`'s newest woke/resumed note;
+#                                                an Agent/Task one read through its subagent transcripts)
+#                                                older than the limit; `--record` writes the call and its
+#                                                allow rule to <dir>/<id>.txt. 1 not (`--limit 0`: off);
 #                                                2 several pending, no transcript or an unusable profile
 #   agent-sessions.sh recorded <session-id> <task-doc> [--jobs-dir <dir>]
 #                                             -> exit 0 `recorded <uuid>`: blocked, the task's
@@ -75,6 +76,8 @@
 #                                                `stalled` idle past maxStalledMinutes (30) with
 #                                                its newest open PR's head (tick-delta.sh's
 #                                                AB_TICK_START/heads) as old, then `<head sha>`
+#                                                ; `prompt` an open task's or QA session's `prompt-stall`
+#                                                past maxPromptMinutes (15; 0 off), then `<tool>`
 #   agent-sessions.sh worker <session-id> [--roster <file>]
 #                                             -> `worker <short> <pid>`: the daemon's live
 #                                                process for it (roster.json); exit 1 none
@@ -114,7 +117,7 @@
 set -uo pipefail
 unset CDPATH
 
-usage() { sed -n '3,109p' "$0" >&2; exit 2; }
+usage() { sed -n '3,112p' "$0" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 
 here="$(dirname "${BASH_SOURCE[0]:-$0}")"
@@ -431,11 +434,12 @@ PY
   prompt-stall)
     [ $# -ge 4 ] && [ "$3" = --limit ] && [[ "$4" =~ ^[0-9]+$ ]] || usage
     sid_in="$2"; limit="$4"; shift 4
-    projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"; input_to=""
+    projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"; ptask=""; store=""
     while [ $# -gt 0 ]; do
       case "$1" in
         --projects-dir) [ $# -ge 2 ] || usage; projects="$2"; shift 2 ;;
-        --input-to) [ $# -ge 2 ] || usage; input_to="$2"; shift 2 ;;
+        --task) [ $# -ge 2 ] || usage; ptask="$2"; shift 2 ;;
+        --record) [ $# -ge 2 ] || usage; store="$2"; shift 2 ;;
         *) usage ;;
       esac
     done
@@ -444,81 +448,20 @@ PY
     row="$(match_of "$sid_in" "$json" 2>/dev/null)"; rc=$?
     case $rc in 1|3) echo "not-prompt unresolved"; exit 1 ;; esac
     [ $rc -eq 0 ] || exit 2
-    python3 - "$row" "$projects" "$limit" "$input_to" <<'PY'
-import glob, json, os, re, sys, time
-from datetime import datetime
-r, projects, limit, input_to = json.loads(sys.argv[1]), sys.argv[2], int(sys.argv[3]), sys.argv[4]
-PROMPTS = ("permission prompt",)
-sid, started = r["sessionId"], r.get("startedAt")
-state = str(r.get("state") or r.get("status") or "")
-if state != "blocked":
-    print("not-prompt " + (re.sub(r"[^A-Za-z0-9_-]", "", state) or "unknown"))
-    sys.exit(1)
-if r.get("waitingFor") not in PROMPTS:
-    print("not-prompt " + ("waiting-for-other" if r.get("waitingFor") else "no-waiting-for"))
-    sys.exit(1)
-if not isinstance(started, (int, float)) or isinstance(started, bool):
+    PYTHONPATH="$here" python3 - "$row" "$projects" "$limit" "$ptask" "$store" <<'PY'
+import json, sys
+import prompt_pending as pp
+r, projects, limit, task, store = json.loads(sys.argv[1]), sys.argv[2], int(sys.argv[3]), *sys.argv[4:6]
+try:
+    why, c = pp.call(r, projects, pp.woke_at(task, r["sessionId"]) if task else 0)
+    if why:
+        print("not-prompt " + why); sys.exit(1)
+    if pp.minutes(c) <= limit:
+        print("not-prompt under-limit %d" % pp.minutes(c)); sys.exit(1)
+    rid = pp.record(store, r, c) if store else ""
+except (pp.Unknown, OSError):
     sys.exit(2)
-
-def stamp(e):
-    try:
-        return datetime.fromisoformat(str(e.get("timestamp")).replace("Z", "+00:00")).timestamp() * 1000
-    except ValueError:
-        sys.exit(2)
-
-def pending(path):
-    try:
-        lines = open(path, encoding="utf-8").read().splitlines()
-    except (OSError, UnicodeDecodeError):
-        sys.exit(2)
-    uses, done = {}, set()
-    for i, line in enumerate(lines):
-        try:
-            e = json.loads(line)
-        except ValueError:
-            if i == len(lines) - 1:
-                continue
-            sys.exit(2)
-        if not isinstance(e, dict) or e.get("type") not in ("assistant", "user"):
-            continue
-        content = (e.get("message") or {}).get("content")
-        for b in content if isinstance(content, list) else []:
-            if not isinstance(b, dict):
-                continue
-            if e["type"] == "user" and b.get("type") == "tool_result":
-                done.add(b.get("tool_use_id"))
-            elif e["type"] == "assistant" and b.get("type") == "tool_use" and b.get("id"):
-                t = stamp(e)
-                if t >= started:
-                    uses[b["id"]] = (t, str(b.get("name") or ""), b.get("input"))
-    return [u for k, u in uses.items() if k not in done]
-
-found = glob.glob(os.path.join(glob.escape(projects), "*", sid + ".jsonl"))
-if len(found) != 1:
-    sys.exit(2)
-p = pending(found[0])
-if len(p) != 1:
-    if not p:
-        print("not-prompt no-pending")
-        sys.exit(1)
-    sys.exit(2)
-call = p[0]
-if call[1] in ("Agent", "Task"):
-    subs = glob.glob(os.path.join(glob.escape(found[0][:-len(".jsonl")]), "subagents", "agent-*.jsonl"))
-    inner = [u for f in subs for u in pending(f)]
-    if len(inner) != 1:
-        print("not-prompt subagent")
-        sys.exit(1)
-    call = inner[0]
-minutes = (time.time() * 1000 - call[0]) / 60000
-if minutes <= limit:
-    print("not-prompt under-limit %d" % minutes)
-    sys.exit(1)
-tool = re.sub(r"[^A-Za-z0-9_.:-]", "", call[1]) or "unknown"
-if input_to:
-    with open(input_to, "w", encoding="utf-8") as f:
-        json.dump({"tool": tool, "input": call[2], "cwd": r.get("cwd")}, f)
-print("prompt-stall %s %d %s" % (sid, minutes, tool))
+print(("prompt-stall %s %d %s %s" % (r["sessionId"], pp.minutes(c), c[1], rid)).rstrip())
 PY
     ;;
 
@@ -645,7 +588,7 @@ PY
       . "$here/bundle-paths.sh" || exit 2
       self="${CLAUDE_CODE_SESSION_ID:-} $(sed -n 's/^session:[[:space:]]*//p' "$root/$AB_LOCK" 2>/dev/null)"
       skip="$self"
-      for k in maxIdleMinutes:120 maxBgRoundMinutes:240 maxStalledMinutes:30; do
+      for k in maxIdleMinutes:120 maxBgRoundMinutes:240 maxStalledMinutes:30 maxPromptMinutes:15; do
         v="$(bash "$here/resolve-config.sh" --instance "$root" "${k%%:*}" 2>/dev/null)" || v=""
         bounds="$bounds ${v:-${k#*:}}"
       done
@@ -685,9 +628,10 @@ PY
     case "$mode" in dead-ids|stop-ids) [ "$unread" = 0 ] \
       || { echo "agent-sessions: a task file is unreadable — nothing selected" >&2; exit 2; } ;; esac
     skip="$skip $(printf '%s\n' "$recs" | cut -f1)"
+    qa=""; [ "$mode" = stop-ids ] && qa="$(awk '{ print $2 }' "$root/$AB_DIR/.qa-dispatch/sessions" 2>/dev/null)"
     out="$(python3 "$here/agent-sessions-classify.py" "$json" "$root" "$wtroot" "$TERMINAL" "$summary" "$tasks" \
       "$skip" "$recs" "$self" "$bounds" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" \
-      "$root/${AB_TICK_START:-}/heads" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs")" \
+      "$root/${AB_TICK_START:-}/heads" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs" "$qa")" \
       || { echo "agent-sessions: could not read the session list" >&2; exit 2; }
     case "$mode" in view|working) printf '%s\n' "$out"; exit 0 ;; esac
     # The daemon's roster is the second liveness witness; an unreadable entry keeps the row.

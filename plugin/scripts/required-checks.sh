@@ -123,6 +123,7 @@ plugin/scripts/lib/critique-receipt.sh
 plugin/scripts/agent-sessions.sh
 plugin/scripts/agent-sessions-classify.py
 plugin/scripts/pid_alive.py
+plugin/scripts/prompt_pending.py
 plugin/scripts/check-dispatch.sh
 plugin/scripts/decision-stamp.sh
 plugin/scripts/fold-answers.sh

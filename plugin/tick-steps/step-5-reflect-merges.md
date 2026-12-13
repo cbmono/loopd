@@ -86,7 +86,9 @@ Skip another owner's project: core gate 3.
    **idle** — an open task's live, not-`blocked` session whose last assistant turn
    is older than `maxIdleMinutes` (absent ⇒ 120); **busy** — one whose last text user turn
    is older than `maxBgRoundMinutes` (absent ⇒ 240), stopped through
-   `session-handoff.sh --busy`, which files a `👉 do` hand-off. `0` turns any of the three bounds off.
+   `session-handoff.sh --busy`, which files a `👉 do` hand-off; **prompt** — an open task's or
+   QA session `blocked` on a `permission prompt` past `maxPromptMinutes` (absent ⇒ 15), through
+   `session-handoff.sh --prompt` (QA: stopped only). `0` turns any of the four bounds off.
    At most 20 a run, oldest first; the rest print `deferred` and are next run's. What the
    tick does with each line it prints is the core prompt's step 5.
    Beside it the core prompt runs `${CLAUDE_PLUGIN_ROOT}/scripts/prune-state.sh <bundle-root> --apply --offline`,
