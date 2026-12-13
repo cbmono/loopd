@@ -445,7 +445,8 @@ finish() { # <exit code>
 if [ "$advanced" = "no" ] && [ -z "$claim" ]; then
   if unrecorded draft && [ "$open_hit" -eq 0 ]; then
     echo "        Not parked: $TASK is at status: $status with a PR open from its branch," >&2
-    echo "        a draft whose pr: is written at gh pr ready. Leave it to a working session." >&2
+    echo "        a draft whose pr: is written at gh pr ready. A working session keeps it; for a" >&2
+    echo "        gone one, park-session.sh advance answers ready, round, park or leave." >&2
     session_note draft
     exit 5
   fi
@@ -529,7 +530,8 @@ fi
 if [ "$advanced" = "no" ] && [ -n "$urls" ]; then
   echo "MISMATCH: $TASK names a pull request that exists, but status: is still" >&2
   echo "          $status. The work landed; the record did not move. That is a" >&2
-  echo "          document edit, never a reason to dispatch the task again." >&2
+  echo "          document edit, never a reason to dispatch the task again. A draft whose" >&2
+  echo "          session is gone: park-session.sh advance answers ready, round, park or leave." >&2
   finish 4
 fi
 
