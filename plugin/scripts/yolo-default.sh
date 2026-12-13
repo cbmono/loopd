@@ -133,7 +133,7 @@ cls = tag if confirmed else "unclassed"
 
 raw = open(os.path.join(tmp, "block"), encoding="utf-8").read().strip()
 rec = (json.loads(raw).get("recommendation") or "").strip() if raw else ""
-if not rec or (anyrec and ASK.match(rec)):
+if not rec or re.match(r"(?i)none\b", rec) or (anyrec and ASK.match(rec)):
     out("escalate", "no-recommendation")
 if " --- " in text or " --- " in rec:
     out("escalate", "unrecordable")

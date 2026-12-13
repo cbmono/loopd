@@ -20,7 +20,7 @@ ABSENT = 4
 
 TYPES: dict[str, type] = {"object": dict, "array": list, "string": str, "integer": int}
 HEAD = re.compile(r"\S+ \*\*[a-z]+\*\* — \[(?:\\.|[^\]\\])*\]\([^)\s]*\) · ")
-WARNED = re.compile(r"^  > warning: |recommended: (wait|don.?t|do not)", re.I | re.M)
+WARNED = re.compile(r"^  > warning: |recommend(?:ed)?: (wait|don.?t|do not)", re.I | re.M)
 MARKED = re.compile(
     r"^(unverified|stale|no design yet) |(?<![^\W\d_])wait(?![^\W\d_])", re.I | re.M
 )

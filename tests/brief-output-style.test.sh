@@ -75,7 +75,7 @@ ok "…except a lone merge or close whose verb is the advice, and no other" "$(h
 ok "…a real choice still carries it"      "$(has "$STYLE" 'A real choice (options, yes/no, `go`/`prom`) keeps it')" yes
 ok "…and so does advice unlike the verb, with its reason" "$(has "$STYLE" 'an item whose advice differs from the obvious action (wait, don'"'"'t merge yet), with its reason')" yes
 ok "…a relayed row keeps its recommendation, unchanged" "$(has "$STYLE" 'keep that text unchanged, a merge or close row included.')" yes
-ok "…which an AWAITING row already carries" "$(has "$STYLE" 'carries it as `(recommended: …)` or `(no recommendation)`, which satisfies this')" yes
+ok "…which an AWAITING row already carries" "$(has "$STYLE" 'already carries it as `Recommend: …`, `Recommend: none — <why>` included')" yes
 ok "…or says why it has none"             "$(has "$STYLE" 'An item with no sensible default says why')" yes
 ok "…display-only on promote and merge"   "$(has "$STYLE" 'On a promote or merge item it is display-only — only a typed `prom` or `mrg` acts')" yes
 ok "…only the item's exact reply may follow the recommendation" "$(has "$STYLE" 'Only the item'"'"'s exact reply as inline code may follow it (`prom 3`, `mrg 20`, `ans 1`), which `/loopd:whats-up` appends to a relayed row')" yes
