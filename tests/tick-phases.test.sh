@@ -11,7 +11,7 @@
 #     step-file reads only are entry; --no-split keeps a mixed message UNKNOWN.
 #   * A CHILD JOINS ITS OWN Agent CALL'S PHASE; moved.<rule> prints what each rule took out of UNKNOWN.
 #   * A HEREDOC BODY RUNS NOTHING, so a quoted `record --idle` neither classifies nor marks idle.
-#   * CHILDREN JOIN BY toolUseId: a grandchild sums into its child; unfinished or unmatched is
+#   * CHILDREN JOIN BY toolUseId: a grandchild sums into its child, a fork's copy of its parent's message counts once; unfinished or unmatched is
 #     children_unfound and summed nowhere.
 #   * RECONCILIATION NAMES ITS SOURCE: store = phases + children, transcript = phases; a
 #     mismatch is printed.
@@ -181,6 +181,17 @@ ok "moved: split, step files to entry, nearest, child"   "$(kv "$L" moved.split)
 L="$(bash "$TP" "$D/$M_SID.jsonl" --store-dir "$EMPTY" --no-split)"
 ok "--no-split keeps both mixed messages UNKNOWN"        "$(kv "$L" UNKNOWN.tokens)/$(kv "$L" UNKNOWN.cached)/$(kv "$L" moved.split)" 10101/7/0
 ok "--no-split: the child still joins its Agent call"    "$(kv "$L" reflect.children)/$(kv "$L" entry.tokens)" 300/7000
+
+F_SID="0a1b2c3d-4444-2222-3333-444455556666"
+FORK_LAUNCH="$(jq -nc '[{type: "tool_use", id: "tu_fork", name: "Agent", input: {subagent_type: "loopd:cataloguer"}}]')"
+{ user "Tick id: \`tick-20260101T006000Z-fk01\`"; msg f1 0 0 500 0 "$FORK_LAUNCH"; } > "$D/$F_SID.jsonl"
+mkdir -p "$D/$F_SID/subagents"
+{ user "fork"; msg f1 0 0 500 0 "$FORK_LAUNCH"; msg c_f1 0 0 70 0 '[]'; } > "$D/$F_SID/subagents/agent-f1.jsonl"
+echo '{"toolUseId": "tu_fork", "finished": true, "isFork": true, "spawnDepth": 1}' > "$D/$F_SID/subagents/agent-f1.meta.json"
+jq -nc --arg k "loopd.usage.$F_SID" '{($k): {input: 0, cacheWrite: 0, output: 570, cacheRead: 0, ms: 1, toolErrors: 0, tools: {Agent: 1}}}' > "$ST/loopd_f.json"
+L="$(bash "$TP" "$D/$F_SID.jsonl" --store-dir "$ST")"
+ok "a fork's copy of the parent's message is not a child's" "$(kv "$L" reflect.children)/$(kv "$L" sum)/$(kv "$L" reconcile)" 70/570/ok
+rm -f "$ST/loopd_f.json"
 
 user "no brief here" > "$D/0a1b2c3d-7777-2222-3333-444455556666.jsonl"
 ok "no Tick id is UNKNOWN, exit 1"                     "$(bash "$TP" "$D/0a1b2c3d-7777-2222-3333-444455556666.jsonl" >/dev/null; echo $?)" 1
