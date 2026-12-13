@@ -130,9 +130,10 @@ n_colour() { case "$1" in "$UNKNOWN") printf '%s' "$C_PINK" ;; 0) printf '%s' "$
 SEP="$(paint "$C_DIM" ' · ')"
 
 printf '%s' "$(paint "$C_B" 'loopd')"
-printf '%s%s' "$SEP" "$(paint "$(n_colour "$CNT_IN_PROGRESS" "$C_BLUE")" "$CNT_IN_PROGRESS in progress")"
-[ "$CNT_IN_REVIEW" = 0 ] || \
-  printf '%s%s' "$SEP" "$(paint "$(n_colour "$CNT_IN_REVIEW" "$C_BLUE")" "$CNT_IN_REVIEW in review")"
+# This clone's tasks, then counts.sh's `+n by @owner` for the rest: the pane's heading and dim line.
+printf '%s%s' "$SEP" "$(paint "$(n_colour "$CNT_MINE_PROGRESS" "$C_BLUE")" "$CNT_MINE_PROGRESS in progress${CNT_BY_PROGRESS:+ ($CNT_BY_PROGRESS)}")"
+[ "$CNT_MINE_REVIEW$CNT_BY_REVIEW" = 0 ] || \
+  printf '%s%s' "$SEP" "$(paint "$(n_colour "$CNT_MINE_REVIEW" "$C_BLUE")" "$CNT_MINE_REVIEW in review${CNT_BY_REVIEW:+ ($CNT_BY_REVIEW)}")"
 if [ "$CNT_WORKING" = "$UNKNOWN" ]; then
   printf '%s%s' "$SEP" "$(paint "$C_PINK" "$UNKNOWN working · $UNKNOWN idle · $UNKNOWN dead")"
 else
