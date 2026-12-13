@@ -2185,7 +2185,8 @@ EOF
 # (a `gh` comment naming the flag included). A glob on the script name, a script file the agent writes and
 # runs, or a direct edit of the settings file, is not seen: this stops named shapes only.
 # NARROW ENOUGH TO KEEP: a stamp with literal arguments and no flag, a command whose stages all run nothing
-# they are handed (`_yp_inert`), and beside expansion syntax a print-only `sed` or `awk` read (`_yg_reads`).
+# they are handed (`_yp_inert`), beside expansion syntax a print-only `sed` or `awk` read (`_yg_reads`), and the
+# top-level tick's anchored spawn or resume, whose brief is data (`_tick_spawn_exempt`, task-043).
 _yg_reads() { # <stage> -> 0 when it is `sed -n <addr>p <file>` or an awk program with no exec, pipe or write
   local w n=0 a='([0-9]+|\$|/[^/]*/)'
   case "$(tokens_of "$1" | head -n1)" in
@@ -2210,6 +2211,7 @@ rule_yolo_grant() {
     *init-bundle*) case "$raw" in *'$'*|*'`'*|*'{'*|*'*'*|*'?'*|*'['*|*eval*|*xargs*) built=1 ;; *) return 1 ;; esac ;;
     *) return 1 ;;
   esac
+  _tick_spawn_exempt "$1" && return 1
   text="$(_yp_text "$1")"
   while IFS= read -r stage; do
     [ -n "${stage// }" ] || continue
