@@ -119,6 +119,12 @@ case "${1:-}" in
       h="$(jq -r '.headRefOid // empty' "$FIX/pr_json" 2>/dev/null)"
       printf '%s' "$t" | jq -c --arg h "$h" '.data.repository.pullRequest.headRefOid //= $h'; exit 0
     fi
+    if [ "${2:-}" = "repos/acme/widgets" ]; then
+      [ -f "$FIX/repo_fails" ] && { echo "gh: HTTP 502" >&2; exit 1; }
+      filter=""; prev=""
+      for a in "$@"; do [ "$prev" = "--jq" ] && { filter="$a"; break; }; prev="$a"; done
+      { cat "$FIX/repo_json" 2>/dev/null || echo '{"default_branch":"main"}'; } | jq -r "$filter"; exit 0
+    fi
     # Three endpoints reach this stub. review-clearance.sh reads the REVIEW OBJECTS
     # (the only place a review's state and commit_id exist) and the ISSUE COMMENTS —
     # separately and paginated, because `gh pr view --json comments` answers one page and
@@ -993,6 +999,26 @@ setup; checks "pass	Build"; declared "Build"; conflicting UNKNOWN UNKNOWN
 # apart from a reviewer that answered and declined. A hold, either way — never a clearance.
 expect "an UNKNOWN mergeability holds the gate too -> unknown" 2
 says   "  ...as unknown state, not as a conflict"  "review-clearance.sh exit 2"
+
+echo
+echo "== a base that is not the default branch never clears (D239, D240) =="
+based_on() { printf 'https://github.com/acme/widgets/pull/42\t%s\t%s\n' "$1" "$HEAD_SHA" > "$FIX/pr_meta"; }
+setup; checks "pass	Build"; declared "Build"
+expect "guard: based on the default branch -> clear" 0
+setup; checks "pass	Build"; declared "Build"; based_on stack/a
+expect "green and reviewed, based on a stack branch -> refused" 1
+says   "  ...a refuse: line naming both branches" "refuse: PR 42 targets stack/a, not the default branch main"
+expect "  ...--checks-only is exempt: the colours alone -> 0" 0 --checks-only
+setup; checks "pass	Build"; declared "Build"; based_on stack/a; diff_files "plugin/scripts/required-checks.sh"
+expect "  ...refused before the gate-file question" 1
+setup; checks "pass	Build"; declared "Build"; : > "$FIX/repo_fails"
+expect "the default branch unread -> unknown, on a PR based on main too" 2
+says   "  ...naming the read" "could not read the default branch of acme/widgets"
+expect "  ...--checks-only never reads it -> 0" 0 --checks-only
+setup; checks "pass	Build"; declared "Build"; echo '{}' > "$FIX/repo_json"
+expect "a repo read naming no default branch -> unknown" 2
+setup; checks "pass	Build"; declared "Build"; based_on release/1; echo '{"default_branch":"release/1"}' > "$FIX/repo_json"
+expect "the default branch is whatever the repo names, never a literal main -> clear" 0
 
 echo
 echo "pass=$pass fail=$fail"

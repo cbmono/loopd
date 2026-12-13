@@ -15,8 +15,7 @@ BOUND_S="${MERGE_LINE_TIMEOUT_S:-10}"
 unknown() { echo "  > head unknown — $1; no merge command"; exit "${2:-2}"; }
 
 Q='query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed defaultBranchRef{name} pullRequest(number:$n){headRefOid state baseRefName baseRef{associatedPullRequests(states:OPEN,first:1){totalCount}}}}}'
-JQ='.data.repository | [.pullRequest.headRefOid, .pullRequest.state, .squashMergeAllowed, .mergeCommitAllowed, .rebaseMergeAllowed,
-  (.pullRequest.baseRefName // ""), (.defaultBranchRef.name // ""), (.pullRequest.baseRef.associatedPullRequests.totalCount // 0)] | map(tostring) | join(" ")'
+JQ='.data.repository | [.pullRequest.headRefOid, .pullRequest.state, .squashMergeAllowed, .mergeCommitAllowed, .rebaseMergeAllowed, (.pullRequest.baseRefName // ""), (.defaultBranchRef.name // ""), (.pullRequest.baseRef.associatedPullRequests.totalCount // 0)] | map(tostring) | join(" ")'
 
 one() { # <pr url> <reviewed head>
   local url="$1" want="$2" nwo n out rc t="" live state sq mc rb base def lower m
@@ -44,7 +43,7 @@ one() { # <pr url> <reviewed head>
   esac
   [ "$live" = "$want" ] || {
     echo "  > head moved — reviewed ${want:0:7}, now ${live:0:7}; no merge command until a tick reviews it"; exit 1; }
-  [ -n "${base:-}" ] && [ -n "${def:-}" ] && [[ "${lower:-}" =~ ^[0-9]+$ ]] || unknown "the gh read returned no base or default branch"
+  [ -n "${base:-}" ] && [ -n "${def:-}" ] && [[ "${lower:-}" =~ ^[0-9]+$ ]] || { echo "  > base unknown — the gh read returned no base or default branch; no merge command"; exit 2; }
   [ "$base" = "$def" ] || {
     [[ "$base" =~ ^[A-Za-z0-9._/-]+$ ]] || base="(unprintable)"
     [[ "$def" =~ ^[A-Za-z0-9._/-]+$ ]] || def="(unprintable)"

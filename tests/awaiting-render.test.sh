@@ -426,7 +426,7 @@ gtask "$NB" task-002-b "Newer B" in-review "$(gl 2026-12-10T09:00:00Z '(at in-re
   "$(nl 2026-12-10T10:00:00Z '(main session, at in-review) usage limit, resumed')"
 gtask "$NB" task-003-c "Note C" in-review "$(nl 2026-12-10T10:00:00Z '(at in-review) 90-minute cap, resumed')"
 NH=0123456789abcdef0123456789abcdef01234567; mkdir -p "$TMP/notegh"
-printf '#!/bin/sh\necho "%s OPEN true false false"\n' "$NH" > "$TMP/notegh/gh"; chmod +x "$TMP/notegh/gh"
+printf '#!/bin/sh\necho "%s OPEN true false false main main 0"\n' "$NH" > "$TMP/notegh/gh"; chmod +x "$TMP/notegh/gh"
 npins() { # <scripts dir> -> the three pins: note-only draft, note newer than a grant, in-review note with --merge
   local b
   bash "$1/build-awaiting.sh" --instance "$NB" \
@@ -472,6 +472,7 @@ out() { if [ -n "$f" ]; then jq -r "$f" "$1"; else cat "$1"; fi; }
 printf '%s\n' "$*" >> "$RF/calls"
 case " $* " in
   " pr view "*) out "$RF/pr" ;;
+  " api repos/"*"/demo --jq .default_branch "*) cat "$RF/default" 2>/dev/null || echo main ;;
   " api repos/"*"/demo --jq "*) [ -f "$RF/repofail" ] && exit 1; out "$RF/repo" ;;
   *"/pulls?state=open&"*) [ -f "$RF/depsfail" ] && exit 1; out "$RF/deps" ;;
   " pr checks "*) out "$RF/checks" ;;
@@ -735,6 +736,25 @@ ok "--held with an unknown reason is a usage error" \
 bash "$SH" --instance "$N" --held "$NT=review-unread $NL" >/dev/null 2>&1
 ok "--held review-unread: one held row naming the step4-hold.sh bound, no merge row" \
    "$(grep -cF "⏸ **held**" "$N/$AB_AWAITING" | tr -d ' ')/$(grep -cF "$NL merge held: review state unread twice in a row (step4-hold.sh bound)" "$N/$AB_AWAITING" | tr -d ' ')/$(grep -cF '🔀' "$N/$AB_AWAITING" | tr -d ' ')" 1/1/0
+NU='[demo#8](https://github.com/octo/demo/pull/8)'; BO="base is stack/a, not main: stack in progress, waits for $NL"
+BN="base is stack/a, not main: retarget to main and rebase first"
+nrow() { grep -cF -- "$1" "$N/$AB_AWAITING" | tr -d ' '; }
+bash "$SH" --instance "$N" --held "$NT=base-open $NU" --note "$NT=$BO" >/dev/null 2>&1
+ok "--held base-open: one held row that waits for the lower PR, the branch names under it, no merge row" \
+   "$(nrow "⏸ **held**")/$(nrow "$NU merge held: stack in progress — waits for the lower PR")/$(grep -cxF "  > $BO" "$N/$AB_AWAITING" | tr -d ' ')/$(nrow '🔀')" 1/1/1/0
+bash "$SH" --instance "$N" --held "$NT=base-not-default $NU" --note "$NT=$BN" >/dev/null 2>&1
+ok "--held base-not-default: one held row saying retarget and rebase first, the branch names under it" \
+   "$(nrow "⏸ **held**")/$(nrow "$NU merge held: base is not the default branch — retarget and rebase first")/$(grep -cxF "  > $BN" "$N/$AB_AWAITING" | tr -d ' ')/$(nrow '🔀')" 1/1/1/0
+bash "$SH" --instance "$N" --merge "$NT=$NL · head $NH" --held "$NT=base-open $NU" --note "$NT=$BO" >/dev/null 2>&1
+ok "one task, a mergeable lower PR and a stacked upper PR: the merge row wins" "$(nrow '🔀 **merge**')/$(nrow "· $NL · head $NH")/$(nrow "⏸ **held**")" 1/1/0
+ok "…the base hold rides under it as a note, above the branch names" \
+   "$(grep '^  > ' "$N/$AB_AWAITING" | tr '\n' '|')" "  > $NU merge held: stack in progress — waits for the lower PR|  > $BO|"
+ok "…and the lower PR keeps its merge command, for its own number" \
+   "$(PATH="$TMP/notegh:$PATH" bash "$REPO/plugin/scripts/needs-you-block.sh" --instance "$N" 2>/dev/null | grep -c -- "merge 7 --repo octo/demo --squash --match-head-commit $NH")" 1
+bash "$SH" --instance "$N" --merge "$NT=$NL · head $NH" --held "$NT=session-live $NU" >/dev/null 2>&1
+ok "any other hold still replaces the merge row" "$(nrow "⏸ **held**")/$(nrow '🔀')" 1/0
+ok "the renderer reads no host: its two base texts are fixed" \
+   "$(grep -v '^[[:space:]]*#' "$SH" | grep -cE '(^|[;&|(`][[:space:]]*)gh (api|pr) ')" 0
 
 ok "step 8 passes the value through: the tick judges no eligibility" \
    "$(grep -c 'merge-eligibility is this tick.s judgement' "$REPO/plugin/tick-steps/step-8-render.md" | tr -d ' ')/$(grep -c 'review-next.sh <pr> --repo <org>/<repo> --head <sha> --merge-row <task-path>' "$REPO/plugin/tick-steps/step-8-render.md" | tr -d ' ')" 0/1

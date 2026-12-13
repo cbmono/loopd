@@ -34,7 +34,11 @@ n=; q=; p=
 for a; do [ "$p" = --jq ] && q="$a"; case "$a" in n=*) n="${a#n=}" ;; esac; p="$a"; done
 awk -v n="$n" '$1 == n { j = "{\"data\":{\"repository\":{"; split("squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed", k, " ")
   for (i = 1; i <= 3; i++) { v = NF >= 3 + i ? $(3 + i) : "true"; if (v != "-") j = j "\"" k[i] "\":" v "," }
-  print j "\"pullRequest\":{\"headRefOid\":\"" $2 "\",\"state\":\"" $3 "\"}}}}" }' "$GH_OUT" | jq -r "$q"
+  b = NF >= 7 ? $7 : "main"; d = NF >= 8 ? $8 : "main"; l = NF >= 9 ? $9 : 0
+  if (d != "-") j = j "\"defaultBranchRef\":{\"name\":\"" d "\"},"
+  j = j "\"pullRequest\":{\"headRefOid\":\"" $2 "\",\"state\":\"" $3 "\""
+  if (b != "-") j = j ",\"baseRefName\":\"" b "\""
+  print j ",\"baseRef\":" (l == "-" ? "null" : "{\"associatedPullRequests\":{\"totalCount\":" l "}}") "}}}}" }' "$GH_OUT" | jq -r "$q"
 STUB
 cat > "$TMP/stub/claude" <<'STUB'
 #!/usr/bin/env bash
@@ -141,7 +145,7 @@ ok "nothing in an item ran"                  "$( { [ -e "$B/PWNED" ] || [ -e "$T
 ok "no fence markers"                        "$(grep -c 'BEGIN AWAITING\|END AWAITING' <<<"$out")" 0
 ok "no task-document text"                   "$(has "$out" 'TASKDOC-SENTINEL')" no
 ok "gh called once, for the merge row's PR only" "$(cat "$GH_LOG" | tr '\n' '|')" \
-   'api graphql -f query=query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed pullRequest(number:$n){headRefOid state}}} -f owner=acme -f name=repo -F n=7 --jq .data.repository | [.pullRequest.headRefOid, .pullRequest.state, .squashMergeAllowed, .mergeCommitAllowed, .rebaseMergeAllowed] | map(tostring) | join(" ")|'
+   'api graphql -f query=query($owner:String!,$name:String!,$n:Int!){repository(owner:$owner,name:$name){squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed defaultBranchRef{name} pullRequest(number:$n){headRefOid state baseRefName baseRef{associatedPullRequests(states:OPEN,first:1){totalCount}}}}} -f owner=acme -f name=repo -F n=7 --jq .data.repository | [.pullRequest.headRefOid, .pullRequest.state, .squashMergeAllowed, .mergeCommitAllowed, .rebaseMergeAllowed, (.pullRequest.baseRefName // ""), (.defaultBranchRef.name // ""), (.pullRequest.baseRef.associatedPullRequests.totalCount // 0)] | map(tostring) | join(" ")|'
 ok "git never called"                        "$([ -e "$TMP/git.called" ] && echo yes || echo no)" no
 ok "prints the Last refreshed value"         "$(has "$out" "$(iso $((NOW - 600)))")" yes
 ok "…its age in minutes"                     "$(grep -qE '\((9|10|11) min ago\)' <<<"$out" && echo yes || echo no)" yes
@@ -428,6 +432,26 @@ ok "a gh that refuses a merge with no strategy accepts each printed command as p
 ok "…and refuses the old strategy-less command (non-vacuity)" \
    "$(PATH="$TMP/strict:$PATH" bash -c "$(grep '^`gh pr merge 1 ' <<<"$out" | tr -d '`' | sed 's/ --squash//')" 2>/dev/null; echo $?)" 1
 ok "merge-line.sh runs no command it prints" "$(grep -v '^[[:space:]]*#' "${S%/*}/merge-line.sh" | grep -cE '(^|[;&|(][[:space:]]*)gh pr merge')" 0
+
+echo "== merge-line.sh: no command for a PR whose base is not the default branch =="
+printf '%s\n' "1 $HA OPEN true true true main main 0" "2 $HA OPEN true true true stack/a main 1" "3 $HA OPEN true true true stack/a main 0" \
+  "4 $HA OPEN true true true stack/a main -" "5 $HA OPEN true true true - main 0" "6 $HA OPEN true true true main - 0" \
+  "7 $HB OPEN true true true stack/a main 1" "8 $HA OPEN true true true st;x main 0" "9 $HA OPEN true true true release/1 release/1 0" > "$GH_OUT"
+for i in 1 2 3 4 5 6 7 8 9; do mr "$i" "$(U "$i")" "$HA"; done | page
+out="$(mrun)"
+RT="  > base not default — retarget to main and rebase first (base is stack/a); no merge command"
+BU="  > base unknown — the gh read returned no base or default branch; no merge command"
+ok "based on the default branch: its command, as today" "$(after 1)" "\`gh pr merge 1 --repo acme/repo --squash --match-head-commit $HA\`"
+ok "an open PR has the base as its head: one stack in progress note" "$(after 2)" "  > base not default — stack in progress: stack/a waits for its lower PR; no merge command"
+ok "no open PR has it, or the base branch is gone: one retarget and rebase note" "$(after 3)|$(after 4)" "$RT|$RT"
+ok "no base or no default branch in the read: base unknown, no command" "$(after 5)|$(after 6)" "$BU|$BU"
+ok "…checked after head moved"               "$(after 7 | cut -c1-15)" "  > head moved "
+ok "a base name outside [A-Za-z0-9._/-] prints as (unprintable)" "$(after 8)" \
+   "  > base not default — retarget to main and rebase first (base is (unprintable)); no merge command"
+ok "the default branch is the repo's, whatever its name" "$(after 9)" "\`gh pr merge 9 --repo acme/repo --squash --match-head-commit $HA\`"
+ok "two commands in all"                     "$(grep -c '^`gh pr merge ' <<<"$out")" 2
+mlrc() { PATH="$TMP/stub:$PATH" bash "$ML" "$(U "$1")" "$HA" >/dev/null 2>&1; echo $?; }
+ok "merge-line.sh exits 1 on a base that is not the default, 2 on an unread one" "$(mlrc 2)/$(mlrc 3)/$(mlrc 5)" 1/1/2
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

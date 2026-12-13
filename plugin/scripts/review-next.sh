@@ -295,11 +295,11 @@ decided() {
   QA_SPENT=""; judge "$@"; r=$?
   [ "$r" = 0 ] || { NEXT_CAUSE=input-unread; NEXT_ANSWER=hold; }
   if [ "$BASE_HELD:$NEXT_ANSWER" = base-not-default:implementer-round ] && [ -n "$record" ]; then
-    "$D/stall-counter.sh" record "$record" --blocker base-not-default >/dev/null 2>&1
+    "$HERE/stall-counter.sh" record "$record" --blocker base-not-default >/dev/null 2>&1
     case $? in
       0) ;;
       1) NEXT_ANSWER=hold
-         "$D/stall-counter.sh" escalate "$record" >/dev/null 2>&1 \
+         "$HERE/stall-counter.sh" escalate "$record" >/dev/null 2>&1 \
            && echo "review-next: stalled: a retarget round already ran at this base: commit $record" >&2 \
            || echo "review-next: stalled, and stall-counter.sh escalate could not write $record" >&2 ;;
       *) echo "review-next: the retarget round could not be counted in $record (stall-counter.sh)" >&2 ;;

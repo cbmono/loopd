@@ -137,7 +137,8 @@ for a in "$@"; do [ "$prev" = "--jq" ] && { filter="$a"; break; }; prev="$a"; do
 case " $* " in
   *" repos/acme/widgets/actions/workflows "*) exit 0 ;;
   *" --json headRefOid --jq "*) [ -f "$FIX/head_now" ] && { cat "$FIX/head_now"; exit 0; } ;;
-  " api repos/acme/widgets --jq "*) printf '{"delete_branch_on_merge":false}' | "$REAL_JQ" -r "$filter"; exit 0 ;;
+  " api repos/acme/widgets --jq "*) [ ! -f "$FIX/no_repo" ] || exit 1
+    printf '{"delete_branch_on_merge":false,"default_branch":"%s"}' "$(cat "$FIX/default" 2>/dev/null || echo main)" | "$REAL_JQ" -r "$filter"; exit 0 ;;
   *" repos/acme/widgets/branches/"*) [ -f "$FIX/no_branch" ] && { echo "HTTP 404" >&2; exit 1; }; echo '{}'; exit 0 ;;
 esac
 case "${1:-} ${2:-}" in
@@ -156,6 +157,7 @@ case "${1:-} ${2:-}" in
        */compare/*) src="$FIX/compare_json" ;;
        /repos/acme/widgets/activity*) src="$FIX/activity_json" ;;
        /repos/forker/widgets/activity*) src="$FIX/fork_activity_json" ;;
+       */pulls\?state=all\&head=*) echo "$2" >> "$FIX/stack_log"; src="$FIX/stack_json" ;;
        */pulls/*/commits*) src="$FIX/commits_json" ;;
        */pulls/*/files*) src="$FIX/files_json" ;;
        */pulls/*/reviews*) src="$FIX/reviews_json" ;;
@@ -695,6 +697,97 @@ printf '{"qaRounds": 0}\n' > "$B/instance.config.json"
 ok "…with qaRounds 0 -> hold for the human" "$(at 600)" hold
 rm -rf "$B/.loopd/.reviewer-cache"; rm -f "$FIX/detect_json"; printf '{}\n' > "$B/instance.config.json"
 ok "guard: CodeRabbit evidence, no entry, no artifact -> hold as today" "$(at 600)" hold
+
+echo
+echo "== a merge-path whose base is not the default branch (D239, D240) =="
+B="$TMP/bundle4"; mkdir -p "$B/projects/p/tasks"; export CLAUDE_PROJECT_DIR="$B"
+TP=projects/p/tasks/task-001-x.md; TK="$B/$TP"; L42="[widgets#42](https://github.com/acme/widgets/pull/42)"
+HD="$B/.loopd/.step4-holds"; RCPT="$("$REPO/plugin/scripts/clearance-receipt.sh" path --bundle "$B" --repo acme/widgets --pr 42 --head "$H")"
+stacked() { # <base> [<json array of the PRs whose head is that base>] — a 0/0 PR at H on <base>
+  fresh; printf '{"coderabbitRounds": 0, "qaRounds": 0}\n' > "$B/instance.config.json"
+  rm -f "$FIX/no_repo" "$FIX/default" "$FIX/stack_json" "$FIX/stack_log" "$RCPT"; rm -rf "$HD"
+  printf -- '---\ntype: Task\nstatus: in-review\n---\n\n# Notes\n' > "$TK"
+  "$REAL_JQ" --arg b "$1" '.baseRefName = $b' "$FIX/pr_json" > "$FIX/p" && mv "$FIX/p" "$FIX/pr_json"
+  [ -z "${2:-}" ] || printf '%s\n' "$2" > "$FIX/stack_json"
+}
+lower() { # <number> <open|closed> <merged_at json> [<head repo>] — one PR whose head is stack/a
+  "$REAL_JQ" -cn --argjson n "$1" --arg s "$2" --argjson m "$3" --arg r "${4:-acme/widgets}" \
+    '{number:$n, state:$s, merged_at:$m, head:{ref:"stack/a", repo:{full_name:$r}}}'
+}
+MERGED='"2026-01-01T00:00:00Z"'
+nx() { "$SCRIPT" 42 --repo acme/widgets "$@" 2>"$TMP/nx.err" | tr '\n' ' '; echo "rc=${PIPESTATUS[0]}"; }
+why() { grep -cFx -- "review-next: $1" "$TMP/nx.err"; }
+stacked main
+ok "guard: the default base -> merge path, as today" "$(nx)" "merge-path rc=0"
+ok "…with no read of the PRs by head" "$([ -e "$FIX/stack_log" ] && echo read || echo none)" none
+stacked stack/a "[$(lower 41 closed "$MERGED")]"
+ok "the lower PR merged, the base orphaned -> implementer round" "$(nx)" "implementer-round rc=0"
+ok "…the reason names both branches and the route" "$(why 'base is stack/a, not main: retarget to main and rebase first')" 1
+ok "…one read, of the PRs whose head is the base in this repository" "$(cat "$FIX/stack_log")" \
+   'repos/acme/widgets/pulls?state=all&head=acme%3Astack%2Fa&per_page=100'
+ok "…counted on the task with --record" "$(nx --record "$TK")/$(grep -c '^stall_count: 1$' "$TK")/$(grep -c '^last_blocker: "base-not-default"$' "$TK")" "implementer-round rc=0/1/1"
+ok "…a second at the same head escalates: hold, no second round" "$(nx --record "$TK")/$(grep -c '^status: blocked$' "$TK")" "hold rc=0/1"
+ok "…naming the task doc to commit" "$(why "stalled: a retarget round already ran at this base: commit $TK")" 1
+stacked stack/a "[$(lower 41 closed "$MERGED")]"; nx >/dev/null
+ok "…without --record nothing is counted, and the answer repeats" "$(nx)/$(grep -c stall_count "$TK")" "implementer-round rc=0/0"
+stacked stack/a "[$(lower 41 open null)]"
+ok "the lower PR still open, a stack in progress -> hold" "$(STEP4_HOLD_NOW=1000 nx)" "hold rc=0"
+ok "…naming the lower PR" "$(why 'base is stack/a, not main: stack in progress, waits for [widgets#41](https://github.com/acme/widgets/pull/41)')" 1
+ok "…marked for the 60-minute retry quota uses" "$(tr '\t' ' ' < "$HD/quota_acme_widgets_42" 2>/dev/null)" "quota acme/widgets#42 4600 1 live"
+ok "…and nothing counted" "$(grep -c stall_count "$TK")" 0
+stacked stack/a "[$(lower 40 closed "$MERGED"),$(lower 41 open null)]"
+ok "an open PR on a head an older PR merged from -> hold, not a round" "$(nx)" "hold rc=0"
+stacked main; "$S4" set quota 'acme/widgets#42' --instance "$B"
+ok "back on the default base the quota mark clears" "$(nx)/$(ls "$HD" | wc -l | tr -d ' ')" "merge-path rc=0/0"
+stacked release/1 '[]'
+ok "a release branch, no PR with that head -> hold for the owner" "$(nx)/$(why 'base is release/1, not main, and no merged PR has release/1 as its head: hold for the owner')" "hold rc=0/1"
+ok "…unmarked" "$(ls "$HD" 2>/dev/null | wc -l | tr -d ' ')" 0
+stacked stack/a "[$(lower 41 closed null)]"
+ok "the lower PR closed unmerged -> hold for the owner" "$(nx)/$(grep -c 'hold for the owner' "$TMP/nx.err")" "hold rc=0/1"
+stacked stack/a "[$(lower 41 closed "$MERGED" forker/widgets)]"
+ok "a merged PR from a fork's same-named branch is not the lower PR -> hold for the owner" "$(nx)/$(grep -c 'hold for the owner' "$TMP/nx.err")" "hold rc=0/1"
+stacked stack/a "[$(lower 42 closed "$MERGED")]"
+ok "the PR itself is never its own lower PR" "$(nx)" "hold rc=0"
+stacked stack/a "[$(lower 41 closed "$MERGED")]"
+"$REAL_JQ" '.isCrossRepository = true' "$FIX/pr_json" > "$FIX/p" && mv "$FIX/p" "$FIX/pr_json"
+ok "a cross-repository head on an orphaned base -> hold for the owner, never a round" \
+   "$(nx --record "$TK")/$(why 'base is stack/a, not main, and the head is in another repository: hold for the owner')/$(grep -c stall_count "$TK")" "hold rc=0/1/0"
+"$REAL_JQ" 'del(.isCrossRepository)' "$FIX/pr_json" > "$FIX/p" && mv "$FIX/p" "$FIX/pr_json"
+ok "…unread whether it is one -> unknown" "$(nx)" "hold rc=2"
+stacked stack/a "[$(lower 41 closed "$MERGED")]"; : > "$FIX/no_repo"
+ok "the default branch unread -> hold, exit 2, never merge path" "$(nx)/$(why 'the default branch of acme/widgets is unreadable — holding')" "hold rc=2/1"
+ok "…--merge-row prints nothing, exit 2" "$(nx --merge-row "$TP")" "rc=2"
+ok "…--clear is unknown too" "$(nx --clear)/$([ -f "$RCPT" ] && echo yes || echo no)" "hold rc=2/no"
+stacked main; : > "$FIX/no_repo"
+ok "…the same on a PR based on main: unread is never the default" "$(nx)" "hold rc=2"
+stacked main; echo null > "$FIX/default"
+ok "a repo read that names no default branch -> unknown" "$(nx)" "hold rc=2"
+stacked stack/a
+ok "the PRs by head unread -> hold, exit 2" "$(nx)/$(why 'the PRs whose head is stack/a are unreadable — holding')" "hold rc=2/1"
+stacked 'stack/a;b' '[]'
+ok "a base name outside [A-Za-z0-9._/-] prints as (unprintable)" "$(nx)/$(grep -c 'base is (unprintable), not main' "$TMP/nx.err")/$(grep -c ';b' "$TMP/nx.err")" "hold rc=0/1/0"
+stacked stack/a "[$(lower 41 closed "$MERGED")]"; printf '{}\n' > "$B/instance.config.json"; : > "$FIX/no_repo"
+printf '%s\n' '{"data":{"repository":{"yaml":null,"yml":null,"pullRequests":{"nodes":[]}}}}' > "$FIX/detect_json"
+ok "any other answer is unchanged and reads no base: dispatch-qa on a non-default base" "$(nx)/$([ -e "$FIX/stack_log" ] && echo read || echo none)" "dispatch-qa rc=0/none"
+rm -rf "$B/.loopd/.reviewer-cache"
+
+echo "== --merge-row and --clear on a non-default base =="
+stacked stack/a "[$(lower 41 open null)]"; printf '[{"name":"CI","bucket":"fail"}]\n' > "$FIX/checks_json"
+ok "--merge-row, stack in progress: a base-open held line and the branch names, before any check is read" "$(nx --merge-row "$TP")" \
+   "--held $TP=base-open $L42 --note $TP=base is stack/a, not main: stack in progress, waits for [widgets#41](https://github.com/acme/widgets/pull/41) rc=1"
+ok "…marking nothing" "$(ls "$HD" 2>/dev/null | wc -l | tr -d ' ')" 0
+stacked stack/a "[$(lower 41 closed "$MERGED")]"
+ok "--merge-row, base orphaned: a base-not-default held line" "$(nx --merge-row "$TP")" \
+   "--held $TP=base-not-default $L42 --note $TP=base is stack/a, not main: retarget to main and rebase first rc=1"
+ok "…counting no round" "$(grep -c stall_count "$TK")" 0
+stacked release/1 '[]'
+ok "--merge-row, a release branch: base-not-default too" "$(nx --merge-row "$TP" | cut -d' ' -f1,2)" "--held $TP=base-not-default"
+stacked main
+ok "--merge-row on the default base prints its --merge line as today" "$(nx --merge-row "$TP" | cut -d' ' -f1-5)" "--merge $TP=$L42 · head $H"
+ok "--clear on the default base clears as zero-zero" "$(nx --clear)" "zero-zero rc=0"
+stacked stack/a "[$(lower 41 closed "$MERGED")]"
+ok "--clear on a non-default base holds, with no receipt line" "$(nx --clear)/$(why 'hold for the human: base is stack/a, not main: retarget to main and rebase first')/$([ -f "$RCPT" ] && echo yes || echo no)" "rc=1/1/no"
+ok "--decide reads no base" "$(sed -n '/^decide() {/,/^}/p' "$SCRIPT" | grep -c 'default_branch\|baseRefName\|judge')" 0
 
 echo
 echo "pass=$pass fail=$fail"

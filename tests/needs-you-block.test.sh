@@ -29,7 +29,7 @@ contig() { case $'\n'"$1"$'\n' in *$'\n'"$2"$'\n'*) echo yes ;; *) echo no ;; es
 
 mkdir -p "$TMP/stub"
 MH=0123456789abcdef0123456789abcdef01234567
-printf '#!/bin/sh\necho "$*" >> "%s/gh.calls"\necho "%s OPEN true false false"\n' "$TMP" "$MH" > "$TMP/stub/gh"
+printf '#!/bin/sh\necho "$*" >> "%s/gh.calls"\necho "%s OPEN true false false main main 0"\n' "$TMP" "$MH" > "$TMP/stub/gh"
 printf '#!/bin/sh\n[ "$*" = "agents --json --all" ] && echo "[]" && exit 0\nexit 1\n' > "$TMP/stub/claude"
 chmod +x "$TMP/stub/"*
 export PATH="$TMP/stub:$PATH"
