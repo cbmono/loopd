@@ -474,5 +474,46 @@ ok "0 in review hides the segment, as the line's other zero-is-quiet segments" \
    "$(plain "$D" | grep -c 'in review' | tr -d ' ')" 0
 ok "…and a ? in review still shows, in pink" "$(sgr_of "$(run --instance "$TMP/d4" --color always)" '? in review')" 95
 
+echo
+echo "== 15. another owner's task: this clone's count and the rest by name, by counts.sh's one rule =="
+task() { mkdir -p "$1/projects/$2/tasks"; printf -- '---\nstatus: in-progress\n%s---\n' "${4:+owner: $4
+}" > "$1/projects/$2/tasks/$3.md"; }
+proj() { mkdir -p "$1/projects/$2"; printf -- '---\ntype: Project\n%s---\n' "${3:+owner: $3
+}" > "$1/projects/$2/project.md"; }
+O="$TMP/own"; mkdir -p "$O/$AB_DIR"; printf '{ "ownerGithubUser": "example-user-007" }\n' > "$O/instance.config.json"
+proj "$O" mine example-user-007; task "$O" mine task-001
+proj "$O" theirs example-user-008; task "$O" theirs task-001
+PANE_OWNERS="$(sed -n 's/^const OWNER_COUNTS = //p' "$REPO/plugin/hooks/tests/pane.test.ts")"
+want() { python3 -c 'import json, sys; d = json.loads(sys.argv[1]); print(eval(sys.argv[2], {"d": d}))' "$PANE_OWNERS" "$1"; }
+ok "the bar counts this clone's task and names the other owner's, as OWNER_COUNTS in pane.test.ts" \
+   "$(plain "$O")" "loopd · $(want 'd["bar"]') · 0 working · 0 idle · 0 dead · last tick ?"
+CJ="$O/$AB_COUNTS"
+ok "counts.json carries the fields the pane draws that from" \
+   "$(J '[d[k] for k in ("in_progress", "in_review", "task_status", "task_owner")]')" \
+   "$(want '[d[k] for k in ("in_progress", "in_review", "task_status", "task_owner")]')"
+task "$O" theirs task-002; sed -i.bak 's/in-progress/in-review/' "$O/projects/theirs/tasks/task-002.md"
+ok "a section holding only another owner's task still shows, at 0" \
+   "$(plain "$O")" "loopd · 1 in progress (+1 by @example-user-008) · 0 in review (+1 by @example-user-008) · 0 working · 0 idle · 0 dead · last tick ?"
+
+# The rule is task-owner.sh's four steps: every verdict below is compared with that script's.
+P="$TMP/parity"; mkdir -p "$P/$AB_DIR"
+proj "$P" a example-user-007; task "$P" a t1; task "$P" a t2 example-user-008; task "$P" a t3 '"EXAMPLE-USER-007"'
+proj "$P" b example-user-008; task "$P" b t1; task "$P" b t2 example-user-007
+proj "$P" c;                  task "$P" c t1; task "$P" c t2 example-user-007; task "$P" c t3 'not a login'
+task "$P" d t1
+by_counts() { ( . "$CS"; PATH="$BIN:$PATH" ab_counts "$1"
+  printf '%s' "$CNT_STATUS" | while IFS=$'\t' read -r _ t; do
+    case "$CNT_OWNERS" in *$'\t'"$t"$'\n'*) echo "${t//\"/} other" ;; *) echo "${t//\"/} mine" ;; esac; done ) | sort; }
+by_script() { ( cd "$1" && for t in projects/*/tasks/*.md; do
+  if bash "$REPO/plugin/scripts/task-owner.sh" "$t" >/dev/null 2>&1; then echo "$t mine"; else echo "$t other"; fi; done ) | sort; }
+for cfg in '{ "defaultOwner": "example-user-008" }|{ "ownerGithubUser": "Example-User-007" }' '{ "ownerGithubUser": "example-user-008" }|' '{}|' '{ "ownerGithubUser": "not a login" }|'; do
+  printf '%s\n' "${cfg%%|*}" > "$P/instance.config.json"; rm -f "$P/instance.config.local.json"
+  [ -z "${cfg#*|}" ] || printf '%s\n' "${cfg#*|}" > "$P/instance.config.local.json"
+  ok "counts.sh's verdicts are task-owner.sh's: $cfg" "$(by_counts "$P" | cksum)" "$(by_script "$P" | cksum)"
+done
+printf '{ "defaultOwner": "example-user-008" }\n' > "$P/instance.config.json"; printf '{ "ownerGithubUser": "example-user-007" }\n' > "$P/instance.config.local.json"
+ok "…and both directions are in the fixture: four tasks this clone's, five not" "$(by_script "$P" | awk '{ n[$2]++ } END { print n["mine"], n["other"] }')" "4 5"
+ok "an owner it cannot read is another owner, unnamed" "$(plain "$P" | grep -o '4 in progress ([^)]*)')" "4 in progress (+4 by @example-user-008, +1 by another owner)"
+
 printf '\npass=%d fail=%d skip=%d\n' "$pass" "$fail" "$skip"
 [ "$fail" -eq 0 ]

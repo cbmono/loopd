@@ -182,11 +182,12 @@ page, said = sys.argv[1], sys.argv[2] + "\n"
 text = open(page, encoding="utf-8").read()
 doc = json.loads(text)
 if not isinstance(doc, dict) or not isinstance(doc.get("rendered"), str): sys.exit(0)
-if said == doc["rendered"]: doc.pop("shown", None)
-else: doc["shown"] = said
-new = json.dumps(doc, ensure_ascii=False, indent=1) + "\n"
-if new != text and open(page, encoding="utf-8").read() == text:
-    with open("%s.tmp.%d" % (page, os.getpid()), "w", encoding="utf-8") as f: f.write(new)
+now = None if said == doc["rendered"] else said
+if now == doc.pop("shown", None): sys.exit(0)
+if now is not None: doc["shown"] = now
+if open(page, encoding="utf-8").read() == text:
+    with open("%s.tmp.%d" % (page, os.getpid()), "w", encoding="utf-8") as f:
+        json.dump(doc, f, ensure_ascii=False, indent=1); f.write("\n")
     os.replace(f.name, page)
 PY
   return 0

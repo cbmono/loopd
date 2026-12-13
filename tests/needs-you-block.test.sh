@@ -210,6 +210,35 @@ ok "whats-up.sh carries those bytes" "$(contig "$(cd "$B" && bash "$SC/whats-up.
 ok "the banner's model fence is those bytes" "$([ "$(banner_fence)" = "$BLK" ] && echo same || echo differ)" same
 ok "ab_all_at_once (reply.sh's read) is contract.json's all_at_once field, byte for byte" \
    "$(. "$SC/bundle-paths.sh"; . "$SC/counts.sh"; ab_all_at_once "$B")" "$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1], encoding="utf-8"))["all_at_once"])' "$NYB/contract.json")"
+echo "-- the pane's copy: a full print that is not rendered lands in AWAITING.json as shown"
+K="$TMP/k"; mkdir -p "$K/.loopd" "$K/projects/p/tasks"; echo '{}' > "$K/instance.config.json"; KJ="$K/.loopd/AWAITING.json"
+cp "$NYB/contract.md" "$K/.loopd/AWAITING.md"
+fresh() { python3 -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8")); d.pop("shown")
+json.dump(d, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False, indent=1)' "$NYB/contract.json" "$KJ"; }
+field() { python3 -c 'import json, sys; sys.stdout.write(json.load(open(sys.argv[1], encoding="utf-8")).get(sys.argv[2], "<none>"))' "$1" "$2"; }
+fresh; cp "$KJ" "$TMP/kj"
+bash "$R" --instance "$K" > "$TMP/got" 2>&1
+ok "a print that is rendered leaves AWAITING.json as it was" "$(cmp -s "$TMP/want" "$TMP/got" && cmp -s "$TMP/kj" "$KJ" && echo same || echo differ)" same
+cp "$NYB/contract-answered.md" "$K/projects/p/tasks/n.md"
+field "$NYB/contract.json" shown > "$TMP/shown"
+bash "$R" --instance "$K" --extra "$NYB/contract.extra" > "$TMP/got" 2>&1; rc=$?
+ok "--extra with row 9 answered prints contract.json's shown, byte for byte" "$rc:$(cmp -s "$TMP/shown" "$TMP/got" && echo same || echo differ)" "0:same"
+ok "…the --extra item is in and the answered row is out" "$(grep -c '^- #31 .*`go 31`$' "$TMP/got"):$(grep -c '^- #9 ' "$TMP/got"):$(grep -c '^- #9 ' "$TMP/want")" "1:0:1"
+ok "…and AWAITING.json's shown is those bytes, rendered untouched" \
+   "$(field "$KJ" shown | cmp -s - "$TMP/shown" && echo same || echo differ):$(field "$KJ" rendered | cmp -s - "$TMP/want" && echo same || echo differ)" "same:same"
+sed -n 's/^const NEEDS_CONTRACT = //p' "$REPO/plugin/hooks/tests/pane.test.ts" | python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin)["shown"])' > "$TMP/pane"
+ok "NEEDS_CONTRACT's shown in plugin/hooks/tests/pane.test.ts, which the pane draws, is those bytes" "$(cmp -s "$TMP/shown" "$TMP/pane" && echo same || echo differ)" same
+cp "$KJ" "$TMP/kj"; bash "$R" --instance "$K" --rows-only >/dev/null 2>&1; bash "$R" --instance "$K" --all-line >/dev/null 2>&1
+ok "--rows-only and --all-line record nothing" "$(cmp -s "$TMP/kj" "$KJ" && echo same || echo differ)" same
+bash "$R" --instance "$K" >/dev/null 2>&1
+ok "the next plain print replaces it: no --extra item, row 9 still out" "$(field "$KJ" shown | grep -c '^- #31 \|^- #9 ')" 0
+rm "$K/projects/p/tasks/n.md"; bash "$R" --instance "$K" >/dev/null 2>&1
+ok "a print that is rendered again drops the key" "$(field "$KJ" shown)" "<none>"
+fresh; touch -t 202001010000 "$KJ"; cp -p "$KJ" "$TMP/kj"; bash "$R" --instance "$K" --extra "$NYB/contract.extra" >/dev/null 2>&1
+ok "an AWAITING.json older than AWAITING.md is left alone" "$(cmp -s "$TMP/kj" "$KJ" && echo same || echo differ)" same
+rm -f "$KJ"; bash "$R" --instance "$K" --extra "$NYB/contract.extra" >/dev/null 2>&1
+ok "no AWAITING.json: none is made" "$([ -e "$KJ" ] && echo made || echo none)" none
 sentinel() { python3 -c 'import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8")); d["rendered"] = "ℹ️ **Needs you:**\n- #2 SENTINEL\n"; d["renderer"] = sys.argv[3]
 json.dump(d, open(sys.argv[2], "w", encoding="utf-8"), ensure_ascii=False)' "$NYB/contract.json" "$J" "$1"; }

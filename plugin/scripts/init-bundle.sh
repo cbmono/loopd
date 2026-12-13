@@ -936,6 +936,7 @@ else
   if [ -s "$sl_tmp" ] && grep -q '"statusLine"' "$sl_tmp"; then
     mv "$sl_tmp" "$SL_SETTINGS"
     echo "  wrote statusLine into .claude/settings.json (loopd · in progress · in review · working · idle · dead · need you · lock held · last tick)"
+    echo "        its numbers are counts.sh's, the ones /pane draws: your own tasks, another owner's as +n by @owner"
     sl_user="$CONFIG_DEST/settings.json"
     if [ -f "$sl_user" ] && grep -q '"statusLine"' "$sl_user"; then
       echo "  note  PROJECT settings win, so this shadows the statusLine in $sl_user"
