@@ -263,7 +263,7 @@ echo "== 8. advance: scope and liveness (D159, D165, D166, D177) =="
 mkdir -p "$B/.loopd"; printf 'timestamp: x\nepoch: %s\n' "$(date +%s)" > "$B/.loopd/.tick-lock"
 listing bbbbbbbb-0000-0000-0000-000000000000 done; echo pass > "$S/bucket"; echo "0 0" > "$S/threads"
 BASE="- $OLD head: software-engineer none"
-adv() { bash "$PS" advance "$T/$1.md" 2>/dev/null | head -n1; }
+adv() { local out; out="$(bash "$PS" advance "$T/$1.md" 2>/dev/null)"; head -n1 <<<"$out"; }
 same() { [ "$(cksum < "$T/$1.md")" = "$2" ] && echo same || echo changed; }
 row() { # <label> <task> <want> [<why, a substring of its stderr>]
   local before out why; before="$(cksum < "$T/$2.md")"
