@@ -2,7 +2,8 @@
 job (each `filed job` line) names a URL and every URL has evidence: a PR open at filing (its
 `filed pr` record) and MERGED now, or a workflow's run on this repo's default branch, not from
 a pull request, concluding `success` after the hand-off's stamp whose head contains the commit
-the hand-off waited on. Anything else, or any failed read, keeps it open and writes nothing.
+the hand-off waited on; or one whose every `filed job` line is the CLI's transport error
+(transport_error.py), with no read. Anything else, or any failed read, keeps it open and writes nothing.
 10 URLs per hand-off, 20 needing reads per call; one batched PR read (pr-states.sh); run reads
 share one 10 s budget. Exit 0 · 2 a close that could not be written.
 Reasoning: docs/pm-design.md#step-4. Verified by tests/session-handoff.test.sh."""
@@ -13,6 +14,8 @@ import subprocess
 import sys
 import time
 from urllib.parse import quote
+
+from transport_error import transport_only
 
 CAP, MAX_URLS, MAX_HANDOFFS = 10, 10, 20
 PR = re.compile(r"https://(github\.com)/([\w.-]+)/([\w.-]+)/pull/(\d+)")
@@ -113,6 +116,8 @@ def assess(task, root, src, entry, q, hid):
         return None, "no-note"
     needs, filed = lines[0], {}
     jobs = [l[len("filed job "):] for l in lines[1:] if l.startswith("filed job ")]
+    if transport_only(jobs):
+        return {"task": task, "root": root, "entry": entry, "q": q, "hid": hid, "transport": True}, None
     for l in lines[1:]:
         f = l.split()
         if len(f) == 6 and f[:2] == ["filed", "pr"]:
@@ -135,11 +140,23 @@ def assess(task, root, src, entry, q, hid):
             "stamp": note.group(1), "heads": (note.group(2) or "").split(), "task_prs": task_prs(src), "merge": {}}, None
 
 
+def close(h, note):
+    r = subprocess.run(["bash", os.path.join(here, "fold-answers.sh"), "--clear", h["entry"], note, h["task"]],
+                       cwd=h["root"], capture_output=True, text=True)
+    if r.returncode != 0:
+        print("session-handoff: could not close hand-off %s in %s" % (h["hid"], h["task"]), file=sys.stderr)
+        return 1
+    print("closed %s %s" % (h["hid"], h["q"]))
+    return 0
+
+
 def main():
     pending, failed = [], 0
     for args in handoffs():
         h, why = assess(*args)
-        if h and len(pending) >= MAX_HANDOFFS:
+        if h and h.get("transport"):
+            failed |= close(h, "closed: transport error, no owner job")
+        elif h and len(pending) >= MAX_HANDOFFS:
             print("deferred %s" % args[5])
         elif h:
             pending.append(h)
@@ -174,14 +191,7 @@ def main():
         if why:
             print("open %s %s" % (h["hid"], why))
             continue
-        note = "closed on evidence: " + " ".join(h["prs"] + h["runs"])
-        r = subprocess.run(["bash", os.path.join(here, "fold-answers.sh"), "--clear", h["entry"], note, h["task"]],
-                           cwd=h["root"], capture_output=True, text=True)
-        if r.returncode != 0:
-            print("session-handoff: could not close hand-off %s in %s" % (h["hid"], h["task"]), file=sys.stderr)
-            failed = 1
-            continue
-        print("closed %s %s" % (h["hid"], h["q"]))
+        failed |= close(h, "closed on evidence: " + " ".join(h["prs"] + h["runs"]))
     return 2 if failed else 0
 
 

@@ -129,6 +129,7 @@ plugin/scripts/decision-stamp.sh
 plugin/scripts/fold-answers.sh
 plugin/scripts/session-handoff.sh
 plugin/scripts/handoff-evidence.py
+plugin/scripts/transport_error.py
 plugin/scripts/pr-states.sh
 plugin/scripts/dependent-prs.sh
 plugin/scripts/yolo-default.sh
@@ -146,6 +147,7 @@ plugin/scripts/well-specified.sh
 plugin/scripts/verified-facts.sh
 plugin/scripts/design-inputs.sh
 tests/prompt-budget.test.sh
+plugin/tick-steps/step-4-advance.md
 plugin/core/
 plugin/scripts/loopd-python
 plugin/scripts/forge-pr.sh

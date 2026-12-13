@@ -157,6 +157,34 @@ done
 hof in-review "$HA" "" "" "" "$SR"
 ok "not owed, check reads IDLE: a replaced session"         "$(hidl)" "IDLE:"
 
+echo "== a stuck transport-only hand-off on a done task: check names step 4, --evidence closes it, the do row goes =="
+TX=0a1b2c3d-7e7e7e7e; TQ="Q1: do: finish the agent's hand-off $TX — its jobs are in AWAITING.md; answer done, or with what its next round should know"
+ENF="API unavailable — retry · API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)"
+AWG="$G/$AB_DIR/AWAITING.md"; mkdir -p "$G/$AB_HANDOFFS"
+txo() { # <stored job> — a done task, its PR merged, one open hand-off filed on it
+  gtask t done "kind: build\nsession: $SH4\nassignee: software-engineer\nopen_questions: [ \"$TQ\" ]\n" "$GU" \
+    "\n# Notes\n\n* DISPATCH 2026-12-05T09:00:00Z · software-engineer · round 1\n* 2026-12-05T10:00:00Z needs handed off $SH4 · hand-off $TX · Q1 · session stopped by the tick · heads merged\n"
+  printf '%s\nfiled job %s\n' "$1" "$1" > "$G/$AB_HANDOFFS/$TX.txt"
+  gc "txo-$RANDOM"; gtick
+}
+gaw() { printf '# Awaiting you\n' > "$AWG"; PATH="$BIN:$PATH" GHDIR="$GG" bash "$REPO/plugin/scripts/build-awaiting.sh" --instance "$G" >/dev/null 2>&1; grep -c "👉 \*\*do\*\*.*$TX\|👉 \*\*do\*\*.*\[t\]" "$AWG"; }
+tev() { ( cd "$G" && PATH="$BIN:$PATH" GHDIR="$GG" bash "$REPO/plugin/scripts/session-handoff.sh" --evidence "$GT/t.md" 2>/dev/null ); }
+GHDIR="$GG" prj 3 MERGED abc1234 NONE "" "" '{"nodes":[]}'; GNOW="$E0"
+txo "$ENF"
+ok "the do row is in AWAITING.md before the close"           "$(gaw)" 1
+ok "check names the close and step 4 on an idle bundle" \
+   "$(hck):$(gs 4)" "DELTA: transport close owed projects/g/tasks/t.md — a hand-off that holds only a transport error; step 4's --evidence closes it.:1"
+ok "…--evidence closes it"                                   "$(tev)" "closed $TX Q1"
+ok "…the entry is in answered_questions, dated"              "$(bash "$REPO/plugin/scripts/fold-answers.sh" --list "$GT/t.md" answered_questions | grep -cE "^[0-9T:-]+Z · Q1: do: .*$TX .* --- closed: transport error, no owner job\$")" 1
+ok "…and the next build-awaiting.sh drops the do row"         "$(gaw)" 0
+gc txo-closed; gtick
+ok "…and check reads IDLE again"                             "$(hidl)" "IDLE:"
+txo "Run the marketing backfill from 2025-10-20"
+ok "a genuine post-merge job on a done task: check owes no close" "$(gdig | grep -c '^transport close owed')" 0
+ok "…--evidence leaves it open"                              "$(tev)" "open $TX no-url"
+ok "…and its do row stays until the owner answers"           "$(gaw)" 1
+gtask t in-review "kind: build\n" "$GU"; rm -f "$G/$AB_HANDOFFS/$TX.txt" "$AWG"; gpr; gc txo-reset
+
 echo "== the tick's own comment: keyed by the id its POST returned, never by login =="
 gtask t in-review "kind: build\n" "$GU"; gc own-reset; : > "$GC/states"; GNOW="$E0"
 OWND="$G/$AB_OWN_COMMENTS"; GURL="$GU#issuecomment-"

@@ -579,6 +579,62 @@ ok "an answered hand-off: marked before, no line and its mark cleared after" \
 ok "…a task not named keeps its evidence mark" "$(ls "$B/.loopd/.step4-holds" | grep -c 'task-081-evidence.md_e9e9e9e9-0000000f$')" 1
 rm -f "$ET" "$ET.bak" "$ET2" "$ET2.bak"; all_blocked
 
+echo "== a transport error: no hand-off, the round marked interrupted, genuine hand-offs unchanged =="
+ENF="API unavailable — retry · API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)"
+tcls() { PYTHONPATH="$REPO/plugin/scripts" python3 -c 'import sys; from transport_error import transport; print("transport" if transport(sys.argv[1]) else "filed")' "$1"; }
+for t in ENOTFOUND ECONNRESET ETIMEDOUT overloaded_error '529 Service Unavailable' 'rate limit reached' "Can't reach the API server"; do
+  ok "a CLI-prefixed line naming $t is transport" "$(tcls "API Error: $t")" transport
+  ok "…$t inside agent prose is filed" "$(tcls "Retry the deploy once $t clears, then merge #7")" filed
+done
+ok "the measured ENOTFOUND line is transport" "$(tcls "$ENF")" transport
+ok "a 401 is filed, a cause token beside it or not" "$(tcls 'API Error: 401 authentication_error · overloaded')" filed
+ok "…and so are a 403, /login and a credit-balance line" \
+   "$(tcls 'API Error: 403 ECONNRESET') $(tcls 'API Error: overloaded · Please run /login') $(tcls 'API Error: 529 · Credit balance is too low')" "filed filed filed"
+TT="$T/task-090-outage.md"; nho() { ls "$HO" | grep -c '\.txt$'; }
+mk "$TT" in-review "$U9"; printf "$DISP" software-engineer >> "$TT"
+job "$U9" "$ENF"; solo blocked 1791557000020; : > "$TMP/calls"; H0="$(nho)"
+ok "the measured ENOTFOUND message: interrupted, exit 0" "$(one "$TT")" "interrupted e9e9e9e9 $U9 rc=0"
+ok "…no hand-off file and no Q<n>" "$(nho):$(bash "$FOLD" --list "$TT" open_questions | grep -c .):$(grep -c '^### Q' "$TT")" "$H0:0:0"
+ok "…one round interrupted note" "$(grep -cE "^\* [0-9T:-]+Z round interrupted $U9 · transport error · session stopped by the tick\$" "$TT")" 1
+ok "…and the session stopped by its short id" "$(cnt "$TMP/calls" "stop e9e9e9e9")" 1
+solo blocked 1791557000020
+ok "a retry in the same round: the same verdict, the note once" "$(one "$TT"):$(grep -c "round interrupted $U9" "$TT")" "interrupted e9e9e9e9 $U9 rc=0:1"
+printf '* 2026-12-01T10:00:00Z woke %s for interrupted round\n' "$U9" >> "$TT"; solo blocked 1791557000020
+ok "after its resume, the next interruption is noted again" "$(one "$TT" >/dev/null; grep -c "round interrupted $U9" "$TT")" 2
+solo working 1791557000020
+ok "--busy prints the same verdict" "$(one --busy "$TT")" "interrupted e9e9e9e9 $U9 rc=0"
+mk "$TT" done "$U9"; solo blocked 1791557000021; H0="$(nho)"
+ok "a done task: stopped only" "$(one "$TT")" "stopped e9e9e9e9 done rc=0"
+ok "…nothing filed, no note" "$(nho):$(grep -cE 'hand-off|round interrupted' "$TT")" "$H0:0"
+mk "$TT" in-review "$U9"; printf "$DISP" software-engineer >> "$TT"
+job "$U9" "$(printf '%s\nrotate the prod API key' "$ENF")"; solo blocked 1791557000022
+ok "a transport line beside an owner job: handed off as before" "$(one "$TT" | cut -d' ' -f1,4-)" "handed-off Q1 rc=0"
+job "$U9" "Retry once the API Error: ENOTFOUND clears, then merge #7"; solo blocked 1791557000023
+mk "$TT" in-review "$U9"; printf "$DISP" software-engineer >> "$TT"
+ok "the tokens inside agent prose: handed off as before" "$(one "$TT" | cut -d' ' -f1,4-)" "handed-off Q1 rc=0"
+
+echo "== --evidence closes a filed hand-off whose every job is the CLI's transport error =="
+EX=e9e9e9e9-000000aa
+fab "$TT" "$EX" "$ENF" ""; : > "$TMP/ghcalls"
+ok "transport-only: closed, with no host read" "$(evs "$TT"):$(grep -c . "$TMP/ghcalls")" "closed $EX Q1 rc=0:0"
+ok "…answered closed: transport error, no owner job, dated, no by" \
+   "$(bash "$FOLD" --list "$TT" answered_questions | grep -cE "^[0-9T:-]+Z · Q1: do: finish the agent's hand-off $EX .* --- closed: transport error, no owner job\$")" 1
+solo stopped 1791557000030
+ok "…an open task's --owed owes the round" "$(run --owed "$TT" | sed -n '1p;2p' | paste -sd'|' -)" "owed $U9 $EX|round: resume"
+fab "$TT" "$EX" "$ENF" ""
+sed -i.bak -e 's/· software-engineer ·/· qa-reviewer ·/' -e 's/^status: in-review$/status: in-review\nassignee: software-engineer/' "$TT"
+evs "$TT" >/dev/null
+ok "a QA filer's transport close owes no round" "$(one --owed "$TT")" "not-owed transport rc=1"
+fab "$TT" "$EX" "$ENF" ""; sed -i.bak 's/^status: in-review$/status: done/' "$TT"
+ok "a done task's: closed, and owes none" "$(evs "$TT"):$(one --owed "$TT")" "closed $EX Q1 rc=0:not-owed task-done rc=1"
+fab "$TT" "$EX" "$ENF" ""; printf 'filed job rotate the prod API key\n' >> "$HO/$EX.txt"
+ok "a mixed stored text stays open for the owner" "$(evs "$TT")" "open $EX no-url rc=0"
+fab "$TT" "$EX" "$ENF" ""; printf '%s\n' "$ENF" > "$HO/$EX.txt"
+ok "no filed job line: stays open" "$(evs "$TT")" "open $EX no-url rc=0"
+rm -f "$HO/$EX.txt"
+ok "no stored text: stays open" "$(evs "$TT")" "open $EX no-text rc=0"
+rm -f "$TT" "$TT.bak"; all_blocked
+
 echo "== not its case, and unknown =="
 : > "$TMP/calls"
 ok "blocked with no needs" "$(one "$T/task-031-none.md")" "not-handed-off no-needs rc=1"
