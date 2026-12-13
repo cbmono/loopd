@@ -11,6 +11,7 @@
 # (`awaiting: false`), `… off until the next stamp …` (no file), `… not yet filled …` · 5 usage
 # · `--quiet` with unchanged rows: tick-reap.sh prints nothing (exit 0), with 0 gh reads.
 # core.render `on` with no row left out or hiding a recommendation and no --extra: AWAITING.json's `rendered` (awaiting-core.sh).
+# A full print lands in a current AWAITING.json as `shown`, which the pane draws; a print that is `rendered` drops the key.
 #   needs-you-block.sh [--instance DIR] [--rows-only | --all-line | --extra FILE]   tests/needs-you-block.test.sh
 set -uo pipefail
 unset CDPATH
@@ -21,14 +22,14 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 inst=.; rows_only=no; extra=""; all_only=no
 while [ $# -gt 0 ]; do
   case "$1" in
-    --instance) [ $# -ge 2 ] || { sed -n '14p' "$0" >&2; exit 5; }; inst="$2"; shift 2 ;;
+    --instance) [ $# -ge 2 ] || { sed -n '15p' "$0" >&2; exit 5; }; inst="$2"; shift 2 ;;
     --rows-only) rows_only=yes; shift ;;
     --all-line) all_only=yes; shift ;;
-    --extra) [ $# -ge 2 ] && [ -f "$2" ] && [ -r "$2" ] || { sed -n '14p' "$0" >&2; exit 5; }; extra="$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"; shift 2 ;;
-    *) sed -n '14p' "$0" >&2; exit 5 ;;
+    --extra) [ $# -ge 2 ] && [ -f "$2" ] && [ -r "$2" ] || { sed -n '15p' "$0" >&2; exit 5; }; extra="$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"; shift 2 ;;
+    *) sed -n '15p' "$0" >&2; exit 5 ;;
   esac
 done
-[ "$(printf '%s' "$rows_only$all_only${extra:+yes}" | grep -o yes | wc -l)" -le 1 ] || { sed -n '14p' "$0" >&2; exit 5; }
+[ "$(printf '%s' "$rows_only$all_only${extra:+yes}" | grep -o yes | wc -l)" -le 1 ] || { sed -n '15p' "$0" >&2; exit 5; }
 cd "$inst" 2>/dev/null && ab_is_bundle . || { echo "needs-you-block: $inst is not an instance root (instance.config.json)."; exit 2; }
 f="$AB_AWAITING"
 
@@ -172,9 +173,26 @@ if [ -n "$xkeys" ]; then
   xset=" $(printf '%s\n' "$xrows" | awk "$(cat "$here/lib/row-id.awk")"'{ printf "%s ", rowid("* " $0) }')"
 fi
 
-[ -n "$items$xrows" ] || { echo "Nothing needs you."; exit 1; }
-
 json="${f%.md}.json"
+shown() { # <block>: the pane's copy of what was just printed
+  [ "$rows_only" = no ] && [ -f "$json" ] && [ ! "$f" -nt "$json" ] || return 0
+  python3 - "$json" "$1" <<'PY' 2>/dev/null
+import json, os, sys
+page, said = sys.argv[1], sys.argv[2] + "\n"
+text = open(page, encoding="utf-8").read()
+doc = json.loads(text)
+if not isinstance(doc, dict) or not isinstance(doc.get("rendered"), str): sys.exit(0)
+if said == doc["rendered"]: doc.pop("shown", None)
+else: doc["shown"] = said
+new = json.dumps(doc, ensure_ascii=False, indent=1) + "\n"
+if new != text and open(page, encoding="utf-8").read() == text:
+    with open("%s.tmp.%d" % (page, os.getpid()), "w", encoding="utf-8") as f: f.write(new)
+    os.replace(f.name, page)
+PY
+  return 0
+}
+[ -n "$items$xrows" ] || { echo "Nothing needs you."; shown "Nothing needs you."; exit 1; }
+
 if [ "$rows_only" = no ] && [ "$skip" = " " ] && [ -z "$extra" ] && [ -f "$json" ] && [ ! "$f" -nt "$json" ] && grep -q '"renderer": "core"' "$json"; then
   core="$(python3 -c '
 import json, sys
@@ -183,7 +201,7 @@ except (OSError, ValueError): sys.exit(9)
 if d.get("renderer") != "core" or not isinstance(d.get("rendered"), str) or not d["rendered"]: sys.exit(9)
 sys.stdout.write(d["rendered"]); sys.exit(0 if d.get("rows") else 1)' "$json" 2>/dev/null)"; rc=$?
   case "$rc" in
-    0|1) [ "$(bash "$here/resolve-config.sh" --instance . --json core render 2>/dev/null)" != '"on"' ] || { printf '%s\n' "$core"; exit "$rc"; } ;;
+    0|1) [ "$(bash "$here/resolve-config.sh" --instance . --json core render 2>/dev/null)" != '"on"' ] || { printf '%s\n' "$core"; shown "$core"; exit "$rc"; } ;;
   esac
 fi
 
@@ -226,8 +244,8 @@ render() {
 }
 
 if [ "$rows_only" = yes ]; then render; exit 0; fi
-render | bash "$here/merge-line.sh" --filter
-[ -n "$noid" ] && exit 0
-all="$(all_line)"
-[ -z "$all" ] || echo "$AB_ALL_AT_ONCE\`$all\`"
+blk="$(render | bash "$here/merge-line.sh" --filter)"
+if [ -z "$noid" ]; then all="$(all_line)"; [ -z "$all" ] || blk="$blk"$'\n'"$AB_ALL_AT_ONCE\`$all\`"; fi
+printf '%s\n' "$blk"
+shown "$blk"
 exit 0
