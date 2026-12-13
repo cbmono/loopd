@@ -265,7 +265,7 @@ type Counts = {
   queue: string
   tasks: Record<string, string> | null
   status: Record<string, string> | null   // task path → in-progress | in-review, off the task documents
-  owner: Record<string, string> | null    // task path → another owner's login ('' unread), by counts.sh's rule; null: a writer before task_owner
+  owner: Record<string, string> | null    // task path → the login of its other owner (empty: unread), by the rule in counts.sh; null: a writer before task_owner
   written_at: string
   plugin_version: string   // the plugin whose status line wrote the file; '' when absent or not x.y.z
   latest_version: string   // the marketplace's, as the banner's update check last saw it; '' likewise
@@ -426,8 +426,8 @@ function readCounts(text: unknown, m: number): Counts {
     latest_version: SEMVER.test(str(o.latest_version)) ? str(o.latest_version) : '',
   }
 }
-// NEEDS YOU's lines: AWAITING.json's `shown` (the block needs-you-block.sh last printed), else its `rendered`,
-// whichever renderer wrote it, and only from a file no older than AWAITING.md. Anything else is ''.
+// The lines of NEEDS YOU: `shown` in the AWAITING file (the block needs-you-block.sh last printed), else its `rendered`,
+// whichever renderer wrote it, and only from a file no older than AWAITING.md. Anything else is empty.
 const AWAITING_MD = '.loopd/AWAITING.md'
 const AWAITING_JSON = '.loopd/AWAITING.json'
 let rendered = ''
@@ -853,8 +853,8 @@ function draw($: any, e: any, now: number): any {
 
     // A row is placed by task_status in counts.json, the source of the heading count; the
     // snapshot, written at tick close and so possibly stale, only names the row.
-    // Another owner's task (counts.json's task_owner, the bar's rule; the snapshot's project owner
-    // only under a writer without it) is not listed: it counts into one dim `+N by @login` line under its section.
+    // A task of another owner (task_owner in the counts file, the rule the bar prints by; the project owner in the
+    // snapshot only under a writer without it) is not listed: it counts into one dim `+N by @login` line under its section.
     type Live = { path: string; head: string; title: string; mark: string; other: boolean; owner: string }
     const live = (p: Project | undefined, t: Task | undefined, slug: string | undefined, id: string | undefined, path: string): Live => {
       const by = counts.state === 'ok' ? counts.owner : null
