@@ -380,7 +380,8 @@ PY
 
 note_it() { # <line> -> appended under `# Notes`, read back before it replaces the task
   local tmp="$(dirname "$task")/.session-handoff.$$.md"
-  cp -p "$task" "$tmp" && python3 - "$tmp" "$1" <<'PY' && [ "$(grep -cxF -- "$1" "$tmp")" = 1 ] && mv -f "$tmp" "$task" || { rm -f "$tmp"; return 2; }
+  local had; had="$(grep -cxF -- "$1" "$task")"
+  cp -p "$task" "$tmp" && python3 - "$tmp" "$1" <<'PY' && [ "$(grep -cxF -- "$1" "$tmp")" = $((had + 1)) ] && mv -f "$tmp" "$task" || { rm -f "$tmp"; return 2; }
 import re, sys
 path, add = sys.argv[1:3]
 src = open(path, encoding="utf-8").read()

@@ -19,7 +19,7 @@ task="$1"; root="$PWD"
 [ -f "$task" ] && [ -r "$task" ] || { echo "interrupted-round: no readable task document: $task" >&2; exit 2; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
-doc() { # read: <task> -> `<status> <session> <worktree> <uuid|-> <role|-> <counted|-> <resumed|->`; set <key> <value>; note <line>
+doc() { # read: <task> -> `<status> <session> <worktree> <uuid|-> <role|-> <resumed|->`; set <key> <value>; note <line>
   python3 - "$task" "$@" <<'PY'
 import re, sys
 path, op, args = sys.argv[1], sys.argv[2], sys.argv[3:]
@@ -37,10 +37,9 @@ if op == "read":
             i, uuid = j, m.group(1)
     roles = [m.group(1) for m in (re.match(r"\* DISPATCH \S+ · ([^ ·]+) ·", l) for l in notes[:max(i, 0)]) if m]
     after = notes[i + 1:] if i >= 0 else []
-    counted = any(" transport stall counted %s" % uuid in l for l in after)
     resumed = any(re.search(r"\b(woke|resumed) [0-9a-f-]+ for interrupted round\b|\bresume launched\b", l) for l in after)
     print(fm("status") or "-", fm("session") or "-", fm("worktree") or "-", uuid, roles[-1] if roles else "-",
-          "counted" if counted else "-", "resumed" if resumed else "-")
+          "resumed" if resumed else "-")
     sys.exit(0)
 if op == "set":
     head = re.sub(r"^%s:.*$" % args[0], "%s: %s" % (args[0], args[1]), head, count=1, flags=re.M)
@@ -59,11 +58,13 @@ open(path + ".interrupted.tmp", "w", encoding="utf-8").write(head + body)
 PY
   local rc=$?
   [ "$1" = read ] || [ $rc -ne 0 ] && return $rc
-  [ -f "$task.interrupted.tmp" ] && mv -f "$task.interrupted.tmp" "$task" || { rm -f "$task.interrupted.tmp"; return 3; }
+  local want="$2"; [ "$1" = set ] && want="$2: $3"
+  [ "$(grep -cxF -- "$want" "$task.interrupted.tmp" 2>/dev/null)" = 1 ] && mv -f "$task.interrupted.tmp" "$task" \
+    || { rm -f "$task.interrupted.tmp"; return 3; }
 }
 
 info="$(doc read)" || exit 2
-read -r status sid wt uuid role counted resumed <<<"$info"
+read -r status sid wt uuid role resumed <<<"$info"
 [ "$uuid" != - ] || { echo "not-owed no-interrupted-round"; exit 1; }
 [ "$resumed" = - ] || { echo "not-owed already-resumed"; exit 1; }
 case "$status" in done|cancelled|blocked) echo "not-owed task-$status"; exit 1 ;; esac
@@ -75,24 +76,22 @@ case "$state" in stopped|done) ;; *) echo "not-owed session-$state"; exit 1 ;; e
 pof="$(bash "$SESS" profile-of "$root" "$sid" 2>/dev/null)"
 [ -z "$pof" ] || [ "$pof" = "$(bash "$SESS" profile 2>/dev/null)" ] \
   || { echo "interrupted-round: $sid was recorded under another profile" >&2; exit 2; }
-if [ "$counted" = - ]; then
-  bash "$HERE/stall-counter.sh" record "$task" --blocker transport --note "* $(now) transport stall counted $uuid" >/dev/null
-  case $? in
-    0) ;;
-    1) bash "$HERE/stall-counter.sh" escalate "$task" >/dev/null || exit 3; echo escalated; exit 0 ;;
-    *) exit 3 ;;
-  esac
-fi
 full="$(bash "$SESS" full "$sid" 2>/dev/null)" || exit 2
+bash "$HERE/stall-counter.sh" record "$task" --blocker transport >/dev/null
+case $? in
+  0) ;;
+  1) bash "$HERE/stall-counter.sh" escalate "$task" >/dev/null || exit 3; echo escalated; exit 0 ;;
+  *) exit 3 ;;
+esac
 bash "$HERE/control.sh" round "$full" >/dev/null 2>&1 || exit 2
 out="$(cd "$wt" && claude --bg --resume "$full" "$MSG" 2>&1 </dev/null)"
 got="$(bash "$SESS" resume-id "$full" "$out" 2>/dev/null)"
 case "$got" in
   same\ *) doc note "* $(now) woke ${got#same } for interrupted round" || exit 3; verb=woke ;;
-  copy\ *) doc set session "${got#copy }" && bash "$SESS" remember "$root" "${got#copy }" \
-             && doc note "* $(now) resumed ${got#copy } for interrupted round" || exit 3; verb=resumed ;;
-  *) doc set status blocked && doc note "* $(now) resume launched; session id unresolved: $(printf '%s' "$out" | grep -oE '[0-9a-f]{8}' | tail -1)"
-     exit 3 ;;
+  copy\ *) doc note "* $(now) resumed ${got#copy } for interrupted round" && doc set session "${got#copy }" \
+             && bash "$SESS" remember "$root" "${got#copy }" || exit 3; verb=resumed ;;
+  *) doc note "* $(now) resume launched; session id unresolved: $(printf '%s' "$out" | grep -oE '[0-9a-f]{8}' | tail -1)" \
+       && doc set status blocked; exit 3 ;;
 esac
 bash "$HERE/park-session.sh" head "$task" >/dev/null 2>&1
 echo "$verb ${got#* }"

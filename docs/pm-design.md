@@ -1091,10 +1091,12 @@ Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)`; i
 `do` row, the task merged and went `done`, and the row sat in the owner's queue for over a day,
 because a `done` task's hand-off waits for the owner by design. `transport_error.py` now reads a
 `needs` line as transport only when the WHOLE line starts with the CLI's prefix (`API
-unavailable — retry`, `API Error:`) and names a cause (`ENOTFOUND`, `ECONNRESET`, `ETIMEDOUT`,
-`overloaded`, a 5xx, a rate limit, can't reach the API server): `needs` is agent-written, so the
-same tokens in prose are filed as before, and a 401/403, `/login` or credit-balance line is the
-owner's. When every line is one, `session-handoff.sh` writes one `round interrupted` note, stops
+unavailable — retry`, `API Error:`) and the text RIGHT AFTER it is a cause (an errno such as
+`ENOTFOUND`, `overloaded`, a rate limit, can't reach the API server, `Request timed out`,
+`Connection error`, or a 5xx/429 followed by the CLI's JSON body, a reason phrase or nothing):
+`needs` is agent-written, so the same tokens in prose or later in the line (a `max_tokens: 512`, a
+`:543` port, `503 from staging`) are filed as before (QA round 1, loopd#820), and a 401/403,
+`/login` or credit-balance line is the owner's. When every line is one, `session-handoff.sh` writes one `round interrupted` note, stops
 the session (the standing grant names this stop, D234) and files nothing; on a `done` task it
 only stops. `interrupted-round.sh`, in the same tick and before the listing save so a `yolo`
 merge never sees the gap, counts it with `stall-counter.sh` (blocker `transport`, which the

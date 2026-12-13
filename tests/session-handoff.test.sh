@@ -49,6 +49,7 @@ for r in rows:
 json.dump(rows, open(p, "w"))' "$STUB_DIR/agents.json" "$2"; echo "stopped $2" ;;
   --bg) [ "$2" = --resume ] || exit 1
         printf 'resume %s %s\n' "$3" "$4" >> "$STUB_DIR/calls"
+        [ -n "${STUB_RESUME_OUT:-}" ] && { printf '%b\n' "$STUB_RESUME_OUT"; exit 0; }
         s="${3%%-*}"; printf 'note: woke session %s with its saved options (x)\nbackgrounded · %s · demo\n' "$s" "$s" ;;
   *) exit 1 ;;
 esac
@@ -666,6 +667,35 @@ outage
 ok "an interrupted qa-reviewer round is not resumed" "$(ir "$TT")" "not-owed qa-reviewer rc=1"
 sed -i.bak 's/^status: in-review$/status: done/' "$TT"
 ok "nor one on a done task" "$(ir "$TT")" "not-owed task-done rc=1"
+for c in 'API Error: 400 invalid_request_error: max_tokens: 512 too small' 'API Error: 404 model not found https://api.example.com:543/v1' \
+         'API Error: 503 from staging payments — please restart it' 'API Error: please restart staging, it is overloaded'; do
+  ok "QA 1: a cause not right after the prefix is filed: ${c:11:28}" "$(tcls "$c")" filed
+done
+for c in 'API Error: 500 {"type":"error","error":{"type":"api_error"}}' 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error"}}' \
+         'API Error: Request timed out.' 'API Error: Connection error.'; do
+  ok "QA 1-2: the CLI's own line is transport: ${c:11:28}" "$(tcls "$c")" transport
+done
+irwt() { mk "$TT" in-review "$U9"; sed -i.bak "s#^status: in-review\$#status: in-review\nworktree: $TMP/wt91#" "$TT"; printf "$DISP" software-engineer >> "$TT"; outage; : > "$TMP/calls"; }
+mkdir -p "$TMP/irs"; cp -R "$REPO/plugin/scripts/." "$TMP/irs/"
+printf '%s\n' '#!/usr/bin/env bash' 'case "$1" in record) echo ESCALATE; exit 1 ;; escalate) [ -f "$STUB_DIR/esc-ok" ] || exit 3; sed -i.bak "s/^status: .*/status: blocked/" "$2" ;; esac' > "$TMP/irs/stall-counter.sh"
+irwt
+ok "QA 3: escalate fails at the cap: exit 3, nothing resumed" "$( (cd "$B" && bash "$TMP/irs/interrupted-round.sh" "$TT" >/dev/null 2>&1); echo $?):$(grep -c '^resume ' "$TMP/calls")" "3:0"
+ok "…and the next tick still escalates, never resumes" "$( (cd "$B" && bash "$TMP/irs/interrupted-round.sh" "$TT" >/dev/null 2>&1); echo $?):$(grep -c '^resume ' "$TMP/calls")" "3:0"
+touch "$TMP/esc-ok"
+ok "…until escalate lands" "$(cd "$B" && bash "$TMP/irs/interrupted-round.sh" "$TT" 2>/dev/null):$(grep -c '^status: blocked$' "$TT"):$(grep -c '^resume ' "$TMP/calls")" "escalated:1:0"
+rm -f "$TMP/esc-ok"
+UC=f0f0f0f0-0000-4000-8000-0000000000f0
+irwt
+printf '[{"id":"e9e9e9e9","sessionId":"%s","kind":"background","state":"stopped","startedAt":1},{"id":"f0f0f0f0","sessionId":"%s","kind":"background","state":"working","startedAt":2}]\n' "$U9" "$UC" > "$TMP/agents.json"
+export STUB_RESUME_OUT="note: woke session e9e9e9e9 with its saved options (x) and started a copy as f0f0f0f0.\nbackgrounded · f0f0f0f0 · demo"
+ok "QA 4: a resume that forked: resumed <copy>, note, session and profile written" \
+   "$(ir "$TT"):$(grep -c "resumed $UC for interrupted round" "$TT"):$(grep -c "^session: $UC\$" "$TT"):$(bash "$SESS" profile-of "$B" "$UC" >/dev/null 2>&1 && echo kept)" "resumed $UC rc=0:1:1:kept"
+ok "…and is not resumed a second time" "$(ir "$TT")" "not-owed already-resumed rc=1"
+irwt; export STUB_RESUME_OUT="backgrounded · abcd1234 · demo\nstarted a copy as abcd1234."
+ok "QA 4: a resume whose id is unread: exit 3, noted, task blocked" \
+   "$(ir "$TT"):$(grep -c 'resume launched; session id unresolved: abcd1234' "$TT"):$(grep -c '^status: blocked$' "$TT")" "rc=3:1:1"
+ok "…and never launched again" "$(ir "$TT"):$(grep -c '^resume ' "$TMP/calls")" "not-owed already-resumed rc=1:1"
+unset STUB_RESUME_OUT
 ok "step 4 calls it in one line, before the listing save" \
    "$(awk '/scripts\/interrupted-round.sh <task-path>/ { a = NR } /Save the session listing once/ { b = NR } END { print (a && a < b) }' "$S4")" 1
 ok "…its stalled-resume check records the same blocker" "$(cnt "$S4" '(`transport` after a `for interrupted round` note)')" 1
