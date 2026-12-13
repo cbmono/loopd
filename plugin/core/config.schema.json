@@ -89,6 +89,8 @@
     "roleMinutes": {"type": ["object"], "absent": {"project-manager": 180}, "file": "either"},
     "maxIdleMinutes": {"type": ["integer"], "absent": 120, "file": "either", "seeded": false},
     "maxStalledMinutes": {"type": ["integer"], "absent": 30, "file": "either", "seeded": false},
+    "maxPromptMinutes": {"type": ["integer"], "absent": 15, "file": "either", "seeded": false,
+      "doc": {"absent": "**15**: `prompt-stall.sh` stops a role or QA session waiting longer on a permission prompt; `0` is off"}},
     "maxBgRoundMinutes": {"type": ["integer"], "absent": 240, "file": "either", "seeded": false},
     "closeLingerMinutes": {"type": ["integer"], "absent": 10, "file": "tracked", "seeded": false},
     "minFreeDiskGb": {"type": ["number"], "absent": null, "file": "either"},

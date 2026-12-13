@@ -50,6 +50,9 @@ AB_ANSWER_LATER="$AB_DIR/.answer-later"
 # Per clone: a stopped role session's `needs`, verbatim, one `<short>-<hash>.txt` per hand-off
 # (session-handoff.sh). Agent text never enters a tracked file. Ignores itself (a `*` .gitignore).
 AB_HANDOFFS="$AB_DIR/.handoffs"
+# Per clone: the call a session stopped on a permission prompt was waiting on, and the allow rule
+# that would match it, one `<short>-<hash>.txt` each (prompt-stall.sh). Ignores itself.
+AB_PROMPTS="$AB_DIR/.prompts"
 # Per clone: the /loopd:new-project form in progress. Its directory ignores itself (a `*` .gitignore).
 AB_NEW_PROJECT_FORM="$AB_DIR/.new-project/form.json"
 # Per clone: the web board's answer queue and its consumed-id ledger (web-queue.sh). Their

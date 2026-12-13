@@ -122,7 +122,8 @@ Skip another owner's project: core gate 3.
      was resumed with or the answered chore its session filed: no entry, one `needs not filed again` note, the session stopped.
    - **`prompt <uuid> <why>`, any other why** — a `waitingFor` prompt, or nothing shows
      its turn ended. Never stopped by the tick: surface it as `claude attach <the UUID's
-     first field>` to answer it. A stalled resume (below) is checked first.
+     first field>` to answer it. A stalled resume (below) is checked first, and so is a
+     **prompt stall** (below): only a `permission prompt` past `maxPromptMinutes` is the tick's.
    - **`not-blocked <state>`** — the rows above apply. **Exit 2** — unknown: change nothing.
 
    **A hand-off closes on evidence before the human answers it.** Once per tick, after step
@@ -172,6 +173,38 @@ Skip another owner's project: core gate 3.
    does and write `dispatched <uuid> for late concern Q<n>`. While it is `working`, wait for
    the round to end. Any other answer owes no round. At most one per task: a later late
    concern waits for the owner.
+
+   **A PROMPT STALL is the tick's to stop — a permission prompt only.** A session `blocked`
+   on `waitingFor: "permission prompt"` whose pending call is older than `maxPromptMinutes`
+   (absent ⇒ 15; `0` off) waits on a call matching no allow rule, and nobody answers it.
+   `prompt-stall.sh` owns the stop, its check, the count, the note and the `do` entry; the
+   tick only spawns. Any other `waitingFor` (a login, a startup dialog) keeps the row above.
+   Run, for each open task with a `session:`:
+
+   ```bash
+   ${CLAUDE_PLUGIN_ROOT}/scripts/prompt-stall.sh <task-path>
+   ```
+
+   - **`redispatch <uuid> <tool> <id>`** — stopped and counted once: resume it by the three
+     calls below with `The tick stopped this session: a <tool> call waited past
+     maxPromptMinutes on a permission prompt (prompt stall <id>). Read files with the Read
+     tool and call each script as one command per call by its absolute path, then carry on
+     with this task.`, and write the `woke`/`resumed` note as `woke <uuid> for prompt stall <id>`.
+   - **`parked Q<n> <uuid> <tool> <id>`** — the second stall: one `Q<n>: do: prompt stall
+     <id>` entry, the status kept, nothing escalated. Resume nothing.
+   - **`stop-failed <short>`** (exit 3) — nothing written; report it, the next tick retries.
+   - **Exit 1** (`skip …`, `not-prompt …`; DRY RUN adds `--dry-run` and gets `would-stop`) or
+     **2** — change nothing.
+
+   For a `qa-reviewer` session, `${CLAUDE_PLUGIN_ROOT}/scripts/qa-dispatch.sh latest --repo
+   <o>/<n> --pr <n> --head <sha>` prints the newest one at the PR's head; run
+   `prompt-stall.sh --qa <that session> <task-path>`: **`stopped-qa …`** means stopped and
+   noted only — `review-next.sh` then reads it `gone` and owes the rerun, and its second
+   no-verdict session is the `qa rerun` `do` entry, as for any QA session. **An answered
+   prompt-stall `do` entry owes one round:** `prompt-stall.sh --owed <task-path>` prints
+   `owed <uuid> <id>` and `answer: <text>` and resets the stall count; resume it with `The
+   human answered prompt stall <id>: <text>. Carry on with this task.` and write `woke
+   <uuid> for prompt stall <id>`. Exit 1 — nothing owed.
 
    **Save the session listing once, after the stop and resume sweep above** —
    `${CLAUDE_PLUGIN_ROOT}/scripts/agent-sessions.sh save <bundle root>` writes one `claude agents`

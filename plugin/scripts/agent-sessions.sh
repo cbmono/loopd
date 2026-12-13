@@ -25,6 +25,15 @@
 #                                             -> exit 0 `stalled <uuid>`: blocked, no
 #                                                `waitingFor`, and no assistant turn since
 #                                                it started; 1 not
+#   agent-sessions.sh prompt-stall <session-id> --limit <minutes> [--projects-dir <dir>] [--input-to <file>]
+#                                             -> exit 0 `prompt-stall <uuid> <minutes> <tool>`: blocked
+#                                                on `waitingFor: "permission prompt"` (the one value
+#                                                measured, CLI 2.1.346; any other is exit 1) and its
+#                                                one pending call (a tool_use with no tool_result, at or
+#                                                after startedAt; an Agent/Task one read through its
+#                                                subagent transcripts) older than the limit; `--input-to`
+#                                                writes that call as JSON. 1 not (`--limit 0`: off);
+#                                                2 several pending, no transcript or an unusable profile
 #   agent-sessions.sh recorded <session-id> <task-doc> [--jobs-dir <dir>]
 #                                             -> exit 0 `recorded <uuid>`: blocked, the task's
 #                                                round recorded (check-dispatch exit 0) and the
@@ -105,7 +114,7 @@
 set -uo pipefail
 unset CDPATH
 
-usage() { sed -n '3,100p' "$0" >&2; exit 2; }
+usage() { sed -n '3,109p' "$0" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 
 here="$(dirname "${BASH_SOURCE[0]:-$0}")"
@@ -171,7 +180,7 @@ while :; do
 done
 if [ "$named" = 0 ] && [ $# -ge 2 ]; then
   case "$1" in
-    state|row|full|resolve|stalled|recorded|children|worker|stop|logs)
+    state|row|full|resolve|stalled|prompt-stall|recorded|children|worker|stop|logs)
       r="$(bundle_of "$PWD/.")" && prof="$(profile_for "$r" "$2")" ;;
   esac
 fi
@@ -181,6 +190,7 @@ if [ -n "$prof" ]; then
     case "$1" in state) echo unknown ;; states) shift; [ "${1:-}" = --timeout ] && shift 2
       for i; do echo "$i unknown"; done ;; esac
     echo "agent-sessions: recorded under profile $prof, which is not readable or not trusted here — unknown" >&2
+    [ "$1" = prompt-stall ] && exit 2
     exit 4
   fi
   prof="$(cd "$prof" && pwd -P)"
@@ -415,6 +425,100 @@ for i, line in enumerate(lines):
         print("not-stalled took-a-turn")
         sys.exit(1)
 print("stalled " + sid)
+PY
+    ;;
+
+  prompt-stall)
+    [ $# -ge 4 ] && [ "$3" = --limit ] && [[ "$4" =~ ^[0-9]+$ ]] || usage
+    sid_in="$2"; limit="$4"; shift 4
+    projects="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects"; input_to=""
+    while [ $# -gt 0 ]; do
+      case "$1" in
+        --projects-dir) [ $# -ge 2 ] || usage; projects="$2"; shift 2 ;;
+        --input-to) [ $# -ge 2 ] || usage; input_to="$2"; shift 2 ;;
+        *) usage ;;
+      esac
+    done
+    [ "$limit" -gt 0 ] || { echo "not-prompt off"; exit 1; }
+    json="$(sessions_json)" || { echo "agent-sessions: no \`claude\` on PATH" >&2; exit 2; }
+    row="$(match_of "$sid_in" "$json" 2>/dev/null)"; rc=$?
+    case $rc in 1|3) echo "not-prompt unresolved"; exit 1 ;; esac
+    [ $rc -eq 0 ] || exit 2
+    python3 - "$row" "$projects" "$limit" "$input_to" <<'PY'
+import glob, json, os, re, sys, time
+from datetime import datetime
+r, projects, limit, input_to = json.loads(sys.argv[1]), sys.argv[2], int(sys.argv[3]), sys.argv[4]
+PROMPTS = ("permission prompt",)
+sid, started = r["sessionId"], r.get("startedAt")
+state = str(r.get("state") or r.get("status") or "")
+if state != "blocked":
+    print("not-prompt " + (re.sub(r"[^A-Za-z0-9_-]", "", state) or "unknown"))
+    sys.exit(1)
+if r.get("waitingFor") not in PROMPTS:
+    print("not-prompt " + ("waiting-for-other" if r.get("waitingFor") else "no-waiting-for"))
+    sys.exit(1)
+if not isinstance(started, (int, float)) or isinstance(started, bool):
+    sys.exit(2)
+
+def stamp(e):
+    try:
+        return datetime.fromisoformat(str(e.get("timestamp")).replace("Z", "+00:00")).timestamp() * 1000
+    except ValueError:
+        sys.exit(2)
+
+def pending(path):
+    try:
+        lines = open(path, encoding="utf-8").read().splitlines()
+    except (OSError, UnicodeDecodeError):
+        sys.exit(2)
+    uses, done = {}, set()
+    for i, line in enumerate(lines):
+        try:
+            e = json.loads(line)
+        except ValueError:
+            if i == len(lines) - 1:
+                continue
+            sys.exit(2)
+        if not isinstance(e, dict) or e.get("type") not in ("assistant", "user"):
+            continue
+        content = (e.get("message") or {}).get("content")
+        for b in content if isinstance(content, list) else []:
+            if not isinstance(b, dict):
+                continue
+            if e["type"] == "user" and b.get("type") == "tool_result":
+                done.add(b.get("tool_use_id"))
+            elif e["type"] == "assistant" and b.get("type") == "tool_use" and b.get("id"):
+                t = stamp(e)
+                if t >= started:
+                    uses[b["id"]] = (t, str(b.get("name") or ""), b.get("input"))
+    return [u for k, u in uses.items() if k not in done]
+
+found = glob.glob(os.path.join(glob.escape(projects), "*", sid + ".jsonl"))
+if len(found) != 1:
+    sys.exit(2)
+p = pending(found[0])
+if len(p) != 1:
+    if not p:
+        print("not-prompt no-pending")
+        sys.exit(1)
+    sys.exit(2)
+call = p[0]
+if call[1] in ("Agent", "Task"):
+    subs = glob.glob(os.path.join(glob.escape(found[0][:-len(".jsonl")]), "subagents", "agent-*.jsonl"))
+    inner = [u for f in subs for u in pending(f)]
+    if len(inner) != 1:
+        print("not-prompt subagent")
+        sys.exit(1)
+    call = inner[0]
+minutes = (time.time() * 1000 - call[0]) / 60000
+if minutes <= limit:
+    print("not-prompt under-limit %d" % minutes)
+    sys.exit(1)
+tool = re.sub(r"[^A-Za-z0-9_.:-]", "", call[1]) or "unknown"
+if input_to:
+    with open(input_to, "w", encoding="utf-8") as f:
+        json.dump({"tool": tool, "input": call[2], "cwd": r.get("cwd")}, f)
+print("prompt-stall %s %d %s" % (sid, minutes, tool))
 PY
     ;;
 
