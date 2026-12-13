@@ -1230,6 +1230,35 @@ the hook refuses a line that is missing, not `clear` or older than 30 minutes, w
 catches a dependent opened at the same head. Branch protection, which can stop the deletion, is
 not read: a protected long-lived head warns and holds, failing closed.
 
+**Amended on 2026-12-13: a PR whose base is not the default branch is never `merge-path`.** A
+three-PR stack had its lower PR squash-merged while the upper PR still targeted the lower
+branch; the tick rendered a merge row for it and `merge-line.sh` printed a pinned command, which
+would have merged into the dead stack branch with the task reading as shipped. `review-next.sh`
+now checks the base once `decide()` answers `merge-path` (`judge`, in the default mode,
+`--merge-row` and `--clear`; `--decide` stays the pure fact table), with two reads only then: the
+repo's default branch and the PRs whose head is that base. An open same-repository PR with that
+head is a stack in progress, so the answer is `hold` and nothing is routed — a retarget then
+would be too early — and a `step4-hold.sh` `quota` mark retries it after 60 minutes, because the
+`pr` fingerprint line carries no base. A merged one orphaned the base, so the answer is
+`implementer-round`: retarget to the default branch and rebase. Every other base that is not the
+default — a release branch, a lower PR closed unmerged — and any head in another repository hold
+for the owner: a retarget moves no head, so clearance at that head would carry that branch's
+unreviewed commits into the default branch, and `rebase-pr.sh` refuses a fork head. The round is
+counted in the script (`stall-counter.sh record --blocker base-not-default`, with `--record`), so
+a second one escalates instead of dispatching; it counts the answer, not the dispatch, and errs
+toward the human. `--merge-row` prints `--held <task-path>=base-open|base-not-default <link>`
+with the branch names as a `--note`; `build-awaiting.sh` renders fixed text for both and never
+calls `gh`, and a `--merge` value for the same task path wins, the base hold riding under it as a
+note, so a one-task stack still shows its mergeable lower PR. `merge-line.sh` and
+`required-checks.sh` (except `--checks-only`) refuse the same base on their own reads. After the
+retarget round the existing clearing path applies. Out of scope: GitHub retargets an upper PR
+itself when the lower branch is deleted on merge, and the gate is silent there.
+
+The conflict rule that step 4 states without its history: on 2026-09-13 three PRs
+were presented as "merge — verified, CLEAN" while GitHub reported them
+CONFLICTING/DIRTY: four sibling merges had moved the default branch underneath
+them, with no commit on any of the three.
+
 <a id="step-5"></a>
 ### Step 5 — why ONE script deletes a worktree, and pruning is still report-only
 
