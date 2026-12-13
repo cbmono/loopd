@@ -207,8 +207,12 @@ cached; run --dry-run
 ok "--dry-run keeps both entries" "$(held)" "github.com_acme_demo_1.json github.com_acme_demo_2.json "
 pr_json OPEN 0000000000000000000000000000000000000000 false; run
 ok "a stale lease (exit 6) keeps both entries" "$RC $(held)" "6 github.com_acme_demo_1.json github.com_acme_demo_2.json "
-pr_json OPEN "$(g rev-parse refs/heads/feat)" false; run
+RBF="$INST/.loopd/.rebased/https___github.com_acme_demo_pull_1"; printf '{ "org": "demo" }\n' > "$INST/instance.config.json"
+OLDH="$(g rev-parse refs/heads/feat)"; pr_json OPEN "$OLDH" false; run
 ok "a push drops PR 1's entry and keeps PR 2's" "$RC $(held)" "0 github.com_acme_demo_2.json "
+ok "…and records the move for park-session.sh advance: old head, new head" "$(cat "$RBF" 2>/dev/null)" "$OLDH $(oref)"
+ok "…in a directory that ignores itself" "$(cat "$INST/.loopd/.rebased/.gitignore" 2>/dev/null)" "*"
+rm -f "$INST/instance.config.json"
 
 echo "== an already-rebased PR is a no-op, not a push =="
 seed

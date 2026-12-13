@@ -1,21 +1,23 @@
 #!/usr/bin/env bash
 #
-# park-session.sh — park a task whose session is lost, and check it again before its next round.
+# park-session.sh — park a task whose session is lost, or advance its draft, and check it again before its next round.
 #
 #   park-session.sh park <task-doc> <full-exit> <session>   step 4: status blocked + one `parked:` note
+#   park-session.sh advance <task-doc>                       step 4: a gone session -> ready|round|park|leave|unknown
+#   park-session.sh ready <task-doc>                         step 4 on `ready`: gh pr ready, then pr: + status in-review
+#   park-session.sh head <task-doc> [<role>]                 steps 3-4: one `head:` note, the PR head (`none` before a push)
 #   park-session.sh recheck <task-doc>                       step 3: before a round on a task unblocked from a park
 #   park-session.sh note <task-doc>                          the `parked:` note a blocked task renders, if current
 #
-# Exit 0 done (recheck: dispatch, the note on stdout) · 1 refused, written nothing (park: not ready/in-progress
-# with an empty `pr:`; recheck: re-parked or recorded in-review; note: none) · 2 usage or unknown (park and
-# recheck: a recorded profile this clone cannot use, so never an unblock) · 3 a write failed.
-# Note grammar and reasoning: docs/pm-design.md#step-4.
+# Exit 0 done (advance: the answer on stdout) · 1 refused, written nothing (park: out of scope; ready: the gate fails; recheck:
+# re-parked or recorded in-review; note: none) · 2 usage or unknown, written nothing · 3 a write failed. Reasoning: docs/pm-design.md#step-4.
 set -uo pipefail
 unset CDPATH
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib/parked-note.sh" || exit 2
-usage() { sed -n '5,7p' "$0" >&2; exit 2; }
+. "$HERE/bundle-paths.sh" || exit 2
+usage() { sed -n '5,10p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "park-session: python3 is required" >&2; exit 2; }
 [ $# -ge 2 ] || usage
 mode="$1"; doc="$2"; shift 2
@@ -67,22 +69,43 @@ def uncomment(l):
         else: fresh = c.isspace() or c in ",[-"
         i += 1
     return l
-if op == "pr-empty":
+def pr_items():
     p, end = pr_span()
     region = [] if p is None else [lines[p][3:]] + [re.sub(r"^\s*-(\s|$)", "", l) for l in lines[p + 1:end] if not l.startswith("#")]
     items = ",".join(uncomment(l) for l in region).strip().strip("[]").split(",")
-    sys.exit(1 if any(x.strip().strip("\"'") not in ("", "null", "~") for x in items) else 0)
+    return [x.strip().strip("\"'") for x in items if x.strip().strip("\"'") not in ("", "null", "~")]
+if op == "pr-empty":
+    sys.exit(1 if pr_items() else 0)
+if op == "pr-urls":
+    print("\n".join(x for x in pr_items() if re.match(r"https?://\S+/pull/[0-9]+$", x))); sys.exit(0)
 if op == "returned":
     r = returned(); print(r or ""); sys.exit(0 if r else 1)
-if op == "write":  # <status> <note> [<pr-url>]
+STAMP = r"^[-*] (?:DISPATCH )?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) "
+if op == "baseline":  # <role> -> the sha of the newest `head: <role>` note
+    found = None
+    for l in notes():
+        m = re.match(STAMP + r"head: (\S+) ([0-9a-f]{40}|none)$", l)
+        if m and m.group(2) == args[0]: found = m.group(3)
+    print(found or ""); sys.exit(0 if found else 1)
+if op == "round-epoch":  # the newest dispatch, woke, resumed, dispatched or head note, as an epoch
+    import calendar, time
+    newest = 0
+    for l in notes():
+        m = re.match(STAMP, l)
+        if m and (l.startswith("* DISPATCH ") or re.search(r" (woke|resumed|dispatched) [0-9a-f]{8}-| head: ", l)):
+            newest = max(newest, calendar.timegm(time.strptime(m.group(1), "%Y-%m-%dT%H:%M:%SZ")))
+    print(newest); sys.exit(0)
+if op == "write":  # <status|-> <note> [<pr-url>]
     st = next((i for i in range(1, close) if re.match(r"status:", lines[i])), None)
     if st is None: sys.exit(1)
-    lines[st] = "status: " + args[0]
-    if len(args) > 2:
-        p, end = pr_span()
-        if p is None: lines.insert(close, "pr: [%s]" % args[2])
+    if args[0] != "-": lines[st] = "status: " + args[0]
+    if len(args) > 2 and args[2] not in pr_items():
+        keep, p = pr_items(), pr_span()[0]
+        new = "pr: [%s]" % ", ".join(keep + [args[2]])
+        if p is None: lines.insert(close, new)
         else:
-            lines[p:end] = ["pr: [%s]" % args[2]] + [l for l in lines[p + 1:end] if not l.strip() or l.lstrip().startswith("#")]
+            end = pr_span()[1]
+            lines[p:end] = [new] + [l for l in lines[p + 1:end] if not l.strip() or l.lstrip().startswith("#")]
     at = next((i for i, l in enumerate(lines) if l.rstrip() == "# Notes"), None)
     if at is None:
         lines += ["", "# Notes", "", args[1]]
@@ -110,8 +133,8 @@ prs() { # <state> -> `<url> <draft|open|merged|closed>` per PR from `branch:`, n
   [ -n "$br" ] || return 0
   [[ "$br" =~ ^[A-Za-z0-9._/][A-Za-z0-9._/-]*$ ]] && [[ "$repo" =~ ^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || return 2
   command -v gh >/dev/null 2>&1 || return 2
-  out="$(gh pr list --repo "$repo" --head "$br" --state "$1" --json url,isDraft,state \
-         --jq '.[] | "\(.url) \(if .state == "OPEN" then (if .isDraft then "draft" else "open" end) else (.state | ascii_downcase) end)"' 2>/dev/null)" || return 2
+  out="$(gh pr list --repo "$repo" --head "$br" --state "$1" --json url,isDraft,state,isCrossRepository \
+         --jq '.[] | select(.isCrossRepository | not) | "\(.url) \(if .state == "OPEN" then (if .isDraft then "draft" else "open" end) else (.state | ascii_downcase) end)"' 2>/dev/null)" || return 2
   printf '%s' "$out"
 }
 
@@ -136,20 +159,183 @@ profile_known() {
     || { echo "park-session: $(basename "$doc") has a session whose recorded profile this clone cannot use — session unknown, nothing written" >&2; exit 2; }
 }
 
+TERMINAL_STATES="done gone stopped completed cancelled failed error exited"
+docabs="$(cd "$(dirname "$doc")" && pwd -P)/$(basename "$doc")"
+bundle() { local d="${docabs%/*}"; while [ "$d" != / ] && [ -n "$d" ] && [ ! -f "$d/instance.config.json" ]; do d="$(dirname "$d")"; done; [ -f "$d/instance.config.json" ] && printf '%s' "$d"; }
+
+view() { # <url> -> `<OPEN|MERGED|CLOSED> <true|false> <head sha>`; exit 2 unknown or a fork's PR
+  local out
+  command -v gh >/dev/null 2>&1 || return 2
+  out="$(gh pr view "$1" --json state,isDraft,headRefOid,isCrossRepository \
+         --jq 'if .isCrossRepository then "fork" else "\(.state) \(.isDraft) \(.headRefOid)" end' 2>/dev/null </dev/null)" || return 2
+  [[ "$out" =~ ^(OPEN|MERGED|CLOSED)\ (true|false)\ [0-9a-f]{40}$ ]] || return 2
+  printf '%s' "$out"
+}
+
+the_pr() { # -> `<url> <draft|open> <head>`: an open PR in pr:, else (pr: empty) the newest open from branch:; empty none; 2 unknown
+  local u v st dr hd list s
+  if ! doc_py pr-empty; then
+    while IFS= read -r u; do
+      [ -n "$u" ] || continue
+      v="$(view "$u")" || return 2
+      read -r st dr hd <<<"$v"
+      if [ "$st" = OPEN ]; then [ "$dr" = true ] && s=draft || s=open; printf '%s %s %s' "$u" "$s" "$hd"; return 0; fi
+    done <<<"$(doc_py pr-urls)"
+    return 0
+  fi
+  list="$(prs open)" || return 2
+  [ -n "$list" ] || return 0
+  read -r u s <<<"$(head -n1 <<<"$list")"
+  v="$(view "$u")" || return 2
+  read -r _ _ hd <<<"$v"
+  printf '%s %s %s' "$u" "$s" "$hd"
+}
+
+moved() { # <url> <head> -> 0 moved since the newest `head:` note for assignee:, past any tick rebase; 1 not; 2 no record
+  local cur from to f b
+  cur="$(doc_py baseline "$(doc_py field assignee | tr -d "\"' ")")" || return 2
+  b="$(bundle)" && f="$b/$(ab_rebased "$1")" && [ -f "$f" ] \
+    && while read -r from to; do [ "$from" = "$cur" ] && cur="$to"; done < "$f"
+  [ "$cur" != "$2" ]
+}
+
+threads() { # <url> -> the count of unresolved review threads; 2 unknown
+  local out total open
+  [[ "$1" =~ ^https://[^/]+/([^/]+)/([^/]+)/pull/([0-9]+)$ ]] || return 2
+  out="$(gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){reviewThreads(first:100){totalCount nodes{isResolved}}}}}' \
+         -f o="${BASH_REMATCH[1]}" -f r="${BASH_REMATCH[2]}" -F n="${BASH_REMATCH[3]}" \
+         --jq '.data.repository.pullRequest.reviewThreads | "\(.totalCount) \([.nodes[] | select(.isResolved | not)] | length)"' 2>/dev/null </dev/null)" || return 2
+  read -r total open <<<"$out"
+  [[ "$total" =~ ^[0-9]+$ && "$open" =~ ^[0-9]+$ ]] && [ "$total" -le 100 ] || return 2
+  echo "$open"
+}
+
+gate() { # <url> <head> -> `ok`, or `leave|round|unknown <why>`: the worktree, the body and the threads at that head
+  local wt dirty h rc t
+  wt="$(doc_py field worktree | sed 's/[[:space:]]*#.*$//' | tr -d "\"'")"
+  [ -n "$wt" ] && [ -d "$wt" ] || { echo "leave worktree absent: ${wt:-none recorded}"; return; }
+  dirty="$(git -C "$wt" status --porcelain 2>/dev/null)" || { echo "leave worktree unreadable: $wt"; return; }
+  [ -z "$dirty" ] || { echo "leave worktree dirty: $wt"; return; }
+  h="$(git -C "$wt" rev-parse HEAD 2>/dev/null)"
+  [ "$h" = "$2" ] || { echo "leave worktree HEAD ${h:-unknown} is not the PR head $2: unpushed"; return; }
+  bash "$HERE/pr-body-clearance.sh" "$1" --head "$2" >/dev/null 2>&1; rc=$?
+  case $rc in 0) ;; 2) echo "leave pr-body-clearance.sh unknown at $2"; return ;; *) echo "round pr-body-clearance.sh exit $rc at $2"; return ;; esac
+  t="$(threads "$1")" || { echo "unknown review threads unreadable"; return; }
+  [ "$t" -eq 0 ] || { echo "round $t open review thread(s)"; return; }
+  echo ok
+}
+
+handoff_open() { # 0 an unanswered `do: … hand-off` question or an owed hand-off round; 1 none; 2 unknown
+  local open rc
+  open="$(bash "$HERE/fold-answers.sh" --list "$doc" open_questions 2>/dev/null)" || return 2
+  grep -vF ' --- ' <<<"$open" | grep -qE '^Q[0-9]+: do: .*hand-off [0-9a-f]{8}-[0-9a-f]{8}' && return 0
+  bash "$HERE/session-handoff.sh" --owed "$doc" >/dev/null 2>&1; rc=$?
+  case $rc in 0) return 0 ;; 1) return 1 ;; *) return 2 ;; esac
+}
+
+tick_epoch() { local b e; b="$(bundle)" || return 1; e="$(sed -n 's/^epoch:[[:space:]]*//p' "$b/$AB_LOCK" 2>/dev/null | head -n1)"; [[ "$e" =~ ^[0-9]+$ ]] && echo "$e"; }
+hold() { local b; b="$(bundle)" || return 0; bash "$HERE/step4-hold.sh" "$1" draft "${docabs#"$b"/}" --instance "$b" >/dev/null 2>&1; }
+say() { # <answer> [<why>] — advance's answer on stdout, the why on stderr
+  echo "$1"; [ -z "${2:-}" ] || echo "park-session: $(basename "$doc"): $2" >&2
+  case "$1" in unknown) exit 2 ;; ready|round) hold clear ;; esac
+  exit 0
+}
+park_now() { # <full-exit> <session> [<url> <state>] — status blocked + the note; prints `park` and the note
+  local tail="" line
+  [ -z "${3:-}" ] || tail="$(pr_part "$3" "$4")"
+  line="- $(now) parked: agent-sessions.sh full exit $1 on $2$tail"
+  write blocked "$line"; hold clear; echo park; echo "$line"; exit 0
+}
+round_now() { # <why> — bounded by stall-counter.sh: at maxStallRounds it parks
+  local out rc
+  out="$(bash "$HERE/stall-counter.sh" record "$doc" --blocker 'session gone on a draft' 2>&1)"; rc=$?
+  case $rc in 0) say round "$1 · $out" ;; 1) park_now "$fx" "$sess" "$u" "$s" ;; *) say unknown "stall-counter.sh exit $rc" ;; esac
+}
+
 case "$mode" in
   park)
     [ $# -eq 2 ] || usage
     case "$1" in 1|2) ;; *) usage ;; esac
     st="$(doc_py field status)"; st="${st%% *}"
     case "$st" in ready|in-progress) ;; *) echo "park-session: $(basename "$doc") is ${st:-without a status}, not ready/in-progress — left as it is"; exit 1 ;; esac
-    doc_py pr-empty || { echo "park-session: $(basename "$doc") records a PR in pr: — left as it is"; exit 1; }
-    profile_known
-    list="$(prs open)"; rc=$?
     tail=""
-    if [ $rc -ne 0 ]; then tail=" · pr unknown"
-    elif [ -n "$list" ]; then read -r u s <<<"$(head -n1 <<<"$list")"; tail="$(pr_part "$u" "$s")"; fi
+    if doc_py pr-empty; then
+      profile_known
+      list="$(prs open)"; rc=$?
+      if [ $rc -ne 0 ]; then tail=" · pr unknown"
+      elif [ -n "$list" ]; then read -r u s <<<"$(head -n1 <<<"$list")"; tail="$(pr_part "$u" "$s")"; fi
+    else
+      p="$(the_pr)" && read -r u s _ <<<"$p" && [ "$st" = in-progress ] && [ "${s:-}" = draft ] \
+        || { echo "park-session: $(basename "$doc") records a PR in pr: — left as it is"; exit 1; }
+      profile_known
+      tail="$(pr_part "$u" "$s")"
+    fi
     line="- $(now) parked: agent-sessions.sh full exit $1 on $2$tail"
     write blocked "$line"; echo "$line" ;;
+  advance)
+    [ $# -eq 0 ] || usage
+    st="$(doc_py field status)"; st="${st%% *}"
+    [ "$st" = in-progress ] || say leave "status ${st:-none}, not in-progress"
+    sess="$(doc_py field session | tr -d "\"' ")"
+    [ -n "$sess" ] || say leave "no session: recorded"
+    "${SESS[@]}" profile >/dev/null 2>&1 || say unknown "its session's recorded profile is not usable here"
+    state="$("${SESS[@]}" state "$sess" 2>/dev/null)" || say unknown "agent-sessions.sh state $sess unknown"
+    case " $TERMINAL_STATES " in *" $state "*) ;; *) say leave "session $sess reads $state" ;; esac
+    "${SESS[@]}" full "$sess" >/dev/null 2>&1; fx=$?
+    case $fx in 0) say leave "agent-sessions.sh full resolves $sess: resume it" ;; 1|2) ;; *) say unknown "agent-sessions.sh full exit $fx" ;; esac
+    handoff_open; rc=$?
+    case $rc in 0) say leave "an open hand-off goes first" ;; 1) ;; *) say unknown "open_questions or the hand-off unreadable" ;; esac
+    "${SESS[@]}" worker "$sess" >/dev/null 2>&1; rc=$?
+    case $rc in 0) say leave "a live worker runs $sess" ;; 1) ;; *) say unknown "agent-sessions.sh worker exit $rc" ;; esac
+    te="$(tick_epoch)" || say unknown "no tick lock epoch, so this tick's start is unknown"
+    [ "$(doc_py round-epoch)" -lt "$te" ] || say leave "a round was dispatched or resumed this tick"
+    rec=1; doc_py pr-empty && rec=""
+    p="$(the_pr)" || say unknown "the PR could not be read"
+    u=""; s=""; hd=""; [ -z "$p" ] || read -r u s hd <<<"$p"
+    if [ "$s" != draft ]; then
+      [ -z "$rec" ] || say leave "pr: names no open draft"
+      [ -n "$u" ] && park_now "$fx" "$sess" "$u" "$s"
+      park_now "$fx" "$sess"
+    fi
+    moved "$u" "$hd" || park_now "$fx" "$sess" "$u" "$s"
+    c="$(checks_of "$u")"
+    case "$c" in
+      pass) ;;
+      fail) round_now "checks fail at $hd" ;;
+      *) hold set; say leave "checks $c at $hd: retry mark set" ;;
+    esac
+    g="$(gate "$u" "$hd")"
+    case "$g" in
+      ok) say ready "$u at $hd: checks pass, body clears, no open thread, worktree clean" ;;
+      round\ *) round_now "${g#round }" ;;
+      leave\ *) say leave "${g#leave }" ;;
+      *) say unknown "${g#unknown }" ;;
+    esac ;;
+  ready)
+    [ $# -eq 0 ] || usage
+    refuse() { echo "park-session: $(basename "$doc"): $1 — nothing written"; exit 1; }
+    st="$(doc_py field status)"; st="${st%% *}"
+    p="$(the_pr)" || { echo "park-session: the PR could not be read — nothing written" >&2; exit 2; }
+    [ -n "$p" ] || refuse "no open pull request"
+    read -r u s hd <<<"$p"
+    if [ "$st" = in-review ] && [ "$s" = open ] && doc_py pr-urls | grep -qxF "$u"; then echo "park-session: $u is ready and recorded"; exit 0; fi
+    [ "$st" = in-progress ] || refuse "status ${st:-none}, not in-progress"
+    moved "$u" "$hd" || refuse "head $hd has not moved since the round's head: note"
+    [ "$(checks_of "$u")" = pass ] || refuse "checks at $hd do not pass"
+    g="$(gate "$u" "$hd")"; [ "$g" = ok ] || refuse "$g"
+    if [ "$s" = draft ]; then gh pr ready "$u" >/dev/null 2>&1 </dev/null || { echo "park-session: gh pr ready $u failed — nothing written" >&2; exit 2; }; fi
+    out="$(bash "$HERE/pr-state-check.sh" "$doc" "$u")"; rc=$?
+    [ $rc -eq 0 ] || { printf '%s\n' "$out"; exit "$rc"; }
+    line="- $(now) ready: $u at $hd · checks pass"
+    write in-review "$line" "$u"; hold clear; echo "$line" ;;
+  head)
+    [ $# -le 1 ] || usage
+    role="${1:-$(doc_py field assignee | tr -d "\"' ")}"
+    [[ "$role" =~ ^[a-z][a-z0-9-]*$ ]] || { echo "park-session: no role to record (assignee:)" >&2; exit 2; }
+    p="$(the_pr)" || { echo "park-session: the PR head could not be read — nothing written" >&2; exit 2; }
+    sha=none; [ -z "$p" ] || read -r _ _ sha <<<"$p"
+    line="- $(now) head: $role $sha"
+    write - "$line"; echo "$line" ;;
   note)
     [ $# -eq 0 ] || usage
     parked_note "$doc" ;;

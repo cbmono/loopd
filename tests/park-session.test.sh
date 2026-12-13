@@ -4,8 +4,9 @@
 # `parked:` note (PR link, draft/open, checks from required-checks.sh --checks-only, read
 # time) and refuses out of scope; `note` returns only a current note (D50); `recheck`
 # re-parks on a live session (D45), records a merged PR and re-parks a closed one (D46),
-# and otherwise clears the round with the note. build-awaiting.sh's unblock row, unblock.sh's
-# show path, and the step 3 / step 4 / software-engineer prose (D49, D51) are checked too.
+# and otherwise clears the round with the note. `head`, `advance` and `ready` cover a gone session
+# on a draft (task-040: D159-D179). build-awaiting.sh's unblock row, unblock.sh's show path, and
+# the step 3 / step 4 / software-engineer prose (D49, D51) are checked too.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -28,7 +29,21 @@ S="$(dirname "$0")"; echo "$*" >> "$S/calls"
 case "$1 $2" in
   "pr list") st=""; while [ $# -gt 0 ]; do [ "$1" = --state ] && st="$2"; shift; done
              [ -f "$S/fail" ] && exit 1; cat "$S/list.$st" 2>/dev/null; exit 0 ;;
-  "pr view") printf 'https://github.com/o/r/pull/7\tmain\tabc123\n' ;;
+  "pr view")
+    case "$*" in
+      *isDraft*) u="${3##*/}"; f="$S/view.$u"; [ -f "$f" ] || f="$S/view"; [ -f "$f" ] || exit 1
+                 read -r st dr hd < "$f"; [ -f "$S/readied" ] && dr=false; echo "$st $dr $hd" ;;
+      *body*) read -r _ _ hd < "$S/view"
+              python3 -c 'import json, sys; print(json.dumps({"url": sys.argv[1], "number": 7, "body": open(sys.argv[2]).read(), "headRefOid": sys.argv[3]}))' "$3" "$S/body.md" "$hd" ;;
+      *) printf 'https://github.com/o/r/pull/7\tmain\tabc123\n' ;;
+    esac ;;
+  "pr ready") [ -f "$S/readyfail" ] && exit 1; touch "$S/readied" ;;
+  "api graphql")
+    case "$*" in
+      *reviewThreads*) cat "$S/threads" ;;
+      *) read -r st dr hd < "$S/view"; [ -f "$S/readied" ] && dr=false
+         printf '{"data":{"p0":{"pullRequest":{"state":"%s","headRefOid":"%s","mergeCommit":null,"isDraft":%s}}}}\n' "$st" "$hd" "$dr" ;;
+    esac ;;
   "pr checks")
     b="$(cat "$S/bucket")"
     case "$*" in
@@ -202,10 +217,170 @@ rm -f "$AB_SESSIONS_LISTING"; export AB_SESSIONS_LISTING="$TMP/none.json"; print
 task n ready "[]" "$P"$'\n'"$R"$'\n'; : > "$S/list.closed"
 ok "an unreadable session state is unknown: exit 2, nothing written" "$(bash "$PS" recheck "$T/n.md" 2>/dev/null; echo "$?|$(fm n status)")" "2|ready"
 
+echo "== 7. head: the round's head record (D161, D176) =="
+export CLAUDE_PROJECT_DIR="$B" CLAUDE_CONFIG_DIR="$TMP/cfg" AB_SESSIONS_LISTING="$TMP/agents.json"; mkdir -p "$TMP/cfg/daemon"
+WT="$TMP/wt"; git init -q "$WT" && git -C "$WT" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m one
+H="$(git -C "$WT" rev-parse HEAD)"; X=1111111111111111111111111111111111111111; Y=2222222222222222222222222222222222222222
+OLD=2026-12-01T00:00:00Z
+cat > "$S/body.md" <<'MD'
+## Description
+
+Adds the retry, safe because it only backs off.
+
+Verified: `a.test.sh` 40/0 on [run 1](https://example.invalid/runs/1).
+
+### Criteria (1 ✓ / 1 ✗ — the ✗ needs two accounts)
+
+| Criterion | ✓ | Verified by |
+|---|---|---|
+| the retry backs off on 429 | ✓ | `a.test.sh` 40/0 locally |
+| works with two host accounts | ✗ | needs two accounts, see the task doc |
+
+### Decided without asking
+
+- none — every choice was named by a criterion
+MD
+atask() { # <name> <pr value> [<notes>] [<status>] [<open_questions>]
+  printf -- '---\ntype: Task\ntitle: "%s"\nstatus: %s\nassignee: software-engineer\ntarget_repo: o/r\nworktree: %s\nbranch: fix/%s\npr: %s\nsession: %s\nopen_questions: [%s]\n---\n\n# Notes\n\n%s' \
+    "$1" "${4:-in-progress}" "$WT" "$1" "$2" "$SID" "${5:-}" "${3:-}" > "$T/$1.md"; }
+rm -f "$S/list.merged" "$S/list.closed"; : > "$S/list.open"; echo "OPEN true $H" > "$S/view"
+atask ha '[]'; bash "$PS" head "$T/ha.md" >/dev/null; rc=$?
+ok "no PR from branch: records none" "$rc|$(grep -cE '^- \S+ head: software-engineer none$' "$T/ha.md")" "0|1"
+echo "$URL draft" > "$S/list.open"
+bash "$PS" head "$T/ha.md" >/dev/null
+ok "a draft from branch: records its head for assignee:" "$(grep -cE "^- \S+ head: software-engineer $H$" "$T/ha.md")" 1
+atask hb "[$URL]"; bash "$PS" head "$T/hb.md" qa-reviewer >/dev/null
+ok "a fork's PR is never the task's: both reads filter isCrossRepository" \
+   "$(grep -c 'pr list --repo o/r --head fix/ha --state open --json url,isDraft,state,isCrossRepository' "$S/calls")|$(grep -c "pr view $URL --json state,isDraft,headRefOid,isCrossRepository" "$S/calls")" "2|2"
+echo fork > "$S/view.9"; atask hd "[https://github.com/o/r/pull/9]"
+ok "…and a recorded fork PR reads unknown: exit 2, nothing written" "$(bash "$PS" head "$T/hd.md" 2>/dev/null; echo "$?|$(grep -c ' head: ' "$T/hd.md")")" "2|0"
+ok "a recorded pr: and an explicit role" "$(grep -cE "^- \S+ head: qa-reviewer $H$" "$T/hb.md")|$(fm hb status)" "1|in-progress"
+rm -f "$S/view"; atask hc "[$URL]"; before="$(cksum < "$T/hc.md")"
+ok "an unreadable head writes nothing: exit 2" "$(bash "$PS" head "$T/hc.md" 2>/dev/null; echo "$?|$([ "$(cksum < "$T/hc.md")" = "$before" ] && echo same)")" "2|same"
+echo "OPEN true $H" > "$S/view"
+
+echo "== 8. advance: scope and liveness (D159, D165, D166, D177) =="
+mkdir -p "$B/.loopd"; printf 'timestamp: x\nepoch: %s\n' "$(date +%s)" > "$B/.loopd/.tick-lock"
+listing bbbbbbbb-0000-0000-0000-000000000000 done; echo pass > "$S/bucket"; echo "0 0" > "$S/threads"
+BASE="- $OLD head: software-engineer none"
+adv() { local out; out="$(bash "$PS" advance "$T/$1.md" 2>/dev/null)"; head -n1 <<<"$out"; }
+same() { [ "$(cksum < "$T/$1.md")" = "$2" ] && echo same || echo changed; }
+row() { # <label> <task> <want> [<why, a substring of its stderr>]
+  local before out why; before="$(cksum < "$T/$2.md")"
+  out="$(bash "$PS" advance "$T/$2.md" 2>"$TMP/why")"; why="$(cat "$TMP/why")"
+  [ -z "${4:-}" ] || case "$why" in *"$4"*) ;; *) out="$out (why: $why)" ;; esac
+  ok "$1" "$(head -n1 <<<"$out")|$(same "$2" "$before")" "$3|same"; }
+atask s1 "[$URL]" "$BASE"$'\n'; listing "$SID" blocked
+row "a blocked session stays the blocked row: leave" s1 leave "reads blocked"
+listing "$SID" done
+row "an ended session whose full resolves keeps the resume: leave" s1 leave "full resolves"
+listing bbbbbbbb-0000-0000-0000-000000000000 done
+atask s2 "[$URL]" "$BASE"$'\n' in-progress '"Q1: do: hand-off aaaaaaaa-bbbbbbbb — run the migration"'
+row "an open hand-off goes first: leave" s2 leave "open hand-off"
+printf '{"workers":{"w":{"sessionId":"%s","pid":4242}}}\n' "$SID" > "$TMP/cfg/daemon/roster.json"
+row "a gone id with a live worker: leave" s1 leave "live worker"
+rm -f "$TMP/cfg/daemon/roster.json"
+atask s3 "[$URL]" "$BASE"$'\n'"* $(date -u +%Y-%m-%dT%H:%M:%SZ) woke $SID"$'\n'
+row "a resume this tick: leave" s3 leave "this tick"
+atask s4 "[$URL]" "$BASE"$'\n' in-review; row "an in-review task is out of scope: leave" s4 leave "not in-progress"
+mv "$B/.loopd/.tick-lock" "$TMP/lock"
+row "no tick lock: unknown" s1 unknown "tick lock"
+mv "$TMP/lock" "$B/.loopd/.tick-lock"
+printf 'not json' > "$TMP/bad.json"
+out="$(AB_SESSIONS_LISTING="$TMP/bad.json" bash "$PS" advance "$T/s1.md" 2>/dev/null)"; rc=$?
+ok "state exit 2: unknown, exit 2" "$out|$rc" "unknown|2"
+mkdir -p "$TMP/gonecfg"; CLAUDE_CONFIG_DIR="$TMP/gonecfg" bash "$SC/agent-sessions.sh" remember "$B" "$SID" >/dev/null 2>&1; rm -rf "$TMP/gonecfg"
+ok "state exit 4, the recorded profile unreadable: unknown" "$(adv s1)|$(bash "$SC/agent-sessions.sh" --profile-of "$T/s1.md" state "$SID" >/dev/null 2>&1; echo $?)" "unknown|4"
+bash "$SC/agent-sessions.sh" forget "$B" "$SID" >/dev/null 2>&1
+
+echo "== 9. advance: head moved, by sha (D161, D174, D176) =="
+atask m1 "[$URL]"; out="$(bash "$PS" advance "$T/m1.md" 2>/dev/null)"
+ok "no head record: park, recorded pr: kept, the note names the draft" \
+   "$(head -n1 <<<"$out")|$(fm m1 status)|$(fm m1 pr)|$(grep -c " parked: agent-sessions.sh full exit 2 on $SID · $URL draft · checks pass$" "$T/m1.md")" "park|blocked|[$URL]|1"
+atask m2 "[$URL]" "- $OLD head: software-engineer $X"$'\n'"* 2026-12-02T00:00:00Z woke $SID"$'\n'"- 2026-12-02T00:00:00Z head: software-engineer $H"$'\n'
+ok "a resumed round recorded the same head: unmoved, park" "$(adv m2)|$(fm m2 status)" "park|blocked"
+atask m3 "[$URL]" "$BASE"$'\n'"- 2026-12-02T00:00:00Z head: qa-reviewer $H"$'\n'
+row "a first round (none) pushed; a qa-reviewer record is not the baseline: ready" m3 ready
+atask m4 "[$URL]" "- $OLD head: software-engineer $X"$'\n'
+mkdir -p "$B/.loopd/.rebased"; RB="$B/.loopd/.rebased/$(printf '%s' "$URL" | tr -c 'A-Za-z0-9._-' '_')"
+echo "$X $H" > "$RB"
+ok "a tick rebase-pr.sh push from the baseline is no move: park" "$(adv m4)" park
+atask m4 "[$URL]" "- $OLD head: software-engineer $X"$'\n'; echo "$Y $H" > "$RB"
+row "a rebase from another head does not hide the round's push: ready" m4 ready
+rm -f "$RB"
+U2=https://github.com/o/r/pull/8
+atask m5 "[$U2, $URL]"; echo "MERGED false $X" > "$S/view.8"
+bash "$PS" advance "$T/m5.md" >/dev/null 2>&1
+ok "a two-PR pr: parks on its open draft and keeps the list" "$(fm m5 pr)|$(grep -c " · $URL draft · checks " "$T/m5.md")" "[$U2, $URL]|1"
+atask m6 '[]' "$BASE"$'\n'
+row "an empty pr: with a draft from branch: (check-dispatch.sh exit 5): ready" m6 ready
+echo "OPEN false $H" > "$S/view"; row "a recorded PR that is not a draft: leave" m3 leave "no open draft"
+echo "OPEN true $H" > "$S/view"
+
+echo "== 10. advance: checks, the ready gate and the bounded round (D160, D163, D164, D173, D175) =="
+for b in pending:pending; do echo "${b%%:*}" > "$S/bucket"; row "checks ${b#*:} at the moved head: leave" m3 leave "checks ${b#*:}"; done
+ok "…with a step4-hold.sh draft mark" "$(cut -f1,2,5 "$B/.loopd/.step4-holds/draft_projects_p_tasks_m3.md" 2>/dev/null)" $'draft\tprojects/p/tasks/m3.md\tlive'
+mv "$S/gh" "$S/gh.real"; printf '#!/usr/bin/env bash\ncase "$1 $2" in "pr checks") exit 1 ;; esac\nexec "$(dirname "$0")/gh.real" "$@"\n' > "$S/gh"; chmod +x "$S/gh"
+row "checks unknown: leave" m3 leave "checks unknown"
+mv "$S/gh.real" "$S/gh"
+echo pass > "$S/bucket"
+row "checks pass, body clears with a ✗, no thread, worktree clean: ready" m3 ready
+ok "…and the ready answer clears the mark" "$([ -e "$B/.loopd/.step4-holds/draft_projects_p_tasks_m3.md" ] && echo kept || echo cleared)" cleared
+echo x > "$WT/dirt"; row "a dirty worktree: leave" m3 leave "dirty"; rm -f "$WT/dirt"
+git -C "$WT" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m two
+row "an unpushed commit: leave" m3 leave "unpushed"
+git -C "$WT" reset -q --soft "$H"
+sed -i.bak "s#^worktree: .*#worktree: $TMP/nowhere#" "$T/m3.md"; row "an absent worktree: leave" m3 leave "absent"
+sed -i.bak "s#^worktree: .*#worktree: $WT#" "$T/m3.md"
+echo "1 1" > "$S/threads"; atask r1 "[$URL]" "$BASE"$'\n'
+ok "an open reviewer thread: round" "$(adv r1)|$(fm r1 stall_count)" "round|1"
+echo "0 0" > "$S/threads"; cp "$S/body.md" "$S/body.ok"; echo "no table" > "$S/body.md"
+atask r2 "[$URL]" "$BASE"$'\n'; ok "a body that does not clear: round" "$(adv r2)" round
+cp "$S/body.ok" "$S/body.md"
+echo fail > "$S/bucket"; atask r3 "[$URL]" "$BASE"$'\n'
+ok "checks fail: round, counted by stall-counter.sh" "$(adv r3)|$(fm r3 stall_count)|$(fm r3 status)" "round|1|in-progress"
+out="$(bash "$PS" advance "$T/r3.md" 2>/dev/null)"
+ok "the second death at maxStallRounds: park" "$(head -n1 <<<"$out")|$(fm r3 stall_count)|$(fm r3 status)" "park|2|blocked"
+echo pass > "$S/bucket"
+
+echo "== 11. ready: gh pr ready, pr-state-check.sh, pr: and in-review at once (D179) =="
+: > "$S/calls"; rm -f "$S/readied"; atask y1 "[]" "$BASE"$'\n'
+out="$(bash "$PS" ready "$T/y1.md")"; rc=$?
+ok "ready runs gh pr ready, then writes pr: and status: in-review" \
+   "$rc|$(grep -c "^pr ready $URL" "$S/calls")|$(fm y1 status)|$(fm y1 pr)" "0|1|in-review|[$URL]"
+ok "…with one ready: note naming the head" "$(grep -c "^- \S* ready: $URL at $H · checks pass$" "$T/y1.md")" 1
+before="$(cksum < "$T/y1.md")"; : > "$S/calls"
+ok "idempotent on an already-ready, recorded PR" "$(bash "$PS" ready "$T/y1.md" >/dev/null; echo "$?|$(same y1 "$before")|$(grep -c '^pr ready' "$S/calls")")" "0|same|0"
+atask y2 "[$U2, $URL]" "$BASE"$'\n'; rm -f "$S/view.8"; echo "MERGED false $X" > "$S/view.8"; : > "$S/calls"
+bash "$PS" ready "$T/y2.md" >/dev/null
+ok "a PR already ready skips gh pr ready and keeps a two-PR list" "$(grep -c '^pr ready' "$S/calls")|$(fm y2 status)|$(fm y2 pr)" "0|in-review|[$U2, $URL]"
+rm -f "$S/readied"; echo fail > "$S/bucket"; atask y3 "[$URL]" "$BASE"$'\n'; before="$(cksum < "$T/y3.md")"
+ok "a gate that fails refuses: exit 1, nothing written" "$(bash "$PS" ready "$T/y3.md" >/dev/null 2>&1; echo "$?|$(same y3 "$before")")" "1|same"
+echo pass > "$S/bucket"; touch "$S/readyfail"
+ok "a failed gh pr ready: exit 2, nothing written" "$(bash "$PS" ready "$T/y3.md" >/dev/null 2>&1; echo "$?|$(same y3 "$before")")" "2|same"
+rm -f "$S/readyfail" "$S/readied"
+
+echo "== 12. recheck keeps a recorded pr: (D174) =="
+for l in "[$URL]" "[$U2, $URL]"; do
+  task z ready "$l" "$P"$'\n'"$R"$'\n'; echo "$URL merged" > "$S/list.merged"; : > "$S/list.closed"; : > "$S/list.open"
+  bash "$PS" recheck "$T/z.md" >/dev/null
+  ok "a merged PR with pr: $l: in-review, the list kept" "$(fm z status)|$(fm z pr)" "in-review|$l"
+done
+: > "$S/list.merged"; echo "$URL draft" > "$S/list.open"; listing bbbbbbbb-0000-0000-0000-000000000000 done
+task z ready "[$URL]" "$P"$'\n'"$R"$'\n'
+ok "ready with a recorded draft after the unblock: the round goes ahead, pr: kept" "$(bash "$PS" recheck "$T/z.md" >/dev/null; echo "$?|$(fm z status)|$(fm z pr)")" "0|ready|[$URL]"
+unset CLAUDE_PROJECT_DIR CLAUDE_CONFIG_DIR
+
 echo "== 6. the prose that calls it =="
 S4="$REPO/plugin/tick-steps/step-4-advance.md"; S3="$REPO/plugin/tick-steps/step-3-dispatch.md"
 ok "step 4 calls park-session.sh park on a non-zero full" "$(grep -c 'park-session.sh park' "$S4")" 1
 ok "step 4 no longer leaves a task with a PR as it is" "$(grep -c 'with a PR, either exit leaves the task as it is' "$S4")" 0
+ok "step 4 runs advance, ready on its answer, a round as step 3 spawns, and head after each resume" \
+   "$(grep -c 'park-session.sh advance <task-doc>' "$S4")|$(grep -c 'park-session.sh ready <task-doc>' "$S4")|$(grep -c 'spawned as step 3 does' "$S4")|$(grep -c 'followed by `park-session.sh head <task-doc>`' "$S4")" "1|1|1|1"
+ok "step 3 records the head after the dispatch line" "$(grep -c 'park-session.sh head <task-path>' "$S3")" 1
+CD="$REPO/plugin/scripts/check-dispatch.sh"
+ok "check-dispatch.sh exit 4 and 5 name advance, not Leave it to a working session" \
+   "$(grep -c 'park-session.sh advance answers ready, round, park or leave' "$CD")|$(grep -c 'Leave it to a working session' "$CD")" "2|0"
 ok "step 3 runs recheck and copies the parked note verbatim" "$(grep -c 'park-session.sh recheck' "$S3")|$(grep -c '## Parked session' "$S3")" "1|1"
 ok "the software-engineer continues any draft from its branch" \
    "$(grep -c 'Any round that finds a draft from its branch' "$REPO/plugin/agents/software-engineer.md")" 1

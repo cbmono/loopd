@@ -983,6 +983,34 @@ can bring it back and two agents would push to one branch. That is also why
 `park-session.sh recheck` runs before that round: a live session re-parks it as
 `session back: <state>`, a merged PR goes `in-review`, a closed one stays `blocked`.
 
+**A gone session on a draft is advanced, not left (task-040).** On 2026-12-12 a fix round
+pushed its last commit and ended before `gh pr ready`: the PR was a draft, so `in-review`
+could not be written, and `pr:` was recorded, so `park` refused, and every tick repeated
+both refusals. The owner's answer to task-040 Q16 supersedes task-019 Q1 and Q12 for an
+`in-progress` task in that state. Step 4 now runs `park-session.sh advance <task-doc>`
+where it ran `park`, and it prints one answer:
+
+| Answer | When |
+|---|---|
+| `leave` | not `in-progress`; the session is not terminal (a `blocked` one stays the stop row); `full` resolves (the resume path); an open or owed hand-off; `agent-sessions.sh worker` finds a live process; a dispatch, `woke`, `resumed` or `head:` note newer than the tick lock's `epoch:`; a recorded PR that is not a draft; checks `pending`/`unknown` at a moved head (a `step4-hold.sh` `draft` mark retries in 60 minutes); a dirty, absent or unpushed worktree |
+| `park` | no draft, or a draft whose head has not moved: `status: blocked` and the `parked:` note above, naming a recorded draft too, `pr:` kept; also a `round` at `maxStallRounds` (**2** when absent) |
+| `round` | checks `fail` at a moved head, a body `pr-body-clearance.sh --head` refuses, or an open review thread; counted first by `stall-counter.sh record --blocker 'session gone on a draft'` |
+| `ready` | moved, checks `pass`, the body clears, no open thread, the worktree clean at the PR head. A criteria `✗` does not stop it: the ✗ already holds a `yolo` merge. Gated and `yolo` are identical |
+| `unknown` | a read failed: state exit 2 or 4, the PR, the threads, no tick lock |
+
+**Moved is read by sha.** Step 3 and every `woke`/`resumed`/`dispatched` note run
+`park-session.sh head <task-doc>`, one `- <time> head: <role> <sha|none>` note (`none`
+before the first push). The baseline is the newest note for the `assignee:` role, then
+`rebase-pr.sh`'s own pushes, which it records per PR under `.loopd/.rebased/` as
+`<old head> <new head>`, so a tick rebase is never a round's work. No note means `park`.
+On `ready`, `park-session.sh ready <task-doc>` re-reads the head, checks, body, threads and
+worktree, runs `gh pr ready` (skipped on a PR already ready), then `pr-state-check.sh`, then
+writes `pr:` (an existing list kept) and `status: in-review` with one `ready:` note in one
+write. A `round` is spawned as step 3 spawns, preflight and `maxAgentsInFlight` (**4** when
+absent) included. After the owner unblocks a parked task with a recorded draft, `ready` plus
+that `pr:` is the expected state, which `check-dispatch.sh` reads as exit 4 until the round
+records it.
+
 **Why a recorded `blocked` is the tick's, and an unrecorded one is not.** Measured
 2026-10-15 on CLI 2.1.296: a session whose turn ended normally, with a final message
 addressed to the human, is also `blocked` — its job record (`~/.claude/jobs/<id>/state.json`)

@@ -150,7 +150,7 @@
 #                           AB_MERGE_HOLDS for a PR still on an in-flight task is an immediate
 #                           DELTA, because a default-branch run finishing moves nothing above.
 #   step-4 hold             not a line: a `live` step4-hold.sh mark under AB_STEP4_HOLDS past its
-#                           not-before time, its PR open or its hand-off's task in flight, is an
+#                           not-before time, its PR open or its task in flight, is an
 #                           immediate DELTA and owes step 4 (step4_due); one on no in-flight task is deleted.
 #   close-due <project.md>...  the all-terminal projects whose closeAfterDays has passed
 #                           (close-delay.sh), printed even when empty: a close coming due with
@@ -630,7 +630,7 @@ step4_due() { # <pr lines>; stdin `<status> <task> <sid|-> <url>…` -> `<kind> 
         u="$(K="/${key%#*}/pull/${key##*#}" awk '{ for (i = 4; i <= NF; i++) if (index(tolower($i) " ", tolower(ENVIRON["K"]) " ")) { print $i; exit } }' <<<"$lv")"
         [ -n "$u" ] || { rm -f "$m"; continue; }
         case "$(keyed pr "$prl" "$u" | awk '{ print $3 }')" in MERGED|CLOSED) continue ;; esac ;;
-      evidence) T="${key%@*}" awk '$2 == ENVIRON["T"] { f = 1 } END { exit !f }' <<<"$lv" || { rm -f "$m"; continue; } ;;
+      evidence|draft) T="${key%@*}" awk '$2 == ENVIRON["T"] { f = 1 } END { exit !f }' <<<"$lv" || { rm -f "$m"; continue; } ;;
       *) continue ;;
     esac
     [ "$st" = live ] || continue

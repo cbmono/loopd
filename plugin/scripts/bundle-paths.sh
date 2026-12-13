@@ -78,6 +78,8 @@ AB_STEP4_HOLDS="$AB_DIR/.step4-holds"
 AB_SESSIONS_SAVED="$AB_DIR/.sessions/listing.json"
 # Per clone: the PR facts a tick read first (tick-delta.sh), which its `record` baselines. Ignores itself (a `*` .gitignore).
 AB_TICK_START="$AB_DIR/.tick-start"
+# Per clone: one file per PR rebase-pr.sh pushed, `<old head> <new head>` per push (park-session.sh advance). Ignores itself.
+AB_REBASED="$AB_DIR/.rebased"
 # Tracked, and outside knowledge/ on purpose: never KB-synced, sharded or read as a concept doc.
 AB_UPSTREAM="$AB_DIR/upstream-proposals.md"
 # Tracked: the standing errors validate-bundle.sh --baseline and kb-sweep-due.sh discount (validate-baseline.sh).
@@ -95,10 +97,10 @@ index.md:$AB_INDEX .tick-state:$AB_STATE_DIR .board-live:$AB_BOARD_DIR \
 AB_DIR_BEFORE=".ai-bridge"
 
 export AB_DIR AB_SCHEMA AB_CONVENTIONS AB_CONVENTIONS_DIR AB_SNAPSHOT AB_COUNTS AB_METRICS AB_PR_CACHE AB_TICK_COST AB_METRICS_RUN AB_AWAITING AB_LEDGER AB_LEDGER_DIR AB_INDEX AB_ROSTER
-export AB_STATE_DIR AB_RECEIPTS AB_ANSWER_DEPTH AB_ANSWER_LATER AB_HANDOFFS AB_NEW_PROJECT_FORM AB_QUEUE AB_QUEUE_LEDGER AB_MODE_DIR AB_BOARD_DIR AB_BOARD_OTHERS AB_LOCK AB_LOCK_CLAIM AB_KB_STAMP AB_PRUNE_STAMP AB_MERGE_HOLDS AB_GATE_MERGES AB_OWN_COMMENTS AB_STEP4_HOLDS AB_SESSIONS_SAVED AB_TICK_START AB_UPSTREAM AB_VALIDATE_BASELINE AB_MOVES AB_DIR_BEFORE
+export AB_STATE_DIR AB_RECEIPTS AB_ANSWER_DEPTH AB_ANSWER_LATER AB_HANDOFFS AB_NEW_PROJECT_FORM AB_QUEUE AB_QUEUE_LEDGER AB_MODE_DIR AB_BOARD_DIR AB_BOARD_OTHERS AB_LOCK AB_LOCK_CLAIM AB_KB_STAMP AB_PRUNE_STAMP AB_MERGE_HOLDS AB_GATE_MERGES AB_OWN_COMMENTS AB_STEP4_HOLDS AB_SESSIONS_SAVED AB_TICK_START AB_REBASED AB_UPSTREAM AB_VALIDATE_BASELINE AB_MOVES AB_DIR_BEFORE
 
 AB_KEYS="AB_DIR AB_SCHEMA AB_CONVENTIONS AB_CONVENTIONS_DIR AB_SNAPSHOT AB_COUNTS AB_METRICS AB_PR_CACHE AB_TICK_COST AB_METRICS_RUN AB_AWAITING AB_LEDGER AB_LEDGER_DIR AB_INDEX AB_ROSTER \
-AB_STATE_DIR AB_RECEIPTS AB_ANSWER_DEPTH AB_ANSWER_LATER AB_HANDOFFS AB_NEW_PROJECT_FORM AB_QUEUE AB_QUEUE_LEDGER AB_MODE_DIR AB_BOARD_DIR AB_BOARD_OTHERS AB_LOCK AB_LOCK_CLAIM AB_KB_STAMP AB_PRUNE_STAMP AB_MERGE_HOLDS AB_GATE_MERGES AB_STEP4_HOLDS AB_SESSIONS_SAVED AB_TICK_START AB_UPSTREAM"
+AB_STATE_DIR AB_RECEIPTS AB_ANSWER_DEPTH AB_ANSWER_LATER AB_HANDOFFS AB_NEW_PROJECT_FORM AB_QUEUE AB_QUEUE_LEDGER AB_MODE_DIR AB_BOARD_DIR AB_BOARD_OTHERS AB_LOCK AB_LOCK_CLAIM AB_KB_STAMP AB_PRUNE_STAMP AB_MERGE_HOLDS AB_GATE_MERGES AB_STEP4_HOLDS AB_SESSIONS_SAVED AB_TICK_START AB_REBASED AB_UPSTREAM"
 export AB_KEYS
 
 # Is <root> a bundle, and has it been migrated to the 3.0 layout?
@@ -108,6 +110,9 @@ export AB_KEYS
 # silence — so with SCHEMA.md moved, an un-migrated bundle would read as a switched-off one
 # and no reader would say why.
 ab_is_bundle() { [ -f "${1:-.}/instance.config.json" ]; }
+ab_rebased() { # <pr url> — its rebase record, bundle-relative
+  printf '%s/%s' "$AB_REBASED" "$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_')"
+}
 
 # A bundle's GROUP — the short name the board, the terminal board and the seeded
 # `<group>.code-workspace` all label it by. `group` in its TRACKED instance.config.json

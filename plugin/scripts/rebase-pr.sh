@@ -324,6 +324,11 @@ git -C "$WT" push --force-with-lease="refs/heads/${head}:${lease}" \
   echo "rebase-pr: push refused — the lease on $head no longer holds. Nothing changed" >&2
   echo "        on the remote; re-ask next tick." >&2; exit 6; }
 [ -z "${url:-}" ] || bash "$(dirname "${BASH_SOURCE[0]}")/forge-cache.sh" drop "$url" 2>/dev/null
+if [ -n "${url:-}" ] && [ -f "$inst/instance.config.json" ] && . "$(dirname "${BASH_SOURCE[0]}")/bundle-paths.sh" 2>/dev/null; then
+  rb="$inst/$(ab_rebased "$url")"
+  mkdir -p "${rb%/*}" 2>/dev/null && { [ -e "${rb%/*}/.gitignore" ] || printf '*\n' > "${rb%/*}/.gitignore"; } \
+    && printf '%s %s\n' "$lease" "$(git -C "$WT" rev-parse HEAD)" >> "$rb" 2>/dev/null
+fi
 
 printf 'rebase-pr: PR %s rebased onto %s and pushed as %s. CI verifies it.\n' \
   "$PR" "$base" "$(git -C "$WT" rev-parse HEAD)"

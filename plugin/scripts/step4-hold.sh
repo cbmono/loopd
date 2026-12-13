@@ -6,6 +6,7 @@
 #     unread <owner>/<repo>#<n>   review-next.sh's read failures: due at once, the 2nd set in a row is the human's
 #     quota <owner>/<repo>#<n>    a request-review the review-window quota deferred: due in 60 minutes
 #     evidence <task-path>@<id>   a session-handoff.sh --evidence wait: due in 60 minutes
+#     draft <task-path>           park-session.sh advance on pending or unknown checks at a draft: due in 60 minutes
 #
 # Exit 0 · 3 `set unread` reached STEP4_BOUND (prints `bound: …`; check no longer wakes on it) · 2 unwritable · 4 usage
 # · 5 `set` refused: `owner-gate.sh --write` calls the task (or the PR's task) another owner's.
@@ -16,7 +17,7 @@ unset CDPATH
 
 STEP4_BOUND=2
 RETRY_S=3600
-usage() { sed -n '5,8p' "$0" | sed 's/^# *//' >&2; exit 4; }
+usage() { sed -n '5,9p' "$0" | sed 's/^# *//' >&2; exit 4; }
 
 op="${1:-}"; kind="${2:-}"; key="${3:-}"; [ $# -ge 3 ] && shift 3 || usage
 inst=""
@@ -30,6 +31,7 @@ case "$op" in set|clear) ;; *) usage ;; esac
 case "$kind" in
   unread|quota) printf '%s' "$key" | grep -Eqx '[A-Za-z0-9._-]+/[A-Za-z0-9._-]+#[0-9]+' || usage ;;
   evidence) printf '%s' "$key" | grep -Eqx 'projects/[A-Za-z0-9._/-]+\.md@[0-9a-f]{8}-[0-9a-f]{8}' || usage ;;
+  draft) printf '%s' "$key" | grep -Eqx 'projects/[A-Za-z0-9._/-]+\.md' || usage ;;
   *) usage ;;
 esac
 if [ -z "$inst" ]; then

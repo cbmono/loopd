@@ -370,7 +370,9 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    ```
 
    It appends to the task's `# Notes`, so a **re-dispatch adds a second line** and the
-   rounds stay countable; **you never compose the line yourself**.
+   rounds stay countable; **you never compose the line yourself**. Then
+   `${CLAUDE_PLUGIN_ROOT}/scripts/park-session.sh head <task-path>` writes one `head:` note,
+   the PR's head (`none` before the first push), which step 4's `park-session.sh advance` reads.
    **The three usage numbers are not known at the spawn, and the line says so.** A
    detached session reports nothing back and `claude agents` carries no cost, so drop
    `--tokens`/`--tools`/`--duration-ms` and let the line record `usage UNKNOWN` —
