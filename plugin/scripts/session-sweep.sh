@@ -5,7 +5,7 @@
 # `prompt` one through `session-handoff.sh --prompt` (a QA session: stopped, its call recorded).
 #   session-sweep.sh <bundle-root>  -> `stopped <short> (<age>) <class>` | `handed-off …` |
 #     `stop-failed <short>` | `deferred <short> (<age>) <class>` | `escalated <short> (<age>) stalled`
-#     | `count-failed <short>` (stopped, but stall-counter.sh could not record or escalate it)
+#     | `count-failed <short>` (stopped, but its stall count, note or hand-off was not written)
 #     | `redispatch <short> <id>` | `parked Q<n> <short> <id>`
 #
 # Another owner's task (`owner-gate.sh --write` exit 1) still has its session stopped, with no
@@ -55,7 +55,7 @@ sweep() { # [--profile <dir>]
       else echo "stop-failed $short"; fi
     elif [ "$cls" = prompt ]; then
       out="$(bash "$HERE/session-handoff.sh" --prompt "$task" 2>/dev/null </dev/null)"
-      case $? in 0) echo "$out" ;; 3) echo "stop-failed $short" ;; esac
+      case $? in 0) echo "$out" ;; 1) ;; 3) echo "stop-failed $short" ;; *) echo "count-failed $short" ;; esac
     elif [ "$cls" = busy ] && writes "$task"; then
       out="$(bash "$HERE/session-handoff.sh" --busy "$task" 2>/dev/null </dev/null)" && echo "$out" \
         || echo "stop-failed $short"

@@ -164,7 +164,7 @@ state, and act only on deltas.
    each exit means for you:
 
    - **0** — a full tick is owed and your entry is open: `opened: <ts> — <file>` (also when the
-     idle path met a `handed-off`, `stopped … stalled` or `escalated` sweep line: it edited a
+     idle path met a `handed-off`, `stopped … stalled`, `escalated`, `redispatch` or `parked` sweep line: it edited a
      task). **Keep `<ts>`** — step 8 closes your entry by it. Check's first line (a DELTA's
      named lines) is a hint for your report, never the orientation. A `re-entered:` line
      changes nothing; a `note:` line (your brief's id differs from the lock's) or a `heal:` line

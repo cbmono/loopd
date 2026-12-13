@@ -49,7 +49,8 @@ def _pending(path, since):
             raise Unknown(path)
         if not isinstance(e, dict) or e.get("type") not in ("assistant", "user"):
             continue
-        content = (e.get("message") or {}).get("content")
+        m = e.get("message")
+        content = m.get("content") if isinstance(m, dict) else None
         for b in content if isinstance(content, list) else []:
             if not isinstance(b, dict):
                 continue
@@ -94,6 +95,11 @@ def minutes(c):
     return int((time.time() * 1000 - c[0]) / 60000)
 
 
+def past(c, limit):
+    """The one limit predicate: the call has waited at least `limit` minutes."""
+    return time.time() * 1000 - c[0] >= limit * 60000
+
+
 CLASSES = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "data", "script-classes.txt")
 
 
@@ -102,11 +108,12 @@ def rule(c, cwd, classes=CLASSES):
     cmd = c[2].get("command") if c[1] == "Bash" and isinstance(c[2], dict) else None
     if not isinstance(cmd, str) or not SIMPLE.fullmatch(cmd):
         return "no rule matches: rewrite as one command per call"
-    m = re.match(r"\S*/scripts/([A-Za-z0-9_.-]+\.sh)(?: |$)", cmd)
+    m = re.match(r"(\S*)/scripts/([A-Za-z0-9_.-]+\.sh)(?: |$)", cmd)
     cls = None
-    if m:
+    if m and (os.path.realpath(m.group(1) + "/scripts") == os.path.dirname(os.path.realpath(__file__))
+              or re.search(r"/plugins/cache/loopd/loopd/[^/]+$", m.group(1))):
         try:
-            cls = next((l.split()[1] for l in open(classes, encoding="utf-8") if l.split()[:1] == [m.group(1)]), None)
+            cls = next((l.split()[1] for l in open(classes, encoding="utf-8") if l.split()[:1] == [m.group(2)]), None)
         except (OSError, UnicodeDecodeError, IndexError):
             cls = None
     if cls == "read-only":

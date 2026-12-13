@@ -222,7 +222,7 @@ PY
 if [ "$prompt" = 1 ]; then
   case "$status" in blocked|done|cancelled) echo "not-handed-off task-$status"; exit 1 ;; esac
   bash "$HERE/fold-answers.sh" --list "$task" open_questions 2>/dev/null \
-    | grep -qE ": do: (chore |finish the agent's )?hand-off " && { echo "not-handed-off hand-off-open"; exit 1; }
+    | grep -E ": do: (chore |finish the agent's )?hand-off " | grep -qv ' --- [^[:space:]]' && { echo "not-handed-off hand-off-open"; exit 1; }
   plim="$(bash "$HERE/resolve-config.sh" --instance "$root" maxPromptMinutes 2>/dev/null)"
   case "$plim" in ''|null) plim=15 ;; *[!0-9]*) plim=0 ;; esac
   ptmp="$(mktemp -d)" || exit 2; trap 'rm -rf "$ptmp"' EXIT

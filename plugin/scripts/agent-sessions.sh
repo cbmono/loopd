@@ -456,10 +456,10 @@ try:
     why, c = pp.call(r, projects, pp.woke_at(task, r["sessionId"]) if task else 0)
     if why:
         print("not-prompt " + why); sys.exit(1)
-    if pp.minutes(c) <= limit:
+    if not pp.past(c, limit):
         print("not-prompt under-limit %d" % pp.minutes(c)); sys.exit(1)
     rid = pp.record(store, r, c) if store else ""
-except (pp.Unknown, OSError):
+except Exception:
     sys.exit(2)
 print(("prompt-stall %s %d %s %s" % (r["sessionId"], pp.minutes(c), c[1], rid)).rstrip())
 PY

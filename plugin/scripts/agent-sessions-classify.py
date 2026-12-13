@@ -150,9 +150,9 @@ def prompted(r, path, now):
                          open(path, encoding="utf-8").read().split("\n---", 1)[0], re.M):
                 return None
         why, c = prompt_pending.call(r, projects, prompt_pending.woke_at(path, r["sessionId"]) if path != "-" else 0)
-    except (prompt_pending.Unknown, OSError, UnicodeDecodeError):
+    except Exception:
         return None
-    return c[1] if not why and now * 1000 - c[0] >= prompt_s * 1000 else None
+    return c[1] if not why and prompt_pending.past(c, prompt_s // 60) else None
 
 # Display only — classification above reads the raw value, as `in-flight` does.
 # Every printed field comes from JSON or a file name, so no control character reaches a terminal.

@@ -105,6 +105,12 @@ verb "$U1" --limit 15; ok "an Agent call, no subagent pending ⇒ exit 1" "$RC:$
 mkdir -p "$PD/p/$U1/subagents"; use 18 s1 Bash "ls /tmp" > "$PD/p/$U1/subagents/agent-x.jsonl"
 verb "$U1" --limit 15; ok "…its subagent's pending call is the one read" "$RC:$V" "0:prompt-stall $U1 18 Bash"
 rm -rf "$PD/p/$U1"
+use 15.5 t1 Bash a | transcript "$U1"
+verb "$U1" --limit 15; ok "15.5m at --limit 15 ⇒ exit 0 (one predicate, QA round 1, 1)" "$RC:${V% *}" "0:prompt-stall $U1 15"
+ok "…and stop-ids selects the same call" "$(bash "$SESS" stop-ids "$B" 2>/dev/null | awk '{ print $4 }')" prompt
+{ echo '{"type":"user","timestamp":"2026-12-13T00:00:00.000Z","message":"plain text"}'; use 20 t1 Bash a; } | transcript "$U1"
+verb "$U1" --limit 15; ok "a string message line is skipped, not fatal (QA round 1, 2)" "$RC:${V% *}" "0:prompt-stall $U1 20"
+ok "…stop-ids still answers" "$(bash "$SESS" stop-ids "$B" >/dev/null 2>&1; echo $?)" 0
 use 20 t1 Bash a | transcript "$U1"
 cp "$T" "$TMP/t.md"; printf '* %s woke %s for prompt stall x\n' "$(iso 10 | sed 's/\.000Z/Z/')" "$U1" >> "$TMP/t.md"
 verb "$U1" --limit 15 --task "$TMP/t.md"; ok "a call before the newest woke note is not counted" "$RC:$V" "1:not-prompt no-pending"
@@ -113,6 +119,7 @@ verb "$U1" --limit 15; ok "…nor one the wake closed as interrupted (measured)"
 for c in "ls /tmp|Bash(ls /tmp) — exact match; add it to permissions.allow in $TMP/wt/.claude/settings.local.json" \
          "$S/adoption-report.sh x|a loopd read-only script: run /loopd:init, which writes its allow rule" \
          "$S/add-task.sh x|no rule: a loopd script that writes is never pre-allowed" \
+         "/opt/x/scripts/add-task.sh x|Bash(/opt/x/scripts/add-task.sh x) — exact match; add it to permissions.allow in $TMP/wt/.claude/settings.local.json" \
          "$SECRET|no rule matches: rewrite as one command per call"; do
   use 20 t1 Bash "${c%%|*}" | transcript "$U1"; fresh
   verb "$U1" --limit 15 --record "$B/.loopd/.prompts"
@@ -162,6 +169,11 @@ sed -i.bak "s|^\(  - \".*Q1: do: finish the agent's hand-off $hid .*\)\"$|\1 ---
 sed -i.bak "s|^open_questions: \[\"\(.*Q1: do: finish the agent's hand-off $hid .*\)\"\]$|open_questions: [\"\1 --- use the Read tool\"]|" "$T"
 O="$(bash "$S/session-handoff.sh" --owed "$T" 2>/dev/null)"
 ok "the answered hand-off owes one resume, unchanged" "$(sed -n '1p;2p' <<<"$O" | tr '\n' '|')" "owed $U1 $hid|round: resume|"
+
+echo "== a write that fails after the stop is reported =="
+fresh; task in-progress; agents "$(row "$U1" blocked "permission prompt")"; use 20 t1 Bash x | transcript "$U1"
+chmod a-w "$B/projects/demo/tasks"; sweep; chmod u+w "$B/projects/demo/tasks"
+ok "the note cannot be written ⇒ count-failed, not silence (QA round 1, 4)" "$OUT:$(calls)" "count-failed a1a1a1a1:1"
 
 echo "== skips =="
 fresh; task blocked; agents "$(row "$U1" blocked "permission prompt")"; use 20 t1 Bash x | transcript "$U1"

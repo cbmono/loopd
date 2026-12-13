@@ -168,7 +168,8 @@ ok "a lock with session: (a tick's step 0.9) writes no row: the reaper does" \
   "$(grep -c . "$B/.loopd/.tick-cost/ticks.tsv" 2>/dev/null || echo 0)" 0
 
 echo "== a sweep that edited a task spawns =="
-for l in 'handed-off 1234abcd (3h) busy' 'stopped 1234abcd (3h) stalled' 'escalated 1234abcd (3h) stalled'; do
+for l in 'handed-off 1234abcd (3h) busy' 'stopped 1234abcd (3h) stalled' 'escalated 1234abcd (3h) stalled' \
+         'redispatch 1234abcd 1234abcd-0a1b2c3d' 'parked Q2 1234abcd 1234abcd-0a1b2c3d'; do
   fresh; CHECK_RC=0 SWEEP_OUT="$l" run
   ok "sweep '${l%% *}': spawn, no record --idle" "$(spawns)|$(has "$(calls)" 'tick-delta.sh record')|$(last_stage)" "1|no|stage: spawn rc=0"
   ok "…the lock says check 0 and why the idle path refused" "$(grep '^check: ' "$B/.loopd/.tick-lock")" \
