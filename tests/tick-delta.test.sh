@@ -32,15 +32,16 @@ ok "record then check is IDLE (exit 0)"          "$(run check)" "rc:0 IDLE: fing
 ok "…and idle twice in a row stays idle"        "$(run check)" "rc:0 IDLE: finger"
 
 echo "== every delta class flips it — and healing each restores IDLE =="
+first() { local out; out="$(WITH check 2>&1)"; printf '%s\n' "${out%%$'\n'*}"; }
 GIT -C "$INST" commit -q --allow-empty -m tick
 ok "a new bundle commit is a DELTA"              "$(run check)" "rc:1 DELTA: the f"
-ok "…its first line names the moved kind"       "$(WITH check 2>&1 | head -1)" "DELTA: the fingerprint moved — head"
+ok "…its first line names the moved kind"       "$(first)" "DELTA: the fingerprint moved — head"
 mkdir -p "$INST/projects/proj-k/tasks"; cp "$INST/projects/proj-a/project.md" "$INST/projects/proj-k/project.md"
 task "$INST/projects/proj-k/tasks/t3.md" done; GIT -C "$INST" add -A; GIT -C "$INST" commit -qm kinds
-ok "…each distinct kind once, no paths"         "$(WITH check 2>&1 | head -1)" "DELTA: the fingerprint moved — head,task"
+ok "…each distinct kind once, no paths"         "$(first)" "DELTA: the fingerprint moved — head,task"
 mkdir -p "$(dirname "$INST/$AB_SNAPSHOT")"; : > "$INST/$AB_AWAITING"; : > "$INST/$AB_SNAPSHOT"
 GIT -C "$INST" add -A; GIT -C "$INST" commit -qm more
-ok "…capped at three, the rest counted"         "$(WITH check 2>&1 | head -1)" "DELTA: the fingerprint moved — head,queue,snapshot,+1"
+ok "…capped at three, the rest counted"         "$(first)" "DELTA: the fingerprint moved — head,queue,snapshot,+1"
 GIT -C "$INST" rm -rq projects/proj-k "$AB_AWAITING"; rm -f "$INST/$AB_SNAPSHOT"; GIT -C "$INST" add -A; GIT -C "$INST" commit -qm unkinds
 WITH record; ok "…healed by re-record"          "$(run check)" "rc:0 IDLE: finger"
 
@@ -52,7 +53,6 @@ ok "…healed by a clean tree"                    "$(run check)" "rc:0 IDLE: fin
 echo "== a dirty tree that has not moved since the record is idle; any move is a DELTA =="
 printf 'readme\n' > "$INST/README.md"; printf 'v1\n' > "$INST/VERSION.txt"; printf 'old\n' > "$INST/old.txt"
 GIT -C "$INST" add -A && GIT -C "$INST" commit -qm extras; WITH record
-first() { local out; out="$(WITH check 2>&1)"; printf '%s\n' "${out%%$'\n'*}"; }
 rcof() { WITH check >/dev/null 2>&1; echo "rc:$?"; }
 printf 'edit\n' >> "$INST/README.md"
 ok "new dirt outside projects/ against a clean record is a DELTA" "$(run check)" "rc:1 DELTA: the t"
