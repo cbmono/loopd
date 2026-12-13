@@ -152,6 +152,8 @@ echo "== the tick's own usage goes to AB_TICK_COST, unknown never 0 =="
 TC="$B/.loopd/.tick-cost/ticks.tsv"
 ok "a reap with usage UNKNOWN writes unknown" "$(cut -f1-4 "$TC" | tail -1)" "$ID	unknown	unknown	unknown"
 ok "…in a directory that ignores itself" "$(cat "$B/.loopd/.tick-cost/.gitignore")" "*"
+ok "a spawn with no check line and no breakdown writes - in column 8, never 7 columns" \
+  "$(tail -1 "$TC" | awk -F'\t' '{ print NF ":" $8 }')" "9:-"
 mkdir -p "$CLAUDE_CONFIG_DIR/plugins/store"
 spawned; closed; SID="$(awk '/^session:/ { print $2 }' "$B/.loopd/.tick-lock")"
 printf '{"loopd.usage.%s":{"input":100,"cacheWrite":20,"output":3,"cacheRead":9,"ms":4000,"toolErrors":0,"tools":{"Bash":2}}}\n' "$SID" \

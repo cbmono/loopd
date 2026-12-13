@@ -262,7 +262,7 @@ one() {
     | def top($a; $n): ([$k[] | select(.a == $a)][0]) as $c
         | if $c == null or $n > 8 then null elif ($where[$c.id // ""]) != null then $c.a
           else ($inkid[$c.id // ""]) as $up | if $up == null then null else top($up; $n + 1) end end;
-      def total($c): [($c.s.msgs // {})[] | .t] | add // 0;
+      def total($c): [($c.s.msgs // {}) | to_entries[] | select($p.msgs[.key] == null) | .value.t] | add // 0;
     ([$k[] | {a, ok: (.fin and .s != null), top: top(.a; 0), n: total(.)}]) as $kids
     | ($kids | map(select(.ok and .top != null))) as $found
     | ([$found[] | .top as $t | $where[[$k[] | select(.a == $t)][0].id] as $w | {ph: $w.n, o: $w.o, n}]) as $byph
