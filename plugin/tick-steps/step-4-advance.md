@@ -34,7 +34,7 @@ Skip another owner's project: core gate 3.
    | `working` | absent | live. Leave it. Not a stall, not a re-dispatch. |
    | `done` | present | finished — advance the task as above. |
    | `done` | absent | it exited without the artifact: `check-dispatch.sh` exit 1. |
-   | `blocked` | either | holds a slot until `claude stop <id>`. **`agent-sessions.sh recorded` decides whose stop it is** (below): a recorded round, or one whose `needs` lists the human's jobs, is the tick's; anything else is surfaced, and stopped only on the human's say-so. **One named exception: a stalled resume** (below). |
+   | `blocked` | either | holds a slot until `claude stop <id>`. **`agent-sessions.sh recorded` decides whose stop it is** (below): a recorded round, or one whose `needs` lists the human's jobs or only the CLI's transport error, is the tick's; anything else is surfaced, and stopped only on the human's say-so. **One named exception: a stalled resume** (below). |
    | `stopped` or `done` | either, after a hand-off | the human may have answered it: **`session-handoff.sh --owed` decides** (below, "A hand-off's round"). |
    | `gone` | absent | never started, or its record was removed. Same verdict as `done`+absent, and the same recovery. |
    | exit 2 | either | unknown, which is not "finished". Report it and change nothing. |
@@ -98,18 +98,14 @@ Skip another owner's project: core gate 3.
      `qa-reviewer` re-run on a malformed checker table (below). That message is the resume's,
      by the three calls below, and **only to the session that round addresses**: when the
      role on the task's last `* DISPATCH` line is not the round's role, the round is a
-     fresh dispatch as step 3 spawns it. **Write no `* DISPATCH` line for the resume** —
-     its transcript opens with a copy of the round it continues, so settling it would
-     count that round twice. Nothing owed ⇒ stop only; nothing reaches `AWAITING.md`.
+     fresh dispatch as step 3 spawns it. **Write no `* DISPATCH` line for the resume**. Nothing owed ⇒ stop only; nothing reaches `AWAITING.md`.
    - **`unrecorded <uuid> check-dispatch=<n>`** — the human gate, as before: surface it,
      and this is the only `blocked` that puts a `claude stop` in `AWAITING.md`.
    - **`prompt <uuid> needs`** — the round ended listing what it needs from the human.
      **Hand it off, never attach:**
-     `${CLAUDE_PLUGIN_ROOT}/scripts/session-handoff.sh <task-path>`. The agent's text goes
-     only to the ignored `.loopd/.handoffs/<id>.txt`, which `AWAITING.md` renders as one
-     `👉 do` row with its PR and run links; the task gets fixed text — ONE
-     `Q<n>: do: …hand-off <id>…` entry, its block and a `needs handed off` note, in one
-     write — and the session is stopped. The task keeps its status. Exit 3 — the stop did
+     `${CLAUDE_PLUGIN_ROOT}/scripts/session-handoff.sh <task-path>`. The text goes to
+     `.loopd/.handoffs/<id>.txt` (one `👉 do` row), the task gets ONE `Q<n>: do:` entry and
+     a `needs handed off` note, and the session is stopped. The task keeps its status. Exit 3 — the stop did
      not land: report it; the next tick retries and writes nothing twice. Exit 1 (a live
      `waitingFor` prompt, or no `needs`) or 2 — change nothing. **A chore** — every `needs`
      line starts `chore:`, a step before the merge the next round does not need — prints
@@ -118,6 +114,7 @@ Skip another owner's project: core gate 3.
      answered `--owed` prints `not-owed chore`: no round. **`stopped <short>
      already-answered Q<n>`** — the round repeated, at the same PR heads, the hand-off it
      was resumed with or the answered chore its session filed: no entry, one `needs not filed again` note, the session stopped.
+     **`interrupted <short> <uuid>`** — every `needs` line is the CLI's transport error: no entry, one `round interrupted` note, the session stopped.
    - **`prompt <uuid> <why>`, any other why** — a `waitingFor` prompt, or nothing shows
      its turn ended. Never stopped by the tick: surface it as `claude attach <the UUID's
      first field>` to answer it — a `permission prompt` past
@@ -132,7 +129,7 @@ Skip another owner's project: core gate 3.
    ${CLAUDE_PLUGIN_ROOT}/scripts/session-handoff.sh --evidence <task-path>...
    ```
 
-   **`closed <id> Q<n>`** — every job named a URL, each PR it named was open at filing and
+   **`closed <id> Q<n>`** — every job is the CLI's transport error, or named a URL, each PR it named was open at filing and
    is merged now, and each run or workflow it named has a default-branch run concluding
    `success` after the hand-off whose head contains the commit it waited on: the entry is
    answered `closed on evidence: <urls>` with no `by`, and `--owed` below owes its round as
@@ -171,6 +168,11 @@ Skip another owner's project: core gate 3.
    does and write `dispatched <uuid> for late concern Q<n>`. While it is `working`, wait for
    the round to end. Any other answer owes no round. At most one per task: a later late
    concern waits for the owner.
+
+   **An interrupted round is resumed in the same tick**: for each task whose newest `round interrupted` note names its `session:`, run
+   `${CLAUDE_PLUGIN_ROOT}/scripts/interrupted-round.sh <task-path>` — it counts the interruption (`--blocker transport`), resumes once
+   with the tagged note, or prints `escalated` at `maxStallRounds` (absent ⇒ 2). Exit 1 changes nothing (a `qa-reviewer` round re-runs
+   through `review-next.sh`); 2 is unknown; 3 is a 🔴 item.
 
    **Save the session listing once, after the stop and resume sweep above** —
    `${CLAUDE_PLUGIN_ROOT}/scripts/agent-sessions.sh save <bundle root>` writes one `claude agents`
@@ -212,15 +214,13 @@ Skip another owner's project: core gate 3.
    `agent-sessions.sh profile-of <bundle root> <id>` prints and `agent-sessions.sh profile`
    does not: the resume would run under this one. Report it as a 🔴 item naming that
    profile. `round` restarts the role session's `maxAgentMinutes` clock and
-   repeat counter (nothing in the hook payload marks a new round, and without it the
-   resumed round inherits the last one's elapsed time); it is a no-op on an unarmed
+   repeat counter; it is a no-op on an unarmed
    bundle, and it leaves a `halt` or `gate` on that id standing until `control.sh clear`.
    The resume itself takes nothing else: the session keeps the agent, model, effort, permission mode and add-dir it
    was spawned with, and passing any of them starts a COPY under a new id. `full` runs on every recorded value, so a task
    dispatched before step 3 recorded the full id — its `session:` still the short
    one — is resolved before any resume. **`--resume` takes the FULL session id, never the
-   short one**: a short id is a picker search term, the picker finds "No sessions match",
-   and a `--bg` session parks `blocked` on it with no turn taken. **A non-zero `full` is neither a resume nor a re-dispatch**: exit 1
+   short one**. **A non-zero `full` is neither a resume nor a re-dispatch**: exit 1
    (more than one match) or 2 (none, or unknown) on an `in-progress` task runs
    `${CLAUDE_PLUGIN_ROOT}/scripts/park-session.sh advance <task-doc>`, which answers
    **`ready`**: run `park-session.sh ready <task-doc>` (PR ready, `pr:`, `in-review`);
@@ -232,7 +232,7 @@ Skip another owner's project: core gate 3.
    Name a park in the tick report as a 🔴 item (`docs/pm-design.md#step-4`). Unchanged: the resume, an unreconciled
    dispatch (below) and a `state` exit 2 (the table above). Resume only a session
    `agent-sessions.sh state` calls `done`, or `stopped` after the tick's own stop of a
-   recorded round, a hand-off or a stalled stop — never one still `blocked` or `working`. **Read the id off what
+   recorded round, a hand-off, an interrupted round or a stalled stop — never one still `blocked` or `working`. **Read the id off what
    the resume printed, before the tick moves on:**
    `${CLAUDE_PLUGIN_ROOT}/scripts/agent-sessions.sh resume-id <the UUID> '<everything the resume printed>'`.
    A flag-free resume prints `note: woke session <short> with its saved options (…)` then
@@ -251,22 +251,19 @@ Skip another owner's project: core gate 3.
    **A STALLED RESUME falls back on the next tick — the one named exception to the
    `blocked` row above.** For each task whose `session:` is the UUID on its last
    `resumed` or `woke` note, run `${CLAUDE_PLUGIN_ROOT}/scripts/agent-sessions.sh stalled <the task's session UUID>`
-   at this sweep. It reads `claude agents --json` and that session's transcript — never
-   `session-usage.sh`, which prints `usage UNKNOWN` for a live session. **Exit 0**
+   at this sweep. It reads `claude agents --json` and that session's transcript. **Exit 0**
    (`stalled <uuid>`: `blocked`, no turn since the resume, and no `waitingFor`):
    1. `agent-sessions.sh stop <the UUID>`, then `agent-sessions.sh state <the UUID>`
       once; anything but `stopped`, `done` or `gone` means the stop has not landed —
       report it and leave the rest to the next tick.
-   2. `${CLAUDE_PLUGIN_ROOT}/scripts/stall-counter.sh record <task-doc> --blocker 'resume stalled'`.
+   2. `${CLAUDE_PLUGIN_ROOT}/scripts/stall-counter.sh record <task-doc> --blocker 'resume stalled'` (`transport` after a `for interrupted round` note).
       A count of **1** on stdout is this round's one fallback: write `resume stalled:
       <uuid> stopped` under `# Notes` and dispatch ONE fresh round in the same worktree,
       exactly as step 3 spawns. Anything else is a second stall — dispatch nothing:
       exit 1 ⇒ `stall-counter.sh escalate <task-doc>`; exit 0 ⇒ a 🔴 `AWAITING.md` item.
    **Exit 1** is not a stall, and the rows above apply — **including a session `blocked`
-   on a login or other `waitingFor` prompt before its first turn**: a fresh round would
-   park on the same prompt, so it stays the human's. **Exit 2** is unknown: change
-   nothing. The never-wait rule and the no-re-dispatch rule above are unchanged — this
-   is a read at the sweep, and no `check-dispatch.sh` verdict is a fallback.
+   on a login or other `waitingFor` prompt before its first turn**, which stays the human's. **Exit 2** is unknown: change
+   nothing. No `check-dispatch.sh` verdict is a fallback.
 
    **A STALLED STOP is resumed on the next tick — once, with no `AWAITING.md` row.** The
    session sweep stops an open task's `stalled` session (idle on a PR head older than
