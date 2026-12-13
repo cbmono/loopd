@@ -5,7 +5,8 @@
 # one before it, the first's to first_write=; <phase>.cost = tokens + cached / CACHE_READ_DIV. Children join their
 # Agent call's phase by toolUseId; store = phases + first_write + children, transcript = phases + first_write.
 # --window: an `idle` row with tokens 0 is an idle pass (`passes=`); `launcher` sums the /loopd:dispatch sessions; `skip`
-# counts closes whose facts are all zero; `spend` is ticks.tsv tokens per window-day; `model` is per-model medians of full
+# counts closes whose facts are all zero; `spend` is ticks.tsv tokens per window-day; `fingerprint` is moved-fingerprint
+# spawns by key, `unknown` from before the key; `model` is per-model medians of full
 # ticks.tsv rows. turns= is distinct message.id; <phase>.turns= weighs a message 1/n across its n phases, and
 # turns_per_day= is a class's turns over the window's days.
 #   tick-phases.sh <transcript> [--store-dir <dir>] [--no-split]
@@ -392,6 +393,13 @@ awk -F'\t' -v a="$from" -v b="$to" -v d="$days" -v fmt="$FORMAT" 'NF >= 5 && $1 
     n++; if ($2 ~ /^[0-9]+$/) t += $2; else u++ }
   END { printf "spend rows=%d tokens=%.0f unknown=%d days=%.4f tokens_per_day=%s format=%s\n", n, t, u, d,
     (d > 0 ? sprintf("%.0f", t / d) : "-"), fmt }' "$rows" 2>/dev/null
+
+# Fingerprint spawns: ticks.tsv column 8 by its moved key, `unknown` before the key.
+awk -F'\t' -v a="$from" -v b="$to" -v fmt="$FORMAT" 'NF >= 8 && $1 ~ /^tick-/ && $5 >= a && $5 < b && !s[$1]++ && $8 ~ /DELTA: the fingerprint moved —/ {
+    k = $8; sub(/.*DELTA: the fingerprint moved —/, "", k); sub(/ · .*/, "", k); gsub(/ /, "", k); if (k == "") k = "unknown"
+    n[k]++; if ($2 ~ /^[0-9]+$/) t[k] += $2 }
+  END { if (!("unknown" in n)) n["unknown"] = 0
+    for (k in n) printf "fingerprint key=%s spawns=%d tokens=%.0f format=%s\n", k, n[k], t[k], fmt }' "$rows" 2>/dev/null | sort
 
 # Per model: median ticks.tsv tokens (column 2) and tool calls (column 3) of full rows; the model is the
 # transcript first assistant turn's, `unknown` without exactly one transcript.

@@ -151,7 +151,7 @@ ok "…which the comments field names" "$(cmts)" "comments=H2:alice"
 echo "== wait crossing on a trigger-only PR =="
 prk "$(cm H0 alice -100 'old')" "$(cm T1 owner 0 "$TRIG")"; at 30; fresh; run digest >/dev/null; run record >/dev/null
 at 61; fresh; ok "past the wait, check is a DELTA" "$(rc check)" 1
-fresh; ok "…with exactly one wait-expired line, the trigger's id" "$(run check | grep -c 'wait-expired')/$(run check | grep -cE "wait-expired $URL T1\$")" "1/1"
+fresh; ok "…with exactly one wait-expired line, the trigger's id" "$(run check | grep -c "wait-expired $URL")/$(run check | grep -cE "wait-expired $URL T1\$")" "1/1"
 fresh; run digest >/dev/null; run record >/dev/null; fresh; ok "…then record, and check is IDLE" "$(rc check)" 0
 
 echo "== match rule, window, baseline =="

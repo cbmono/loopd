@@ -224,7 +224,7 @@ lmsg() { jq -nc --arg id "$1" --arg t "$2" --argjson o "$3" '{type: "assistant",
 W="$(bash "$TP" --window 2026-01-01 2026-01-02 --bundle "$B" --projects-dir "$P" --store-dir "$EMPTY")"
 ok "window: launcher row, this bundle's /loopd:dispatch session, in-window messages once each" \
   "$(grep '^launcher ' <<<"$W")" "launcher sessions=1 tokens=31 cached=10 cost=32 format=2"
-ok "window: every printed line carries format=2"       "$(grep -c ' format=2$' <<<"$W")/$(wc -l <<<"$W" | tr -d ' ')" 7/7
+ok "window: every printed line carries format=2"       "$(grep -c ' format=2$' <<<"$W")/$(wc -l <<<"$W" | tr -d ' ')" 8/8
 
 B7="$TMP/b7"; mkdir -p "$B7/.loopd/.tick-cost"
 printf '%s\t%s\t1\t1\t%s\t0\tfull\n' tick-20261208T150000Z-in01 44661717 2026-12-08T15:02:25Z \
@@ -238,6 +238,18 @@ ok "spend: the before window" "$(spend 2026-12-04T22:54:50Z 2026-12-08T15:02:25Z
   "spend rows=1 tokens=30628869 unknown=0 days=3.6719 tokens_per_day=8341348 format=2"
 ok "spend: date bounds are midnight UTC" "$(spend 2026-12-10 2026-12-11)" "spend rows=1 tokens=0 unknown=1 days=1.0000 tokens_per_day=0 format=2"
 ok "spend: an empty window has no rate" "$(spend 2026-12-10 2026-12-10)" "spend rows=0 tokens=0 unknown=0 days=0.0000 tokens_per_day=- format=2"
+
+B8="$TMP/b8"; mkdir -p "$B8/.loopd/.tick-cost"
+{ printf 'tick-20261210T000000Z-old0\t100\t1\t1\t2026-12-10T00:00:00Z\t0\tfull\trc=1 · DELTA: the fingerprint moved —\n'
+  printf 'tick-20261210T010000Z-old1\t200\t1\t1\t2026-12-10T01:00:00Z\t0\tfull\trc=1 · DELTA: the fingerprint moved —\tversion=4.33.0\n'
+  printf 'tick-20261210T020000Z-new0\t30\t1\t1\t2026-12-10T02:00:00Z\t0\tfull\trc=1 · DELTA: the fingerprint moved — head,task · full tick owed: x\tinput=1\tversion=4.34.0\n'
+  printf 'tick-20261210T030000Z-new1\t4\t1\t1\t2026-12-10T03:00:00Z\t0\tfull\trc=1 · DELTA: the fingerprint moved — head\tversion=4.34.0\n'
+  printf 'tick-20261210T040000Z-othr\t5\t1\t1\t2026-12-10T04:00:00Z\t0\tfull\trc=1 · DELTA: refine owed x\tversion=4.34.0\n'
+  printf 'tick-20261210T050000Z-none\t6\t1\t1\t2026-12-10T05:00:00Z\t0\tfull\tversion=4.34.0\n'; } > "$B8/.loopd/.tick-cost/ticks.tsv"
+fpk() { bash "$TP" --window "$1" "$2" --bundle "$B8" --projects-dir "$EMPTY" --store-dir "$EMPTY" | grep '^fingerprint '; }
+ok "fingerprint: spawns by key; pre-key rows, with or without version=, are unknown" "$(fpk 2026-12-10 2026-12-11 | tr '\n' '|')" \
+  "fingerprint key=head spawns=1 tokens=4 format=2|fingerprint key=head,task spawns=1 tokens=30 format=2|fingerprint key=unknown spawns=2 tokens=300 format=2|"
+ok "fingerprint: an empty window still prints unknown=0" "$(fpk 2026-12-11 2026-12-12)" "fingerprint key=unknown spawns=0 tokens=0 format=2"
 
 B6="$TMP/b6"; P6="$TMP/p6"; mkdir -p "$B6/.loopd/.tick-cost" "$B6/.loopd/log" "$P6/-work"
 { printf '* TICK 2026-01-01T00:10:00Z by x close: idle work · facts: dispatched=0 done=0 cancelled=0 merged=0 refined=0\n'
