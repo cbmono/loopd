@@ -1483,6 +1483,29 @@ ok "…and a real stage after the brief"         "$(tick "$TSPN 'x' && promote.s
 ok "a role agent in its worktree running promote.sh is refused" \
    "$(verdict_bg "$WTREE" "$PN:software-engineer" "$PROM")" "$H"
 ok "…and commit-as.sh human"                   "$(verdict_bg "$WTREE" "$PN:software-engineer" "$CAH")" "$H"
+
+echo "== yolo_grant: the top-level tick's anchored spawn and resume may name the init script (task-043)"
+G=deny:yolo_grant
+YGS='Grounding: plugin/scripts/init-bundle.sh'
+YGB='Grounding: plugin/scripts/init-bundle.sh $HOME `x` {a,b} *.sh x? [ab]'
+YGF="$YGS --yolo-grant $INSTROOT"
+YGR="/opt/$PN/scripts/init-bundle.sh --yolo-grant $INSTROOT"
+for c in '$' '`' '{' '*' '?' '['; do
+  ok "the tick's spawn whose brief names the init script beside $c passes" "$(tick "$TSPN '$YGS ${c}x' < /dev/null")" "allow"
+done
+ok "…beside all six at once"                   "$(tick "$TSPN '$YGB' < /dev/null")" "allow"
+ok "…with the grant flag and a bundle path"    "$(tick "$TSPN '$YGF' < /dev/null")" "allow"
+ok "the tick's resume of a recorded session with either brief passes" \
+   "$(tick "$TRSM '$YGB'")|$(tick "$TRSM '$YGF'")" "allow|allow"
+ok "a role agent's identical spawn is refused" "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "$TSPN '$YGB' < /dev/null")" "$G"
+ok "…a project-manager with an agent_id"      "$(verdict_role "$INSTROOT" "$PN:project-manager" "$TSPN '$YGB' < /dev/null")" "$G"
+ok "…a subagent of the tick's"                 "$(verdict_agent "$INSTROOT" "$TSPN '$YGB' < /dev/null")" "$G"
+ok "…the tick's spawn with the brief double-quoted" "$(tick "$TSPN \"$YGB\" < /dev/null")" "$G"
+ok "…a stage after the brief running the grant: &&" "$(tick "$TSPN '$YGB' && $YGR")" "$G"
+ok "…newline"                                  "$(tick "$TSPN '$YGB' < /dev/null${NL}$YGR")" "$G"
+ok "eval on the init script is refused to a role agent" \
+   "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "eval /opt/$PN/scripts/init-bundle.sh $INSTROOT")" "$G"
+ok "…and to the tick"                          "$(tick "eval /opt/$PN/scripts/init-bundle.sh $INSTROOT")" "$G"
 rm -rf "$INSTROOT/projects/p18" "$WTREE/sub18" "$WORK/wt-link18"
 rm -f "$MARKER"
 
