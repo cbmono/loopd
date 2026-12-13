@@ -91,17 +91,17 @@ all_line() { # the page's all-at-once tokens less every row left out or hiding a
   local a; a="$(ab_all_at_once .)"
   [ "$skip" != " " ] || { printf '%s' "$a"; return; }
   [ -n "$a" ] || return 0
-  awk -v line="$a" -v gone="$skip" 'BEGIN {
+  awk -v line="$a" -v gone="$skip" "$(cat "$here/lib/reply-ranges.awk")"'BEGIN {
     g = split(line, grp, "; ")
     for (i = 1; i <= g; i++) {
-      w = split(grp[i], t, " "); ids = ""
+      w = split(grp[i], t, " "); v = t[1]
       for (j = 2; j <= w; j++) {
         lo = t[j]; hi = t[j]; if (index(t[j], "-")) { split(t[j], r, "-"); lo = r[1]; hi = r[2] }
-        for (x = lo + 0; x <= hi + 0; x++) if (!index(gone, " " x " ")) { ids = ids " " x; c++ }
+        for (x = lo + 0; x <= hi + 0; x++) if (!index(gone, " " x " ")) { nums[v, ++n[v]] = x; c++ } else cut = 1
       }
-      if (ids != "") out = out (out == "" ? "" : "; ") t[1] ids
+      if (n[v]) out = out (out == "" ? "" : "; ") ranged(v)
     }
-    if (c >= 2) printf "%s", out }'
+    if (c >= 2) printf "%s", (cut ? out : line) }'
 }
 if [ "$all_only" = yes ]; then all_line; exit 0; fi
 
