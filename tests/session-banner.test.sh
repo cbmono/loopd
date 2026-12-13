@@ -879,9 +879,21 @@ rm -rf "$INST/$AB_BOARD_DIR" "$INST/$AB_AWAITING"
 
 # THE CONTENT MUST NOT DEPEND ON THE COLOUR. This is the assertion that catches an escape
 # leaking into a padded field, which would silently shift a column.
-run
+first_diff() { # <left> <right>
+  [ "$1" = "$2" ] && return 0
+  L="$1" R="$2" awk 'BEGIN { nl = split(ENVIRON["L"], l, "\n"); nr = split(ENVIRON["R"], r, "\n")
+    for (i = 1; i <= nl || i <= nr; i++) if (i > nl || i > nr || l[i] != r[i]) break
+    print "    first difference at line " i
+    print "    < " (i <= nl ? l[i] : "<no line>")
+    print "    > " (i <= nr ? r[i] : "<no line>") }' | LC_ALL=C cat -v
+}
+assert "first_diff names the first differing line" \
+  "$(has 'first difference at line 3' "$(first_diff $'a\nb\nc\nd' $'a\nb\nX\nd')")"
+TTYOUT="$(tty_run)"
+OUT="$(CLAUDE_PROJECT_DIR="$INST" bash "$HOOK" --full 2>/dev/null)"
 assert "the coloured banner says exactly what the plain one says" \
   "$(eq "$(strip "$TTYOUT")" "$OUT")"
+first_diff "$(strip "$TTYOUT")" "$OUT"
 # The two tables are one table's worth of alignment: `FROM` starts at the same column in
 # both, which is what `pad` exists for — `printf '%-*s'` pads by BYTES and `→` costs three.
 # Measured in CHARACTERS, not bytes: `awk`'s index() and `printf`'s width both count
