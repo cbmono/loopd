@@ -5,7 +5,8 @@
 # budget; `## Commit attribution` and `## PR title`, the resolved `commitAttribution` and
 # `ticketPrefix`; `## Scratch`, a directory this task alone owns; `## Deliverables`, the
 # project's non-code paths and its `project.md`; `## Signature`, the role-signature.sh call with this bundle,
-# on the space-free real root when the plugin root has a space; and `## Knowledge`, kb-select.sh's 1-5 Finding rows.
+# on the space-free real root when the plugin root has a space, and the one-command-per-call permissions
+# line; and `## Knowledge`, kb-select.sh's 1-5 Finding rows.
 # Usage: dispatch-brief.sh <task-doc> [--instance <bundle>]. Exit: 0 printed, 2 cannot
 # answer (no task doc, unreadable frontmatter). Never fails a dispatch — an absent config
 # key falls back to the documented default. Reasoning: ai-bridge-next/task-017 (bands),
@@ -233,6 +234,7 @@ printf '\n%s\n\n' "$SIGNATURE_HEADING"
 printf 'End every PR comment and review you post with the line this prints, as its last visible line, with no blank line before it (an okf-verdict trailer still goes after it). Not on a PR body, not on a bare `@coderabbitai review` or the repo'"'"'s configured `reviewers` trigger:\n'
 printf '`%s/role-signature.sh <your-role> --instance %s`\n' "$CALL" "${INSTANCE:-<bundle>}"
 [ -z "$CALL_NOTE" ] || printf '%s\n' "$CALL_NOTE"
+printf 'Permissions: read a file with the Read tool, never a shell read; call a script as ONE command per call by its absolute path (`%s/<name>.sh <args>`) — no `VAR=` prefix, no `$(...)`, no `~`, no `;`-chained commands. Any other shape matches no allow rule and parks the session on a prompt nobody answers.\n' "$CALL"
 
 printf '\n%s\n\n' "$KNOWLEDGE_HEADING"
 bash "$BIN/kb-select.sh" "$TASK" ${INSTANCE:+--instance "$INSTANCE"}
