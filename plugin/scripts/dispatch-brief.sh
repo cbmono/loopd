@@ -234,7 +234,7 @@ printf '\n%s\n\n' "$SIGNATURE_HEADING"
 printf 'End every PR comment and review you post with the line this prints, as its last visible line, with no blank line before it (an okf-verdict trailer still goes after it). Not on a PR body, not on a bare `@coderabbitai review` or the repo'"'"'s configured `reviewers` trigger:\n'
 printf '`%s/role-signature.sh <your-role> --instance %s`\n' "$CALL" "${INSTANCE:-<bundle>}"
 [ -z "$CALL_NOTE" ] || printf '%s\n' "$CALL_NOTE"
-printf 'Permissions: read a file with the Read tool, never a shell read; call a script as ONE command per call by its absolute path (`%s/<name>.sh <args>`) — no `VAR=` prefix, no `$(...)`, no `~`, no `;`-chained commands. Any other shape matches no allow rule and parks the session on a prompt nobody answers.\n' "$CALL"
+printf 'Permissions: read a working-tree file with the Read tool, not a shell read; call a script as ONE command per call by its absolute path (`%s/<name>.sh <args>`) — no `VAR=` prefix, no `$(...)`, no `~`, no `;`-chained commands. Any other shape matches no allow rule and can stop the session on a permission prompt.\n' "$CALL"
 
 printf '\n%s\n\n' "$KNOWLEDGE_HEADING"
 bash "$BIN/kb-select.sh" "$TASK" ${INSTANCE:+--instance "$INSTANCE"}
