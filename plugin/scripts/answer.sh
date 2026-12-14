@@ -4,6 +4,7 @@
 #
 #   Usage: answer.sh [--instance DIR] [--first | --grant | --note | --shown <hash>] <task-doc> [Q<n>] <n | more | later | --text <answer> | --text-file <path> | <answer>...>
 #          answer.sh [--instance DIR] --show <task-doc> Q<n>
+#          answer.sh [--instance DIR] --done <task-doc>
 #          answer.sh [--instance DIR] [--claimant <id>] [--shown <hash>] <project.md> D<n> <ok | --text <overturn> | --text-file <path>>
 #          answer.sh [--instance DIR] <project.md> D<a>-D<b> ok | --batch-file <path>
 #
@@ -21,6 +22,8 @@
 # `--grant` records the owner's conditional grant as one stamped `# Notes` line through
 # unblock.sh: no status, no list, no promotion. `--note` records the main session's recovery context
 # the same way, as a `note — ` line that is never a grant.
+# `--done` is the owner's close of a never-dispatched research task (D242): exit 3, nothing written, unless
+# research-deliverable.sh clears it; then unblock.sh --done writes `done`, `artifacts:` and `# Result`.
 # No Q<n> ⇒ the first unanswered entry. A bare integer is an option of its `### Q<n>` block.
 # `--text-file` reads the answer from a file, so no caller has to put free text in an argument.
 # `--no-publish`, before the answer in every mode: write only — no commit, push, `.tick-wanted` touch or rebuild (reply.sh publishes).
@@ -40,11 +43,11 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/lib/tick-running.sh" || exit 2
 . "$HERE/lib/rerender-awaiting.sh" || exit 2
-usage() { sed -n '5,8p' "$0" >&2; exit 2; }
+usage() { sed -n '5,9p' "$0" >&2; exit 2; }
 refuse() { echo "$*"; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "answer: python3 is required" >&2; exit 2; }
 
-inst="."; inst_set=0; claimant=""; doc=""; label=""; forced=0; first=0; grant=0; note=0; words=(); text_file=""; batch_file=""; nopub=0; show=0; shown=""; done_rc=0
+inst="."; inst_set=0; claimant=""; doc=""; label=""; forced=0; first=0; grant=0; note=0; words=(); text_file=""; batch_file=""; nopub=0; show=0; shown=""; done_rc=0; close=0
 HEX64='^[0-9a-f]{64}$'
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -54,6 +57,7 @@ while [ $# -gt 0 ]; do
     --note)     note=1; shift ;;
     --no-publish) nopub=1; shift ;;
     --show)     show=1; shift ;;
+    --done)     close=1; shift ;;
     --shown)    [ $# -ge 2 ] && [[ "$2" =~ $HEX64 ]] || usage; shown="$2"; shift 2 ;;
     --claimant) [ $# -ge 2 ] && [[ "$2" =~ ^[A-Za-z0-9._-]+$ ]] || usage; claimant="$2"; shift 2 ;;
     --batch-file) [ $# -eq 2 ] || usage; batch_file="$2"; shift 2 ;;
@@ -67,6 +71,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ "$grant$note" != 11 ] || usage
+[ "$close" -eq 0 ] || { [ "$show" -eq 0 ] && [ -z "$shown$batch_file" ]; } || usage
 [ -z "$shown" ] || { [[ "$label" =~ ^[QD][0-9]+$ ]] && [ -z "$batch_file" ] && [ "$first$grant$note$show" = 0000 ] &&
   { [ "$forced" -eq 1 ] || ! [[ "${words[*]-}" =~ ^(more|later)$ ]]; }; } || usage
 if [ -n "$batch_file" ]; then
@@ -412,6 +417,13 @@ if [[ "$label" =~ ^D[0-9]+$ ]]; then
   verb=overturn; [ "$forced" -eq 1 ] || verb=acknowledge
   echo "${verb%e}ed $label on $slug: $reply"
   publish "docs: $verb $label on $slug" "$doc"
+fi
+
+if [ "$close" -eq 1 ]; then
+  [ -z "$label" ] && [ ${#words[@]} -eq 0 ] && [ "$first$grant$note" = 000 ] || usage
+  v="$(bash "$HERE/research-deliverable.sh" "$doc")" || { echo "$task was not closed: ${v#ineligible: }."; exit 3; }
+  arts=(); while IFS= read -r l; do case "$l" in 'artifact '*) arts+=("${l#artifact }") ;; esac; done <<<"$v"
+  unblocked --done ${arts[@]+"${arts[@]}"}
 fi
 
 if [ "$grant$note" != 00 ]; then

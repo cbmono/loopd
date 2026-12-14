@@ -303,5 +303,9 @@ sentinel core; echo '{"core":{"render":"maybe"}}' > "$B/instance.config.json"
 ok "an unreadable flag value reads as off: AWAITING.md" "$(line2)" "$BASH2"
 rm -f "$J"; echo '{}' > "$B/instance.config.json"
 
+ok "a research do row compacts to its action-first ask and its recommendation" \
+  "$(printf -- '- #4 👉 **do** — [R](/projects/r/tasks/t.md) · deliverable looks complete: review it, then close; close: `answer.sh --done projects/r/tasks/t.md` (recommended: close — every criterion passes)\n' | python3 "$SC/needs-you-rows.py")" \
+  "- #4 👉 **do** — [R](/projects/r/tasks/t.md) · deliverable looks complete: review it… · Recommend: close — every criterion passes"
+
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

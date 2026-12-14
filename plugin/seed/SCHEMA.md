@@ -899,6 +899,7 @@ No `provenance:` and no `status:` — each line carries who found it and whether
 ```
 draft ──│ HUMAN promotes │──► ready ──► in-progress ⇄ in-review ──► done
                                             └─ changes requested ─┘
+  research, never dispatched: ready / in-progress ──│ OWNER `answer.sh --done` │──► done
 
   · `HUMAN promotes`; under `yolo` the tick promotes a `yolo-clean` build draft through
     the companion's `yolo-promote.sh` (see "Delegated authority")
@@ -1162,6 +1163,9 @@ but **never dispatches** them. The mapping: `ready` = approved to work on now;
 `in-progress` = being drafted; `in-review` = a draft deliverable is up for human
 review; `done` = the deliverable is **approved** (record paths in `artifacts:` and
 point to them from `# Result`). Approval of the deliverable replaces the merge gate.
+Each such task with no `* DISPATCH`, no PR, its `depends_on` finished and nothing open gets a
+`👉 do` row (start it, or close it); the owner closes it with `answer.sh --done <task-doc>`,
+which writes `done`, `artifacts:` and `# Result` (`research-deliverable.sh` decides both).
 
 Everything between `ready` and `done` is the PM's to drive autonomously.
 

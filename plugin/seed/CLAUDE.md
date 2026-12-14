@@ -136,7 +136,8 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
 - **Promote and merge are never inferred: act on either only when the reply types `prom`
   or `mrg`; a bare number whose glyph is promote or merge gets a one-line confirmation and
   no action** — they are the two human authorities, and a typo must not fire one. A `👉 do`
-  row is your own job: a number on it runs none of its text.
+  row is your own job: a number on it runs none of its text. `answer.sh --done` closes a
+  research task only when the owner types it — never from a row, `go` or a yolo pass.
 - **The all-at-once line takes each named row's recommendation.** A reply that is its span
   as printed (`prom 1 2; ok 3`) acts on every row it names, an `ans N` in it included (each
   `### Q<n>` recommendation; a bare `ans N` still opens them). `prom` and `mrg` act from it

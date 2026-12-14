@@ -115,6 +115,7 @@ reply.sh writing answers and promotes the rows a typed Needs-you reply names, in
 report-clearance.sh read-only
 report-upstream.sh writing posts an issue or comment as the operator and records upstream-reported.txt
 required-checks.sh writing records a clearance receipt for the PR it clears
+research-deliverable.sh writing reaches fold-answers.sh, which writes; it calls only its read-only --list
 reserved-scan.sh read-only
 resolve-autonomy.sh read-only
 resolve-config.sh read-only

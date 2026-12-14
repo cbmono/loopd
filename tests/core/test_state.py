@@ -41,6 +41,10 @@ def test_every_transition_joins_two_statuses_and_none_enters_ready() -> None:
     assert not any(a in state.TERMINAL for a, _ in state.TRANSITIONS)
 
 
+def test_the_owner_closes_a_never_dispatched_research_task_from_ready_or_in_progress() -> None:
+    assert {("ready", "done"), ("in-progress", "done"), ("in-review", "done")} <= state.TRANSITIONS
+
+
 def ready_literals(path: Path) -> list[int]:
     tree = ast.parse(path.read_text(encoding="utf-8"))
     allowed: set[int] = set()
