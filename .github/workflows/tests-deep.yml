@@ -19,7 +19,7 @@ name: Tests (deep)
 #
 # The same job runs tests/mods.test.sh with that CLI: `claude plugin test` runs the mods'
 # kit tests (plugin/hooks/tests/*.test.ts), which are a SKIP on the gate's runners, so here
-# that SKIP fails the step instead of passing it.
+# the step fails unless `claude plugin test passes` is a PASS row.
 on:
   schedule:
     - cron: "17 4 * * *"
@@ -70,10 +70,10 @@ jobs:
           export TMPDIR="${RUNNER_TEMP:-/tmp}"
           mkdir -p "$TMPDIR"
           bash tests/mods.test.sh | tee "$TMPDIR/mods.out"
-          if grep -q '^  SKIP  claude plugin' "$TMPDIR/mods.out"; then
-            echo "::error::tests/mods.test.sh skipped claude plugin validate and claude plugin test"
+          grep -q '^  PASS  claude plugin test passes ' "$TMPDIR/mods.out" || {
+            echo "::error::tests/mods.test.sh did not run claude plugin test (a SKIP is not a pass)"
             exit 1
-          fi
+          }
 
   # The gate tier on macOS, nightly. The required check (`harness suite`, tests.yml) moved
   # to ubuntu-latest on 2026-10-09 — 2.5x faster, and the platform where two shipped bugs
