@@ -10,10 +10,11 @@ One fire of the `/loopd:dispatch` loop. Read nothing else — the pass owns ever
 (`/loopd:dispatch` → "The launcher reads nothing else"). `<gap>` is the first word of `$ARGUMENTS`; with
 `wanted` after it, drop that and add `--extra`. Run, with the Bash tool's longest timeout:
 
-    ${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --gap <gap>
+    ${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --gap <gap> --brief
 
-Print its output verbatim, then **act on its LAST `stage:` line**, never on the exit code
-alone — three stages share codes:
+Relay only its `changed:` line, a `Needs you:` block and `unpushed:`, `autonomy downgraded:` or
+`… by name.` lines, by prefix, not stream; the `stage:` line and its diagnostics only on a failure
+row. Then **act on its LAST `stage:` line**, never the exit code — three stages share codes:
 
 | Last line | Action |
 |---|---|

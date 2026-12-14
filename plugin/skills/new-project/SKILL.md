@@ -130,6 +130,11 @@ dispatches, the seventh after its report:**
    then `${CLAUDE_PLUGIN_ROOT}/scripts/push-commit.sh .`. Only a human writes that line
    (`commit-as.sh` refuses every agent role), so the project stays `gated` until it lands.
 
+**From the report, relay to the human only** one line linking `projects/<slug>/project.md`,
+plus its `autonomy owed: <mode>` line, a rejected step-8 verdict and `issue not fetched: <why>`
+when it carries them; step 8e's spend question and a non-zero exit's line still reach the human.
+No task table, criteria or review recap (they live in the project) and no Needs-you block.
+
 **Then dispatch.** Anything else — `SCHEMA.md`, a copy-reference project, a `Write`, the
 validator, a commit, the review — is the scaffold agent's. Every byte read here lands in
 the context the human works in for the rest of the day; the agent's is discarded.

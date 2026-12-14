@@ -23,7 +23,11 @@ ok "…and in the launcher's, for an interval /loop" "$(has "$SKILL" 'Bash(${CLA
 ok "…the launcher runs it as ONE call there"      "$(has "$SKILL" 'steps 0 and 1 are ONE call')" yes
 ok "…under the cron too: first bare pass, old job" "$(has "$SKILL" 'Under the cron (the bare pass that made it, or an older `/loopd:dispatch <gap>` job)')" yes
 ok "…a wanted fire adds --extra"                  "$(has "$PASS" 'drop that and add `--extra`')" yes
-ok "…prints its output"                           "$(has "$PASS" 'Print its output verbatim')" yes
+ok "…relays by prefix, never verbatim"            "$(has "$PASS" 'Relay only its `changed:` line')|$(grep -ci verbatim "$PASS" | tr -d ' ')" "yes|0"
+ok "…the stage line only on a failure row"        "$(has "$PASS" 'the `stage:` line and its diagnostics only on a failure')" yes
+ok "…run --brief, by the launcher too"            "$(has "$PASS" 'dispatch-pass.sh --gap <gap> --brief')|$(has "$SKILL" 'dispatch-pass.sh --gap <gap> --brief')" "yes|yes"
+ok "…steps 0 and 2 reap --brief"                  "$(has "$SKILL" 'scripts/tick-reap.sh --brief')|$(has "$SKILL" 'tick-reap.sh --wait --brief')" "yes|yes"
+ok "…and the launcher prints nothing verbatim"    "$(grep -c 'output verbatim\|Print it verbatim' "$SKILL" | tr -d ' ')" 0
 ok "…with the Bash tool's longest timeout"        "$(has "$PASS" "with the Bash tool's longest timeout")" yes
 ok "…acts on the last stage line"                 "$(has "$PASS" 'act on its LAST')" yes
 ok "…and so does the launcher"                    "$(has "$SKILL" 'act on its LAST `stage:` line')" yes
