@@ -187,7 +187,7 @@ def token(row: Row) -> str | None:
             return None
         return "prom" if row.verb == "prom" else "mrg"
     if row.verb == "review":
-        return "ok" if DECISION.match(judged) else None
+        return "ok" if DECISION.match(judged) and " · ok queued" not in judged else None
     if row.verb in ("answer", "grant") and row.recommendation is not None:
         return "ans"
     return None

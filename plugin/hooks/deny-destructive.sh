@@ -1845,7 +1845,9 @@ EOF
 # promotion guard, so an agent running it, `promote.sh`, `answer.sh`, `unblock.sh` or `reply.sh`
 # (which runs the first two) decides under the human's name. Every `agent_type` is refused, the top-level tick included
 # (`agent_type_refused --tick`): it never runs one directly, and its `web-queue.sh consume`,
-# which runs `answer.sh` itself, names none. NARROW ENOUGH TO KEEP: only the script a stage
+# which runs `answer.sh` itself, names none. A stage naming `web-queue.sh` anywhere but before
+# `consume`, `pending`, `status` or `oks`, or carrying `--ok`, judges it as one of them: its
+# `append --ok` queues a D<n> acknowledgement for that consume. NARROW ENOUGH TO KEEP: only the script a stage
 # RUNS is judged — directly, or as a shell's first operand past flags, assignments and
 # wrappers — so the main thread, an agent's `commit-as.sh <role>` whose message names any of
 # them, reading or grepping them, and a heredoc body only a text writer takes (`_data_heredocs`)
@@ -1955,19 +1957,28 @@ _tick_spawn_exempt() { # <cmd> -> 0 when the top-level tick runs the anchored st
   [ ! -f "$pd/instance.config.json" ] && _marked_worktree "$pd"
 }
 
+_wq_human() { # <stage, redirects removed> -> 0 when a web-queue.sh in it precedes no read-only subcommand, or it carries --ok
+  tokens_of "$1" | awk 'p { if ($0 !~ /^(consume|pending|status|oks)$/) h = 1; p = 0 }
+    { n = $0; sub(/.*\//, "", n) } n == "web-queue.sh" { p = 1 } $0 == "--ok" { h = 1 }
+    END { exit !(h || p) }'
+}
 rule_agent_commits_as_human() {
   agent_type_refused --tick || return 1
   _load_human_scripts
-  local stage c s hit="" names=""
-  for s in $HUMAN_SCRIPTS commit-as.sh; do case "$1" in *"$s"*) hit=1 ;; esac; done
+  local stage c s hit="" names="" hs HUMAN_SCRIPTS="$HUMAN_SCRIPTS"
+  for s in $HUMAN_SCRIPTS commit-as.sh web-queue.sh; do case "$1" in *"$s"*) hit=1 ;; esac; done
   [ -n "$hit" ] || return 1
   _tick_spawn_exempt "$1" && return 1
-  for s in $HUMAN_SCRIPTS; do names="$names\`$s\`, "; done
+  hs="$HUMAN_SCRIPTS"
   while IFS= read -r stage; do
     [ -n "$stage" ] || continue
+    HUMAN_SCRIPTS="$hs"
+    _wq_human "$(_push_unredirect "$stage")" || _wq_human "$(_push_unredirect "$(_push_unquote "$stage")")" &&
+      HUMAN_SCRIPTS="$hs web-queue.sh"
     c="$(first_word "$stage")" || continue
     _human_script "$c" || case "$c" in commit-as.sh|bash|sh|zsh|dash|ksh|source|.|eval|claude) ;; *) continue ;; esac
     if _runs_as_human "$c" "$stage"; then
+      for s in $HUMAN_SCRIPTS; do names="$names\`$s\`, "; done
       printf '%s`commit-as.sh human` commit under the human'"'"'s name, and promotion and answers are the human'"'"'s, so a session with an `agent_type` may not run them. Leave it to the main thread: the human types `prom` or `/loopd:answer`, or runs the script in their own terminal. Commit your own work as your role: `commit-as.sh <role>`.' "${names:+${names%, } and }"
       return 0
     fi

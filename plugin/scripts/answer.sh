@@ -4,17 +4,17 @@
 #
 #   Usage: answer.sh [--instance DIR] [--first | --grant | --note | --shown <hash>] <task-doc> [Q<n>] <n | more | later | --text <answer> | --text-file <path> | <answer>...>
 #          answer.sh [--instance DIR] --show <task-doc> Q<n>
-#          answer.sh [--instance DIR] <project.md> D<n> <ok | --text <overturn> | --text-file <path>>
+#          answer.sh [--instance DIR] [--claimant <id>] [--shown <hash>] <project.md> D<n> <ok | --text <overturn> | --text-file <path>>
 #          answer.sh [--instance DIR] <project.md> D<a>-D<b> ok | --batch-file <path>
 #
 # `D<n>` acknowledges or overturns one unanswered decision, left in `decisions:` for the tick's
-# fold; refused while any tick lock exists (lib/tick-running.sh) — a closed tick awaiting the reaper
-# names the tick-reap.sh command that frees it — and an ok-like overturn is exit 3. A dirty document
+# fold; refused while any tick lock exists (lib/tick-running.sh) but the live one whose claim names `--claimant` (web-queue.sh
+# consume) — a closed tick awaiting the reaper names the tick-reap.sh command that frees it — and an ok-like overturn is exit 3. A dirty document
 # is exit 3 on every path that writes it.
 # A range acknowledges each unanswered D<n> in it; `--batch-file` takes `<doc>\t<Q<n>|D<n>>\t<answer>[\t<hash>]` lines.
 # A batch is checked whole, then written in one commit and one push. Reasoning: session-friction/task-001.
 # `--show` prints Q<n>'s entry and block, then `shown: <hash>` (fold-answers.sh --hash); it writes nothing.
-# `--shown <hash>` on a Q<n> answer is exit 7 when that block changed since it was shown: nothing written,
+# `--shown <hash>` on a Q<n> answer, or a D<n> (its entry answered, removed or reworded), is exit 7 when it changed since it was shown: nothing written,
 # the current block and `shown:` on stderr, one reason line on stdout. A batch line takes a trailing hash;
 # once one row mismatches, every refused row stands alone, the rest are written, the exit is 7 and
 # each row prints `<doc>\t<label>\tok|mismatch|refused`. Reasoning: reply-sh/task-003.
@@ -44,7 +44,7 @@ usage() { sed -n '5,8p' "$0" >&2; exit 2; }
 refuse() { echo "$*"; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "answer: python3 is required" >&2; exit 2; }
 
-inst="."; inst_set=0; doc=""; label=""; forced=0; first=0; grant=0; note=0; words=(); text_file=""; batch_file=""; nopub=0; show=0; shown=""; done_rc=0
+inst="."; inst_set=0; claimant=""; doc=""; label=""; forced=0; first=0; grant=0; note=0; words=(); text_file=""; batch_file=""; nopub=0; show=0; shown=""; done_rc=0
 HEX64='^[0-9a-f]{64}$'
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -55,6 +55,7 @@ while [ $# -gt 0 ]; do
     --no-publish) nopub=1; shift ;;
     --show)     show=1; shift ;;
     --shown)    [ $# -ge 2 ] && [[ "$2" =~ $HEX64 ]] || usage; shown="$2"; shift 2 ;;
+    --claimant) [ $# -ge 2 ] && [[ "$2" =~ ^[A-Za-z0-9._-]+$ ]] || usage; claimant="$2"; shift 2 ;;
     --batch-file) [ $# -eq 2 ] || usage; batch_file="$2"; shift 2 ;;
     --text)     forced=1; shift; words+=("$@"); break ;;
     --text-file) [ $# -eq 2 ] || usage; forced=1; text_file="$2"; words=(file); shift 2 ;;
@@ -66,7 +67,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ "$grant$note" != 11 ] || usage
-[ -z "$shown" ] || { [[ "$label" =~ ^Q[0-9]+$ ]] && [ -z "$batch_file" ] && [ "$first$grant$note$show" = 0000 ] &&
+[ -z "$shown" ] || { [[ "$label" =~ ^[QD][0-9]+$ ]] && [ -z "$batch_file" ] && [ "$first$grant$note$show" = 0000 ] &&
   { [ "$forced" -eq 1 ] || ! [[ "${words[*]-}" =~ ^(more|later)$ ]]; }; } || usage
 if [ -n "$batch_file" ]; then
   [ -z "$doc" ] && [ ${#words[@]} -eq 0 ] && [ "$first$grant$note" = 000 ] || usage
@@ -125,10 +126,12 @@ publish() {
   exit "$done_rc"
 }
 
-# tick_gate <what> — refuse a decision while any tick lock exists.
+# tick_gate <what> — refuse a decision while any tick lock exists, but the live one --claimant names.
 tick_gate() {
   tick_running "$inst"; case $? in
     0) ;;
+    1) [ -n "$claimant" ] && [ "$(awk '/^[[:space:]]*#/ { next } index($0, "claimant:") == 1 { sub(/^claimant:[[:space:]]*/, ""); sub(/[[:space:]]+$/, ""); print; exit }' \
+         "$inst/$AB_LOCK_CLAIM" 2>/dev/null)" = "$claimant" ] || refuse "A tick is running, so $1 was not recorded; retry after it." ;;
     5) echo "The last tick closed, but its lock is not reaped yet, so $1 was not recorded; reap it, then retry."
        grep 'tick-reap.sh' <<<"$TICK_RUNNING_MSG" | sed 's/^[[:space:]]*//' >&2; exit 1 ;;
     *) refuse "A tick is running, so $1 was not recorded; retry after it." ;;
@@ -401,6 +404,9 @@ if [[ "$label" =~ ^D[0-9]+$ ]]; then
     echo "answer: $doc has uncommitted changes; commit or discard them first" >&2; exit 3
   fi
   dentry "$doc" "$label"; rc=$?
+  if [ -n "$shown" ] && case $rc in 1|2) true ;; 0) [ "$(bash "$HERE/fold-answers.sh" --hash "$label" "$doc" | head -n1)" != "$shown" ] ;; *) false ;; esac; then
+    echo "$label on $slug changed since it was shown, so nothing was recorded."; exit 7
+  fi
   [ "$rc" -eq 0 ] || { [ -z "$why" ] || echo "$why"; exit $(( rc == 3 ? 3 : 1 )); }
   bash "$HERE/fold-answers.sh" --instance "$inst" --keys decisions acknowledged_decisions --answer-only "$entry" "$reply" "$doc" >/dev/null || exit 3
   verb=overturn; [ "$forced" -eq 1 ] || verb=acknowledge

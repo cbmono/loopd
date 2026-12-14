@@ -120,7 +120,8 @@ SEED="$REPO/plugin/seed/CLAUDE.md"
 # 18193 -> 18276 (yolo-means-yolo/task-008, 2026-12-11). +83 bytes, 1 line: a main-session recovery note is answer.sh --note, never a grant; criterion 5 places it here. Measured.
 # 18276 -> 18423 (loopd-core/task-027, 2026-12-11). +147 bytes: a re-stamp drops rules of a gone root or version, and the path recipe resolves the space-free root under CLAUDE_CONFIG_DIR; criteria 3 and 4 place them here. Measured.
 # 18423 -> 18446 (loopd-core/task-047, 2026-12-13). +32 bytes on an 18414-byte file: the standing grant names the transport-error stop; criterion 10 (D234) places it here. Measured.
-CEILING=18446
+# 18446 -> 18492 (loopd-core/task-054, 2026-12-14). +46 bytes, 0 lines: reply.sh's exit 0 names `queued`, the ok the next tick applies; criterion 8 places it here. Measured.
+CEILING=18492
 
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-58s (%s)\n' "$1" "$2"; pass=$((pass+1))

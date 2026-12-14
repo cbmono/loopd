@@ -27,7 +27,7 @@ which does not shift when the queue changes; a page rendered before ids prints `
 and each row with an id ends with that reply as inline code (`prom 7`); a reply several rows share is one more line (`prom 3-19 21 22`), and a list of two or
 more may end with one unnumbered all-at-once line (`prom 1 2; ok 3`). The reply vocabulary and its
 promote/merge carve-out live in the instance `CLAUDE.md` → "Reporting progress"; follow
-them there, not from a copy here. A typed reply to these ids goes to `reply.sh` by those rules; this skill never runs it.
+them there, not from a copy here. Replies go to `reply.sh` (a `queued` `ok` lands next tick); this skill never runs it.
 When it refuses `ans N` on a `do` or `unblock` row, print `/loopd:answer <task path> Q<n>`, the
 row's link and `Q<n>`, as its own inline-code line (no `Q<n>` when the row names none).
 

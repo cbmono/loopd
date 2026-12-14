@@ -621,7 +621,7 @@ B="$(fixture wrap)"; W0="$(bash "$FOLD" --hash Q1 "$B/$TASK_REL" | sed -n 1p)"; 
 edit "$B" 's/^(2\. us-east-1, close to the users)$/$1\n   and to the backups/'
 ok "a wrapped-option edit changes the hash"  "$( [ "$(bash "$FOLD" --hash Q1 "$B/$TASK_REL" | sed -n 1p)" != "$W0" ] && echo yes)" yes
 ok "…though the --block options did not change" "$(bash "$FOLD" --block Q1 "$B/$TASK_REL" | sed 's/, "hash": .*//')" "$J0"
-for a in "D1 ok" "Q1 more" "Q1 later" "2"; do
+for a in "Q1 more" "Q1 later" "2"; do
   ok "--shown with '$a' is usage"             "$(run "$B" --shown "$W0" $a >/dev/null 2>&1; echo $?)" 2
 done
 ok "--shown with --grant is usage"           "$(run "$B" --grant --shown "$W0" Q1 go >/dev/null 2>&1; echo $?)" 2
