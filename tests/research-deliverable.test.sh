@@ -51,7 +51,7 @@ printf '%s\n' "$GOOD"               | task t8-sent ready research
 printf '* DISPATCH 2026-12-01T00:00:00Z · researcher · model x\n' >> "$T/t8-sent.md"
 git -C "$B" add -A && git -C "$B" commit -qm init && git -C "$B" remote add origin "$B.git" && git -C "$B" push -q -u origin main
 
-state() { bash "$CHK" "$T/$1.md" 2>/dev/null | head -n1; }
+state() { bash "$CHK" "$T/$1.md" 2>/dev/null | sed -n 1p; }
 rc() { bash "$CHK" "$T/$1.md" >/dev/null 2>&1; echo $?; }
 
 echo "== the predicate =="
@@ -69,7 +69,7 @@ echo "== the check =="
 C="$TMP/c"; mkdir -p "$C/projects/r/tasks" "$C/projects/r/deliverables" "$C/projects/r/sources"
 cp "$P/project.md" "$C/projects/r/"; cp "$P/deliverables/"* "$C/projects/r/deliverables/"; printf 'x\n' > "$C/projects/r/sources/s.md"
 ln -s ../sources/s.md "$C/projects/r/deliverables/link.md"
-one() { T="$C/projects/r/tasks" task t "$@"; bash "$CHK" "$C/projects/r/tasks/t.md" 2>/dev/null | head -n1; }
+one() { T="$C/projects/r/tasks" task t "$@"; bash "$CHK" "$C/projects/r/tasks/t.md" 2>/dev/null | sed -n 1p; }
 ok "failing beats not checkable"           "$(printf '%s\nprose\n' "$STUB" | one ready research)" incomplete
 ok "zero criteria ⇒ unchecked"             "$(printf '' | one ready research)" unchecked
 ok "a path outside deliverables/ ⇒ unchecked" "$(printf '%s\n' "\`grep -c x sources/s.md\` prints 1" | one ready research)" unchecked
@@ -109,7 +109,7 @@ ok "…artifacts: the checked file"           "$(head_of artifacts)" "artifacts:
 ok "…a one-line # Result pointing at it"    "$(sed -n '/^# Result$/,/^# /p' "$T/t1-good.md" | grep -c 'deliverables/done.md')" 1
 ok "…the done — no dispatch line"           "$(grep -cE '^- [0-9T:Z-]+ by [^ ]+: done — no dispatch$' "$T/t1-good.md")" 1
 ok "…committed and pushed"                  "$(git -C "$B" rev-parse HEAD)" "$(git -C "$B.git" rev-parse main)"
-ok "…the seed rule names it"                "$(grep -c 'answer.sh --done` closes a' "$REPO/plugin/seed/CLAUDE.md")" 1
+ok "…the seed rule names it"                "$(grep -c 'answer.sh --done` too: only' "$REPO/plugin/seed/CLAUDE.md")" 1
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

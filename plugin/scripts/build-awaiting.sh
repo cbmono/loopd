@@ -598,7 +598,7 @@ EOF
 # A never-dispatched research task research-deliverable.sh clears: one `👉 do` row to start or close it.
 research_row() { # <file> <rel> <title> <status>
   local v ask rec=""
-  v="$(bash "$HERE/research-deliverable.sh" "$1" 2>/dev/null | head -n1)" || return 0
+  v="$(bash "$HERE/research-deliverable.sh" "$1" 2>/dev/null | sed -n 1p)" || return 0
   ask="review the deliverable and close it"; [ "$4" != ready ] || ask="start it, or $ask"
   case "$v" in
     complete) ask="deliverable looks complete: review it, then close"; rec=" (recommended: close — every criterion passes)" ;;
