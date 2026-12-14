@@ -124,7 +124,13 @@ KINDS = [
     ("do", 3, "rotate the key", "do — only you can", "then answer Q2 `done`"),
     ("prom", 10, "refined", "prom — no flag on it", "`prom 10`"),
     ("ans", 5, "Q1: x", "y", "`ans 5`"),
-    ("mrg", 20, "[r#3](https://github.com/o/r/pull/3)", "mrg — cleared for merge", "`mrg 20`"),
+    (
+        "mrg",
+        20,
+        "[r#3](https://github.com/o/r/pull/3) · ⚠ 1 warning",
+        "mrg — cleared for merge",
+        "`mrg 20`",
+    ),
     ("grant", 7, "Q2: install the foo CLI", "yes, with brew", "`ans 7`"),
 ]
 
@@ -139,6 +145,18 @@ def test_each_row_kind_carries_its_ask_recommendation_and_reply_on_every_surface
         line = next(text for text in surface.split("\n") if text.startswith(f"- #{row_id} "))
         assert f" · {ask} · Recommend: {recommendation} " in line, kind
         assert line.endswith(reply), kind
+
+
+def test_a_merge_or_held_rows_notes_fold_and_every_other_rows_print() -> None:
+    rows = [
+        row(1, "merge", command="`gh pr`", note="  > criteria: 1 ✗\n  > dependent PR"),
+        row(2, "held", note="  > criteria: 1 ✗"),
+        row(3, "answer", note="  > criteria: 2 ✗"),
+    ]
+    lines = awaiting.render(rows, VERBS)[1].split("\n")
+    assert lines[2] == "`gh pr`"
+    assert [line for line in lines if line.startswith("  > ")] == ["  > criteria: 2 ✗"]
+    assert lines[lines.index("  > criteria: 2 ✗") - 1].startswith("- #3 ")
 
 
 def test_the_shown_block_adds_the_extra_item_and_drops_the_answered_row() -> None:

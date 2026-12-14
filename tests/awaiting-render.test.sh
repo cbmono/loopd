@@ -952,5 +952,22 @@ ok "a mark an earlier version wrote ⇒ its row is gone" "$(grows)" 1
 printf 'not-a-url\t%s\t%s\n' "$GH40" "$GVER" > "$GF/$AB_GATE_MERGES/junk"
 ok "a mark that names no pull request renders nothing" "$(grows)" 1
 
+echo
+echo "== a folded merge row's notes and command still reach AWAITING.json, from the row text =="
+FJ="$TMP/foldjson"; inst "$FJ"; : > "$FJ/$AB_AWAITING"
+task "$FJ" task-001-a "Warned" in-review '"x"' ''; task "$FJ" task-002-b "Cleared" in-review '"x"' ''
+AWAITING_GH_READ=on PATH="$TMP/notegh:$PATH" bash "$SH" --instance "$FJ" \
+  --merge "$FJ/projects/demo/tasks/task-001-a.md=[r#1](https://github.com/o/r/pull/1) · head $NH" \
+  --merge "$FJ/projects/demo/tasks/task-002-b.md=[r#2](https://github.com/o/r/pull/2) · head $NH" \
+  --note "$FJ/projects/demo/tasks/task-001-a.md=##mq2 deploy.yml" --note "$FJ/projects/demo/tasks/task-001-a.md=criteria: 1 ✗" \
+  --note "$FJ/projects/demo/tasks/task-002-b.md=criteria: 2 ✗" --note "$FJ/projects/demo/tasks/task-002-b.md=dependent PR r#3 will be retargeted" >/dev/null 2>&1
+fjrow() { python3 -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8")); r = [r for r in d["rows"] if sys.argv[2] in r["text"]][0]
+print("%s|%s" % (r.get("command", "<none>")[:14], r.get("note", "<none>").replace("\n", "/")))' "$FJ/${AB_AWAITING%.md}.json" "$1" 2>&1; }
+ok "the JSON is written, its rendered folded: no note line, two markers" \
+   "$(python3 -c 'import json, sys; r = json.load(open(sys.argv[1], encoding="utf-8"))["rendered"]; print(r.count("\n  > "), r.count("⚠ 2 warnings"))' "$FJ/${AB_AWAITING%.md}.json" 2>&1)" "0 2"
+ok "…the warned row: both notes, no command" "$(fjrow Warned)" "<none>|  > warning: concurrency unknown: deploy.yml/  > criteria: 1 ✗"
+ok "…the cleared row: its command and both notes" "$(fjrow Cleared)" "\`gh pr merge 2|  > criteria: 2 ✗/  > dependent PR r#3 will be retargeted"
+
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

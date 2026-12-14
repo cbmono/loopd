@@ -1015,8 +1015,8 @@ for n, l in enumerate(lines[:tail]):
 rows = []
 for k, (rid, glyph, verb, title, link, text, rec, digest, handoff, tr, prs) in enumerate(recs):
     a = at[rid]; end = at[recs[k + 1][0]] if k + 1 < len(recs) else tail
-    under = lines[a + 1:end]; notes = text.count("\n")
-    if len(under) - notes not in (0, 1): raise ValueError(rid)
+    under = lines[a + 1:end]; notes = text.count("\n"); shown = 0 if verb in ("merge", "held") else notes
+    if len(under) - shown not in (0, 1): raise ValueError(rid)
     head = lines[a][len("- #%s " % rid):]
     row = {"id": int(rid), "verb": verb, "text": head, "task": link,
            "kind": "project" if link.endswith("/project.md") else "task"}
@@ -1026,8 +1026,8 @@ for k, (rid, glyph, verb, title, link, text, rec, digest, handoff, tr, prs) in e
     if verb in ("answer", "grant"):
         if rec == "1": row["recommendation"] = "; ".join(found)
     elif found: row["recommendation"] = found[0]
-    if len(under) > notes: row["command"] = under[0]
-    if notes: row["note"] = "\n".join(under[len(under) - notes:])
+    if len(under) > shown: row["command"] = under[0]
+    if notes: row["note"] = "\n".join(under[len(under) - notes:] if shown else text.split("\n")[1:])
     if " · deferred by grant · grant: " in "\n".join([text] + under): row["deferred"] = True
     m = re.search(r"\]\((https://github\.com/[^)\s]+/pull/\d+)\)", text)
     if m and verb in ("merge", "held"): row["link"] = m.group(1)

@@ -2,34 +2,38 @@
 #
 # needs-you-block.sh — THE Needs-you block, printed by whats-up.sh and tick-reap.sh unchanged:
 # AWAITING.md's rows under their stored ids, one line each (needs-you-rows.py), each 🔀 merge row's
-# merge-line.sh line and `  > ` notes, a line per shared reply, the all-at-once line less a row hiding a
-# recommendation. Out: a row whose every Q<n> left open_questions, no unlabelled one open. --extra <file>:
+# merge-line.sh line, every other row's `  > ` notes (a merge or held row's fold to `⚠ N warnings`),
+# a line per shared reply, the all-at-once line less a row hiding a recommendation. Out: a row whose
+# every Q<n> left open_questions, no unlabelled one open. --extra <file>:
 # `<verb> | <target> | <ask> | <recommendation>` lines join under ids row-ids.sh maps, less a queued answer.
-# --rows-only: rows and notes alone (a state line otherwise), no gh read, for tick-reap.sh's hash.
+# --rows-only: rows and every note (a state line otherwise), no gh read, for tick-reap.sh's hash.
+# --verbose: every folded note under its row, never the stored `rendered`, never recorded as `shown`;
+# it combines with any flag, and changes nothing under --rows-only or --all-line.
 # Exit and text: 0 `ℹ️ **Needs you:**` · 1 `Nothing needs you.` (no row, `_None._`) · 2 `… not an
 # instance root` · 3 `… is not a regular file` / `… cannot be read` · 4 `… queue is off: …`
 # (`awaiting: false`), `… off until the next stamp …` (no file), `… not yet filled …` · 5 usage
 # · `--quiet` with unchanged rows: tick-reap.sh prints nothing (exit 0), with 0 gh reads.
 # core.render `on` with no row left out or hiding a recommendation and no --extra: AWAITING.json's `rendered` (awaiting-core.sh).
 # A full print lands in a current AWAITING.json as `shown`, which the pane draws; a print that is `rendered` drops the key.
-#   needs-you-block.sh [--instance DIR] [--rows-only | --all-line | --extra FILE]   tests/needs-you-block.test.sh
+#   needs-you-block.sh [--instance DIR] [--verbose] [--rows-only | --all-line | --extra FILE]   tests/needs-you-block.test.sh
 set -uo pipefail
 unset CDPATH
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$here/bundle-paths.sh" || exit 2
 . "$here/counts.sh" || exit 2
 
-inst=.; rows_only=no; extra=""; all_only=no
+inst=.; rows_only=no; extra=""; all_only=no; verbose=no
 while [ $# -gt 0 ]; do
   case "$1" in
-    --instance) [ $# -ge 2 ] || { sed -n '15p' "$0" >&2; exit 5; }; inst="$2"; shift 2 ;;
+    --instance) [ $# -ge 2 ] || { sed -n '18p' "$0" >&2; exit 5; }; inst="$2"; shift 2 ;;
     --rows-only) rows_only=yes; shift ;;
     --all-line) all_only=yes; shift ;;
-    --extra) [ $# -ge 2 ] && [ -f "$2" ] && [ -r "$2" ] || { sed -n '15p' "$0" >&2; exit 5; }; extra="$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"; shift 2 ;;
-    *) sed -n '15p' "$0" >&2; exit 5 ;;
+    --verbose) verbose=yes; shift ;;
+    --extra) [ $# -ge 2 ] && [ -f "$2" ] && [ -r "$2" ] || { sed -n '18p' "$0" >&2; exit 5; }; extra="$(cd "$(dirname "$2")" && pwd -P)/$(basename "$2")"; shift 2 ;;
+    *) sed -n '18p' "$0" >&2; exit 5 ;;
   esac
 done
-[ "$(printf '%s' "$rows_only$all_only${extra:+yes}" | grep -o yes | wc -l)" -le 1 ] || { sed -n '15p' "$0" >&2; exit 5; }
+[ "$(printf '%s' "$rows_only$all_only${extra:+yes}" | grep -o yes | wc -l)" -le 1 ] || { sed -n '18p' "$0" >&2; exit 5; }
 cd "$inst" 2>/dev/null && ab_is_bundle . || { echo "needs-you-block: $inst is not an instance root (instance.config.json)."; exit 2; }
 f="$AB_AWAITING"
 
@@ -175,7 +179,7 @@ fi
 
 json="${f%.md}.json"
 shown() { # <block>: the pane's copy of what was just printed
-  [ "$rows_only" = no ] && [ -f "$json" ] && [ ! "$f" -nt "$json" ] || return 0
+  [ "$rows_only$verbose" = nono ] && [ -f "$json" ] && [ ! "$f" -nt "$json" ] || return 0
   python3 - "$json" "$1" <<'PY' 2>/dev/null
 import json, os, sys
 page, said = sys.argv[1], sys.argv[2] + "\n"
@@ -194,7 +198,7 @@ PY
 }
 [ -n "$items$xrows" ] || { echo "Nothing needs you."; shown "Nothing needs you."; exit 1; }
 
-if [ "$rows_only" = no ] && [ "$skip" = " " ] && [ -z "$extra" ] && [ -f "$json" ] && [ ! "$f" -nt "$json" ] && grep -q '"renderer": "core"' "$json"; then
+if [ "$rows_only$verbose" = nono ] && [ "$skip" = " " ] && [ -z "$extra" ] && [ -f "$json" ] && [ ! "$f" -nt "$json" ] && grep -q '"renderer": "core"' "$json"; then
   core="$(python3 -c '
 import json, sys
 try: d = json.load(open(sys.argv[1], encoding="utf-8"))
@@ -241,7 +245,7 @@ render() {
     }
     if (ro == "yes") exit
     for (i = 1; i <= k; i++) if (n[order[i]] >= 2) printf "`%s`\n", ranged(order[i])
-  }' | python3 "$here/needs-you-rows.py"
+  }' | python3 "$here/needs-you-rows.py" $([ "$rows_only$verbose" = nono ] || echo --verbose)
 }
 
 if [ "$rows_only" = yes ]; then render; exit 0; fi

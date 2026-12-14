@@ -1,7 +1,8 @@
 """needs-you-rows.py — needs-you-block.sh's row compactor: stdin is its rendered block, stdout the same
 block with each `- ` row cut to one line: `#<id>`, glyph, verb, the title at 60 characters, a
 one-clause ask, `Recommend: <answer> — <reason>`, then the reply token. Every other line passes
-unchanged. The full question and its commands stay in the linked task.
+unchanged. The full question and its commands stay in the linked task. A 🔀 merge or ⏸ held row's
+`  > ` notes fold into `⚠ N warning(s)` before `Recommend:` and leave the block; --verbose keeps them.
 --hidden: stdin is AWAITING.md's rows, stdout the id of each row whose one line hides a recommendation.
 Reasoning: loopd-core task-031. Verified by tests/needs-you-block.test.sh."""
 import re
@@ -17,6 +18,7 @@ PART = re.compile(r"^(?:Q\d+ )?(?:recommended: (.*)|no recommendation(?: — (.*
 DESIGN = re.compile(r" · (\[design\]\([^)\s]*\))")
 DONE = re.compile(r" · (then answer Q\d+ `done`)$")
 DEFER = " · deferred by grant · grant: "
+FOLDED = ("merge", "held")
 CLAUSE = re.compile(r" — | → |; |(?<=[.?!]) ")
 MARKED = re.compile(r"^(unverified|stale|no design yet)\b|(?<![^\W\d_])wait(?![^\W\d_])", re.I)
 UNIT = re.compile(r"\[(?:\\.|[^\]\\])*\]\([^)\s]*\)|\\.|\*\*|.", re.S)
@@ -91,7 +93,7 @@ def compact(line: str, notes: str) -> str:
     rid, glyph, verb, body, reply = m.groups()
     head = HEAD.match(body)
     title, link, trailer = (head.group(1), head.group(2), head.group(3) or "") if head else ("", "", body)
-    deferred = DEFER in trailer
+    deferred = DEFER in trailer or DEFER in notes
     trailer = trailer.split(DEFER, 1)[0]
     recs = recs_of(trailer)
     trailer = PAREN.sub("", trailer)
@@ -107,6 +109,9 @@ def compact(line: str, notes: str) -> str:
         parts.append(ask)
     if design:
         parts.append(design.group(1))
+    count = notes.count("\n") + 1 if notes and verb in FOLDED else 0
+    if count:
+        parts.append(f"⚠ {count} warning{'' if count == 1 else 's'}")
     parts.append(f"Recommend: {cut(rec, REC)}")
     if done:
         parts.append(done.group(1))
@@ -121,9 +126,15 @@ def main() -> None:
             if m and len(recs_of(m.group(2).split(DEFER, 1)[0])) > 1:
                 print(m.group(1))
         return
+    verbose = sys.argv[1:] == ["--verbose"]
     lines = sys.stdin.read().split("\n")
-    out = []
+    out, fold = [], False
     for n, line in enumerate(lines):
+        if line.startswith("- "):
+            m = ROW.match(line)
+            fold = not verbose and bool(m) and m.group(3) in FOLDED
+        elif fold and line.startswith("  > "):
+            continue
         notes = []
         for under in lines[n + 1 :]:
             if under.startswith("- "):

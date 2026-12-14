@@ -26,6 +26,7 @@ MARKED = re.compile(
 )
 ESCAPED = re.compile(r"([\\`*_\[\]()<>|~!#])")
 DECISION = re.compile(r"D\d+:")
+FOLDED = ("merge", "held")
 PULL = re.compile(r"https://github\.com/[\w.-]+/([\w.-]+)/pull/(\d+)")
 LINKED = re.compile(
     r"(?P<url>https?://[^\s<>]+)"
@@ -275,7 +276,8 @@ def render(rows: Sequence[Row], verbs: Collection[str]) -> tuple[int, str]:
     shared: list[tuple[str, int]] = []
     for row in rows:
         out.append(f"- #{row.id} {body(row, verbs)}" + (f" `{row.reply}`" if row.reply else ""))
-        out += [extra for extra in (row.command, row.note) if extra]
+        note = None if row.verb in FOLDED else row.note
+        out += [extra for extra in (row.command, note) if extra]
         if row.reply and not row.deferred:
             shared.append((row.reply.split(" ", 1)[0], row.id))
     out += [f"`{ranged(name, ids)}`" for name, ids in grouped(shared).items() if len(ids) >= 2]

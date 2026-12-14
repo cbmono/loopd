@@ -332,6 +332,8 @@ arender --merge "$A/projects/p/tasks/task-08-m.md=[r#8](https://example.com/pull
 out="$(arun)"
 ok "a noted, granted merge row carries the mark on its note line" "$(grep -c '^  > criteria: ok · deferred by grant · grant: merge after the release$' "$A/.loopd/AWAITING.md")" 1
 ok "…and joins neither the combined line nor the all-at-once line" "$(grep '^`mrg ' <<<"$out")|$(allof "$out")" '`mrg 1 3`|`mrg 1 3`'
+ok "…its folded row reads deferred by grant, never cleared for merge" \
+   "$(grep -c '^- #2 .* · ⚠ 1 warning · Recommend: wait — deferred by grant `mrg 2`$' <<<"$out"):$(grep -c 'cleared for merge `mrg 2`' <<<"$out")" 1:0
 
 echo "== stored ids, not render-time positions (session-friction/task-003) =="
 abundle; t task-04-c draft; t task-05-d draft; t task-06-e draft; arender
@@ -369,8 +371,8 @@ ok "the row itself drops the stored head"    "$(grep -c "^- #1 .*(https://github
 ok "a moved head: one head moved note, no command" "$(after 2)" "  > head moved — reviewed aaaaaaa, now bbbbbbb; no merge command until a tick reviews it"
 ok "a MERGED PR: one not open note"          "$(after 3)" "  > not open — the PR is merged; no merge command"
 ok "a CLOSED PR: one not open note"          "$(after 4)" "  > not open — the PR is closed; no merge command"
-ok "held, wait, answer, prom, warned and deferred rows: no command; the warned row's note under it" \
-   "$(for i in 5 6 7 8 9 10; do after "$i" | cut -c1-3; done | tr '\n' '|')" '- #|- #|- #|- #|  >|`mr|'
+ok "held, wait, answer, prom, warned and deferred rows: no command; the warned row's note folded" \
+   "$(for i in 5 6 7 8 9 10; do after "$i" | cut -c1-3; done | tr '\n' '|'):$(grep -c '^- #9 .* · ⚠ 1 warning · Recommend: wait — see the warning `mrg 9`$' <<<"$out")" '- #|- #|- #|- #|- #|`mr|:1'
 ok "…the wait row keeps its reply token"     "$(grep -c '^- #6 .* `mrg 6`$' <<<"$out")" 1
 ok "one command line in all, the one --squash" "$(grep -c '^`gh pr merge ' <<<"$out")/$(grep -c -- '--squash' <<<"$out")" 1/1
 ok "gh read once per merge row with a token, never for held, wait, answer, prom, warned, deferred" "$(calls)" "1 2 3 4 "

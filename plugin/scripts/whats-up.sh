@@ -4,7 +4,8 @@
 # refresh age, the tick line, and end every output with one `working:` line. Reads that file's
 # `Last refreshed:`, `tick-lock.sh status` and `agent-sessions.sh working` (the owner's ask,
 # 2026-11-02: which agents are working, on which task), nothing else: no task document, no
-# `git`, so it never becomes a second status view (docs/conventions.md #3).
+# `git`, so it never becomes a second status view (docs/conventions.md #3). --verbose passes to
+# needs-you-block.sh: each 🔀 merge or ⏸ held row's folded `  > ` notes print under it.
 #
 # Exit: 0 printed (`awaiting: false` or an absent file is off; never created here) · 2 not an
 # instance root · 3 AWAITING.md unreadable or not a file. Backs /<plugin>:whats-up; verified by
@@ -26,7 +27,8 @@ working_line() {
 trap working_line EXIT
 
 bundle=1
-block="$(bash "$here/needs-you-block.sh")"; rc=$?
+verbose=""; [ "${1:-}" != --verbose ] || verbose=--verbose
+block="$(bash "$here/needs-you-block.sh" ${verbose:+"$verbose"})"; rc=$?
 case "$rc" in
   0|1) ;;
   2) bundle=""; printf '%s\n' "$block"; exit 2 ;;
