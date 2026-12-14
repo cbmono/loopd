@@ -1991,17 +1991,41 @@ EOF
 # splits. A line naming either script piped (across a newline too) into a stage, or a group it opens, with an
 # interpreter word past any wrapper is refused. A script file the
 # agent writes and runs is not read: the permit still bounds that to a draft the tick would promote.
+# `_yp_inert` reads a git long option by any prefix of the names that run a program (`--upload-pack`,
+# `--receive-pack`, `--exec`, `--exec-path`, `--config-env`, `--ext-diff`, `--open-files-in-pager`), and refuses a
+# short cluster holding `O`, an option name spliced by quotes or built with `{` `$` or a glob, `rg --pre*` and
+# `--hostname-bin`, a redirect before the command word, and every git stage once the command names `.git` as a
+# path component (a `.git` path a glob builds, or one written in an earlier call, is not seen). `_yp_text` drops
+# a heredoc body only when its opener sits outside quotes, its delimiter is plain `[A-Za-z0-9_]`, its terminator
+# appears and, unquoted, the body holds no `$(` or backtick; else the body is read (yolo-means-yolo task-012).
 # NARROW ENOUGH TO KEEP: a stage whose command runs nothing it is handed (`_yp_inert`) passes, and
 # so do `commit-as.sh human` and any other literal role with no added `ready` in the paths it names,
 # and the top-level tick's anchored spawn or resume, whose brief is data (`_tick_spawn_exempt`, task-044).
+_yp_names_dotgit() { # <command> -> sets _yp_dotgit=1 when it names `.git` as a path component
+  _yp_dotgit=0
+  [[ "${1//[\"\'\\]/}" =~ (^|[^A-Za-z0-9_.-])\.git([^A-Za-z0-9_.-]|$) ]] && _yp_dotgit=1
+  return 0
+}
 _yp_inert() { # <stage> -> 0 when its command word runs nothing it is handed
-  local c w sub="" skip=0
+  local c w n sub="" skip=0 bare="${1//[\"\'\\]/}"
+  case "$1" in *[\<\>]*) [ -n "$(first_word "${1%%[<>]*}")" ] || return 1 ;; esac
   tokens_of "$1" | grep -qE '^[A-Za-z_][A-Za-z0-9_]*=' && return 1
   c="$(first_word "$1")" || return 0
   case "$c" in
     cat|head|tail|grep|egrep|fgrep|wc|ls|diff|stat|file|shellcheck|readlink|realpath|basename|dirname|shasum|sha256sum|md5|echo|printf|test|'['|cp|mv|chmod|mkdir|touch|cd|pwd|true) return 0 ;;
-    rg) tokens_of "$1" | grep -qE '^--pre' && return 1; return 0 ;;
-    git) tokens_of "$1" | grep -qE '^(-c|--config-env.*|--ext-diff|--exec.*|-x|-O.*|--open-files-in-pager.*|--upload-pack.*|--receive-pack.*)$' && return 1
+    rg) tokens_of "$bare" | grep -qE '^--(pre|hostname-bin)|^-[^=]*[{$]' && return 1; return 0 ;;
+    git) [ "${_yp_dotgit:-0}" = 1 ] && return 1
+         tokens_of "$bare" | grep -qE '^(-c|--config-env.*|--ext-diff|--exec.*|-x|-[A-Za-z0-9]*O.*|--open-files-in-pager.*|--upload-pack.*|--receive-pack.*)$' && return 1
+         while IFS= read -r w; do
+           n="${w%%=*}"
+           case "$n" in
+             --) ;;
+             -*[\{\$]*|--*[\*\?\[]*) return 1 ;;
+             --*) case " --config-env --ext-diff --exec-path --open-files-in-pager --upload-pack --receive-pack" in *" $n"*) return 1 ;; esac ;;
+           esac
+         done <<EOT
+$(tokens_of "$bare")
+EOT
          while IFS= read -r w; do
            [ "$skip" = 1 ] && { skip=0; continue; }
            case "$w" in git|*/git) continue ;; -C) skip=1; continue ;; -*) continue ;; esac
@@ -2021,19 +2045,52 @@ _yp_text() { # <command> -> its stages, one per line: substitutions opened, `&` 
       for (i = 1; i <= n; i++) if (w[i] != "" && w[i] !~ /^[A-Za-z_][A-Za-z0-9_]*=/) { sub(/.*\//, "", w[i]); return w[i] }
       return ""
     }
-    body { t = $0; if (strip) sub(/^\t+/, "", t); if (t == term) { body = 0; next } if (!drop) print "\034" $0; next }
+    function opener(s,   i, n, c, d, at) {
+      n = length(s); at = 0
+      for (i = 1; i <= n; i++) {
+        c = substr(s, i, 1); d = substr(s, i + 1, 1)
+        if (q == 1) { if (c == "\047") q = 0; continue }
+        if (c == "\\") { i++; continue }
+        if (c == "`") { unsure = 1; continue }
+        if (q == 2) {
+          if (c == "\"") q = 0
+          else if (c == "$" && d == "(") { st[++dp] = 2; q = 0; i++ }
+          continue
+        }
+        if (c == "\047") { if (i > 1 && substr(s, i - 1, 1) == "$") unsure = 1; q = 1 }
+        else if (c == "\"") q = 2
+        else if (c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t;&|(]/)) { if (substr(s, i) ~ /["\047`]|<</) unsure = 1; return at }
+        else if (c == "(") st[++dp] = 0
+        else if (c == ")") { if (dp > 0) q = st[dp--]; else unsure = 1 }
+        else if (c == "<" && d == "<") { if (substr(s, i + 2, 1) == "<") i += 2; else { if (!at) at = i; i++ } }
+      }
+      return at
+    }
+    function flush(   j) { for (j = 1; j <= nh; j++) print "\034" held[j]; nh = 0 }
+    body {
+      t = $0; if (strip) sub(/^\t+/, "", t)
+      if (t == term) { body = 0; nh = 0; next }
+      if (drop && !quoted && $0 ~ /\$\(|`/) { drop = 0; flush() }
+      if (drop) held[++nh] = $0; else print "\034" $0
+      next
+    }
     {
       print
-      if (match($0, /<<-?[ \t]*["\047]?[A-Za-z_][A-Za-z0-9_]*/) && substr($0, RSTART + 2, 1) != "<" && (RSTART == 1 || substr($0, RSTART - 1, 1) != "<")) {
-        h = substr($0, RSTART, RLENGTH); strip = (h ~ /^<<-/); term = h; sub(/^<<-?[ \t]*["\047]?/, "", term)
-        c = consumer(substr($0, 1, RSTART - 1))
-        drop = (c ~ /^(cat|tee|git|gh|printf|echo|wc|grep|jq)$/); body = 1
+      at = opener($0)
+      if (at) {
+        h = substr($0, at + 2); strip = sub(/^-/, "", h); sub(/^[ \t]+/, "", h)
+        match(h, /^[^ \t|;&<>()]*/); term = substr(h, 1, RLENGTH); quoted = (term ~ /^["\047]/)
+        if (term ~ /^"[A-Za-z0-9_]+"$/ || term ~ /^\047[A-Za-z0-9_]+\047$/) term = substr(term, 2, length(term) - 2)
+        else if (term !~ /^[A-Za-z0-9_]+$/) unsure = 1
+        c = consumer(substr($0, 1, at - 1))
+        drop = (!unsure && c ~ /^(cat|tee|git|gh|printf|echo|wc|grep|jq)$/); body = 1; nh = 0
       }
-    }' | _yp_stages "${2:-}"
+    }
+    END { if (body) flush() }' | _yp_stages "${2:-}"
 }
 _yp_stages() { # [q][p] -> one stage per line, cut at substitutions and `|` `&` `;`; `q`: only outside quotes, `p`: a piped stage opens with `|`
   awk -v mode="$1" '
-    function blind(s) { gsub(/\$\(|[<>]\(|`/, "\n", s); gsub(/\|\|/, "\n", s); gsub(/\|&?/, pipe, s); gsub(/[&;]/, "\n", s); return s }
+    function blind(s) { gsub(/\$\(|[<>]\(|`/, "\n", s); gsub(/>\|/, "> ", s); gsub(/\|\|/, "\n", s); gsub(/\|&?/, pipe, s); gsub(/[&;]/, "\n", s); return s }
     BEGIN { pipe = (mode ~ /p/) ? "\n|" : "\n"; bad = (mode !~ /q/) }
     { r[NR] = $0; if (sub(/^\034/, "", r[NR])) bad = 1 }
     END {
@@ -2048,6 +2105,7 @@ _yp_stages() { # [q][p] -> one stage per line, cut at substitutions and `|` `&` 
           else if (c == "\047") q = (dr % 2) ? 3 : 1
           else if (c == "\"") q = 2
           else if (c == "#" || c == "`" || (c ~ /[$<>]/ && d == "(")) bad = 1
+          else if (c == ">" && d == "|") { out = out "> "; i++; dr = 0; continue }
           else if (c == "|") { c = (d == "|") ? "\n" : pipe; if (d == "|" || d == "&") i++ }
           else if (c ~ /[&;]/) c = "\n"
           dr = (q == 0 && c == "$") ? dr + 1 : 0
@@ -2118,6 +2176,7 @@ rule_yolo_promote() {
   local text stage s w role first after tick=0 pm=0 want="" runs named=0 piped pend=0 depth=0 split=q
   case "${1//[\"\'\\]/}" in *yolo-promote.sh*|*commit-as.sh*) ;; *) return 1 ;; esac
   _tick_spawn_exempt "$1" && return 1
+  _yp_names_dotgit "$1"
   local pre='^[[:space:]]*((env|nohup|command|exec|time|nice|xargs)[[:space:]]+)*((bash|sh|zsh|dash|ksh)[[:space:]]+(-[abd-z]+[[:space:]]+)*)?((/|~/|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/)[^=!{}()$`;&|<>*?]*/|[A-Za-z0-9._-]+/([A-Za-z0-9._/-]*/)?)?$'
   text="$(_yp_text "$1" q)"; runs="$(_yp_runs "$text")"
   [ "$runs" = 0 ] || { split=""; text="$(_yp_text "$1")"; runs="$(_yp_runs "$text")"; }
@@ -2194,7 +2253,7 @@ EOF
 # each stage is a bare inert word that evaluates no argument (`_yg_data`: no wrapper or path, no `test` `[`
 # `[[` `let` `declare` `typeset`, `git` only as `git commit`, no `printf -v` or numeric format); else the
 # blind split above (task-049).
-_yg_reads() { # <stage> -> 0 when it is `sed -n <addr>p <file>` or an awk program with no exec, pipe or write
+_yg_reads() { # <stage> -> 0 when it is `sed -n <addr>p <file>` or an awk program with no exec, pipe, write or option but `-F`
   local w n=0 a='([0-9]+|\$|/[^/]*/)'
   case "$(tokens_of "$1" | head -n1)" in
     sed) while IFS= read -r w; do
@@ -2205,7 +2264,7 @@ _yg_reads() { # <stage> -> 0 when it is `sed -n <addr>p <file>` or an awk progra
 $(tokens_of "$1")
 EOT
          return 0 ;;
-    awk) case "$1" in *system*|*getline*|*'|'*|*'>'*|*' -f'*|*--file*|*' -v'*|*@*|*'`'*) return 1 ;; esac
+    awk) case "$1" in *system*|*getline*|*'|'*|*'>'*|*--file*|*[[:blank:]]-[![:blank:][:digit:]F-]*|*[[:blank:]]--[[:alpha:]]*|*@*|*'`'*) return 1 ;; esac
          return 0 ;;
   esac
   return 1
@@ -2238,6 +2297,7 @@ rule_yolo_grant() {
     *) return 1 ;;
   esac
   _tick_spawn_exempt "$1" && return 1
+  _yp_names_dotgit "$1"
   _yg_data "$1" && return 1
   text="$(_yp_text "$1")"
   while IFS= read -r stage; do

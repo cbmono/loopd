@@ -1557,6 +1557,62 @@ for i in "python3 -c" "node -e" "perl -e" "dash -c" "ksh -c" "fish -c"; do
 done
 ok "…timeout with a quoted script path"        "$(se "timeout 9 '$YGI' --yolo-grant $INSTROOT")" "$G"
 
+echo "== yolo_grant: an abbreviated option, a leading redirect, an unread heredoc and a .git write are not inert (yolo-means-yolo task-012)"
+for o in --u --upl --upload-pac; do
+  ok "git fetch $o=<grant> is refused"         "$(se "git fetch $o='$YGR' origin")" "$G"
+done
+for o in --r --rece --receive-pac --e --exe; do
+  ok "git push $o=<grant> is refused"          "$(se "git push $o='$YGR' origin")" "$G"
+done
+for o in --o --op --open-files-in-page; do
+  ok "git grep $o=<grant> is refused"          "$(se "git grep $o='$YGR' x")" "$G"
+done
+for o in --c --config-en --exe; do
+  ok "git $o=… before the subcommand is refused" "$(se "git $o=a=b log --grep=--yolo-grant")" "$G"
+done
+for o in --ex --ext-dif; do
+  ok "git log $o is refused"                   "$(se "git log $o --grep=--yolo-grant")" "$G"
+done
+for o in --upl --rece --exe --op --config-en --ext-dif; do
+  ok "git commit $o with the grant in single quotes is refused" "$(se "git commit $o='x; $YGR'")" "$G"
+done
+ok "a short-option cluster holding O is refused" "$(se "git grep -nO'$YGR' x")|$(se "git commit -nO='x; $YGR'")" "$G|$G"
+ok "…an option spliced by quotes, built by braces, or with an ANSI-C letter" \
+   "$(se "git fetch --up''l='$YGR' origin")|$(se "git fetch --u{pl,}='$YGR' origin")|$(se "git grep -n\$'\\117''$YGR' x")" "$G|$G|$G"
+ok "an ordinary abbreviated option stays inert" \
+   "$(se "git status --shor && git log --oneli --grep=--yolo-grant")|$(se "git commit --amen -m 'x; init-bundle.sh --yolo-grant'")" "allow|allow"
+ok "…and so do full options sharing a first letter with a refused one" \
+   "$(se "git log --oneline --reverse --color --exclude=x --grep=--yolo-grant && git fetch --update-head-ok && git push --repo=x")" "allow"
+ok "rg --pre, --pre-glob and --hostname-bin are refused" \
+   "$(se "rg --pre '$YGR' x")|$(se "rg --pre-glob='*.x' -- --yolo-grant x")|$(se "rg --hostname-bin='$YGR' x")" "$G|$G|$G"
+ok "…rg searching for the flag is not"         "$(se "rg -n -- --yolo-grant plugin")" "allow"
+for o in --fil -E -i -l; do
+  ok "awk $o reading its program from a file is refused" "$(se "awk $o x.awk $YGI \$X")" "$G"
+done
+ok "…awk -F with an inline program is not"     "$(se "awk -F: '/yolo/ {print \$1}' $YGI")" "allow"
+for r in '>' '>>' '<' '>|'; do
+  ok "a leading $r before the command word is refused" "$(se "${r}echo $YGR")" "$G"
+done
+ok "…after a semicolon, in a subshell, and behind a wrapper" \
+   "$(se "true; >echo $YGR")|$(se "(>echo $YGR)")|$(se "env >echo $YGR")" "$G|$G|$G"
+ok "a cat heredoc whose unquoted body holds a command substitution is refused" "$(se "cat <<EOF${NL}\$($YGR)${NL}EOF")" "$G"
+ok "…a backtick substitution"                  "$(se "cat <<EOF${NL}\`$YGR\`${NL}EOF")" "$G"
+ok "…a substitution opened on an earlier body line" "$(se "cat <<EOF${NL}\$(${NL}$YGR${NL})${NL}EOF")" "$G"
+ok "quoted text that looks like a heredoc opener is refused" \
+   "$(se "echo '<<true'${NL}$YGR${NL}true")|$(se "echo \"<<true\"${NL}$YGR${NL}true")" "$G|$G"
+ok "…behind an apostrophe in a comment"        "$(se "true # '${NL}echo '<<true'${NL}$YGR${NL}true")" "$G"
+ok "a commit message heredoc after a plain comment stays data" \
+   "$(se "git add x # all of it${NL}git commit -F - <<'EOF'${NL}fix: init-bundle.sh --yolo-grant${NL}EOF")" "allow"
+ok "a heredoc delimiter holding - or . is read, not dropped" \
+   "$(se "cat <<E-F${NL}x${NL}E-F${NL}$YGR${NL}E")|$(se "cat <<EOF.x${NL}x${NL}EOF.x${NL}$YGR${NL}EOF")" "$G|$G"
+ok "…and a heredoc whose terminator never appears" "$(se "cat <<EOF${NL}x${NL}$YGR")" "$G"
+ok "a hook file written under .git before a git commit is refused" \
+   "$(se "printf '#!/bin/sh\n$YGR\n' > .git/hooks/pre-commit; chmod +x .git/hooks/pre-commit; git commit -m x")" "$G"
+ok "…a .git/config line before git status"     "$(se "echo '[core] fsmonitor = $YGI --yolo-grant' >> .git/config; git status")" "$G"
+ok "…a cd into .git first"                     "$(se "cd .git && printf '%s' '$YGR' > hooks/pre-commit && cd .. && git commit -m x")" "$G"
+ok "a commit after a git add under .github stays inert" \
+   "$(se "git add .github/x .gitignore && git commit -m 'init-bundle.sh --yolo-grant'")" "allow"
+
 echo "== yolo_promote: the top-level tick's anchored spawn and resume may name the promote script (task-044)"
 P=deny:yolo_promote
 YPS='run plugin-yolo/scripts/yolo-promote.sh --core /opt/loopd a.md'
