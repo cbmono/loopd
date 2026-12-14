@@ -399,6 +399,7 @@ ok "echo <run> | env -Sbash -> deny"                   "$(SEV "echo $RUN | env -
 ok "echo <run> | env --split-string=bash -> deny"      "$(SEV "echo $RUN | env --split-string=bash")" "$YD"
 ok "env -P cat bash <run> -> deny"                     "$(SEV "env -P cat bash $RUN")" "$YD"
 ok "echo <run> | env -u X -Sbash, -S past a valued option -> deny" "$(SEV "echo $RUN | env -u X -Sbash")" "$YD"
+ok "echo <run> | env \$'-Sbash', an ANSI-C built option -> deny" "$(SEV "echo $RUN | env \$'-Sb\\x61sh'")" "$YD"
 ok "X=1 \$(echo <run>), a substitution as the command word -> deny" "$(SEV "X=1 \$(echo $RUN)")" "$YD"
 ok "a harness run chained with a commit heredoc naming both -> deny" \
    "$(SEV "$(hd "bash tests/run.sh --changed && git commit -F - <<'EOF'" "$HB")")" "$YD"

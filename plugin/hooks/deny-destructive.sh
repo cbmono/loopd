@@ -2033,8 +2033,11 @@ $(tokens_of "$(printf '%s\n' "$1" | sed "s/[$]['\"]/\$!/g; s/[\"'\\\\]//g")")
 EOT
   return 1
 }
-_yp_env_split() { # <stage> -> 0 when a token past an `env` is `-S`, `--split-string` or `-P`, alone or in a cluster
-  tokens_of "${1//[\"\'\\]/}" | awk '$0 ~ /(^|\/)env$/ { e = 1; next } e && /^(--s|-[SP]|-[^-][A-Za-z0-9]*[SP])/ { f = 1 } END { exit !f }'
+_yp_env_split() { # <stage> -> 0 when a token past an `env` is `-S`, `--split-string` or `-P`, alone or in a cluster, or the stage may build an option (`_yp_built_dash`)
+  local t
+  t="$(tokens_of "${1//[\"\'\\]/}")"
+  printf '%s\n' "$t" | awk '$0 ~ /(^|\/)env$/ { e = 1; next } e && /^(--s|-[SP]|-[^-][A-Za-z0-9]*[SP])/ { f = 1 } END { exit !f }' && return 0
+  printf '%s\n' "$t" | grep -qE '(^|/)env$' && _yp_built_dash "$1"
 }
 _yp_inert() { # <stage> -> 0 when its command word runs nothing it is handed
   local c w n sub="" skip=0 bare="${1//[\"\'\\]/}"
