@@ -1522,6 +1522,8 @@ ok "…and a commit message naming the grant flag after a semicolon" \
    "$(se "git commit -m 'docs: stamp; init-bundle.sh --yolo-grant'")" "allow"
 ok "…and a printf of the flag chained to a cd and a cat" \
    "$(se "cd docs && printf '%s\n' 'run init-bundle.sh --yolo-grant | no' > n.md && cat n.md")" "allow"
+ok "a git subcommand other than commit is refused" \
+   "$(se "git fetch --upload-p='x; $YGR' origin")" "$G"
 ok "the printf double-quoted is refused"       "$(se "printf \"$YGK\n\" > notes.md")" "$G"
 ok "…piped into sh"                            "$(se "printf '$YGK\n' | sh")" "$G"
 ok "…on more than one line"                    "$(se "printf 'a${NL}$YGK${NL}' > notes.md")" "$G"
