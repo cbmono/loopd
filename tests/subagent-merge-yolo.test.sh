@@ -562,6 +562,7 @@ case "\$1 \$2" in
   "pr view") printf 'https://github.com/$NWO/pull/42\tmain\t$H\n' ;;
   "pr diff") cat "$TMP/rc.diff" ;;
   "pr checks") echo "no required checks reported on the 'topic' branch" >&2; exit 1 ;;
+  "api repos/$NWO") echo main ;;
   *) exit 1 ;;
 esac
 STUB

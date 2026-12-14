@@ -28,7 +28,7 @@ ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-70s (%s)\n' "$1" "$2"; pass=$(
 need() { if [ -n "${GITHUB_ACTIONS:-}" ]; then printf '  FAIL  %s — required in CI\n' "$1"; fail=$((fail+1)); else printf '  SKIP  %s\n' "$1"; fi; }
 
 MH=0123456789abcdef0123456789abcdef01234567
-printf '#!/bin/sh\necho "$*" >> "%s/gh.calls"\necho "%s OPEN true false false"\n' "$TMP" "$MH" > "$TMP/stub/gh"
+printf '#!/bin/sh\necho "$*" >> "%s/gh.calls"\necho "%s OPEN true false false main main 0"\n' "$TMP" "$MH" > "$TMP/stub/gh"
 chmod +x "$TMP/stub/gh"
 export PATH="$TMP/stub:$PATH"
 

@@ -55,6 +55,7 @@ case "${1:-} ${2:-}" in
                    *) printf '%s' '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}' \
                         | "$REAL_JQ" -c --slurpfile p "$FIX/pr_json" '.data.repository.pullRequest.headRefOid //= $p[0].headRefOid'; exit 0 ;; esac ;;
   *) case "${2:-}" in
+       repos/acme/widgets) echo '{"default_branch":"main"}' | "$REAL_JQ" -r "$filter"; exit 0 ;;
        */pulls/*/commits*) src="$FIX/commits_json" ;;
        */pulls/*/reviews*) src="$FIX/reviews_json" ;;
        */issues/*/comments*) src="$FIX/comments_json" ;;
