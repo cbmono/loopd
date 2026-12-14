@@ -1577,8 +1577,9 @@ for o in --upl --rece --exe --op --config-en --ext-dif; do
   ok "git commit $o with the grant in single quotes is refused" "$(se "git commit $o='x; $YGR'")" "$G"
 done
 ok "a short-option cluster holding O is refused" "$(se "git grep -nO'$YGR' x")|$(se "git commit -nO='x; $YGR'")" "$G|$G"
+BS="--u{pl,}='$YGR'"
 ok "…an option spliced by quotes, built by braces, or with an ANSI-C letter" \
-   "$(se "git fetch --up''l='$YGR' origin")|$(se "git fetch --u{pl,}='$YGR' origin")|$(se "git grep -n\$'\\117''$YGR' x")" "$G|$G|$G"
+   "$(se "git fetch --up''l='$YGR' origin")|$(se "git fetch $BS origin")|$(se "git grep -n\$'\\117''$YGR' x")" "$G|$G|$G"
 ok "an ordinary abbreviated option stays inert" \
    "$(se "git status --shor && git log --oneli --grep=--yolo-grant")|$(se "git commit --amen -m 'x; init-bundle.sh --yolo-grant'")" "allow|allow"
 ok "…and so do full options sharing a first letter with a refused one" \
@@ -1612,6 +1613,30 @@ ok "…a .git/config line before git status"     "$(se "echo '[core] fsmonitor =
 ok "…a cd into .git first"                     "$(se "cd .git && printf '%s' '$YGR' > hooks/pre-commit && cd .. && git commit -m x")" "$G"
 ok "a commit after a git add under .github stays inert" \
    "$(se "git add .github/x .gitignore && git commit -m 'init-bundle.sh --yolo-grant'")" "allow"
+BU="{--upl='$YGR',}"; BP="{--pre='$YGR',}"; BF='{-f,}'
+ok "an option an ANSI-C quote or a brace word builds is refused (QA round 1)" \
+   "$(se "git fetch \$'--upl'='$YGR' origin")|$(se "git fetch $BU origin")" "$G|$G"
+ok "…an ANSI-C escape for the dash, or an empty variable before it" \
+   "$(se "git fetch \$'\\55\\55upl'='$YGR' origin")|$(se "git fetch \"\$nope\"--upl='$YGR' origin")" "$G|$G"
+ok "…a glob in a short cluster, and the same builds on rg" \
+   "$(se "git grep -?sh '$YGR' x")|$(se "rg \$'--pre'='$YGR' x")|$(se "rg $BP x")" "$G|$G|$G"
+ok "awk -f quoted, ANSI-C quoted or brace-built is refused" \
+   "$(se "awk \"-f\" x.awk $YGI \$X")|$(se "awk \$'-f' x.awk $YGI \$X")|$(se "awk $BF x.awk $YGI \$X")" "$G|$G|$G"
+ok "a git grep for an ANSI-C quoted pattern, and -m glued to a word holding O, stay inert" \
+   "$(se "git grep -nE \$'x.--yolo-grant' -- plugin")|$(se "git commit -m'Optimize the --yolo-grant note'")" "allow|allow"
+ok "a heredoc substitution spliced by a backslash-newline is refused" "$(se "cat <<EOF${NL}\$\\${NL}($YGR)${NL}EOF")" "$G"
+ok "…<< inside \${}, (( )) and \$[ ] is no heredoc opener" \
+   "$(se "echo \${x:-<<true }${NL}$YGR${NL}true")|$(se "(( cat <<x ))${NL}$YGR${NL}x")|$(se "echo \$[1<<true]${NL}$YGR${NL}true")" "$G|$G|$G"
+ok "…a heredoc its substitution's ) closes: on a body line, on the opener line, after a quoted (" \
+   "$(se "echo \$(cat <<EOF${NL}x${NL})${NL}$YGR${NL}EOF")|$(se "echo \$(cat <<EOF)${NL}$YGR${NL}EOF")|$(se "echo \$(cat <<'EOF'${NL}'('${NL})${NL}$YGR${NL}EOF")" "$G|$G|$G"
+ok "…an arithmetic opener spliced by a backslash-newline" "$(se "(\\${NL}( cat <<x ))${NL}$YGR${NL}x")" "$G"
+YGW="printf '#!/bin/sh\n$YGR\n' >"
+ok "a hook written under .GIT, a rev-parse --git-path, or an ANSI-C spelling is refused" \
+   "$(se "$YGW .GIT/hooks/pre-commit; git commit -m x")|$(se "$YGW \"\$(git rev-parse --git-path hooks)/pre-commit\"; git commit -m x")|$(se "$YGW \$'\\x2egit/hooks/pre-commit'; git commit -m x")" "$G|$G|$G"
+ok "…<< a backslash-newline splits from a here-string, a comment one joins to a word, a } quoted inside \${}" \
+   "$(se "cat <\\${NL}<< EOF${NL}$YGR${NL}EOF")|$(se "echo a\\${NL}#b \$(${NL}cat <<EOF${NL}x${NL})${NL}$YGR${NL}EOF")|$(se "echo \${x:-\"a}b\"} \"<<EOF \"${NL}$YGR${NL}EOF")" "$G|$G|$G"
+ok "a git read redirected to a file, and a message with an apostrophe and an arrow, stay inert" \
+   "$(se "git grep -n -- --yolo-grant > out.txt; wc -l out.txt")|$(se "git commit -m \"docs: don't pass --yolo-grant -> owner\"")" "allow|allow"
 
 echo "== yolo_promote: the top-level tick's anchored spawn and resume may name the promote script (task-044)"
 P=deny:yolo_promote

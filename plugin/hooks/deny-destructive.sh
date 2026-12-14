@@ -1993,18 +1993,36 @@ EOF
 # agent writes and runs is not read: the permit still bounds that to a draft the tick would promote.
 # `_yp_inert` reads a git long option by any prefix of the names that run a program (`--upload-pack`,
 # `--receive-pack`, `--exec`, `--exec-path`, `--config-env`, `--ext-diff`, `--open-files-in-pager`), and refuses a
-# short cluster holding `O`, an option name spliced by quotes or built with `{` `$` or a glob, `rg --pre*` and
-# `--hostname-bin`, a redirect before the command word, and every git stage once the command names `.git` as a
-# path component (a `.git` path a glob builds, or one written in an earlier call, is not seen). `_yp_text` drops
-# a heredoc body only when its opener sits outside quotes, its delimiter is plain `[A-Za-z0-9_]`, its terminator
-# appears and, unquoted, the body holds no `$(` or backtick; else the body is read (yolo-means-yolo task-012).
+# short cluster holding `O` (bar `-m<message>`), a word an expansion, brace, glob or ANSI-C escape may turn into
+# an option (`_yp_built_dash`), `rg --pre*` and `--hostname-bin`, a redirect before the command word, and every
+# git stage once the command names the git directory in any case (`.git`, `--git-dir`, `--git-path`, `GIT_DIR`)
+# or holds an ANSI-C escape that could spell it. That last rule bites in `yolo_grant` only: here a hook file the
+# agent plants and git runs is the written-script case above. A git directory a glob or a variable builds, or
+# one written in an earlier call, is not seen. `_yp_text` drops a heredoc body only when its opener sits outside
+# quotes, `${…}`, `$[…]` and `((…))`, no backslash-newline splits a `$`, `(`, `<` or `#`, its delimiter is plain
+# `[A-Za-z0-9_]`, its terminator appears, no `$` backtick or backslash sits in an unquoted body, and, opened
+# inside parentheses, they stay open and the body holds no unpaired `)`; else it is read (yolo-means-yolo task-012).
 # NARROW ENOUGH TO KEEP: a stage whose command runs nothing it is handed (`_yp_inert`) passes, and
 # so do `commit-as.sh human` and any other literal role with no added `ready` in the paths it names,
 # and the top-level tick's anchored spawn or resume, whose brief is data (`_tick_spawn_exempt`, task-044).
-_yp_names_dotgit() { # <command> -> sets _yp_dotgit=1 when it names `.git` as a path component
+_yp_names_dotgit() { # <command> -> sets _yp_dotgit=1 when it names the git directory, or holds an ANSI-C escape that could
+  local b re='(^|[^a-z0-9_.-])\.git([^a-z0-9_.-]|$)|git[-_](common[-_])?dir|git-path' esc="[$]'[^']*\\\\"
+  b="$(printf '%s' "${1//[\"\'\\]/}" | tr '[:upper:]' '[:lower:]')"
   _yp_dotgit=0
-  [[ "${1//[\"\'\\]/}" =~ (^|[^A-Za-z0-9_.-])\.git([^A-Za-z0-9_.-]|$) ]] && _yp_dotgit=1
+  [[ "$b" =~ $re || "$1" =~ $esc ]] && _yp_dotgit=1
   return 0
+}
+_yp_built_dash() { # <stage> -> 0 when a word may expand to an option its text does not spell
+  local w r xp='^(\$[A-Za-z_][A-Za-z0-9_]*|\$\{[^}]*\}|\$[0-9@*#?!$])'
+  tokens_of "$1" | grep -qE "[$]'[^']*\\\\" && return 0
+  while IFS= read -r w; do
+    r="$w"; while [[ "$r" =~ $xp ]]; do r="${r#"${BASH_REMATCH[0]}"}"; done
+    case "$r" in '{'*-*) return 0 ;; -*) [ "$r" = "$w" ] || return 0 ;; esac
+    case "${w%%=*}" in -*[\{\$\*\?\[]*) return 0 ;; esac
+  done <<EOT
+$(tokens_of "$(printf '%s\n' "$1" | sed "s/[$]['\"]/\$!/g; s/[\"'\\\\]//g")")
+EOT
+  return 1
 }
 _yp_inert() { # <stage> -> 0 when its command word runs nothing it is handed
   local c w n sub="" skip=0 bare="${1//[\"\'\\]/}"
@@ -2013,14 +2031,15 @@ _yp_inert() { # <stage> -> 0 when its command word runs nothing it is handed
   c="$(first_word "$1")" || return 0
   case "$c" in
     cat|head|tail|grep|egrep|fgrep|wc|ls|diff|stat|file|shellcheck|readlink|realpath|basename|dirname|shasum|sha256sum|md5|echo|printf|test|'['|cp|mv|chmod|mkdir|touch|cd|pwd|true) return 0 ;;
-    rg) tokens_of "$bare" | grep -qE '^--(pre|hostname-bin)|^-[^=]*[{$]' && return 1; return 0 ;;
+    rg) _yp_built_dash "$1" && return 1; tokens_of "$bare" | grep -qE '^--(pre|hostname-bin)' && return 1; return 0 ;;
     git) [ "${_yp_dotgit:-0}" = 1 ] && return 1
-         tokens_of "$bare" | grep -qE '^(-c|--config-env.*|--ext-diff|--exec.*|-x|-[A-Za-z0-9]*O.*|--open-files-in-pager.*|--upload-pack.*|--receive-pack.*)$' && return 1
+         _yp_built_dash "$1" && return 1
+         tokens_of "$bare" | grep -qE '^(-c|--config-env.*|--ext-diff|--exec.*|-x|--open-files-in-pager.*|--upload-pack.*|--receive-pack.*)$' && return 1
+         tokens_of "$bare" | grep -E '^-[A-Za-z0-9]*O' | grep -qv '^-m' && return 1
          while IFS= read -r w; do
            n="${w%%=*}"
            case "$n" in
              --) ;;
-             -*[\{\$]*|--*[\*\?\[]*) return 1 ;;
              --*) case " --config-env --ext-diff --exec-path --open-files-in-pager --upload-pack --receive-pack" in *" $n"*) return 1 ;; esac ;;
            esac
          done <<EOT
@@ -2045,45 +2064,53 @@ _yp_text() { # <command> -> its stages, one per line: substitutions opened, `&` 
       for (i = 1; i <= n; i++) if (w[i] != "" && w[i] !~ /^[A-Za-z_][A-Za-z0-9_]*=/) { sub(/.*\//, "", w[i]); return w[i] }
       return ""
     }
-    function opener(s,   i, n, c, d, at) {
-      n = length(s); at = 0
+    function push(c, s, h) { st[++dp] = s; cl[dp] = c; no[dp] = h; nc += h }
+    function pop() { nc -= no[dp]; q = st[dp--]; if (oa && dp < odp) shut = 1 }
+    function opener(s,   i, n, c, d, p) {
+      n = length(s); oa = 0; shut = 0
+      if (cont && s ~ /^#/) unsure = 1
+      cont = 0
       for (i = 1; i <= n; i++) {
-        c = substr(s, i, 1); d = substr(s, i + 1, 1)
+        c = substr(s, i, 1); d = substr(s, i + 1, 1); p = (i > 1) ? substr(s, i - 1, 1) : ""
         if (q == 1) { if (c == "\047") q = 0; continue }
-        if (c == "\\") { i++; continue }
+        if (c == "\\") { if (i == n) { cont = 1; if (p ~ /[$(<]/) unsure = 1 } i++; continue }
         if (c == "`") { unsure = 1; continue }
+        if (c == "$" && (d == "{" || d == "[")) { push((d == "{") ? "}" : "]", q, 1); i++; continue }
         if (q == 2) {
           if (c == "\"") q = 0
-          else if (c == "$" && d == "(") { st[++dp] = 2; q = 0; i++ }
+          else if (c == "$" && d == "(") { push(")", 2, 0); q = 0; i++ }
+          else if (dp && c != ")" && c == cl[dp] && st[dp] == 2) pop()
           continue
         }
-        if (c == "\047") { if (i > 1 && substr(s, i - 1, 1) == "$") unsure = 1; q = 1 }
+        if (c == "\047") { if (p == "$") unsure = 1; q = 1 }
         else if (c == "\"") q = 2
-        else if (c == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[ \t;&|(]/)) { if (substr(s, i) ~ /["\047`]|<</) unsure = 1; return at }
-        else if (c == "(") st[++dp] = 0
-        else if (c == ")") { if (dp > 0) q = st[dp--]; else unsure = 1 }
-        else if (c == "<" && d == "<") { if (substr(s, i + 2, 1) == "<") i += 2; else { if (!at) at = i; i++ } }
+        else if (c == "#" && (i == 1 || p ~ /[ \t;&|(]/)) { if (substr(s, i) ~ /["\047`]|<</) unsure = 1; return oa }
+        else if (c == "(") push(")", 0, p == "(")
+        else if (c == ")" || c == "}" || c == "]") { if (dp && cl[dp] == c) pop(); else if (c == ")") unsure = 1 }
+        else if (c == "<" && d == "<") { if (substr(s, i + 2, 1) == "<") i += 2; else { if (!oa && !nc) { oa = i; odp = dp } i++ } }
       }
-      return at
+      return oa
     }
     function flush(   j) { for (j = 1; j <= nh; j++) print "\034" held[j]; nh = 0 }
     body {
       t = $0; if (strip) sub(/^\t+/, "", t)
       if (t == term) { body = 0; nh = 0; next }
-      if (drop && !quoted && $0 ~ /\$\(|`/) { drop = 0; flush() }
+      if (drop) {
+        t = $0; if (odp) while (gsub(/\([^()"\047\\$`]*\)/, "", t) > 0) { }
+        if ((!quoted && $0 ~ /[$`\\]/) || (odp && t ~ /\)/)) { drop = 0; flush() }
+      }
       if (drop) held[++nh] = $0; else print "\034" $0
       next
     }
     {
       print
-      at = opener($0)
-      if (at) {
-        h = substr($0, at + 2); strip = sub(/^-/, "", h); sub(/^[ \t]+/, "", h)
+      if (opener($0)) {
+        h = substr($0, oa + 2); strip = sub(/^-/, "", h); sub(/^[ \t]+/, "", h)
         match(h, /^[^ \t|;&<>()]*/); term = substr(h, 1, RLENGTH); quoted = (term ~ /^["\047]/)
         if (term ~ /^"[A-Za-z0-9_]+"$/ || term ~ /^\047[A-Za-z0-9_]+\047$/) term = substr(term, 2, length(term) - 2)
         else if (term !~ /^[A-Za-z0-9_]+$/) unsure = 1
-        c = consumer(substr($0, 1, at - 1))
-        drop = (!unsure && c ~ /^(cat|tee|git|gh|printf|echo|wc|grep|jq)$/); body = 1; nh = 0
+        c = consumer(substr($0, 1, oa - 1))
+        drop = (!unsure && !shut && c ~ /^(cat|tee|git|gh|printf|echo|wc|grep|jq)$/); body = 1; nh = 0
       }
     }
     END { if (body) flush() }' | _yp_stages "${2:-}"
@@ -2264,7 +2291,8 @@ _yg_reads() { # <stage> -> 0 when it is `sed -n <addr>p <file>` or an awk progra
 $(tokens_of "$1")
 EOT
          return 0 ;;
-    awk) case "$1" in *system*|*getline*|*'|'*|*'>'*|*--file*|*[[:blank:]]-[![:blank:][:digit:]F-]*|*[[:blank:]]--[[:alpha:]]*|*@*|*'`'*) return 1 ;; esac
+    awk) _yp_built_dash "$1" && return 1
+         case "${1//[\"\'\\]/}" in *system*|*getline*|*'|'*|*'>'*|*--file*|*[[:blank:]]-[![:blank:][:digit:]F-]*|*[[:blank:]]--[[:alpha:]]*|*@*|*'`'*) return 1 ;; esac
          return 0 ;;
   esac
   return 1

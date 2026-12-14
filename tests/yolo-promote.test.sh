@@ -333,6 +333,13 @@ ok "a cat heredoc whose unquoted body substitutes it -> deny" "$(SEV "cat <<EOF$
 ok "quoted text that looks like a heredoc opener -> deny" "$(SEV "echo '<<true'${NL}$RUN${NL}true")" "$YD"
 ok "a heredoc delimiter holding - -> deny"             "$(SEV "cat <<E-F${NL}x${NL}E-F${NL}$RUN${NL}E")" "$YD"
 ok "a heredoc whose terminator never appears -> deny"  "$(SEV "cat <<EOF${NL}x${NL}$RUN")" "$YD"
+BU="{--upl='$RUN',}"
+ok "an option an ANSI-C quote or a brace word builds -> deny" "$(SEV "git fetch \$'--upl'='$RUN' origin")|$(SEV "git fetch $BU origin")" "$YD|$YD"
+ok "a heredoc substitution spliced by a backslash-newline -> deny" "$(SEV "cat <<EOF${NL}\$\\${NL}($RUN)${NL}EOF")" "$YD"
+ok "<< inside \${} or (( )) -> deny"                   "$(SEV "echo \${x:-<<true }${NL}$RUN${NL}true")|$(SEV "(( cat <<x ))${NL}$RUN${NL}x")" "$YD|$YD"
+ok "a heredoc its substitution's ) closes -> deny"    "$(SEV "echo \$(cat <<EOF${NL}x${NL})${NL}$RUN${NL}EOF")|$(SEV "echo \$(cat <<EOF)${NL}$RUN${NL}EOF")" "$YD|$YD"
+ok "a commit message heredoc in a substitution, with paired parentheses -> allow" \
+   "$(SEV "git commit -m \"\$(cat <<'EOF'${NL}fix(hooks): commit-as.sh project-manager (see yolo-promote.sh)${NL}EOF${NL})\"")" allow
 sed -i.bak 's/^status: draft$/status: ready/' "$B/$T"; rm -f "$B/$T.bak"
 FORGE="bash $CA project-manager m --stage -- $T"
 ok "a role agent's commit-as.sh project-manager with a ready -> deny" "$(verdict "$PN:software-engineer" "" "$FORGE")" deny:yolo_promote
