@@ -438,23 +438,25 @@ Skip another owner's project: core gate 3.
      merge-eligible. Mark each PR you defer with
      `${CLAUDE_PLUGIN_ROOT}/scripts/step4-hold.sh set quota <org>/<repo>#<n>`, which
      `tick-delta.sh check` retries after 60 minutes; any `review-next.sh` answer but an unread hold clears it.
-   - **Dispatching the QA round: the record comes first.** Run
-     `${CLAUDE_PLUGIN_ROOT}/scripts/qa-dispatch.sh mint --repo <org>/<repo> --pr <n> --head <sha>`.
-     It records the dispatch (PR, head, `loopd:qa-reviewer`, the nonce's sha256 only) under
-     the bundle's ignored `.loopd/.qa-dispatch/`, and prints the nonce. Put the nonce in the
-     `qa-reviewer`'s brief as `## QA dispatch` → `dispatch: <nonce>` and **nowhere else** —
-     not the task document, not a PR comment, not the tick summary. The same record is what
-     makes the next tick answer `hold` instead of dispatching a second QA at that head, and
-     what lets a verdict under the PR author's own login count (`SCHEMA.md` clause 8).
+   - **Dispatching the QA round: the record comes first.** No directory at the task's
+     recorded `worktree:` ⇒ no mint, no spawn, one tick-summary line:
+     `no QA: <task>: no worktree`. Else run
+     `${CLAUDE_PLUGIN_ROOT}/scripts/qa-dispatch.sh mint --repo <org>/<repo> --pr <n> --head <sha>`
+     and put the nonce it prints in the brief as `## QA dispatch` → `dispatch: <nonce>` and
+     **nowhere else**. Its record holds the next tick at that head and is what `SCHEMA.md`
+     clause 8 reads.
      The brief also names the task's `project.md` path, whose `acknowledged_decisions:` the
-     reviewer reads beside `answered_questions`.
-     Then record its session id: `qa-dispatch.sh session … --session <full id>`, same flags.
-     Say in the tick summary that you dispatched it and why.
+     reviewer reads beside `answered_questions`. Every fresh spawn of this step is step 3's
+     line, run from the task's `worktree:`; this one:
+     `cd <worktree> && claude --bg --agent loopd:qa-reviewer --permission-mode auto --add-dir <bundle root> --model <alias> --effort <level> '<the whole brief>' < /dev/null`
+     The `cd` only arms the deny hook: the brief says write nothing there and review the PR
+     diff unless `HEAD` is `<sha>`. Then record its session id
+     (`qa-dispatch.sh session … --session <full id>`, same flags) and say why in the tick summary.
    - **Fallback when none is configured — a SETUP decision, made once, not this.** If the
      repo runs **no** external reviewer at all, `qa-reviewer` is simply the independent
      verifier (`SCHEMA.md`) and dispatching it needs no permission. That question is
      answered from the repo's configuration, **never from exit 3**. Dispatch the
-     `qa-reviewer` (its own fresh context; mint its nonce first, as above) — its brief carrying
+     `qa-reviewer` (its own fresh context; mint and spawn it as above) — its brief carrying
      `${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-brief.sh <task-path>`'s output unchanged, as
      step 3's does, so its `## Signature` names the bundle — to verify the PR against the task's
      `acceptance_criteria` and real CI/test results. Counts toward the concurrency
