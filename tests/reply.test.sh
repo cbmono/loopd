@@ -329,6 +329,12 @@ for kind in answered removed renumbered reworded; do
 done
 render
 ok "…a mismatch re-renders its row with that verdict" "$(grep -c ' · queued ok mismatch: reply ok again$' "$B/$AB_AWAITING")" 1
+lockfix lk-expired; ticklock; run "$B" "ok $d1"
+sed -i.bak 's/"ts": "[^"]*"/"ts": "2020-01-01T00:00:00Z"/' "$B/$AB_QUEUE" && rm -f "$B/$AB_QUEUE.bak"; out="$(consume)"; render
+ok "an expired queued ok keeps its row, marked expired" "$(cut -d' ' -f2 <<<"$out")|$(grep -c ' D1: .* · queued ok expired: reply ok again$' "$B/$AB_AWAITING")" "expired|1"
+run "$B" "ok $d1"; qid="$(sed -n 's/.*"id": "\(ok-[0-9a-f]*\)".*/\1/p' "$B/$AB_QUEUE" | tail -n1)"
+printf '{"id": "%s", "verdict": "claimed", "at": "2026-12-14T00:00:00Z"}\n' "$qid" >> "$B/$AB_QUEUE_LEDGER"; out="$(consume)"; render
+ok "…an interrupted one too"                   "$(cut -d' ' -f2 <<<"$out")|$(grep -c ' D1: .* · queued ok interrupted: reply ok again$' "$B/$AB_AWAITING")" "interrupted|1"
 lockfix lk-stale; mkdir -p "$B/$AB_DIR"; : > "$B/$AB_LOCK"
 ok "fixture: the lock reads neither free, live nor closed" "$(odd "$(lstat)")" yes
 run "$B" "ok $d1; prom $a"
@@ -391,6 +397,10 @@ render; g="$(awk -F'\t' '$2 == "review" && $3 ~ /pull\/825$/ { print $1 }' "$B/$
 awk -F'\t' -v OFS='\t' -v g="$g" '$1 == g { $1 = 686 } { print }' "$B/$AB_ROW_IDS/map" > "$TMP/map" && mv "$TMP/map" "$B/$AB_ROW_IDS/map"
 sed "s/ #$g — / #686 — /" "$B/$AB_AWAITING" > "$TMP/aw" && mv "$TMP/aw" "$B/$AB_AWAITING"
 ok "fixture: two gate-file review rows, one replayed as #686" "$(grep -c 'pull/82[56]' "$B/$AB_AWAITING")|$(grep -c ' #686 — ' "$B/$AB_AWAITING")" "2|1"
+run "$B" "ok all"
+ok "ok all signs no gate-file row: one skipped line" "$(grep -c '	ok	skipped: 2 gate-file review rows; each signs off by its own id$' <<<"$OUT")|$(cut -f4 "$B/$AB_GATE_MERGES/example-user-007_loopd_825" | grep -c .)" "1|0"
+run "$B" "ok 1-999"
+ok "…nor does a range"                         "$(grep -c 'skipped: 2 gate-file' <<<"$OUT")|$(cat "$B/$AB_GATE_MERGES"/* | cut -f4 | grep -c .)" "1|0"
 XPATH="$TMP/slp:$TMP/bin"; bash "$LOCK" acquire --instance "$B" >/dev/null 2>&1; c0="$(commits "$B")"
 run "$B" "ok 686"
 ok "ok 686 during a live tick: signed, no lock read, no wait" "$RC|$(row 686)|$(grep -c '^lock:' <<<"$OUT")|$(count sleep.log)|$(grep -c 'no document' <<<"$OUT")" "0|ok | ok|0|0|0"

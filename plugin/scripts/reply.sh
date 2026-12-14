@@ -292,7 +292,9 @@ for k in ${T_id[@]+"${!T_id[@]}"}; do
   doc="$inst${T_path[$k]}"
   case "${T_verb[$k]}" in
     ans) [ "$aao" = 1 ] || { T_st[$k]=handed; fb_ans="$fb_ans ${T_id[$k]}"; continue; } ;;
-    ok) case "${T_path[$k]}" in https://*) sign_off "$k"; continue ;; esac
+    ok) case "${T_path[$k]}" in
+          https://*) if [ "${I_kind[${T_item[$k]}]}" = single ]; then sign_off "$k"; else T_st[$k]=gskip; fi; continue ;;
+        esac
         d_gate
         case "$d_mode" in queue) queue_ok "$k"; continue ;; refused) T_st[$k]=dref; continue ;; esac ;;
   esac
@@ -415,12 +417,13 @@ for ii in "${!I_text[@]}"; do
     emit "$names" ok "refused: $d_refused"
   fi
   [ -z "${I_fixed[$ii]}" ] || emit "${I_text[$ii]}" "$v" "${I_fixed[$ii]}"
-  okn=0; qn=0
+  okn=0; qn=0; gn=0
   for k in ${T_id[@]+"${!T_id[@]}"}; do
     [ "${T_item[$k]}" = "$ii" ] || continue
     st="${T_st[$k]}"; case "$st" in ""|pending*) st="refused: not written" ;; esac
     case "$st" in
       handed|none|dref) ;;
+      gskip) gn=$((gn + 1)) ;;
       ok|queued) if [ "${I_kind[$ii]}" != range ]; then emit "${T_id[$k]}" "$v" "$st"
                  elif [ "$st" = ok ]; then okn=$((okn + 1)); else qn=$((qn + 1)); fi ;;
       *) emit "${T_id[$k]}" "$v" "$st" ;;
@@ -429,6 +432,7 @@ for ii in "${!I_text[@]}"; do
   done
   [ "$okn" -eq 0 ] || emit "${I_text[$ii]}" "$v" "ok ($okn rows)"
   [ "$qn" -eq 0 ] || emit "${I_text[$ii]}" "$v" "queued ($qn rows)"
+  [ "$gn" -eq 0 ] || emit "${I_text[$ii]}" "$v" "skipped: $gn gate-file review rows; each signs off by its own id"
 done
 fallback "$fb_ans"
 [ -z "$push_note" ] || echo "$push_note"

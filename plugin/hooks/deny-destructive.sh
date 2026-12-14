@@ -1957,6 +1957,11 @@ _tick_spawn_exempt() { # <cmd> -> 0 when the top-level tick runs the anchored st
   [ ! -f "$pd/instance.config.json" ] && _marked_worktree "$pd"
 }
 
+_wq_human() { # <stage, redirects removed> -> 0 when a web-queue.sh in it precedes no read-only subcommand, or it carries --ok
+  tokens_of "$1" | awk 'p { if ($0 !~ /^(consume|pending|status|oks)$/) h = 1; p = 0 }
+    { n = $0; sub(/.*\//, "", n) } n == "web-queue.sh" { p = 1 } $0 == "--ok" { h = 1 }
+    END { exit !(h || p) }'
+}
 rule_agent_commits_as_human() {
   agent_type_refused --tick || return 1
   _load_human_scripts
@@ -1964,17 +1969,16 @@ rule_agent_commits_as_human() {
   for s in $HUMAN_SCRIPTS commit-as.sh web-queue.sh; do case "$1" in *"$s"*) hit=1 ;; esac; done
   [ -n "$hit" ] || return 1
   _tick_spawn_exempt "$1" && return 1
-  for s in $HUMAN_SCRIPTS; do names="$names\`$s\`, "; done
   hs="$HUMAN_SCRIPTS"
   while IFS= read -r stage; do
     [ -n "$stage" ] || continue
     HUMAN_SCRIPTS="$hs"
-    tokens_of "$stage" | awk 'p { if ($0 !~ /^(consume|pending|status|oks)$/) h = 1; p = 0 }
-      { n = $0; sub(/.*\//, "", n) } n == "web-queue.sh" { p = 1 } $0 == "--ok" { h = 1 }
-      END { exit !(h || p) }' && HUMAN_SCRIPTS="$hs web-queue.sh"
+    _wq_human "$(_push_unredirect "$stage")" || _wq_human "$(_push_unredirect "$(_push_unquote "$stage")")" &&
+      HUMAN_SCRIPTS="$hs web-queue.sh"
     c="$(first_word "$stage")" || continue
     _human_script "$c" || case "$c" in commit-as.sh|bash|sh|zsh|dash|ksh|source|.|eval|claude) ;; *) continue ;; esac
     if _runs_as_human "$c" "$stage"; then
+      for s in $HUMAN_SCRIPTS; do names="$names\`$s\`, "; done
       printf '%s`commit-as.sh human` commit under the human'"'"'s name, and promotion and answers are the human'"'"'s, so a session with an `agent_type` may not run them. Leave it to the main thread: the human types `prom` or `/loopd:answer`, or runs the script in their own terminal. Commit your own work as your role: `commit-as.sh <role>`.' "${names:+${names%, } and }"
       return 0
     fi

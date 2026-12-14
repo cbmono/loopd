@@ -213,6 +213,12 @@ def entries():
     return [d for i, d in map(ident, lines(QUEUE)) if i]
 
 
+def keyed(rec, d):
+    if isinstance(d, dict) and d.get("type") == "ok" and isinstance(d.get("task"), str) and isinstance(d.get("q"), str):
+        rec.update(task=d["task"], q=d["q"])
+    return rec
+
+
 if cmd == "append":
     if not (LOGIN.fullmatch(frm) or frm == "<unknown>"):
         say("web-queue: --from takes this clone's login", 2)
@@ -357,9 +363,10 @@ with lock(".consume.lock", False):
     # A claim with no verdict is an entry a killed consumer may have half-run: it is closed
     # as interrupted, never re-run — the page offers to send it again, and the task
     # document refuses what already landed.
+    queued = {d["id"]: d for d in entries()}
     for i, v in list(done.items()):
         if v == "claimed":
-            append_line(LEDGER, {"id": i, "verdict": "interrupted", "at": iso(now())})
+            append_line(LEDGER, keyed({"id": i, "verdict": "interrupted", "at": iso(now())}, queued.get(i)))
             done[i] = "interrupted"
             print("%s interrupted" % i)
     t0, win = now(), datetime.timedelta(hours=int(window))
@@ -377,10 +384,7 @@ with lock(".consume.lock", False):
         if not verdict:
             append_line(LEDGER, {"id": e["id"], "verdict": "claimed", "at": iso(now())})
             verdict = handle(e, raw.get("from", ""))
-        rec = {"id": raw["id"], "verdict": verdict, "at": iso(now())}
-        if e and e["type"] == "ok":
-            rec.update(task=e["task"], q=e["q"])
-        append_line(LEDGER, rec)
+        append_line(LEDGER, keyed({"id": raw["id"], "verdict": verdict, "at": iso(now())}, raw))
         done[raw["id"]] = verdict
         print("%s %s" % (raw["id"], verdict))
     if os.path.exists(QUEUE):

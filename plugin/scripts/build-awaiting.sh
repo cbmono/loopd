@@ -51,7 +51,7 @@
 # `(recommended: ok)`: the D<n> is the recommendation, and ` --- ok` takes it. None renders
 # where `well-specified.sh --info-only` says the project's D<n> are information (yolo). An `ok`
 # reply.sh queued (web-queue.sh oks) marks it `ok queued`, out of the all-at-once line, until
-# the next tick's consume; a `mismatch`, `refused` or `failed` verdict then marks it with that.
+# the next tick's consume; a verdict other than `saved` or `replaced` then marks it with that.
 # A second `👀 review` row, one per gate-file PR the tick merged, links the PR and lasts until
 # an update changes the running plugin's VERSION or the owner's `ok` signs its mark; it has no reply token.
 #
@@ -754,7 +754,7 @@ EOF
       okq="$(awk -F'\t' -v t="${pm#"$inst"/}" -v q="${e%%:*}" '$1 == t && $2 == q { print $3 }' <<<"$oks")"
       case "$okq" in
         pending) okq=' · ok queued: the next tick applies it' ;;
-        mismatch|refused|failed) okq=" · queued ok $okq: reply ok again" ;;
+        mismatch|refused|failed|expired|interrupted|invalid) okq=" · queued ok $okq: reply ok again" ;;
         *) okq="" ;;
       esac
       add "👀" review "${e%%:*}" "$(title_of "$pm")" "${pm#"$inst"}" "$e (recommended: ok)$okq"
@@ -781,7 +781,7 @@ EOF
 done
 
 # A `👀 review` row per gate-file PR the tick merged (tick-merge-mark.sh's AB_GATE_MERGES mark),
-# while the plugin that merged it is the one running. It carries no D<n> and takes no reply.
+# while the plugin that merged it is the one running. It carries no D<n>; a single-id `ok` signs its mark (reply.sh).
 gate_ver="$(head -n1 "$HERE/../VERSION" 2>/dev/null | tr -cd '0-9A-Za-z.-')"
 for m in "$inst/$AB_GATE_MERGES"/*; do
   [ -f "$m" ] && IFS=$'\t' read -r gurl ghead gver gsigned < "$m" || continue
