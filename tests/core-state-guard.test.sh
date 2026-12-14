@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # core-state-guard.test.sh — the core.state timing guard: the median of 20 `question-sweep.sh` runs, a shadowed
 # reader of every live task, on the committed synthetic bundle tests/fixtures/bundle/ with core.state off,
-# against 20 with it at shadow, run in alternation, each after the last run's detached batch is done, may rise
-# 15 percent of the off median or less (task-005 Q21: the seam's cost scales with the runner). Prints both medians. Needs a Python 3.15 (plugin/scripts/loopd-python)
+# against 20 with it at shadow, run in alternation, each after the last run's detached batch is done: the median of
+# the 20 per-pair shadow-minus-off differences may be 15 percent of the off median or less (task-005 Q21: the seam's
+# cost scales with the runner; task-055 D253: paired). Prints both medians. Needs a Python 3.15 (plugin/scripts/loopd-python)
 # for the clock: without one it prints a SKIP line locally and fails in CI.
 # serial — a timing measurement, run beside no other harness.
 set -uo pipefail
@@ -47,12 +48,15 @@ for _ in range(20):
                 break
             time.sleep(0.05)
 before, after = statistics.median(runs["off"]), statistics.median(runs["shadow"])
-print(round(before), round(after), f"{after - before:+.1f}", len(answers))
+paired = statistics.median(s - o for o, s in zip(runs["off"], runs["shadow"]))
+print(round(before), round(after), f"{paired:+.1f}", len(answers))
 PY
 )"
 read -r before after rise answers <<<"$out"
 ok "40 sweeps ran, and off and shadow printed one answer" "$answers" 1
-echo "        question-sweep.sh: median ${before} ms off, ${after} ms shadow (${rise} ms, $("$PY" -c "print(f'{100 * $rise / $before:+.1f}')") percent), 20 runs each"
-ok "the shadow median rises 15 percent of the off median or less" "$("$PY" -c "print('yes' if $rise <= 0.15 * $before else 'no')")" yes
+echo "        question-sweep.sh: median ${before} ms off, ${after} ms shadow, paired median ${rise} ms ($("$PY" -c "print(f'{100 * $rise / $before:+.1f}')") percent), 20 pairs"
+# Two medians taken apart failed once at +15.7 percent against a usual +7.4 to +11.6 (task-055): runner load
+# that lands on a few runs moves one arm's median alone. Each pair runs back to back, so load shared by a pair cancels.
+ok "the paired shadow-minus-off median is 15 percent of the off median or less" "$("$PY" -c "print('yes' if $rise <= 0.15 * $before else 'no')")" yes
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]
