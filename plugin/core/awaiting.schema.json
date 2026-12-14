@@ -7,6 +7,7 @@
     "written_at": {},
     "renderer": {},
     "rendered": {},
+    "shown": {"$comment": "the block needs-you-block.sh last printed, when it is not rendered: --extra items in, answered rows out; the pane draws it"},
     "all_at_once": {},
     "rows": {
       "type": "array",

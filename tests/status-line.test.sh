@@ -288,7 +288,7 @@ ok "the theme's basic tier is asked for by name" "$(grep -c 'ab_theme "\$use_col
 ok "…and this file builds no escape of its own"  "$(grep -v '^[[:space:]]*#' "$SL" | grep -c '033' | tr -d ' ')" 0
 NT="$TMP/no-theme"; mkdir -p "$NT"
 cp "$SL" "$REPO/plugin/scripts/bundle-paths.sh" "$REPO/plugin/scripts/counts.sh" "$NT/"
-mkdir -p "$NT/lib"; cp "$REPO/plugin/scripts/lib/tick-ledger.sh" "$NT/lib/"
+mkdir -p "$NT/lib"; cp "$REPO/plugin/scripts/lib/tick-ledger.sh" "$REPO/plugin/scripts/lib/owner-rule.awk" "$NT/lib/"
 # Its own cache: this copy has no agent-sessions.sh, so it caches `agents ?` for $INST.
 ok "an unsourceable theme means no colour, never no line" \
    "$(XDG_CACHE_HOME="$TMP/nt-cache" SENTINEL="$SENTINEL" PATH="$BIN:$PATH" bash "$NT/status-line.sh" --instance "$INST" --color always </dev/null 2>/dev/null)" \
@@ -416,7 +416,7 @@ ok "a lock naming an idle session (a lingering lock) ⇒ tick_working 0" "$(J 'd
 rm -f "$S/$AB_LOCK"
 ok "written_at is a UTC stamp" "$(J 'd["written_at"]' | grep -cE '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$')" 1
 ok "the keys are exactly the contract" "$(J '",".join(sorted(d))')" \
-   "in_progress,in_review,in_session_agents,need_you,plugin_version,queue,sessions,task_sessions,task_status,written_at"
+   "in_progress,in_review,in_session_agents,need_you,plugin_version,queue,sessions,task_owner,task_sessions,task_status,written_at"
 ok "plugin_version is the plugin's own VERSION" "$(J 'd["plugin_version"]')" "$(cat "$REPO/plugin/VERSION")"
 # A copy of the plugin, so its VERSION can differ, be junk or be gone without touching the checkout.
 mkdir -p "$TMP/plug" && cp -R "$REPO/plugin/scripts" "$REPO/plugin/.claude-plugin" "$TMP/plug/"
@@ -430,7 +430,7 @@ done
 rm -f "$TMP/plug/VERSION"; alt
 ok "no VERSION ⇒ the key is omitted" "$(J '"plugin_version" in d')" False
 ok "…and the rest of the contract is unchanged" "$(J '",".join(sorted(d))')" \
-   "in_progress,in_review,in_session_agents,need_you,queue,sessions,task_sessions,task_status,written_at"
+   "in_progress,in_review,in_session_agents,need_you,queue,sessions,task_owner,task_sessions,task_status,written_at"
 ok "a checkout has no plugin data dir ⇒ no latest_version" "$(J '"latest_version" in d')" False
 # An install's shape, so the data dir check-template-version.sh writes is where counts.sh looks.
 INST_V="$TMP/plugins/cache/mkt/loopd/9.8.7"; LATEST="$TMP/plugins/data/loopd-mkt/latest-version"
@@ -443,7 +443,7 @@ printf '9.9.0\n' > "$LATEST"; inst
 ok "latest_version is the data dir's latest-version" "$(J 'd.get("latest_version")')" 9.9.0
 ok "…beside plugin_version" "$(J 'd.get("plugin_version")')" 9.8.7
 ok "…and the keys are the contract plus the two versions" "$(J '",".join(sorted(d))')" \
-   "in_progress,in_review,in_session_agents,latest_version,need_you,plugin_version,queue,sessions,task_sessions,task_status,written_at"
+   "in_progress,in_review,in_session_agents,latest_version,need_you,plugin_version,queue,sessions,task_owner,task_sessions,task_status,written_at"
 printf '9.9\n' > "$LATEST"; inst
 ok "a latest-version that is not x.y.z ⇒ omitted, the file still JSON" "$(J '"latest_version" in d')" False
 ok "no AWAITING text and no task title reaches it (planted sentinel)" "$(grep -c "$SENT" "$CJ" | tr -d ' ')" 0
@@ -473,6 +473,50 @@ D="$TMP/q2"; mk "$D"; rm -f "$D"/projects/proj-a/tasks/task-005.md
 ok "0 in review hides the segment, as the line's other zero-is-quiet segments" \
    "$(plain "$D" | grep -c 'in review' | tr -d ' ')" 0
 ok "…and a ? in review still shows, in pink" "$(sgr_of "$(run --instance "$TMP/d4" --color always)" '? in review')" 95
+
+echo
+echo "== 15. another owner's task: this clone's count and the rest by name, by counts.sh's one rule =="
+task() { mkdir -p "$1/projects/$2/tasks"; printf -- '---\nstatus: in-progress\n%s---\n' "${4:+owner: $4
+}" > "$1/projects/$2/tasks/$3.md"; }
+proj() { mkdir -p "$1/projects/$2"; printf -- '---\ntype: Project\n%s---\n' "${3:+owner: $3
+}" > "$1/projects/$2/project.md"; }
+O="$TMP/own"; mkdir -p "$O/$AB_DIR"; printf '{ "ownerGithubUser": "example-user-007" }\n' > "$O/instance.config.json"
+proj "$O" mine example-user-007; task "$O" mine task-001
+proj "$O" theirs example-user-008; task "$O" theirs task-001
+PANE_OWNERS="$(sed -n 's/^const OWNER_COUNTS = //p' "$REPO/plugin/hooks/tests/pane.test.ts")"
+want() { python3 -c 'import json, sys; d = json.loads(sys.argv[1]); print(eval(sys.argv[2], {"d": d}))' "$PANE_OWNERS" "$1"; }
+ok "the bar counts this clone's task and names the other owner's, as OWNER_COUNTS in pane.test.ts" \
+   "$(plain "$O")" "loopd · $(want 'd["bar"]') · 0 working · 0 idle · 0 dead · last tick ?"
+CJ="$O/$AB_COUNTS"
+ok "counts.json carries the fields the pane draws that from" \
+   "$(J '[d[k] for k in ("in_progress", "in_review", "task_status", "task_owner")]')" \
+   "$(want '[d[k] for k in ("in_progress", "in_review", "task_status", "task_owner")]')"
+task "$O" theirs task-002; sed -i.bak 's/in-progress/in-review/' "$O/projects/theirs/tasks/task-002.md"
+ok "a section holding only another owner's task still shows, at 0" \
+   "$(plain "$O")" "loopd · 1 in progress (+1 by @example-user-008) · 0 in review (+1 by @example-user-008) · 0 working · 0 idle · 0 dead · last tick ?"
+
+# The rule is task-owner.sh's four steps: every verdict below is compared with that script's.
+P="$TMP/parity"; mkdir -p "$P/$AB_DIR"
+proj "$P" a example-user-007; task "$P" a t1; task "$P" a t2 example-user-008; task "$P" a t3 '"EXAMPLE-USER-007"'
+proj "$P" b example-user-008; task "$P" b t1; task "$P" b t2 example-user-007
+proj "$P" c;                  task "$P" c t1; task "$P" c t2 example-user-007; task "$P" c t3 'not a login'
+task "$P" d t1
+printf -- '---\nstatus: in-progress\nowner:\nowner: example-user-007\n---\n' > "$P/projects/b/tasks/t3.md"
+mkdir -p "$P/projects/e/tasks" "$P/projects/f/tasks"; : > "$P/projects/e/project.md"; printf -- '---\n' > "$P/projects/f/project.md"
+task "$P" e t1; task "$P" f t1
+by_counts() { ( . "$CS"; PATH="$BIN:$PATH" ab_counts "$1"
+  printf '%s' "$CNT_STATUS" | while IFS=$'\t' read -r _ t; do
+    case "$CNT_OWNERS" in *$'\t'"$t"$'\n'*) echo "${t//\"/} other" ;; *) echo "${t//\"/} mine" ;; esac; done ) | sort; }
+by_script() { ( cd "$1" && for t in projects/*/tasks/*.md; do
+  if bash "$REPO/plugin/scripts/task-owner.sh" "$t" >/dev/null 2>&1; then echo "$t mine"; else echo "$t other"; fi; done ) | sort; }
+for cfg in '{ "defaultOwner": "example-user-008" }|{ "ownerGithubUser": "Example-User-007" }' '{ "ownerGithubUser": "example-user-008" }|' '{}|' '{ "ownerGithubUser": "not a login" }|'; do
+  printf '%s\n' "${cfg%%|*}" > "$P/instance.config.json"; rm -f "$P/instance.config.local.json"
+  [ -z "${cfg#*|}" ] || printf '%s\n' "${cfg#*|}" > "$P/instance.config.local.json"
+  ok "counts.sh's verdicts are task-owner.sh's: $cfg" "$(by_counts "$P" | cksum)" "$(by_script "$P" | cksum)"
+done
+printf '{ "defaultOwner": "example-user-008" }\n' > "$P/instance.config.json"; printf '{ "ownerGithubUser": "example-user-007" }\n' > "$P/instance.config.local.json"
+ok "…and both directions are in the fixture: four tasks this clone's, eight not" "$(by_script "$P" | awk '{ n[$2]++ } END { print n["mine"], n["other"] }')" "4 8"
+ok "an owner it cannot read, or a project.md task-owner.sh refuses, is another owner, unnamed, never this clone's" "$(plain "$P" | grep -o '4 in progress ([^)]*)')" "4 in progress (+5 by @example-user-008, +3 by another owner)"
 
 printf '\npass=%d fail=%d skip=%d\n' "$pass" "$fail" "$skip"
 [ "$fail" -eq 0 ]
