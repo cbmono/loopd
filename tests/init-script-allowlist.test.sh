@@ -278,11 +278,17 @@ echo "== 17. a script-rules.sh report far past a pipe buffer does not kill the s
 # Cause of the intermittent `stamp exits 0 got 1` (task-055): 1e read the root line with an awk
 # that exits at its first match, behind a printf of the whole report; under pipefail the printf's
 # SIGPIPE (141 here, EPIPE and 1 on a CI runner) aborted the stamp whenever the report outran awk.
-I="$TMP/i17"; L="$I/.claude/settings.local.json"; BIG=(); PAD="$(printf '%04000d' 0)"
-for i in $(seq 1 25); do BIG+=("Bash($MK/0.0.$i/scripts/s$PAD.sh *)"); done
-mkfile "$L" "${BIG[@]}"; stamp "$MK/9.9.9" "$I"; rc=$?
-ok "stamp exits 0 over 100 KB of stale rules" "$rc" 0
-ok "…removes every one, one line each" "$(allow "$L" | grep -cF "$MK/0.0." | tr -d ' ')/$(grep -c "^  removed Bash($MK/0\.0\." "$TMP/out" | tr -d ' ')" 0/25
+# The report must pass awk's read plus a 64 KB pipe (about 128 KB) while the allow list, one
+# environment string inside the stamp, stays under Linux's 128 KB: a deep logical root makes the
+# 61 wanted rules carry about 50 KB of it.
+D17="$TMP/d17"; for s in 1 2 3; do D17="$D17/$(printf "s$s%0198d" 0)"; done
+mkdir -p "$D17"; ln -s "$TMP/home/.claude/plugins" "$D17/plugins"; LG17="$D17/plugins/cache/mk/${PN}"
+I="$TMP/i17"; L="$I/.claude/settings.local.json"; BIG=(); PAD="$(printf '%03300d' 0)"
+for i in $(seq 1 28); do BIG+=("Bash($LG17/0.0.$i/scripts/s$PAD.sh *)"); done
+mkfile "$L" "${BIG[@]}"; stamp "$LG17/9.9.9" "$I"; rc=$?
+ok "stamp exits 0 over a report past 128 KB" "$rc" 0
+ok "…removes every stale rule, one line each" "$(allow "$L" | grep -cF "$LG17/0.0." | tr -d ' ')/$(grep -c "^  removed Bash($LG17/0\.0\." "$TMP/out" | tr -d ' ')" 0/28
+ok "…and writes every wanted rule on the deep root" "$(allow "$L" | grep -cF "Bash($LG17/9.9.9/scripts/" | tr -d ' ')" "$N_RO"
 fi
 
 echo
