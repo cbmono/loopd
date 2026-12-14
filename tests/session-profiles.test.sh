@@ -223,10 +223,11 @@ ok "no newer session: yet: a second spawn is refused" "$(fr "$P11"):$(grep -c 'f
 echo "== a spawn the host refuses: step 3's entry, the status kept, no retry until answered =="
 S3="$REPO/plugin/tick-steps/step-3-dispatch.md"
 cell() { printf '%s' "$1" | awk -F' [|] ' -v n="$2" '{ gsub(/^[[:space:]]*[|] | [|][[:space:]]*$/, ""); print $n }' | sed 's/^`//; s/`$//'; }
-tpl="$(sed -n 's/^[[:space:]]*\(Q<n>: dispatch refused: .*\)$/\1/p' "$S3" | head -n 1)"; trust="$(grep -F '| `Workspace not trusted` |' "$S3")"
+tpl="$(sed -n 's/^[[:space:]]*\(Q<n>: dispatch refused: .*\)$/\1/p' "$S3")"; trust="$(grep -F '| `Workspace not trusted` |' "$S3")"
 want="${tpl//<n>/1}"; want="${want//<which>/$(cell "$trust" 2)}"; want="${want//<remedy>/$(cell "$trust" 3)}"
-printf 'Error: Workspace not trusted.\nRun claude in "%s" first --- then retry\n' "$TMP/wt" > "$TMP/refusal.txt"
+printf '%s\n' "${want#Q1: }" > "$TMP/refusal.txt"; printf 'Error: Workspace not trusted.\n' > "$TMP/raw.txt"
 entries() { bash "$SC/fold-answers.sh" --list "$1" open_questions | grep -F 'dispatch refused:'; }
+ok "--refused takes step 3's entry, never the raw refusal" "$(fr "$P11" --refused "$TMP/raw.txt"):$(grep -c 'dispatch refused' "$P11")" ":2:0"
 ok "--refused files one entry" "$(fr "$P11" --refused "$TMP/refusal.txt")" "refused Q1:0"
 ok "…which is step 3's workspace-trust entry, word for word" "$(entries "$P11")" "$want"
 ok "…with its question block" "$(grep -c '^### Q1$' "$P11"):$(grep -c '^Recommendation: done$' "$P11")" "1:1"

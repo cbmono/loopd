@@ -10,7 +10,7 @@
 #   park-session.sh note <task-doc>                          the `parked:` note a blocked task renders, if current
 #   park-session.sh fresh <task-doc> [--refused <file>]      step 4, `agent-sessions.sh resumable` says `fresh`: `round <assignee>`,
 #                                                            `worktree:` and `brief:` after one `fresh round for <uuid>` note; `refused Q<n>`,
-#                                                            no spawn, on a second round or (`--refused`: the host's refusal text) a refused spawn
+#                                                            no spawn, on a second round or (`--refused`: a file holding step 3's entry for it) a refused spawn
 #
 # Exit 0 done (advance: the answer on stdout) · 1 refused, written nothing (park: out of scope; ready: the gate fails; recheck:
 # re-parked or recorded in-review; note: none; fresh: `leave <why>` or `resume`) · 2 usage or unknown, written nothing · 3 a write failed. Reasoning: docs/pm-design.md#step-4.
@@ -442,17 +442,12 @@ case "$mode" in
         "fresh round refused "*) bash "$HERE/stall-counter.sh" reset "$doc" >/dev/null || exit 3; echo "refused ${held%% *}"; exit 0 ;;
         *) echo "leave no-fresh-round"; exit 1 ;;
       esac
-      text="$(tr '\n\t\r' '   ' < "$refusal" | sed "s/\"/'/g; s/\\\\//g; s/ --- / - /g; s/  */ /g; s/^ //; s/ \$//")"
+      text="$(tr '\n\t\r' '   ' < "$refusal" | sed "s/\"/'/g; s/\\\\//g; s/ --- / - /g; s/  */ /g; s/^ //; s/ \$//; s/^Q[0-9]*: //")"
       case "$text" in
-        *'Reason: [Create Unsafe Agents]'*)
-          which='auto-mode classifier (Reason: [Create Unsafe Agents])'
-          remedy='check the spawn asked for --permission-mode auto, this step'"'"'s form: a spawn that asks for a permission-bypass agent is what the classifier refuses, and an installed plugin older than 3.3 still asks for one (claude plugin update, then restart). Never leave auto mode for it' ;;
-        *'Workspace not trusted'*)
-          which='workspace trust (Workspace not trusted)'
-          remedy='run claude once, interactively, in the product repo'"'"'s MAIN clone and accept the trust prompt; it covers every worktree of that clone' ;;
-        *) which="unrecognised, verbatim: $text"; remedy='unknown, read the refusal text' ;;
+        "dispatch refused: "?*) ;;
+        *) echo "park-session: $refusal does not hold step 3's dispatch refused: entry — nothing written" >&2; exit 2 ;;
       esac
-      q="$(file_refusal "dispatch refused: $which. The host denied this tick permission to spawn an agent. Remedy: $remedy. Cleared by the next spawn that succeeds." \
+      q="$(file_refusal "$text" \
             "fresh round refused ${last##* }" done \
             "The host refused the fresh round of this task that replaces session ${last##* }, which was recorded under another Claude profile." \
             "Apply the remedy in the entry, then answer done: the next tick dispatches the fresh round again." \

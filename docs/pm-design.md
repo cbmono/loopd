@@ -1059,8 +1059,8 @@ On `fresh`, `park-session.sh fresh <task-doc>` counts the round with `stall-coun
 `session:` is what refuses a second spawn when a tick died between the spawn and the write.
 Any other count spawns nothing and files `Q<n>: dispatch refused: profile mismatch round …`,
 the owner's entry, with profiles named by short id only (D106). A spawn the host refuses
-(workspace trust under this profile) is `park-session.sh fresh <task-doc> --refused <file>`:
-step 3's `dispatch refused:` entry on that task, its status kept, the count given back, and
+(workspace trust under this profile) is `park-session.sh fresh <task-doc> --refused <file>`, the
+file holding the entry step 3's table gives for that refusal: it is filed on that task, its status kept, the count given back, and
 no fresh round on any task while a host refusal is open in the bundle. `build-awaiting.sh`
 renders both entries with no new code.
 
