@@ -282,6 +282,17 @@ stamp "$MK" "$TMP/link12" --spawn-grant
 ok "the rules name the physical path" "$(cnt -F "\"$RULE\"" "$I/.claude/settings.local.json")" 1
 ok "…and never the link" "$(cnt -F -- "--add-dir $TMP/link12 " "$I/.claude/settings.local.json")" 0
 
+echo "== 13. rules already present are found ahead of a list far past a pipe buffer =="
+# task-055: bg_has piped the whole allow list into a grep -q that exits at its first match, so a
+# list past the 64 KB pipe buffer killed the writer and pipefail read a present rule as missing.
+I="$TMP/i13"; set_rules "$I"; PAD="$(printf '%028000d' 0)"; BIG=()
+for i in 1 2 3 4; do BIG+=("Bash(echo $i$PAD)"); done
+with_rules "$I" "${RULES[@]}" "$RESUME" "$STOP" "${BIG[@]}"; L="$I/.claude/settings.local.json"
+stamp "$MK" "$I"; BEFORE="$(cat "$L")"
+tty_stamp "" "$I"
+ok "a terminal stamp over 112 KB of other rules asks nothing" "$(cnt -F 'Write "' "$TMP/out")" 0
+ok "…leaving the file byte-identical" "$([ "$(cat "$L")" = "$BEFORE" ] && echo yes || echo no)" yes
+
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
