@@ -11,7 +11,7 @@
 #                           another owner's, `?` for a login it cannot read), CNT_MINE_PROGRESS
 #                           and CNT_MINE_REVIEW (the two counts less those), CNT_BY_PROGRESS and
 #                           CNT_BY_REVIEW (`+1 by @login, …`): THE owner rule of the bar and the
-#                           pane, task-owner.sh's four steps (tests/status-line.test.sh)
+#                           pane, task-owner.sh's four steps through its reads, lib/owner-rule.awk (tests/status-line.test.sh)
 #                           CNT_IN_SESSION (in-session Agent-tool subagents whose newest
 #                           transcript entry is recent, never `?`) and CNT_IN_SESSION_ROWS (`<agentType>
 #                           TAB <description>` lines) — DISPLAY ONLY, kept out of CNT_WORKING
@@ -32,7 +32,7 @@
 unset CDPATH
 
 ab_counts() {
-  local root="$1" out a_cache a_ep a_rest agents l t
+  local root="$1" out a_cache a_ep a_rest agents l t projs="" f
   local here; here="$(dirname "${BASH_SOURCE[0]:-$0}")"
   CNT_IN_PROGRESS='?'; CNT_IN_REVIEW='?'; CNT_NEED_YOU='?'; CNT_QUEUE=off
   CNT_WORKING='?'; CNT_IDLE='?'; CNT_DEAD='?'; CNT_TICK='?'; CNT_TASKS='?'; CNT_STATUS='?'
@@ -45,56 +45,48 @@ ab_counts() {
   if [ -d "$root/projects" ]; then
     set -- "$root"/projects/*/tasks/*.md
     if [ -e "$1" ]; then
+      for f in "$root"/projects/*/project.md; do [ -f "$f" ] && { f="${f%/project.md}"; projs="$projs${f##*/}/"; }; done
       # A path is listed only in a shape that is JSON as it stands — nothing to escape.
-      out="$(awk -v root="$root" '
+      out="$(awk -v root="$root" -v projs="$projs" "$(cat "$here/lib/owner-rule.awk" 2>/dev/null)"'
         function cfg(file, key,   l, v) {
           v = ""
           while ((getline l < file) > 0)
             if (v == "" && match(l, "\"" key "\"[[:space:]]*:[[:space:]]*\"[^\"]*\"")) { v = substr(l, RSTART, RLENGTH - 1); sub(/.*"/, "", v) }
           close(file); return v
         }
-        function val(v) { sub(/^owner:[[:space:]]*/, "", v); sub(/[[:space:]]*#.*$/, "", v); sub(/^["\047]/, "", v); sub(/["\047]$/, "", v); sub(/[[:space:]]+$/, "", v); return v }
-        function valid(u) { return length(u) >= 1 && length(u) <= 39 && u ~ /^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$/ }
-        function powner(slug,   f, l, n, v) {
-          if (slug in po) return po[slug]
-          f = root "/projects/" slug "/project.md"; v = ""; n = 0
-          while ((getline l < f) > 0) {
-            if (++n == 1) { if (l != "---") { v = "?"; break } continue }
-            if (l == "---") { n = 0; break }
-            if (v == "" && l ~ /^owner:[[:space:]]*/) v = val(l)
-          }
-          close(f); if (n > 1) v = "?"
-          return po[slug] = v
+        function powner(slug) {
+          if (!(slug in po)) { po[slug] = owner_fm(root "/projects/" slug "/project.md"); pb[slug] = owner_bad }
+          owner_bad = pb[slug]; return po[slug]
         }
-        function whose(o, slug) {
-          if (self != "" && !valid(self)) return "?"
-          if (o == "") o = powner(slug)
+        function whose(file, slug,   o) {
+          if (self != "" && !owner_valid(self)) return "?"
+          o = owner_fm(file); if (owner_bad) return "?"
+          if (o == "" && (slug in hasproj)) { o = powner(slug); if (owner_bad) return "?" }
           if (o == "") o = dflt
           if (o == "") return ""
-          if (!valid(o)) return "?"
+          if (!owner_valid(o)) return "?"
           return tolower(o) == tolower(self) ? "" : o
         }
         function flush(   path, slug, o) {
           if (st != "" && match(file, /projects\/[A-Za-z0-9][A-Za-z0-9._-]*\/tasks\/[A-Za-z0-9][A-Za-z0-9._-]*\.md$/)) {
             path = substr(file, RSTART); slug = path; sub(/^projects\//, "", slug); sub(/\/.*/, "", slug)
             s = s st "\t\"" path "\"\n"
-            o = fm ? "?" : whose(own, slug)
+            o = whose(file, slug)
             if (o == "") mine[st]++
             else { w = w o "\t\"" path "\"\n"; if (!((st, o) in by)) ord[st, ++nb[st]] = o; by[st, o]++ }
           }
-          st = ""; own = ""
+          st = ""
         }
         function others(k,   i, o, t) {
           for (i = 1; i <= nb[k]; i++) { o = ord[k, i]; t = t (i > 1 ? ", " : "") "+" by[k, o] " by " (o == "?" ? "another owner" : "@" o) }
           return t
         }
         BEGIN { self = cfg(root "/instance.config.local.json", "ownerGithubUser"); if (self == "") self = cfg(root "/instance.config.json", "ownerGithubUser")
-                dflt = cfg(root "/instance.config.json", "defaultOwner") }
+                dflt = cfg(root "/instance.config.json", "defaultOwner"); split(projs, a, "/"); for (i in a) if (a[i] != "") hasproj[a[i]] }
         FNR == 1 { flush(); file = FILENAME; fm = 0; if ($0 == "---") { fm = 1; next } }
         fm && $0 == "---" { fm = 0; next }
         fm && st == "" && $0 ~ /^status:[[:space:]]*in-progress[[:space:]]*$/ { p++; st = "in-progress" }
         fm && st == "" && $0 ~ /^status:[[:space:]]*in-review[[:space:]]*$/   { r++; st = "in-review" }
-        fm && own == "" && $0 ~ /^owner:[[:space:]]*/ { own = val($0) }
         END { flush(); printf "%d %d %d %d\036%s\036%s\036%s\036%s\036", p, r, mine["in-progress"], mine["in-review"], s, w, others("in-progress"), others("in-review") }
       ' "$@" 2>/dev/null)" && { IFS=$'\036' read -r -d '' l CNT_STATUS CNT_OWNERS CNT_BY_PROGRESS CNT_BY_REVIEW t <<<"$out"
         read -r CNT_IN_PROGRESS CNT_IN_REVIEW CNT_MINE_PROGRESS CNT_MINE_REVIEW <<<"$l"; }

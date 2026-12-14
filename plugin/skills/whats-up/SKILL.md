@@ -1,6 +1,6 @@
 ---
 name: whats-up
-description: What's next, and what do you need from me? Reprints the Needs-you queue from AWAITING.md under its stored row ids, with when it was last refreshed, and ends with the working agents and their tasks. Read-only.
+description: What's next, and what do you need from me? Reprints the Needs-you queue from AWAITING.md under its stored row ids, with when it was last refreshed, and ends with the working agents and their tasks. Edits no task; the block it printed is stored in AWAITING.json as `shown`, which the pane draws.
 allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/whats-up.sh)
 ---
 

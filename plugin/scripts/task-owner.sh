@@ -74,7 +74,9 @@
 # Verified by tests/task-owner.test.sh.
 set -euo pipefail
 unset CDPATH
-. "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
+HERE="$(dirname "${BASH_SOURCE[0]:-$0}")"
+. "$HERE/bundle-paths.sh" || exit 2
+OWNER_RULE="$(cat "$HERE/lib/owner-rule.awk")" || exit 2
 
 CONFIG="instance.config.json"
 LOCAL_CONFIG="instance.config.local.json"
@@ -121,11 +123,7 @@ json_string() { # <file> <key>
 # `alice--ops`, so a mistyped `defaultOwner` and a mistyped `ownerGithubUser` carrying
 # the SAME typo compared equal and **cleared** dispatch — the one outcome this guard
 # exists to prevent — instead of refusing with exit 2.
-valid_user() {
-  local u="$1"
-  [ ${#u} -ge 1 ] && [ ${#u} -le 39 ] || return 1
-  printf '%s' "$u" | grep -qE '^[A-Za-z0-9]+(-[A-Za-z0-9]+)*$'
-}
+valid_user() { awk "$OWNER_RULE"' BEGIN { exit !owner_valid(ARGV[1]) }' "$1"; }
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
 self="$(json_string "$LOCAL_CONFIG" ownerGithubUser)"
@@ -173,50 +171,20 @@ rel="${abs#"$root"/}"
   exit 2
 }
 
-# Print the frontmatter block. Exit 3 when the file does not open with `---`, exit 4
-# when it opens but never closes. Same reader as validate-bundle.sh, for the same
-# reason: an unterminated block would otherwise return the whole file, and an
-# `owner:` line in the BODY — prose, a note, a quoted example — would be read as
-# frontmatter.
-fm_block() {
-  awk '
-    NR==1 && $0!="---" { bad=3; exit }
-    /^---$/ { n++; if (n==2) { closed=1; exit } ; next }
-    n==1 { print }
-    END { if (bad) exit bad; if (!closed) exit 4 }
-  ' "$1"
-}
-
-# Only the FIRST `owner:` counts. A document with the key repeated would otherwise
-# be judged from the LATER value — the same bug push-state.sh had with `status:`.
-# An empty value (`owner:` with nothing after it) reads as absent, so a scaffold
-# carrying the bare key still falls through to the project. awk, not `sed | head`:
-# the reader consumes its whole input, so no early-exiting stage can SIGPIPE the
-# one before it under `pipefail`.
-owner_from() {
-  printf '%s\n' "$1" | awk '
-    !got && /^owner:[[:space:]]*/ {
-      v = $0
-      sub(/^owner:[[:space:]]*/, "", v)
-      sub(/[[:space:]]*#.*$/, "", v)
-      sub(/^["'"'"']/, "", v); sub(/["'"'"']$/, "", v)
-      sub(/[[:space:]]+$/, "", v)
-      print v; got = 1
-    }'
-}
-
+# The frontmatter's FIRST `owner:` (lib/owner-rule.awk, also counts.sh's read): an empty value
+# reads as absent, so a scaffold carrying the bare key falls through to the project, and a
+# later repeat of the key is never read — the bug push-state.sh had with `status:`.
 # Sets $owner. A plain function, NOT a command substitution: a refusal here has to
 # stop the script, and `exit 2` inside `$(...)` only leaves the subshell.
 owner=""
 resolve_owner() { # <file> <what-it-is>
-  local rc=0 fm
-  fm="$(fm_block "$1")" || rc=$?
+  local rc=0
+  owner="$(awk "$OWNER_RULE"' BEGIN { o = owner_fm(ARGV[1]); if (owner_bad) exit 3; print o }' "$1")" || rc=$?
   if [ "$rc" -ne 0 ]; then
     echo "error: $1 has no readable YAML frontmatter, so the $2 owner cannot be" >&2
     echo "       resolved — refusing rather than assuming it is unowned." >&2
     exit 2
   fi
-  owner="$(owner_from "$fm")"
 }
 
 resolve_owner "$rel" task

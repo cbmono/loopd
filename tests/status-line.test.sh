@@ -288,7 +288,7 @@ ok "the theme's basic tier is asked for by name" "$(grep -c 'ab_theme "\$use_col
 ok "…and this file builds no escape of its own"  "$(grep -v '^[[:space:]]*#' "$SL" | grep -c '033' | tr -d ' ')" 0
 NT="$TMP/no-theme"; mkdir -p "$NT"
 cp "$SL" "$REPO/plugin/scripts/bundle-paths.sh" "$REPO/plugin/scripts/counts.sh" "$NT/"
-mkdir -p "$NT/lib"; cp "$REPO/plugin/scripts/lib/tick-ledger.sh" "$NT/lib/"
+mkdir -p "$NT/lib"; cp "$REPO/plugin/scripts/lib/tick-ledger.sh" "$REPO/plugin/scripts/lib/owner-rule.awk" "$NT/lib/"
 # Its own cache: this copy has no agent-sessions.sh, so it caches `agents ?` for $INST.
 ok "an unsourceable theme means no colour, never no line" \
    "$(XDG_CACHE_HOME="$TMP/nt-cache" SENTINEL="$SENTINEL" PATH="$BIN:$PATH" bash "$NT/status-line.sh" --instance "$INST" --color always </dev/null 2>/dev/null)" \
@@ -501,6 +501,9 @@ proj "$P" a example-user-007; task "$P" a t1; task "$P" a t2 example-user-008; t
 proj "$P" b example-user-008; task "$P" b t1; task "$P" b t2 example-user-007
 proj "$P" c;                  task "$P" c t1; task "$P" c t2 example-user-007; task "$P" c t3 'not a login'
 task "$P" d t1
+printf -- '---\nstatus: in-progress\nowner:\nowner: example-user-007\n---\n' > "$P/projects/b/tasks/t3.md"
+mkdir -p "$P/projects/e/tasks" "$P/projects/f/tasks"; : > "$P/projects/e/project.md"; printf -- '---\n' > "$P/projects/f/project.md"
+task "$P" e t1; task "$P" f t1
 by_counts() { ( . "$CS"; PATH="$BIN:$PATH" ab_counts "$1"
   printf '%s' "$CNT_STATUS" | while IFS=$'\t' read -r _ t; do
     case "$CNT_OWNERS" in *$'\t'"$t"$'\n'*) echo "${t//\"/} other" ;; *) echo "${t//\"/} mine" ;; esac; done ) | sort; }
@@ -512,8 +515,8 @@ for cfg in '{ "defaultOwner": "example-user-008" }|{ "ownerGithubUser": "Example
   ok "counts.sh's verdicts are task-owner.sh's: $cfg" "$(by_counts "$P" | cksum)" "$(by_script "$P" | cksum)"
 done
 printf '{ "defaultOwner": "example-user-008" }\n' > "$P/instance.config.json"; printf '{ "ownerGithubUser": "example-user-007" }\n' > "$P/instance.config.local.json"
-ok "…and both directions are in the fixture: four tasks this clone's, five not" "$(by_script "$P" | awk '{ n[$2]++ } END { print n["mine"], n["other"] }')" "4 5"
-ok "an owner it cannot read is another owner, unnamed" "$(plain "$P" | grep -o '4 in progress ([^)]*)')" "4 in progress (+4 by @example-user-008, +1 by another owner)"
+ok "…and both directions are in the fixture: four tasks this clone's, eight not" "$(by_script "$P" | awk '{ n[$2]++ } END { print n["mine"], n["other"] }')" "4 8"
+ok "an owner it cannot read, or a project.md task-owner.sh refuses, is another owner, unnamed, never this clone's" "$(plain "$P" | grep -o '4 in progress ([^)]*)')" "4 in progress (+5 by @example-user-008, +3 by another owner)"
 
 printf '\npass=%d fail=%d skip=%d\n' "$pass" "$fail" "$skip"
 [ "$fail" -eq 0 ]
