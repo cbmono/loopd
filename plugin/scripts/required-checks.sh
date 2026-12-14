@@ -112,6 +112,7 @@ plugin/scripts/step4-hold.sh
 plugin/scripts/stall-counter.sh
 plugin/scripts/owner-gate.sh
 plugin/scripts/task-owner.sh
+plugin/scripts/lib/owner-rule.awk
 plugin/scripts/lib/tick-ledger.sh
 plugin/scripts/lib/bounded-git.sh
 plugin/scripts/qa-dispatch.sh

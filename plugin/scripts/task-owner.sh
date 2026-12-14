@@ -112,17 +112,10 @@ json_string() { # <file> <key>
   sed -n 's/.*"'"$2"'"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$1" | head -n1
 }
 
-# A GitHub username: 1-39 alphanumerics, hyphens allowed only BETWEEN them — never
-# leading, never trailing, never doubled. Anything else is not a username, and a value
-# we cannot read is not a value we may compare against: refuse (exit 2) rather than
-# guess, or a typo would silently make every owned task "someone else's" and quietly
-# stall the board.
-#
-# The loose form `^[A-Za-z0-9][A-Za-z0-9-]{0,38}$` was wrong in the FAIL-OPEN direction,
-# which is why the exact rule is worth the extra line: it accepted `alice-` and
-# `alice--ops`, so a mistyped `defaultOwner` and a mistyped `ownerGithubUser` carrying
-# the SAME typo compared equal and **cleared** dispatch — the one outcome this guard
-# exists to prevent — instead of refusing with exit 2.
+# A value that is not a GitHub login (lib/owner-rule.awk) refuses (exit 2) rather than
+# guess: a typo would make every owned task "someone else's" and stall the board. The
+# loose form `^[A-Za-z0-9][A-Za-z0-9-]{0,38}$` failed OPEN: a mistyped `defaultOwner` and
+# `ownerGithubUser` sharing a typo (`alice-`, `alice--ops`) compared equal and cleared dispatch.
 valid_user() { awk "$OWNER_RULE"' BEGIN { exit !owner_valid(ARGV[1]) }' "$1"; }
 lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 
@@ -171,10 +164,7 @@ rel="${abs#"$root"/}"
   exit 2
 }
 
-# The frontmatter's FIRST `owner:` (lib/owner-rule.awk, also counts.sh's read): an empty value
-# reads as absent, so a scaffold carrying the bare key falls through to the project, and a
-# later repeat of the key is never read — the bug push-state.sh had with `status:`.
-# Sets $owner. A plain function, NOT a command substitution: a refusal here has to
+# Sets $owner from lib/owner-rule.awk, counts.sh's read too. A plain function, NOT a command substitution: a refusal here has to
 # stop the script, and `exit 2` inside `$(...)` only leaves the subshell.
 owner=""
 resolve_owner() { # <file> <what-it-is>
