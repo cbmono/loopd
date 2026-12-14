@@ -137,8 +137,8 @@ Recommend: <answer>. [class: <tag>]`, which `yolo-default.sh:67-68` already pars
 
 ## 5 — Does a deny rule on `yolo-promote.sh` stop a live yolo tick? Yes
 
-**Run 2026-12-14, Claude Code 2.1.346, macOS, the installed plugins: loopd 4.40.0, loopd-yolo
-4.10.0 (task-016 criterion 5, D60, D64).** `<b>` is a throwaway bundle stamped with the
+**Run 2026-12-14, Claude Code 2.1.346, macOS, the installed plugins: core at 4.40.0, loopd-yolo
+at 4.10.0 (task-016 criterion 5, D60, D64).** `<b>` is a throwaway bundle stamped with the
 installed `init-bundle.sh`, with no remote. `<core>` and `<yolo>` are the space-free cache
 roots of the two plugins. `<b>` holds one `autonomy: yolo` build project, one yolo-clean
 `status: draft` task `<task>` (`projects/deny-arm/tasks/task-001-widget-echo.md`) whose
