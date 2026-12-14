@@ -235,6 +235,25 @@ if [[ -f "$DEEP_WF" ]]; then
       /tests\/run\.sh --all([[:space:]]|$)/ { s=1 }
       /tests\/run\.sh --deep([[:space:]]|$)/ { d=1 }
       END { if (r && s && d) bad=1; exit(bad ? 1 : 0) }' <<<"$DEEP_CODE" && echo 0 || echo 1)"
+
+  # The mods' kit tests run only where a `claude` CLI is installed: the nightly job that
+  # installs one runs tests/mods.test.sh, fails on any SKIP line and requires the
+  # `claude plugin test passes` PASS row, all in that one job.
+  mods_kit_job() { # <code> — 0 when one job installs the CLI, runs mods.test.sh and fails on SKIP and a missing PASS row
+    awk '
+      /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (i && m && k && p) found=1; i=0; m=0; k=0; p=0 }
+      /claude\.ai\/install\.sh/ { i=1 }
+      /bash tests\/mods\.test\.sh/ { m=1 }
+      /grep -q .\^  SKIP  . / { k=1 }
+      /grep -q .\^  PASS  claude plugin test passes / { p=1 }
+      END { if (i && m && k && p) found=1; exit(found ? 0 : 1) }' <<<"$1"
+  }
+  assert "a tests-deep.yml job installs the claude CLI and runs tests/mods.test.sh, failing on a SKIP line and a missing 'claude plugin test passes' PASS row" \
+    "$(mods_kit_job "$DEEP_CODE" && echo 0 || echo 1)"
+  assert "…and a tests-deep.yml whose step no longer fails on a SKIP line FAILS it" \
+    "$(mods_kit_job "$(grep -v "SKIP  '" <<<"$DEEP_CODE")" && echo 1 || echo 0)"
+  assert "…and a tests-deep.yml without the mods step FAILS it" \
+    "$(mods_kit_job "$(grep -v 'mods\.test\.sh' <<<"$DEEP_CODE")" && echo 1 || echo 0)"
 fi
 
 echo "== the check name is declared as a required check, verbatim, on both sides =="

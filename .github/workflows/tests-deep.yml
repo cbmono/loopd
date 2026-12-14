@@ -19,7 +19,9 @@ name: Tests (deep)
 #
 # The same job runs tests/mods.test.sh with that CLI: `claude plugin test` runs the mods'
 # kit tests (plugin/hooks/tests/*.test.ts), which are a SKIP on the gate's runners, so here
-# the step fails unless `claude plugin test passes` is a PASS row.
+# the step fails on any SKIP line and unless `claude plugin test passes` is a PASS row
+# (tests/ci-workflow.test.sh pins it). The CLI is unpinned: read a red against the
+# `claude --version` printed above before the repo.
 on:
   schedule:
     - cron: "17 4 * * *"
@@ -70,8 +72,12 @@ jobs:
           export TMPDIR="${RUNNER_TEMP:-/tmp}"
           mkdir -p "$TMPDIR"
           bash tests/mods.test.sh | tee "$TMPDIR/mods.out"
+          if grep -q '^  SKIP  ' "$TMPDIR/mods.out"; then
+            echo "::error::tests/mods.test.sh printed a SKIP line (a SKIP is not a pass)"
+            exit 1
+          fi
           grep -q '^  PASS  claude plugin test passes ' "$TMPDIR/mods.out" || {
-            echo "::error::tests/mods.test.sh did not run claude plugin test (a SKIP is not a pass)"
+            echo "::error::tests/mods.test.sh did not run claude plugin test"
             exit 1
           }
 
