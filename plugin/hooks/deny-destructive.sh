@@ -1845,8 +1845,9 @@ EOF
 # promotion guard, so an agent running it, `promote.sh`, `answer.sh`, `unblock.sh` or `reply.sh`
 # (which runs the first two) decides under the human's name. Every `agent_type` is refused, the top-level tick included
 # (`agent_type_refused --tick`): it never runs one directly, and its `web-queue.sh consume`,
-# which runs `answer.sh` itself, names none. A `web-queue.sh append --ok` stage queues a D<n>
-# acknowledgement for that consume, so it is judged as one of them. NARROW ENOUGH TO KEEP: only the script a stage
+# which runs `answer.sh` itself, names none. `web-queue.sh` past `consume`, `pending`, `status`
+# or `oks` is judged as one of them: its `append --ok` queues a D<n> acknowledgement for that
+# consume, and an obfuscated subcommand fails closed. NARROW ENOUGH TO KEEP: only the script a stage
 # RUNS is judged — directly, or as a shell's first operand past flags, assignments and
 # wrappers — so the main thread, an agent's `commit-as.sh <role>` whose message names any of
 # them, reading or grepping them, and a heredoc body only a text writer takes (`_data_heredocs`)
@@ -1968,7 +1969,10 @@ rule_agent_commits_as_human() {
   while IFS= read -r stage; do
     [ -n "$stage" ] || continue
     HUMAN_SCRIPTS="$hs"
-    tokens_of "$stage" | grep -qx -- --ok && HUMAN_SCRIPTS="$hs web-queue.sh"
+    case "$(tokens_of "$stage" | awk 'f { print; exit } { n = $0; sub(/.*\//, "", n) } n == "web-queue.sh" { f = 1 }')" in
+      consume|pending|status|oks) ;;
+      *) HUMAN_SCRIPTS="$hs web-queue.sh" ;;
+    esac
     c="$(first_word "$stage")" || continue
     _human_script "$c" || case "$c" in commit-as.sh|bash|sh|zsh|dash|ksh|source|.|eval|claude) ;; *) continue ;; esac
     if _runs_as_human "$c" "$stage"; then
