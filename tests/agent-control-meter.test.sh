@@ -255,6 +255,14 @@ P0="$PATH"; PATH="$TMP/shimd:$PATH"; runt "$S" Bash "make test"; PATH="$P0"; rm 
 ok "an unparsed tail: tokens unknown on call N, offset kept" "$(ctx | grep -o 'tokens unknown') $(head -n 1 "$CTL/agents.d/$S.meter" | cut -d' ' -f2)" "tokens unknown $o1"
 runt "$S" Bash "make test"; ok "…re-read on call N+1: a numeric total" "$(meter_tokens)" 610
 
+S="$(sid 33)"; msg "$S" a1 claude-opus-4-5 10 0 0 0; runt "$S" Bash "make test"; cp "$TMP/payload" "$TMP/payloadA"
+mkdir -p "$TMP/wcshim"; printf '#!/bin/sh\n"%s" "$@"\n[ "$1" = -c ] || exit 0\n: > "%s/measured"; i=0\nwhile [ ! -e "%s/goA" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done\n' "$(command -v wc)" "$TMP" "$TMP" > "$TMP/wcshim/wc"; chmod +x "$TMP/wcshim/wc"
+msg "$S" b1 claude-opus-4-5 300 0 0 0; rm -f "$TMP/measured" "$TMP/goA"
+( PATH="$TMP/wcshim:$PATH" CLAUDE_PROJECT_DIR="$WT" bash "$HOOK" < "$TMP/payloadA" > /dev/null 2>&1 ) & a=$!
+i=0; while [ ! -e "$TMP/measured" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+msg "$S" c1 claude-opus-4-5 200 0 0 0; msg "$S" d1 claude-opus-4-5 200 0 0 0; runt "$S" Bash "make test"; : > "$TMP/goA"; wait "$a"
+runt "$S" Bash "make test"; ok "a parallel call between this call's wc -c and its state read: no double count" "$(dec) $(mtot "$S")" "none 710"
+
 echo "== cause of ok=0: offset overshoot, jq utf8bytelength miscounting 3-byte characters at 4,096-byte reads"
 cfg '{"agentBudget":{"tokens":1000,"everyCalls":1},"maxAgentMinutes":45}'
 S="$(sid 31)"; msg "$S" a1 claude-opus-4-5 10 0 0 0; runt "$S" Bash "make test"

@@ -657,9 +657,9 @@ meter_run() {
   k="$(agent_key)" || return 0
   f="$AGENTSTATE/$k.meter"
   read -r ceil every <<<"$METER_CFG"
+  st=""; [ -r "$f" ] && IFS= read -r st < "$f" 2>/dev/null
   size=""; [ -f "$transcript" ] && [ -r "$transcript" ] && size="$(wc -c < "$transcript" 2>/dev/null)"
   size="${size//[[:space:]]/}"
-  st=""; [ -r "$f" ] && IFS= read -r st < "$f" 2>/dev/null
   case "$st" in
     [0-9]*" "[0-9]*" "[01]" "*) ;;
     *) off=0; [ "$roster_new" = 1 ] || case "$size" in ''|*[!0-9]*) ;; *) off="$size" ;; esac
