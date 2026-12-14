@@ -70,7 +70,7 @@ for v in '' '"agentBudget":null,' '"agentBudget":false,' '"agentBudget":{"tokens
 done
 mkdir -p "$TMP/shim"; printf '#!/bin/sh\nprintf "%%s\\n" "$*" | tr "\\n" " " >> "%s/jqlog"; echo >> "%s/jqlog"\nexec "%s" "$@"\n' "$TMP" "$TMP" "$(command -v jq)" > "$TMP/shim/jq"; chmod +x "$TMP/shim/jq"
 meterjq() { cfg "$1"; run bg-agent "$(sid 1)" "$RT"; : > "$TMP/jqlog"
-  PATH="$TMP/shim:$PATH" CLAUDE_PROJECT_DIR="$WT" bash "$HOOK" < "$TMP/payload" >/dev/null 2>&1; grep -c -e agentBudget -e utf8bytelength "$TMP/jqlog" | tr -d ' '; }
+  PATH="$TMP/shim:$PATH" CLAUDE_PROJECT_DIR="$WT" bash "$HOOK" < "$TMP/payload" >/dev/null 2>&1; grep -c -e agentBudget -e cache_creation_input_tokens "$TMP/jqlog" | tr -d ' '; }
 ok "the probe sees the meter's jq when it is on" "$([ "$(meterjq '{"agentBudget":{"tokens":5,"everyCalls":1}}')" -gt 0 ] && echo yes)" yes
 for v in '"agentBudget":null' '"agentBudget":false' '"agentBudget": {"everyCalls":1, "tokens": 0}'; do
   ok "off ($v): no meter jq" "$(meterjq "{$v,\"maxAgentMinutes\":45}")" 0
@@ -232,17 +232,58 @@ runt "$S" Bash "make test"; ok "control.sh round with no state file: allowed" "$
 S="$(sid 25)"; msg "$S" a1 claude-opus-4-5 5000 0 0 0
 runt "$S" Bash "make test"; ok "a session new to the roster counts from byte 0" "$(dec)" deny
 
-echo "== a sticky unread figure leaves the round unbudgeted until control.sh round"
+echo "== an unread figure recovers on the next call"
+mtot() { head -n 1 "$CTL/agents.d/$1.meter" | awk '$3 == 1 { print $4 + $5 + $6 }'; }
+unk() { grep -c "$(printf '\tagent-budget\t%s\t%s\t[A-Za-z]*\ttokens=unknown ceiling=[0-9]*$' "$1" "$RT")" "$CTL/control.log" | tr -d ' '; }
 S="$(sid 26)"; msg "$S" a1 claude-opus-4-5 10 0 0 0; runt "$S" Bash "make test"
 : > "$PROJ/$S.jsonl"; runt "$S" Bash "make test"
 ok "a shrunk transcript: tokens unknown, allowed" "$(dec) $(ctx | grep -o 'tokens unknown')" "none tokens unknown"
+ok "…and that call writes offset = size" "$(head -n 1 "$CTL/agents.d/$S.meter" | cut -d' ' -f2)" 0
 msg "$S" b1 claude-opus-4-5 5000 0 0 0
-runt "$S" Bash "make test"; ok "…over the ceiling while unknown: still allowed" "$(dec)" none
+runt "$S" Bash "make test"; ok "…call N+1 reads a numeric total over the ceiling: denied" "$(dec) $(mtot "$S")" "deny 5010"
 ok "…one tokens=unknown line this round" "$(grep -c "$(printf '\tagent-budget\t%s\t%s\tBash\ttokens=unknown ceiling=1000$' "$S" "$RT")" "$CTL/control.log")" 1
 ( cd "$INST" && bash scripts/control.sh round "$S" ) >/dev/null 2>&1
-ok "control.sh round logs tokens=unknown" "$(grep -c "$(printf '\tround\ttokens=unknown ceiling=1000$')" "$CTL/control.log")" 1
+ok "control.sh round logs the recovered numeric total" "$(grep -c "$(printf '\t%s\t%s\tround\ttokens=5010 ceiling=1000$' "$S" "$RT")" "$CTL/control.log")" 1
 msg "$S" c1 claude-opus-4-5 2000 0 0 0
 runt "$S" Bash "make test"; ok "after the round it is metered and denied again" "$(dec)" deny
+
+S="$(sid 30)"; msg "$S" a1 claude-opus-4-5 10 0 0 0; runt "$S" Bash "make test"
+o1="$(head -n 1 "$CTL/agents.d/$S.meter" | cut -d' ' -f2)"
+mkdir -p "$TMP/shimd"; printf '#!/bin/sh\ncase "$*" in *cache_creation_input_tokens*) [ -e "%s/jqfail" ] && exit 1 ;; esac\nexec "%s" "$@"\n' "$TMP" "$(command -v jq)" > "$TMP/shimd/jq"; chmod +x "$TMP/shimd/jq"
+msg "$S" b1 claude-opus-4-5 600 0 0 0; : > "$TMP/jqfail"
+P0="$PATH"; PATH="$TMP/shimd:$PATH"; runt "$S" Bash "make test"; PATH="$P0"; rm -f "$TMP/jqfail"
+ok "an unparsed tail: tokens unknown on call N, offset kept" "$(ctx | grep -o 'tokens unknown') $(head -n 1 "$CTL/agents.d/$S.meter" | cut -d' ' -f2)" "tokens unknown $o1"
+runt "$S" Bash "make test"; ok "…re-read on call N+1: a numeric total" "$(meter_tokens)" 610
+
+S="$(sid 33)"; msg "$S" a1 claude-opus-4-5 10 0 0 0; runt "$S" Bash "make test"; cp "$TMP/payload" "$TMP/payloadA"
+mkdir -p "$TMP/wcshim"; printf '#!/bin/sh\n"%s" "$@"\n[ "$1" = -c ] || exit 0\n: > "%s/measured"; i=0\nwhile [ ! -e "%s/goA" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done\n' "$(command -v wc)" "$TMP" "$TMP" > "$TMP/wcshim/wc"; chmod +x "$TMP/wcshim/wc"
+msg "$S" b1 claude-opus-4-5 300 0 0 0; rm -f "$TMP/measured" "$TMP/goA"
+( PATH="$TMP/wcshim:$PATH" CLAUDE_PROJECT_DIR="$WT" bash "$HOOK" < "$TMP/payloadA" > /dev/null 2>&1 ) & a=$!
+i=0; while [ ! -e "$TMP/measured" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i+1)); done
+msg "$S" c1 claude-opus-4-5 200 0 0 0; msg "$S" d1 claude-opus-4-5 200 0 0 0; runt "$S" Bash "make test"; : > "$TMP/goA"; wait "$a"
+runt "$S" Bash "make test"; ok "a parallel call between this call's wc -c and its state read: no double count" "$(dec) $(mtot "$S")" "none 710"
+
+echo "== cause of ok=0: offset overshoot, jq utf8bytelength miscounting 3-byte characters at 4,096-byte reads"
+cfg '{"agentBudget":{"tokens":1000,"everyCalls":1},"maxAgentMinutes":45}'
+S="$(sid 31)"; msg "$S" a1 claude-opus-4-5 10 0 0 0; runt "$S" Bash "make test"
+wide="$(printf '€%.0s' $(seq 1 2000))"
+for p in "" x xx; do jq -cn --arg t "$p$wide" '{type: "user", message: {content: $t}}' >> "$PROJ/$S.jsonl"; done
+msg "$S" b1 claude-opus-4-5 20 0 0 0
+runt "$S" Bash "make test"
+ok "offset overshoot: lines of 6,000+ bytes of 3-byte chars, field 2 = wc -c" "$(head -n 1 "$CTL/agents.d/$S.meter" | cut -d' ' -f2)" "$(wc -c < "$PROJ/$S.jsonl" | tr -d ' ')"
+runt "$S" Bash "make test"; ok "…so the next call with no new bytes reads a figure" "$(meter_tokens)" 30
+S="$(sid 32)"; msg "$S" a1 claude-opus-4-5 10 0 0 0; runt "$S" Bash "make test"
+{ read -r c o r; printf '%s %s %s\n' "$c" "$((o + 3))" "$r"; tail -n +2 "$CTL/agents.d/$S.meter"; } < "$CTL/agents.d/$S.meter" > "$TMP/m" && mv "$TMP/m" "$CTL/agents.d/$S.meter"
+runt "$S" Bash "make test"
+ok "jq-independent: off = size + 3 reads unknown on call N, allowed" "$(dec) $(ctx | grep -o 'tokens unknown')" "none tokens unknown"
+msg "$S" b1 claude-opus-4-5 995 0 0 0
+runt "$S" Bash "make test"; ok "…crossing the ceiling on call N+1: denied, numeric" "$(dec) $(mtot "$S")" "deny 1005"
+ok "…its tokens=<n> ceiling line written once" "$(grep -c "$(printf '\tagent-budget\t%s\t%s\tBash\ttokens=1005 last=10 ceiling=1000$' "$S" "$RT")" "$CTL/control.log")" 1
+runt "$S" Bash "make test"; ok "…a second call past it: still denied, the line still once" "$(dec) $(grep -c "$(printf '\t%s\t%s\tBash\ttokens=[0-9]' "$S" "$RT")" "$CTL/control.log")" "deny 1"
+ok "…and one tokens=unknown line this round" "$(unk "$S")" 1
+S="$(sid 7)"; d=0; for i in 1 2 3; do runt "$S" Bash "make test"; [ "$(dec)" = none ] || d=$((d+1)); done
+ok "no transcript: never recovers, never denied over 3 more calls" "$d $(ctx | grep -o 'tokens unknown')" "0 tokens unknown"
+ok "…and its tokens=unknown line is written once" "$(unk "$S")" 1
 
 echo "== a price-table fault costs the cost figure only"
 cfg '{"agentBudget":{"tokens":1000,"everyCalls":1}}'

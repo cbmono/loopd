@@ -317,8 +317,8 @@ Skip another owner's project: core gate 3.
    `stall-counter.sh record <task-doc> --blocker budget --note '* <UTC> budget: <tokens>'` — that
    writes the one `budget:` `# Notes` line, and a resume's fresh ceiling escalates at
    `maxStallRounds` (absent ⇒ 2), so a task's spend is at most rounds × ceiling. Exit 1 ⇒
-   `stall-counter.sh escalate <task-doc>`. A `tokens=unknown` line (an unread figure: the round ran
-   unbudgeted) and the `round` line `control.sh round` writes with the round's final total are
+   `stall-counter.sh escalate <task-doc>`. A `tokens=unknown` line (an unread figure, unbudgeted
+   until read) and the `round` line `control.sh round` writes with the round's final total are
    records, never counted.
 
    **Independent verification (the verifier edge).** A PR must be checked by an
