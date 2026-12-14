@@ -999,7 +999,7 @@ bg_verify() { # <file> <want> <stale> — parses, carries each wanted rule once,
 $2
 EOF
   while IFS= read -r bg_s; do
-    [ -z "$bg_s" ] || ! bg_list "$1" allow | grep -qxF -- "$bg_s" || return 1
+    [ -z "$bg_s" ] || ! grep -qxF -- "$bg_s" <<<"$(bg_list "$1" allow)" || return 1
   done <<EOF
 $3
 EOF
@@ -1017,7 +1017,7 @@ else
   al_have="$(grep -o '"Bash([^"]*)"' "$AL_FILE" 2>/dev/null | sed 's/^"//; s/"$//')" || al_have=""
 fi
 al_rc=0; al_out="$(printf '%s\n' "$al_have" | bash "$BIN_DIR/script-rules.sh" "$PLUGIN_ROOT")" || al_rc=$?
-AL_ROOT="$(printf '%s\n' "$al_out" | awk -F'\t' '$1 == "root" { print $2; exit }')"
+AL_ROOT="$(awk -F'\t' '$1 == "root" { print $2; exit }' <<<"$al_out")"
 if [ "$al_rc" = 3 ]; then
   echo "  warn  script allowlist not written: the plugin's path \`${al_out#bad?}\` holds whitespace, a shell metacharacter or a rule wildcard, so no exact rule can name it." >&2
 elif [ "$al_rc" = 4 ]; then
@@ -1059,7 +1059,7 @@ elif [ "$al_rc" = 0 ] || [ "$al_rc" = 5 ]; then
     rm -f "$al_tmp"
     echo "  warn  script allowlist not written: no safe edit of $AL_FILE (it must parse as JSON)." >&2
   fi
-  if printf '%s\n' "$al_have" | grep -qF '/scripts/*.sh:*)'; then
+  if grep -qF '/scripts/*.sh:*)' <<<"$al_have"; then
     echo "  note  .claude/settings.local.json has a \`scripts/*.sh:*\` rule; that form matches nothing — drop it."
   fi
 else
@@ -1143,7 +1143,7 @@ BG_BROAD="Bash(claude --bg *)"
 BG_INERT="Bash(claude --bg ' *)"
 RESUME_RULE="Bash(claude --bg --resume *)"
 STOP_RULE="Bash(claude stop *)"
-bg_has() { bg_list "$AL_FILE" allow | grep -qxF -- "$1"; }
+bg_has() { grep -qxF -- "$1" <<<"$(bg_list "$AL_FILE" allow)"; }
 BG_WANT="$(printf '%s\n' "$BG_RULES" "$RESUME_RULE" "$STOP_RULE" | grep .)"
 bg_missing="$(printf '%s\n' "$BG_WANT" | while IFS= read -r r; do bg_has "$r" || printf '%s\n' "$r"; done)"
 bg_denied="$(bg_list "$AL_FILE" deny | grep -xF -- "$BG_WANT" || true)"

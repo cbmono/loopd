@@ -23,7 +23,8 @@ echo '{}' > "$BUNDLE/instance.config.json"
 pass=0; fail=0
 ok() { # <name> <actual> <expected>
   if [ "$2" = "$3" ]; then printf '  PASS  %-66s (%s)\n' "$1" "$2"; pass=$((pass+1))
-  else printf '  FAIL  %-66s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi
+  else printf '  FAIL  %-66s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1))
+       [ -z "${SHOW_OUT:-}" ] || printf '%s\n' "$OUT" | sed 's/^/    | /'; fi
 }
 has() { grep -qF -- "$1" <<<"$2" && echo yes || echo no; }
 
@@ -211,7 +212,10 @@ SEED="$TMP/seed" RMT="$TMP/remote.git" OLD4='.loopd/log/*.md merge=union
 knowledge/log/*.md merge=union
 knowledge/log.md merge=union'
 git init -q --bare "$RMT"; mkdir -p "$SEED"; git init -q "$SEED"; echo '{ "group": "acme" }' >"$SEED/instance.config.json"
-CLAUDE_CONFIG_DIR="$CFG" bash "$CACHE/$PN/3.0.0/scripts/init-bundle.sh" "$SEED" >/dev/null 2>&1 </dev/null
+OUT="$(CLAUDE_CONFIG_DIR="$CFG" bash "$CACHE/$PN/3.0.0/scripts/init-bundle.sh" "$SEED" 2>&1 </dev/null)"; RC=$?
+# The clone rows below failed intermittently (task-055) when this stamp died in step 1e's SIGPIPE
+# race and left .gitignore unwritten for the next stamp to commit; init-script-allowlist §17 pins it.
+SHOW_OUT=1; ok "the seed stamp exits 0" "$RC" 0
 rm -f "$SEED/.gitattributes"; git -C "$SEED" add -A; git -C "$SEED" commit -qm seed; git -C "$SEED" push -q "$RMT" HEAD:main
 git clone -q "$RMT" "$TMP/ca"; git clone -q "$RMT" "$TMP/cb"
 printf '%s\n' "$OLD4" >"$TMP/cb/.gitattributes"

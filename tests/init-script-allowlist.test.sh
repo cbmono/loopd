@@ -30,10 +30,11 @@ copy_plugin "$MK/9.9.9"
 copy_plugin "$TMP/checkout/plugin"
 
 STUB="$TMP/bin"; mkdir -p "$STUB"; printf '#!/bin/sh\nexit 1\n' > "$STUB/gh"; chmod +x "$STUB/gh"
+show_out() { local rc=$?; echo "  stamp exited $rc; its output:"; sed 's/^/    | /' "$TMP/out"; return "$rc"; }
 stamp() { # <plugin root> <instance> [PATH]
   PATH="${3:-$STUB:$PATH}" HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/home" CLAUDE_CONFIG_DIR="$TMP/home/.claude" \
     GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TMP/home/none" \
-    bash "$1/scripts/init-bundle.sh" --verbose "$2" </dev/null >"$TMP/out" 2>&1
+    bash "$1/scripts/init-bundle.sh" --verbose "$2" </dev/null >"$TMP/out" 2>&1 || show_out
 }
 R1="Bash($MK/*/scripts/*)"; R2="Bash(bash $MK/*/scripts/*)"
 has() { grep -cF "\"$1\"" "$2" | tr -d ' '; }
@@ -125,6 +126,7 @@ echo "== 7. neither python3 nor jq: warn, leave the pair, print the edit =="
 I="$TMP/i7"; L="$I/.claude/settings.local.json"; mkfile "$L" "$R1" "$R2"; cp "$L" "$TMP/before"
 stamp "$MK/9.9.9" "$I" "$STUB:$NOPJ"; rc=$?
 ok "no python3 or jq on the fixture PATH" "$( (PATH="$NOPJ"; command -v python3 jq | grep -c .) )" 0
+# Its intermittent 1 (task-055) was step 1e's SIGPIPE race; §17 pins it.
 ok "stamp exits 0" "$rc" 0
 ok "file byte-identical" "$(yn cmp -s "$TMP/before" "$L")" yes
 ok "a warning names the missing tools" "$(grep -c 'needs python3 or jq' "$TMP/out" | tr -d ' ')" 1
@@ -271,6 +273,16 @@ ok "a missing list: the note prints and the gone rule is removed" "$(grep -c '^ 
 mkfile "$L" "$U3"; cp "$L" "$TMP/before"; stamp "$MK/9.9.9" "$I" "$STUB:$NOPJ"
 ok "no python3 or jq: file byte-identical, the gone rule named for a by-hand removal" \
   "$(yn cmp -s "$TMP/before" "$L")/$(sed -n '/Remove from permissions.allow/,$p' "$TMP/out" | grep -cxF "          $U3" | tr -d ' ')" yes/1
+
+echo "== 17. a script-rules.sh report far past a pipe buffer does not kill the stamp =="
+# Cause of the intermittent `stamp exits 0 got 1` (task-055): 1e read the root line with an awk
+# that exits at its first match, behind a printf of the whole report; under pipefail the printf's
+# SIGPIPE (141 here, EPIPE and 1 on a CI runner) aborted the stamp whenever the report outran awk.
+I="$TMP/i17"; L="$I/.claude/settings.local.json"; BIG=(); PAD="$(printf '%01000d' 0)"
+for i in $(seq 1 300); do BIG+=("Bash($MK/0.0.$i/scripts/s$PAD.sh *)"); done
+mkfile "$L" "${BIG[@]}"; stamp "$MK/9.9.9" "$I"; rc=$?
+ok "stamp exits 0 over 300 KB of stale rules" "$rc" 0
+ok "…removes every one, one line each" "$(allow "$L" | grep -cF "$MK/0.0." | tr -d ' ')/$(grep -c "^  removed Bash($MK/0\.0\." "$TMP/out" | tr -d ' ')" 0/300
 fi
 
 echo
