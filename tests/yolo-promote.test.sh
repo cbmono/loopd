@@ -408,6 +408,16 @@ ok "gh pr create --title with bash, --body-file - heredoc naming both -> allow" 
 ok "git commit -m \"\$(cat <<'EOF' …)\" naming both -> allow" "$(SEV "$(hd "git commit -m \"\$(cat <<'EOF'" "$HB" "${NL})\"")")" allow
 ok "gh pr create --body \"\$(cat <<'EOF' …)\" naming both -> allow" \
    "$(SEV "$(hd "gh pr create --title \"fix bash quoting\" --body \"\$(cat <<'EOF'" "$HB" "${NL})\"")")" allow
+ok "\$(echo <run>) as the whole command -> deny"         "$(SEV "\$(echo $RUN)")" "$YD"
+ok "eval \"\$(true; echo <run>)\", past the first stage -> deny" "$(SEV "eval \"\$(true; echo $RUN)\"")" "$YD"
+ok "bash <(true; echo <run>), past the first stage -> deny" "$(SEV "bash <(true; echo $RUN)")" "$YD"
+ok "echo <run> | xargs /usr/bin/env -> deny"           "$(SEV "echo $RUN | xargs /usr/bin/env")" "$YD"
+ok "a harness run with a substitution, then a commit naming it -> allow" \
+   "$(SEV "bash tests/run.sh \"\$(git rev-parse HEAD)\"; git commit -m 'x commit-as.sh project-manager'")" allow
+ok "git commit -m naming env and the script, --signoff -> allow" "$(SEV "git commit -m 'fix env in yolo-promote.sh' --signoff")" allow
+ok "HUSKY=0 git commit -F - heredoc naming both -> allow" "$(SEV "$(hd "HUSKY=0 git commit -F - <<'EOF'" "$HB")")" allow
+ok "git -c commit.gpgsign=false commit -F - heredoc naming both -> allow" \
+   "$(SEV "$(hd "git -c commit.gpgsign=false commit -F - <<'EOF'" "$HB")")" allow
 
 echo "== build-awaiting.sh: the prom row under yolo, refused and granted =="
 BA="$S/build-awaiting.sh"
