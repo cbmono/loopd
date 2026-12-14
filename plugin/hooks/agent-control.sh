@@ -628,7 +628,6 @@ METER_JQ='
       | if ($r | type) != "object" then null
         else ($c[0] * $r.input + $c[1] * $r.cacheWrite + $c[2] * $r.output + $c[3] * $r.cacheRead) / 1000000 end end;
   (split("\n") | .[:-1]) as $full
-  | ([$full[] | utf8bytelength + 1] | add // 0) as $used
   | (reduce ($full[] | fromjson? | select(type == "object" and .type == "assistant" and (.message.usage | type) == "object" and (.message.id | type) == "string")) as $l
       ({ids: [], m: {}}; (if .m[$l.message.id] == null then .ids += [$l.message.id] else . end)
         | .m[$l.message.id] = {c: cls($l.message.usage), model: (($l.message.model // "-") | tostring | gsub("\\s"; "_"))})) as $r
@@ -644,8 +643,14 @@ METER_JQ='
   | map(tostring) | join(" ")'
 
 METER=""; BUDGET=""
+meter_tail() {
+  local LC_ALL=C c
+  c="$(tail -c +"$((off + 1))" "$transcript" 2>/dev/null | head -c "$((size - off))"; printf .)"
+  c="${c%.}"
+  case "$c" in *$'\n'*) body="${c%$'\n'*}"$'\n'; used=${#body} ;; *) return 1 ;; esac
+}
 meter_run() {
-  local k f st calls off ok rest size new every ceil started tok cost last=- total pf
+  local k f st calls off ok rest size new every ceil started tok cost last=- total pf body used
   [ "$role_session" = 1 ] || return 0
   meter_load
   [ "$METER_CFG" != off ] || return 0
@@ -661,19 +666,17 @@ meter_run() {
        st="0 $off 1 0 0 0 0 0 1 - 0 0 0 0 -" ;;
   esac
   read -r calls off ok rest <<<"$st"
-  [ "$ok" = 0 ] || { set -- $rest; last=$(($1 + $2 + $3)); }
+  set -- $rest; last=$(($1 + $2 + $3))
   pf="$METER_PRICES"; [ -r "$pf" ] || pf=/dev/null
-  if [ "$ok" = 1 ]; then
-    case "$size" in
-      ''|*[!0-9]*) ok=0 ;;
-      *) if [ "$size" -lt "$off" ]; then ok=0
-         elif [ "$size" -gt "$off" ]; then
-           new="$(tail -c +"$((off + 1))" "$transcript" 2>/dev/null \
-             | jq -Rrs --arg st "$st" --rawfile p "$pf" "$METER_JQ" 2>/dev/null)" || new=""
-           case "$new" in [0-9]*" 1 "*) read -r off ok rest <<<"$new" ;; *) ok=0 ;; esac
-         fi ;;
-    esac
-  fi
+  ok=1
+  case "$size" in
+    ''|*[!0-9]*) ok=0 ;;
+    *) if [ "$size" -lt "$off" ]; then off="$size"; ok=0
+       elif [ "$size" -gt "$off" ] && meter_tail; then
+         new="$(printf '%s' "$body" | jq -Rrs --argjson used "$used" --arg st "$st" --rawfile p "$pf" "$METER_JQ" 2>/dev/null)" || new=""
+         case "$new" in [0-9]*" 1 "*) read -r off ok rest <<<"$new" ;; *) ok=0 ;; esac
+       fi ;;
+  esac
   calls=$((calls + 1))
   mkdir -p "$AGENTSTATE" 2>/dev/null || true
   { printf '%s %s %s %s\n%s\n%s\n' "$calls" "$off" "$ok" "$rest" "$transcript" "$ceil" > "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f"; } 2>/dev/null \
