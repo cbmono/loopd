@@ -2,14 +2,14 @@
 #
 # web-queue.sh — the web board's answer queue: its one writer, its one consumer, its ledger.
 #
-#   Usage: web-queue.sh append --from <login> [--instance DIR]   # entry JSON on stdin (board-serve.sh)
-#          web-queue.sh consume [--instance DIR] [--window HOURS] # the tick, under its lock
-#          web-queue.sh pending|status [--instance DIR]           # unconsumed count | {"consumed":{id:verdict}}
+#   Usage: web-queue.sh append --from <login> [--ok] [--instance DIR]   # entry JSON on stdin (board-serve.sh; reply.sh's `ok`)
+#          web-queue.sh consume [--claimant <tick id>] [--instance DIR] [--window HOURS] # the tick, under its lock
+#          web-queue.sh pending|status|oks [--instance DIR]        # unconsumed count | {"consumed":{id:verdict}} | <task>\t<D<n>>\t<pending|verdict>
 #
-# consume prints `<id> <verdict>` per entry (`no-id invalid` per line with no id) and never an
-# entry's text. Exit: 0 ok · 1 refused, one line · 2 usage or I/O · 3 another consumer holds
-# the queue · 4 no tick lock held.
-# Reasoning: interactive-board/task-006 (docs/operations.md → "The answer queue: Sent, then Saved").
+# consume prints `<id> <verdict>` per entry (`no-id invalid` per line with no id), never its text. An `ok` entry
+# (reply.sh's D<n> acknowledgement during a live tick) needs --ok, and runs answer.sh under --claimant's own lock.
+# Exit: 0 ok · 1 refused, one line · 2 usage or I/O · 3 another consumer holds the queue · 4 no tick lock held.
+# Reasoning: interactive-board/task-006 (docs/operations.md → "The answer queue: Sent, then Saved"); `ok`, loopd-core/task-054.
 set -uo pipefail
 unset CDPATH
 
@@ -19,12 +19,14 @@ usage() { sed -n '5,7p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "web-queue: python3 is required" >&2; exit 2; }
 
 cmd="${1:-}"; [ $# -gt 0 ] && shift
-case "$cmd" in append|consume|pending|status) ;; *) usage ;; esac
-inst="."; from=""; window=24
+case "$cmd" in append|consume|pending|status|oks) ;; *) usage ;; esac
+inst="."; from=""; window=24; okflag=0; claimant="${TICK_CLAIMANT:-}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || usage; inst="$2"; shift 2 ;;
     --from)     [ $# -ge 2 ] || usage; from="$2"; shift 2 ;;
+    --ok)       okflag=1; shift ;;
+    --claimant) [ $# -ge 2 ] && [[ "$2" =~ ^[A-Za-z0-9._-]+$ ]] || usage; claimant="$2"; shift 2 ;;
     --window)   [ $# -ge 2 ] && [[ "$2" =~ ^[1-9][0-9]{0,3}$ ]] || usage; window="$2"; shift 2 ;;
     *) usage ;;
   esac
@@ -34,20 +36,23 @@ inst="$(cd "$inst" && pwd -P)"
 WQ_BODY=""; [ "$cmd" = append ] && WQ_BODY="$(head -c 16385)"
 export WQ_BODY
 
-exec python3 - "$cmd" "$inst" "$from" "$window" "$HERE" "$AB_QUEUE" "$AB_QUEUE_LEDGER" "$AB_LOCK" <<'PY'
+exec python3 - "$cmd" "$inst" "$from" "$window" "$HERE" "$AB_QUEUE" "$AB_QUEUE_LEDGER" "$AB_LOCK" "$okflag" "$claimant" <<'PY'
 import datetime, fcntl, json, os, re, subprocess, sys, tempfile
-cmd, inst, frm, window, here, qrel, lrel, lockrel = sys.argv[1:9]
+cmd, inst, frm, window, here, qrel, lrel, lockrel, okflag, claimant = sys.argv[1:11]
 QUEUE, LEDGER = os.path.join(inst, qrel), os.path.join(inst, lrel)
 QDIR = os.path.dirname(QUEUE)
 
 ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
 TASK = re.compile(r"\w[\w.+-]*/\w[\w.+-]*")
 QN = re.compile(r"Q[1-9][0-9]{0,2}")
+DN = re.compile(r"D[1-9][0-9]{0,3}")
+PROJ = re.compile(r"projects/\w[\w.+-]*/project\.md")
 HASH = re.compile(r"[0-9a-f]{64}")
 REPO = re.compile(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?")
 LOGIN = re.compile(r"[A-Za-z0-9]+(-[A-Za-z0-9]+)*")
 SCHEMA = {"answer": ({"type", "id", "task", "q"}, {"option", "text", "change", "shown"}),
           "more": ({"type", "id", "task", "q"}, set()),
+          "ok": ({"type", "id", "task", "q", "shown"}, set()),
           "new-project": ({"type", "id", "title", "what", "who", "doneWhen", "repo"}, set())}
 LIMIT = {"text": 2000, "title": 120, "what": 600, "who": 300, "doneWhen": 600, "repo": 100}
 DEFERRED = {"unblock": "unblock is not queued in v1: it re-dispatches agent work on the page's text",
@@ -100,6 +105,14 @@ def validate(d):
         if not (isinstance(d["q"], str) and QN.fullmatch(d["q"])):
             return None, "q must be Q<n>"
         out.update(task=d["task"], q=d["q"])
+    if t == "ok":
+        if not (isinstance(d["task"], str) and PROJ.fullmatch(d["task"])):
+            return None, "task must be projects/<slug>/project.md"
+        if not (isinstance(d["q"], str) and DN.fullmatch(d["q"])):
+            return None, "q must be D<n>"
+        if not (isinstance(d["shown"], str) and HASH.fullmatch(d["shown"])):
+            return None, "shown must be 64 lowercase hex digits"
+        out.update(task=d["task"], q=d["q"], shown=d["shown"])
     if t == "answer":
         if ("option" in d) == ("text" in d):
             return None, "an answer carries exactly one of option or text"
@@ -210,6 +223,8 @@ if cmd == "append":
     e, err = validate(d)
     if err:
         say("refused: " + err)
+    if e["type"] == "ok" and okflag != "1":
+        say("refused: an ok entry is reply.sh's to queue")
     with lock(".write.lock", True):
         if e["id"] in ledger() or any(x["id"] == e["id"] for x in entries()):
             say("refused: that id is already queued")
@@ -221,6 +236,23 @@ if cmd == "append":
 if cmd == "pending":
     done = ledger()
     print(sum(1 for e in entries() if e["id"] not in done))
+    sys.exit(0)
+
+if cmd == "oks":
+    state = {}
+    for l in lines(LEDGER):
+        try:
+            r = json.loads(l)
+            state[(r["task"], r["q"])] = r["verdict"]
+        except (ValueError, KeyError, TypeError):
+            continue
+    done = ledger()
+    for e in entries():
+        if e.get("type") == "ok" and e["id"] not in done and isinstance(e.get("task"), str) and isinstance(e.get("q"), str):
+            state[(e["task"], e["q"])] = "pending"
+    for (t, q), v in state.items():
+        if PROJ.fullmatch(t) and DN.fullmatch(q):
+            print("%s\t%s\t%s" % (t, q, v))
     sys.exit(0)
 
 if cmd == "status":
@@ -264,6 +296,13 @@ def is_open(doc, q):
 
 def handle(e, frm):
     t = e["type"]
+    if t == "ok":
+        doc = os.path.join(inst, e["task"])
+        if not os.path.isfile(doc):
+            return "refused"
+        rc = run([os.path.join(here, "answer.sh"), "--instance", inst] + (["--claimant", claimant] if claimant else [])
+                 + ["--shown", e["shown"], doc, e["q"], "ok"])
+        return {0: "saved", 4: "saved", 1: "refused", 3: "refused", 7: "mismatch"}.get(rc, "failed")
     if t == "new-project":
         f = data_file(json.dumps(dict(e, **{"from": frm}), ensure_ascii=False))
         try:
@@ -331,14 +370,17 @@ with lock(".consume.lock", False):
             plan.append((raw,) + classify(raw, t0, win))
     # A change is last-wins at consume, so the append-only file is never rewritten under a
     # concurrent POST: an earlier runnable answer to the same question is `replaced`.
-    last = {(e["task"], e["q"]): e["id"] for _r, e, _v in plan if e and e["type"] == "answer"}
+    last = {(e["task"], e["q"]): e["id"] for _r, e, _v in plan if e and e["type"] in ("answer", "ok")}
     for raw, e, verdict in plan:
-        if e and e["type"] == "answer" and last[(e["task"], e["q"])] != e["id"]:
+        if e and e["type"] in ("answer", "ok") and last[(e["task"], e["q"])] != e["id"]:
             verdict = "replaced"
         if not verdict:
             append_line(LEDGER, {"id": e["id"], "verdict": "claimed", "at": iso(now())})
             verdict = handle(e, raw.get("from", ""))
-        append_line(LEDGER, {"id": raw["id"], "verdict": verdict, "at": iso(now())})
+        rec = {"id": raw["id"], "verdict": verdict, "at": iso(now())}
+        if e and e["type"] == "ok":
+            rec.update(task=e["task"], q=e["q"])
+        append_line(LEDGER, rec)
         done[raw["id"]] = verdict
         print("%s %s" % (raw["id"], verdict))
     if os.path.exists(QUEUE):

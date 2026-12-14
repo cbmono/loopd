@@ -92,6 +92,7 @@ def test_two_qualifying_rows_have_one() -> None:
         row(9, "do"),
         row(9, "held"),
         row(9, "review", "the loop merged this gate-file PR at 0123456 (recommended: read it)"),
+        row(9, "review", "D1: x (recommended: ok) · ok queued: the next tick applies it"),
     ],
 )
 def test_each_exclusion_leaves_its_row_out(excluded: Row) -> None:

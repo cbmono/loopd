@@ -7,8 +7,9 @@
 # Verbs ok/appr, ans/q, prom/prm, mrg, cncl/del; ids, a-b, lists, skip N, all, `; ` groups. Ids resolve through
 # row-ids.sh (a needs-you-block.sh --extra item's too), writes go through answer.sh and promote.sh --no-publish, mrg
 # prints merge-line.sh's line and merges nothing. Only the printed all-at-once line takes each `### Q<n>` recommendation.
-# Exit: 0 all applied · 1 some rows refused · 2 usage · 3 some groups not owned, handed back on `fallback:`
-#       4 committed, but the push failed. Reasoning: reply-sh-deterministic-reply-dispatcher/task-001.
+# A D<n> ok during a live tick is `queued` (web-queue.sh, the next tick applies it); a gate-file review row's ok signs its mark.
+# Exit: 0 all applied or queued · 1 some rows refused · 2 usage · 3 some groups not owned, handed back on `fallback:`
+#       4 committed, but the push failed. Reasoning: reply-sh-deterministic-reply-dispatcher/task-001, loopd-core/task-054.
 set -uo pipefail
 unset CDPATH
 
@@ -18,7 +19,6 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/tick-running.sh" || exit 2
 usage() { sed -n '5p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "reply: python3 is required" >&2; exit 2; }
-WAIT_S=45; POLL_S=5
 
 inst="."; text_file=""
 while [ $# -gt 0 ]; do
@@ -90,36 +90,60 @@ fallback() { # <ans ids>
 }
 [ ${#gverb[@]} -gt 0 ] || { fallback ""; exit 3; }
 
-# Tick lock: ok rows only
-has_ok=0; for v in "${gverb[@]}"; do [ "$v" != ok ] || has_ok=1; done
-lock_path=""; d_refused=""
+# Tick lock: D<n> ok rows only, read once they resolve
+lock_path=""; d_refused=""; d_mode=""; me=""
 lock_state() { tick_running "$inst"; local st=$?; LOCK_MSG="$(printf '%s' "$TICK_RUNNING_MSG" | head -n1)"; return "$st"; }
-lock_gate() {
-  local waited=0 st rc
-  while :; do
-    lock_state; st=$?
-    case $st in
-      0) lock_path="${lock_path:+$lock_path, then }none"; return 0 ;;
-      5) bash "$HERE/tick-reap.sh" --instance "$inst"; rc=$?
-         if [ "$rc" -ne 0 ]; then
-           lock_path="reap failed (tick-reap.sh exit $rc)"
-           d_refused="the closed tick's lock was not released (tick-reap.sh exit $rc); retry the ok rows once it is"
-           return 1
-         fi
-         lock_path="${lock_path:+$lock_path, then }reaped"; return 0 ;;
-      1) if [ "$waited" -ge "$WAIT_S" ]; then
-           lock_path="live after $WAIT_S s"; d_refused="a tick is still running after $WAIT_S s; retry the ok rows after it"
-           return 1
-         fi
-         sleep "$POLL_S"; waited=$((waited + POLL_S)); lock_path="waited $waited s" ;;
-      *) lock_path="stale or unreadable"; d_refused="the tick lock is stale or unreadable ($LOCK_MSG); retry the ok rows once it is released"
-         return 1 ;;
-    esac
+d_gate() { # sets d_mode: apply, queue or refused
+  local rc
+  [ -z "$d_mode" ] || return 0
+  lock_state
+  case $? in
+    0) lock_path=none; d_mode=apply ;;
+    5) bash "$HERE/tick-reap.sh" --instance "$inst"; rc=$?
+       if [ "$rc" -ne 0 ]; then
+         lock_path="reap failed (tick-reap.sh exit $rc)"; d_mode=refused
+         d_refused="the closed tick's lock was not released (tick-reap.sh exit $rc); retry the ok rows once it is"
+       else lock_path=reaped; d_mode=apply; fi ;;
+    1) lock_path="live, queued"; d_mode=queue ;;
+    *) lock_path="stale or unreadable"; d_mode=refused
+       d_refused="the tick lock is stale or unreadable ($LOCK_MSG); retry the ok rows once it is released" ;;
+  esac
+}
+who() { [ -n "$me" ] || me="$(bash "$HERE/decision-stamp.sh" --instance "$inst" --self 2>/dev/null)"; printf '%s' "${me:-<unknown>}"; }
+queue_ok() { # <target index> — the D<n> line's shown-hash read at the committed HEAD
+  local k="$1" rel="${T_path[$1]#/}" h id
+  mkdir -p "$T/head/$k"
+  if ! git -C "$inst" show "HEAD:./$rel" > "$T/head/$k/project.md" 2>/dev/null ||
+     ! h="$(bash "$HERE/fold-answers.sh" --hash "${T_label[$k]}" "$T/head/$k/project.md" 2>/dev/null | head -n1)" || [ -z "$h" ]; then
+    T_st[$k]="refused: ${T_label[$k]} is not an unanswered decision in the committed $rel"; return
+  fi
+  id="ok-$(od -An -tx1 -N8 /dev/urandom | tr -d ' \n')"
+  if printf '{"type":"ok","id":"%s","task":"%s","q":"%s","shown":"%s"}' "$id" "$rel" "${T_label[$k]}" "$h" |
+     bash "$HERE/web-queue.sh" append --ok --from "$(who)" --instance "$inst" > "$T/q.out" 2>&1; then T_st[$k]=queued
+  else T_st[$k]="refused: $(tail -n1 "$T/q.out")"; fi
+}
+d_taken() { # <where> <refusal> — a tick took the lock after the gate: queue the D<n> rows while it is live
+  local k st
+  lock_path="${lock_path:+$lock_path, }taken before the $1"
+  lock_state; st=$?
+  [ "$st" = 1 ] || d_refused="$2"
+  for k in ${T_id[@]+"${!T_id[@]}"}; do
+    [ "${T_verb[$k]}" = ok ] && [ -n "${T_doc[$k]}" ] || continue
+    if [ "$st" = 1 ]; then queue_ok "$k"; else T_st[$k]=dref; fi
   done
 }
-[ "$has_ok" = 0 ] || lock_gate
+sign_off() { # <target index> — the owner's sign-off on a gate-file PR's AB_GATE_MERGES mark
+  local k="$1" m f="" u h v
+  for m in "$inst/$AB_GATE_MERGES"/*; do
+    [ -f "$m" ] && IFS=$'\t' read -r u h v _ < "$m" && [ "$u" = "${T_path[$k]}" ] && { f="$m"; break; }
+  done
+  [ -n "$f" ] || { T_st[$k]="refused: no gate-file merge of ${T_path[$k]} is recorded on this clone"; return; }
+  if printf '%s\t%s\t%s\tsigned-by %s %s\n' "$u" "$h" "$v" "$(who)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${f%/*}/.sign.$$" &&
+     mv -f "${f%/*}/.sign.$$" "$f"; then T_st[$k]=ok
+  else T_st[$k]="refused: the sign-off could not be written"; fi
+}
 
-# Resolve, after the wait and the reap
+# Resolve
 all_line="$(ab_all_at_once "$inst" 2>/dev/null)"
 printed="$(bash "$HERE/needs-you-block.sh" --instance "$inst" --all-line 2>/dev/null)"
 aao=0; { [ -n "$all_line" ] && [ "$reply" = "$all_line" ]; } || { [ -n "$printed" ] && [ "$reply" = "$printed" ]; } && aao=1
@@ -148,7 +172,6 @@ resolve_item() { # <group index> <item>
   if [ "$v" = cncl ]; then
     I_fixed[$ii]="refused: reply.sh writes no cancel; cancel or delete it by hand in its task document"; return
   fi
-  if [ "$v" = ok ] && [ -n "$d_refused" ]; then return; fi
   if [ "$it" = all ]; then
     case "$v" in prom|mrg) I_fixed[$ii]="refused: all never expands to $(own_name "$v") rows; type their ids"; return ;; esac
     q="1-$maxid"
@@ -269,6 +292,9 @@ for k in ${T_id[@]+"${!T_id[@]}"}; do
   doc="$inst${T_path[$k]}"
   case "${T_verb[$k]}" in
     ans) [ "$aao" = 1 ] || { T_st[$k]=handed; fb_ans="$fb_ans ${T_id[$k]}"; continue; } ;;
+    ok) case "${T_path[$k]}" in https://*) sign_off "$k"; continue ;; esac
+        d_gate
+        case "$d_mode" in queue) queue_ok "$k"; continue ;; refused) T_st[$k]=dref; continue ;; esac ;;
   esac
   if [ ! -f "$doc" ]; then T_st[$k]="refused: no document at ${T_path[$k]}"; continue; fi
   if dirty "$doc"; then T_st[$k]="refused: ${T_path[$k]#/} has uncommitted changes; commit or discard them first"; continue; fi
@@ -312,8 +338,7 @@ write_batches() { # <q|d>
     for i in "${idx[@]}"; do B_ok[$i]=1; settle "$kind" "$i" ok; done; return 0
   fi
   if [ "$kind" = d ] && ! lock_state; then
-    lock_path="${lock_path:+$lock_path, }taken before the write"
-    d_refused="a tick took the lock before the write; retry the ok rows after it"; return 0
+    d_taken write "a tick took the lock before the write; retry the ok rows after it"; return 0
   fi
   for i in "${idx[@]}"; do
     run bash "$HERE/answer.sh" --instance "$inst" --no-publish --batch-file "$T/b.$i.tsv" > "$T/out" 2> "$T/err"; rc=$?
@@ -347,8 +372,7 @@ done
 if [ ${#d_docs[@]} -gt 0 ] && ! lock_state; then
   restore "${d_docs[@]}"
   for i in "${!B_doc[@]}"; do [ "${B_kind[$i]}" != d ] || B_ok[$i]=0; done
-  lock_path="${lock_path:+$lock_path, }taken before the commit"
-  d_refused="a tick took the lock before the commit, so the ok rows were restored; retry them after it"
+  d_taken commit "a tick took the lock before the commit, so the ok rows were restored; retry them after it"
 fi
 for i in ${B_doc[@]+"${!B_doc[@]}"}; do
   [ "${B_ok[$i]}" = 1 ] || continue
@@ -368,7 +392,10 @@ if [ ${#commit_paths[@]} -gt 0 ]; then
     cat "$T/err"
     restore "${wrote[@]}"
     for k in "${!T_id[@]}"; do
-      case "${T_verb[$k]}|${T_st[$k]}" in ok\|ok|ans\|ok*|prom\|ok) T_st[$k]="refused: the commit failed, so nothing was recorded" ;; esac
+      case "${T_verb[$k]}|${T_st[$k]}" in
+        ok\|ok) [ -z "${T_doc[$k]}" ] || T_st[$k]=dref ;;
+        ans\|ok*|prom\|ok) T_st[$k]="refused: the commit failed, so nothing was recorded" ;;
+      esac
     done
     [ -n "$d_refused" ] || d_refused="the commit failed, so nothing was recorded"
   fi
@@ -377,29 +404,31 @@ fi
 # The result table
 refused=0
 emit() { printf '%s\t%s\t%s\n' "$1" "$2" "$3"; case "$3" in refused*) refused=1 ;; esac; }
-[ "$has_ok" = 0 ] || echo "lock: $lock_path"
+[ -z "$d_mode" ] || echo "lock: $lock_path"
+has_dref() { local k; for k in ${T_id[@]+"${!T_id[@]}"}; do [ "${T_item[$k]}" = "$1" ] && [ "${T_st[$k]}" = dref ] && return 0; done; return 1; }
 d_done=0
 for ii in "${!I_text[@]}"; do
   v="${I_verb[$ii]}"
-  if [ "$v" = ok ] && [ -n "$d_refused" ]; then
-    [ "$d_done" = 0 ] || continue
+  if [ "$d_done" = 0 ] && [ "$v" = ok ] && [ -n "$d_refused" ] && has_dref "$ii"; then
     d_done=1; names=""
-    for j in "${!I_text[@]}"; do [ "${I_verb[$j]}" != ok ] || names="${names:+$names }${I_text[$j]}"; done
-    emit "$names" ok "refused: $d_refused"; continue
+    for j in "${!I_text[@]}"; do [ "${I_verb[$j]}" != ok ] || ! has_dref "$j" || names="${names:+$names }${I_text[$j]}"; done
+    emit "$names" ok "refused: $d_refused"
   fi
   [ -z "${I_fixed[$ii]}" ] || emit "${I_text[$ii]}" "$v" "${I_fixed[$ii]}"
-  okn=0
+  okn=0; qn=0
   for k in ${T_id[@]+"${!T_id[@]}"}; do
     [ "${T_item[$k]}" = "$ii" ] || continue
     st="${T_st[$k]}"; case "$st" in ""|pending*) st="refused: not written" ;; esac
     case "$st" in
-      handed|none) ;;
-      ok) if [ "${I_kind[$ii]}" = range ]; then okn=$((okn + 1)); else emit "${T_id[$k]}" "$v" ok; fi ;;
+      handed|none|dref) ;;
+      ok|queued) if [ "${I_kind[$ii]}" != range ]; then emit "${T_id[$k]}" "$v" "$st"
+                 elif [ "$st" = ok ]; then okn=$((okn + 1)); else qn=$((qn + 1)); fi ;;
       *) emit "${T_id[$k]}" "$v" "$st" ;;
     esac
     [ -z "${T_extra[$k]}" ] || { printf '%s' "${T_extra[$k]}"; refused=1; }
   done
   [ "$okn" -eq 0 ] || emit "${I_text[$ii]}" "$v" "ok ($okn rows)"
+  [ "$qn" -eq 0 ] || emit "${I_text[$ii]}" "$v" "queued ($qn rows)"
 done
 fallback "$fb_ans"
 [ -z "$push_note" ] || echo "$push_note"

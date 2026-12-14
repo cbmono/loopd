@@ -7,6 +7,7 @@
 #          fold-answers.sh --list <task-doc> <frontmatter-key>   # read-only
 #          fold-answers.sh --block Q<n> <task-doc>   # read-only: the ### Q<n> block as JSON (`deadline` when it has one, `hash` while Q<n> is open), exit 1 if absent
 #          fold-answers.sh --hash Q<n> <task-doc>    # read-only: the shown-hash, the open entry, then the raw block; exit 1 if Q<n> is not open
+#          fold-answers.sh --hash D<n> <project.md>  # read-only: the shown-hash of the unanswered `decisions:` entry, then it; exit 1 if none
 #          fold-answers.sh [--keys SRC DST] --add <doc> <entry>...  # append, skipping any open or answered
 #          fold-answers.sh --sweep <entry> <note> <doc>  # append ` · sweep: <note>` to one open entry, fold nothing
 #          fold-answers.sh --clear <entry> <note> <doc>  # move that one entry as `<ISO 8601> · <entry> --- <note>`: no human answered, so no `by`
@@ -22,7 +23,7 @@ set -uo pipefail
 unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-usage() { sed -n '6,14p' "$0" >&2; exit 2; }
+usage() { sed -n '6,15p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "fold-answers: python3 is required" >&2; exit 2; }
 
 inst="."; doc=""; src_key="open_questions"; dst_key="answered_questions"; list_key=""; ans_entry=""; ans_text=""; block_label=""; hash_mode=""; add_json=""; sweep_entry=""; sweep_note=""; clear_entry=""; clear_note=""; only_entry=""; only_text=""
@@ -36,7 +37,8 @@ while [ $# -gt 0 ]; do
     --sweep)    [ $# -ge 3 ] || usage; sweep_entry="$2"; sweep_note="$3"; shift 3 ;;
     --clear)    [ $# -ge 3 ] || usage; clear_entry="$2"; clear_note="$3"; shift 3 ;;
     --answer-only) [ $# -ge 3 ] || usage; only_entry="$2"; only_text="$3"; shift 3 ;;
-    --block|--hash) [ $# -ge 3 ] && [[ "$2" =~ ^Q[0-9]+$ ]] || usage; block_label="$2"; doc="$3"; hash_mode="${1#--}"; shift 3 ;;
+    --block|--hash) [ $# -ge 3 ] && { [[ "$2" =~ ^Q[0-9]+$ ]] || [[ "$1$2" =~ ^--hashD[0-9]+$ ]]; } || usage
+                block_label="$2"; doc="$3"; hash_mode="${1#--}"; shift 3 ;;
     # The ONE writer of a new entry, so it goes through the parser that round-trips.
     --add)      [ $# -ge 3 ] || usage; doc="$2"; shift 2
                 add_json="$(python3 -c 'import json, sys; print(json.dumps(sys.argv[1:]))' "$@")" || usage
@@ -345,6 +347,14 @@ if add_json:
         die(3, "the re-parse does not match; nothing written")
     write_out(out)
     print("added: %d entr%s -> %s" % (len(new_q) - len(have), "y" if len(new_q) - len(have) == 1 else "ies", SRC))
+    sys.exit(0)
+
+if block_label.startswith("D"):
+    entry = next((e for e in read("decisions")[0] or [] if e.split(":", 1)[0] == block_label
+                  and not (" --- " in e and e.rpartition(" --- ")[2].strip())), None)
+    if entry is None:
+        sys.exit(1)
+    print("\n".join([hashlib.sha256(entry.encode("utf-8")).hexdigest(), entry]))
     sys.exit(0)
 
 if block_label:

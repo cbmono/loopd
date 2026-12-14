@@ -157,7 +157,8 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
   is the tick's unless the owner asked (`/loopd:answer`).
 - **A `- #N` list's reply opening with `ok appr ans q prom prm mrg cncl del` goes to
   `scripts/reply.sh --text-file <f>`**, the line written to the file, never an argument.
-  Exit 0 relay its table; 1 relay it, never redo a refused row by hand; 2 report and stop;
+  Exit 0 relay its table (`queued`: a live tick holds the lock, so an `ok` is queued and the next
+  tick applies it); 1 relay it, never redo a refused row by hand; 2 report and stop;
   3 relay the applied table, then the `fallback:` groups by the rules above; 4 committed,
   push failed: relay and stop. **Record any other answer with its own `answer.sh` call**,
   never by hand-editing a task doc (perl, sed or Edit).

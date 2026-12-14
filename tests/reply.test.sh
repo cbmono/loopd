@@ -18,7 +18,7 @@ ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-66s (%s)\n' "$1" "$2"; pass=$(
 
 # The plugin copy: shims log each call, then run the real script
 mkdir -p "$TMP/plugin" "$TMP/bin" "$TMP/slp"
-cp -R "$REPO/plugin/scripts" "$REPO/plugin/data" "$REPO/plugin/.claude-plugin" "$TMP/plugin/"
+cp -R "$REPO/plugin/scripts" "$REPO/plugin/data" "$REPO/plugin/.claude-plugin" "$REPO/plugin/VERSION" "$TMP/plugin/"
 P="$TMP/plugin/scripts"
 . "$REPO/plugin/scripts/bundle-paths.sh"
 . "$REPO/plugin/scripts/counts.sh"
@@ -265,7 +265,7 @@ ok "…its answers are written, its status stays draft" "$(answered "$B" p/task-
 ok "the other promotions ran"                  "$(row "$a")$(st "$B" p/task-001-a)" "prom | okready"
 ok "write order: answers first, every promotion last" "$(cut -d' ' -f1 "$TMP/calls.log" | paste -sd' ' -)" "answer answer promote commit-as"
 
-echo "== TICK LOCK: only ok rows wait; the path taken is named =="
+echo "== TICK LOCK: only D<n> ok rows read it; a live tick queues them; the path taken is named =="
 lockfix() { B="$(fixture "$1")"; d1="$(idof "$B" review p/project D1)"; a="$(idof "$B" prom p/task-001-a)"; c0="$(commits "$B")"; }
 closed() { # a committed close whose reaper has not run
   local id=tick-20261113T214257Z-69e4
@@ -287,19 +287,48 @@ lockfix lk-blocked; closed; echo blocked > "$TMP/reap.mode"
 run "$B" "ok $d1; prom $a"
 ok "a reap that fails: the ok rows refused in one line naming it" "$RC|$(row "$d1")" "1|ok | refused: the closed tick's lock was not released (tick-reap.sh exit 4); retry the ok rows once it is"
 ok "…prom still applies; the decision is untouched" "$(st "$B" p/task-001-a)|$(dec "$B" | grep -c ' --- ok$')|$(grep -c '^lock: reap failed (tick-reap.sh exit 4)$' <<<"$OUT")" "ready|0|1"
-lockfix lk-live; ALL="$(ab_all_at_once "$B")"; bash "$LOCK" acquire --instance "$B" >/dev/null 2>&1
+PM() { echo "$B/projects/p/project.md"; }
+ticklock() { bash "$LOCK" acquire --instance "$B" --claimant tick-T >/dev/null 2>&1; bash "$LOCK" acquire --instance "$B" --as tick --agent project-manager --claimant tick-T >/dev/null 2>&1; }
+consume() { ( cd "$B" && bash "$P/web-queue.sh" consume --claimant "${1:-tick-T}" --instance "$B" 2>&1 ); }
+render() { bash "$P/build-awaiting.real.sh" --instance "$B" >/dev/null 2>&1; }
+ids_of() { tr ';' '\n' <<<"$1" | awk -v v="$2" '$1 == v { for (i = 2; i <= NF; i++) { n = split($i, r, "-"); if (n == 2) for (j = r[1]; j <= r[2]; j++) print j; else print $i } }'; }
+lockfix lk-live; ALL="$(ab_all_at_once "$B")"; ticklock; h0="$(cksum < "$(PM)")"
 ok "fixture: the lock reads live"              "$(lstat)" 1
 run "$B" "$ALL"
-ok "live: waits 45 s in 5 s steps, never sleeping here" "$(count sleep.log)|$(sort -u "$TMP/sleep.log")" "9|5"
-ok "…then refuses the ok rows in one line naming the retry" "$RC|$(grep -c refused <<<"$OUT")|$(grep -c '	ok	refused: a tick is still running after 45 s; retry the ok rows after it$' <<<"$OUT")" "1|1|1"
-ok "…prom and Q answers apply during the live tick, in one commit" "$(st "$B" p/task-001-a)|$(answered "$B" p/task-003-q | grep -c .)|$(( $(commits "$B") - c0 ))|$(dec "$B" | grep -c ' --- ok$')|$(sed -n 1p <<<"$OUT")" "ready|2|1|0|lock: live after 45 s"
-lockfix lk-freed; bash "$LOCK" acquire --instance "$B" >/dev/null 2>&1; echo 2 > "$TMP/sleep.free"
+ok "live: the ok rows queue at once, no 45 s wait, exit 0" "$RC|$(count sleep.log)|$(sed -n 1p <<<"$OUT")" "0|0|lock: live, queued"
+ok "…printed queued, never refused"            "$(grep -c refused <<<"$OUT")|$(grep -c '	ok	queued (3 rows)$' <<<"$OUT")" "0|1"
+ok "…project.md byte-identical during the live tick" "$(cksum < "$(PM)")" "$h0"
+ok "…prom and Q answers apply during the live tick, in one commit" "$(st "$B" p/task-001-a)|$(answered "$B" p/task-003-q | grep -c .)|$(( $(commits "$B") - c0 ))|$(dec "$B" | grep -c ' --- ok$')" "ready|2|1|0"
+ok "…three ok entries wait in the queue"       "$(bash "$P/web-queue.sh" pending --instance "$B")" 3
+render; A2="$(ab_all_at_once "$B")"
+ok "a queued row reads ok queued and leaves the all-at-once line" "$(grep -c '(recommended: ok) · ok queued: the next tick applies it' "$B/$AB_AWAITING")|$(ids_of "$A2" ok | grep -c .)|$(ids_of "$ALL" ok | grep -c .)" "3|0|3"
+out="$(consume)"
+ok "the tick's consume, under its own lock, saves each ok" "$(grep -c ' saved$' <<<"$out")|$(dec "$B" | grep -c ' --- ok$')" "3|3"
+bash "$FOLD" --instance "$B" --keys decisions acknowledged_decisions "$(PM)" >/dev/null 2>&1
+ok "…the next fold moves each, stamped by the owner who typed it" "$(bash "$FOLD" --list "$(PM)" acknowledged_decisions | grep -c ' by example-user-007 · D[1-3]: .* --- ok$')" 3
+bash "$LOCK" release --instance "$B" >/dev/null 2>&1; render
+ok "…and the rebuilt AWAITING.md has no review row" "$(grep -c '\*\*review\*\*' "$B/$AB_AWAITING")" 0
+lockfix lk-dirty; ticklock; printf '# left by the tick\n' >> "$(PM)"; h0="$(cksum < "$(PM)")"
 run "$B" "ok $d1"
-ok "a tick that ends inside the wait: applied"  "$RC|$(dec "$B" | grep -c ' --- ok$')|$(sed -n 1p <<<"$OUT")" "0|1|lock: waited 10 s, then none"
-lockfix lk-after; bash "$LOCK" acquire --instance "$B" >/dev/null 2>&1; echo 1 > "$TMP/sleep.free"
-awk -F'\t' -v OFS='\t' -v d="$d1" '$1 == d { $1 = 777 } { print }' "$B/$AB_ROW_IDS/map" > "$TMP/map.next"
-run "$B" "ok $d1"
-ok "ids resolve after the wait: an id the finished tick dropped is stale" "$RC|$(row "$d1")|$(dec "$B" | grep -c ' --- ok$')" "1|ok | refused: stale $d1|0"
+ok "a project.md the live tick left dirty: queued from HEAD, not refused" "$RC|$(row "$d1")|$(cksum < "$(PM)")" "0|ok | queued|$h0"
+lockfix lk-claim; ticklock; run "$B" "ok $d1"; out="$(consume tick-other)"
+ok "a consume under another claimant's lock: refused, D1 untouched" "$(cut -d' ' -f2 <<<"$out")|$(dec "$B" | grep -c ' --- ok$')" "refused|0"
+render
+ok "…the row re-renders with that verdict"     "$(grep -c '^\* 👀 \*\*review\*\* .* D1: .* · queued ok refused: reply ok again$' "$B/$AB_AWAITING")" 1
+for kind in answered removed renumbered reworded; do
+  lockfix "mm-$kind"; ticklock; run "$B" "ok $d1"
+  case "$kind" in
+    answered) e='s/^\(  - "D1: .*\)"$/\1 --- ok"/' ;;
+    removed) e='/"D1: /d' ;;
+    renumbered) e='s/"D1: choice 1/"D9: choice 1/; s/"D2: choice 2/"D1: choice 2/' ;;
+    reworded) e='s/"D1: choice 1/"D1: choice one/' ;;
+  esac
+  sed -i.bak "$e" "$(PM)" && rm -f "$(PM).bak" && git -C "$B" commit -qam "$kind"; h0="$(cksum < "$(PM)")"
+  out="$(consume)"
+  ok "D1 $kind after the queue: mismatch, nothing written over it" "$RC|$(cut -d' ' -f2 <<<"$out")|$(cksum < "$(PM)")" "0|mismatch|$h0"
+done
+render
+ok "…a mismatch re-renders its row with that verdict" "$(grep -c ' · queued ok mismatch: reply ok again$' "$B/$AB_AWAITING")" 1
 lockfix lk-stale; mkdir -p "$B/$AB_DIR"; : > "$B/$AB_LOCK"
 ok "fixture: the lock reads neither free, live nor closed" "$(odd "$(lstat)")" yes
 run "$B" "ok $d1; prom $a"
@@ -310,11 +339,11 @@ run "$B" "prom $a"
 ok "a batch with no ok row never waits or reads the lock" "$RC|$(count sleep.log)|$(grep -c '^lock:' <<<"$OUT")|$(st "$B" p/task-001-a)" "0|0|0|ready"
 lockfix lk-recheck; : > "$TMP/lock-on-promote"
 run "$B" "ok $d1; prom $a"
-ok "a lock taken before the commit: only the ok rows are refused" "$RC|$(row "$d1")" "1|ok | refused: a tick took the lock before the commit, so the ok rows were restored; retry them after it"
+ok "a lock taken before the commit: only the ok rows are queued" "$RC|$(row "$d1")|$(sed -n 1p <<<"$OUT")" "0|ok | queued|lock: none, taken before the commit"
 ok "…only the D<n> path is restored; prom is committed" "$(dec "$B" | grep -c ' --- ok$')|$(st "$B" p/task-001-a)|$(git -C "$B" show --format= --name-only HEAD)|$(clean "$B")" "0|ready|projects/p/tasks/task-001-a.md|0"
 lockfix lk-write; ALL="$(ab_all_at_once "$B")"; : > "$TMP/lock-on-answer"
 run "$B" "$ALL"
-ok "a lock taken before the decision write: the ok rows refused in one line" "$RC|$(grep -c 'refused: a tick took the lock before the write' <<<"$OUT")|$(grep -c refused <<<"$OUT")" "1|1|1"
+ok "a lock taken before the decision write: the ok rows queued" "$RC|$(grep -c refused <<<"$OUT")|$(bash "$P/web-queue.sh" pending --instance "$B")" "0|0|3"
 ok "…Q answers and promotions apply and never wait" "$(answered "$B" p/task-003-q | grep -c .)|$(st "$B" p/task-001-a)|$(dec "$B" | grep -c ' --- ok$')|$(count sleep.log)|$(clean "$B")" "2|ready|0|0|0"
 unset XPATH
 
@@ -354,6 +383,23 @@ ok "the block numbers both items, after the queue rows" "$([ -n "$x" ] && [ -n "
 run "$B" "ok $x; go $y"
 ok "ok on the review item applies, go is handed back: exit 3" "$RC|$(row "$x")|$(tail -n1 <<<"$OUT")" "3|ok | ok|fallback: go $y"
 ok "…D4 is acknowledged ok in one commit" "$(dec "$B" | grep -c '^D4: .* --- ok$')|$(( $(commits "$B") - c0 ))|$(clean "$B")" "1|1|0"
+
+echo "== GATE-FILE REVIEW ROW: ok signs the PR's mark, never the lock gate; the row is gone at the same VERSION =="
+B="$(fixture gate)"; GV="$(head -n1 "$TMP/plugin/VERSION")"; mkdir -p "$B/$AB_GATE_MERGES"
+for n in 825 826; do printf 'https://github.com/example-user-007/loopd/pull/%s\t%s\t%s\n' "$n" "$HEAD40" "$GV" > "$B/$AB_GATE_MERGES/example-user-007_loopd_$n"; done
+render; g="$(awk -F'\t' '$2 == "review" && $3 ~ /pull\/825$/ { print $1 }' "$B/$AB_ROW_IDS/map")"; h="$(awk -F'\t' '$2 == "review" && $3 ~ /pull\/826$/ { print $1 }' "$B/$AB_ROW_IDS/map")"
+awk -F'\t' -v OFS='\t' -v g="$g" '$1 == g { $1 = 686 } { print }' "$B/$AB_ROW_IDS/map" > "$TMP/map" && mv "$TMP/map" "$B/$AB_ROW_IDS/map"
+sed "s/ #$g — / #686 — /" "$B/$AB_AWAITING" > "$TMP/aw" && mv "$TMP/aw" "$B/$AB_AWAITING"
+ok "fixture: two gate-file review rows, one replayed as #686" "$(grep -c 'pull/82[56]' "$B/$AB_AWAITING")|$(grep -c ' #686 — ' "$B/$AB_AWAITING")" "2|1"
+XPATH="$TMP/slp:$TMP/bin"; bash "$LOCK" acquire --instance "$B" >/dev/null 2>&1; c0="$(commits "$B")"
+run "$B" "ok 686"
+ok "ok 686 during a live tick: signed, no lock read, no wait" "$RC|$(row 686)|$(grep -c '^lock:' <<<"$OUT")|$(count sleep.log)|$(grep -c 'no document' <<<"$OUT")" "0|ok | ok|0|0|0"
+ok "…the mark carries the owner's login, nothing committed" "$(cut -f4 "$B/$AB_GATE_MERGES/example-user-007_loopd_825" | cut -d' ' -f1-2)|$(( $(commits "$B") - c0 ))" "signed-by example-user-007|0"
+bash "$LOCK" release --instance "$B" >/dev/null 2>&1
+run "$B" "ok $h"
+ok "…and with no tick running"                 "$RC|$(row "$h")" "0|ok | ok"
+unset XPATH; render
+ok "…both rows are gone from the rebuilt AWAITING.md, VERSION unchanged" "$(grep -c 'pull/82[56]' "$B/$AB_AWAITING")|$(head -n1 "$TMP/plugin/VERSION")" "0|$GV"
 
 echo "== NO ALLOW RULE: reply.sh is a writing script, so script-rules.sh never offers it =="
 ok "script-classes.txt lists it as writing"    "$(awk '$1 == "reply.sh" { print $2 }' "$REPO/plugin/data/script-classes.txt")" writing

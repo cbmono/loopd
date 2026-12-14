@@ -49,9 +49,11 @@
 # A `👀 review` row — one per unanswered `D<n>` in project.md's `decisions:` — passes the
 # same two gates, and sorts before `prom` without withholding it. It ends
 # `(recommended: ok)`: the D<n> is the recommendation, and ` --- ok` takes it. None renders
-# where `well-specified.sh --info-only` says the project's D<n> are information (yolo).
+# where `well-specified.sh --info-only` says the project's D<n> are information (yolo). An `ok`
+# reply.sh queued (web-queue.sh oks) marks it `ok queued`, out of the all-at-once line, until
+# the next tick's consume; a `mismatch`, `refused` or `failed` verdict then marks it with that.
 # A second `👀 review` row, one per gate-file PR the tick merged, links the PR and lasts until
-# an update changes the running plugin's VERSION; it has no reply token.
+# an update changes the running plugin's VERSION or the owner's `ok` signs its mark; it has no reply token.
 #
 # A build draft's `prom` row is marked `unverified` (no `## Verified facts`, or a facts
 # verdict of unknown) or `stale`. The verdict is verified-facts.sh's, passed in with --facts:
@@ -571,7 +573,7 @@ all_tok() { # <verb> <row text> -> its token in the all-at-once line, or nothing
   case "$1" in
     prom|merge) printf '%s' "$2" | grep -qiE '^(unverified|stale|no design yet) |(^|[^[:alpha:]])wait([^[:alpha:]]|$)' \
                   || { [ "$1" = prom ] && printf prom || printf mrg; } ;;
-    review) [[ ! "$2" =~ ^D[0-9]+: ]] || printf ok ;;
+    review) [[ ! "$2" =~ ^D[0-9]+: ]] || [[ "$2" == *' · ok queued'* ]] || printf ok ;;
     answer|grant) [ "$all_rec" = 0 ] || printf ans ;;
   esac
 }
@@ -638,6 +640,7 @@ parked_text() { # <task> -> the unblock row's text, or nothing
 # The `continue` row's sentence is the script's, not the model's: it carries the one line the
 # human pastes to answer, and a per-tick rewording would lose it.
 due="$(bash "$HERE/continue-checkpoint.sh" --instance "$inst" 2>/dev/null)" || due=""
+oks=""; [ ! -d "$inst/${AB_QUEUE%/*}" ] || oks="$(bash "$HERE/web-queue.sh" oks --instance "$inst" 2>/dev/null)" || oks=""
 yolo_on=0; yolo_promotes=0; ya="$(bash "$HERE/resolve-autonomy.sh" --bundle "$inst" 2>/dev/null)" && yolo_on=1
 [ "$yolo_on" = 1 ] && grep -qx 'promotes: yolo' "$ya" 2>/dev/null \
   && bash "$HERE/yolo-keep-guards.sh" --instance "$inst" gate >/dev/null 2>&1 && yolo_promotes=1
@@ -748,7 +751,13 @@ EOF
     while IFS= read -r e; do
       case "$e" in D[0-9]*:*) ;; *) continue ;; esac
       case "$e" in *' --- '*[![:space:]]*) [ -n "$(printf '%s' "${e##* --- }" | tr -d '[:space:]')" ] && continue ;; esac
-      add "👀" review "${e%%:*}" "$(title_of "$pm")" "${pm#"$inst"}" "$e (recommended: ok)"
+      okq="$(awk -F'\t' -v t="${pm#"$inst"/}" -v q="${e%%:*}" '$1 == t && $2 == q { print $3 }' <<<"$oks")"
+      case "$okq" in
+        pending) okq=' · ok queued: the next tick applies it' ;;
+        mismatch|refused|failed) okq=" · queued ok $okq: reply ok again" ;;
+        *) okq="" ;;
+      esac
+      add "👀" review "${e%%:*}" "$(title_of "$pm")" "${pm#"$inst"}" "$e (recommended: ok)$okq"
     done <<EOF
 $dlist
 EOF
@@ -775,8 +784,8 @@ done
 # while the plugin that merged it is the one running. It carries no D<n> and takes no reply.
 gate_ver="$(head -n1 "$HERE/../VERSION" 2>/dev/null | tr -cd '0-9A-Za-z.-')"
 for m in "$inst/$AB_GATE_MERGES"/*; do
-  [ -f "$m" ] && IFS=$'\t' read -r gurl ghead gver < "$m" || continue
-  [ -n "$gate_ver" ] && [ "$gver" = "$gate_ver" ] && [[ "$ghead" =~ ^[0-9a-f]{40}$ ]] || continue
+  [ -f "$m" ] && IFS=$'\t' read -r gurl ghead gver gsigned < "$m" || continue
+  [ -n "$gate_ver" ] && [ "$gver" = "$gate_ver" ] && [ -z "$gsigned" ] && [[ "$ghead" =~ ^[0-9a-f]{40}$ ]] || continue
   [[ "$gurl" =~ ^https://github\.com/[A-Za-z0-9._-]+/([A-Za-z0-9._-]+)/pull/([0-9]+)$ ]] || continue
   add_node "$m" "$gurl" gate-merges
   add "👀" review "" "${BASH_REMATCH[1]}#${BASH_REMATCH[2]}" "$gurl" \
