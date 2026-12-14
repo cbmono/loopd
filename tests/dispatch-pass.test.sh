@@ -276,7 +276,8 @@ rlock() { RID="$(bash "$SC/tick-lock.sh" mint)"
   printf 'session: %s\nspawned: %s\n' "$RSID" "$(date -u +%s)" >> "$R/.loopd/.tick-lock"; }
 rclose() { rlock; printf '* TICK %s by me open: %s · x\n* TICK %s by me close: %s\n' "$TS" "$RID" "$TS" "$1" >> "$R/.loopd/log.md"
   git -C "$R" add -A; git -C "$R" commit -qm tick; rstate done; }
-rreap() { PATH="$TMP/rbin:$PATH" CLAUDE_CONFIG_DIR="$TMP/rcfg" bash "$SC/tick-reap.sh" --instance "$R" --brief > "$TMP/so" 2> "$TMP/se"
+rreap() { PATH="$TMP/rbin:$PATH" CLAUDE_CONFIG_DIR="$TMP/rcfg" CONTROL_PLANE_AUTHOR_EMAIL=t@example.com \
+    bash "${RSC:-$SC}/tick-reap.sh" --instance "$R" --brief > "$TMP/so" 2> "$TMP/se"
   RC=$?; SO="$(cat "$TMP/so")"; SE="$(cat "$TMP/se")"; }
 F0='dispatched=0 done=0 cancelled=0 merged=0 refined=0'
 rbundle; rclose "y · facts: $F0"; rreap
@@ -294,6 +295,10 @@ rclose "y"; rreap
 ok "no fragment: no line" "$RC|$SO" "0|"
 rlock; printf '* TICK %s by me open: %s · x\n' 2026-10-29T11:00:00Z "$RID" >> "$R/.loopd/log.md"; git -C "$R" add -A; git -C "$R" commit -qm o; rstate done; rreap
 ok "a dead tick is named" "$RC|$SO" "0|changed: tick dead"
+RSC="$TMP/rsc"; cp -R "$SC" "$RSC"; printf '#!/bin/sh\nexit 1\n' > "$RSC/commit-as.sh"
+rlock; printf '* TICK %s by me open: %s · x\n' 2026-10-29T12:00:00Z "$RID" >> "$R/.loopd/log.md"; git -C "$R" add -A; git -C "$R" commit -qm o; rstate done; rreap
+ok "…an uncommitted close: its commit-by-name line on stdout" "$(sed -n 1p <<<"$SO" | grep -c 'could not commit it — commit that file by name.')|$(sed -n 2p <<<"$SO")" "1|changed: tick dead"
+git -C "$R" add -A; git -C "$R" commit -qm c; rm -rf "$RSC"; RSC=""
 cp "$REPO/tests/fixtures/needs-you-block/zero-rows.md" "$R/.loopd/AWAITING.md"; rclose "y"; rreap
 ok "Nothing needs you. goes to stderr" "$SO|$(has "$SE" 'Nothing needs you.')" "|yes"
 DGL="autonomy downgraded: p asks yolo, gated in force (AUTONOMY.md absent)"
