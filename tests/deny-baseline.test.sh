@@ -1578,6 +1578,23 @@ ok "…a project-manager with an agent_id"      "$(verdict_role "$INSTROOT" "$PN
 ok "…the tick's spawn with the brief double-quoted" "$(tick "$TSPN \"$YPB\" < /dev/null")" "$P"
 ok "…a stage after the brief running the promote script: &&" "$(tick "$TSPN '$YPS' && $YPR")" "$P"
 ok "…newline"                                  "$(tick "$TSPN '$YPS' < /dev/null${NL}$YPR")" "$P"
+
+echo "== step 4's QA spawn line, as written, is the tick's exempt spawn (yolo-means-yolo/task-013)"
+QAL="$(sed -n 's/^ *`\(cd <worktree> && claude --bg --agent loopd:qa-reviewer .*\)`$/\1/p' "$REPO/plugin/tick-steps/step-4-advance.md")"
+ok "step 4 gives one QA spawn line" "$(grep -c . <<<"$QAL" | tr -d ' ')" 1
+qa_spawn() {
+  local target="$1" brief="$2" c="$QAL"
+  c="${c//<bundle root>/$INSTROOT}"; c="${c//<alias>/opus}"; c="${c//<level>/high}"
+  c="${c//<the whole brief>/$brief}"
+  if [ -n "$target" ]; then c="${c//<worktree>/$target}"; else c="${c#"cd <worktree> && "}"; fi
+  tick "$c"
+}
+for qr in "$H|run promote.sh a.md" "$P|$YPS" "$G|$YGF"; do
+  qw="${qr%%|*}"; qb="${qr#*|}"
+  ok "the tick's QA spawn passes from the task worktree: ${qw#deny:}" "$(qa_spawn "$WTREE" "$qb")" "allow"
+  ok "…and is refused from the worktree root, the bundle root and with no cd" \
+     "$(qa_spawn "$WORK" "$qb")|$(qa_spawn "$INSTROOT" "$qb")|$(qa_spawn "" "$qb")" "$qw|$qw|$qw"
+done
 rm -rf "$INSTROOT/projects/p18" "$WTREE/sub18" "$WORK/wt-link18"
 rm -f "$MARKER"
 
