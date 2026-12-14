@@ -223,9 +223,15 @@ Y="2222222222222222222222222222222222222222"
 "$QDS" mint --repo acme/widgets --pr 42 --head "$Y" >/dev/null; "$QDS" session --repo acme/widgets --pr 42 --head "$Y" --session e5e50005-0000-4000-8000-000000000000
 stamp "$Y" 5
 ok "…another head's session line newer than the listing does not hide it (D188)" "$(live)" dispatch-qa
-PF="$B/.loopd/.sessions/profiles/a1a10001-0000-4000-8000-000000000000"; cp "$PF" "$PF.keep"; printf '%s\n' "$TMP" > "$PF"
-ok "…recorded under another profile -> hold (D189)" "$(live)" hold
-mv "$PF.keep" "$PF"; stamp "$H" 0
+PF="$B/.loopd/.sessions/profiles/a1a10001-0000-4000-8000-000000000000"; cp "$PF" "$PF.keep"; printf '%s\n' "$TMP/no-such-profile" > "$PF"
+ok "…recorded under a profile not usable here -> hold (D189)" "$(live)" hold
+OPF="$TMP/other-profile"; mkdir -p "$OPF"; printf '%s\n' "$OPF" > "$PF"
+printf '#!/usr/bin/env bash\n[ "$1" = agents ] && cat "$CLAUDE_CONFIG_DIR/rows.json"\n' > "$TMP/bin/claude"; chmod +x "$TMP/bin/claude"
+printf '[{"id":"a1a10001","sessionId":"a1a10001-0000-4000-8000-000000000000","state":"working","pid":%s}]\n' "$$" > "$OPF/rows.json"
+ok "…working under another usable profile, read there -> hold" "$(live)" hold
+printf '[{"id":"a1a10001","sessionId":"a1a10001-0000-4000-8000-000000000000","state":"stopped"}]\n' > "$OPF/rows.json"
+ok "…ended there with no verdict -> dispatch QA once (loopd-core/task-052)" "$(live)" dispatch-qa
+rm -f "$TMP/bin/claude"; mv "$PF.keep" "$PF"; stamp "$H" 0
 ok "…its line in the listing's own second -> hold (D188)" "$(live)" hold
 stamp "$H" -60
 ok "…--clear answers no merge kind" "$("$SCRIPT" 42 --repo acme/widgets --clear 2>/dev/null; echo "rc=$?")" rc=1
