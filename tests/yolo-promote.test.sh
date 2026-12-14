@@ -317,6 +317,29 @@ ok "…in a process substitution bash runs -> deny"     "$(verdict "$PN:software
 ok "…in a substitution that is the command -> deny"   "$(verdict "$PN:software-engineer" "" "\$(echo 'true; $RUN')")" deny:yolo_promote
 ok "git grep for it piped to cat -> allow"            "$(verdict "$PN:software-engineer" "" "git grep -n 'a|yolo-promote.sh' | cat")" allow
 ok "…to sort, which runs outside _yp_inert, splits quote-blind as main -> deny" "$(verdict "$PN:software-engineer" "" "git grep -n 'a|yolo-promote.sh' | sort")" deny:yolo_promote
+SEV() { verdict "$PN:software-engineer" "" "$1"; }; YD=deny:yolo_promote; NL=$'\n'
+for o in "fetch --u" "fetch --upl" "fetch --upload-pac" "push --rece" "push --e" "grep --op"; do
+  ok "git $o=<the script> -> deny"                     "$(SEV "git $o='$RUN' origin")" "$YD"
+done
+ok "a git short-option cluster holding O -> deny"      "$(SEV "git grep -nO'$RUN' x")" "$YD"
+ok "rg --hostname-bin naming it -> deny"               "$(SEV "rg --hostname-bin '$RUN' x")" "$YD"
+ok "an ordinary abbreviated git option -> allow"       "$(SEV "git status --shor && git log --oneli -- $YP")" allow
+for r in '>' '>>' '<' '>|'; do
+  ok "a leading $r before the command word -> deny"    "$(SEV "${r}echo $RUN")" "$YD"
+done
+ok "…after a semicolon -> deny"                        "$(SEV "true; >echo $RUN")" "$YD"
+ok "a >| redirect after the command word -> allow"     "$(SEV "grep -c yolo-promote.sh x >| out; cat out")" allow
+ok "a cat heredoc whose unquoted body substitutes it -> deny" "$(SEV "cat <<EOF${NL}\$($RUN)${NL}EOF")|$(SEV "cat <<EOF${NL}\`$RUN\`${NL}EOF")" "$YD|$YD"
+ok "quoted text that looks like a heredoc opener -> deny" "$(SEV "echo '<<true'${NL}$RUN${NL}true")" "$YD"
+ok "a heredoc delimiter holding - -> deny"             "$(SEV "cat <<E-F${NL}x${NL}E-F${NL}$RUN${NL}E")" "$YD"
+ok "a heredoc whose terminator never appears -> deny"  "$(SEV "cat <<EOF${NL}x${NL}$RUN")" "$YD"
+BU="{--upl='$RUN',}"
+ok "an option an ANSI-C quote or a brace word builds -> deny" "$(SEV "git fetch \$'--upl'='$RUN' origin")|$(SEV "git fetch $BU origin")" "$YD|$YD"
+ok "a heredoc substitution spliced by a backslash-newline -> deny" "$(SEV "cat <<EOF${NL}\$\\${NL}($RUN)${NL}EOF")" "$YD"
+ok "<< inside \${} or (( )) -> deny"                   "$(SEV "echo \${x:-<<true }${NL}$RUN${NL}true")|$(SEV "(( cat <<x ))${NL}$RUN${NL}x")" "$YD|$YD"
+ok "a heredoc its substitution's ) closes -> deny"    "$(SEV "echo \$(cat <<EOF${NL}x${NL})${NL}$RUN${NL}EOF")|$(SEV "echo \$(cat <<EOF)${NL}$RUN${NL}EOF")" "$YD|$YD"
+ok "a commit message heredoc in a substitution, with paired parentheses -> allow" \
+   "$(SEV "git commit -m \"\$(cat <<'EOF'${NL}fix(hooks): commit-as.sh project-manager (see yolo-promote.sh)${NL}EOF${NL})\"")" allow
 sed -i.bak 's/^status: draft$/status: ready/' "$B/$T"; rm -f "$B/$T.bak"
 FORGE="bash $CA project-manager m --stage -- $T"
 ok "a role agent's commit-as.sh project-manager with a ready -> deny" "$(verdict "$PN:software-engineer" "" "$FORGE")" deny:yolo_promote
