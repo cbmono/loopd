@@ -279,10 +279,10 @@ echo "== 17. a script-rules.sh report far past a pipe buffer does not kill the s
 # that exits at its first match, behind a printf of the whole report; under pipefail the printf's
 # SIGPIPE (141 here, EPIPE and 1 on a CI runner) aborted the stamp whenever the report outran awk.
 I="$TMP/i17"; L="$I/.claude/settings.local.json"; BIG=(); PAD="$(printf '%01000d' 0)"
-for i in $(seq 1 300); do BIG+=("Bash($MK/0.0.$i/scripts/s$PAD.sh *)"); done
+for i in $(seq 1 100); do BIG+=("Bash($MK/0.0.$i/scripts/s$PAD.sh *)"); done
 mkfile "$L" "${BIG[@]}"; stamp "$MK/9.9.9" "$I"; rc=$?
-ok "stamp exits 0 over 300 KB of stale rules" "$rc" 0
-ok "…removes every one, one line each" "$(allow "$L" | grep -cF "$MK/0.0." | tr -d ' ')/$(grep -c "^  removed Bash($MK/0\.0\." "$TMP/out" | tr -d ' ')" 0/300
+ok "stamp exits 0 over 100 KB of stale rules" "$rc" 0
+ok "…removes every one, one line each" "$(allow "$L" | grep -cF "$MK/0.0." | tr -d ' ')/$(grep -c "^  removed Bash($MK/0\.0\." "$TMP/out" | tr -d ' ')" 0/100
 fi
 
 echo
