@@ -48,6 +48,7 @@ j() { jq -r "$1" "$J" 2>/dev/null; }
 idof() { awk -F'\t' -v p="/projects/demo/tasks/$1.md" '$3 == p { print $1 }' "$B/$AB_ROW_IDS/map"; }
 
 task task-001-a Alpha draft; task task-002-b Beta draft; task task-003-c Gamma blocked; task task-004-d Delta in-review
+perl -pi -e 's|^status: in-review$|status: in-review\npr: [ "https://github.com/o/r/pull/3" ]|' "$T/task-004-d.md"
 task task-005-e Eps draft '[ "Q1: which colour?" ]' "$(block blue)"
 task task-006-f Zeta draft '[ "Q1: which size?" ]'
 : > "$MD"
