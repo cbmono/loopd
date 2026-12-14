@@ -1759,7 +1759,7 @@ owner asked three times in one session, for three different instances.
 ```text
 
    ▄▄▄▄
-◀━▐    ▌ loopd v4.36.0 · _loopd-example · org: cbmono
+◀━▐    ▌ loopd v4.37.0 · _loopd-example · org: cbmono
   ▝▄▄▄▄▘ ────────────────────────────────────────────
 
 SETTING               VALUE                               FROM
