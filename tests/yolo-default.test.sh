@@ -156,6 +156,9 @@ ok "a recommendation that is only to ask the owner"       "$(with "$E" "$N [clas
 ok "…worded for the human, class ask-human"               "$(with "Q1: advisor: $C [class: ask-human]" "$N [class: ask-human]" "Ask the human which store they run.")" "escalate no-recommendation"
 ok "class ask-human with an answer to take"               "$(tagged ask-human)" "auto $REC"
 ok "an answer that only mentions asking"                  "$(with "$E" "$N [class: none]" "persist it, then ask the owner to confirm")" "auto persist it, then ask the owner to confirm"
+fresh; task "$T" "$E" "$N [class: none]" ""
+ok "--apply with no recommendation escalates"             "$(run --apply "$T" "$E")" "escalate no-recommendation"
+ok "…adds no D<n> and leaves the entry open"              "$(decisions)$(bash "$FOLD" --list "$T" open_questions | grep -cxF -- "$E" | tr -d ' ')" 01
 
 echo "== the escalations that survive, whatever the class =="
 ok "a tag triage lowered to none"                         "$(tagged none gate)" "escalate lowered"
