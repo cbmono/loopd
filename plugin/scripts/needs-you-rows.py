@@ -93,7 +93,7 @@ def compact(line: str, notes: str) -> str:
     rid, glyph, verb, body, reply = m.groups()
     head = HEAD.match(body)
     title, link, trailer = (head.group(1), head.group(2), head.group(3) or "") if head else ("", "", body)
-    deferred = DEFER in trailer
+    deferred = DEFER in trailer or DEFER in notes
     trailer = trailer.split(DEFER, 1)[0]
     recs = recs_of(trailer)
     trailer = PAREN.sub("", trailer)

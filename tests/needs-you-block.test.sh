@@ -193,6 +193,11 @@ ok "…a row with no warning: note keeps mrg, the marker and its merge command" 
    "1:\`gh pr merge 6 --repo o/r --squash --match-head-commit $MH\`"
 ok "…every row at most 200 characters as shown" "$([ "$(widest "$OUT")" -le 200 ] && echo yes || widest "$OUT")" yes
 ok "…the all-at-once line leaves out every wait row" "$(grep '^All items at once' <<<"$OUT")" 'All items at once, with the recommendations: `mrg 10; prom 12`'
+cp "$NYB/fold-granted.md" "$B/.loopd/AWAITING.md"; run
+ok "a granted merge row whose deferral rides its note: wait — deferred by grant, no command" "$OUT" \
+   $'ℹ️ **Needs you:**\n- #2 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · ⚠ 1 warning · Recommend: wait — deferred by grant `mrg 2`'
+run --verbose
+ok "…--verbose shows the grant on its note line" "$(sed -n 3p <<<"$OUT")" '  > criteria: 1 ✗ · deferred by grant · grant: merge after the release'
 cp "$NYB/note.md" "$B/.loopd/AWAITING.md"; run
 ok "an answer row's note still prints under it" "$(sed -n 3p <<<"$OUT")" '  > criteria: 1 ✗'
 cp "$NYB/fold.md" "$B/.loopd/AWAITING.md"; run --verbose

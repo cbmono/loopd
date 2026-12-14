@@ -332,6 +332,8 @@ arender --merge "$A/projects/p/tasks/task-08-m.md=[r#8](https://example.com/pull
 out="$(arun)"
 ok "a noted, granted merge row carries the mark on its note line" "$(grep -c '^  > criteria: ok · deferred by grant · grant: merge after the release$' "$A/.loopd/AWAITING.md")" 1
 ok "…and joins neither the combined line nor the all-at-once line" "$(grep '^`mrg ' <<<"$out")|$(allof "$out")" '`mrg 1 3`|`mrg 1 3`'
+ok "…its folded row reads deferred by grant, never cleared for merge" \
+   "$(grep -c '^- #2 .* · ⚠ 1 warning · Recommend: wait — deferred by grant `mrg 2`$' <<<"$out"):$(grep -c 'cleared for merge `mrg 2`' <<<"$out")" 1:0
 
 echo "== stored ids, not render-time positions (session-friction/task-003) =="
 abundle; t task-04-c draft; t task-05-d draft; t task-06-e draft; arender
