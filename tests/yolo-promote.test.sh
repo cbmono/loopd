@@ -398,6 +398,8 @@ ok "echo <run> | xargs env -> deny"                    "$(SEV "echo $RUN | xargs
 ok "echo <run> | env -Sbash -> deny"                   "$(SEV "echo $RUN | env -Sbash")" "$YD"
 ok "echo <run> | env --split-string=bash -> deny"      "$(SEV "echo $RUN | env --split-string=bash")" "$YD"
 ok "env -P cat bash <run> -> deny"                     "$(SEV "env -P cat bash $RUN")" "$YD"
+ok "echo <run> | env -u X -Sbash, -S past a valued option -> deny" "$(SEV "echo $RUN | env -u X -Sbash")" "$YD"
+ok "X=1 \$(echo <run>), a substitution as the command word -> deny" "$(SEV "X=1 \$(echo $RUN)")" "$YD"
 ok "a harness run chained with a commit heredoc naming both -> deny" \
    "$(SEV "$(hd "bash tests/run.sh --changed && git commit -F - <<'EOF'" "$HB")")" "$YD"
 ok "gh pr create --title with bash, --body-file - heredoc naming both -> allow" \
