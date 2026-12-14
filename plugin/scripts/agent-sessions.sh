@@ -100,9 +100,9 @@
 #                                                `stopped` under this profile); `fresh <uuid>` (under
 #                                                another usable profile: `done`, or `stopped` by the tick
 #                                                (a `stop` mark, or `# Notes` name the stop), no live worker,
-#                                                no child in flight (`children=unread` counts as none when the
-#                                                job record parses, its own `state` is `stopped` or `done` and it
-#                                                has no `inFlight` key), and no `fresh round for` it pending while
+#                                                no child in flight (a job record whose own `state` is `stopped`
+#                                                or `done`: `inFlight.tasks` 0, or no `inFlight` key at all, the
+#                                                `children=unread` shape), and no `fresh round for` it pending while
 #                                                a session listed here still runs in its `worktree:`); `leave
 #                                                <why>`; `unknown` (exit 2; 4 the recorded profile is unusable)
 #   agent-sessions.sh stop|logs <session-id> [--instance <root>]
@@ -759,16 +759,16 @@ PY
     "${P[@]}" worker "$uuid" >/dev/null 2>&1; rc=$?
     case $rc in 1) ;; 0) echo "leave worker-live"; exit 0 ;; *) echo unknown; exit 2 ;; esac
     c="$("${P[@]}" children "$uuid" 2>/dev/null)" || { echo unknown; exit 2; }
-    c="${c#* children=}"; c="${c%% *}"
+    j="${c##* job=}"; c="${c#* children=}"; c="${c%% *}"
     if [ "$c" = unread ]; then
-      python3 - "$row" "$p/jobs" <<'PY' && c=0
+      python3 - "$row" "$p/jobs" <<'PY' && c=0 && j=done
 import json, os, sys
 r = json.loads(sys.argv[1])
 d = json.load(open(os.path.join(sys.argv[2], str(r.get("id") or r["sessionId"].split("-")[0]), "state.json"), encoding="utf-8"))
 sys.exit(0 if isinstance(d, dict) and d.get("state") in ("stopped", "done") and "inFlight" not in d else 1)
 PY
     fi
-    case "$c" in 0) ;; ''|*[!0-9]*) echo unknown; exit 2 ;; *) echo "leave children-in-flight"; exit 0 ;; esac
+    case "$c:$j" in 0:stopped|0:done) ;; :*|*[!0-9]*:*|0:*) echo unknown; exit 2 ;; *) echo "leave children-in-flight"; exit 0 ;; esac
     case "$(grep -oE "fresh round (for|refused|not spawned for) $short" "$2" | tail -n 1)" in
       "fresh round for "*)
         wt="$(doc_field "$2" worktree)"

@@ -208,7 +208,7 @@ Skip another owner's project: core gate 3.
    `${CLAUDE_PLUGIN_ROOT}/scripts/agent-sessions.sh full <the recorded session>`, then
    `${CLAUDE_PLUGIN_ROOT}/scripts/control.sh round <the UUID full printed>`, then
    `cd <worktree> && claude --bg --resume <the UUID full printed> '<the message>'`**, and nothing else.
-   **Never resume a session recorded under another profile**: before the three calls run `agent-sessions.sh resumable <task-doc>`; only `resume` goes on. `fresh <uuid>`: `park-session.sh fresh <task-doc>` — `ready` as below, or ONE `round <role>`, its `brief:` line plus the resume's message; a refused spawn: `--refused <file>` holding step 3's `dispatch refused:` entry. Else a 🔴 item naming it.
+   **Never resume a session recorded under another profile**: before the three calls run `agent-sessions.sh resumable <task-doc>`; only `resume` goes on; else `park-session.sh fresh <task-doc>` — `ready` as below, or ONE `round <role>`, its `brief:` line plus the resume's message; a refused spawn: `--refused <file>` holding step 3's `dispatch refused:` entry. Else a 🔴 item naming it.
    `round` restarts the role session's `maxAgentMinutes` clock and repeat counter; a no-op on an unarmed bundle, it leaves a `halt` or `gate` on that id standing until `control.sh clear`.
    The resume takes nothing else: passing its agent, model, effort, permission mode or add-dir starts a COPY under a new id. `full` runs on every recorded value, resolving a short `session:` before any resume. **`--resume` takes the FULL session id, never the
    short one**. **A non-zero `full` is neither a resume nor a re-dispatch**: exit 1

@@ -110,6 +110,12 @@ ok "…or a prompt stall stop, never woken (QA round 1, 3)"   "$(gs4 stopped in-
 ok "an in-progress task's working session does not"         "$(gs4 working in-progress)" 0
 ok "…its blocked session does"                              "$(gs4 blocked in-progress)" 1
 ok "…and so does its done one"                              "$(gs4 done in-progress)" 1
+UQ="Q1: do: session unknown $SG: agent-sessions.sh resumable answered unknown on two ticks in a row for t.md."
+uq() { gtask t in-progress "kind: build\nsession: $SG\nopen_questions: [\"$UQ$1\"]\n" "$GU"; gc "uq$1"; gtick; }
+uq ""
+ok "…not while its session-unknown entry is open (task-057)" "$(gs 4):$(GW check 2>&1 | grep -c 'no live session')" 0:0
+uq " --- done"
+ok "…and owed again once it is answered"                    "$(gs 4):$(GW check 2>&1 | grep -c 'no live session')" 1:1
 
 echo "== an answered hand-off owes step 4 its round, folded or not, until a tagged note delivers it =="
 SH4=55555555-aaaa-bbbb-cccc-000000000005; SR=66666666-aaaa-bbbb-cccc-000000000006; HID=0a1b2c3d-4e5f6a7b

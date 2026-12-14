@@ -8,20 +8,21 @@
 #   park-session.sh head <task-doc> [<role>]                 steps 3-4: one `head:` note, the PR head (`none` before a push)
 #   park-session.sh recheck <task-doc>                       step 3: before a round on a task unblocked from a park
 #   park-session.sh note <task-doc>                          the `parked:` note a blocked task renders, if current
-#   park-session.sh fresh <task-doc> [--refused <file>]      step 4, `agent-sessions.sh resumable` says `fresh`: `ready` (advance's gate passes on
+#   park-session.sh fresh <task-doc> [--refused <file>]      step 4, `agent-sessions.sh resumable` not `resume`: `ready` (advance's gate passes on
 #                                                            a draft), or `round <assignee>`, `worktree:` and `brief:` after one `fresh round for <uuid>`
 #                                                            note; `escalated` (stall-counter.sh, no spawn) on a second round; `--refused`, a file
 #                                                            holding step 3's entry for a refused spawn: `refused Q<n>`, the note rewritten as refused
+#   park-session.sh unknown <task-doc>                       `resumable` said unknown (fresh does this too): `unknown <n>/2`, the 2nd in a row `unknown Q<n>`, one `do` entry
 #
 # Exit 0 done (advance: the answer on stdout) · 1 refused, written nothing (park: out of scope; ready: the gate fails; recheck:
-# re-parked or recorded in-review; note: none; fresh: `leave <why>` or `resume`) · 2 usage or unknown, written nothing · 3 a write failed. Reasoning: docs/pm-design.md#step-4.
+# re-parked or recorded in-review; note: none; fresh: `leave <why>` or `resume`) · 2 usage or unknown, written nothing but `unknown`'s · 3 a write failed. Reasoning: docs/pm-design.md#step-4.
 set -uo pipefail
 unset CDPATH
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib/parked-note.sh" || exit 2
 . "$HERE/bundle-paths.sh" || exit 2
-usage() { sed -n '5,14p' "$0" >&2; exit 2; }
+usage() { sed -n '5,15p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "park-session: python3 is required" >&2; exit 2; }
 [ $# -ge 2 ] || usage
 mode="$1"; doc="$2"; shift 2
@@ -260,6 +261,10 @@ profile_id() { # <profile dir> -> the first field of the UUID in its path, else 
   local id; id="$(grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' <<<"$1" | tail -n 1)"
   if [ -n "$id" ]; then printf '%s' "${id%%-*}"; else printf '%08x' "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"; fi
 }
+unknown_open() { # <session> -> 0 an unanswered `do: session unknown` entry names it
+  [ -n "$1" ] && grep -qF "do: session unknown ${1:0:8}" "$doc" \
+    && bash "$HERE/fold-answers.sh" --list "$doc" open_questions 2>/dev/null | grep -vF ' --- ' | grep -qF "do: session unknown ${1:0:8}"
+}
 refused_open() { # <bundle> -> `Q<n> <task file>`: an unanswered `dispatch refused:` entry, this task's first; 2 unknown
   local f q
   while IFS= read -r f; do
@@ -270,17 +275,17 @@ refused_open() { # <bundle> -> `Q<n> <task file>`: an unanswered `dispatch refus
   done <<<"$(grep -lF 'dispatch refused:' "$doc" "$1"/projects/*/tasks/*.md 2>/dev/null)"
   return 0
 }
-file_refusal() { # <entry after `Q<n>: `> <uuid> <recommendation> <depth 1> <depth 2> <depth 3> -> Q<n>: the entry, its block, and the pending note rewritten as refused
-  local qn q tmp="$(dirname "$doc")/.park-session.$$"
+file_q() { # <entry after `Q<n>: `> <the note it replaces|-> <note, @Q@ for Q<n>> <recommendation> <depth 1> <depth 2> <depth 3> -> Q<n>: the entry, its block and the note
+  local qn q note tmp="$(dirname "$doc")/.park-session.$$"
   qn="$( { bash "$HERE/fold-answers.sh" --list "$doc" open_questions; bash "$HERE/fold-answers.sh" --list "$doc" answered_questions
            sed -n 's/^### \(Q[0-9][0-9]*\)[[:space:]]*$/\1:/p' "$doc"; } 2>/dev/null \
         | grep -oE '(^|[^A-Za-z0-9])Q[0-9]+:' | grep -oE '[0-9]+' | sort -n | tail -n 1)"
-  q="Q$(( ${qn:-0} + 1 ))"
+  q="Q$(( ${qn:-0} + 1 ))"; note="${3//@Q@/$q}"
   cp -p "$doc" "$tmp" || return 3
   bash "$HERE/fold-answers.sh" --add "$tmp" "$q: $1" >/dev/null || { rm -f "$tmp"; return 3; }
-  python3 - "$tmp" "$q" "$2" "- $(now) fresh round refused $2 · $q" "${@:3}" <<'PY' || { rm -f "$tmp"; return 3; }
+  python3 - "$tmp" "$q" "$2" "$note" "${@:4}" <<'PY' || { rm -f "$tmp"; return 3; }
 import re, sys
-path, q, uuid, note, rec, d1, d2, d3 = sys.argv[1:9]
+path, q, old, note, rec, d1, d2, d3 = sys.argv[1:9]
 src = open(path, encoding="utf-8").read()
 end = src.find("\n---", 3) + 4
 head, lines = src[:end], src[end:].split("\n")
@@ -300,16 +305,43 @@ else:
         lines.extend(["", "## Question details", ""] + block + [""])
     else:
         lines[n:n] = ([""] if n and lines[n - 1].strip() else []) + ["## Question details", ""] + block + [""]
-hit = [i for i, l in enumerate(lines) if "fresh round for " + uuid in l]
-if not hit:
-    sys.exit(1)
-lines[hit[-1]] = note
+if old == "-":
+    n = next((i for i, l in enumerate(lines) if l.rstrip() == "# Notes"), None)
+    if n is None:
+        lines.extend(["", "# Notes", ""])
+        n = len(lines) - 1
+    e = next((i for i in range(n + 1, len(lines)) if lines[i].startswith("# ")), len(lines))
+    while e > n + 1 and not lines[e - 1].strip():
+        e -= 1
+    lines[e:e] = [note]
+else:
+    hit = [i for i, l in enumerate(lines) if old in l]
+    if not hit:
+        sys.exit(1)
+    lines[hit[-1]] = note
 out = head + "\n".join(lines)
 open(path, "w", encoding="utf-8").write(out if out.endswith("\n") else out + "\n")
 PY
-  [ "$(bash "$HERE/fold-answers.sh" --list "$tmp" open_questions 2>/dev/null | grep -cE "^$q: dispatch refused: ")" = 1 ] \
-    && [ "$(grep -cF " fresh round refused $2 · $q" "$tmp")" = 1 ] && mv -f "$tmp" "$doc" || { rm -f "$tmp"; return 3; }
+  [ "$(bash "$HERE/fold-answers.sh" --list "$tmp" open_questions 2>/dev/null | P="$q: ${1%%:*}:" awk 'index($0, ENVIRON["P"]) == 1' | grep -c .)" = 1 ] \
+    && [ "$(grep -cF -- "$note" "$tmp")" = 1 ] && mv -f "$tmp" "$doc" || { rm -f "$tmp"; return 3; }
   printf '%s' "$q"
+}
+file_refusal() { file_q "$1" "fresh round for $2" "- $(now) fresh round refused $2 · @Q@" "${@:3}"; }
+unknown_seen() { # <uuid> -> `unknown <n>/2` counted (step4-hold.sh), or `unknown Q<n>`: the second in a row files the task's one `do` entry
+  local b k o rc q
+  b="$(bundle)" || { echo unknown; return 0; }
+  k="${docabs#"$b"/}@${1:0:8}"
+  o="$(bash "$HERE/step4-hold.sh" set unknown "$k" --instance "$b" 2>/dev/null)"; rc=$?
+  [ $rc -eq 3 ] || { echo "unknown $(cut -f4 "$b/$AB_STEP4_HOLDS/unknown_$(printf '%s' "$k" | tr -c 'A-Za-z0-9._-' '_')" 2>/dev/null)/2"; return 0; }
+  q="$(grep -oE "session unknown $1 · Q[0-9]+" "$doc" | tail -n 1)"
+  if [ -z "$q" ]; then
+    q="$(file_q "do: session unknown $1: agent-sessions.sh resumable answered unknown on two ticks in a row for $(basename "$doc"), so the tick neither resumes nor re-dispatches it. Once the session is over, run agent-sessions.sh forget . $1 from the bundle root, then answer done." - \
+          "- $(now) session unknown $1 · @Q@" done \
+          "agent-sessions.sh resumable cannot tell whether session $1 still holds a child, so it answers unknown and the tick leaves the task alone." \
+          "agent-sessions.sh forget . $1 drops its recorded profile, so the session reads under this one again (D107)." \
+          "The tick holds no fresh round or resume for this session while this entry is open.")" || return 3
+  fi
+  echo "unknown ${q##* }"
 }
 
 case "$mode" in
@@ -461,11 +493,15 @@ case "$mode" in
       echo "refused $q"; exit 0
     fi
     [ -z "$held" ] || { echo "leave dispatch-refused-open ${held% *} on ${held#* }"; exit 1; }
+    sid="$(doc_py field session | tr -d "\"' ")"
+    unknown_open "$sid" && { echo "leave session-unknown-open"; exit 1; }
     ans="$(bash "$HERE/agent-sessions.sh" resumable "$doc" 2>/dev/null)"; rc=$?
+    [ "$ans:$rc" = unknown:2 ] || { b="$(bundle)" && bash "$HERE/step4-hold.sh" clear unknown "${docabs#"$b"/}@${sid:0:8}" --instance "$b" >/dev/null 2>&1; }
     case "$ans" in
       fresh\ *) old="${ans#fresh }" ;;
       resume|leave\ *) echo "$ans"; exit 1 ;;
-      *) echo "park-session: agent-sessions.sh resumable exit $rc — unknown, nothing written" >&2; exit 2 ;;
+      *) [ "$ans:$rc" = unknown:2 ] && [ -n "$sid" ] && { unknown_seen "$sid" || exit 3; }
+         echo "park-session: agent-sessions.sh resumable exit $rc — unknown" >&2; exit 2 ;;
     esac
     if [ "$st" = blocked ] && [ "$mark" = "fresh round not spawned for $old" ]; then echo "leave fresh-round-capped"; exit 1; fi
     role="$(doc_py field assignee | tr -d "\"' ")"
@@ -503,5 +539,10 @@ case "$mode" in
     write - "- $(now) fresh round not spawned for $old · recorded under profile $pa, this tick runs under $pb: its one fresh round is spent. Run the tick under profile $pa, or agent-sessions.sh forget . $old from the bundle root"
     bash "$HERE/stall-counter.sh" escalate "$doc" >/dev/null || exit 3
     echo escalated ;;
+  unknown)
+    [ $# -eq 0 ] || usage
+    sid="$(doc_py field session | tr -d "\"' ")"; [ -n "$sid" ] || usage
+    unknown_open "$sid" && { echo "leave session-unknown-open"; exit 1; }
+    unknown_seen "$sid" || exit 3 ;;
   *) usage ;;
 esac

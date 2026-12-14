@@ -146,6 +146,8 @@ import re, subprocess, sys
 path, sid, open_q, answered, assignee, here, status = sys.argv[1:8]
 notes, last = open(path, encoding="utf-8").read().split("\n"), None
 def fresh_held():  # the open refusal entry or the cap of a fresh round: nothing to deliver until the owner moves
+    if any(" --- " not in e and re.search(r"(^| · )Q\d+: do: session unknown " + sid[:8], e) for e in open_q.splitlines()):
+        return "session-unknown-open"
     marks = [m for l in notes for m in re.finditer(r"fresh round (for|refused|not spawned for) ([0-9a-f]{8})[0-9a-f-]{28}(?: · (Q\d+))?", l)]
     if not marks or marks[-1].group(2) != sid.split("-")[0]:
         return ""
@@ -186,8 +188,10 @@ for e in answered.splitlines() + open_q.splitlines():
                                      stderr=subprocess.DEVNULL, text=True).stdout.strip()
                 if res.startswith("leave "):
                     print("not-owed session-" + res[6:]); sys.exit(1)
-                if res.startswith("fresh ") and fresh_held():
+                if (res.startswith("fresh ") or res == "unknown") and fresh_held():
                     print("not-owed " + fresh_held()); sys.exit(1)
+                if res == "unknown":
+                    subprocess.run(["bash", here + "/park-session.sh", "unknown", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 if res.startswith("fresh ") and assignee:
                     rnd, fresh = "dispatch " + assignee, res[6:]
                 elif res != "resume":
