@@ -157,7 +157,9 @@ ok "…worded for the human, class ask-human"               "$(with "Q1: advisor
 ok "class ask-human with an answer to take"               "$(tagged ask-human)" "auto $REC"
 ok "an answer that only mentions asking"                  "$(with "$E" "$N [class: none]" "persist it, then ask the owner to confirm")" "auto persist it, then ask the owner to confirm"
 fresh; task "$T" "$E" "$N [class: none]" ""
-ok "--apply with no recommendation escalates"             "$(run --apply "$T" "$E")" "escalate no-recommendation"
+out="$(run --apply "$T" "$E")"; rc=$?
+ok "--apply with no recommendation escalates"             "$out" "escalate no-recommendation"
+ok "…exit 1"                                              "$rc" 1
 ok "…adds no D<n> and leaves the entry open"              "$(decisions)$(bash "$FOLD" --list "$T" open_questions | grep -cxF -- "$E" | tr -d ' ')" 01
 
 echo "== the escalations that survive, whatever the class =="
