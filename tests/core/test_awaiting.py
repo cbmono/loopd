@@ -120,6 +120,35 @@ def test_the_render_of_the_contract_rows_is_the_stored_block_byte_for_byte() -> 
     assert awaiting.all_at_once(awaiting.rows_of(doc)) == doc["all_at_once"]
 
 
+KINDS = [
+    ("do", 3, "rotate the key", "do — only you can", "then answer Q2 `done`"),
+    ("prom", 10, "refined", "prom — no flag on it", "`prom 10`"),
+    ("ans", 5, "Q1: x", "y", "`ans 5`"),
+    ("mrg", 20, "[r#3](https://github.com/o/r/pull/3)", "mrg — cleared for merge", "`mrg 20`"),
+    ("grant", 7, "Q2: install the foo CLI", "yes, with brew", "`ans 7`"),
+]
+
+
+@pytest.mark.parametrize(("kind", "row_id", "ask", "recommendation", "reply"), KINDS)
+def test_each_row_kind_carries_its_ask_recommendation_and_reply_on_every_surface(
+    kind: str, row_id: int, ask: str, recommendation: str, reply: str
+) -> None:
+    doc = contract()
+    _, core = awaiting.render(awaiting.rows_of(doc), VERBS)
+    for surface in (core, str(doc["rendered"]), str(doc["shown"])):
+        line = next(text for text in surface.split("\n") if text.startswith(f"- #{row_id} "))
+        assert f" · {ask} · Recommend: {recommendation} " in line, kind
+        assert line.endswith(reply), kind
+
+
+def test_the_shown_block_adds_the_extra_item_and_drops_the_answered_row() -> None:
+    doc = contract()
+    rendered, shown = str(doc["rendered"]), str(doc["shown"])
+    extra = "- #31 👉 **do** — restart the stuck runner · Recommend: go — nobody else can `go 31`"
+    assert ("- #9 " in rendered, "- #9 " in shown) == (True, False)
+    assert (extra in rendered.split("\n"), extra in shown.split("\n")) == (False, True)
+
+
 def test_no_row_renders_the_nothing_line_and_exit_1() -> None:
     assert awaiting.render([], VERBS) == (1, "Nothing needs you.\n")
 

@@ -203,7 +203,6 @@ const BUTTON_LINES = 4
 const BANNER_MIN_ROWS = 20
 // write-snapshot.sh's verb set, minus nothing: the pane names the verb, never the reason.
 const VERBS = ['approve', 'answer', 'merge', 'unblock', 'close'] as const
-const shownVerb = (v: string) => v === 'approve' ? 'prom' : v
 const ANSWER = 'loopd:answer'
 const NEW_PROJECT = 'loopd:new-project'
 const UPDATE = 'loopd:update'
@@ -243,7 +242,7 @@ type Project = {
   owner: string
   tasks: Task[]
 }
-type Need = { verb: string; slug: string; task: string; decision: string; id: number | null }
+type Need = { verb: string; slug: string; task: string; decision: string }
 type Board = {
   group: string
   generated_at: string
@@ -252,7 +251,6 @@ type Board = {
   rows: Project[]
   items: Need[] | null     // null: a snapshot written before awaiting_items, or with the queue off
   itemsUnknown: boolean    // awaiting_items is null: AWAITING.md could not be read (D7)
-  all: string              // awaiting_all: AWAITING.md's all-at-once tokens, '' when none or unshaped
   refreshed: string        // awaiting_refreshed_at: the last tick's render of AWAITING.md, ISO or 'never'; '' when absent or unshaped
 }
 type N = number | null     // null is drawn `?`
@@ -267,6 +265,7 @@ type Counts = {
   queue: string
   tasks: Record<string, string> | null
   status: Record<string, string> | null   // task path → in-progress | in-review, off the task documents
+  owner: Record<string, string> | null    // task path → the login of its other owner (empty: unread), by the rule in counts.sh; null: a writer before task_owner
   written_at: string
   plugin_version: string   // the plugin whose status line wrote the file; '' when absent or not x.y.z
   latest_version: string   // the marketplace's, as the banner's update check last saw it; '' likewise
@@ -283,7 +282,7 @@ type Metrics = {
   paneNote: string
 }
 const NO_METRICS: Metrics = { state: 'unread', path: '', mtimeMs: -1, detail: '', generated_at: '', computing: false, request: '', groups: [], paneNote: '' }
-const NO_COUNTS: Counts = { state: 'absent', mtimeMs: -1, in_progress: null, in_review: null, working: null, idle: null, dead: null, tick: null, need_you: null, in_session: 0, in_session_agents: [], queue: '', tasks: null, status: null, written_at: '', plugin_version: '', latest_version: '' }
+const NO_COUNTS: Counts = { state: 'absent', mtimeMs: -1, in_progress: null, in_review: null, working: null, idle: null, dead: null, tick: null, need_you: null, in_session: 0, in_session_agents: [], queue: '', tasks: null, status: null, owner: null, written_at: '', plugin_version: '', latest_version: '' }
 const SEMVER = /^\d+\.\d+\.\d+$/
 const TASK_KEY = /^projects\/([^/]+)\/tasks\/([^/]+)\.md$/
 
@@ -375,37 +374,24 @@ function shape(json: unknown): Board | null {
   const items = Array.isArray(top.awaiting_items) ? top.awaiting_items.map(i => {
     const io = obj(i) || {}
     const d = raw(io.decision)
-    const id = typeof io.id === 'number' && Number.isInteger(io.id) && io.id > 0 ? io.id : null
-    return { verb: str(io.verb), slug: raw(io.slug), task: raw(io.task), decision: /^D[0-9]+$/.test(d) ? d : '', id }
+    return { verb: str(io.verb), slug: raw(io.slug), task: raw(io.task), decision: /^D[0-9]+$/.test(d) ? d : '' }
   }) : null
   return {
     group: str(top.group), generated_at: str(top.generated_at),
     projects: toint(counts.projects), tasks: toint(counts.tasks),
     rows, items, itemsUnknown: top.awaiting_items === null,
-    all: typeof top.awaiting_all === 'string' && ALL_AT_ONCE.test(top.awaiting_all) ? top.awaiting_all : '',
     refreshed: top.awaiting_refreshed_at === 'never' || (typeof top.awaiting_refreshed_at === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(top.awaiting_refreshed_at)) ? top.awaiting_refreshed_at : '',
   }
 }
 
-// counts.sh's ab_all_at_once shape: reply verbs and stored row ids (positions on an older page), verb groups split by `; `.
-const ALL_AT_ONCE = /^(prom|mrg|ok|ans)( [0-9]+(-[0-9]+)?)+(; (prom|mrg|ok|ans)( [0-9]+(-[0-9]+)?)+)*$/
-
-// One drawn row per item, but a run of one project's decision reviews once — counts.sh's ab_need_you;
-// nums are the run's stored row ids, drawn as a list (`4 5`).
-function collapse(items: Need[]): { it: Need; ids: string[]; nums: number[] }[] {
-  const out: { it: Need; ids: string[]; nums: number[] }[] = []
+// One counted row per item, but a run of one project's decision reviews once — counts.sh's ab_need_you.
+function collapse(items: Need[]): Need[] {
+  const out: { it: Need; run: boolean }[] = []
   for (const it of items) {
     const prev = out[out.length - 1], dec = it.verb === 'review' && !it.task && !!it.slug && !!it.decision
-    if (dec && prev && prev.ids.length && prev.it.slug === it.slug) { prev.ids.push(it.decision); if (it.id !== null) prev.nums.push(it.id) }
-    else out.push({ it, ids: dec ? [it.decision] : [], nums: it.id !== null ? [it.id] : [] })
+    if (!(dec && prev && prev.run && prev.it.slug === it.slug)) out.push({ it, run: dec })
   }
-  return out
-}
-
-function decisionIds(ids: string[]): string {
-  const xs = [...new Set(ids)].sort((a, b) => +a.slice(1) - +b.slice(1))
-  const lo = +xs[0]!.slice(1), hi = +xs[xs.length - 1]!.slice(1)
-  return xs.length > 2 && hi - lo === xs.length - 1 ? xs[0] + '–' + xs[xs.length - 1] : xs.join(', ')
+  return out.map(x => x.it)
 }
 
 function nint(v: unknown): N { return typeof v === 'number' && isFinite(v) && v >= 0 ? Math.floor(v) : null }
@@ -426,19 +412,22 @@ function readCounts(text: unknown, m: number): Counts {
       if (m && okRef(m[1] ?? '') && okRef(m[2] ?? '') && (v === 'in-progress' || v === 'in-review')) status[k] = v
     }
   }
+  const tow = obj(o.task_owner)
+  let owner: Record<string, string> | null = null
+  if (tow) { owner = {}; for (const [k, v] of Object.entries(tow)) if (TASK_KEY.test(k)) owner[k] = login(v) }
   return {
     state: 'ok', mtimeMs: m, in_progress: nint(o.in_progress), in_review: nint(o.in_review),
     working: nint(se.working), idle: nint(se.idle), dead: nint(se.dead), tick: nint(se.tick_working), need_you: nint(o.need_you),
     in_session: nint(se.in_session) || 0,
     in_session_agents: arr(o.in_session_agents).map(a => obj(a)).filter((a): a is Record<string, unknown> => !!a)
       .map(a => ({ type: str(a.type) || 'agent', description: str(a.description) })),
-    queue: str(o.queue), tasks, status, written_at: str(o.written_at),
+    queue: str(o.queue), tasks, status, owner, written_at: str(o.written_at),
     plugin_version: SEMVER.test(str(o.plugin_version)) ? str(o.plugin_version) : '',
     latest_version: SEMVER.test(str(o.latest_version)) ? str(o.latest_version) : '',
   }
 }
-// AWAITING.json's `rendered`, drawn as NEEDS YOU's lines once core.render is on: only a file that
-// says `renderer: core` and is no older than AWAITING.md. Anything else is '' and the snapshot's items draw.
+// The lines of NEEDS YOU: `shown` in the AWAITING file (the block needs-you-block.sh last printed), else its `rendered`,
+// whichever renderer wrote it, and only from a file no older than AWAITING.md. Anything else is empty.
 const AWAITING_MD = '.loopd/AWAITING.md'
 const AWAITING_JSON = '.loopd/AWAITING.json'
 let rendered = ''
@@ -462,7 +451,8 @@ async function refreshRendered($: any, root: string): Promise<void> {
   renderedAt = m; rendered = ''
   try {
     const o = JSON.parse(String(text))
-    if (o && o.renderer === 'core' && typeof o.rendered === 'string') rendered = o.rendered
+    if (o && typeof o.shown === 'string' && o.shown) rendered = o.shown
+    else if (o && typeof o.rendered === 'string') rendered = o.rendered
   } catch { rendered = '' }
 }
 
@@ -765,10 +755,10 @@ async function copyRef($: any, ref: string, surface: unknown): Promise<void> {
 }
 
 // ---------------------------------------------------------------- the drawing
-// Function-call form (this is a .ts file, so no JSX); Box, Text, Button and Link are the
+// Function-call form (this is a .ts file, so no JSX); Box, Text and Button are the
 // elements every surface draws. Every string passed to Text has been through clean().
 function draw($: any, e: any, now: number): any {
-  const { Box, Text, Button, Link, Svg } = $.ui.resolve(e)
+  const { Box, Text, Button, Svg } = $.ui.resolve(e)
   const line = (s: string, props: Record<string, unknown> = {}) => Text({ mono: true, ...props, children: [s] })
   const seg = (s: string, props: Record<string, unknown> = {}) => s ? Text({ mono: true, ...props, children: [s] }) : null
   const row = (...parts: any[]) => Text({ mono: true, children: parts.filter(Boolean) })
@@ -861,38 +851,15 @@ function draw($: any, e: any, now: number): any {
     const pathOf = (slug: string, task: string) => okRef(slug) && okRef(task) ? PROJECTS_DIR + '/' + slug + '/' + TASKS_DIR + '/' + task + TASK_SUFFIX : ''
     const taskPath = (p: Project, t: { ref: string }) => pathOf(p.ref, t.ref)
 
-    // NEEDS YOU: AWAITING.md's items from the snapshot, title looked up by task id; a snapshot
-    // without them gets print-board.sh's rule — a task's AWAITING verb, plus one close per awaiting_close project.
-    // Items the writer could not read (null) are unknown: no rows, and no fallback.
-    const need: { verb: string; text: string; ref: string; prs: Pr[]; num: string }[] = []
-    if (b.items) {
-      for (const { it, ids, nums } of collapse(b.items)) {
-        const p = b.rows.find(r => r.ref === it.slug)
-        const t = p && it.task ? p.tasks.find(x => x.ref === it.task) : undefined
-        const slug = clean(it.slug)
-        need.push({
-          verb: cut(shownVerb(it.verb), 10) || '?',
-          text: it.task ? slug + ' · ' + (t ? t.title || t.id : clean(it.task))
-            : ids.length > 1 ? slug + ' (' + ids.length + ' decisions) · ' + decisionIds(ids) : ids.length ? slug + ' · ' + ids[0] : slug,
-          ref: it.task ? pathOf(it.slug, it.task) : okRef(it.slug) ? it.slug : '',
-          prs: t ? t.prs : [],
-          num: nums.join(' '),
-        })
-      }
-    } else if (!b.itemsUnknown) {
-      for (const p of b.rows) {
-        if (p.awaiting_close) need.push({ verb: 'close', text: p.slug, ref: okRef(p.ref) ? p.ref : '', prs: [], num: '' })
-        for (const t of p.tasks) if (needs(t)) need.push({ verb: shownVerb(t.awaiting), text: p.slug + ' · ' + (t.title || t.id), ref: taskPath(p, t), prs: t.prs, num: '' })
-      }
-    }
     // A row is placed by task_status in counts.json, the source of the heading count; the
     // snapshot, written at tick close and so possibly stale, only names the row.
-    // Another owner's task (its project's owner; task `owner:` is not in the snapshot) is not
-    // listed: it counts into one dim `+N by @login` line under its section.
+    // A task of another owner (task_owner in the counts file, the rule the bar prints by; the project owner in the
+    // snapshot only under a writer without it) is not listed: it counts into one dim `+N by @login` line under its section.
     type Live = { path: string; head: string; title: string; mark: string; other: boolean; owner: string }
     const live = (p: Project | undefined, t: Task | undefined, slug: string | undefined, id: string | undefined, path: string): Live => {
-      const other = !!p && !p.mine
-      const owner = other ? p.owner : ''
+      const by = counts.state === 'ok' ? counts.owner : null
+      const other = by ? path in by : !!p && !p.mine
+      const owner = by ? by[path] || '' : other && p ? p.owner : ''
       return t
         ? { path, head: '   ' + (t.assignee || 'unassigned') + '  ', title: t.title || t.id, mark: t.prs.length && t.pr_mergeable !== 'MERGEABLE' ? '  PR ' + (t.pr_mergeable || 'UNKNOWN') : '', other, owner }
         : { path, head: '   ', title: clean(slug) + ' · ' + clean(id), mark: '', other, owner }
@@ -939,7 +906,7 @@ function draw($: any, e: any, now: number): any {
     const ranked = b.rows.map((p, i) => {
       let n = 0
       if (queueOff()) { /* the bar draws no need-you count, so no project does */ }
-      else if (b.items) { for (const { it } of collapse(b.items)) if (it.slug === p.ref && it.verb !== 'close') n += 1 }
+      else if (b.items) { for (const it of collapse(b.items)) if (it.slug === p.ref && it.verb !== 'close') n += 1 }
       else if (!b.itemsUnknown) for (const t of p.tasks) if (needs(t)) n += 1
       // Own work, then other owners' (one dim line each), then closed whoever owns it.
       const group = p.status === 'done' ? 2 : p.mine ? 0 : 1
@@ -1033,40 +1000,9 @@ function draw($: any, e: any, now: number): any {
       rows.push(line(' '))
       rows.push(heading('NEEDS YOU', b.itemsUnknown ? null : counts.need_you, NEEDS_YOU, true, needAge(now, b) && ' · refreshed ' + needAge(now, b)))
       rows.push(line(' '))
-      const core = rendered ? rendered.replace(/\n$/, '').split('\n').map(l => l.replace(CAT_C, '')) : null
-      for (const l of core ?? []) for (const part of cols(l) <= W ? [l] : wrap(l, Math.max(1, W), Infinity)) rows.push(line(part, TEXT))
-      if (!core && need.length === 0 && !b.itemsUnknown) rows.push(line('   nothing', MUTED))
-      const vw = Math.max(7, ...need.map(x => cols(x.verb))), iw = Math.max(0, ...need.map(x => cols(x.num)))
-      const band = (r: any) => tints.has(NEEDS_YOU.color) ? Box({ backgroundColor: tints.get(NEEDS_YOU.color), children: [r] }) : r
-      ;(core ? [] : need).forEach((x, k) => {
-        const num = iw ? '   ' + x.num.padEnd(iw) + '  ' : '   '
-        const head = num + x.verb.padEnd(vw) + '  '
-        const room = Math.max(1, W - cols(head))
-        const lines: [string, Pr[]][] = wrap(x.text, room, ROW_LINES).map(l => [l, []])
-        const used = ([s, ps]: [string, Pr[]]) => cols(s) + ps.reduce((n, p, j) => n + (s || j ? 1 : 0) + cols(p.label), 0)
-        for (const p of x.prs) {
-          const last = lines[lines.length - 1]!, u = used(last)
-          if (u + (u ? 1 : 0) + cols(p.label) <= room) last[1].push(p)
-          else lines.push(['', [p]])
-        }
-        const tail = ([s, ps]: [string, Pr[]]) => [seg(s, TEXT), ...ps.flatMap((p, j) => {
-          const l = cut(p.label, room - (s || j ? 1 : 0))
-          return [seg(s || j ? ' ' : ''), p.url ? Text({ mono: true, ...TEXT, children: [Link({ href: p.url, children: [l] })] }) : seg(l, TEXT)]
-        })]
-        rows.push(band(pressRow(seg(num, NEEDS_YOU), copyButton('copy-need-' + k, x.verb, NEEDS_YOU, x.ref),
-          seg(' '.repeat(cols(head) - cols(num) - cols(x.verb)), NEEDS_YOU), ...tail(lines[0]!))))
-        for (const l of lines.slice(1)) rows.push(band(row(seg(' '.repeat(cols(head))), ...tail(l))))
-      })
-      if (!core && b.items && b.all && (need.length === b.items.length || b.items.every(i => i.id !== null))) {
-        const pre = 'All items at once, with the recommendations:', room = Math.max(1, W - 3)
-        const cmd = (s: string, i: number) => copyButton('copy-all-' + i, s, chip({ ...HINT, bold: true }), b.all)
-        rows.push(line(' '))
-        if (cols(pre + ' ' + b.all) <= room) rows.push(pressRow(seg('   ' + pre + ' ', TEXT), cmd(b.all, 0)))
-        else {
-          for (const l of wrap(pre, room, Infinity)) rows.push(line('   ' + l, TEXT))
-          wrap(b.all, room, Infinity).forEach((l, i) => rows.push(pressRow(seg('   '), cmd(l, i))))
-        }
-      }
+      const block = rendered ? rendered.replace(/\n$/, '').split('\n').map(l => l.replace(CAT_C, '')) : null
+      for (const l of block ?? []) for (const part of cols(l) <= W ? [l] : wrap(l, Math.max(1, W), Infinity)) rows.push(line(part, TEXT))
+      if (!block && !b.itemsUnknown) rows.push(line(counts.need_you === 0 ? '   nothing' : '   /loopd:whats-up prints the rows', MUTED))
     }
   }
 

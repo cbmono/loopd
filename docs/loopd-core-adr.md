@@ -218,8 +218,11 @@ A test walks the five scripts' callees and fails on any call into the shim, `loo
 - Every core call sits in `awaiting-core.sh`, which `tick-end.sh record` starts detached. In
   shadow it validates the rows and records where the core's rendering differs; `on`, it
   replaces `rendered` with the core's and marks it `renderer: core`.
-- `needs-you-block.sh` and the pane print `rendered` only from a `renderer: core` file no
-  older than `AWAITING.md`; `reply.sh` keeps reading `AWAITING.md`.
+- `needs-you-block.sh` prints `rendered` only from a `renderer: core` file no older than
+  `AWAITING.md`; `reply.sh` keeps reading `AWAITING.md`.
+- The pane prints the file's block at every mode, whichever renderer wrote it: `shown`, the
+  block `needs-you-block.sh` last printed when that is not `rendered` (a session's `--extra`
+  items in, answered rows out), else `rendered`. It builds no row text of its own.
 - An answer or grant row's key carries its `### Q<n>` block hash (`.row-ids/hashes`), so an
   edited block takes a new id and the old id resolves `stale`.
 - The core rebuilds a do-row's hand-off sentence: a reply-token shape in the agent's text is

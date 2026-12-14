@@ -7,6 +7,11 @@
 #                           unknown), CNT_QUEUE (on|off|unreadable) and
 #                           CNT_TASKS (`<word> TAB <json task path>` lines, or `?`) and
 #                           CNT_STATUS (the same, `in-progress`/`in-review`, or `?`)
+#                           CNT_OWNERS (`<login> TAB <json task path>` per listed task that is
+#                           another owner's, `?` for a login it cannot read), CNT_MINE_PROGRESS
+#                           and CNT_MINE_REVIEW (the two counts less those), CNT_BY_PROGRESS and
+#                           CNT_BY_REVIEW (`+1 by @login, …`): THE owner rule of the bar and the
+#                           pane, task-owner.sh's four steps through its reads, lib/owner-rule.awk (tests/status-line.test.sh)
 #                           CNT_IN_SESSION (in-session Agent-tool subagents whose newest
 #                           transcript entry is recent, never `?`) and CNT_IN_SESSION_ROWS (`<agentType>
 #                           TAB <description>` lines) — DISPLAY ONLY, kept out of CNT_WORKING
@@ -27,10 +32,11 @@
 unset CDPATH
 
 ab_counts() {
-  local root="$1" out a_cache a_ep a_rest agents l t
+  local root="$1" out a_cache a_ep a_rest agents l t projs="" f
   local here; here="$(dirname "${BASH_SOURCE[0]:-$0}")"
   CNT_IN_PROGRESS='?'; CNT_IN_REVIEW='?'; CNT_NEED_YOU='?'; CNT_QUEUE=off
   CNT_WORKING='?'; CNT_IDLE='?'; CNT_DEAD='?'; CNT_TICK='?'; CNT_TASKS='?'; CNT_STATUS='?'
+  CNT_OWNERS='?'; CNT_MINE_PROGRESS='?'; CNT_MINE_REVIEW='?'; CNT_BY_PROGRESS=""; CNT_BY_REVIEW=""
   CNT_IN_SESSION=0; CNT_IN_SESSION_ROWS=""
   read -r CNT_EPOCH CNT_AT <<<"$(date -u '+%s %Y-%m-%dT%H:%M:%SZ')"
 
@@ -39,19 +45,55 @@ ab_counts() {
   if [ -d "$root/projects" ]; then
     set -- "$root"/projects/*/tasks/*.md
     if [ -e "$1" ]; then
+      for f in "$root"/projects/*/project.md; do [ -f "$f" ] && { f="${f%/project.md}"; projs="$projs${f##*/}/"; }; done
       # A path is listed only in a shape that is JSON as it stands — nothing to escape.
-      out="$(awk '
-        function at(w) { if (match(FILENAME, /projects\/[A-Za-z0-9][A-Za-z0-9._-]*\/tasks\/[A-Za-z0-9][A-Za-z0-9._-]*\.md$/)) s = s w "\t\"" substr(FILENAME, RSTART) "\"\n" }
-        FNR == 1 { fm = 0; hit = 0; if ($0 == "---") { fm = 1; next } }
+      out="$(awk -v root="$root" -v projs="$projs" "$(cat "$here/lib/owner-rule.awk" 2>/dev/null)"'
+        function cfg(file, key,   l, v) {
+          v = ""
+          while ((getline l < file) > 0)
+            if (v == "" && match(l, "\"" key "\"[[:space:]]*:[[:space:]]*\"[^\"]*\"")) { v = substr(l, RSTART, RLENGTH - 1); sub(/.*"/, "", v) }
+          close(file); return v
+        }
+        function powner(slug) {
+          if (!(slug in po)) { po[slug] = owner_fm(root "/projects/" slug "/project.md"); pb[slug] = owner_bad }
+          owner_bad = pb[slug]; return po[slug]
+        }
+        function whose(file, slug,   o) {
+          if (self != "" && !owner_valid(self)) return "?"
+          o = owner_fm(file); if (owner_bad) return "?"
+          if (o == "" && (slug in hasproj)) { o = powner(slug); if (owner_bad) return "?" }
+          if (o == "") o = dflt
+          if (o == "") return ""
+          if (!owner_valid(o)) return "?"
+          return tolower(o) == tolower(self) ? "" : o
+        }
+        function flush(   path, slug, o) {
+          if (st != "" && match(file, /projects\/[A-Za-z0-9][A-Za-z0-9._-]*\/tasks\/[A-Za-z0-9][A-Za-z0-9._-]*\.md$/)) {
+            path = substr(file, RSTART); slug = path; sub(/^projects\//, "", slug); sub(/\/.*/, "", slug)
+            s = s st "\t\"" path "\"\n"
+            o = whose(file, slug)
+            if (o == "") mine[st]++
+            else { w = w o "\t\"" path "\"\n"; if (!((st, o) in by)) ord[st, ++nb[st]] = o; by[st, o]++ }
+          }
+          st = ""
+        }
+        function others(k,   i, o, t) {
+          for (i = 1; i <= nb[k]; i++) { o = ord[k, i]; t = t (i > 1 ? ", " : "") "+" by[k, o] " by " (o == "?" ? "another owner" : "@" o) }
+          return t
+        }
+        BEGIN { self = cfg(root "/instance.config.local.json", "ownerGithubUser"); if (self == "") self = cfg(root "/instance.config.json", "ownerGithubUser")
+                dflt = cfg(root "/instance.config.json", "defaultOwner"); split(projs, a, "/"); for (i in a) if (a[i] != "") hasproj[a[i]] }
+        FNR == 1 { flush(); file = FILENAME; fm = 0; if ($0 == "---") { fm = 1; next } }
         fm && $0 == "---" { fm = 0; next }
-        fm && !hit && $0 ~ /^status:[[:space:]]*in-progress[[:space:]]*$/ { p++; hit = 1; at("in-progress") }
-        fm && !hit && $0 ~ /^status:[[:space:]]*in-review[[:space:]]*$/   { r++; hit = 1; at("in-review") }
-        END { printf "%d %d\n%s", p, r, s }
-      ' "$@" 2>/dev/null)" && { read -r CNT_IN_PROGRESS CNT_IN_REVIEW <<<"${out%%$'\n'*}"
-        CNT_STATUS=""; case "$out" in *$'\n'*) CNT_STATUS="${out#*$'\n'}" ;; esac; }
-      [ -n "$CNT_IN_PROGRESS" ] && [ -n "$CNT_IN_REVIEW" ] || { CNT_IN_PROGRESS='?'; CNT_IN_REVIEW='?'; CNT_STATUS='?'; }
+        fm && st == "" && $0 ~ /^status:[[:space:]]*in-progress[[:space:]]*$/ { p++; st = "in-progress" }
+        fm && st == "" && $0 ~ /^status:[[:space:]]*in-review[[:space:]]*$/   { r++; st = "in-review" }
+        END { flush(); printf "%d %d %d %d\036%s\036%s\036%s\036%s\036", p, r, mine["in-progress"], mine["in-review"], s, w, others("in-progress"), others("in-review") }
+      ' "$@" 2>/dev/null)" && { IFS=$'\036' read -r -d '' l CNT_STATUS CNT_OWNERS CNT_BY_PROGRESS CNT_BY_REVIEW t <<<"$out"
+        read -r CNT_IN_PROGRESS CNT_IN_REVIEW CNT_MINE_PROGRESS CNT_MINE_REVIEW <<<"$l"; }
+      [ -n "$CNT_IN_PROGRESS" ] && [ -n "$CNT_MINE_REVIEW" ] || { CNT_IN_PROGRESS='?'; CNT_IN_REVIEW='?'; CNT_STATUS='?'; CNT_OWNERS='?'
+        CNT_MINE_PROGRESS='?'; CNT_MINE_REVIEW='?'; CNT_BY_PROGRESS=""; CNT_BY_REVIEW=""; }
     else
-      CNT_IN_PROGRESS=0; CNT_IN_REVIEW=0; CNT_STATUS=""
+      CNT_IN_PROGRESS=0; CNT_IN_REVIEW=0; CNT_STATUS=""; CNT_OWNERS=""; CNT_MINE_PROGRESS=0; CNT_MINE_REVIEW=0
     fi
   fi
 
@@ -185,7 +227,7 @@ _ab_jagents() {
 }
 
 ab_write_counts() {
-  local f="$1/$AB_COUNTS" tasks status agents p r w i d k n s v="" ver="" pr pd mk ca pl t="$1/$AB_DIR/tmp" tf
+  local f="$1/$AB_COUNTS" tasks status owners agents p r w i d k n s v="" ver="" pr pd mk ca pl t="$1/$AB_DIR/tmp" tf
   [ -d "${f%/*}" ] || return 0
   # Until /loopd:init adds the ignore line, a broad `git add` would commit this per-clone file.
   # Read .gitignore rather than ask git: the status line never runs git.
@@ -195,7 +237,7 @@ ab_write_counts() {
   tf="$(mktemp "$t/counts.json.XXXXXX" 2>/dev/null)" || return 0
   _ab_jnum p "$CNT_IN_PROGRESS"; _ab_jnum r "$CNT_IN_REVIEW"; _ab_jnum n "$CNT_NEED_YOU"
   _ab_jnum w "$CNT_WORKING"; _ab_jnum i "$CNT_IDLE"; _ab_jnum d "$CNT_DEAD"; _ab_jnum k "$CNT_TICK"
-  _ab_jmap tasks "$CNT_TASKS"; _ab_jmap status "$CNT_STATUS"
+  _ab_jmap tasks "$CNT_TASKS"; _ab_jmap status "$CNT_STATUS"; _ab_jmap owners "$CNT_OWNERS"
   _ab_jnum s "${CNT_IN_SESSION:-0}"; _ab_jagents agents "${CNT_IN_SESSION_ROWS:-}"
   { IFS= read -r v < "$(dirname "${BASH_SOURCE[0]:-$0}")/../VERSION"; } 2>/dev/null
   [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && ver="\"plugin_version\":\"$v\","
@@ -205,8 +247,8 @@ ab_write_counts() {
     v=""; { IFS= read -r v < "$pl/data/${pd##*/}-${mk##*/}/latest-version"; } 2>/dev/null
     [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && ver="$ver\"latest_version\":\"$v\","
   fi
-  printf '{"in_progress":%s,"in_review":%s,"sessions":{"working":%s,"idle":%s,"dead":%s,"tick_working":%s,"in_session":%s},"need_you":%s,"queue":"%s","task_sessions":%s,"task_status":%s,"in_session_agents":%s,%s"written_at":"%s"}\n' \
-    "$p" "$r" "$w" "$i" "$d" "$k" "$s" "$n" "$CNT_QUEUE" "$tasks" "$status" "$agents" "$ver" "$CNT_AT" > "$tf" 2>/dev/null && mv -f "$tf" "$f" 2>/dev/null
+  printf '{"in_progress":%s,"in_review":%s,"sessions":{"working":%s,"idle":%s,"dead":%s,"tick_working":%s,"in_session":%s},"need_you":%s,"queue":"%s","task_sessions":%s,"task_status":%s,"task_owner":%s,"in_session_agents":%s,%s"written_at":"%s"}\n' \
+    "$p" "$r" "$w" "$i" "$d" "$k" "$s" "$n" "$CNT_QUEUE" "$tasks" "$status" "$owners" "$agents" "$ver" "$CNT_AT" > "$tf" 2>/dev/null && mv -f "$tf" "$f" 2>/dev/null
   rm -f "$tf" 2>/dev/null
   return 0
 }

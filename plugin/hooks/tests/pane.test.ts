@@ -185,6 +185,9 @@ async function rowsOf(ui: any): Promise<string[]> {
   return (await ui.drawn()).children.filter((c: any) => c.type === 'Text' || (c.type === 'Box' && c.props.key !== 'buttons' && c.props.key !== 'views')).map(flat)
 }
 const cols = (s: string) => Array.from(s).length
+const AWAITING_MD = CWD + '/.loopd/AWAITING.md'
+const AWAITING_JSON = CWD + '/.loopd/AWAITING.json'
+const ROWS_HINT = '   /loopd:whats-up prints the rows'
 // The banner's mark, the brand line cut to the width beside row 2, the rule to the edge beside row 3.
 const LOGO = ['   ▄▄▄▄', '◀━▐    ▌', '  ▝▄▄▄▄▘'] as const
 function header(w: number, brand = 'loopd v4.11.0 · example · org: fixture-org'): string[] {
@@ -194,6 +197,7 @@ function header(w: number, brand = 'loopd v4.11.0 · example · org: fixture-org
 
 test('/pane draws the approved layout at 45 columns: header, PROJECTS, IN PROGRESS, IN REVIEW, NEEDS YOU, buttons', ONLY, async ($, on) => {
   const w = world(SNAP)
+  w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'bash', rendered: 'ℹ️ **Needs you:**\n- #1 ❓ **answer** — Colour · Recommend: y `ans 1`\n' }), mtimeMs: 2000 })
   stubs(on, w)
   mock.clock(on, { now: GENERATED + 3 * 60000 })
 
@@ -241,9 +245,9 @@ test('/pane draws the approved layout at 45 columns: header, PROJECTS, IN PROGRE
     ' ',
     'NEEDS YOU (3)',
     ' ',
-    '   answer   alpha · Decide the colour',
-    '   merge    alpha · Merge me r#8',
-    '   close    beta',
+    'ℹ️ **Needs you:**',
+    '- #1 ❓ **answer** — Colour · Recommend: y',
+    '`ans 1`',
     ' ',
     '─'.repeat(45),
     ' ',
@@ -260,15 +264,12 @@ test('/pane draws the approved layout at 45 columns: header, PROJECTS, IN PROGRE
   expect(text).not.toContain('never drawn')
   expect(text).not.toContain('example-user-007')
   expect(text).not.toContain('Q1')
-  // A PR url is a Link's target, never drawn text; the kit's `text` counts the href, the rows do not.
-  expect(rows.join('\n')).not.toContain('github.com')
-  // One plain copy Button per PROJECTS name and NEEDS YOU verb, keyed by row index and with
+  // One plain copy Button per PROJECTS name, keyed by row index and with
   // no hotkey or autofocus; then the three operator buttons, in order, and no Tick.
   const buttons = await ui.findAll({ type: 'Button' })
   expect(buttons.map((b: any) => [b.key, b.props.label, b.props.hotkey, b.props.plain, b.props.autoFocus])).toEqual([
     ['view-projects', 'Projects', undefined, true, undefined], ['view-metrics', 'Metrics', undefined, true, undefined],
     ...['alpha', 'beta', 'gamma', 'zeta', 'delta', 'epsilon'].map((s, i) => ['copy-project-' + i, s, undefined, true, undefined]),
-    ...['answer', 'merge', 'close'].map((s, i) => ['copy-need-' + i, s, undefined, true, undefined]),
     ['answer', '✎ Answer Questions', undefined, true, undefined], ['refresh', '↻ Refresh', undefined, true, undefined],
     ['close', '✕ Close Pane', undefined, true, undefined]])
   // No hotkey on any button, so the kit draws no `a:`/`r:`/`c:` hint.
@@ -305,11 +306,8 @@ test('the layout is coloured with the pastel palette; the buttons take the muted
   expect(colour('3 need you')).toEqual([])                 // no header count
   expect(colour('NEEDS YOU')).toEqual(['#DA627D'])
   expect(colour(' (3)')).toEqual(['#DA627D'])
-  expect(colour('merge')).toEqual(['#DA627D'])             // the copy Button's own Text, as rose as before
-  expect(colour('    ')).toEqual(['#DA627D', '#DA627D'])   // merge's and close's padding
   expect(colour('alpha')).toEqual(['text'])             // a PROJECTS name inside its copy Button
   expect(colour('epsilon')).toEqual(['#6c7488'])
-  expect(colour('alpha · Merge me')).toEqual(['text'])
   expect(colour('2 need you')).toEqual(['#DA627D'])
   expect(colour('IN PROGRESS')).toEqual(['#86BBD8'])
   expect(colour('IN REVIEW')).toEqual(['#86BBD8'])
@@ -450,10 +448,9 @@ test('HEADER AGE: a fresh counts.json written_at wins over an old snapshot; an i
   await ui.unmount()
 })
 
-test('width comes from bodyColumns, 45 when absent or 0; a 120-character title is cut by code point and its count is not', ONLY, async ($, on) => {
+test('width comes from bodyColumns, 45 when absent or 0; a 120-emoji slug is cut by code point and its count is not', ONLY, async ($, on) => {
   const snap = JSON.parse(JSON.stringify(SNAP))
   snap.projects[0].slug = 'a' + '😀'.repeat(119)
-  snap.projects[0].tasks[1].title = 'Q'.repeat(120)
   const w = world(snap)
   stubs(on, w)
   mock.clock(on, { now: GENERATED })
@@ -468,9 +465,6 @@ test('width comes from bodyColumns, 45 when absent or 0; a 120-character title i
     expect(cols(alpha)).toBe(width)
     expect(alpha).toMatch(/…  *2 need you$/)
     for (const r of rows) expect(r).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/)   // no half a pair
-    const at = rows.findIndex(r => r.startsWith('   answer'))
-    expect(rows[at + 2]).toMatch(/^ {12}\S.*…$/)          // the third line is the last, and it is cut
-    expect(rows[at + 3]).toMatch(/^   merge/)
     await ui.unmount()
   }
 })
@@ -611,7 +605,7 @@ test('malformed JSON is one error line and no throw; wrong types draw as 0', ONL
   text = await shown(ui)
   expect(await rowsOf(ui)).toEqual([...header(96, 'loopd v4.11.0 · org: fixture-org'), ' '.repeat(85) + 'age unknown', ' ', 'PROJECTS', ' ', ' ',
     'IN PROGRESS (?)', ' ', '   ? working · ? idle · ? dead', ' ', '   nothing right now', ' ', ' ', 'IN REVIEW (?)', ' ', '   none', ' ', ' ',
-    'NEEDS YOU (?)', ' ', '   nothing', ' ', '─'.repeat(96), ' ', ' ', 'counts unavailable — run /loopd:init'])
+    'NEEDS YOU (?)', ' ', ROWS_HINT, ' ', '─'.repeat(96), ' ', ' ', 'counts unavailable — run /loopd:init'])
   await ui.unmount()
 })
 
@@ -705,27 +699,6 @@ function copies(on: any, answer: (e: any) => any = () => ({ value: { isCopied: t
 }
 const footer = async (ui: any) => (await shown(ui)).split('\n').filter(l => /^(copied|copy |answer )/.test(l))
 
-test('COPY FROM NEEDS YOU: a verb copies the task path or the close row\'s slug, from the snapshot, not the cut text', ONLY, async ($, on) => {
-  const snap = JSON.parse(JSON.stringify(SNAP))
-  snap.projects[0].slug = 'alpha-' + 'x'.repeat(60)
-  const w = world(snap)
-  stubs(on, w)
-  mock.clock(on, { now: GENERATED })
-  const got = copies(on)
-  await open($)
-  const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
-  const path = 'projects/' + snap.projects[0].slug + '/tasks/task-002.md'
-  await ui.press({ key: 'copy-need-0' })
-  expect(got).toEqual([{ text: path, surface: 'terminal' }])
-  const [line] = await footer(ui)
-  expect(line).toBe(('copied: ' + path).slice(0, 44) + '…')    // fit to 45 columns, the ref whole on the clipboard
-  await ui.press({ key: 'copy-need-2' })
-  expect(got[1]).toEqual({ text: 'beta', surface: 'terminal' })
-  expect(await footer(ui)).toEqual(['copied: beta'])              // replaced, not stacked
-  expect(w.submitted).toEqual([])
-  await ui.unmount()
-})
-
 test('COPY FROM PROJECTS: a name copies its slug, with the same footer line', ONLY, async ($, on) => {
   const w = world(SNAP)
   stubs(on, w)
@@ -811,7 +784,7 @@ test('SHAPE GUARD: an empty slug or id, or one with /, .. or whitespace, is neve
   const keys = (await ui.findAll({ type: 'Button' })).map((b: any) => b.key)
   expect(new Set(keys).size).toBe(keys.length)
   const pressable = keys.filter((k: string) => k.startsWith('copy-'))
-  expect(pressable.length).toBe(9 + 14)
+  expect(pressable.length).toBe(9)
   // The two good `alpha` rows rank first (it needs you) and last.
   for (const key of pressable.filter((k: string) => k !== 'copy-project-0' && k !== 'copy-project-8')) {
     await ui.press({ key })
@@ -821,25 +794,6 @@ test('SHAPE GUARD: an empty slug or id, or one with /, .. or whitespace, is neve
   // The other direction: a good slug on the same board still copies.
   await ui.press({ key: 'copy-project-8' })
   expect(got).toEqual([{ text: 'alpha', surface: 'terminal' }])
-  await ui.unmount()
-})
-
-test('SHAPE GUARD: a task path under a bad slug is never copied, though its id is good', ONLY, async ($, on) => {
-  const task = { id: 'task-001', title: 'T', awaiting: 'answer' }
-  const snap = { ...SNAP, projects: ['..', 'a/b', 'alpha'].map(slug => ({ slug, status: 'active', awaiting_close: false, tasks: [task] })) }
-  const w = world(snap)
-  stubs(on, w)
-  mock.clock(on, { now: GENERATED })
-  const got = copies(on)
-  await open($)
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  for (const key of ['copy-need-0', 'copy-need-1']) {
-    await ui.press({ key })
-    expect(await footer(ui)).toEqual(['copy refused: bad ref'])
-  }
-  expect(got).toEqual([])
-  await ui.press({ key: 'copy-need-2' })
-  expect(got).toEqual([{ text: 'projects/alpha/tasks/task-001.md', surface: 'terminal' }])
   await ui.unmount()
 })
 
@@ -908,68 +862,7 @@ function needSnap(title: string) {
   }
 }
 
-test('NEEDS YOU draws no reply number, is slug-prefixed, last, and wraps under its text to three lines', ONLY, async ($, on) => {
-  const title = "Judge the trims' quality over the first 20 PRs after the install, and decide any revert"
-  const w = world(needSnap(title))
-  stubs(on, w)
-  mock.clock(on, { now: GENERATED + 60000 })
-  await open($)
-  const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
-  const rows = await rowsOf(ui)
-  expect(rows).toEqual([
-    ...header(45),
-    ' '.repeat(36) + '1 min ago',
-    ' ',
-    'PROJECTS (3)',
-    ' ',
-    '● leaner-prompts' + ' '.repeat(18) + '1 needs you',
-    '  ░░░░░░░░░░  0/1',
-    ' ',
-    '✓ article-batch-8-hygiene' + ' '.repeat(16) + 'done',
-    '  ██████████  1/1',
-    ' ',
-    '✓ article-evaluation' + ' '.repeat(19) + 'closed',
-    ' ',
-    ' ',
-    'IN PROGRESS (0)',
-    ' ',
-    '   1 working · 1 idle · 0 dead',
-    ' ',
-    '   nothing right now',
-    ' ',
-    ' ',
-    'IN REVIEW (0)',
-    ' ',
-    '   none',
-    ' ',
-    ' ',
-    'NEEDS YOU (2)',
-    ' ',
-    '   unblock  leaner-prompts · Judge the trims\'',
-    "            quality over the first 20 PRs",
-    '            after the install, and decide an…',
-    '   close    article-batch-8-hygiene',
-    ' ',
-    '─'.repeat(45),
-    ' ',
-    ' ',
-  ])
-  for (const r of rows) expect(cols(r)).toBeLessThanOrEqual(45)
-  await ui.unmount()
-
-  // A row that fits in two lines is not cut; the header carries the age alone.
-  const one = { ...needSnap('Judge the trims'), projects: needSnap('Judge the trims').projects.slice(0, 1) }
-  w.files.set(SNAPSHOT, { text: JSON.stringify(one), mtimeMs: 2000 })
-  w.files.set(COUNTS, { text: JSON.stringify(countsOf(one)), mtimeMs: 2000 })
-  const ui2 = await $.ui.mount({ ...NARROW, surface: 'terminal' })
-  await ui2.press({ key: 'refresh' })
-  const r2 = await rowsOf(ui2)
-  expect(r2[3]).toBe(' '.repeat(36) + '1 min ago')
-  expect(r2.slice(-7)).toEqual(['NEEDS YOU (1)', ' ', '   unblock  leaner-prompts · Judge the trims', ' ', '─'.repeat(45), ' ', ' '])
-  await ui2.unmount()
-})
-
-test('a closable project inside closeAfterDays shows done in PROJECTS and no close row in NEEDS YOU', ONLY, async ($, on) => {
+test('a closable project inside closeAfterDays shows done in PROJECTS, before and past the delay', ONLY, async ($, on) => {
   const snap = needSnap('Judge the trims')
   const held = { ...snap, projects: snap.projects.map(p => p.slug === 'article-batch-8-hygiene' ? { ...p, closable: true, awaiting_close: false } : { ...p, closable: false }) }
   const w = world(held)
@@ -979,10 +872,9 @@ test('a closable project inside closeAfterDays shows done in PROJECTS and no clo
   const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
   const rows = await rowsOf(ui)
   expect(rows).toContain('✓ article-batch-8-hygiene' + ' '.repeat(16) + 'done')
-  expect(rows.slice(-7)).toEqual(['NEEDS YOU (1)', ' ', '   unblock  leaner-prompts · Judge the trims', ' ', '─'.repeat(45), ' ', ' '])
   await ui.unmount()
 
-  // Past the delay, `closable` and `awaiting_close` agree and the close row is back.
+  // Past the delay, `closable` and `awaiting_close` agree.
   const due = { ...held, projects: held.projects.map(p => p.closable ? { ...p, awaiting_close: true } : p) }
   w.files.set(SNAPSHOT, { text: JSON.stringify(due), mtimeMs: 2000 })
   w.files.set(COUNTS, { text: JSON.stringify(countsOf(due)), mtimeMs: 2000 })
@@ -990,45 +882,7 @@ test('a closable project inside closeAfterDays shows done in PROJECTS and no clo
   await ui2.press({ key: 'refresh' })
   const r2 = await rowsOf(ui2)
   expect(r2).toContain('✓ article-batch-8-hygiene' + ' '.repeat(16) + 'done')
-  expect(r2).toContain('   close    article-batch-8-hygiene')
   await ui2.unmount()
-})
-
-test('NEEDS YOU rows end with each PR as <bare repo>#<n>, a Link to its url, within 45 columns', ONLY, async ($, on) => {
-  const pr = (repo: string, number: number, url = 'https://github.com/' + repo + '/pull/' + number) => ({ repo, number, url })
-  const t = (id: string, title: string, awaiting: string, prs: unknown[]) => ({ id, title, status: 'in-review', in_flight: false, awaiting, prs })
-  const snap = {
-    ...SNAP, counts: { projects: 1, tasks: 4, awaiting: 4 },
-    projects: [{ slug: 'ship', title: 'Ship', status: 'active', awaiting_close: false, phase_progress: { done: 0, total: 0 }, tasks: [
-      t('task-001', 'Merge me', 'merge', [pr('cbmono/loopd', 577)]),
-      t('task-002', 'Merge the pane rows that link their pull requests', 'merge', [pr('cbmono/loopd', 578), pr('cbmono/other-repo', 12)]),
-      t('task-003', 'Decide the colour', 'answer', []),
-      t('task-004', 'Odd url', 'merge', [pr('o/r', 9, 'javascript:alert(1)')]),
-    ] }],
-    awaiting_items: ['task-001', 'task-002', 'task-003', 'task-004'].map((task, i) => ({ verb: i === 2 ? 'answer' : 'merge', slug: 'ship', task })),
-  }
-  const w = world(snap)
-  stubs(on, w)
-  mock.clock(on, { now: GENERATED + 60000 })
-  await open($)
-  const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
-  const rows = await rowsOf(ui)
-  expect(section(rows, 'NEEDS YOU')).toEqual([
-    '   merge    ship · Merge me loopd#577',
-    '   merge    ship · Merge the pane rows that',
-    '            link their pull requests',
-    '            loopd#578 other-repo#12',
-    '   answer   ship · Decide the colour',
-    '   merge    ship · Odd url r#9',
-  ])
-  for (const r of rows) expect(cols(r)).toBeLessThanOrEqual(45)
-  const links = (await ui.findAll({ type: 'Link' })).map((l: any) => [l.props.href, flat(l)])
-  expect(links).toEqual([
-    ['https://github.com/cbmono/loopd/pull/577', 'loopd#577'],
-    ['https://github.com/cbmono/loopd/pull/578', 'loopd#578'],
-    ['https://github.com/cbmono/other-repo/pull/12', 'other-repo#12'],
-  ])
-  await ui.unmount()
 })
 
 // The owner's case: a long IN PROGRESS and IN REVIEW title beside a role, and a short row.
@@ -1043,134 +897,6 @@ function longSnap() {
   }
 }
 // A section's rows: from the line after its heading's blank to the next blank.
-test('NEEDS YOU ends with the snapshot\'s all-at-once line, unnumbered, and draws none for an unshaped one', ONLY, async ($, on) => {
-  const t = (id: string, awaiting: string) => ({ id, title: 'T ' + id, status: 'draft', in_flight: false, awaiting, prs: [] })
-  const snap = {
-    ...SNAP, counts: { projects: 1, tasks: 3, awaiting: 3 },
-    projects: [{ slug: 'ship', title: 'Ship', status: 'active', awaiting_close: false, phase_progress: { done: 0, total: 0 }, tasks: [t('task-001', 'approve'), t('task-002', 'approve'), t('task-003', 'answer')] }],
-    awaiting_items: [{ verb: 'approve', slug: 'ship', task: 'task-001' }, { verb: 'approve', slug: 'ship', task: 'task-002' }, { verb: 'answer', slug: 'ship', task: 'task-003' }],
-    awaiting_all: 'prom 1 2; ans 3',
-  }
-  const w = world(snap)
-  stubs(on, w)
-  mock.clock(on, { now: GENERATED + 60000 })
-  await open($)
-  const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
-  const rows = await rowsOf(ui)
-  const at = rows.indexOf('   answer   ship · T task-003')
-  expect(rows.slice(at + 1, at + 5)).toEqual([' ', '   All items at once, with the', '   recommendations:', '   prom 1 2; ans 3'])
-  for (const r of rows) expect(cols(r)).toBeLessThanOrEqual(45)
-  await ui.unmount()
-
-  const bad = { ...snap, awaiting_all: 'prom 1; see the title' }
-  w.files.set(SNAPSHOT, { text: JSON.stringify(bad), mtimeMs: 2000 })
-  w.files.set(COUNTS, { text: JSON.stringify(countsOf(bad)), mtimeMs: 2000 })
-  const ui2 = await $.ui.mount({ ...NARROW, surface: 'terminal' })
-  await ui2.press({ key: 'refresh' })
-  expect((await rowsOf(ui2)).some(r => r.includes('All items at once'))).toBe(false)
-  await ui2.unmount()
-
-  // Two decision reviews draw as one row, so position 4 has no fourth row: no line.
-  const runs = { ...snap, awaiting_items: [{ verb: 'review', slug: 'ship', task: '', decision: 'D1' }, { verb: 'review', slug: 'ship', task: '', decision: 'D2' }, ...snap.awaiting_items.slice(0, 2)], awaiting_all: 'ok 1 2; prom 3 4' }
-  w.files.set(SNAPSHOT, { text: JSON.stringify(runs), mtimeMs: 3000 })
-  w.files.set(COUNTS, { text: JSON.stringify(countsOf(runs)), mtimeMs: 3000 })
-  const ui3 = await $.ui.mount({ ...NARROW, surface: 'terminal' })
-  await ui3.press({ key: 'refresh' })
-  const rows3 = await rowsOf(ui3)
-  expect(rows3.some(r => r.includes('(2 decisions)'))).toBe(true)
-  expect(rows3.some(r => r.includes('All items at once'))).toBe(false)
-  await ui3.unmount()
-})
-
-test('NEEDS YOU draws each item under its stored row id, a decision run\'s ids as a list, and the all-at-once line over them', ONLY, async ($, on) => {
-  const t = (id: string, awaiting: string) => ({ id, title: 'T ' + id, status: 'draft', in_flight: false, awaiting, prs: [] })
-  const snap = {
-    ...SNAP, counts: { projects: 1, tasks: 2, awaiting: 4 },
-    projects: [{ slug: 'ship', title: 'Ship', status: 'active', awaiting_close: false, phase_progress: { done: 0, total: 0 }, tasks: [t('task-001', 'approve'), t('task-002', 'answer')] }],
-    awaiting_items: [{ verb: 'review', slug: 'ship', task: '', decision: 'D1', id: 4 }, { verb: 'review', slug: 'ship', task: '', decision: 'D2', id: 5 },
-      { verb: 'approve', slug: 'ship', task: 'task-001', decision: '', id: 12 }, { verb: 'answer', slug: 'ship', task: 'task-002', decision: '', id: 7 }],
-    awaiting_all: 'ok 4 5; prom 12',
-  }
-  const w = world(snap)
-  stubs(on, w)
-  mock.clock(on, { now: GENERATED + 60000 })
-  await open($)
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  const rows = await rowsOf(ui)
-  expect(verbRows(rows)).toEqual(['   4 5  review   ship (2 decisions) · D1, D2', '   12   prom     ship · T task-001', '   7    answer   ship · T task-002'])
-  expect(rows.some(r => r.includes('All items at once, with the recommendations: ok 4 5; prom 12'))).toBe(true)
-  await ui.unmount()
-
-  const old = { ...snap, awaiting_items: snap.awaiting_items.map(({ id, ...i }) => i) }
-  w.files.set(SNAPSHOT, { text: JSON.stringify(old), mtimeMs: 2000 })
-  w.files.set(COUNTS, { text: JSON.stringify(countsOf(old)), mtimeMs: 2000 })
-  const ui2 = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  await ui2.press({ key: 'refresh' })
-  const rows2 = await rowsOf(ui2)
-  expect(verbRows(rows2)[0]).toBe('   review   ship (2 decisions) · D1, D2')
-  expect(rows2.some(r => r.includes('All items at once'))).toBe(false)
-  await ui2.unmount()
-})
-
-test('COPY THE ALL-AT-ONCE LINE: a press on it, or on any wrapped piece, copies the whole line and replies nothing', ONLY, async ($, on) => {
-  const t = (id: string, awaiting: string) => ({ id, title: 'T ' + id, status: 'draft', in_flight: false, awaiting, prs: [] })
-  const all = 'prom 1 2; ans 3'
-  const snap = {
-    ...SNAP, counts: { projects: 1, tasks: 3, awaiting: 3 },
-    projects: [{ slug: 'ship', title: 'Ship', status: 'active', awaiting_close: false, phase_progress: { done: 0, total: 0 }, tasks: [t('task-001', 'approve'), t('task-002', 'approve'), t('task-003', 'answer')] }],
-    awaiting_items: [{ verb: 'approve', slug: 'ship', task: 'task-001' }, { verb: 'approve', slug: 'ship', task: 'task-002' }, { verb: 'answer', slug: 'ship', task: 'task-003' }],
-    awaiting_all: all,
-  }
-  const w = world(snap)
-  stubs(on, w)
-  mock.clock(on, { now: GENERATED + 60000 })
-  const got = copies(on)
-  await open($)
-  const allKeys = async (ui: any) => (await ui.findAll({ type: 'Button' })).map((b: any) => b.key).filter((k: string) => k.startsWith('copy-all-'))
-
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  expect(await allKeys(ui)).toEqual(['copy-all-0'])
-  expect((await rowsOf(ui)).filter(r => r.includes('All items at once'))).toEqual(['   All items at once, with the recommendations: ' + all])
-  await ui.press({ key: 'copy-all-0' })
-  expect(got).toEqual([{ text: all, surface: 'terminal' }])
-  expect(got.length).toBe(1)
-  expect(w.submitted).toEqual([])
-  await ui.unmount()
-
-  const long = 'prom 1 2; ans 3; ok 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24 25 26 27 28 29'
-  const wrapped = { ...snap, awaiting_all: long }
-  w.files.set(SNAPSHOT, { text: JSON.stringify(wrapped), mtimeMs: 2000 })
-  w.files.set(COUNTS, { text: JSON.stringify(countsOf(wrapped)), mtimeMs: 2000 })
-  const ui2 = await $.ui.mount({ ...NARROW, surface: 'terminal' })
-  await ui2.press({ key: 'refresh' })
-  const keys = await allKeys(ui2)
-  expect(keys.length).toBeGreaterThan(1)
-  expect(keys).toEqual(keys.map((_: string, i: number) => 'copy-all-' + i))
-  for (const key of keys) {
-    got.length = 0
-    await ui2.press({ key })
-    expect(got).toEqual([{ text: long, surface: 'terminal' }])
-  }
-  expect(w.submitted).toEqual([])
-  await ui2.unmount()
-
-  // No line, a line of the wrong shape, and a line whose numbers are positions: no button, nothing copied.
-  got.length = 0
-  const none = { ...snap, awaiting_all: undefined }
-  const bad = { ...snap, awaiting_all: 'prom 1; see the title' }
-  const runs = { ...snap, awaiting_items: [{ verb: 'review', slug: 'ship', task: '', decision: 'D1' }, { verb: 'review', slug: 'ship', task: '', decision: 'D2' }, ...snap.awaiting_items.slice(0, 2)], awaiting_all: 'ok 1 2; prom 3 4' }
-  for (const [k, s] of [none, bad, runs].entries()) {
-    w.files.set(SNAPSHOT, { text: JSON.stringify(s), mtimeMs: 3000 + k })
-    w.files.set(COUNTS, { text: JSON.stringify(countsOf(s)), mtimeMs: 3000 + k })
-    const u = await $.ui.mount({ ...NARROW, surface: 'terminal' })
-    await u.press({ key: 'refresh' })
-    expect(await allKeys(u)).toEqual([])
-    await expect(u.press({ key: 'copy-all-0' })).rejects.toThrow('no Button')
-    expect(got).toEqual([])
-    await u.unmount()
-  }
-})
-
 function section(rows: string[], h: string): string[] {
   const at = rows.findIndex(r => r.startsWith(h)) + 2
   const rest = rows.slice(at)
@@ -2655,7 +2381,7 @@ const FIXTURE_COUNTS = {
 }
 const countOf = (rows: string[], h: string) => { const r = rows.find(x => x.startsWith(h)); const m = r && r.match(/\((\d+|\?)\)$/); return m ? m[1] : r === h ? '0' : 'absent' }
 
-test('SAME NUMBERS: every section count is the value counts.json gives, and NEEDS YOU is AWAITING.md, item for item', ONLY, async ($, on) => {
+test('SAME NUMBERS: every section count is the value counts.json gives, and no NEEDS YOU row is built from the snapshot', ONLY, async ($, on) => {
   const w = world(ITEMS_SNAP, true, FIXTURE_COUNTS)
   stubs(on, w)
   copies(on, () => ({ value: { isCopied: true } }))
@@ -2675,13 +2401,7 @@ test('SAME NUMBERS: every section count is the value counts.json gives, and NEED
     '   unassigned  G3' + ' '.repeat(24) + 'dead',
     ' ', ' ', 'IN REVIEW (1)', ' ', '   software-engineer  Merge me',
     ' ', ' ', 'NEEDS YOU (7)', ' ',
-    '   grant     alpha · Decide the colour',
-    '   do        alpha · Ship the widget r#7',
-    '   answer    alpha · Decide the colour',
-    '   review    beta',
-    '   merge     alpha · Merge me r#8',
-    '   close     beta',
-    '   continue  gamma',
+    ROWS_HINT,
     ' ', '─'.repeat(45), ' ', ' ',
   ])
   // A project's count is its AWAITING items; a close is its `done`, not a count.
@@ -2690,17 +2410,12 @@ test('SAME NUMBERS: every section count is the value counts.json gives, and NEED
   expect(rows).toContain('● gamma' + ' '.repeat(27) + '1 needs you')
   expect(rows.join('\n')).not.toContain('counts unavailable')
   expect(await shown(ui)).not.toContain('SENTINEL')
-  // A task row copies its task path, a project row its slug.
-  await ui.press({ key: 'copy-need-1' })
-  expect(await footer(ui)).toEqual(['copied: projects/alpha/tasks/task-001.md'])
-  await ui.press({ key: 'copy-need-3' })
-  expect(await footer(ui)).toEqual(['copied: beta'])
   await ui.unmount()
 })
 
 const HINT = 'counts unavailable — run /loopd:init'
 
-test('COUNTS UNAVAILABLE: no counts.json keeps the layout with ? and one hint under the buttons; an older snapshot\'s NEEDS YOU as today', ONLY, async ($, on) => {
+test('COUNTS UNAVAILABLE: no counts.json keeps the layout with ? and one hint under the buttons', ONLY, async ($, on) => {
   const w = world(SNAP, true, null)
   stubs(on, w)
   mock.clock(on, { now: GENERATED + 3 * 60000 })
@@ -2712,8 +2427,7 @@ test('COUNTS UNAVAILABLE: no counts.json keeps the layout with ? and one hint un
   expect(rows).toContain('   ? working · ? idle · ? dead')
   expect(rows).toContain('   software-engineer  Ship the widget' + ' '.repeat(7) + '?')
   expect(rows).toContain('● alpha' + ' '.repeat(28) + '2 need you')      // labels stay with no counts.json, as the bar's
-  expect(rows.slice(rows.indexOf('NEEDS YOU (?)'))).toEqual(['NEEDS YOU (?)', ' ',
-    '   answer   alpha · Decide the colour', '   merge    alpha · Merge me r#8', '   close    beta', ' ', '─'.repeat(45), ' ', ' ', HINT])
+  expect(rows.slice(rows.indexOf('NEEDS YOU (?)'))).toEqual(['NEEDS YOU (?)', ' ', ROWS_HINT, ' ', '─'.repeat(45), ' ', ' ', HINT])
   expect(rows.filter(r => r === HINT)).toHaveLength(1)
   expect(rows.join('\n')).not.toContain('.loopd/counts.json')
   await ui.unmount()
@@ -2783,20 +2497,6 @@ test('AWAITING READ FAILURE: awaiting_items null is unknown — NEEDS YOU (?) wi
   expect(rows.slice(rows.indexOf('NEEDS YOU (?)'))).toEqual(['NEEDS YOU (?)', ' ', ' ', '─'.repeat(45), ' ', ' '])
   expect(rows).toContain('● alpha' + ' '.repeat(31) + 'running')   // no fallback count either
   expect(await ui.findAll({ type: 'Button' }).then((b: any[]) => b.filter(x => String(x.key).startsWith('copy-need-')))).toEqual([])
-  await ui.unmount()
-})
-
-test('COPY TARGET: a validated AWAITING task with no snapshot row still copies its task path', ONLY, async ($, on) => {
-  const w = world({ ...SNAP, awaiting_items: [{ verb: 'answer', slug: 'alpha', task: 'task-009' }] }, true, { ...FIXTURE_COUNTS, need_you: 1 })
-  stubs(on, w)
-  const got = copies(on)
-  mock.clock(on, { now: GENERATED })
-  await open($)
-  const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
-  expect(await rowsOf(ui)).toContain('   answer   alpha · task-009')
-  await ui.press({ key: 'copy-need-0' })
-  expect(got.map(g => g.text)).toEqual(['projects/alpha/tasks/task-009.md'])
-  expect(await footer(ui)).toEqual(['copied: projects/alpha/tasks/task-009.md'])
   await ui.unmount()
 })
 
@@ -3003,6 +2703,32 @@ test('OTHER OWNERS: own projects first, then a blank line and one dim line each 
   }
 })
 
+// tests/status-line.test.sh reads OWNER_COUNTS (keep it one JSON line): the counts.json fields status-line.sh writes
+// for one own and one other owner's in-progress task, and `bar`, the segment it prints for them.
+const OWNER_COUNTS = {"in_progress": 2, "in_review": 0, "task_status": {"projects/mine/tasks/task-001.md": "in-progress", "projects/theirs/tasks/task-001.md": "in-progress"}, "task_owner": {"projects/theirs/tasks/task-001.md": "example-user-008"}, "bar": "1 in progress (+1 by @example-user-008)"}
+
+test('OTHER OWNERS: counts.json\'s task_owner decides, never the snapshot — the heading and the +N line are the bar\'s numbers', ONLY, async ($, on) => {
+  const project = (slug: string, mine: boolean) => ({ slug, status: 'active', awaiting_close: false, mine, owner: mine ? '' : 'jdoe',
+    tasks: [{ id: 'task-001', title: 'Task of ' + slug, status: 'in-progress', assignee: 'software-engineer' }] })
+  const { bar, ...fields } = OWNER_COUNTS
+  const [, mine, by] = bar.match(/^(\d+) in progress \((.*)\)$/)!
+  const snap = (flipped: boolean) => ({ ...SNAP, projects: [project('mine', !flipped), project('theirs', flipped)] })
+  const w = world(snap(false), true, { ...FIXTURE_COUNTS, ...fields, task_sessions: {} })
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  for (const flipped of [false, true]) {
+    w.files.set(SNAPSHOT, { text: JSON.stringify(snap(flipped)), mtimeMs: 2000 + +flipped })
+    await ui.press({ key: 'refresh' })
+    const rows = await rowsOf(ui)
+    expect(rows).toContain('IN PROGRESS (' + mine + ')')
+    expect(rows).toContain('   ' + by)
+    expect([rows.some(r => r.includes('Task of mine')), rows.some(r => r.includes('Task of theirs'))]).toEqual([true, false])
+  }
+  await ui.unmount()
+})
+
 test('OTHER OWNERS: a bundle with no owner anywhere draws as today — no blank group, no tag, nothing dim', ONLY, async ($, on) => {
   const snap = ownersSnap()
   snap.projects = snap.projects.map((p: any) => ({ ...p, owner: '', mine: true }))
@@ -3171,71 +2897,45 @@ test('SIMPLE HAS NO SWITCH: no Projects or Metrics button, and METRICS.json is n
 // ---------------------------------------------------------------- decision runs and the held verb
 // tests/snapshot.test.sh reads PARITY (keep it one JSON line) and pins counts.sh's ab_need_you to `rows`.
 const PARITY = {"items": [{"verb": "review", "slug": "alpha", "task": "", "decision": "D1", "id": null}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D3", "id": null}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D7", "id": null}, {"verb": "review", "slug": "beta", "task": "", "decision": "D1", "id": null}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D9", "id": null}, {"verb": "review", "slug": "alpha", "task": "", "decision": "", "id": null}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D2", "id": null}, {"verb": "held", "slug": "alpha", "task": "task-001", "decision": "", "id": null}, {"verb": "inputs", "slug": "beta", "task": "", "decision": "", "id": null}], "rows": 7}
-const verbRows = (rows: string[]) => section(rows, 'NEEDS YOU').filter(r => /^ {3}\S/.test(r))
 const needOf = (rows: string[], slug: string) => (rows.find(r => r.startsWith('● ' + slug + ' ')) || '').match(/(\d+) needs? you/)?.[1] || '0'
 const ten = Array.from({ length: 10 }, (_, i) => ({ verb: 'review', slug: 'alpha', task: '', decision: 'D' + (i + 1) }))
 
-test('DECISIONS: ten decision reviews of one project are one row, count before ids, counted once; held is its own verb', ONLY, async ($, on) => {
+test('DECISIONS: ten decision reviews of one project count once on its PROJECTS row; held counts too', ONLY, async ($, on) => {
   const w = world({ ...SNAP, awaiting_items: [...ten, { verb: 'held', slug: 'alpha', task: 'task-003', decision: '' }] }, true, { ...FIXTURE_COUNTS, need_you: 2 })
   stubs(on, w)
-  const got = copies(on)
   mock.clock(on, { now: GENERATED })
   await open($)
   const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
   const rows = await rowsOf(ui)
-  expect(verbRows(rows)).toEqual(['   review   alpha (10 decisions) · D1–D10', '   held     alpha · Merge me r#8'])
   expect(needOf(rows, 'alpha')).toBe('2')
   expect(countOf(rows, 'NEEDS YOU')).toBe('2')
-  await ui.press({ key: 'copy-need-0' })
-  expect(got.map(g => g.text)).toEqual(['alpha'])
   await ui.unmount()
 })
 
-test('DECISIONS: gaps are a list, runs apart stay apart, a label-less item breaks a run — and counts.sh draws the same number', ONLY, async ($, on) => {
+test('DECISIONS: runs apart stay apart and a label-less item breaks a run — the PROJECTS rows add up to counts.sh\'s number', ONLY, async ($, on) => {
   const w = world({ ...SNAP, awaiting_items: PARITY.items }, true, { ...FIXTURE_COUNTS, need_you: PARITY.rows })
   stubs(on, w)
   mock.clock(on, { now: GENERATED })
   await open($)
   const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
   const rows = await rowsOf(ui)
-  expect(verbRows(rows)).toEqual([
-    '   review   alpha (3 decisions) · D1, D3, D7', '   review   beta · D1', '   review   alpha · D9', '   review   alpha',
-    '   review   alpha · D2', '   held     alpha · Ship the widget r#7', '   inputs   beta'])
-  expect(verbRows(rows).length).toBe(PARITY.rows)
-  expect(verbRows(rows).some(r => r.startsWith('   ?'))).toBe(false)
+  const beta = +((rows.find(r => r.startsWith('✓ beta ')) || '').match(/(\d+) needs? you/)?.[1] || 0)
+  expect(+needOf(rows, 'alpha') + beta).toBe(PARITY.rows)
   await ui.unmount()
 })
 
 // tests/needs-you-block.test.sh reads NEEDS_PARITY (keep it one JSON line): write-snapshot.sh's items for
 // tests/fixtures/needs-you-block/parity.md, and needs-you-block.sh's reply tokens and all-at-once line for it.
+// Here it is the snapshot beside the contract block: no row is built from it.
 const NEEDS_PARITY = {"awaiting_items": [{"verb": "review", "slug": "alpha", "task": "", "decision": "D1", "id": 4}, {"verb": "review", "slug": "alpha", "task": "", "decision": "D2", "id": 5}, {"verb": "approve", "slug": "alpha", "task": "task-001", "decision": "", "id": 12}, {"verb": "answer", "slug": "alpha", "task": "task-002", "decision": "", "id": 7}, {"verb": "merge", "slug": "alpha", "task": "task-003", "decision": "", "id": 9}], "awaiting_all": "ok 4 5; prom 12; ans 7; mrg 9", "tokens": ["ok 4", "ok 5", "prom 12", "ans 7", "mrg 9"], "all": "All items at once, with the recommendations: ok 4 5; prom 12; ans 7; mrg 9"}
-const REPLY: Record<string, string> = { prom: 'prom', review: 'ok', answer: 'ans', unblock: 'ans', merge: 'mrg', close: 'cls' }
-
-test('NEEDS YOU parity with needs-you-block.sh: the same row ids, reply tokens and all-at-once line', ONLY, async ($, on) => {
-  const w = world({ ...SNAP, awaiting_items: NEEDS_PARITY.awaiting_items, awaiting_all: NEEDS_PARITY.awaiting_all }, true, { ...FIXTURE_COUNTS, need_you: 4 })
-  stubs(on, w)
-  mock.clock(on, { now: GENERATED })
-  await open($)
-  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
-  const rows = await rowsOf(ui)
-  const tokens = verbRows(rows).flatMap(r => {
-    const m = r.trim().match(/^([0-9]+(?: [0-9]+)*)\s+(\S+)/)
-    return m ? m[1]!.split(' ').map(n => REPLY[m[2]!] + ' ' + n) : []
-  })
-  expect(tokens).toEqual(NEEDS_PARITY.tokens)
-  expect(rows.map(r => r.trim()).join(' ')).toContain(NEEDS_PARITY.all)
-  await ui.unmount()
-})
-
-// tests/needs-you-block.test.sh reads NEEDS_CONTRACT (keep it one JSON line): the `rendered` of
-// tests/fixtures/needs-you-block/contract.json, the bytes needs-you-block.sh prints for contract.md.
-const NEEDS_CONTRACT = {"rendered": "ℹ️ **Needs you:**\n- #2 ⛔ **unblock** — [Blocked](/projects/p/tasks/u.md) · blocked · Recommend: none — not given `ans 2`\n- #4 ⛔ **unblock** — [Parked](/projects/p/tasks/k.md) · parked: session gone · [r#5](https://github.com/o/r/pull/5) draft · checks… · Recommend: unblock — fresh round on the kept branch `ans 4`\n- #3 👉 **do** — [Handed](/projects/p/tasks/h.md) · rotate the key · Recommend: do — only you can · then answer Q2 `done`\n- #5 ❓ **answer** — [Ask](/projects/p/tasks/q.md) · Q1: x · Recommend: y `ans 5`\n- #6 ❓ **answer** — [Open](/projects/p/tasks/o.md) · Q1: z · Recommend: none — not given `ans 6`\n- #8 👀 **review** — [Proj](/projects/p/project.md) · D1: SENTINEL-DECISION · Recommend: ok `ok 8`\n- #10 ✅ **prom** — [A](/projects/p/tasks/a.md) · refined · Recommend: prom — no flag on it `prom 10`\n- #11 ✅ **prom** — [B](/projects/p/tasks/b.md) · refined · Recommend: wait — deferred by grant `prom 11`\n- #12 ✅ **prom** — [C](/projects/p/tasks/c.md) · refined · Recommend: prom — no flag on it `prom 12`\n- #13 ✅ **prom** — [D](/projects/p/tasks/d.md) · unverified · refined · Recommend: wait — unverified `prom 13`\n- #20 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · Recommend: mrg — cleared for merge `mrg 20`\n`gh pr merge 3 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`\n  > criteria: 1 ✗\n- #21 🔀 **merge** — [W](/projects/p/tasks/w.md) · [r#4](https://github.com/o/r/pull/4) · Recommend: wait — see the warning `mrg 21`\n  > warning: a deploy run is in progress on main; merging now cancels it\n- #30 🏁 **close** — [Proj](/projects/p/project.md) · all tasks terminal · Recommend: cls — project finished `cls 30`\n`ans 2 4-6`\n`prom 10 12 13`\n`mrg 20 21`\nAll items at once, with the recommendations: `ans 5; ok 8; prom 10 12; mrg 20`\n"}
-const AWAITING_MD = CWD + '/.loopd/AWAITING.md'
-const AWAITING_JSON = CWD + '/.loopd/AWAITING.json'
+// tests/needs-you-block.test.sh reads NEEDS_CONTRACT (keep it one JSON line): the `rendered` and `shown` of
+// tests/fixtures/needs-you-block/contract.json, the bytes needs-you-block.sh prints for contract.md, and for it
+// with contract.extra once contract-answered.md answers row 9.
+const NEEDS_CONTRACT = {"rendered": "ℹ️ **Needs you:**\n- #2 ⛔ **unblock** — [Blocked](/projects/p/tasks/u.md) · blocked · Recommend: none — not given `ans 2`\n- #4 ⛔ **unblock** — [Parked](/projects/p/tasks/k.md) · parked: session gone · [r#5](https://github.com/o/r/pull/5) draft · checks… · Recommend: unblock — fresh round on the kept branch `ans 4`\n- #3 👉 **do** — [Handed](/projects/p/tasks/h.md) · rotate the key · Recommend: do — only you can · then answer Q2 `done`\n- #5 ❓ **answer** — [Ask](/projects/p/tasks/q.md) · Q1: x · Recommend: y `ans 5`\n- #6 ❓ **answer** — [Open](/projects/p/tasks/o.md) · Q1: z · Recommend: none — not given `ans 6`\n- #7 🧰 **grant** — [Tool](/projects/p/tasks/g.md) · Q2: install the foo CLI · Recommend: yes, with brew `ans 7`\n- #9 ❓ **answer** — [Answered](/projects/p/tasks/n.md) · Q1: w · Recommend: v `ans 9`\n- #8 👀 **review** — [Proj](/projects/p/project.md) · D1: SENTINEL-DECISION · Recommend: ok `ok 8`\n- #10 ✅ **prom** — [A](/projects/p/tasks/a.md) · refined · Recommend: prom — no flag on it `prom 10`\n- #11 ✅ **prom** — [B](/projects/p/tasks/b.md) · refined · Recommend: wait — deferred by grant `prom 11`\n- #12 ✅ **prom** — [C](/projects/p/tasks/c.md) · refined · Recommend: prom — no flag on it `prom 12`\n- #13 ✅ **prom** — [D](/projects/p/tasks/d.md) · unverified · refined · Recommend: wait — unverified `prom 13`\n- #20 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · Recommend: mrg — cleared for merge `mrg 20`\n`gh pr merge 3 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`\n  > criteria: 1 ✗\n- #21 🔀 **merge** — [W](/projects/p/tasks/w.md) · [r#4](https://github.com/o/r/pull/4) · Recommend: wait — see the warning `mrg 21`\n  > warning: a deploy run is in progress on main; merging now cancels it\n- #30 🏁 **close** — [Proj](/projects/p/project.md) · all tasks terminal · Recommend: cls — project finished `cls 30`\n`ans 2 4-7 9`\n`prom 10 12 13`\n`mrg 20 21`\nAll items at once, with the recommendations: `ans 5 7 9; ok 8; prom 10 12; mrg 20`\n", "shown": "ℹ️ **Needs you:**\n- #2 ⛔ **unblock** — [Blocked](/projects/p/tasks/u.md) · blocked · Recommend: none — not given `ans 2`\n- #4 ⛔ **unblock** — [Parked](/projects/p/tasks/k.md) · parked: session gone · [r#5](https://github.com/o/r/pull/5) draft · checks… · Recommend: unblock — fresh round on the kept branch `ans 4`\n- #3 👉 **do** — [Handed](/projects/p/tasks/h.md) · rotate the key · Recommend: do — only you can · then answer Q2 `done`\n- #5 ❓ **answer** — [Ask](/projects/p/tasks/q.md) · Q1: x · Recommend: y `ans 5`\n- #6 ❓ **answer** — [Open](/projects/p/tasks/o.md) · Q1: z · Recommend: none — not given `ans 6`\n- #7 🧰 **grant** — [Tool](/projects/p/tasks/g.md) · Q2: install the foo CLI · Recommend: yes, with brew `ans 7`\n- #8 👀 **review** — [Proj](/projects/p/project.md) · D1: SENTINEL-DECISION · Recommend: ok `ok 8`\n- #10 ✅ **prom** — [A](/projects/p/tasks/a.md) · refined · Recommend: prom — no flag on it `prom 10`\n- #11 ✅ **prom** — [B](/projects/p/tasks/b.md) · refined · Recommend: wait — deferred by grant `prom 11`\n- #12 ✅ **prom** — [C](/projects/p/tasks/c.md) · refined · Recommend: prom — no flag on it `prom 12`\n- #13 ✅ **prom** — [D](/projects/p/tasks/d.md) · unverified · refined · Recommend: wait — unverified `prom 13`\n- #20 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · Recommend: mrg — cleared for merge `mrg 20`\n`gh pr merge 3 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`\n  > criteria: 1 ✗\n- #21 🔀 **merge** — [W](/projects/p/tasks/w.md) · [r#4](https://github.com/o/r/pull/4) · Recommend: wait — see the warning `mrg 21`\n  > warning: a deploy run is in progress on main; merging now cancels it\n- #30 🏁 **close** — [Proj](/projects/p/project.md) · all tasks terminal · Recommend: cls — project finished `cls 30`\n- #31 👉 **do** — restart the stuck runner · Recommend: go — nobody else can `go 31`\n`ans 2 4-7`\n`prom 10 12 13`\n`mrg 20 21`\nAll items at once, with the recommendations: `ans 5 7; ok 8; prom 10 12; mrg 20`\n"}
 const WIDE = { ...PANE, props: { ...PANE.props, bodyColumns: 400 } }
 const needLines = (rows: string[]) => section(rows, 'NEEDS YOU').join('\n') + '\n'
 
-test('NEEDS YOU contract: a core rendering no older than AWAITING.md is drawn byte for byte, before any wrap or clip', ONLY, async ($, on) => {
+test('NEEDS YOU contract: a rendering no older than AWAITING.md is drawn byte for byte, before any wrap or clip', ONLY, async ($, on) => {
   const w = world({ ...SNAP, awaiting_items: NEEDS_PARITY.awaiting_items, awaiting_all: NEEDS_PARITY.awaiting_all }, true, { ...FIXTURE_COUNTS, need_you: 12 })
   w.files.set(AWAITING_MD, { text: '', mtimeMs: 2000 })
   w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'core', rendered: NEEDS_CONTRACT.rendered }), mtimeMs: 2000 })
@@ -3249,7 +2949,7 @@ test('NEEDS YOU contract: a core rendering no older than AWAITING.md is drawn by
   await ui.unmount()
 })
 
-test('NEEDS YOU contract: an absent, older, bash-rendered or unparseable AWAITING.json draws the snapshot rows', ONLY, async ($, on) => {
+test('NEEDS YOU contract: an absent, older or unparseable AWAITING.json draws no row, only where to print them; either renderer\'s block is drawn', ONLY, async ($, on) => {
   const w = world({ ...SNAP, awaiting_items: NEEDS_PARITY.awaiting_items, awaiting_all: NEEDS_PARITY.awaiting_all }, true, { ...FIXTURE_COUNTS, need_you: 4 })
   w.files.set(AWAITING_MD, { text: '', mtimeMs: 2000 })
   stubs(on, w)
@@ -3260,31 +2960,71 @@ test('NEEDS YOU contract: an absent, older, bash-rendered or unparseable AWAITIN
     await ui.press({ key: 'refresh' })
     return needLines(await rowsOf(ui))
   }
-  const snapshot = await drawn()
-  expect(snapshot).not.toContain('Needs you:')
+  const none = ROWS_HINT + '\n'
+  expect(await drawn()).toBe(none)
   const core = JSON.stringify({ renderer: 'core', rendered: NEEDS_CONTRACT.rendered })
   w.files.set(AWAITING_JSON, { text: core, mtimeMs: 1999 })
-  expect(await drawn()).toBe(snapshot)
+  expect(await drawn()).toBe(none)
   w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'bash', rendered: NEEDS_CONTRACT.rendered }), mtimeMs: 2001 })
-  expect(await drawn()).toBe(snapshot)
+  expect(await drawn()).toBe(NEEDS_CONTRACT.rendered)
   w.files.set(AWAITING_JSON, { text: 'not json', mtimeMs: 2002 })
-  expect(await drawn()).toBe(snapshot)
+  expect(await drawn()).toBe(none)
   w.files.set(AWAITING_JSON, { text: core, mtimeMs: 2003 })
   expect(await drawn()).toBe(NEEDS_CONTRACT.rendered)
   w.files.set(AWAITING_MD, { text: '', mtimeMs: 2004 })
-  expect(await drawn()).toBe(snapshot)
+  expect(await drawn()).toBe(none)
   await ui.unmount()
 })
 
-test('DECISIONS: an older snapshot with no decision key keeps one row per item', ONLY, async ($, on) => {
+test('NEEDS YOU contract: the block needs-you-block.sh last printed is drawn, its --extra item in and its answered row out', ONLY, async ($, on) => {
+  const w = world({ ...SNAP, awaiting_items: NEEDS_PARITY.awaiting_items }, true, { ...FIXTURE_COUNTS, need_you: 15 })
+  w.files.set(AWAITING_MD, { text: '', mtimeMs: 2000 })
+  w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'bash', ...NEEDS_CONTRACT }), mtimeMs: 2000 })
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...WIDE, surface: 'terminal' })
+  const said = needLines(await rowsOf(ui))
+  expect(said).toBe(NEEDS_CONTRACT.shown)
+  expect(said).toContain('- #31 👉 **do** — restart the stuck runner · Recommend: go — nobody else can `go 31`')
+  expect([NEEDS_CONTRACT.rendered.includes('- #9 '), said.includes('- #9 ')]).toEqual([true, false])
+  w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'bash', rendered: NEEDS_CONTRACT.rendered }), mtimeMs: 2001 })
+  await ui.press({ key: 'refresh' })
+  expect(needLines(await rowsOf(ui))).toBe(NEEDS_CONTRACT.rendered)
+  await ui.unmount()
+})
+
+// tests/core/test_awaiting.py holds the same table over contract.json.
+for (const [kind, id, ask, recommendation, reply] of [
+  ['do', 3, 'rotate the key', 'do — only you can', 'then answer Q2 `done`'],
+  ['prom', 10, 'refined', 'prom — no flag on it', '`prom 10`'],
+  ['ans', 5, 'Q1: x', 'y', '`ans 5`'],
+  ['mrg', 20, '[r#3](https://github.com/o/r/pull/3)', 'mrg — cleared for merge', '`mrg 20`'],
+  ['grant', 7, 'Q2: install the foo CLI', 'yes, with brew', '`ans 7`'],
+] as const) {
+  test('NEEDS YOU contract: a ' + kind + ' row carries the ask, recommendation and reply token needs-you-block.sh prints', ONLY, async ($, on) => {
+    const w = world(SNAP, true, { ...FIXTURE_COUNTS, need_you: 15 })
+    w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'bash', rendered: NEEDS_CONTRACT.rendered }), mtimeMs: 2000 })
+    stubs(on, w)
+    mock.clock(on, { now: GENERATED })
+    await open($)
+    const ui = await $.ui.mount({ ...WIDE, surface: 'terminal' })
+    const row = (lines: string[]) => lines.find(l => l.startsWith('- #' + id + ' '))
+    const drawn = row(section(await rowsOf(ui), 'NEEDS YOU'))
+    expect(drawn).toBe(row(NEEDS_CONTRACT.rendered.split('\n')))
+    expect(drawn).toContain(' · ' + ask + ' · Recommend: ' + recommendation + ' ')
+    expect(drawn!.endsWith(reply)).toBe(true)
+    await ui.unmount()
+  })
+}
+
+test('DECISIONS: an older snapshot with no decision key counts one per item', ONLY, async ($, on) => {
   const w = world({ ...SNAP, awaiting_items: ten.map(({ decision, ...rest }) => rest) }, true, { ...FIXTURE_COUNTS, need_you: 10 })
   stubs(on, w)
   mock.clock(on, { now: GENERATED })
   await open($)
   const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
-  const rows = await rowsOf(ui)
-  expect(verbRows(rows)).toEqual(Array(10).fill('   review   alpha'))
-  expect(needOf(rows, 'alpha')).toBe('10')
+  expect(needOf(await rowsOf(ui), 'alpha')).toBe('10')
   await ui.unmount()
 })
 
@@ -3407,7 +3147,7 @@ test('GROUND: a light /theme draws the light set; dark, auto, another custom, ab
   expect(await tinted()).toEqual(tints)
   expect((await texts()).filter((el: any) => tints.includes(el.props.color))).toEqual([])
   expect((await texts()).find((el: any) => el.text === 'NEEDS YOU')?.props.backgroundColor).toBeUndefined()
-  expect(await bands()).toEqual(['#fce6f0'])
+  expect(await bands()).toEqual([])
   const rules = (await texts()).filter((el: any) => /^─+$/.test(el.text)).map((el: any) => el.props.color)
   expect([rules.length > 0, [...new Set(rules)], (await texts()).some((el: any) => el.text.includes('░'))]).toEqual([true, ['#e2e6ed'], false])
   await ui.unmount()
