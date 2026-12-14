@@ -49,7 +49,7 @@ done
 qs="$(bash "$HERE/fold-answers.sh" --list "$doc" open_questions 2>/dev/null)" || exit 2
 while IFS= read -r e; do
   [ -n "$e" ] || continue
-  case "$e" in *' --- '*) [ -n "${e##* --- }" ] && continue ;; esac
+  case "$e" in *' --- '*) a="${e##* --- }"; [ -n "${a//[[:space:]]/}" ] && continue ;; esac
   no "an open question"
 done <<<"$qs"
 cav="$(bash "$HERE/fold-answers.sh" --list "$doc" open_caveats 2>/dev/null)" || exit 2
@@ -58,7 +58,7 @@ cav="$(bash "$HERE/fold-answers.sh" --list "$doc" open_caveats 2>/dev/null)" || 
 crit="$(bash "$HERE/fold-answers.sh" --list "$doc" acceptance_criteria 2>/dev/null)" || exit 2
 SPAN2='^``[[:space:]](.*)[[:space:]]``[[:space:]]+prints[[:space:]]+([0-9]+)$'
 SPAN1='^`([^`]*)`[[:space:]]+prints[[:space:]]+([0-9]+)$'
-CMD="^grep[[:space:]]+-c[[:space:]]+('([^']*)'|([^[:space:]']+))[[:space:]]+([^[:space:]]+)$"
+CMD="^grep[[:space:]]+-c[[:space:]]+('([^']*)'|([^[:space:]'\"]+))[[:space:]]+([^[:space:]]+)$"
 n=0; fail=0; unchecked=0; arts=""
 dr="$(cd "$proj/deliverables" 2>/dev/null && pwd -P)"
 while IFS= read -r c; do
@@ -73,7 +73,7 @@ while IFS= read -r c; do
   rp="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$proj/$p")" || { unchecked=1; continue; }
   case "$rp" in "$dr"/*) ;; *) unchecked=1; continue ;; esac
   case "$arts" in *"|$p|"*) ;; *) arts="$arts|$p|" ;; esac
-  got="$(grep -c -e "$pat" -- "$rp" 2>/dev/null)"; [ $? -lt 2 ] && [ "$got" = "$want" ] || fail=1
+  got="$(grep -c -e "$pat" -- "$rp" 2>/dev/null </dev/null)"; [ $? -lt 2 ] && [ "$got" = "$want" ] || fail=1
 done <<<"$crit"
 
 if [ "$fail" = 1 ]; then echo incomplete

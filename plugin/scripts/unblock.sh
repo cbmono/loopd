@@ -62,6 +62,8 @@ PY
 
 status="$(fm status)"
 case $kind in grant|note|done) ;; *) [ "$status" = blocked ] || refuse "$task is ${status:-without a status}, not blocked — there is nothing to unblock." ;; esac
+[ "$kind" != done ] || bash "$HERE/research-deliverable.sh" "$doc" >/dev/null 2>&1 ||
+  refuse "$task is not a never-dispatched research task research-deliverable.sh clears — nothing to close."
 
 if [ "$decided" -eq 0 ]; then
   echo "$task is blocked."
@@ -105,15 +107,26 @@ if kind == "unblocked":
 if kind == "done":
     lines[st] = "status: done"
     if arts:
-        flow = "artifacts: [ " + ", ".join(arts) + " ]"
         ar = next((i for i in range(1, close) if re.match(r"artifacts:", lines[i])), None)
+        have, end = [], close
+        if ar is not None:
+            v = lines[ar][len("artifacts:"):].strip()
+            if v.startswith("["):
+                have = [x.strip().strip("\"'") for x in v.strip("[] ").split(",") if x.strip()]
+                end = ar + 1
+            else:
+                end = ar + 1
+                while end < close and re.match(r"\s*-\s|\s*-$|\s*$", lines[end]):
+                    m = re.match(r"\s*-\s*(.*?)\s*$", lines[end])
+                    if m and m.group(1):
+                        have.append(m.group(1).strip("\"'"))
+                    end += 1
+        keep = have + [a for a in arts if a not in have]
+        flow = "artifacts: [ " + ", ".join(a if re.fullmatch(r"[A-Za-z0-9._/-]+", a) else '"%s"' % a.replace('"', '\\"') for a in keep) + " ]"
         if ar is None:
             lines.insert(close, flow)
             close += 1
         else:
-            end = ar + 1
-            while end < close and re.match(r"\s+-|\s*$", lines[end]):
-                end += 1
             lines[ar:end] = [flow]
             close -= end - ar - 1
         result = "Closed by the owner without a dispatch; the deliverable: " + ", ".join(arts) + "."

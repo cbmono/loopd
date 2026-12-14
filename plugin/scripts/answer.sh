@@ -71,7 +71,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ "$grant$note" != 11 ] || usage
-[ "$close" -eq 0 ] || { [ "$show" -eq 0 ] && [ -z "$shown$batch_file" ]; } || usage
+[ "$close" -eq 0 ] || { [ "$show" -eq 0 ] && [ -z "$shown$batch_file$label$text_file" ] && [ ${#words[@]} -eq 0 ] &&
+  [ "$first$grant$note" = 000 ]; } || usage
 [ -z "$shown" ] || { [[ "$label" =~ ^[QD][0-9]+$ ]] && [ -z "$batch_file" ] && [ "$first$grant$note$show" = 0000 ] &&
   { [ "$forced" -eq 1 ] || ! [[ "${words[*]-}" =~ ^(more|later)$ ]]; }; } || usage
 if [ -n "$batch_file" ]; then
@@ -109,6 +110,17 @@ wanted() {
 }
 # unblocked <unblock.sh args> — a recorded grant or decision (exit 0, or 4: committed) wants a tick.
 unblocked() { local rc np=(); [ "$nopub" -eq 0 ] || np=(--no-publish); bash "$HERE/unblock.sh" --instance "$inst" ${np[@]+"${np[@]}"} "$doc" "$@"; rc=$?; case $rc in 0|4) wanted ;; esac; exit "$rc"; }
+
+if [ "$close" -eq 1 ]; then
+  v="$(bash "$HERE/research-deliverable.sh" "$doc")"; rc=$?
+  case $rc in
+    0) ;;
+    1) echo "$task was not closed: ${v#ineligible: }."; exit 3 ;;
+    *) echo "$task was not closed: research-deliverable.sh could not read it (exit $rc)."; exit 3 ;;
+  esac
+  arts=(); while IFS= read -r l; do case "$l" in 'artifact '*) arts+=("${l#artifact }") ;; esac; done <<<"$v"
+  unblocked --done ${arts[@]+"${arts[@]}"}
+fi
 
 # publish <subject> <doc>... — commit the documents as the human, push it, re-render the queue and the snapshot.
 publish() {
@@ -417,13 +429,6 @@ if [[ "$label" =~ ^D[0-9]+$ ]]; then
   verb=overturn; [ "$forced" -eq 1 ] || verb=acknowledge
   echo "${verb%e}ed $label on $slug: $reply"
   publish "docs: $verb $label on $slug" "$doc"
-fi
-
-if [ "$close" -eq 1 ]; then
-  [ -z "$label" ] && [ ${#words[@]} -eq 0 ] && [ "$first$grant$note" = 000 ] || usage
-  v="$(bash "$HERE/research-deliverable.sh" "$doc")" || { echo "$task was not closed: ${v#ineligible: }."; exit 3; }
-  arts=(); while IFS= read -r l; do case "$l" in 'artifact '*) arts+=("${l#artifact }") ;; esac; done <<<"$v"
-  unblocked --done ${arts[@]+"${arts[@]}"}
 fi
 
 if [ "$grant$note" != 00 ]; then
