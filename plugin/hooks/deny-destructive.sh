@@ -2004,7 +2004,8 @@ EOF
 # main, recorded as yolo-means-yolo task-012 Q17 and D57); nor an interpreter `_yp_shell` does not list (`python3.12`,
 # `mksh`, `ba''sh`) or a `gh` alias or extension an earlier call defined (D57). A stage feeds a runner (`_yp_feeds`)
 # through an interpreter word, a bare wrapper (`xargs env`, `xargs /usr/bin/env`), an `env` among its leading
-# wrappers carrying `-S`, `--split-string` or `-P` before its command word (`_yp_env_split`, not inert either), or a
+# wrappers carrying `-S`, `--split-string`, `-P` or an option it does not read before its command word
+# (`_yp_env_split`, not inert either), or a
 # git `_yp_inert` refuses once a leading `HUSKY`, `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, locale, `TZ` or `NO_COLOR`
 # assignment and a `-c` of `user.name`, `user.email`, `commit.gpgsign`, `tag.gpgsign`, `color.*`, `advice.*` or
 # `core.quotepath` are dropped (`_yp_git_runs`; `GIT_EDITOR=bash git commit -e` keeps its body). When a stage of the
@@ -2012,7 +2013,7 @@ EOF
 # every heredoc body is read, so a commit heredoc chained with `bash tests/…` is refused: send it in its own call.
 # Every inert stage inside a substitution, to its closing parenthesis outside quotes and escapes (`_yp_parens`), is
 # refused when it names either script and the stage that opens it feeds a runner or has no command word; a
-# backtick one, or one holding a `case`, runs to the end of the command
+# backtick one, or one holding a `case`, a `$'` or a word-start `#`, runs to the end of the command
 # (yolo-means-yolo task-014). `_yp_text` drops a heredoc body only when its opener sits outside quotes, `${…}`,
 # `$[…]` and `((…))`, no backslash-newline splits a `$`, `(`, `<` or `#`, its delimiter is plain
 # `[A-Za-z0-9_]`, its terminator appears, no `$` backtick or backslash sits in an unquoted body, and, opened
@@ -2045,13 +2046,16 @@ _yp_env_split() { # <stage> -> 0 when an `env` among its leading wrappers carrie
   t="$(tokens_of "${1//[\"\'\\]/}")"
   for m in 0 1; do
     printf '%s\n' "$t" | awk -v m="$m" -v wr="^($_yp_wrappers)\$" '
+      function pre(o, names,   n, a, i) { sub(/=.*/, "", o); n = split(names, a, " "); for (i = 1; i <= n; i++) if (index(a[i], o) == 1) return 1; return 0 }
       !s && /^[A-Za-z_][A-Za-z0-9_]*=/ { next }
       !s { s = 1; w = $0; sub(/.*\//, "", w); if (w !~ wr) exit }
       !e { w = $0; sub(/.*\//, "", w); if (w == "env") e = 1; next }
       skip { skip = 0; next }
       /^(--s|-[SP]|-[^-][A-Za-z0-9]*[SP])/ { f = 1; exit }
-      /^(-[A-Za-z]*[uCaLU]|--unset|--chdir|--argv0)$/ { skip = 1; next }
-      /^-/ || /^[A-Za-z_][A-Za-z0-9_]*=/ { next }
+      /^(-[iv0]*[uCaLU])$/ || (/^--[a-z]/ && !/=/ && pre(substr($0, 3), "unset chdir argv0")) { skip = 1; next }
+      /^(-|--|-[iv0]+)$/ || (/^--[a-z]/ && pre(substr($0, 3), /=/ ? "unset chdir argv0 block-signal default-signal ignore-signal" : "ignore-environment null debug block-signal default-signal ignore-signal list-signal-handling")) { next }
+      /^-/ { f = 1; exit }
+      /^[A-Za-z_][A-Za-z0-9_]*=/ { next }
       { exit }
       END { exit m ? !e : !f }' || continue
     [ "$m" = 0 ] && return 0
@@ -2235,6 +2239,8 @@ _yp_parens() { # <stage> <quote state> -> "<opened less closed> <quote state aft
       if (q == 1) { if (c == "\047") q = 0; continue }
       if (c == "\\") { i++; continue }
       if (q == 2) { if (c == "\"") q = 0; continue }
+      if (c == "$" && substr($0, i + 1, 1) == "\047") k = 1
+      if (c == "#" && (i == 1 || substr($0, i - 1, 1) ~ /[ \t]/)) k = 1
       if (c == "\047") q = 1; else if (c == "\"") q = 2; else if (c == "(") d++; else if (c == ")") d--
     }
     if ($0 ~ /(^|[^A-Za-z0-9_])case([^A-Za-z0-9_]|$)/) k = 1

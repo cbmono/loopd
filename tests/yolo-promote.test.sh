@@ -423,6 +423,11 @@ ok "bash <(echo \\); echo <run>), an escaped ) -> deny" "$(SEV "bash <(echo \\);
 ok "bash <(echo \"a;b)\"; echo <run>), a quoted ) split apart -> deny" "$(SEV "bash <(echo \"a;b)\"; echo $RUN)")" "$YD"
 ok "bash <(case x in x) true;; esac; echo <run>) -> deny" "$(SEV "bash <(case x in x) true;; esac; echo $RUN)")" "$YD"
 ok "echo <run> | env -a x -Sbash, -S past -a -> deny"   "$(SEV "echo $RUN | env -a x -Sbash")" "$YD"
+ok "echo <run> | env --unse X -Sbash, an abbreviated valued option -> deny" "$(SEV "echo $RUN | env --unse X -Sbash")" "$YD"
+ok "echo <run> | env -q x, an env option it cannot read -> deny" "$(SEV "echo $RUN | env -q x")" "$YD"
+ok "bash <(echo \$'\\)'; echo <run>), an ANSI-C ) -> deny" "$(SEV "bash <(echo \$'\\)'; echo $RUN)")" "$YD"
+ok "bash <(# ), then echo <run>), a commented ) -> deny" "$(SEV "bash <(# )${NL}echo $RUN)")" "$YD"
+ok "git grep for it piped to env -i sort -u -> allow"   "$(SEV "git grep -n yolo-promote.sh | env -i -- sort -u")" allow
 
 echo "== build-awaiting.sh: the prom row under yolo, refused and granted =="
 BA="$S/build-awaiting.sh"
