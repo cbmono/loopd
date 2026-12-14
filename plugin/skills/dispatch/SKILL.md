@@ -79,10 +79,10 @@ the pass and its stage table, not this file.
 **Under the cron (the bare pass that made it, or an older `/loopd:dispatch <gap>` job), or a `/loop` with an interval, steps 0 and 1 are ONE call — the pass**, run with the
 Bash tool's longest timeout (a `wanted` fire adds `--extra`):
 
-    ${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --gap <gap>
+    ${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --gap <gap> --brief
 
-It runs `tick-reap.sh --quiet` first. Print it verbatim; act on its LAST `stage:` line per the
-`dispatch-pass` table: `rc=0` from `reap`, `idle` or `spawn` and `reap rc=1` end the pass (a
+It runs `tick-reap.sh --quiet --brief` first. Relay it as `dispatch-pass` says; act on its LAST `stage:` line per its
+table: `rc=0` from `reap`, `idle` or `spawn` and `reap rc=1` end the pass (a
 `tick-wanted` line arms the extra fire); any other line but `acquire rc=1` goes to the human. `deadline` and `Needs you:` lines get step 0's handling. **Skip step 3.** No step-2
 wait. Exit 1 from that acquire is a CLEAN SKIP, not an error: end the pass
 successfully, nothing put in front of the human. A pass spawns at most one tick per fire.
@@ -100,20 +100,20 @@ form, then step 5; `once` ⇒ a single tick (`--as launcher`); `dry-run` ⇒ the
 
 0. **Reap the last tick first — every pass:**
 
-       ${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh
+       ${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh --brief
 
    It releases the lock **only** on a committed ledger close for that tick's minted id, or on
    a dead tick (`docs/pm-design.md#launcher-reaper`).
-   - **0** — nothing held, or reaped: print its output verbatim, go to step 1. Its `ℹ️ **Needs you:**` block is `needs-you-block.sh`'s: relay it unchanged; your own items join it through `needs-you-block.sh --extra <file>`, never under a second heading.
+   - **0** — nothing held, or reaped: relay only its `changed:`, `unpushed:`, `autonomy downgraded:` and `… by name.` lines and the block, by prefix, not stream; go to step 1. Its `ℹ️ **Needs you:**` block is `needs-you-block.sh`'s: relay it unchanged; your own items join it through `needs-you-block.sh --extra <file>`, never under a second heading.
    - **1** — still running: print its line and **end the pass**.
    - **4** — `BLOCKED`. A `blocked` session with a live fork
      or `Agent` child is exit **1**, never 4. Show the human; end the pass.
    - **2** — it cannot tell: report and stop; the lock stays.
 
    **A `tick-wanted` line** (`… · cron <expr> · in <s>s · extra <n>/24 today`; `capped` arms
-   nothing): print it. Arm the extra fire **only when the reaper exited 1** with that line and **only under the cron or a `/loop` with an interval**: if no non-recurring job naming `/loopd:dispatch` is listed — at most one pending — `CronCreate` one with `cron` = the line's `<expr>` (local time, aimed at the running tick's expected close), `prompt` = `/loopd:dispatch-pass <gap> wanted`, not recurring; its own step 0 exits 1 again and re-arms from the new line. The base cron stays one job at its gap. **Under `/loop`'s dynamic mode, shorten the step-3 wakeup instead, on the same condition** (reaper exit 1, a line with a `cron`): `delaySeconds` = `<s>` when shorter than the gap, `prompt` = `/loopd:dispatch <gap> wanted`, so it is counted under the same cap. **`once` and `dry-run` never arm.**
+   nothing) is not relayed. Arm the extra fire **only when the reaper exited 1** with that line and **only under the cron or a `/loop` with an interval**: if no non-recurring job naming `/loopd:dispatch` is listed — at most one pending — `CronCreate` one with `cron` = the line's `<expr>` (local time, aimed at the running tick's expected close), `prompt` = `/loopd:dispatch-pass <gap> wanted`, not recurring; its own step 0 exits 1 again and re-arms from the new line. The base cron stays one job at its gap. **Under `/loop`'s dynamic mode, shorten the step-3 wakeup instead, on the same condition** (reaper exit 1, a line with a `cron`): `delaySeconds` = `<s>` when shorter than the gap, `prompt` = `/loopd:dispatch <gap> wanted`, so it is counted under the same cap. **`once` and `dry-run` never arm.**
 
-   **A `deadline <task-id> Q<n> <ISO 8601>` line**: print it; send one `PushNotification` per `deadline` line, text `<task-id> Q<n> due <ISO 8601>`, never the question text; with no push, make the line a `do` item of `needs-you-block.sh --extra <file>` instead.
+   **A `deadline <task-id> Q<n> <ISO 8601>` line**: send one `PushNotification` per `deadline` line, text `<task-id> Q<n> due <ISO 8601>`, never the question text; with no push, make the line a `do` item of `needs-you-block.sh --extra <file>` instead.
 
 1. **Take the lock, then dispatch — nothing in between.**
    First mint this tick's id:
@@ -144,10 +144,10 @@ form, then step 5; `once` ⇒ a single tick (`--as launcher`); `dry-run` ⇒ the
 
 2. **Wait for it to finish — only under `once` and `dry-run`**, longest timeout:
 
-       ${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh --wait
+       ${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh --wait --brief
 
    Exit **5**: run it again; **1**: budget spent, the next `/loopd:dispatch` reaps it; **4**,
-   **2**: step 0's. The `COST:` footer is `agent-usage.sh fmt` over the numbers `session-usage.sh` reads from the ended tick session's transcript, then its `--detail` breakdown (input, cache reads, cache writes, output, turns, context at start and end). There is no model name in it; `usage UNKNOWN` ⇒ print no footer at all. The tick report ONLY. After a compaction, step 0 and `.tick-lock` answer what is in flight
+   **2**: step 0's. The `COST:` footer is `agent-usage.sh fmt` over the numbers `session-usage.sh` reads from the ended tick session's transcript, then its `--detail` breakdown (input, cache reads, cache writes, output, turns, context at start and end). There is no model name in it; `usage UNKNOWN` ⇒ print no footer at all. The tick report ONLY. `--brief` keeps it on stderr, unrelayed. After a compaction, step 0 and `.tick-lock` answer what is in flight
    (`project-manager.md` step 0.5, `docs/pm-design.md#launcher-step-2`). There is no step 2b
    (`docs/pm-design.md#launcher-advisor`).
 

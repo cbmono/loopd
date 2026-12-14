@@ -1002,13 +1002,17 @@ after it happens. Below ~5m the extra passes find the state the last one found; 
 the loop stops being the thing that notices.
 
 **Each fire is one script call, and an idle fire starts no `claude` session.** Under the cron
-(`/loopd:dispatch-pass`) or an interval `/loop`, the skill runs `scripts/dispatch-pass.sh --gap <gap>`: the reaper, the
+(`/loopd:dispatch-pass`) or an interval `/loop`, the skill runs `scripts/dispatch-pass.sh --gap <gap> --brief`: the reaper, the
 mint, `acquire --as loop`, then `tick-delta.sh check`. Any check exit but 0 spawns the tick as
 before, and first appends `check: rc=<n> · <check's first line>` to the lock, which the reaper
 copies into that tick's `ticks.tsv` row so a spawned-then-idle tick names why it spawned. Exit 0 runs the tick's idle path in shell (`scripts/tick-idle.sh`: the session sweep,
 the daily prune, the idle ledger line, its commit and push, the fingerprint), writes a
 `ticks.tsv` row with tokens 0 and kind `idle`, and releases the lock. The pass prints
 `stage: <reap|acquire|check|idle|spawn> rc=<n>` lines, and the skill acts on the last one.
+Under `--brief` stdout holds only the reaper's `changed:` line (the close's `facts:` counts),
+its Needs-you block when it changed, its `unpushed:`, `autonomy downgraded:` and `… by name.`
+lines, and the last `stage:` line; the rest goes to stderr unless that stage is a failure. The
+session relays those lines by prefix, so a quiet pass shows nothing but its stage line.
 `once` and `dry-run` still spawn a tick every time. Under the cron the skill schedules no
 wakeup of its own (its step 3) and skips step 2's wait: the cron is the cadence, a wakeup as
 well would give the session two schedulers and double the passes, and the next fire's reaper

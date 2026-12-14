@@ -16,7 +16,8 @@
 # never under a minute out, or `tick-wanted <age>m · capped <n>/24 today`.
 # Before it, on the same exits: `deadline <task-id> Q<n> <ISO 8601>` per unanswered question whose
 # `Deadline:` (fold-answers.sh --block) is under an hour away or past, once per clone (AB_TICK_COST/deadlines.sent).
-#   tick-reap.sh [--instance DIR] [--wait] [--quiet] [--extra]
+# --brief (implies --quiet): stdout holds a `changed: ` line, the block and the alarm lines; the rest goes to stderr.
+#   tick-reap.sh [--instance DIR] [--wait] [--quiet] [--brief] [--extra]
 #   (--wait: poll until the tick is not live · --extra: this fire is the one-shot, counted only
 #    while the marker stands)
 # A committed close is released at `closeLingerMinutes` (absent 10) after the close commit's committer
@@ -35,15 +36,16 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/lib/tick-cost.sh" || exit 3
 . "$HERE/lib/sync-report.sh" || exit 3
 
-inst="."; wait=no; quiet=no; extra=no
+inst="."; wait=no; quiet=no; brief=no; extra=no
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || { echo "tick-reap: --instance needs a directory" >&2; exit 3; }
                 inst="$2"; shift 2 ;;
     --wait) wait=yes; shift ;;
     --quiet) quiet=yes; shift ;;
+    --brief) brief=yes; quiet=yes; shift ;;
     --extra) extra=yes; shift ;;
-    *) echo "Usage: $(basename "$0") [--instance DIR] [--wait] [--quiet] [--extra]" >&2; exit 3 ;;
+    *) echo "Usage: $(basename "$0") [--instance DIR] [--wait] [--quiet] [--brief] [--extra]" >&2; exit 3 ;;
   esac
 done
 [ -d "$inst" ] || { echo "tick-reap: no such instance directory: $inst" >&2; exit 3; }
@@ -60,11 +62,31 @@ field() { awk -v k="$1" '!/^#/ && index($0, k ":") == 1 { sub(/^[^:]*:[[:space:]
 
 state_dir() { tick_cost_dir "$inst"; }
 
+aside() { if [ "$brief" = yes ]; then printf '%s\n' "$1" >&2; else printf '%s\n' "$1"; fi; }
+alarm() { if [ "$brief" = yes ]; then printf '%s\n' "$1"; else printf '%s\n' "$1" >&2; fi; }
+
+changed_line() { # <verdict> <close line>
+  local fx="" c
+  case "$2" in *" · facts: "*) fx="${2#* · facts: }"; fx="${fx%% · *}" ;; esac
+  c="$(awk '{ gsub(/ \([^)]*\)/, ""); n = split($0, w, " ")
+    for (i = 1; i <= n; i++) {
+      if (w[i] !~ /^[a-z]+=/) continue
+      split(w[i], kv, "="); t = kv[1] " " kv[2]
+      if (i < n && substr(w[i + 1], 1, 1) == "[") t = t " " w[++i]
+      if (kv[2] != "0") o = o (o == "" ? "" : " · ") t }
+    print o }' <<<"$fx")"
+  [ "$1" = closed ] || c="${c:+$c · }tick $1"
+  [ -z "$c" ] || echo "changed: $c"
+}
+
 needs_you() {
-  local h f="$inst/$AB_TICK_COST/needs-you.cksum"
+  local h b f="$inst/$AB_TICK_COST/needs-you.cksum"
   h="$(bash "$HERE/needs-you-block.sh" --instance "$inst" --rows-only 2>&1 | cksum)"
   [ "$quiet" = yes ] && [ "$h" = "$(cat "$f" 2>/dev/null)" ] && return 0
-  bash "$HERE/needs-you-block.sh" --instance "$inst" 2>&1
+  if [ "$brief" = yes ]; then
+    b="$(bash "$HERE/needs-you-block.sh" --instance "$inst" 2>&1)"
+    if [ "$b" = "Nothing needs you." ]; then aside "$b"; elif [ -n "$b" ]; then printf '%s\n' "$b"; fi
+  else bash "$HERE/needs-you-block.sh" --instance "$inst" 2>&1; fi
   { state_dir && printf '%s\n' "$h" > "$f"; } 2>/dev/null
   return 0
 }
@@ -118,7 +140,7 @@ deadline_lines() {
       ep="$(iso_epoch "$due")" && [ $(( ep - now )) -lt "$DEADLINE_WARN_S" ] || continue
       key="${doc#"$inst"/}"
       grep -qxF "$key $q $due" "$sent" 2>/dev/null && continue
-      echo "deadline $id $q $due"
+      aside "deadline $id $q $due"
       { state_dir && printf '%s %s %s\n' "$key" "$q" "$due" >> "$sent"; } 2>/dev/null
     done
   done
@@ -142,7 +164,7 @@ wanted_line() {
   used="$(awk -F'\t' -v day="$(date -u +%Y-%m-%d)" 'index($5, day) == 1 && $6 ~ /^[0-9]+$/ { n += $6 } END { print n + 0 }' "$d/ticks.tsv" 2>/dev/null)"
   used=$(( ${used:-0} + $(pending) ))
   if [ "$used" -ge "$WANTED_DAILY_CAP" ]; then
-    echo "tick-wanted $(( (now - ep) / 60 ))m · capped $used/$WANTED_DAILY_CAP today"; return 0
+    aside "tick-wanted $(( (now - ep) / 60 ))m · capped $used/$WANTED_DAILY_CAP today"; return 0
   fi
   tgt=$(( now + 60 ))
   sp="$(field spawned)"
@@ -156,7 +178,7 @@ wanted_line() {
   tgt=$(( (tgt + 59) / 60 * 60 ))
   f="$(epoch_fields "$tgt" '+%M %H %d %m')" || return 0
   set -- $f
-  echo "tick-wanted $(( (now - ep) / 60 ))m · cron $((10#$1)) $((10#$2)) $((10#$3)) $((10#$4)) * · in $(( tgt - now ))s · extra $used/$WANTED_DAILY_CAP today"
+  aside "tick-wanted $(( (now - ep) / 60 ))m · cron $((10#$1)) $((10#$2)) $((10#$3)) $((10#$4)) * · in $(( tgt - now ))s · extra $used/$WANTED_DAILY_CAP today"
 }
 
 # -> W (yes|no), KIDS (live in-flight tasks, or "unread"), JOB (the job record's own state)
@@ -195,9 +217,10 @@ release() { # <verdict> <close line>
   rkind=full; tick_close_idle "$2" && rkind=idle
   cost
   if [ "$quiet" = yes ]; then
+    [ "$brief" = no ] || changed_line "$v" "$2"
     [ "$v" = closed ] && v=$rkind || v="$rkind · $v"
     fx="${2#* · facts: }"; [ "$fx" = "$2" ] || v="$v · facts: ${fx%% · *}"
-    echo "reaped: $tick · $v${usage:+ · $usage}"
+    aside "reaped: $tick · $v${usage:+ · $usage}"
     unpushed_line "$inst"
     downgrades
     needs_you
@@ -245,7 +268,7 @@ at_bound() {
   done < <(cat "$f" 2>/dev/null)
   [ "${#changed[@]}" -eq 0 ] || ( cd "$inst" && bash "$HERE/commit-as.sh" project-manager \
       "chore: not-run critique receipts for tick $tick (tick-reap)" --stage -- "${changed[@]}" ) >/dev/null 2>&1 \
-    || echo "tick-reap: wrote not-run receipts in ${changed[*]} but could not commit them — commit them by name." >&2
+    || alarm "tick-reap: wrote not-run receipts in ${changed[*]} but could not commit them — commit them by name."
 }
 
 # <- the row's `status` ("idle" once the session's turn is over); empty when unreadable
@@ -256,7 +279,7 @@ turn_status() {
 
 commit_close() { # <bundle-relative ledger file> — the reaper's own close, committed by name
   ( cd "$inst" && bash "$HERE/commit-as.sh" project-manager "chore: close tick $tick (tick-reap)" --stage -- "$1" ) >/dev/null 2>&1 \
-    || echo "tick-reap: closed $tick in $1 but could not commit it — commit that file by name." >&2
+    || alarm "tick-reap: closed $tick in $1 but could not commit it — commit that file by name."
 }
 
 ended() { # the tick left no ledger line for its id: close it in the write target, then release
@@ -358,7 +381,7 @@ if [ "$wait" = no ]; then
   if [ "$rc" -eq 2 ]; then
     linger; msg="closed its entry and is still finishing${LEFT:+ — released in ${LEFT}m at the ${BOUND}m bound}"
   else msg="in progress (session $short, $state)"; fi
-  echo "tick $tick $msg — nothing to dispatch this pass."
+  aside "tick $tick $msg — nothing to dispatch this pass."
   exit 1
 fi
 
@@ -367,9 +390,9 @@ poll="${TICK_REAP_POLL:-15}"; slice_end=$(( $(date +%s) + ${TICK_REAP_SLICE:-540
 while :; do
   assess
   if [ "$(age_s)" -ge $(( budget * 60 )) ]; then
-    echo "tick $tick still running past its ${budget}m budget — not waiting longer; the next /${PLUGIN_NAME:-loopd}:dispatch reaps it."
+    aside "tick $tick still running past its ${budget}m budget — not waiting longer; the next /${PLUGIN_NAME:-loopd}:dispatch reaps it."
     exit 1
   fi
-  [ "$(date +%s)" -lt "$slice_end" ] || { echo "waiting: tick $tick is still running — run this again."; exit 5; }
+  [ "$(date +%s)" -lt "$slice_end" ] || { aside "waiting: tick $tick is still running — run this again."; exit 5; }
   sleep "$poll"
 done
