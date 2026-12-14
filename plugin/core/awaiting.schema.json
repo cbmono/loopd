@@ -23,7 +23,7 @@
           "recommendation": {"$comment": "on an answer or grant row only when every open question carries one"},
           "reply": {"$comment": "the reply token, `prom 3`"},
           "command": {"$comment": "merge-line.sh's line under a merge row"},
-          "note": {"$comment": "the `  > ` lines under the row"},
+          "note": {"$comment": "the `  > ` lines under the row; a merge or held row's fold out of rendered"},
           "deferred": {"$comment": "true on a row a grant defers"},
           "link": {"$comment": "the pull request a merge or held row names"},
           "hash": {"$comment": "fold-answers.sh's hash of each open Q<n> block, part of the row key"},
