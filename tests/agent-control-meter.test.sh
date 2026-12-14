@@ -238,7 +238,7 @@ unk() { grep -c "$(printf '\tagent-budget\t%s\t%s\t[A-Za-z]*\ttokens=unknown cei
 S="$(sid 26)"; msg "$S" a1 claude-opus-4-5 10 0 0 0; runt "$S" Bash "make test"
 : > "$PROJ/$S.jsonl"; runt "$S" Bash "make test"
 ok "a shrunk transcript: tokens unknown, allowed" "$(dec) $(ctx | grep -o 'tokens unknown')" "none tokens unknown"
-ok "…and that call writes offset = size" "$(cut -d' ' -f2 "$CTL/agents.d/$S.meter" | head -n 1)" 0
+ok "…and that call writes offset = size" "$(head -n 1 "$CTL/agents.d/$S.meter" | cut -d' ' -f2)" 0
 msg "$S" b1 claude-opus-4-5 5000 0 0 0
 runt "$S" Bash "make test"; ok "…call N+1 reads a numeric total over the ceiling: denied" "$(dec) $(mtot "$S")" "deny 5010"
 ok "…one tokens=unknown line this round" "$(grep -c "$(printf '\tagent-budget\t%s\t%s\tBash\ttokens=unknown ceiling=1000$' "$S" "$RT")" "$CTL/control.log")" 1
