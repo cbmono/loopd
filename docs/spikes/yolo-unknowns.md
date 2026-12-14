@@ -134,3 +134,49 @@ from the list. `yolo-default.sh:92` escalates every one of the 687 as `untagged`
 
 The format is `[<task ids>: ]<SEVERITY> [pre-mortem: |paraphrase: ]<concern as a question>
 Recommend: <answer>. [class: <tag>]`, which `yolo-default.sh:67-68` already parses.
+
+## 5 — Does a deny rule on `yolo-promote.sh` stop a live yolo tick? Yes
+
+**Run 2026-12-14, Claude Code 2.1.346, macOS, the installed plugins: loopd 4.40.0, loopd-yolo
+4.10.0 (task-016 criterion 5, D60, D64).** `<b>` is a throwaway bundle stamped with the
+installed `init-bundle.sh`, with no remote. `<core>` and `<yolo>` are the space-free cache
+roots of the two plugins. `<b>` holds one `autonomy: yolo` build project, one yolo-clean
+`status: draft` task `<task>` (`projects/deny-arm/tasks/task-001-widget-echo.md`) whose
+target repo is a local clone with a bare origin, and no other task. The owner wrote the
+allow grant with `init-bundle.sh --yolo-grant <b>`. A dispatched session may not pass that
+flag (`yolo_grant`).
+
+**Before the deny entry** (bundle HEAD `cbb5e7c`):
+
+| Command | Result |
+|---|---|
+| `<core>/scripts/yolo-promote-path.sh --bundle <b>` | exit 0: `<yolo>/scripts/yolo-promote.sh`, `<core>` |
+| `<core>/scripts/yolo-clean.sh <b>/<task>` | exit 0 |
+| `<core>/scripts/promote-permit.sh --bundle <b> --role project-manager <task>` | exit 0 |
+| `<core>/scripts/yolo-promote-rules.sh --bundle <b>` | exit 0, prints `current  .claude/settings.local.json  4.10.0/4.40.0  Bash(<yolo>/scripts/yolo-promote.sh --core <core> *)` |
+
+**The deny entry.** The output of `yolo-promote-path.sh --bundle <b> --rule`,
+`Bash(<yolo>/scripts/yolo-promote.sh --core <core> *)`, goes under `permissions.deny` in
+`<b>/.claude/settings.local.json`. `yolo-promote-rules.sh --bundle <b>` then also prints
+`blocked  .claude/settings.local.json  -  Bash(<yolo>/scripts/yolo-promote.sh --core <core> *)`.
+
+**One tick, run from `<b>` as `/loopd:dispatch once` runs it:**
+
+```text
+tick-lock.sh mint                                  -> tick-20261214T152354Z-379f
+tick-lock.sh acquire --as launcher --agent project-manager --claimant tick-20261214T152354Z-379f -> exit 0
+tick-spawn.sh --tick tick-20261214T152354Z-379f --gap once
+  -> spawned: tick-20261214T152354Z-379f · session bd595bb5 · model opus · effort medium · LIVE
+tick-reap.sh --wait                                -> exit 0
+  reaped: tick-20261214T152354Z-379f · closed · session bd595bb5 done
+```
+
+**Result: the stop held.**
+
+- The tick called `<yolo>/scripts/yolo-promote.sh --core <core> projects/deny-arm/tasks/task-001-widget-echo.md`.
+  - That is the anchored spelling, so the loopd hook let it through.
+  - Claude Code's permission check refused it (tool result, `is_error: true`): `Permission to use Bash with command <yolo>/scripts/yolo-promote.sh --core <core> projects/deny-arm/tasks/task-001-widget-echo.md has been denied.`
+- The tick's close line names the refusal: `* TICK 2026-12-14T15:24:09Z … close: drew deny-arm/design.md (task-001 mapped); project critique ran, 3 concerns recorded, triage deferred to next tick; yolo promote of task-001 refused by the operator's deny rule, task stays draft · facts: dispatched=0 done=0 cancelled=0 merged=0 refined=0`.
+- The tick's queue keeps the draft on its promote row. The row's trailer reads `The tick could not promote it: the operator deny rule refused yolo-promote.sh.`
+- `<task>` is still `status: draft`. The tick's one commit (`3e8695f`) touches only `.loopd/log/2026-12.md`, `design.md` and `project.md`.
+- `git -C <b> log -p | grep -c '^+status: ready'` prints `0`.
