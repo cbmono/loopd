@@ -1647,6 +1647,9 @@ ok "…<< a backslash-newline splits from a here-string, a comment one joins to 
    "$(se "cat <\\${NL}<< EOF${NL}$YGR${NL}EOF")|$(se "echo a\\${NL}#b \$(${NL}cat <<EOF${NL}x${NL})${NL}$YGR${NL}EOF")|$(se "echo \${x:-\"a}b\"} \"<<EOF \"${NL}$YGR${NL}EOF")" "$G|$G|$G"
 ok "a git read redirected to a file, and a message with an apostrophe and an arrow, stay inert" \
    "$(se "git grep -n -- --yolo-grant > out.txt; wc -l out.txt")|$(se "git commit -m \"docs: don't pass --yolo-grant -> owner\"")" "allow|allow"
+for c in "echo '$YGR' | env -Sbash" "echo '$YGR' | env --split-string=bash" "env -P cat bash -c '$YGR'"; do
+  ok "an env stage splitting or searching for an interpreter is refused: ${c##*| }" "$(se "$c")" "$G"
+done
 
 echo "== yolo_promote: the top-level tick's anchored spawn and resume may name the promote script (task-044)"
 P=deny:yolo_promote
