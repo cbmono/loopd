@@ -21,7 +21,7 @@ ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-66s (%s)\n' "$1" "$2"; pass=$(
 
 A="$TMP/profile A"; Bp="$TMP/profile-b"; GONE="$TMP/not-on-this-machine"; D="$TMP/profile-d"
 B="$TMP/bundle"; T="$B/projects/p/tasks"
-mkdir -p "$A/daemon" "$Bp/daemon" "$D" "$T" "$B/.loopd" "$TMP/bin"
+mkdir -p "$A/daemon" "$Bp/daemon" "$D" "$T" "$B/.loopd" "$TMP/bin" "$TMP/wt/t9"
 printf '{ "worktreeRoot": "%s/wt" }\n' "$TMP" > "$B/instance.config.json"
 printf -- '---\ntype: Project\ntitle: "P"\nstatus: active\n---\n' > "$B/projects/p/project.md"
 command git -C "$B" init -q
@@ -83,8 +83,15 @@ echo "== its stop runs with A's CLAUDE_CONFIG_DIR =="
 bash "$SESS" --profile-of "$T/task-001-a.md" stop "$SA" >/dev/null 2>&1
 ok "stop --profile-of runs claude stop under A" "$(cat "$STOPS")" "$A|${SA%%-*}"
 printf '[%s,%s]\n' "$(row "$SA" working "$TMP/wt/t1")" "$(row "$SF" done "$B")" > "$A/rows.json"; : > "$STOPS"
-out="$(bash "$SC/session-sweep.sh" "$B" 2>/dev/null)"
+out="$(cd "$TMP/wt/t9" && bash "$SC/session-sweep.sh" "$B" 2>/dev/null)"
 ok "session-sweep stops A's finished session under A" "$out|$(cat "$STOPS")" "stopped ${SF%%-*} (1h) finished|$A|${SF%%-*}"
+ok "…and, run from a worktree outside the bundle, marks it there (task-057)" "$(ls "$B/.loopd/.sessions/stops/")" "${SF%%-*}"
+SDH="$(u 0000c6c6)"; printf '[%s,%s]\n' "$(row "$SN" working "$TMP/wt/t3")" "$(row "$SDH" working "$TMP/wt/t9")" > "$Bp/rows.json"
+mkdir -p "$Bp/jobs/${SDH%%-*}"; printf '{"state":"working","inFlight":{"tasks":0}}\n' > "$Bp/jobs/${SDH%%-*}/state.json"
+printf -- '---\ntype: Task\ntitle: "dh"\nstatus: done\nsession: %s\n---\n\n# Notes\n' "$SDH" > "$T/task-008-dh.md"
+out="$(cd "$TMP/wt/t9" && bash "$SC/session-handoff.sh" "$T/task-008-dh.md" 2>/dev/null)"
+ok "session-handoff, run from a worktree outside the bundle, marks its stop there" "$out:$(ls "$B/.loopd/.sessions/stops/" | grep -c "^${SDH%%-*}$")" "stopped ${SDH%%-*} done:1"
+rm -f "$T/task-008-dh.md"; printf '[%s]\n' "$(row "$SN" working "$TMP/wt/t3")" > "$Bp/rows.json"
 
 echo "== a session recorded under an unreadable profile is unknown, never gone =="
 out="$(bash "$SESS" --profile-of "$T/task-002-x.md" state "$SX" 2>/dev/null)"; rc=$?
@@ -151,12 +158,19 @@ echo "== resumable: fresh only for an ended session under another usable profile
 SH="$(u 0000b0b0)"; SP="$(u 0000b1b1)"; SQ="$(u 0000b2b2)"; SV="$(u 0000b3b3)"; SC2="$(u 0000b4b4)"; SU="$(u 0000b5b5)"
 SO="$(u 0000b6b6)"; SO2="$(u 0000b7b7)"; SM="$(u 0000b8b8)"; SP3="$(u 0000b9b9)"
 UP="$TMP/11112222-0000-4000-8000-000000000000/home"; mkdir -p "$UP" "$TMP/wt"
-job() { mkdir -p "$1/jobs/${2%%-*}"; printf '{"state":"done","inFlight":{"tasks":%s}}\n' "$3" > "$1/jobs/${2%%-*}/state.json"; }
-printf '[%s,%s,%s,%s,%s,%s,%s,%s]\n' "$(row "$SA" working "$TMP/wt")" "$(row "$SP" done "$TMP/wt")" "$(row "$SQ" stopped "$TMP/wt")" \
-  "$(row "$SV" done "$TMP/wt")" "$(row "$SC2" done "$TMP/wt")" "$(row "$SU" done "$TMP/wt")" "$(row "$SO" done "$TMP/wt")" "$(row "$SM" blocked "$TMP/wt")" > "$A/rows.json"
-printf '[%s,%s,%s]\n' "$(row "$SN" working "$TMP/wt/t3")" "$(row "$SH" done "$TMP/wt")" "$(row "$SO2" done "$TMP/wt")" > "$Bp/rows.json"
+job() { # <profile> <session> <state> [<inFlight tasks>]: CLI 2.1.345-2.1.346's job record, whose stopped shape has no inFlight
+  mkdir -p "$1/jobs/${2%%-*}"
+  local f=""; [ -z "${4:-}" ] || f="$(printf ',"inFlight":{"tasks":%s,"queued":1}' "$4")"
+  printf '{"sessionId":"%s","state":"%s","cliVersion":"2.1.346","children":null%s}\n' "$2" "$3" "$f" > "$1/jobs/${2%%-*}/state.json"
+}
+SDN="$(u 0000c1c1)"; SJW="$(u 0000c2c2)"; SJB="$(u 0000c3c3)"; SJX="$(u 0000c4c4)"; SUN="$(u 0000c5c5)"; SUR="$(u 0000c6c6)"
+printf '[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]\n' "$(row "$SA" working "$TMP/wt")" "$(row "$SP" done "$TMP/wt")" "$(row "$SQ" stopped "$TMP/wt")" \
+  "$(row "$SV" done "$TMP/wt")" "$(row "$SC2" done "$TMP/wt")" "$(row "$SU" done "$TMP/wt")" "$(row "$SO" done "$TMP/wt")" "$(row "$SM" blocked "$TMP/wt")" \
+  "$(row "$SDN" done "$TMP/wt")" "$(row "$SJW" stopped "$TMP/wt")" "$(row "$SJB" stopped "$TMP/wt")" "$(row "$SJX" stopped "$TMP/wt")" "$(row "$SUN" stopped "$TMP/wt")" "$(row "$SUR" stopped "$TMP/wt")" > "$A/rows.json"
+printf '[%s,%s,%s,%s]\n' "$(row "$SN" working "$TMP/wt/t3")" "$(row "$SH" done "$TMP/wt")" "$(row "$SO2" done "$TMP/wt")" "$(row "$SUR" stopped "$TMP/wt")" > "$Bp/rows.json"
 printf '[%s]\n' "$(row "$SP3" done "$TMP/wt")" > "$UP/rows.json"
-for s in "$SP" "$SQ" "$SV" "$SO" "$SM"; do job "$A" "$s" 0; done; job "$A" "$SC2" 2; job "$UP" "$SP3" 0
+for s in "$SP" "$SV" "$SO"; do job "$A" "$s" done 0; done; job "$A" "$SQ" stopped; job "$A" "$SM" blocked 0; job "$A" "$SC2" done 2; job "$UP" "$SP3" done 0
+job "$A" "$SDN" done; job "$A" "$SJW" working 0; job "$A" "$SJB" blocked 0; mkdir -p "$A/jobs/${SJX%%-*}"; echo '{' > "$A/jobs/${SJX%%-*}/state.json"
 printf '{"workers":{"w":{"sessionId":"%s","pid":%d}}}\n' "$SV" "$LIVE" > "$A/daemon/roster.json"
 ftask() { # <file> <session> [<answered open question>]
   printf -- '---\ntype: Task\ntitle: "%s"\nstatus: in-progress\nassignee: software-engineer\ntarget_repo: o/r\nbranch: fix/%s\nworktree: %s\nsession: %s\npr: []\nopen_questions: [%s]\n---\n\n# Notes\n\n* DISPATCH 2026-12-13T10:00:00Z · software-engineer · sonnet · usage UNKNOWN\n' \
@@ -191,7 +205,7 @@ printf '* 2026-12-13T11:00:00Z stalled stop %s · pr head still abc\n' "$SQ" >> 
 ok "…and after the tick's own stop: fresh" "$(res task-012-q.md)" "fresh $SQ:0"
 ftask task-010-m.md "$SM"; rem "$A" "$SM"
 ok "blocked under A: leave, the hand-off path's" "$(res task-010-m.md)" "leave blocked:0"
-(cd "$B" && bash "$SESS" stop "$SM" >/dev/null 2>&1)
+(cd "$B" && bash "$SESS" stop "$SM" >/dev/null 2>&1); job "$A" "$SM" stopped
 ok "stopped through agent-sessions.sh stop, by its ignored mark: fresh" \
    "$(res task-010-m.md):$(command git -C "$B" check-ignore -q ".loopd/.sessions/stops/${SM%%-*}"; echo $?)" "fresh $SM:0:0"
 printf '* 2026-12-13T11:05:00Z round interrupted %s · transport error\n' "$SQ" >> "$T/task-012-q.md"
@@ -200,6 +214,44 @@ ok "interrupted-round.sh hands the fresh answer back, counting and launching not
 ok "a live worker under A: leave" "$(res task-013-v.md)" "leave worker-live:0"
 ok "a child in flight under A: leave" "$(res task-014-c.md)" "leave children-in-flight:0"
 ok "no job record to count children from: unknown, exit 2" "$(res task-015-u.md)" "unknown:2"
+echo "== a stopped job record carries no inFlight key: resumable reads it as no child (task-057, D260) =="
+stopped_task() { ftask "$1" "$2"; rem "$A" "$2"; printf '* 2026-12-13T11:00:00Z stalled stop %s · pr head still abc\n' "$2" >> "$T/$1"; }
+ok "children still prints unread for that record" "$(bash "$SESS" --profile "$A" children "$SQ")" "waiting=no children=unread job=-"
+ok "…and the tick-stopped session it belongs to is fresh" "$(res task-012-q.md)" "fresh $SQ:0"
+ftask task-020-dn.md "$SDN"; rem "$A" "$SDN"
+ok "done under A, its record without inFlight: fresh" "$(res task-020-dn.md)" "fresh $SDN:0"
+stopped_task task-021-jw.md "$SJW"
+ok "listed stopped, its record still working: unknown" "$(res task-021-jw.md)" "unknown:2"
+stopped_task task-022-jb.md "$SJB"
+ok "listed stopped, its record still blocked: unknown" "$(res task-022-jb.md)" "unknown:2"
+stopped_task task-023-jx.md "$SJX"
+ok "listed stopped, its record unparsable: unknown" "$(res task-023-jx.md)" "unknown:2"
+job "$Bp" "$SN" working 2
+ok "children under this profile still counts inFlight.tasks" "$(bash "$SESS" children "$SN")" "waiting=no children=2 job=working"
+
+echo "== an unknown on two ticks in a row files ONE do entry, never a second (task-057) =="
+stopped_task task-024-un.md "$SUN"; PU="$T/task-024-un.md"
+tk() { (cd "$B" && bash "$SC/park-session.sh" fresh "$PU" 2>/dev/null); }
+uqs() { grep -c "do: session unknown $SUN" "$PU"; }
+ok "tick 1: counted, nothing filed" "$(tk):$(uqs)" "unknown 1/2:0"
+ok "tick 2: the bound files the do entry" "$(tk):$(bash "$SC/fold-answers.sh" --list "$PU" open_questions | grep -c "^Q1: do: session unknown $SUN: .*task-024-un.md.*agent-sessions.sh forget . $SUN from the bundle root")" "unknown Q1:1"
+ok "tick 3: left while it is open, still one entry" "$(tk):$(uqs)" "leave session-unknown-open:1"
+ok "…with its question block" "$(grep -c '^### Q1$' "$PU"):$(grep -c '^Recommendation: done$' "$PU")" "1:1"
+AWAITING_GH_READ=off bash "$SC/build-awaiting.sh" --instance "$B" >/dev/null 2>&1
+ok "AWAITING.md renders it as one do row" "$(grep -F "session unknown $SUN" "$B/$AB_AWAITING" | grep -c 'do')" 1
+sed -i.bak "s/\(Q1: do: session unknown $SUN: [^\"]*\)\"/\1 --- done\"/" "$PU" && rm -f "$PU.bak"
+ok "answered and still unknown: no second entry for that session" "$(tk):$(tk):$(uqs)" "unknown Q1:unknown Q1:1"
+ok "an answer other than unknown clears the count" "$(rem "$A" "$SUN"; job "$A" "$SUN" stopped; tk >/dev/null; ls "$B/.loopd/.step4-holds" | grep -c unknown_)" 0
+stopped_task task-025-ur.md "$SUR"; PR2="$T/task-025-ur.md"
+tick() { printf 'timestamp: x\nepoch: %s\n' "$1" > "$B/$AB_LOCK"; }
+tk2() { (cd "$B" && STEP4_HOLD_NOW="$1" bash "$SC/park-session.sh" fresh "$PR2" 2>/dev/null); }
+held() { ls "$B/$AB_STEP4_HOLDS" 2>/dev/null | grep -c "unknown_.*${SUR%%-*}"; }
+tick 1000
+ok "one tick counts an unknown once, however often it asks" "$(tk2 1001):$(tk2 1002):$(tk2 1003)" "unknown 1/2:unknown 1/2:unknown 1/2"
+tick 2000
+ok "…the next tick counts the second and files the entry" "$(tk2 2001):$(grep -c "do: session unknown $SUR" "$PR2")" "unknown Q1:1"
+rm -f "$B/$AB_LOCK"; sed -i.bak "s/\(Q1: do: session unknown $SUR: [^\"]*\)\"/\1 --- done\"/" "$PR2" && rm -f "$PR2.bak"
+ok "a resume answer clears the count, on step 4's path without park-session" "$(held):$(rem "$Bp" "$SUR"; res task-025-ur.md):$(held)" "1:resume:0:0"
 ok "not listed under A: leave gone" "$(res task-016-g.md)" "leave gone:0"
 ok "no new frontmatter reader: session: is read through the one keyed reader" \
    "$(grep -c 'index($0, ENVIRON\["K"\]) == 1' "$SESS"):$(grep -c 'index($0, "session:") == 1' "$SESS")" "1:1"
@@ -317,7 +369,8 @@ ok "step 4's foreign-profile rule names resumable" "$(grep -cF 'agent-sessions.s
 ok "…the fresh round" "$(grep -cF 'park-session.sh fresh <task-doc>' "$S4")" 1
 ok "…the refused-spawn entry" "$(grep -cF -- '--refused' "$S4")" 1
 ok "…and sends the hand-off's fresh round the same way" "$(grep -cF 'A `fresh:` line: the fresh round below' "$S4")" 1
-ok "…and reports any other answer" "$(grep -cF 'Else a 🔴 item naming it.' "$S4")" 1
+ok "…sends every other answer to park-session.sh fresh" "$(grep -cF 'only `resume` goes on; else `park-session.sh fresh <task-doc>`' "$S4")" 1
+ok "…and reports what it prints" "$(grep -cF 'Else a 🔴 item naming it.' "$S4")" 1
 rm -f "$T"/task-01[0-9]-*.md "$TMP/bin/gh"
 
 echo "== the tick: spawned under A, read from B, stopped under A at the bound =="
@@ -339,9 +392,10 @@ printf '* TICK %s by me close: refined 3 drafts\n' "$TS" >> "$R/.loopd/log.md"
 c="$(( $(date +%s) - 660 ))"; GIT_COMMITTER_DATE="@$c +0000" GIT_AUTHOR_DATE="@$c +0000" git add -A
 GIT_COMMITTER_DATE="@$c +0000" GIT_AUTHOR_DATE="@$c +0000" git commit -qm close
 : > "$STOPS"
-out="$(bash "$SC/tick-reap.sh" --instance "$R" 2>&1)"; rc=$?
+out="$(cd "$TMP/wt/t9" && bash "$SC/tick-reap.sh" --instance "$R" 2>&1)"; rc=$?
 ok "tick-reap at the bound releases the lock read from B" "$rc:$([ -e "$R/.loopd/.tick-lock" ] && echo held || echo released)" "0:released"
 ok "…and stops the tick under A in the same run" "$(cat "$STOPS")" "$A|${SA%%-*}"
+ok "…and, run from a worktree outside the bundle, marks it there (task-057)" "$(ls "$R/.loopd/.sessions/stops/")" "${SA%%-*}"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

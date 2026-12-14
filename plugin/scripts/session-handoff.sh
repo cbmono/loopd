@@ -146,6 +146,8 @@ import re, subprocess, sys
 path, sid, open_q, answered, assignee, here, status = sys.argv[1:8]
 notes, last = open(path, encoding="utf-8").read().split("\n"), None
 def fresh_held():  # the open refusal entry or the cap of a fresh round: nothing to deliver until the owner moves
+    if any(" --- " not in e and re.search(r"(^| · )Q\d+: do: session unknown " + sid[:8], e) for e in open_q.splitlines()):
+        return "session-unknown-open"
     marks = [m for l in notes for m in re.finditer(r"fresh round (for|refused|not spawned for) ([0-9a-f]{8})[0-9a-f-]{28}(?: · (Q\d+))?", l)]
     if not marks or marks[-1].group(2) != sid.split("-")[0]:
         return ""
@@ -182,12 +184,15 @@ for e in answered.splitlines() + open_q.splitlines():
                 print("session-handoff: no role for hand-off %s" % hid, file=sys.stderr); sys.exit(2)
             if roles[-1] != "qa-reviewer":
                 rnd, fresh = "resume", ""
-                res = subprocess.run(["bash", here + "/agent-sessions.sh", "resumable", path], stdout=subprocess.PIPE,
-                                     stderr=subprocess.DEVNULL, text=True).stdout.strip()
+                rs = subprocess.run(["bash", here + "/agent-sessions.sh", "resumable", path], stdout=subprocess.PIPE,
+                                    stderr=subprocess.DEVNULL, text=True)
+                res = rs.stdout.strip()
                 if res.startswith("leave "):
                     print("not-owed session-" + res[6:]); sys.exit(1)
-                if res.startswith("fresh ") and fresh_held():
+                if (res.startswith("fresh ") or res == "unknown") and fresh_held():
                     print("not-owed " + fresh_held()); sys.exit(1)
+                if res == "unknown" and rs.returncode == 2:
+                    subprocess.run(["bash", here + "/park-session.sh", "unknown", path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 if res.startswith("fresh ") and assignee:
                     rnd, fresh = "dispatch " + assignee, res[6:]
                 elif res != "resume":
@@ -271,7 +276,7 @@ EOF
 needs="$(printf '%s\n' "$info" | sed -n 2p)"; jobs_of="$(printf '%s\n' "$info" | sed -n '3,$p')"
 
 stop_it() { # -> 0 the stop landed, 3 it did not
-  "${SESS[@]}" stop "$short" >/dev/null 2>&1 </dev/null
+  "${SESS[@]}" stop "$short" --instance "$root" >/dev/null 2>&1 </dev/null
   local after; after="$("${SESS[@]}" state "$sid" 2>/dev/null)" || after=unknown
   # A `done` row that still holds its pid has not stopped, whatever it says.
   if [ "$live" = live ] && [ "$after" = done ]; then

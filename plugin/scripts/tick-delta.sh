@@ -632,7 +632,7 @@ step4_due() { # <pr lines>; stdin `<status> <task> <sid|-> <url>…` -> `<kind> 
         u="$(K="/${key%#*}/pull/${key##*#}" awk '{ for (i = 4; i <= NF; i++) if (index(tolower($i) " ", tolower(ENVIRON["K"]) " ")) { print $i; exit } }' <<<"$lv")"
         [ -n "$u" ] || { rm -f "$m"; continue; }
         case "$(keyed pr "$prl" "$u" | awk '{ print $3 }')" in MERGED|CLOSED) continue ;; esac ;;
-      evidence|draft) T="${key%@*}" awk '$2 == ENVIRON["T"] { f = 1 } END { exit !f }' <<<"$lv" || { rm -f "$m"; continue; } ;;
+      evidence|draft|unknown) T="${key%@*}" awk '$2 == ENVIRON["T"] { f = 1 } END { exit !f }' <<<"$lv" || { rm -f "$m"; continue; } ;;
       *) continue ;;
     esac
     [ "$st" = live ] || continue
@@ -658,7 +658,7 @@ owes4() { # <the walk's pr, wait-expired, session and due lines>; stdin `<status
     else
       n="$(sline "$now" "$sid")"
       if [ "$st" = in-progress ]; then
-        case "$n" in "session $sid working"|"session $sid working "*) ;; *) return 0 ;; esac
+        case "$n" in "session $sid working"|"session $sid working "*) ;; *) unknown_open "$inst/$t" "$sid" || return 0 ;; esac
       else
         [ "$n" = "$(sline "$rec" "$sid")" ] || return 0
         case "$n" in "session $sid blocked"|"session $sid blocked "*) return 0 ;; esac
@@ -724,6 +724,10 @@ for e in open_q.splitlines():
 sys.exit(1)
 PY
 }
+unknown_open() { # <task> <session> -> 0 an unanswered `do: session unknown` entry (park-session.sh) names that session
+  grep -qF "do: session unknown ${2:0:8}" "$1" 2>/dev/null \
+    && bash "$FOLD" --list "$1" open_questions 2>/dev/null | grep -vF ' --- ' | grep -qF "do: session unknown ${2:0:8}"
+}
 handoff_owed() { # <task> -> 0 owed · 1 not; a list the parser cannot read is owed
   local sid open ans
   case "$(fmfirst "$1" status | tr -d "\"'")" in done|cancelled) return 1 ;; esac
@@ -735,6 +739,8 @@ import re, sys
 path, sid, open_q, answered, assignee, status = sys.argv[1:7]
 notes, last = open(path, encoding="utf-8").read().split("\n"), None
 def fresh_held():  # the open refusal entry or the cap of a fresh round: nothing to deliver until the owner moves
+    if any(" --- " not in e and re.search(r"(^| · )Q\d+: do: session unknown " + sid[:8], e) for e in open_q.splitlines()):
+        return "session-unknown-open"
     marks = [m for l in notes for m in re.finditer(r"fresh round (for|refused|not spawned for) ([0-9a-f]{8})[0-9a-f-]{28}(?: · (Q\d+))?", l)]
     if not marks or marks[-1].group(2) != sid.split("-")[0]:
         return ""
@@ -1018,7 +1024,8 @@ fingerprint() { # <probe|digest>
         [ "$tov" = covered ] && sid=""
         case "$sid" in '') ;; *[!A-Za-z0-9-]*) cause "malformed session: on ${f#"$inst"/}"; return 1 ;; *) sids="$sids $sid" ;; esac
         if [ "$st" = in-progress ]; then
-          [ -n "$sid" ] && ipsids="$ipsids $sid=${f#"$inst"/}" || [ "$tov" = covered ] || printf 'unmonitored %s no-session\n' "${f#"$inst"/}"
+          if [ -n "$sid" ]; then unknown_open "$f" "$sid" || ipsids="$ipsids $sid=${f#"$inst"/}"
+          elif [ "$tov" != covered ]; then printf 'unmonitored %s no-session\n' "${f#"$inst"/}"; fi
         fi ;;
       esac
       if [ "$st" = "in-review" ] || [ "$st" = "in-progress" ]; then

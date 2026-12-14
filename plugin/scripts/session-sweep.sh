@@ -51,7 +51,7 @@ sweep() { # [--profile <dir>]
     if [ "$cls" = prompt ] && [ "$task" = - ]; then
       head="$(bash "$SESS" prompt-stall "$sid" --limit "$plim" --record "$ptmp" 2>/dev/null)" || continue
       head="${head##* }"
-      if bash "$SESS" stop "$short" >/dev/null 2>&1 </dev/null; then tried+=("$sid $short $age $cls $head $task")
+      if bash "$SESS" stop "$short" --instance "$root" >/dev/null 2>&1 </dev/null; then tried+=("$sid $short $age $cls $head $task")
       else echo "stop-failed $short"; fi
     elif [ "$cls" = prompt ]; then
       out="$(bash "$HERE/session-handoff.sh" --prompt "$task" 2>/dev/null </dev/null)"
@@ -59,7 +59,7 @@ sweep() { # [--profile <dir>]
     elif [ "$cls" = busy ] && writes "$task"; then
       out="$(bash "$HERE/session-handoff.sh" --busy "$task" 2>/dev/null </dev/null)" && echo "$out" \
         || echo "stop-failed $short"
-    elif bash "$SESS" "$@" stop "$short" >/dev/null 2>&1 </dev/null; then tried+=("$sid $short $age $cls $head $task")
+    elif bash "$SESS" "$@" stop "$short" --instance "$root" >/dev/null 2>&1 </dev/null; then tried+=("$sid $short $age $cls $head $task")
     else echo "stop-failed $short"; fi
   done <<<"$ids"
   [ ${#tried[@]} -gt 0 ] || return 0

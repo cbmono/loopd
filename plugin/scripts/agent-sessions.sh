@@ -100,12 +100,16 @@
 #                                                `stopped` under this profile); `fresh <uuid>` (under
 #                                                another usable profile: `done`, or `stopped` by the tick
 #                                                (a `stop` mark, or `# Notes` name the stop), no live worker,
-#                                                no child in flight, and no `fresh round for` it pending while
+#                                                no child in flight (a job record whose own `state` is `stopped`
+#                                                or `done`: `inFlight.tasks` 0, or no `inFlight` key at all, the
+#                                                `children=unread` shape), and no `fresh round for` it pending while
 #                                                a session listed here still runs in its `worktree:`); `leave
-#                                                <why>`; `unknown` (exit 2; 4 the recorded profile is unusable)
-#   agent-sessions.sh stop|logs <session-id>  -> `claude stop|logs <its first field>` under the profile; a
-#                                                `stop` that lands, run inside a bundle, leaves its mark in
-#                                                that bundle's ignored .loopd/.sessions/stops/
+#                                                <why>`; `unknown` (exit 2; 4 the recorded profile is unusable); any answer but exit 2 clears step4-hold.sh's `unknown` count
+#   agent-sessions.sh stop|logs <session-id>  (stop: [--instance <root>])
+#                                             -> `claude stop|logs <its first field>` under the profile; a
+#                                                `stop` that lands leaves its mark in the ignored
+#                                                .loopd/.sessions/stops/ of the bundle `--instance` is in (none if
+#                                                none), else of the one its cwd is in
 #   [--profile <dir> | --profile-of <task-doc|lock>] <mode> …
 #                                             -> every mode reads, and `stop` stops, under that
 #                                                profile, or the one recorded for the file's
@@ -126,7 +130,7 @@
 set -uo pipefail
 unset CDPATH
 
-usage() { sed -n '3,121p' "$0" >&2; exit 2; }
+usage() { sed -n '3,125p' "$0" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 
 here="$(dirname "${BASH_SOURCE[0]:-$0}")"
@@ -194,10 +198,15 @@ while :; do
     *) break ;;
   esac
 done
+stop_inst=-
+if [ "${1:-}" = stop ] && [ $# -eq 4 ] && [ "$3" = --instance ]; then
+  stop_inst="$(bundle_of "$4/.")"; set -- "$1" "$2"
+fi
+cmd_bundle() { if [ "$stop_inst" = - ]; then bundle_of "$PWD/."; else [ -n "$stop_inst" ] && printf '%s\n' "$stop_inst"; fi; }
 if [ "$named" = 0 ] && [ $# -ge 2 ]; then
   case "$1" in
     state|row|full|resolve|stalled|prompt-stall|recorded|children|worker|stop|logs)
-      r="$(bundle_of "$PWD/.")" && prof="$(profile_for "$r" "$2")" ;;
+      r="$(cmd_bundle)" && prof="$(profile_for "$r" "$2")" ;;
   esac
 fi
 [ "$prof" != "$(cur_profile)" ] || prof=""
@@ -733,6 +742,9 @@ PY
   resumable)
     [ $# -eq 2 ] && [ -f "$2" ] || usage
     sid="$(doc_session "$2")"; [ -n "$sid" ] || { echo "leave no-session"; exit 0; }
+    rd="$2"; trap '[ $? -eq 2 ] || unknown_clear' EXIT
+    unknown_clear() { local r d; r="$(bundle_of "$rd")" && d="$(cd "$(dirname "$rd")" && pwd)/${rd##*/}" \
+      && bash "$here/step4-hold.sh" clear unknown "${d#"$r"/}@${sid:0:8}" --instance "$r" >/dev/null 2>&1; }
     p="$(recorded_profile "$2")"; cur="$(cur_profile)"
     if [ -n "$p" ]; then readable "$p" && p="$(cd "$p" && pwd -P)" || { echo unknown; exit 4; }; fi
     P=(bash "$0" --profile "${p:-$cur}")
@@ -750,8 +762,16 @@ PY
     "${P[@]}" worker "$uuid" >/dev/null 2>&1; rc=$?
     case $rc in 1) ;; 0) echo "leave worker-live"; exit 0 ;; *) echo unknown; exit 2 ;; esac
     c="$("${P[@]}" children "$uuid" 2>/dev/null)" || { echo unknown; exit 2; }
-    c="${c#* children=}"; c="${c%% *}"
-    case "$c" in 0) ;; ''|*[!0-9]*) echo unknown; exit 2 ;; *) echo "leave children-in-flight"; exit 0 ;; esac
+    j="${c##* job=}"; c="${c#* children=}"; c="${c%% *}"
+    if [ "$c" = unread ]; then
+      python3 - "$row" "$p/jobs" 2>/dev/null <<'PY' && c=0 && j=done
+import json, os, sys
+r = json.loads(sys.argv[1])
+d = json.load(open(os.path.join(sys.argv[2], str(r.get("id") or r["sessionId"].split("-")[0]), "state.json"), encoding="utf-8"))
+sys.exit(0 if isinstance(d, dict) and d.get("state") in ("stopped", "done") and "inFlight" not in d else 1)
+PY
+    fi
+    case "$c:$j" in 0:stopped|0:done) ;; :*|*[!0-9]*:*|0:*) echo unknown; exit 2 ;; *) echo "leave children-in-flight"; exit 0 ;; esac
     case "$(grep -oE "fresh round (for|refused|not spawned for) $short" "$2" | tail -n 1)" in
       "fresh round for "*)
         wt="$(doc_field "$2" worktree)"
@@ -783,7 +803,7 @@ sys.exit(0 if live else 1)' "$lst" "${wt:-/nonexistent}" "$uuid" "$TERMINAL"
   stop|logs)
     [ $# -eq 2 ] || usage; command -v claude >/dev/null 2>&1 || exit 2
     claude "$1" "${2%%-*}" </dev/null; rc=$?
-    if [ "$1" = stop ] && [ $rc -eq 0 ] && sid_ok "$2" && r="$(bundle_of "$PWD/.")" && s="$(store_of "$r")"; then
+    if [ "$1" = stop ] && [ $rc -eq 0 ] && sid_ok "$2" && r="$(cmd_bundle)" && s="$(store_of "$r")"; then
       mkdir -p "${s%/*}/stops" 2>/dev/null && { [ -f "${s%/*}/.gitignore" ] || printf '*\n' > "${s%/*}/.gitignore"; } \
         && : > "${s%/*}/stops/${2%%-*}"
     fi
@@ -853,6 +873,6 @@ PY
     exit 0
     ;;
 
-  -h|--help) sed -n '3,109p' "$0"; exit 0 ;;
+  -h|--help) sed -n '3,113p' "$0"; exit 0 ;;
   *) usage ;;
 esac
