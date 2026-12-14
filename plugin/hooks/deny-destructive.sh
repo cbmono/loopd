@@ -2191,8 +2191,8 @@ EOF
 # top-level tick's anchored spawn or resume, whose brief is data (`_tick_spawn_exempt`, task-043), and a
 # single-quoted span on one line, split as `yolo_promote` does (`_yp_stages q`), when nothing outside the spans
 # is more than plain words, redirections and `|` `&` `;`, and each stage is a bare inert word that evaluates
-# no argument (`_yg_data`: no wrapper or path, no `test`, `git` only as `git commit`, no `printf -v` or numeric
-# format); else the blind split above (task-049).
+# no argument (`_yg_data`: no wrapper or path, no `test` `[` `[[` `let` `declare` `typeset`, `git` only as
+# `git commit`, no `printf -v` or numeric format); else the blind split above (task-049).
 _yg_reads() { # <stage> -> 0 when it is `sed -n <addr>p <file>` or an awk program with no exec, pipe or write
   local w n=0 a='([0-9]+|\$|/[^/]*/)'
   case "$(tokens_of "$1" | head -n1)" in
@@ -2217,7 +2217,7 @@ _yg_data() { # <command> -> 0 when it is plain outside single-quoted spans and e
     s="${stage//\'/}"
     _yp_inert "$s" && c="$(first_word "$s")" && [ "$(tokens_of "$s" | head -n1)" = "$c" ] || return 1
     case "$c" in
-      test) return 1 ;;
+      test|'['|'[['|let|declare|typeset) return 1 ;;
       git) [ "$(tokens_of "$s" | sed -n 2p)" = commit ] || return 1 ;;
       printf) case " $s" in *%[!s%]*|*[[:blank:]]-v*) return 1 ;; esac ;;
     esac

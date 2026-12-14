@@ -1534,6 +1534,8 @@ ok "…with -v and a subscript"                  "$(se "printf -v 'a[\$($YGR)]' 
 ok "…with a spliced -v"                        "$(se "printf -'v' 'a[\$($YGR)]' x")" "$G"
 ok "…with a numeric format"                    "$(se "printf '%d' 'a[\$($YGR)]'")" "$G"
 ok "test -v with a subscript is refused"       "$(se "test -v 'a[\$($YGR)]'")|$(se "[ -v 'a[\$($YGR)]' ]")" "$G|$G"
+ok "…and [[, let and declare with a subscript" \
+   "$(se "[[ -v 'a[\$($YGR)]' ]]")|$(se "let 'a[\$($YGR)]'")|$(se "declare -p 'a[\$($YGR)]'")" "$G|$G|$G"
 ok "an expansion flag on a quoted default"     "$(se "echo \${(e):-'\$($YGR)'}")" "$G"
 ok "a role agent's claude -p naming the script" "$(se "claude -p '$YGK'")" "$G"
 ok "the tick's anchored spawn whose brief carries that row passes" "$(tick "$TSPN '$YGK' < /dev/null")" "allow"
