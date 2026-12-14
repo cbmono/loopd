@@ -1998,7 +1998,9 @@ EOF
 # git stage once the command names the git directory in any case (`.git`, `--git-dir`, `--git-path`, `GIT_DIR`)
 # or holds an ANSI-C escape that could spell it. That last rule bites in `yolo_grant` only: here a hook file the
 # agent plants and git runs is the written-script case above. A git directory a glob or a variable builds, or
-# one written in an earlier call, is not seen. `_yp_text` drops a heredoc body only when its opener sits outside
+# one written in an earlier call, is not seen; nor is an option a command substitution prints (`git fetch
+# $(echo --upload-pack=…)`) or one a word starting with a glob matches from a planted file name (both as on
+# main, recorded as yolo-means-yolo task-012 Q17). `_yp_text` drops a heredoc body only when its opener sits outside
 # quotes, `${…}`, `$[…]` and `((…))`, no backslash-newline splits a `$`, `(`, `<` or `#`, its delimiter is plain
 # `[A-Za-z0-9_]`, its terminator appears, no `$` backtick or backslash sits in an unquoted body, and, opened
 # inside parentheses, they stay open and the body holds no unpaired `)`; else it is read (yolo-means-yolo task-012).
