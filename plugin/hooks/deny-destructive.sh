@@ -2005,12 +2005,14 @@ EOF
 # `mksh`, `ba''sh`) or a `gh` alias or extension an earlier call defined (D57). A stage feeds a runner (`_yp_feeds`)
 # through an interpreter word, a bare wrapper (`xargs env`, `xargs /usr/bin/env`), an `env` among its leading
 # wrappers carrying `-S`, `--split-string` or `-P` before its command word (`_yp_env_split`, not inert either), or a
-# git `_yp_inert` refuses once leading assignments and a `-c` of `user.name`, `user.email`, `commit.gpgsign`,
-# `tag.gpgsign`, `color.*`, `advice.*` or `core.quotepath` are dropped (`_yp_git_runs`). When a stage of the
+# git `_yp_inert` refuses once a leading `HUSKY`, `GIT_AUTHOR_*`, `GIT_COMMITTER_*`, locale, `TZ` or `NO_COLOR`
+# assignment and a `-c` of `user.name`, `user.email`, `commit.gpgsign`, `tag.gpgsign`, `color.*`, `advice.*` or
+# `core.quotepath` are dropped (`_yp_git_runs`; `GIT_EDITOR=bash git commit -e` keeps its body). When a stage of the
 # body-dropped read feeds one and its first token is no drop-list word, whose arguments are data (`_yp_runner`),
 # every heredoc body is read, so a commit heredoc chained with `bash tests/…` is refused: send it in its own call.
-# Every inert stage inside a substitution, to its closing parenthesis, is refused when it names either script and
-# the stage that opens it feeds a runner or has no command word; a backtick one runs to the end of the command
+# Every inert stage inside a substitution, to its closing parenthesis outside quotes and escapes (`_yp_parens`), is
+# refused when it names either script and the stage that opens it feeds a runner or has no command word; a
+# backtick one, or one holding a `case`, runs to the end of the command
 # (yolo-means-yolo task-014). `_yp_text` drops a heredoc body only when its opener sits outside quotes, `${…}`,
 # `$[…]` and `((…))`, no backslash-newline splits a `$`, `(`, `<` or `#`, its delimiter is plain
 # `[A-Za-z0-9_]`, its terminator appears, no `$` backtick or backslash sits in an unquoted body, and, opened
@@ -2048,7 +2050,7 @@ _yp_env_split() { # <stage> -> 0 when an `env` among its leading wrappers carrie
       !e { w = $0; sub(/.*\//, "", w); if (w == "env") e = 1; next }
       skip { skip = 0; next }
       /^(--s|-[SP]|-[^-][A-Za-z0-9]*[SP])/ { f = 1; exit }
-      /^(-u|-C|--unset|--chdir)$/ { skip = 1; next }
+      /^(-[A-Za-z]*[uCaLU]|--unset|--chdir|--argv0)$/ { skip = 1; next }
       /^-/ || /^[A-Za-z_][A-Za-z0-9_]*=/ { next }
       { exit }
       END { exit m ? !e : !f }' || continue
@@ -2200,7 +2202,7 @@ _yp_git_runs() { # <stage> -> 0 when it is git and `_yp_inert` refuses it once l
       case "$k" in user.name|user.email|commit.gpgsign|tag.gpgsign|color.*|advice.*|core.quotepath) continue ;; esac
       s="$s -c $w"; continue
     fi
-    [ -z "$s" ] && [[ "$w" =~ ^[A-Za-z_][A-Za-z0-9_]*= ]] && continue
+    [ -z "$s" ] && [[ "$w" =~ ^(HUSKY|HUSKY_SKIP_HOOKS|GIT_(AUTHOR|COMMITTER)_(NAME|EMAIL|DATE)|LANG|LC_[A-Z]+|TZ|NO_COLOR)= ]] && continue
     [ "$w" = -c ] && [ -n "$s" ] && { c=1; continue; }
     s="$s $w"
   done <<EOF
@@ -2224,6 +2226,19 @@ _yp_runner() { # <stage> -> 0 when it feeds a runner and its first token is no d
   w="$(tokens_of "$1" | head -n1)"; w="${w##*/}"
   if [[ "$w" =~ ^($_yp_drop)$ ]]; then [ "$w" = git ] && _yp_git_runs "$1" || return 1; fi
   _yp_feeds "$1" >/dev/null
+}
+_yp_parens() { # <stage> <quote state> -> "<opened less closed> <quote state after> <1 when it holds a case>", outside quotes and escapes
+  printf '%s\n' "$1" | awk -v q="$2" '{
+    n = length($0)
+    for (i = 1; i <= n; i++) {
+      c = substr($0, i, 1)
+      if (q == 1) { if (c == "\047") q = 0; continue }
+      if (c == "\\") { i++; continue }
+      if (q == 2) { if (c == "\"") q = 0; continue }
+      if (c == "\047") q = 1; else if (c == "\"") q = 2; else if (c == "(") d++; else if (c == ")") d--
+    }
+    if ($0 ~ /(^|[^A-Za-z0-9_])case([^A-Za-z0-9_]|$)/) k = 1
+  } END { print d + 0, q + 0, k + 0 }'
 }
 _yp_depth() { # <stage> -> the compound commands it opens, less those it closes
   local w o="${1//[^(]/}" c="${1//[^)]/}" n
@@ -2268,7 +2283,7 @@ EOT
   return 1
 }
 rule_yolo_promote() {
-  local text stage s w role first after tick=0 pm=0 want="" runs named=0 piped pend=0 depth=0 split=q opened prev="" sd=0 sw=""
+  local text stage s w role first after tick=0 pm=0 want="" runs named=0 piped pend=0 depth=0 split=q opened prev="" sd=0 sw="" sq=0 sk=0
   case "${1//[\"\'\\]/}" in *yolo-promote.sh*|*commit-as.sh*) ;; *) return 1 ;; esac
   _tick_spawn_exempt "$1" && return 1
   _yp_names_dotgit "$1"
@@ -2298,8 +2313,10 @@ EOF
         printf 'This hands a substitution printing `yolo-promote.sh` or `commit-as.sh` to %s, which would run it unread. Run neither through an interpreter: only the tick promotes (through `yolo-promote.sh`), and the owner promotes with `prom`.' "$sw"
         return 0 ;;
       esac
-      s="$(printf '%s' "$stage" | sed -e "s/'[^']*'//g" -e 's/"[^"]*"//g')"
-      w="${s//[^(]/}"; s="${s//[^)]/}"; sd=$((sd + ${#w} - ${#s})); [ "$sd" -gt 0 ] || sd=0
+      [ "$opened" = 1 ] && sq=0
+      read -r w sq s <<<"$(_yp_parens "$stage" "$sq")"
+      [ "$s" = 1 ] && sk=1
+      [ "$sk" = 1 ] || { sd=$((sd + w)); [ "$sd" -gt 0 ] || sd=0; }
     fi
     prev="$stage"
     [ -n "${stage// }" ] || { pend=$piped; continue; }

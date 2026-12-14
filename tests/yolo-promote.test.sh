@@ -418,6 +418,11 @@ ok "git commit -m naming env and the script, --signoff -> allow" "$(SEV "git com
 ok "HUSKY=0 git commit -F - heredoc naming both -> allow" "$(SEV "$(hd "HUSKY=0 git commit -F - <<'EOF'" "$HB")")" allow
 ok "git -c commit.gpgsign=false commit -F - heredoc naming both -> allow" \
    "$(SEV "$(hd "git -c commit.gpgsign=false commit -F - <<'EOF'" "$HB")")" allow
+ok "GIT_EDITOR=bash git commit -e -F - heredoc, the run as its body -> deny" "$(SEV "$(hd "GIT_EDITOR=bash git commit -e -F - <<'EOF'" "$RUN")")" "$YD"
+ok "bash <(echo \\); echo <run>), an escaped ) -> deny" "$(SEV "bash <(echo \\); echo $RUN)")" "$YD"
+ok "bash <(echo \"a;b)\"; echo <run>), a quoted ) split apart -> deny" "$(SEV "bash <(echo \"a;b)\"; echo $RUN)")" "$YD"
+ok "bash <(case x in x) true;; esac; echo <run>) -> deny" "$(SEV "bash <(case x in x) true;; esac; echo $RUN)")" "$YD"
+ok "echo <run> | env -a x -Sbash, -S past -a -> deny"   "$(SEV "echo $RUN | env -a x -Sbash")" "$YD"
 
 echo "== build-awaiting.sh: the prom row under yolo, refused and granted =="
 BA="$S/build-awaiting.sh"
