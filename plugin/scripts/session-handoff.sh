@@ -271,7 +271,7 @@ EOF
 needs="$(printf '%s\n' "$info" | sed -n 2p)"; jobs_of="$(printf '%s\n' "$info" | sed -n '3,$p')"
 
 stop_it() { # -> 0 the stop landed, 3 it did not
-  "${SESS[@]}" stop "$short" >/dev/null 2>&1 </dev/null
+  "${SESS[@]}" stop "$short" --instance "$root" >/dev/null 2>&1 </dev/null
   local after; after="$("${SESS[@]}" state "$sid" 2>/dev/null)" || after=unknown
   # A `done` row that still holds its pid has not stopped, whatever it says.
   if [ "$live" = live ] && [ "$after" = done ]; then

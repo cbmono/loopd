@@ -190,7 +190,7 @@ release() { # <verdict> <close line>
   esac
   [ "$v" = bound ] && at_bound
   bash "$HERE/tick-lock.sh" release --instance "$inst" || { echo "tick-reap: could not release $LOCK" >&2; exit 2; }
-  [ "$stop" = no ] || "${SESS[@]}" stop "$short" >/dev/null 2>&1 </dev/null
+  [ "$stop" = no ] || "${SESS[@]}" stop "$short" --instance "$inst" >/dev/null 2>&1 </dev/null
   rm -f "$inst/$AB_TICK_START/critiques"
   rkind=full; tick_close_idle "$2" && rkind=idle
   cost
@@ -307,7 +307,7 @@ assess() {
     case "$disk" in
       none) tick_ledger_read "$inst" | grep -F -- "$tick" >/dev/null && return 1
             live_kids && return 1
-            "${SESS[@]}" stop "$short" >/dev/null 2>&1 </dev/null; state=turn-over; ended ;;
+            "${SESS[@]}" stop "$short" --instance "$inst" >/dev/null 2>&1 </dev/null; state=turn-over; ended ;;
       unread)
         [ "$frc" -eq 0 ] && [ -z "$files" ] && why="the tick ledger is missing ($LOG, $inst/$AB_LEDGER_DIR/), so no entry can be ruled out" \
           || why="cannot read the tick ledger ($LOG, $inst/$AB_LEDGER_DIR/)"
