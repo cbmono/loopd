@@ -49,6 +49,7 @@ for r in rows:
 json.dump(rows, open(p, "w"))' "$STUB_DIR/agents.json" "$2"; echo "stopped $2" ;;
   --bg) [ "$2" = --resume ] || exit 1
         printf 'resume %s %s\n' "$3" "$4" >> "$STUB_DIR/calls"
+        [ -n "${STUB_RESUME_OUT:-}" ] && { printf '%b\n' "$STUB_RESUME_OUT"; exit 0; }
         s="${3%%-*}"; printf 'note: woke session %s with its saved options (x)\nbackgrounded · %s · demo\n' "$s" "$s" ;;
   *) exit 1 ;;
 esac
@@ -578,6 +579,129 @@ ok "an answered hand-off: marked before, no line and its mark cleared after" \
   "$(bash "$FOLD" --list "$ET" open_questions | grep -c .)/$(evs "$ET")/$([ -e "$EM" ] && echo kept || echo gone)" "0/rc=0/gone"
 ok "…a task not named keeps its evidence mark" "$(ls "$B/.loopd/.step4-holds" | grep -c 'task-081-evidence.md_e9e9e9e9-0000000f$')" 1
 rm -f "$ET" "$ET.bak" "$ET2" "$ET2.bak"; all_blocked
+
+echo "== a transport error: no hand-off, the round marked interrupted, genuine hand-offs unchanged =="
+ENF="API unavailable — retry · API Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)"
+tcls() { PYTHONPATH="$REPO/plugin/scripts" python3 -c 'import sys; from transport_error import transport; print("transport" if transport(sys.argv[1]) else "filed")' "$1"; }
+for t in ENOTFOUND ECONNRESET ETIMEDOUT overloaded_error '529 Service Unavailable' 'rate limit reached' "Can't reach the API server"; do
+  ok "a CLI-prefixed line naming $t is transport" "$(tcls "API Error: $t")" transport
+  ok "…$t inside agent prose is filed" "$(tcls "Retry the deploy once $t clears, then merge #7")" filed
+done
+ok "the measured ENOTFOUND line is transport" "$(tcls "$ENF")" transport
+ok "a 401 is filed, a cause token beside it or not" "$(tcls 'API Error: 401 authentication_error · overloaded')" filed
+ok "…and so are a 403, /login and a credit-balance line" \
+   "$(tcls 'API Error: 403 ECONNRESET') $(tcls 'API Error: overloaded · Please run /login') $(tcls 'API Error: 529 · Credit balance is too low')" "filed filed filed"
+TT="$T/task-090-outage.md"; nho() { ls "$HO" | grep -c '\.txt$'; }
+mk "$TT" in-review "$U9"; printf "$DISP" software-engineer >> "$TT"
+job "$U9" "$ENF"; solo blocked 1791557000020; : > "$TMP/calls"; H0="$(nho)"
+ok "the measured ENOTFOUND message: interrupted, exit 0" "$(one "$TT")" "interrupted e9e9e9e9 $U9 rc=0"
+ok "…no hand-off file and no Q<n>" "$(nho):$(bash "$FOLD" --list "$TT" open_questions | grep -c .):$(grep -c '^### Q' "$TT")" "$H0:0:0"
+ok "…one round interrupted note" "$(grep -cE "^\* [0-9T:-]+Z round interrupted $U9 · transport error · session stopped by the tick\$" "$TT")" 1
+ok "…and the session stopped by its short id" "$(cnt "$TMP/calls" "stop e9e9e9e9")" 1
+solo blocked 1791557000020
+ok "a retry in the same round: the same verdict, the note once" "$(one "$TT"):$(grep -c "round interrupted $U9" "$TT")" "interrupted e9e9e9e9 $U9 rc=0:1"
+printf '* 2026-12-01T10:00:00Z woke %s for interrupted round\n' "$U9" >> "$TT"; solo blocked 1791557000020
+ok "after its resume, the next interruption is noted again" "$(one "$TT" >/dev/null; grep -c "round interrupted $U9" "$TT")" 2
+solo working 1791557000020
+ok "--busy prints the same verdict" "$(one --busy "$TT")" "interrupted e9e9e9e9 $U9 rc=0"
+mk "$TT" done "$U9"; solo blocked 1791557000021; H0="$(nho)"
+ok "a done task: stopped only" "$(one "$TT")" "stopped e9e9e9e9 done rc=0"
+ok "…nothing filed, no note" "$(nho):$(grep -cE 'hand-off|round interrupted' "$TT")" "$H0:0"
+mk "$TT" in-review "$U9"; printf "$DISP" software-engineer >> "$TT"
+job "$U9" "$(printf '%s\nrotate the prod API key' "$ENF")"; solo blocked 1791557000022
+ok "a transport line beside an owner job: handed off as before" "$(one "$TT" | cut -d' ' -f1,4-)" "handed-off Q1 rc=0"
+job "$U9" "Retry once the API Error: ENOTFOUND clears, then merge #7"; solo blocked 1791557000023
+mk "$TT" in-review "$U9"; printf "$DISP" software-engineer >> "$TT"
+ok "the tokens inside agent prose: handed off as before" "$(one "$TT" | cut -d' ' -f1,4-)" "handed-off Q1 rc=0"
+
+echo "== --evidence closes a filed hand-off whose every job is the CLI's transport error =="
+EX=e9e9e9e9-000000aa
+fab "$TT" "$EX" "$ENF" ""; : > "$TMP/ghcalls"
+ok "transport-only: closed, with no host read" "$(evs "$TT"):$(grep -c . "$TMP/ghcalls")" "closed $EX Q1 rc=0:0"
+ok "…answered closed: transport error, no owner job, dated, no by" \
+   "$(bash "$FOLD" --list "$TT" answered_questions | grep -cE "^[0-9T:-]+Z · Q1: do: finish the agent's hand-off $EX .* --- closed: transport error, no owner job\$")" 1
+solo stopped 1791557000030
+ok "…an open task's --owed owes the round" "$(run --owed "$TT" | sed -n '1p;2p' | paste -sd'|' -)" "owed $U9 $EX|round: resume"
+fab "$TT" "$EX" "$ENF" ""
+sed -i.bak -e 's/· software-engineer ·/· qa-reviewer ·/' -e 's/^status: in-review$/status: in-review\nassignee: software-engineer/' "$TT"
+evs "$TT" >/dev/null
+ok "a QA filer's transport close owes no round" "$(one --owed "$TT")" "not-owed transport rc=1"
+fab "$TT" "$EX" "$ENF" ""; sed -i.bak 's/^status: in-review$/status: done/' "$TT"
+ok "a done task's: closed, and owes none" "$(evs "$TT"):$(one --owed "$TT")" "closed $EX Q1 rc=0:not-owed task-done rc=1"
+fab "$TT" "$EX" "$ENF" ""; printf 'filed job rotate the prod API key\n' >> "$HO/$EX.txt"
+ok "a mixed stored text stays open for the owner" "$(evs "$TT")" "open $EX no-url rc=0"
+fab "$TT" "$EX" "$ENF" ""; printf '%s\n' "$ENF" > "$HO/$EX.txt"
+ok "no filed job line: stays open" "$(evs "$TT")" "open $EX no-url rc=0"
+rm -f "$HO/$EX.txt"
+ok "no stored text: stays open" "$(evs "$TT")" "open $EX no-text rc=0"
+rm -f "$TT" "$TT.bak"; all_blocked
+
+echo "== interrupted-round.sh: counted and resumed once per interruption; an outage ends in escalate =="
+TEPY="$REPO/plugin/scripts/transport_error.py"
+ok "the classifier parses as Python 3.9 and imports nothing from plugin/core" \
+   "$(python3 -c 'import ast, sys; t = ast.parse(open(sys.argv[1]).read(), feature_version=(3, 9)); print(any("core" in (getattr(n, "module", "") or "") or any("core" in a.name for a in getattr(n, "names", [])) for n in ast.walk(t) if isinstance(n, (ast.Import, ast.ImportFrom))))' "$TEPY")" False
+IR="$REPO/plugin/scripts/interrupted-round.sh"
+irs() { ( cd "$B" && bash "$IR" "$@" 2>/dev/null ); echo "rc=$?"; }
+ir() { irs "$@" | paste -sd' ' -; }
+TT="$T/task-091-resume.md"; mkdir -p "$TMP/wt91"; CFG0="$(cat "$B/instance.config.json")"
+printf '{ "org": "example-user-008", "maxStallRounds": 3 }\n' > "$B/instance.config.json"
+mk "$TT" in-review "$U9"; sed -i.bak "s#^status: in-review\$#status: in-review\nworktree: $TMP/wt91#" "$TT"; printf "$DISP" software-engineer >> "$TT"
+( cd "$B" && bash "$SESS" remember "$B" "$U9" )
+outage() { job "$U9" "$ENF"; solo blocked 1791557000040; one "$TT" >/dev/null; }
+ok "no interrupted round: not owed" "$(ir "$TT")" "not-owed no-interrupted-round rc=1"
+outage; : > "$TMP/calls"; mkdir -p "$TMP/other-profile"
+ok "recorded under another profile: unknown, nothing launched or counted" \
+   "$(CLAUDE_CONFIG_DIR="$TMP/other-profile" ir "$TT"):$(grep -c '^resume ' "$TMP/calls"):$(grep -c '^stall_count:' "$TT")" "rc=2:0:0"
+ok "tick 1: the interrupted round resumed by its full id" "$(ir "$TT"):$(cnt "$TMP/calls" "resume $U9 The tick stopped this session: its round ended on a Claude API or network error.")" "woke $U9 rc=0:1"
+ok "…the tagged note and the count written" \
+   "$(grep -c "woke $U9 for interrupted round" "$TT"):$(bash "$REPO/plugin/scripts/stall-counter.sh" status "$TT" | cut -d' ' -f1,3)" "1:stall_count=1 last_blocker=transport"
+solo stopped 1791557000040
+ok "…once: the same tick again is not owed" "$(ir "$TT")" "not-owed already-resumed rc=1"
+outage
+ok "tick 2: the next interruption is counted and resumed" "$(ir "$TT"):$(bash "$REPO/plugin/scripts/stall-counter.sh" status "$TT" | cut -d' ' -f1)" "woke $U9 rc=0:stall_count=2"
+outage
+ok "tick 3 at maxStallRounds: escalated, the task blocked" "$(ir "$TT"):$(grep -c '^status: blocked$' "$TT")" "escalated rc=0:1"
+ok "…three outage ticks: two resumes, no fresh dispatch" "$(grep -c '^resume ' "$TMP/calls"):$(grep -vc '^resume \|^stop ' "$TMP/calls")" "2:0"
+mk "$TT" in-review "$U9"; sed -i.bak "s#^status: in-review\$#status: in-review\nworktree: $TMP/wt91#" "$TT"; printf "$DISP" qa-reviewer >> "$TT"
+outage
+ok "an interrupted qa-reviewer round is not resumed" "$(ir "$TT")" "not-owed qa-reviewer rc=1"
+sed -i.bak 's/^status: in-review$/status: done/' "$TT"
+ok "nor one on a done task" "$(ir "$TT")" "not-owed task-done rc=1"
+for c in 'API Error: 400 invalid_request_error: max_tokens: 512 too small' 'API Error: 404 model not found https://api.example.com:543/v1' \
+         'API Error: 503 from staging payments — please restart it' 'API Error: please restart staging, it is overloaded'; do
+  ok "QA 1: a cause not right after the prefix is filed: ${c:11:28}" "$(tcls "$c")" filed
+done
+for c in 'API Error: 500 {"type":"error","error":{"type":"api_error"}}' 'API Error: 429 {"type":"error","error":{"type":"rate_limit_error"}}' \
+         'API Error: Request timed out.' 'API Error: Connection error.'; do
+  ok "QA 1-2: the CLI's own line is transport: ${c:11:28}" "$(tcls "$c")" transport
+done
+irwt() { mk "$TT" in-review "$U9"; sed -i.bak "s#^status: in-review\$#status: in-review\nworktree: $TMP/wt91#" "$TT"; printf "$DISP" software-engineer >> "$TT"; outage; : > "$TMP/calls"; }
+mkdir -p "$TMP/irs"; cp -R "$REPO/plugin/scripts/." "$TMP/irs/"
+printf '%s\n' '#!/usr/bin/env bash' 'case "$1" in record) echo ESCALATE; exit 1 ;; escalate) [ -f "$STUB_DIR/esc-ok" ] || exit 3; sed -i.bak "s/^status: .*/status: blocked/" "$2" ;; esac' > "$TMP/irs/stall-counter.sh"
+irwt
+ok "QA 3: escalate fails at the cap: exit 3, nothing resumed" "$( (cd "$B" && bash "$TMP/irs/interrupted-round.sh" "$TT" >/dev/null 2>&1); echo $?):$(grep -c '^resume ' "$TMP/calls")" "3:0"
+ok "…and the next tick still escalates, never resumes" "$( (cd "$B" && bash "$TMP/irs/interrupted-round.sh" "$TT" >/dev/null 2>&1); echo $?):$(grep -c '^resume ' "$TMP/calls")" "3:0"
+touch "$TMP/esc-ok"
+ok "…until escalate lands" "$(cd "$B" && bash "$TMP/irs/interrupted-round.sh" "$TT" 2>/dev/null):$(grep -c '^status: blocked$' "$TT"):$(grep -c '^resume ' "$TMP/calls")" "escalated:1:0"
+rm -f "$TMP/esc-ok"
+UC=f0f0f0f0-0000-4000-8000-0000000000f0
+irwt
+printf '[{"id":"e9e9e9e9","sessionId":"%s","kind":"background","state":"stopped","startedAt":1},{"id":"f0f0f0f0","sessionId":"%s","kind":"background","state":"working","startedAt":2}]\n' "$U9" "$UC" > "$TMP/agents.json"
+export STUB_RESUME_OUT="note: woke session e9e9e9e9 with its saved options (x) and started a copy as f0f0f0f0.\nbackgrounded · f0f0f0f0 · demo"
+ok "QA 4: a resume that forked: resumed <copy>, note, session and profile written" \
+   "$(ir "$TT"):$(grep -c "resumed $UC for interrupted round" "$TT"):$(grep -c "^session: $UC\$" "$TT"):$(bash "$SESS" profile-of "$B" "$UC" >/dev/null 2>&1 && echo kept)" "resumed $UC rc=0:1:1:kept"
+ok "…and is not resumed a second time" "$(ir "$TT")" "not-owed already-resumed rc=1"
+irwt; export STUB_RESUME_OUT="backgrounded · abcd1234 · demo\nstarted a copy as abcd1234."
+ok "QA 4: a resume whose id is unread: exit 3, noted, task blocked" \
+   "$(ir "$TT"):$(grep -c 'resume launched; session id unresolved: abcd1234' "$TT"):$(grep -c '^status: blocked$' "$TT")" "rc=3:1:1"
+ok "…and never launched again" "$(ir "$TT"):$(grep -c '^resume ' "$TMP/calls")" "not-owed already-resumed rc=1:1"
+unset STUB_RESUME_OUT
+ok "step 4 calls it in one line, before the listing save" \
+   "$(awk '/scripts\/interrupted-round.sh <task-path>/ { a = NR } /Save the session listing once/ { b = NR } END { print (a && a < b) }' "$S4")" 1
+ok "…its stalled-resume check records the same blocker" "$(cnt "$S4" '(`transport` after a `for interrupted round` note)')" 1
+ok "…and the standing grant names the stop, in step 4 and the seed" \
+   "$(cnt "$S4" "lists the human's jobs or only the CLI's transport error, is the tick's"):$(cnt "$REPO/plugin/seed/CLAUDE.md" 'or found only a transport error')" 1:1
+printf '%s\n' "$CFG0" > "$B/instance.config.json"; rm -f "$TT" "$TT.bak"; all_blocked
 
 echo "== not its case, and unknown =="
 : > "$TMP/calls"

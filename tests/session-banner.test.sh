@@ -879,9 +879,25 @@ rm -rf "$INST/$AB_BOARD_DIR" "$INST/$AB_AWAITING"
 
 # THE CONTENT MUST NOT DEPEND ON THE COLOUR. This is the assertion that catches an escape
 # leaking into a padded field, which would silently shift a column.
-run
+first_diff() { # <left> <right> [stderr file]
+  [ -s "${3-}" ] && { echo "    stderr:"; LC_ALL=C cat -v "$3"; }
+  [ "$1" = "$2" ] && return 0
+  L="$1" R="$2" awk 'BEGIN { nl = split(ENVIRON["L"], l, "\n"); nr = split(ENVIRON["R"], r, "\n")
+    for (i = 1; i <= nl || i <= nr; i++) if (i > nl || i > nr || (l[i] "") != (r[i] "")) break
+    print "    first difference at line " i
+    print "    < " (i <= nl ? l[i] : "<no line>")
+    print "    > " (i <= nr ? r[i] : "<no line>") }' | LC_ALL=C cat -v
+}
+FD="$(first_diff $'a\n1.0\nc' $'a\n1\nc')"
+assert "first_diff names the first differing line and both sides, and is silent on equal input" \
+  "$([ "$(has 'first difference at line 2' "$FD")$(has '< 1.0' "$FD")$(has '> 1' "$FD")" = 000 ] \
+     && [ -z "$(first_diff x x)" ] && echo 0 || echo 1)"
+PCFG="$TMP/parity-config"; mkdir -p "$PCFG"
+TTYOUT="$(CLAUDE_CONFIG_DIR="$PCFG" tty_run)"
+OUT="$(CLAUDE_CONFIG_DIR="$PCFG" CLAUDE_PROJECT_DIR="$INST" bash "$HOOK" --full 2>"$TMP/parity.err")"
 assert "the coloured banner says exactly what the plain one says" \
-  "$(eq "$(strip "$TTYOUT")" "$OUT")"
+  "$([ -n "$OUT" ] && eq "$(strip "$TTYOUT")" "$OUT" || echo 1)"
+first_diff "$(strip "$TTYOUT")" "$OUT" "$TMP/parity.err"
 # The two tables are one table's worth of alignment: `FROM` starts at the same column in
 # both, which is what `pad` exists for — `printf '%-*s'` pads by BYTES and `→` costs three.
 # Measured in CHARACTERS, not bytes: `awk`'s index() and `printf`'s width both count

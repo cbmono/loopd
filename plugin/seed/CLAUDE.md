@@ -96,7 +96,7 @@ this file so product-repo sessions aren't told they are a control panel. -->
 - **Two human authorities** (`.loopd/SCHEMA.md`): only the human promotes `draft → ready`,
   and only the human merges; a `yolo` project's tick does both (`AUTONOMY.md`).
 - **Standing grant: the tick runs `claude stop`, never `rm`, on a session whose round
-  is recorded**, whose `needs` it filed as a `👉 do` hand-off, whose task is done, or
+  is recorded**, whose `needs` it filed as a `👉 do` hand-off or found only a transport error, whose task is done, or
   that `session-sweep.sh` selects; any other stays yours.
 - **One active `/loopd:dispatch` loop per clone**, run from a session **in this
   repo**. `.tick-lock` (per clone, gitignored) backs the one-tick-at-a-time guarantee, but

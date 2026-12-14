@@ -6,7 +6,7 @@
 #   Usage: build-awaiting.sh [--instance DIR] [--out FILE]
 #                            [--trailer <task-path>=<sentence>]...
 #                            [--merge   <task-path>=<pr markdown link>]...
-#                            [--held    <task-path>=<session-live|hand-off|session-unknown|review-unread> <pr markdown link>]...
+#                            [--held    <task-path>=<session-live|hand-off|session-unknown|review-unread|base-open|base-not-default> <pr markdown link>]...
 #                            [--note    <task-path>=<one line under that task's merge or held row>]...
 #                            [--facts   <task-path>=<verified-facts.sh verdict>]...
 #                            [--carry [--touched <task-path or project.md>]... [--drop-merged <task-path>]...]
@@ -115,7 +115,7 @@ while [ $# -gt 0 ]; do
                 case "$2" in *=*) ;; *) usage ;; esac
                 merge_paths+=("${2%%=*}");   merge_links+=("${2#*=}");   shift 2 ;;
     --held)     [ $# -ge 2 ] || usage
-                case "${2#*=}" in session-live\ ?*|hand-off\ ?*|session-unknown\ ?*|review-unread\ ?*) ;; *) usage ;; esac
+                case "${2#*=}" in session-live\ ?*|hand-off\ ?*|session-unknown\ ?*|review-unread\ ?*|base-open\ ?*|base-not-default\ ?*) ;; *) usage ;; esac
                 hold_paths+=("${2%%=*}");    hold_vals+=("${2#*=}");     shift 2 ;;
     --note)     [ $# -ge 2 ] || usage
                 case "$2" in *=?*) ;; *) usage ;; esac
@@ -440,18 +440,23 @@ notes_of() { # <file>
   done
 }
 
-merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the ⏸ held row in its place
+merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the ⏸ held row in its place (a base hold rides under a merge row as a note)
   local m h why
   [ "${dropped#* "${2#/}" }" = "$dropped" ] || return 0
   m="$(lookup "$1" merge)"
   h="$(lookup "$1" held)"
-  if [ -n "$h" ]; then
-    case "${h%% *}" in
-      session-live) why="role session live — its round is still running; the row returns once it ends" ;;
-      hand-off) why="hand-off open — finish its do row first" ;;
-      review-unread) why="review state unread twice in a row (step4-hold.sh bound) — read it, then re-run step 4" ;;
-      *) why="session unknown — no fresh session listing (agent-sessions.sh save); the next tick reads it again" ;;
-    esac
+  case "${h%% *}" in
+    '') ;;
+    session-live) why="role session live — its round is still running; the row returns once it ends" ;;
+    hand-off) why="hand-off open — finish its do row first" ;;
+    review-unread) why="review state unread twice in a row (step4-hold.sh bound) — read it, then re-run step 4" ;;
+    base-open) why="stack in progress — waits for the lower PR" ;;
+    base-not-default) why="base is not the default branch — retarget and rebase first" ;;
+    *) why="session unknown — no fresh session listing (agent-sessions.sh save); the next tick reads it again" ;;
+  esac
+  if [ -n "$m" ] && case "${h%% *}" in base-open|base-not-default) true ;; *) false ;; esac; then
+    add "🔀" merge "" "$3" "$2" "$m${4:+ · $4}$(printf '\n  > %s merge held: %s' "${h#* }" "$why")$(notes_of "$1")"
+  elif [ -n "$h" ]; then
     add "⏸" held "" "$3" "$2" "${h#* } merge held: $why${4:+ · $4}$(notes_of "$1")"
   elif [ -n "$m" ]; then
     add "🔀" merge "" "$3" "$2" "$m${4:+ · $4}$(notes_of "$1")"

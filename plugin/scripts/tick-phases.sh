@@ -98,6 +98,7 @@ dispatch-monitor step4-hold.sh
 dispatch-monitor merge-queue.sh
 dispatch-monitor dependent-prs.sh
 dispatch-monitor session-handoff.sh --owed
+dispatch-monitor interrupted-round.sh
 dispatch-monitor session-usage.sh
 dispatch-monitor stall-counter.sh
 dispatch-monitor park-session.sh

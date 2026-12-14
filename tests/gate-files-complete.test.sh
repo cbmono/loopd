@@ -33,7 +33,9 @@ plugin/scripts/session-handoff.sh|writes the heads field on a hand-off note, whi
 plugin/scripts/commit-as.sh|asks promote-permit.sh before an agent role commits an added ready, and refuses an agent role's autonomy: change (AUTONOMY.md, Promotion under yolo)
 plugin/scripts/well-specified.sh|decides through yolo-clean.sh which drafts the loop promotes (AUTONOMY.md, Promotion under yolo)
 plugin/scripts/yolo-default.sh|decides which open questions the loop clears without the human, emptying the list delegated promotion keys on (AUTONOMY.md, its Questions section)
-tests/prompt-budget.test.sh|holds the prompt byte ceilings, raised only by the owner; the prompt files it budgets are not gate files
+tests/prompt-budget.test.sh|holds the prompt byte ceilings, raised only by the owner; the prompt files it budgets are not gate files, step-4-advance.md aside
+plugin/tick-steps/step-4-advance.md|the tick's merge, hold and session-stop rules, its yolo unknown-hold and the transport-interrupted stop under the standing grant (AUTONOMY.md preconditions 5-6; loopd-core task-047, D234)
+plugin/scripts/transport_error.py|imported by session-handoff.sh, handoff-evidence.py and tick-delta.sh, an import no directory expression shows; it decides which hand-off holds a merge (loopd-core task-047)
 plugin/data/verbs.tsv|the verb registry: deny-destructive.sh refuses an agent each script in its hook column, and plugin/core, which no walk follows, refuses each human verb
 plugin/core/|a prefix: every core file is gated whatever imports it, because a static walk cannot see a lazy import (docs/loopd-core-adr.md)
 plugin/scripts/prompt_pending.py|imported by agent-sessions-classify.py and agent-sessions.sh prompt-stall, an import no directory expression shows (loopd-core task-042)
@@ -219,7 +221,7 @@ for f in plugin/scripts/resolve-autonomy.sh plugin/.claude-plugin/plugin.json .c
          plugin/scripts/gate-file-grant.sh plugin/scripts/owning-project.sh; do
   ok "the walk reaches $f" "$(grep -cFx "$f" <<<"$reached")" 1
 done
-ok "the walk reaches no prompt file tests/prompt-budget.test.sh budgets" "$(grep -cE '^plugin/(agents|skills|tick-steps|seed)/' <<<"$reached")" 0
+ok "the walk reaches no prompt file tests/prompt-budget.test.sh budgets" "$(grep -E '^plugin/(agents|skills|tick-steps|seed)/' <<<"$reached" | grep -cvxF plugin/tick-steps/step-4-advance.md)" 0
 out="$(check_tree "$REPO")"; rc=$?
 [ -z "$out" ] || printf '        %s\n' "$out"
 ok "every file the merge path reaches is in GATE_FILES, every entry justified" "$rc" 0

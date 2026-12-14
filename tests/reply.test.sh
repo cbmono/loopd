@@ -52,9 +52,9 @@ cat > "$TMP/bin/gh" <<SH
 #!/usr/bin/env bash
 echo "\$*" >> "$TMP/gh.log"
 case "\$(cat "$TMP/gh.mode" 2>/dev/null)" in
-  ok)       echo "$(printf 'a%.0s' $(seq 1 40)) OPEN true true false" ;;
-  moved)    echo "$(printf 'b%.0s' $(seq 1 40)) OPEN true true false" ;;
-  nomethod) echo "$(printf 'a%.0s' $(seq 1 40)) OPEN false false false" ;;
+  ok)       echo "$(printf 'a%.0s' $(seq 1 40)) OPEN true true false main main 0" ;;
+  moved)    echo "$(printf 'b%.0s' $(seq 1 40)) OPEN true true false main main 0" ;;
+  nomethod) echo "$(printf 'a%.0s' $(seq 1 40)) OPEN false false false main main 0" ;;
   timeout)  exec /bin/sleep 5 ;;
   *) exit 1 ;;
 esac

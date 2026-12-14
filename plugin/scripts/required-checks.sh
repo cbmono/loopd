@@ -14,7 +14,7 @@
 #   Usage: required-checks.sh <pr> [--repo <owner>/<name>] [--head <sha>] [--checks-only]
 #
 # `--checks-only` (review-next.sh --merge-row): the required set and its colours alone —
-# no gate-file refusal, no review, no body. 0 green · 1 not green · 2 unknown · 3 no set.
+# no gate-file refusal, no base refusal, no review, no body. 0 green · 1 not green · 2 unknown · 3 no set.
 #
 # Exit codes — 0 is the ONLY clearance; every other code is a refusal:
 #
@@ -22,10 +22,11 @@
 #      artifact clears the current head, AND the PR body carries the shape
 #      `CONVENTIONS.md` requires
 #   1  a required check is not green — failing, pending, or never reported; no review
-#      cleared this head (see below); or the PR body is missing its TL;DR line or its
-#      acceptance-criteria table
+#      cleared this head (see below); the PR body is missing its TL;DR line or its
+#      acceptance-criteria table; or the PR's base is not the repo's default branch
+#      (not asked under `--checks-only`)
 #   2  usage error, or the environment can't answer (no `gh` or `jq` — the siblings
-#      need both — an unreadable PR, `review-clearance.sh` or `pr-body-clearance.sh`
+#      need both — an unreadable PR or default branch, `review-clearance.sh` or `pr-body-clearance.sh`
 #      missing/unrunnable, an unreadable reviewer state, or an unreadable PR body)
 #   3  no required set could be resolved — the merge authority is NOT exercisable
 #      here (this is the signal AUTONOMY.md's preflight surfaces to the human)
@@ -108,6 +109,7 @@ plugin/scripts/pr-verdict-clearance.sh
 plugin/scripts/review-rounds.sh
 plugin/scripts/review-next.sh
 plugin/scripts/step4-hold.sh
+plugin/scripts/stall-counter.sh
 plugin/scripts/owner-gate.sh
 plugin/scripts/task-owner.sh
 plugin/scripts/lib/tick-ledger.sh
@@ -129,6 +131,7 @@ plugin/scripts/decision-stamp.sh
 plugin/scripts/fold-answers.sh
 plugin/scripts/session-handoff.sh
 plugin/scripts/handoff-evidence.py
+plugin/scripts/transport_error.py
 plugin/scripts/pr-states.sh
 plugin/scripts/dependent-prs.sh
 plugin/scripts/yolo-default.sh
@@ -146,6 +149,7 @@ plugin/scripts/well-specified.sh
 plugin/scripts/verified-facts.sh
 plugin/scripts/design-inputs.sh
 tests/prompt-budget.test.sh
+plugin/tick-steps/step-4-advance.md
 plugin/core/
 plugin/scripts/loopd-python
 plugin/scripts/forge-pr.sh
@@ -212,6 +216,16 @@ fi
 
 changed=""; gate_hit=""
 if [ -z "$checks_only" ]; then
+  default_branch="$(gh api "repos/$nwo" --jq .default_branch 2>/dev/null)" || default_branch=""
+  case "$default_branch" in ''|null)
+    echo "error: could not read the default branch of $nwo — refusing (fail closed)" >&2
+    exit 2 ;;
+  esac
+  if [ "$base" != "$default_branch" ]; then
+    echo "refuse: PR $pr targets $base, not the default branch $default_branch — retarget it to" >&2
+    echo "        $default_branch and rebase first. Merging now would land it on $base." >&2
+    exit 1
+  fi
   changed="$(gh pr diff "$pr" ${R[@]+"${R[@]}"} --name-only 2>/dev/null)" || {
     echo "error: could not list the files PR $pr changes — refusing (fail closed)" >&2
     exit 2

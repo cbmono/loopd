@@ -33,6 +33,10 @@
 # mode marks those and unread input with step4-hold.sh (`bound: …` on stderr at its bound), clearing on any other answer.
 # qrec (qa-dispatch.sh state): a QA record at the head, live or unread (yes), its session ended with no verdict (gone: one more
 # dispatch) or a 2nd one did (spent: hold; with --record, qa-dispatch.sh owe files its `do` entry, `owed Q<n>` on stderr).
+# A merge-path whose base is not the default branch is never merge-path, in any mode (judge): hold while an open same-repo PR
+# has that base as its head (a step4-hold.sh quota mark retries it), implementer-round once a merged one has (with --record
+# counted by stall-counter.sh: the 2nd is `hold`, `stalled: commit …` on stderr), else hold for the owner; --merge-row then
+# prints `--held <task-path>=base-open|base-not-default <link>` and the branch names as a `--note` (exit 1).
 # Reasoning and the table: step-4-advance.md → "What next on a PR" and its merge-path row.
 set -uo pipefail
 unset CDPATH
@@ -246,10 +250,64 @@ mark() { # <cause|""> — the default mode only
   fi
   return 0
 }
+ref_text() { [[ "$1" =~ ^[A-Za-z0-9._/-]+$ ]] && printf '%s' "$1" || printf '(unprintable)'; }
+based() { # <answer> <held reason> <why> — the answer in merge-path's place
+  NEXT_ANSWER="$1"; NEXT_KIND=""; BASE_HELD="$2"; BASE_NOTE="$3"
+  echo "review-next: $3" >&2
+}
+judge() { # <facts>... — decide(), then the base of a merge-path (D239, D240)
+  local r base def cross b d q list n st mg ref hrepo open="" merged=""
+  NEXT_ANSWER=""; NEXT_KIND=""; NEXT_CAUSE=""; BASE_HELD=""; BASE_NOTE=""
+  decide "$@" >/dev/null; r=$?
+  [ "$r" = 0 ] && [ "$NEXT_ANSWER" = merge-path ] || return "$r"
+  base="$(printf '%s' "$meta" | cut -f6)"; cross="$(printf '%s' "$meta" | cut -f7)"
+  [ -n "$base" ] || unknown "the PR's base branch is unreadable"
+  def="$(gh api "repos/$nwo" --jq .default_branch 2>/dev/null)" && [ -n "$def" ] && [ "$def" != null ] \
+    || unknown "the default branch of $nwo is unreadable"
+  [ "$base" != "$def" ] || return 0
+  b="$(ref_text "$base")"; d="$(ref_text "$def")"
+  case "$cross" in
+    true) based hold base-not-default "base is $b, not $d, and the head is in another repository: hold for the owner"; return 0 ;;
+    false) ;;
+    *) unknown "whether PR $num comes from another repository is unreadable" ;;
+  esac
+  q="$(jq -rn --arg o "${nwo%%/*}" --arg r "$base" '"\($o):\($r)" | @uri')" || unknown "the base branch name cannot be encoded"
+  list="$(gh api "repos/$nwo/pulls?state=all&head=$q&per_page=100" --paginate \
+          --jq '.[] | [(.number | tostring), (.state // ""), ((.merged_at // "") != "" | tostring),
+                       (.head.ref // ""), (.head.repo.full_name // "" | ascii_downcase)] | @tsv' 2>/dev/null)" \
+    || unknown "the PRs whose head is $b are unreadable"
+  while IFS=$'\t' read -r n st mg ref hrepo; do
+    [ "$ref" = "$base" ] && [ "$hrepo" = "$(printf '%s' "$nwo" | tr '[:upper:]' '[:lower:]')" ] && [ "$n" != "$num" ] || continue
+    case "$n" in ''|*[!0-9]*) continue ;; esac
+    case "$st:$mg" in open:*) open="${open:-$n}" ;; *:true) merged=yes ;; esac
+  done <<<"$list"
+  if [ -n "$open" ]; then
+    based hold base-open "base is $b, not $d: stack in progress, waits for [${nwo##*/}#$open](${url%/pull/*}/pull/$open)"
+  elif [ -n "$merged" ]; then
+    based implementer-round base-not-default "base is $b, not $d: retarget to $d and rebase first"
+  else
+    based hold base-not-default "base is $b, not $d, and no merged PR has $b as its head: hold for the owner"
+  fi
+  return 0
+}
 decided() {
-  NEXT_CAUSE=""; QA_SPENT=""; decide "$@"; local r=$?
-  [ "$r" = 0 ] || NEXT_CAUSE=input-unread
+  local r k
+  QA_SPENT=""; judge "$@"; r=$?
+  [ "$r" = 0 ] || { NEXT_CAUSE=input-unread; NEXT_ANSWER=hold; }
+  if [ "$BASE_HELD:$NEXT_ANSWER" = base-not-default:implementer-round ] && [ -n "$record" ]; then
+    "$HERE/stall-counter.sh" record "$record" --blocker base-not-default >/dev/null 2>&1
+    case $? in
+      0) ;;
+      1) NEXT_ANSWER=hold
+         "$HERE/stall-counter.sh" escalate "$record" >/dev/null 2>&1 \
+           && echo "review-next: stalled: a retarget round already ran at this base: commit $record" >&2 \
+           || echo "review-next: stalled, and stall-counter.sh escalate could not write $record" >&2 ;;
+      *) echo "review-next: the retarget round could not be counted in $record (stall-counter.sh)" >&2 ;;
+    esac
+  fi
+  echo "$NEXT_ANSWER"
   mark "$NEXT_CAUSE"
+  [ "$BASE_HELD" != base-open ] || ! k="$(hold_key)" || "$D/step4-hold.sh" set quota "$k" --instance "$inst" >/dev/null 2>&1
   if [ -n "$QA_SPENT" ] && [ -n "$record" ] && [ -z "$clear$mrow" ]; then
     local q
     q="$("$D/qa-dispatch.sh" owe --repo "$nwo" --pr "$num" --head "$head" --task "$record" --url "$url" --instance "$inst" 2>/dev/null)" \
@@ -273,10 +331,10 @@ fi
 D="$HERE"
 R=(); [ -n "$repo" ] && R=(--repo "$repo")
 
-meta="$(gh pr view "$pr" ${R[@]+"${R[@]}"} --json url,number,headRefOid,headRefName,headRepository,headRepositoryOwner,baseRefName \
+meta="$(gh pr view "$pr" ${R[@]+"${R[@]}"} --json url,number,headRefOid,headRefName,headRepository,headRepositoryOwner,baseRefName,isCrossRepository \
         --jq '[.url, (.number|tostring), .headRefOid, (.headRefName // "" | @uri),
                ((.headRepositoryOwner.login // "") + "/" + (.headRepository.name // "")),
-               (.baseRefName // "")] | @tsv' 2>/dev/null)" || unknown "PR $pr is unreadable"
+               (.baseRefName // ""), (.isCrossRepository | tostring)] | @tsv' 2>/dev/null)" || unknown "PR $pr is unreadable"
 url="$(printf '%s' "$meta" | cut -f1)"; num="$(printf '%s' "$meta" | cut -f2)"
 prhead="$(printf '%s' "$meta" | cut -f3)"
 if [ -z "$head" ]; then head="$prhead"
@@ -440,13 +498,13 @@ facts=(rc="$rc" class="${class:--}" crr="$crr" qar="$qar" crd="$crd" qad="$qad" 
 # --- --merge-row: the 🔀 row's whole --merge value, or nothing --------------------------------
 if [ -n "$mrow" ]; then
   [ "$thr" != unknown ] || unknown "the review threads at $head are unread"
-  NEXT_ANSWER=""
-  decide "${facts[@]}" >/dev/null || unknown "the review state is unreadable"
+  judge "${facts[@]}" || unknown "the review state is unreadable"
+  link="[${nwo##*/}#$num]($url)"
+  [ -z "$BASE_HELD" ] || { printf -- '--held\n%s=%s %s\n--note\n%s=%s\n' "$mrow" "$BASE_HELD" "$link" "$mrow" "$BASE_NOTE"; exit 1; }
   [ "$NEXT_ANSWER" = merge-path ] || hold "no merge row ($NEXT_ANSWER)"
   "$D/required-checks.sh" "$num" --repo "$nwo" --head "$head" --checks-only >/dev/null 2>&1
   case $? in 0|3) ;; 1) hold "the required checks are not all green at $head" ;;
     *) unknown "the required checks at $head are unreadable" ;; esac
-  link="[${nwo##*/}#$num]($url)"
   why="$("$D/merge-hold.sh" check "$mrow" --head "$head" --instance "$inst" 2>/dev/null)"; hrc=$?
   case "$why" in
     clear) ;;
@@ -472,8 +530,8 @@ fi
 # --- --clear: the merge gate's question, asked only where review-clearance.sh refused --------
 [ "$head" = "$prhead" ] || hold "--head $head is not the PR's head"
 [ "$thr" != unknown ] || unknown "the review threads at $head are unread"
-NEXT_ANSWER=""; NEXT_KIND=""
-decide "${facts[@]}" >/dev/null || unknown "the review state is unreadable"
+judge "${facts[@]}" || unknown "the review state is unreadable"
+[ -z "$BASE_HELD" ] || hold "$BASE_NOTE"
 [ "$NEXT_ANSWER" = merge-path ] || hold "the review loop is not finished ($NEXT_ANSWER)"
 kind="$NEXT_KIND"
 case "$kind" in

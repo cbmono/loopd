@@ -45,6 +45,7 @@ forge-pr.sh read-only
 gate-file-grant.sh read-only
 index-kb.sh writing builds a codegraph index inside each product repo
 init-bundle.sh writing stamps the bundle, its settings and its git config
+interrupted-round.sh writing resumes a stopped role session and writes its stall count and a # Notes line
 kb-apply.sh writing applies a reflection report and commits it
 kb-compare.sh read-only
 kb-migrate.sh writing moves knowledge/ into another repo and commits both

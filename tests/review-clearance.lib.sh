@@ -75,6 +75,10 @@ if [ "${1:-} ${2:-}" = "api graphql" ]; then
   [ -f "$FIX/$page" ] || { echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
   cat "$FIX/$page"; exit 0
 fi
+if [ "${1:-} ${2:-}" = "api repos/acme/widgets" ]; then
+  prev=""; for a in "$@"; do [ "$prev" = "--jq" ] && { echo '{"default_branch":"main"}' | "$REAL_JQ" -r "$a"; exit 0; }; prev="$a"; done
+  echo '{"default_branch":"main"}'; exit 0
+fi
 if [ "${1:-}" = "api" ]; then
   src="$FIX/reviews_json"; broken="$FIX/reviews_broken"
   case "${2:-}" in

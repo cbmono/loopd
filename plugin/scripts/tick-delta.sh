@@ -176,6 +176,8 @@
 # it), a `fold owed <task>` line per draft with a ` --- `-answered `open_questions` entry (any
 # label; same `check`/`record` rule), a `resume owed <task>` line per answered hand-off no
 # tagged note delivered, folded or not (handoff_owed, on disk; same rule; it names step 4),
+# a `transport close owed <task>` line per open hand-off whose stored `filed job` lines are
+# all the CLI's transport error (transport_open; same rule; step 4's --evidence closes it),
 # a `design owed <project>/design.md` line per non-research
 # project with a refined draft, no unrefined one and no design.md (same rule; never paused or
 # inputs-waiting), a `close due <project.md>` line per all-terminal project past
@@ -704,6 +706,24 @@ perr() { sed -n '1s/^fold-answers: //p' "$PERR" 2>/dev/null; }
 # still asks it for: the latest hand-off names the task's session, its `Q<n>: do:` entry is
 # answered in either list, and no delivery note follows it. What `--owed` refuses (a chore,
 # a QA `done`/`accept`, no `* DISPATCH` role, a replaced session) is not owed here either.
+transport_open() { # <task> -> 0 an open hand-off's stored jobs are the CLI's transport error alone · 1 not
+  local h open any=""
+  for h in $(grep -oE 'needs handed off [0-9a-f-]+ · hand-off [0-9a-f]{8}-[0-9a-f]{8}' "$1" | awk '{ print $NF }'); do
+    [ -f "$inst/$AB_HANDOFFS/$h.txt" ] && any=1
+  done
+  [ -n "$any" ] || return 1
+  open="$(bash "$FOLD" --list "$1" open_questions 2>/dev/null)" || return 1
+  PYTHONPATH="$(dirname "${BASH_SOURCE[0]}")" python3 - "$inst/$AB_HANDOFFS" "$open" <<'PY'
+import os, re, sys
+from transport_error import stored_transport_only
+store, open_q = sys.argv[1:3]
+for e in open_q.splitlines():
+    m = re.match(r"Q\d+: do: (?:finish the agent's|chore) hand-off ([0-9a-f]{8}-[0-9a-f]{8})\b", e)
+    if m and " --- " not in e and stored_transport_only(os.path.join(store, m.group(1) + ".txt")):
+        sys.exit(0)
+sys.exit(1)
+PY
+}
 handoff_owed() { # <task> -> 0 owed · 1 not; a list the parser cannot read is owed
   local sid open ans
   case "$(fmfirst "$1" status | tr -d "\"'")" in done|cancelled) return 1 ;; esac
@@ -735,7 +755,7 @@ for e in answered.splitlines() + open_q.splitlines():
         sys.exit(1)
     roles = [m.group(1) for m in (re.match(r"\* DISPATCH \S+ · ([^ ·]+) ·", l) for l in notes[:i]) if m]
     qa = roles and roles[-1] == "qa-reviewer"
-    sys.exit(1 if not roles or (qa and (not assignee or ans.strip() in ("done", "accept"))) else 0)
+    sys.exit(1 if not roles or (qa and (not assignee or ans.strip() in ("done", "accept", "closed: transport error, no owner job"))) else 0)
 sys.exit(1)
 PY
   [ $? != 1 ]
@@ -977,6 +997,9 @@ fingerprint() { # <probe|digest>
       # Folded at answer time, so `ao` never sees it: owed until a tagged note delivers it.
       if [ "$cmd" != record ] && grep -qF 'needs handed off' "$f" && handoff_owed "$f"; then
         printf 'resume owed %s\n' "${f#"$inst"/}"; step4=1
+      fi
+      if [ "$cmd" != record ] && grep -qF 'needs handed off' "$f" && transport_open "$f"; then
+        printf 'transport close owed %s\n' "${f#"$inst"/}"; step4=1
       fi
       case "$st" in in-progress|in-review|blocked)
         sid="$(fmfirst "$f" session | sed 's/#.*$//' | tr -d "\"' \r")"
@@ -1416,6 +1439,12 @@ case "$cmd" in
     if [ -n "$rs" ]; then
       n="$(printf '%s\n' "$rs" | wc -l | tr -d ' ')"
       echo "DELTA: resume owed $(head -n1 <<<"$rs")$([ "$n" -gt 1 ] && echo " (+$((n - 1)) more)") — an answered hand-off; step 4 owes its round."
+      exit 1
+    fi
+    tc="$(printf '%s\n' "$FP" | sed -n 's/^transport close owed //p')"
+    if [ -n "$tc" ]; then
+      n="$(printf '%s\n' "$tc" | wc -l | tr -d ' ')"
+      echo "DELTA: transport close owed $(head -n1 <<<"$tc")$([ "$n" -gt 1 ] && echo " (+$((n - 1)) more)") — a hand-off that holds only a transport error; step 4's --evidence closes it."
       exit 1
     fi
     ro="$(printf '%s\n' "$FP" | sed -n 's/^refine owed //p')"

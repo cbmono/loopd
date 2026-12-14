@@ -119,7 +119,8 @@ SEED="$REPO/plugin/seed/CLAUDE.md"
 # 17992 -> 18193 (yolo-means-yolo/task-007, 2026-12-11). +209 bytes, 2 lines: the allow rules are exact per read-only script of one version, auto mode drops a wildcard path, re-stamp after an update, writing scripts not pre-allowed; criterion 5 places it here. Measured.
 # 18193 -> 18276 (yolo-means-yolo/task-008, 2026-12-11). +83 bytes, 1 line: a main-session recovery note is answer.sh --note, never a grant; criterion 5 places it here. Measured.
 # 18276 -> 18423 (loopd-core/task-027, 2026-12-11). +147 bytes: a re-stamp drops rules of a gone root or version, and the path recipe resolves the space-free root under CLAUDE_CONFIG_DIR; criteria 3 and 4 place them here. Measured.
-CEILING=18423
+# 18423 -> 18446 (loopd-core/task-047, 2026-12-13). +32 bytes on an 18414-byte file: the standing grant names the transport-error stop; criterion 10 (D234) places it here. Measured.
+CEILING=18446
 
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-58s (%s)\n' "$1" "$2"; pass=$((pass+1))

@@ -12,7 +12,9 @@
 #                                `… Q<n> chore` when every `needs` line starts `chore:`; or
 #                                `stopped <short> already-answered Q<n>` when it repeats, at the
 #                                same heads, the answered hand-off its round was resumed with or
-#                                the answered chore this session filed
+#                                the answered chore this session filed; `interrupted <short> <uuid>`
+#                                when every `needs` line is the CLI's transport error
+#                                (transport_error.py): no hand-off, one `round interrupted` note
 #   session-handoff.sh --busy <task-doc>
 #                             -> as a hand-off, for a round past maxBgRoundMinutes: its `needs`,
 #                                or `busy past maxBgRoundMinutes — stopped` when it has none
@@ -32,7 +34,8 @@
 #                                the task's `assignee:`, or `not-owed accepted` on `done`/`accept`
 #   session-handoff.sh --evidence <task-doc>...
 #                             -> per open hand-off: `closed <id> Q<n>` (answered `closed on
-#                                evidence: <urls>`, no `by`), `open <id> <why>` (nothing
+#                                evidence: <urls>`, or `closed: transport error, no owner job`
+#                                when every `filed job` line is one; no `by`), `open <id> <why>` (nothing
 #                                written) or `deferred <id>` (past 20 per call; next tick)
 #
 # `--evidence` marks `deferred`, `unknown`, `pr-not-merged` and a run why with step4-hold.sh; clears the rest,
@@ -66,7 +69,7 @@ unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
-usage() { sed -n '7,36p' "$0" >&2; exit 2; }
+usage() { sed -n '7,39p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "session-handoff: python3 is required" >&2; exit 2; }
 
 task=""; tasks=(); jobs=""; owed=0; busy=0; evidence=0; prompt=0
@@ -77,7 +80,7 @@ while [ $# -gt 0 ]; do
     --busy)     busy=1; shift ;;
     --prompt)   prompt=1; busy=prompt; shift ;;
     --evidence) evidence=1; shift ;;
-    -h|--help)  sed -n '3,63p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '3,66p' "$0"; exit 0 ;;
     -*) usage ;;
     *) tasks+=("$1"); shift ;;
   esac
@@ -170,6 +173,8 @@ for e in answered.splitlines() + open_q.splitlines():
                 rnd = "resume"
             elif ans.strip() in ("done", "accept"):
                 print("not-owed accepted"); sys.exit(1)
+            elif ans.strip() == "closed: transport error, no owner job":
+                print("not-owed transport"); sys.exit(1)
             else:
                 rnd = "dispatch " + assignee
             print("owed %s %s" % (uuid, hid)); print("round: " + rnd); print("answer: " + ans.strip()); print("tag: for hand-off " + hid); sys.exit(0)
@@ -187,6 +192,7 @@ read_needs() { # <row> <record> <session> <busy>
   PYTHONPATH="$HERE" python3 - "$@" <<'PY'
 import hashlib, json, os, re, sys
 from pid_alive import alive
+from transport_error import transport_only
 row, rec, sid = json.loads(sys.argv[1]), sys.argv[2], sys.argv[3]
 live = alive(row.get("pid"))
 state = str(row.get("state") or row.get("status") or "working")
@@ -203,6 +209,8 @@ if sys.argv[4] == "prompt":
     needs = os.environ.get("PROMPT_NEEDS", "")
 lines = [l for l in needs.splitlines() if l.strip()]
 kind = "chore" if sys.argv[4] != "1" and lines and all(l.lstrip().startswith("chore:") for l in lines) else "-"
+if sys.argv[4] != "prompt" and transport_only(lines):
+    kind = "transport"
 fold = lambda t: re.sub(r"\s+", " ", "".join(c if c.isprintable() else " " for c in t)).strip()
 needs = fold(needs)
 if not needs and sys.argv[4] == "1":
@@ -372,7 +380,8 @@ PY
 
 note_it() { # <line> -> appended under `# Notes`, read back before it replaces the task
   local tmp="$(dirname "$task")/.session-handoff.$$.md"
-  cp -p "$task" "$tmp" && python3 - "$tmp" "$1" <<'PY' && [ "$(grep -cxF -- "$1" "$tmp")" = 1 ] && mv -f "$tmp" "$task" || { rm -f "$tmp"; return 2; }
+  local had; had="$(grep -cxF -- "$1" "$task")"
+  cp -p "$task" "$tmp" && python3 - "$tmp" "$1" <<'PY' && [ "$(grep -cxF -- "$1" "$tmp")" = $((had + 1)) ] && mv -f "$tmp" "$task" || { rm -f "$tmp"; return 2; }
 import re, sys
 path, add = sys.argv[1:3]
 src = open(path, encoding="utf-8").read()
@@ -423,6 +432,7 @@ fi
 case "$status" in
   done|cancelled)
     # Jobs left for after the merge are filed first: the done path never discards them.
+    [ "$kind" = transport ] && hid=-
     kind=-
     if [ "$state" = blocked ] && [ "$hid" != - ]; then handoff || exit 2; fi
     case "$TERMINAL" in *" $state "*) [ "$live" = live ] || { echo "ended $short $state"; exit 0; } ;; esac
@@ -434,6 +444,14 @@ case "$TERMINAL" in *" $state "*) echo "not-handed-off ended $state"; exit 1 ;; 
 [ "$state" = blocked ] || [ "$busy" = 1 ] || { echo "not-handed-off not-blocked $state"; exit 1; }
 [ "$waiting" = - ] || { echo "not-handed-off waiting-for"; exit 1; }
 [ "$hid" != - ] || { echo "not-handed-off no-needs"; exit 1; }
+if [ "$kind" = transport ]; then
+  case "$(grep -E 'round interrupted [0-9a-f-]+ ·| for interrupted round' "$task" | tail -1)" in
+    *"round interrupted $uuid ·"*) ;;
+    *) note_it "* $(date -u +%Y-%m-%dT%H:%M:%SZ) round interrupted $uuid · transport error · session stopped by the tick" || exit 2 ;;
+  esac
+  stop_it || exit 3
+  echo "interrupted $short $uuid"; exit 0
+fi
 if [ "$busy" != 1 ] && again="$(answered_again)"; then
   read -r aq aid <<<"$again"
   grep -qF "· hand-off $hid · repeats answered" "$task" \

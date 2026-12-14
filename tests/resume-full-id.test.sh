@@ -39,11 +39,14 @@ offenders() { # <dir>
         case "$line" in
           *"$ARG"*) grep -qF -- "$RESOLVE" "$f" && continue ;;
           *'Bash(claude --bg --resume *)'*) continue ;;  # init's allow rule names no id
+          *'--resume "$full" '*) grep -qE '^full="\$\(bash "\$SESS" full "\$sid" ' "$f" && continue ;;
         esac
         printf '%s:%s\n' "$f" "$n"
       done
 }
 ok "no resume takes a recorded or short id"   "$(offenders "$REPO/plugin" | wc -l | tr -d ' ')" 0
+mkdir -p "$TMP/scan"; printf '%s\n' 'full="$(bash "$SESS" state "$sid")"' 'out="$(claude --bg --resume "$full" "$MSG")"' > "$TMP/scan/x.sh"
+ok "…a script's \$full taken from anything but full is still an offender" "$(offenders "$TMP/scan" | wc -l | tr -d ' ')" 1
 ok "…and the check is not vacuous: step 4 has one" "$(grep -cF -- "$ARG" "$S4")" 1
 mkdir -p "$TMP/mut"
 sed "s|$ARG|--resume <the recorded session>|" "$S4" > "$TMP/mut/s4.md"

@@ -4,7 +4,7 @@
 #
 #   Usage: step4-hold.sh set|clear <kind> <key> [--instance <bundle>]
 #     unread <owner>/<repo>#<n>   review-next.sh's read failures: due at once, the 2nd set in a row is the human's
-#     quota <owner>/<repo>#<n>    a request-review the review-window quota deferred: due in 60 minutes
+#     quota <owner>/<repo>#<n>    a request-review the review-window quota deferred, or a stacked PR whose lower PR is open: due in 60 minutes
 #     evidence <task-path>@<id>   a session-handoff.sh --evidence wait: due in 60 minutes
 #     draft <task-path>           park-session.sh advance on pending or unknown checks at a draft: due in 60 minutes
 #

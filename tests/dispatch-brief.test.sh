@@ -266,6 +266,10 @@ assert "the Signature section names the helper by absolute path" "$(has "$REPO/p
 assert "…with the bundle the task lives in"                       "$(has "--instance $(cd "$TMP" && pwd)\`" "$SIG")"
 assert "…and exempts PR bodies and the bare review request"       "$(has 'Not on a PR body, not on a bare `@coderabbitai review`' "$SIG")"
 assert "a space-free root: no call-path note"                      "$(hasnt 'call every plugin script through' "$SIG")"
+assert "working-tree file reads are steered to the Read tool"      "$(has 'read a working-tree file with the Read tool, not a shell read' "$SIG")"
+assert "…and script calls to one absolute-path command per call"   "$(has "ONE command per call by its absolute path (\`$REPO/plugin/scripts/<name>.sh <args>\`)" "$SIG")"
+assert "…naming every shape that matches no allow rule"            "$(has 'no `VAR=` prefix, no `$(...)`, no `~`, no `;`-chained commands' "$SIG")"
+assert "…which can stop the session on a permission prompt"        "$(has 'matches no allow rule and can stop the session on a permission prompt.' "$SIG")"
 . "$REPO/tests/tools/plugin-name.sh"
 RC="$TMP/real/.claude/plugins/cache/mk/$PN/9.9.9"; mkdir -p "${RC%/*}"; cp -R "$REPO/plugin" "$RC"
 mkdir -p "$TMP/Application Support/p"; ln -s "$TMP/real/.claude/plugins" "$TMP/Application Support/p/plugins"
@@ -273,6 +277,7 @@ SPSIG="$(bash "$TMP/Application Support/p/plugins/cache/mk/$PN/9.9.9/scripts/dis
 RCP="$(cd "$RC" && pwd -P)"
 assert "a spaced root: the helper is named on the space-free real root" "$(has "\`$RCP/scripts/role-signature.sh <your-role>" "$SPSIG")"
 assert "…and every plugin script is routed there"                  "$(has "call every plugin script through \`$RCP/scripts/\` instead" "$SPSIG")"
+assert "…and the permissions line names that root"                 "$(has "by its absolute path (\`$RCP/scripts/<name>.sh <args>\`)" "$SPSIG")"
 assert "…with no spaced path left in the section"                  "$(hasnt 'Application Support' "$SPSIG")"
 rm -rf "$TMP/real" "$TMP/Application Support"
 

@@ -1506,6 +1506,78 @@ ok "…newline"                                  "$(tick "$TSPN '$YGB' < /dev/nu
 ok "eval on the init script is refused to a role agent" \
    "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "eval /opt/$PN/scripts/init-bundle.sh $INSTROOT")" "$G"
 ok "…and to the tick"                          "$(tick "eval /opt/$PN/scripts/init-bundle.sh $INSTROOT")" "$G"
+
+echo "== yolo_grant: single-quoted text of a bare inert command is data, for a role agent and the tick (task-049)"
+SE="$PN:software-engineer"
+se() { verdict_bg "$INSTROOT" "$SE" "$1"; }
+YGI="/opt/$PN/scripts/init-bundle.sh"
+YGK='pass `--verbose` to `init-bundle.sh`; then read'
+YGP="printf '$YGK\n' > notes.md"
+YGH="cat <<'EOF' > notes.md${NL}Run \`init-bundle.sh --yolo-grant <bundle>\` yourself.${NL}EOF"
+ok "a role agent's and the tick's printf naming the init script in backticks, to a file, passes" \
+   "$(se "$YGP")|$(tick "$YGP")" "allow|allow"
+ok "…and their quoted-delimiter heredoc to a file naming the script and the grant flag" \
+   "$(se "$YGH")|$(tick "$YGH")" "allow|allow"
+ok "…and a commit message naming the grant flag after a semicolon" \
+   "$(se "git commit -m 'docs: stamp; init-bundle.sh --yolo-grant'")" "allow"
+ok "…and a printf of the flag chained to a cd and a cat" \
+   "$(se "cd docs && printf '%s\n' 'run init-bundle.sh --yolo-grant | no' > n.md && cat n.md")" "allow"
+ok "a second heredoc on a line, its unquoted body holding the grant in single quotes, is refused" \
+   "$(se "cat <<EOF <<true${NL}EOF${NL}echo '\$($YGR)'${NL}true")" "$G"
+ok "…and one unquoted-delimiter heredoc into an inert reader" \
+   "$(se "head <<EOF > n.md${NL}'\$($YGR)'${NL}EOF")" "$G"
+ok "a git subcommand other than commit is refused" \
+   "$(se "git fetch --upload-p='x; $YGR' origin")" "$G"
+ok "the printf double-quoted is refused"       "$(se "printf \"$YGK\n\" > notes.md")" "$G"
+ok "…piped into sh"                            "$(se "printf '$YGK\n' | sh")" "$G"
+ok "…on more than one line"                    "$(se "printf 'a${NL}$YGK${NL}' > notes.md")" "$G"
+ok "…behind a wrapper"                         "$(se "env printf 'a; $YGR\n' > notes.md")" "$G"
+ok "…by a path"                                "$(se "./printf 'a; $YGR\n' > notes.md")" "$G"
+ok "…with a stage after it running the grant"  "$(se "$YGP; $YGR")" "$G"
+ok "…with -v and a subscript"                  "$(se "printf -v 'a[\$($YGR)]' x")" "$G"
+ok "…with a spliced -v"                        "$(se "printf -'v' 'a[\$($YGR)]' x")" "$G"
+ok "…with a numeric format"                    "$(se "printf '%d' 'a[\$($YGR)]'")" "$G"
+ok "test -v with a subscript is refused"       "$(se "test -v 'a[\$($YGR)]'")|$(se "[ -v 'a[\$($YGR)]' ]")" "$G|$G"
+ok "…and [[, let and declare with a subscript" \
+   "$(se "[[ -v 'a[\$($YGR)]' ]]")|$(se "let 'a[\$($YGR)]'")|$(se "declare -p 'a[\$($YGR)]'")" "$G|$G|$G"
+ok "an expansion flag on a quoted default"     "$(se "echo \${(e):-'\$($YGR)'}")" "$G"
+ok "a role agent's claude -p naming the script" "$(se "claude -p '$YGK'")" "$G"
+ok "the tick's anchored spawn whose brief carries that row passes" "$(tick "$TSPN '$YGK' < /dev/null")" "allow"
+ok "…with --bare it is refused"                "$(tick "$TSPN --bare '$YGK' < /dev/null")" "$G"
+ok "…with a permission mode other than auto"   "$(tick "${TSPN/--permission-mode auto/--permission-mode bypassPermissions} '$YGK' < /dev/null")" "$G"
+ok "…from the worktree root, an unmarked cd target" "$(tick "${TSPN/"cd $WTREE"/cd $WORK} '$YGK' < /dev/null")" "$G"
+ok "a quoted command word is refused"          "$(se "'$YGI' --yolo-grant $INSTROOT")" "$G"
+ok "…a quoted grant flag"                      "$(se "$YGI '--yolo-grant' $INSTROOT")" "$G"
+ok "…a spliced grant flag"                     "$(se "$YGI --yolo-'grant' $INSTROOT")" "$G"
+ok "…a quoted assignment run later"            "$(se "c='$YGR'; \$c")" "$G"
+ok "…a here-string into bash"                  "$(se "bash <<< '$YGR'")" "$G"
+ok "…source of a process substitution"         "$(se "source <(printf '%s\n' '$YGR')")" "$G"
+for i in "python3 -c" "node -e" "perl -e" "dash -c" "ksh -c" "fish -c"; do
+  ok "…$i with the grant in single quotes"     "$(se "$i '$YGR'")" "$G"
+done
+ok "…timeout with a quoted script path"        "$(se "timeout 9 '$YGI' --yolo-grant $INSTROOT")" "$G"
+
+echo "== yolo_promote: the top-level tick's anchored spawn and resume may name the promote script (task-044)"
+P=deny:yolo_promote
+YPS='run plugin-yolo/scripts/yolo-promote.sh --core /opt/loopd a.md'
+YPB='Grounding: yolo-promote.sh $HOME `x` {a,b} *.sh x? [ab]'
+YPR="/opt/loopd-yolo/scripts/yolo-promote.sh --core /opt/loopd a.md"
+YPC='Fix.
+| commit-as.sh project-manager x |
+| bash |'
+got=""
+for pre in "$TSPN" "$TRSM"; do
+  got="$got$(tick "$pre '$YPS' < /dev/null")|$(tick "$pre 'Fix.${NL}$YPB'")|$(tick "$pre 'Fix.${NL}| $YPS | x |'")|"
+done
+ok "the tick's spawn and resume naming the promote script pass: in the stage, on a line beside expansions, in a cell" \
+   "$got" "allow|allow|allow|allow|allow|allow|"
+ok "…and a brief piping commit-as.sh project-manager into an interpreter cell" \
+   "$(tick "$TSPN '$YPC' < /dev/null")|$(tick "$TRSM '$YPC'")" "allow|allow"
+ok "a role agent's identical spawn is refused" "$(verdict_bg "$INSTROOT" "$PN:software-engineer" "$TSPN '$YPB' < /dev/null")" "$P"
+ok "…a project-manager with an agent_id"      "$(verdict_role "$INSTROOT" "$PN:project-manager" "$TSPN '$YPB' < /dev/null")" "$P"
+ok "…the tick's spawn with the brief double-quoted" "$(tick "$TSPN \"$YPB\" < /dev/null")" "$P"
+ok "…a stage after the brief running the promote script: &&" "$(tick "$TSPN '$YPS' && $YPR")" "$P"
+ok "…newline"                                  "$(tick "$TSPN '$YPS' < /dev/null${NL}$YPR")" "$P"
 rm -rf "$INSTROOT/projects/p18" "$WTREE/sub18" "$WORK/wt-link18"
 rm -f "$MARKER"
 

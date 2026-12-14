@@ -1992,7 +1992,8 @@ EOF
 # interpreter word past any wrapper is refused. A script file the
 # agent writes and runs is not read: the permit still bounds that to a draft the tick would promote.
 # NARROW ENOUGH TO KEEP: a stage whose command runs nothing it is handed (`_yp_inert`) passes, and
-# so do `commit-as.sh human` and any other literal role with no added `ready` in the paths it names.
+# so do `commit-as.sh human` and any other literal role with no added `ready` in the paths it names,
+# and the top-level tick's anchored spawn or resume, whose brief is data (`_tick_spawn_exempt`, task-044).
 _yp_inert() { # <stage> -> 0 when its command word runs nothing it is handed
   local c w sub="" skip=0
   tokens_of "$1" | grep -qE '^[A-Za-z_][A-Za-z0-9_]*=' && return 1
@@ -2116,6 +2117,7 @@ EOT
 rule_yolo_promote() {
   local text stage s w role first after tick=0 pm=0 want="" runs named=0 piped pend=0 depth=0 split=q
   case "${1//[\"\'\\]/}" in *yolo-promote.sh*|*commit-as.sh*) ;; *) return 1 ;; esac
+  _tick_spawn_exempt "$1" && return 1
   local pre='^[[:space:]]*((env|nohup|command|exec|time|nice|xargs)[[:space:]]+)*((bash|sh|zsh|dash|ksh)[[:space:]]+(-[abd-z]+[[:space:]]+)*)?((/|~/|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/)[^=!{}()$`;&|<>*?]*/|[A-Za-z0-9._-]+/([A-Za-z0-9._/-]*/)?)?$'
   text="$(_yp_text "$1" q)"; runs="$(_yp_runs "$text")"
   [ "$runs" = 0 ] || { split=""; text="$(_yp_text "$1")"; runs="$(_yp_runs "$text")"; }
@@ -2185,8 +2187,13 @@ EOF
 # (a `gh` comment naming the flag included). A glob on the script name, a script file the agent writes and
 # runs, or a direct edit of the settings file, is not seen: this stops named shapes only.
 # NARROW ENOUGH TO KEEP: a stamp with literal arguments and no flag, a command whose stages all run nothing
-# they are handed (`_yp_inert`), beside expansion syntax a print-only `sed` or `awk` read (`_yg_reads`), and the
-# top-level tick's anchored spawn or resume, whose brief is data (`_tick_spawn_exempt`, task-043).
+# they are handed (`_yp_inert`), beside expansion syntax a print-only `sed` or `awk` read (`_yg_reads`), the
+# top-level tick's anchored spawn or resume, whose brief is data (`_tick_spawn_exempt`, task-043), and a
+# single-quoted span on one line, split as `yolo_promote` does (`_yp_stages q`), when nothing outside the spans
+# is more than plain words, redirections and `|` `&` `;` with no heredoc (the blind split reads those), and
+# each stage is a bare inert word that evaluates no argument (`_yg_data`: no wrapper or path, no `test` `[`
+# `[[` `let` `declare` `typeset`, `git` only as `git commit`, no `printf -v` or numeric format); else the
+# blind split above (task-049).
 _yg_reads() { # <stage> -> 0 when it is `sed -n <addr>p <file>` or an awk program with no exec, pipe or write
   local w n=0 a='([0-9]+|\$|/[^/]*/)'
   case "$(tokens_of "$1" | head -n1)" in
@@ -2203,6 +2210,25 @@ EOT
   esac
   return 1
 }
+_yg_data() { # <command> -> 0 when it is plain outside single-quoted spans and each stage is a bare inert word that evaluates no argument
+  local stage s c p ws=$' \t\n'
+  p="$(printf '%s\n' "$1" | sed "s/'[^']*'//g")"
+  case "$p" in *[!A-Za-z0-9._/+@%,:=~\|\&\;\<\>"$ws"-]*) return 1 ;; esac
+  case "${p//<<</}" in *'<<'*) return 1 ;; esac
+  while IFS= read -r stage; do
+    [ -n "${stage// }" ] || continue
+    s="${stage//\'/}"
+    _yp_inert "$s" && c="$(first_word "$s")" && [ "$(tokens_of "$s" | head -n1)" = "$c" ] || return 1
+    case "$c" in
+      test|'['|'[['|let|declare|typeset) return 1 ;;
+      git) [ "$(tokens_of "$s" | sed -n 2p)" = commit ] || return 1 ;;
+      printf) case " $s" in *%[!s%]*|*[[:blank:]]-v*) return 1 ;; esac ;;
+    esac
+  done <<EOF
+$(_yp_text "$1" q)
+EOF
+  return 0
+}
 rule_yolo_grant() {
   agent_type_refused --tick || return 1
   local raw="${1//[\"\'\\]/}" text stage built=0
@@ -2212,6 +2238,7 @@ rule_yolo_grant() {
     *) return 1 ;;
   esac
   _tick_spawn_exempt "$1" && return 1
+  _yg_data "$1" && return 1
   text="$(_yp_text "$1")"
   while IFS= read -r stage; do
     [ -n "${stage// }" ] || continue

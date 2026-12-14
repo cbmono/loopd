@@ -21,7 +21,7 @@ of `/loopd:answer` takes it.
 **A merge command is the script's, never yours.** Under each 🔀 merge row with a reply token
 the script prints the line `merge-line.sh` built — the command as inline code, pinned to the
 live head with the first merge method the repository allows, or one `  > head moved`, `not open`,
-`head unknown` or `no merge method` note and no command. Relay that
+`base not default`, `head unknown` or `no merge method` note and no command. Relay that
 line unchanged and never write a merge command yourself.
 
 The numbers are the ones the human's next reply addresses — each row's stored id (`- #7 …`),

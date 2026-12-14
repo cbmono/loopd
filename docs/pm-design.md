@@ -1085,6 +1085,39 @@ green run. A ready PR is never evidence; a job with no URL (each `needs` line is
 `filed job` line, since line 1 is folded), a failed or capped read, or more than 10 URLs keeps
 it open, and it answers the entry `closed on evidence: <urls>` with no
 `by`, so `--owed` resumes the round as for a human answer.
+**A round that ends on the CLI's own transport error is no hand-off** (loopd-core task-047,
+2026-12-13). A software-engineer round ended with `needs` set to `API unavailable — retry · API
+Error: Can't reach the API server — check your internet or DNS (ENOTFOUND)`; it was filed as a
+`do` row, the task merged and went `done`, and the row sat in the owner's queue for over a day,
+because a `done` task's hand-off waits for the owner by design. `transport_error.py` now reads a
+`needs` line as transport only when the WHOLE line starts with the CLI's prefix (`API
+unavailable — retry`, `API Error:`) and the text RIGHT AFTER it is a cause (an errno such as
+`ENOTFOUND`, `overloaded`, a rate limit, can't reach the API server, `Request timed out`,
+`Connection error`, or a 5xx/429 followed by the CLI's JSON body, a reason phrase or nothing):
+`needs` is agent-written, so the same tokens in prose or later in the line (a `max_tokens: 512`, a
+`:543` port, `503 from staging`) are filed as before (QA round 1, loopd#820), and a 401/403,
+`/login` or credit-balance line is the owner's. When every line is one, `session-handoff.sh` writes one `round interrupted` note, stops
+the session (the standing grant names this stop, D234) and files nothing; on a `done` task it
+only stops. `interrupted-round.sh`, in the same tick and before the listing save so a `yolo`
+merge never sees the gap, counts it with `stall-counter.sh` (blocker `transport`, which the
+stalled-resume check also records after a `for interrupted round` note, so a long outage ends in
+`escalate` rather than a fresh round at count 1) and resumes it once; a `qa-reviewer` round is
+left to `review-next.sh`, since a checker resumed on nothing changes nothing. A hand-off filed
+before this (its every `filed job` line transport) closes through `--evidence` as `closed:
+transport error, no owner job`, which `tick-delta.sh check` wakes step 4 for, reading the
+classifier only where a stored text exists (D238) — that is the cleanup for stuck rows; with no
+`filed job` line or no stored text it stays the owner's.
+**Moved from step 4 (task-047, D236), the reasons behind its resume rules:** a resume writes no
+`* DISPATCH` line because its transcript opens with a copy of the round it continues, so settling
+it would count that round twice; `control.sh round` exists because nothing in the hook payload
+marks a new round, and without it the resumed round inherits the last one's elapsed time;
+`--resume` takes the full id because a short one is a picker search term — the picker finds "No
+sessions match" and a `--bg` session parks `blocked` on it with no turn taken; `stalled` reads the
+transcript, never `session-usage.sh`, which prints `usage UNKNOWN` for a live session; a session
+`blocked` on a `waitingFor` prompt before its first turn stays the human's because a fresh round
+would park on the same prompt; and the stalled-resume check is a read at the sweep, so the
+never-wait and no-re-dispatch rules stand. A `needs` hand-off's text goes only to the ignored
+store, which `AWAITING.md` renders as one `👉 do` row with its PR and run links.
 The tick's grants are `Bash(claude stop *)` and `Bash(claude --bg --resume *)`, written by
 `/loopd:init` on the same yes as the spawn grant; a permission rule cannot name one
 session, so the scope lives in step 4.
@@ -1196,6 +1229,35 @@ leaves no row to print an unknown on. Precondition 7 records the verdict at the 
 the hook refuses a line that is missing, not `clear` or older than 30 minutes, which is what
 catches a dependent opened at the same head. Branch protection, which can stop the deletion, is
 not read: a protected long-lived head warns and holds, failing closed.
+
+**Amended on 2026-12-13: a PR whose base is not the default branch is never `merge-path`.** A
+three-PR stack had its lower PR squash-merged while the upper PR still targeted the lower
+branch; the tick rendered a merge row for it and `merge-line.sh` printed a pinned command, which
+would have merged into the dead stack branch with the task reading as shipped. `review-next.sh`
+now checks the base once `decide()` answers `merge-path` (`judge`, in the default mode,
+`--merge-row` and `--clear`; `--decide` stays the pure fact table), with two reads only then: the
+repo's default branch and the PRs whose head is that base. An open same-repository PR with that
+head is a stack in progress, so the answer is `hold` and nothing is routed — a retarget then
+would be too early — and a `step4-hold.sh` `quota` mark retries it after 60 minutes, because the
+`pr` fingerprint line carries no base. A merged one orphaned the base, so the answer is
+`implementer-round`: retarget to the default branch and rebase. Every other base that is not the
+default — a release branch, a lower PR closed unmerged — and any head in another repository hold
+for the owner: a retarget moves no head, so clearance at that head would carry that branch's
+unreviewed commits into the default branch, and `rebase-pr.sh` refuses a fork head. The round is
+counted in the script (`stall-counter.sh record --blocker base-not-default`, with `--record`), so
+a second one escalates instead of dispatching; it counts the answer, not the dispatch, and errs
+toward the human. `--merge-row` prints `--held <task-path>=base-open|base-not-default <link>`
+with the branch names as a `--note`; `build-awaiting.sh` renders fixed text for both and never
+calls `gh`, and a `--merge` value for the same task path wins, the base hold riding under it as a
+note, so a one-task stack still shows its mergeable lower PR. `merge-line.sh` and
+`required-checks.sh` (except `--checks-only`) refuse the same base on their own reads. After the
+retarget round the existing clearing path applies. Out of scope: GitHub retargets an upper PR
+itself when the lower branch is deleted on merge, and the gate is silent there.
+
+The conflict rule that step 4 states without its history: on 2026-09-13 three PRs
+were presented as "merge — verified, CLEAN" while GitHub reported them
+CONFLICTING/DIRTY: four sibling merges had moved the default branch underneath
+them, with no commit on any of the three.
 
 <a id="step-5"></a>
 ### Step 5 — why ONE script deletes a worktree, and pruning is still report-only
