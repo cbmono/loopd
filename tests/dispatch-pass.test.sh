@@ -3,7 +3,8 @@
 # dispatch-pass.test.sh — dispatch-pass.sh and tick-idle.sh against stub scripts that record their calls:
 # the stage order, a spawn on every check exit but 0, the idle path in shell with a `claude` that fails the
 # test if called, the idle ticks.tsv row, the lock released on every exit before the spawn (SIGTERM
-# included), the `stage:` line per stage and exit, --extra, and the conflict and push-rejected refusals.
+# included), the `stage:` line per stage and exit, --extra, the conflict and push-rejected refusals, --brief's
+# stdout against the real tick-reap.sh --brief, and no write under .loopd/review-ledger/ (task-048).
 # Real dispatch-pass.sh, tick-idle.sh, bundle-paths.sh and lib/tick-cost.sh; a real git bundle and origin.
 # Reasoning: dispatcher-in-code/task-001.
 set -uo pipefail
@@ -26,6 +27,7 @@ ID=tick-20261204T120000Z-ab12
 stub() { { printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s $*" >> "$TMP/calls"\n' "$1"; cat; } > "$S/$1"; }
 stub tick-reap.sh <<'EOF'
 [ -z "${REAP_OUT:-}" ] || printf '%b\n' "$REAP_OUT"
+[ -z "${REAP_ERR:-}" ] || printf '%b\n' "$REAP_ERR" >&2
 exit "${REAP_RC:-0}"
 EOF
 stub tick-lock.sh <<'EOF'
@@ -212,6 +214,94 @@ ok "--extra goes to the reaper" "$(has "$(cat "$TMP/calls")" "tick-reap.sh --ins
 ok "…no tick-wanted line: stop after the reap" "$RC|$(last_stage)|$(calls)" "0|stage: reap rc=0|tick-reap.sh --instance"
 fresh; CHECK_RC=1 REAP_OUT='tick-wanted 2m · cron 5 12 4 12 * · in 60s · extra 1/24 today' run --extra
 ok "…a tick-wanted line: the pass goes on to spawn" "$(spawns)|$(last_stage)" "1|stage: spawn rc=0"
+
+echo "== --brief: stdout is the summary, the block and the last stage line (task-048) =="
+brun() { # stdout alone into SO, then the same pass on a fresh bundle merged into MERGED
+  bash "$S/dispatch-pass.sh" --instance "$B" --gap 10m --brief "$@" > "$TMP/so" 2>/dev/null; RC=$?; SO="$(cat "$TMP/so")"
+  fresh; MERGED="$(bash "$S/dispatch-pass.sh" --instance "$B" --gap 10m --brief "$@" 2>&1)"; }
+fresh; ACQ_RC=1 REAP_ERR='tick-wanted 2m · capped 24/24 today' brun
+ok "held: stdout is the stage line alone" "$RC|$SO" "1|stage: acquire rc=1"
+ok "…merged: the HELD and tick-wanted lines, the stage line last" \
+  "$(has "$MERGED" 'HELD: stub')|$(has "$MERGED" 'tick-wanted 2m')|$(tail -n1 <<<"$MERGED")" "yes|yes|stage: acquire rc=1"
+fresh; CHECK_RC=0 brun
+ok "idle, block unchanged: stdout is the stage line alone" "$RC|$SO" "0|stage: idle rc=0"
+ok "…merged: the check stage and IDLE lines kept" "$(has "$MERGED" 'stage: check rc=0')|$(has "$MERGED" 'IDLE: fingerprint')|$(tail -n1 <<<"$MERGED")" \
+  "yes|yes|stage: idle rc=0"
+fresh; REAP_RC=1 REAP_ERR='tick x in progress (session 1234abcd, working) — nothing to dispatch this pass.' brun
+ok "still running: stdout is the stage line alone" "$RC|$SO" "1|stage: reap rc=1"
+ok "…merged: the in-progress line kept" "$(has "$MERGED" 'tick x in progress')" yes
+BLK=$'changed: done 1 [p/task-002] · merged 1\nℹ️ **Needs you:**\n- #3 ✅ **prom** — [T](/projects/p/tasks/t.md) · refined `prom 3`'
+fresh; CHECK_RC=1 REAP_OUT="$BLK" REAP_ERR="reaped: $ID · full · facts: done=1 · COST: usage tokens=9" brun
+ok "a full tick, block changed: the summary, the block, then the stage line" "$SO" "$BLK"$'\nstage: spawn rc=0'
+ok "…merged: reaped:, COST and spawned: are there too" \
+  "$(has "$MERGED" "reaped: $ID")|$(has "$MERGED" 'COST:')|$(has "$MERGED" 'spawned: stub')|$(tail -n1 <<<"$MERGED")" "yes|yes|yes|stage: spawn rc=0"
+ok "…the reaper ran --quiet --brief" "$(has "$(cat "$TMP/calls")" "tick-reap.sh --instance $B --quiet --brief")" yes
+fresh; CHECK_RC=1 REAP_ERR="reaped: $ID · full · bound" brun
+ok "…a bound reap read from stderr still records the fingerprint" "$(has "$(calls)" 'tick-end.sh record')" yes
+fresh; ACQ_RC=2 REAP_ERR='tick-wanted 2m · capped 24/24 today' brun
+ok "acquire rc=2 fails: every line stays on stdout" "$RC|$(has "$SO" 'HELD: stub')|$(has "$SO" 'tick-wanted 2m')|$(tail -n1 <<<"$SO")" \
+  "2|yes|yes|stage: acquire rc=2"
+fresh; REAP_RC=2 REAP_ERR='UNKNOWN: cannot read session x' brun
+ok "reap rc=2 fails: its diagnostic on stdout" "$RC|$SO" $'2|UNKNOWN: cannot read session x\nstage: reap rc=2'
+fresh; CHECK_RC=1 REAP_ERR='reaper-stderr-line' run
+ok "without --brief the reaper's stderr is merged as before" "$(has "$OUT" 'reaper-stderr-line')|$(has "$(cat "$TMP/calls")" '--brief')" "yes|no"
+fresh; CHECK_RC=1 REAP_ERR='tick-wanted 2m · cron 5 12 4 12 * · in 60s · extra 1/24 today' brun --extra
+ok "--brief --extra: a tick-wanted line on stderr goes on to spawn" "$(spawns)" 1
+
+echo "== a pass writes nothing under .loopd/review-ledger/ (D235) =="
+for c in 0 1; do
+  fresh; CHECK_RC=$c REAP_OUT="reaped: $ID · full · facts: merged=1" run
+  ok "check $c: no .loopd/review-ledger/" "$RC|$([ -e "$B/.loopd/review-ledger" ] && echo written || echo none)" "0|none"
+  fresh; CHECK_RC=$c REAP_OUT="changed: merged 1" brun
+  ok "…nor under --brief" "$RC|$([ -e "$B/.loopd/review-ledger" ] && echo written || echo none)" "0|none"
+done
+
+echo "== the real tick-reap.sh --brief: the changed: line and the alarm lines =="
+mkdir -p "$TMP/rbin" "$TMP/rst"
+cat > "$TMP/rbin/claude" <<'STUB'
+#!/usr/bin/env bash
+case "${1:-}" in agents) cat "$TMP/rst/agents.json" ;; stop) ;; *) exit 1 ;; esac
+STUB
+chmod +x "$TMP/rbin/claude"
+RSID=1234abcd-0000-4000-8000-00000000000a; TS=2026-10-29T10:00:00Z
+rstate() { printf '[{"id":"1234abcd","sessionId":"%s","state":"%s"}]\n' "$RSID" "$1" > "$TMP/rst/agents.json"; }
+rbundle() {
+  n=$((n+1)); R="$TMP/r$n"; mkdir -p "$R/.loopd"; echo '{}' > "$R/instance.config.json"
+  printf '# Log\n' > "$R/.loopd/log.md"; printf '/.loopd/.tick-lock\n/.loopd/.tick-lock.claim\n/.loopd/AWAITING.md\n' > "$R/.gitignore"
+  cp "$REPO/tests/fixtures/needs-you-block/one-row.md" "$R/.loopd/AWAITING.md"
+  git -C "$R" init -q; git -C "$R" add -A; git -C "$R" commit -qm init
+}
+rlock() { RID="$(bash "$SC/tick-lock.sh" mint)"
+  bash "$SC/tick-lock.sh" acquire --instance "$R" --as loop --agent project-manager --claimant "$RID" >/dev/null 2>&1
+  printf 'session: %s\nspawned: %s\n' "$RSID" "$(date -u +%s)" >> "$R/.loopd/.tick-lock"; }
+rclose() { rlock; printf '* TICK %s by me open: %s · x\n* TICK %s by me close: %s\n' "$TS" "$RID" "$TS" "$1" >> "$R/.loopd/log.md"
+  git -C "$R" add -A; git -C "$R" commit -qm tick; rstate done; }
+rreap() { PATH="$TMP/rbin:$PATH" CLAUDE_CONFIG_DIR="$TMP/rcfg" bash "$SC/tick-reap.sh" --instance "$R" --brief > "$TMP/so" 2> "$TMP/se"
+  RC=$?; SO="$(cat "$TMP/so")"; SE="$(cat "$TMP/se")"; }
+F0='dispatched=0 done=0 cancelled=0 merged=0 refined=0'
+rbundle; rclose "y · facts: $F0"; rreap
+ok "all zero, block changed: no changed: line, the block alone" "$RC|$(head -n1 <<<"$SO")|$(has "$SO" '#3')" "0|ℹ️ **Needs you:**|yes"
+ok "…reaped: on stderr, not stdout" "$(has "$SE" "reaped: $RID · full · facts: $F0")|$(has "$SO" 'reaped:')" "yes|no"
+rclose "y · facts: $F0"; rreap
+ok "…the same block again: stdout empty" "$RC|$SO" "0|"
+rclose "y · facts: dispatched=unknown done=unknown cancelled=unknown merged=unknown refined=unknown"; rreap
+ok "unknown counts kept as is" "$SO" "changed: dispatched unknown · done unknown · cancelled unknown · merged unknown · refined unknown"
+rclose "y · facts: dispatched=0 done=0 cancelled=0 merged=0 refined=1 [p/task-003]"; rreap
+ok "refined only" "$SO" "changed: refined 1 [p/task-003]"
+rclose "y · facts: dispatched=1 [p/task-001] done=1 [p/task-002] cancelled=0 merged=1 (tick 1, attribution unknown 0) refined=0 · z"; rreap
+ok "non-zero counts with their ids, no attribution" "$SO" "changed: dispatched 1 [p/task-001] · done 1 [p/task-002] · merged 1"
+rclose "y"; rreap
+ok "no fragment: no line" "$RC|$SO" "0|"
+rlock; printf '* TICK %s by me open: %s · x\n' 2026-10-29T11:00:00Z "$RID" >> "$R/.loopd/log.md"; git -C "$R" add -A; git -C "$R" commit -qm o; rstate done; rreap
+ok "a dead tick is named" "$RC|$SO" "0|changed: tick dead"
+cp "$REPO/tests/fixtures/needs-you-block/zero-rows.md" "$R/.loopd/AWAITING.md"; rclose "y"; rreap
+ok "Nothing needs you. goes to stderr" "$SO|$(has "$SE" 'Nothing needs you.')" "|yes"
+DGL="autonomy downgraded: p asks yolo, gated in force (AUTONOMY.md absent)"
+mkdir -p "$R/projects/p"; printf -- '---\ntype: Project\nstatus: active\nautonomy: yolo\n---\n' > "$R/projects/p/project.md"
+rclose "y"; rreap
+ok "a changed autonomy downgraded: line is kept on stdout" "$SO" "$DGL"
+rclose "y"; rreap
+ok "…and dropped while unchanged" "$SO" ""
 
 echo
 echo "dispatch-pass.test: $pass passed, $fail failed"
