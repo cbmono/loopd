@@ -1369,6 +1369,7 @@ ok "…but its web-queue.sh consume, which runs answer.sh, passes" "$(verdict_bg
 WQOK="printf '{\"type\":\"ok\"}' | bash /opt/loopd/plugin/scripts/web-queue.sh append --ok --from x"
 ok "an agent's web-queue.sh append of an ok entry is refused" "$(verdict_agent "$INSTROOT" "$WQOK")|$(verdict_bg "$INSTROOT" "$PN:project-manager" "web-queue.sh append --from x --ok < e.json")" "$H|$H"
 ok "…so is a quoted --ok, a plain append, an obfuscated subcommand" "$(verdict_agent "$INSTROOT" "web-queue.sh append --o''k --from x < e.json")|$(verdict_agent "$INSTROOT" "web-queue.sh append --from x < e.json")|$(verdict_agent "$INSTROOT" "bash web-queue.sh app''end --ok < e.json")" "$H|$H|$H"
+ok "…and an append behind a consume in one stage"          "$(verdict_agent "$INSTROOT" "web-queue.sh consume & web-queue.sh append --from x < e.json")|$(verdict_agent "$INSTROOT" "bash -c 'web-queue.sh pending; web-queue.sh app''end'")" "$H|$H"
 ok "…its pending, status and oks reads, and a grep for --ok, pass" "$(verdict_agent "$INSTROOT" "bash /opt/loopd/plugin/scripts/web-queue.sh pending")|$(verdict_agent "$INSTROOT" "web-queue.sh status --instance .")|$(verdict_agent "$INSTROOT" "web-queue.sh oks")|$(verdict_agent "$INSTROOT" "grep -n -- --ok plugin/scripts/web-queue.sh")" "allow|allow|allow|allow"
 ok "…the main thread's ok append passes"                 "$(verdict "$INSTROOT" "$WQOK")" "allow"
 ok "…and its commit-as.sh as its role"                      "$(verdict_bg "$INSTROOT" "$PN:project-manager" "commit-as.sh project-manager m -- a.md")" "allow"
