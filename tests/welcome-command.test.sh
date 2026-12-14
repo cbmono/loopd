@@ -51,6 +51,7 @@ CMD="$TPL/plugin/skills/welcome/SKILL.md"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/welcome-command.XXXXXX")" || {
   echo "welcome-command.test: mktemp -d failed under TMPDIR=${TMPDIR:-/tmp} — create that directory first." >&2; exit 2; }
 case "$TMP" in /*) ;; *) echo "welcome-command.test: mktemp returned a relative path" >&2; exit 2 ;; esac
+TMP="$(cd "$TMP" && pwd -P)"
 trap 'rm -rf "$TMP"' EXIT
 _tpl_res="$(cd -- "$TPL" && pwd -P)"; _tmp_res="$(cd -- "$TMP" && pwd -P)"
 case "$_tmp_res/" in
