@@ -201,11 +201,13 @@ ok "a live worker under A: leave" "$(res task-013-v.md)" "leave worker-live:0"
 ok "a child in flight under A: leave" "$(res task-014-c.md)" "leave children-in-flight:0"
 ok "no job record to count children from: unknown, exit 2" "$(res task-015-u.md)" "unknown:2"
 ok "not listed under A: leave gone" "$(res task-016-g.md)" "leave gone:0"
-ok "no new frontmatter reader: still two session: readers" "$(grep -c 'index($0, "session:") == 1' "$SESS")" 2
+ok "no new frontmatter reader: session: is read through the one keyed reader" \
+   "$(grep -c 'index($0, ENVIRON\["K"\]) == 1' "$SESS"):$(grep -c 'index($0, "session:") == 1' "$SESS")" "1:1"
 
 echo "== the fresh round: one note, one round, its brief's PR from branch: =="
 PS="$SC/park-session.sh"; P11="$T/task-011-p.md"
 fr() { local o rc; o="$(cd "$B" && bash "$PS" fresh "$@" 2>/dev/null)"; rc=$?; echo "$(head -n 1 <<<"$o"):$rc"; }
+marks() { grep -cE "fresh round $1 [0-9a-f]{8}-" "$2"; }
 ok "under this profile nothing is written: resume, exit 1" "$(fr "$T/task-010-h.md"):$(grep -c 'fresh round' "$T/task-010-h.md")" "resume:1:0"
 ok "a working session under A: leave, no note, no entry" "$(fr "$T/task-001-a.md"):$(grep -c 'fresh round\|dispatch refused' "$T/task-001-a.md")" "leave working:1:0"
 ok "an unusable profile: unknown, exit 2, nothing written" "$(fr "$T/task-002-x.md"):$(grep -c 'fresh round\|dispatch refused' "$T/task-002-x.md")" ":2:0"
@@ -218,7 +220,14 @@ ok "the note is written before the spawn, profiles by short id" \
    "$(grep -cE "^- [0-9TZ:-]+ fresh round for $SP · recorded under profile [0-9a-f]{8}, this tick runs under [0-9a-f]{8}\$" "$P11")" 1
 ok "…and names no profile path" "$(grep -cF "$TMP/profile" "$P11")" 0
 ok "counted as the one fallback" "$(bash "$SC/stall-counter.sh" status "$P11" | cut -d' ' -f1,3-)" "stall_count=1 last_blocker=profile mismatch round"
-ok "no newer session: yet: a second spawn is refused" "$(fr "$P11"):$(grep -c 'fresh round for' "$P11")" "leave fresh-round-pending:1:1"
+SL="$(u 0000c0c0)"; cp "$Bp/rows.json" "$TMP/rows.keep"
+live_in_wt() { printf '[%s,%s]\n' "$(row "$SN" working "$TMP/wt/t3")" "$(row "$SL" working "$TMP/wt")" > "$Bp/rows.json"; }
+live_in_wt
+ok "no newer session: and a session listed in its worktree: a second spawn is refused" "$(fr "$P11"):$(marks for "$P11")" "leave fresh-round-pending:1:1"
+echo '{' > "$Bp/rows.json"
+ok "the listing unreadable: unknown, never fresh" "$(res task-011-p.md)" "unknown:2"
+cp "$TMP/rows.keep" "$Bp/rows.json"
+ok "no session listed in its worktree: the spawn never ran, so the note is released" "$(res task-011-p.md)" "fresh $SP:0"
 
 echo "== a spawn the host refuses: step 3's entry, the status kept, no retry until answered =="
 S3="$REPO/plugin/tick-steps/step-3-dispatch.md"
@@ -227,47 +236,87 @@ tpl="$(sed -n 's/^[[:space:]]*\(Q<n>: dispatch refused: .*\)$/\1/p' "$S3")"; tru
 want="${tpl//<n>/1}"; want="${want//<which>/$(cell "$trust" 2)}"; want="${want//<remedy>/$(cell "$trust" 3)}"
 printf '%s\n' "${want#Q1: }" > "$TMP/refusal.txt"; printf 'Error: Workspace not trusted.\n' > "$TMP/raw.txt"
 entries() { bash "$SC/fold-answers.sh" --list "$1" open_questions | grep -F 'dispatch refused:'; }
+answer() { sed -i.bak "s/\($1: dispatch refused: [^\"]*Cleared by the next spawn that succeeds\.\)/\1 --- done/" "$2" && rm -f "$2.bak"; }   # <Q<n>> <file>
 ok "--refused takes step 3's entry, never the raw refusal" "$(fr "$P11" --refused "$TMP/raw.txt"):$(grep -c 'dispatch refused' "$P11")" ":2:0"
 ok "--refused files one entry" "$(fr "$P11" --refused "$TMP/refusal.txt")" "refused Q1:0"
 ok "…which is step 3's workspace-trust entry, word for word" "$(entries "$P11")" "$want"
-ok "…with its question block" "$(grep -c '^### Q1$' "$P11"):$(grep -c '^Recommendation: done$' "$P11")" "1:1"
+ok "…with its question block, above # Notes" \
+   "$(grep -c '^### Q1$' "$P11"):$(grep -c '^Recommendation: done$' "$P11"):$(awk '/^## Question details$/ { q = NR } /^# Notes$/ { n = NR } END { print (q && q < n) ? "above" : "below" }' "$P11")" "1:1:above"
+ok "the pending note is rewritten as refused, in place" "$(marks for "$P11"):$(grep -cE "^- [0-9TZ:-]+ fresh round refused $SP · Q1\$" "$P11")" "0:1"
 ok "the status is unchanged and the round is given back" \
    "$(grep -c '^status: in-progress$' "$P11"):$(bash "$SC/stall-counter.sh" status "$P11" | cut -d' ' -f1)" "1:stall_count=0"
-ok "a second tick: no retry, no repeat note" "$(fr "$P11"):$(grep -c 'fresh round for' "$P11"):$(grep -c 'fresh round refused' "$P11")" \
-   "leave dispatch-refused-open Q1 on task-011-p.md:1:1:1"
+ok "a second tick: no retry, no repeat note" "$(fr "$P11"):$(marks for "$P11"):$(marks refused "$P11")" \
+   "leave dispatch-refused-open Q1 on task-011-p.md:1:0:1"
 ok "--refused again writes nothing twice" "$(fr "$P11" --refused "$TMP/refusal.txt"):$(entries "$P11" | grep -c .)" "refused Q1:0:1"
 ok "no other task's fresh round is tried while it is open" "$(fr "$T/task-012-q.md")" "leave dispatch-refused-open Q1 on task-011-p.md:1"
 AWAITING_GH_READ=off bash "$SC/build-awaiting.sh" --instance "$B" >/dev/null 2>&1
 ok "the entry is the one row, through the unmodified renderer" "$(grep -c 'dispatch refused: workspace trust' "$B/$AB_AWAITING")" 1
-sed -i.bak 's/Cleared by the next spawn that succeeds\./& --- done/' "$P11" && rm -f "$P11.bak"
+answer Q1 "$P11"
 ok "answered: the fresh round is dispatched again, as the one fallback" \
-   "$(fr "$P11"):$(grep -c 'fresh round for' "$P11"):$(bash "$SC/stall-counter.sh" status "$P11" | cut -d' ' -f1)" "round software-engineer:0:2:stall_count=1"
+   "$(fr "$P11"):$(marks for "$P11"):$(bash "$SC/stall-counter.sh" status "$P11" | cut -d' ' -f1)" "round software-engineer:0:1:stall_count=1"
+ok "refused a second time: a second entry, the note rewritten again" "$(fr "$P11" --refused "$TMP/refusal.txt"):$(marks for "$P11"):$(marks refused "$P11")" "refused Q2:0:0:2"
+answer Q2 "$P11"
+ok "…and answered, the round is dispatched once more: no note is left reading pending" \
+   "$(fr "$P11"):$(grep -oE 'fresh round (for|refused)' "$P11" | tail -n 1):$(awk '/^# Notes$/ { n = NR } /fresh round (for|refused) [0-9a-f]/ && !n { bad++ } END { print bad + 0 }' "$P11")" \
+   "round software-engineer:0:fresh round for:0"
 
-echo "== a second fresh round is the owner's: an entry, no spawn =="
+echo "== a second fresh round is the owner's: stall-counter.sh escalates, no spawn =="
 sed -i.bak "s/^session: .*/session: $SP3/" "$P11" && rm -f "$P11.bak"; rem "$UP" "$SP3"
 ok "control: the new session under a third profile is fresh" "$(res task-011-p.md)" "fresh $SP3:0"
-ok "the second round is not spawned" "$(fr "$P11"):$(grep -c "fresh round for $SP3" "$P11")" "refused Q2:0:0"
-e="$(entries "$P11" | grep -F 'profile mismatch round')"
-ok "its entry names both profiles by short id" \
-   "$(grep -cE "^Q2: dispatch refused: profile mismatch round \(session ${SP3%%-*} under profile 11112222, this tick under [0-9a-f]{8}\)\. " <<<"$e")" 1
+ok "the second round is not spawned" "$(fr "$P11"):$(grep -c "fresh round for $SP3" "$P11")" "escalated:0:0"
+ok "…it is stall-counter.sh's escalation: blocked, with its stalled note" \
+   "$(grep -c '^status: blocked$' "$P11"):$(grep -cF 'Stalled 2/2 rounds on the same blocker** — profile mismatch round' "$P11")" "1:1"
+e="$(grep -F 'fresh round not spawned' "$P11")"
+ok "one note names both profiles by short id, and the fix" \
+   "$(grep -cE "^- [0-9TZ:-]+ fresh round not spawned for $SP3 · recorded under profile 11112222, this tick runs under [0-9a-f]{8}: .*agent-sessions\.sh forget \. $SP3 " <<<"$e")" 1
 ok "…and no profile path" "$(grep -cF "$TMP" <<<"$e")" 0
-ok "the status is still unchanged" "$(grep -c '^status: in-progress$' "$P11")" 1
-ok "the next tick writes nothing more" "$(fr "$P11"):$(entries "$P11" | grep -c .)" "leave dispatch-refused-open Q2 on task-011-p.md:1:2"
+ok "no dispatch refused: entry carries the cap" "$(entries "$P11" | grep -c 'profile mismatch')" 0
+ok "the next tick writes nothing more" "$(fr "$P11"):$(grep -c 'fresh round not spawned' "$P11")" "leave fresh-round-capped:1:1"
 ok "another task's fresh round is not held by it" "$(fr "$T/task-012-q.md")" "round software-engineer:0"
+printf '{ "worktreeRoot": "%s/wt", "maxStallRounds": 1 }\n' "$TMP" > "$B/instance.config.json"
+ok "maxStallRounds 1: the cap is reached at once, so nothing is spawned" \
+   "$(fr "$T/task-010-m.md"):$(marks for "$T/task-010-m.md"):$(grep -c '^status: blocked$' "$T/task-010-m.md")" "escalated:0:0:1"
+printf '{ "worktreeRoot": "%s/wt" }\n' "$TMP" > "$B/instance.config.json"
 
 echo "== an answered hand-off whose session is under another profile owes a fresh round, not a resume =="
 HQ="Q1: do: finish the agent's hand-off %s — its jobs are in AWAITING.md; answer done, or with what its next round should know --- done"
-owed() { # <file> <session>
+owed() { # <file> <session> -> the round: line of a new hand-off fixture
   ftask "$1" "$2" "\"$(printf "$HQ" "${2%%-*}-deadbeef")\""
   printf '* 2026-12-13T11:00:00Z needs handed off %s · hand-off %s-deadbeef · Q1 · session stopped by the tick · heads none\n' "$2" "${2%%-*}" >> "$T/$1"
-  (cd "$B" && bash "$SC/session-handoff.sh" --owed "$T/$1" 2>/dev/null | sed -n 2p)
+  owes "$1" 2
 }
-ok "control: under this profile the round is a resume" "$(owed task-019-o2.md "$SO2")" "round: resume"
-rem "$A" "$SO"
-ok "under A: --owed prints a dispatch of assignee:" "$(owed task-017-o.md "$SO")" "round: dispatch software-engineer"
+owes() { (cd "$B" && bash "$SC/session-handoff.sh" --owed "$T/$1" 2>/dev/null | sed -n "${2:-1}p"); }   # <file> [<line>]
+ok "control: under this profile the round is a resume" "$(owed task-019-o2.md "$SO2"):$(owes task-019-o2.md 5)" "round: resume:"
+rem "$A" "$SO"; P17="$T/task-017-o.md"
+ok "under A: --owed prints a dispatch of assignee:, and names the fresh round" "$(owed task-017-o.md "$SO"):$(owes task-017-o.md 5)" "round: dispatch software-engineer:fresh: $SO"
+out="$(cd "$B" && bash "$PS" fresh "$P17" 2>&1)"
+ok "that round is park-session.sh fresh's: the note first, the prior session and the branch in its brief" \
+   "$(sed -n 1p <<<"$out"):$(marks for "$P17"):$(grep -c "^brief: .* ran as session $SO .*Push to branch fix/task-017-o: never a new branch, never gh pr create\.\$" <<<"$out")" "round software-engineer:1:1"
+live_in_wt
+ok "its round listed in the worktree, no note yet: not owed a second time" "$(owes task-017-o.md)" "not-owed session-fresh-round-pending"
+cp "$TMP/rows.keep" "$Bp/rows.json"
+ok "a refused spawn at the hand-off site files the entry" "$(fr "$P17" --refused "$TMP/refusal.txt")" "refused Q2:0"
+ok "…and the hand-off is not owed while it is open" "$(owes task-017-o.md)" "not-owed dispatch-refused-open"
+answer Q2 "$P17"
+ok "…and owed again once it is answered" "$(owes task-017-o.md 2)" "round: dispatch software-engineer"
+sed -i.bak 's/^status: .*/status: blocked/' "$P17" && rm -f "$P17.bak"
+printf -- '- 2026-12-13T12:00:00Z fresh round not spawned for %s · recorded under profile 0000aaaa, this tick runs under 0000bbbb\n' "$SO" >> "$P17"
+ok "capped: not owed until the owner unblocks it" "$(owes task-017-o.md)" "not-owed fresh-round-capped"
+
+echo "== a QA session that ended under another profile is read there, never held as unknown =="
+QH=0123456789abcdef0123456789abcdef01234567; QD="$B/.loopd/.qa-dispatch"
+qstate() { printf '%s %s %s\n' "$QH" "$1" "$(( $(date +%s) - 60 ))" > "$QD/sessions"; bash "$SC/qa-dispatch.sh" state --repo o/r --pr 7 --head "$QH" --instance "$B" 2>/dev/null; }
+bash "$SC/qa-dispatch.sh" mint --repo o/r --pr 7 --head "$QH" --instance "$B" >/dev/null
+mkdir -p "$(dirname "$B/$AB_SESSIONS_SAVED")"; cp "$Bp/rows.json" "$B/$AB_SESSIONS_SAVED"
+ok "ended under A: gone" "$(qstate "$SP")" gone
+ok "working under A: live" "$(qstate "$SA")" live
+ok "under an unusable profile: unknown" "$(qstate "$SX")" unknown
+ok "control: ended under this profile: gone" "$(qstate "$SH")" gone
+
 ok "step 4's foreign-profile rule names resumable" "$(grep -cF 'agent-sessions.sh resumable <task-doc>' "$S4")" 1
 ok "…the fresh round" "$(grep -cF 'park-session.sh fresh <task-doc>' "$S4")" 1
-ok "…and the refused-spawn entry" "$(grep -cF -- '--refused' "$S4")" 1
+ok "…the refused-spawn entry" "$(grep -cF -- '--refused' "$S4")" 1
+ok "…and sends the hand-off's fresh round the same way" "$(grep -cF 'A `fresh:` line: the fresh round below' "$S4")" 1
 rm -f "$T"/task-01[0-9]-*.md "$TMP/bin/gh"
 
 echo "== the tick: spawned under A, read from B, stopped under A at the bound =="

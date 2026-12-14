@@ -730,10 +730,22 @@ handoff_owed() { # <task> -> 0 owed · 1 not; a list the parser cannot read is o
   sid="$(fmfirst "$1" session | sed 's/#.*$//' | tr -d "\"' \r")"; [ -n "$sid" ] || return 1
   open="$(bash "$FOLD" --list "$1" open_questions 2>/dev/null)" || return 0
   ans="$(bash "$FOLD" --list "$1" answered_questions 2>/dev/null)" || return 0
-  python3 - "$1" "$sid" "$open" "$ans" "$(fmfirst "$1" assignee | sed 's/#.*$//' | tr -d "\"' \r")" <<'PY'
+  python3 - "$1" "$sid" "$open" "$ans" "$(fmfirst "$1" assignee | sed 's/#.*$//' | tr -d "\"' \r")" "$(fmfirst "$1" status | tr -d "\"' \r")" <<'PY'
 import re, sys
-path, sid, open_q, answered, assignee = sys.argv[1:6]
+path, sid, open_q, answered, assignee, status = sys.argv[1:7]
 notes, last = open(path, encoding="utf-8").read().split("\n"), None
+def fresh_held():  # the open refusal entry or the cap of a fresh round: nothing to deliver until the owner moves
+    marks = [m for l in notes for m in re.finditer(r"fresh round (for|refused|not spawned for) ([0-9a-f]{8})[0-9a-f-]{28}(?: · (Q\d+))?", l)]
+    if not marks or marks[-1].group(2) != sid.split("-")[0]:
+        return ""
+    kind, _, qn = marks[-1].groups()
+    if kind == "not spawned for" and status == "blocked":
+        return "fresh-round-capped"
+    if kind == "refused" and qn and any(re.search(r"(^| · )" + qn + ": dispatch refused: ", e) and " --- " not in e for e in open_q.splitlines()):
+        return "dispatch-refused-open"
+    return ""
+if fresh_held():
+    sys.exit(1)
 for i, l in enumerate(notes):
     m = re.search(r"needs handed off ([0-9a-f-]+) · hand-off ([0-9a-f]{8}-[0-9a-f]{8}) · (Q\d+)", l)
     if m:

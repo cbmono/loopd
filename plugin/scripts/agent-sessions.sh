@@ -100,7 +100,8 @@
 #                                                `stopped` under this profile); `fresh <uuid>` (under
 #                                                another usable profile: `done`, or `stopped` by the tick
 #                                                (a `stop` mark, or `# Notes` name the stop), no live worker,
-#                                                no child in flight, no `fresh round for` it pending); `leave
+#                                                no child in flight, and no `fresh round for` it pending while
+#                                                a session listed here still runs in its `worktree:`); `leave
 #                                                <why>`; `unknown` (exit 2; 4 the recorded profile is unusable)
 #   agent-sessions.sh stop|logs <session-id>  -> `claude stop|logs <its first field>` under the profile; a
 #                                                `stop` that lands, run inside a bundle, leaves its mark in
@@ -125,7 +126,7 @@
 set -uo pipefail
 unset CDPATH
 
-usage() { sed -n '3,120p' "$0" >&2; exit 2; }
+usage() { sed -n '3,121p' "$0" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 
 here="$(dirname "${BASH_SOURCE[0]:-$0}")"
@@ -161,10 +162,11 @@ profile_for() { # <bundle-root> <session-id> -> the profile this clone recorded 
   case "$f" in ''|*$'\n'*) return 0 ;; esac
   head -n1 "$f" 2>/dev/null
 }
-doc_session() { # <task-doc|lock> -> its `session:`, or nothing
-  awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit }
-       index($0, "session:") == 1 { sub(/^session:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, ""); gsub(/["\047 ]/, ""); print; exit }' "$1" 2>/dev/null
+doc_field() { # <task-doc|lock> <key> -> that frontmatter value, or nothing
+  K="$2:" awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit }
+       index($0, ENVIRON["K"]) == 1 { $0 = substr($0, length(ENVIRON["K"]) + 1); sub(/^[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, ""); gsub(/["\047]/, ""); sub(/[[:space:]]+$/, ""); print; exit }' "$1" 2>/dev/null
 }
+doc_session() { doc_field "$1" session | tr -d ' '; }
 recorded_profile() { # <task-doc|lock> -> the profile recorded for its `session:`, or nothing
   local r s; r="$(bundle_of "$1")" || return 0
   s="$(doc_session "$1")"
@@ -750,8 +752,20 @@ PY
     c="$("${P[@]}" children "$uuid" 2>/dev/null)" || { echo unknown; exit 2; }
     c="${c#* children=}"; c="${c%% *}"
     case "$c" in 0) ;; ''|*[!0-9]*) echo unknown; exit 2 ;; *) echo "leave children-in-flight"; exit 0 ;; esac
-    case "$(grep -oE "fresh round (for|refused) $short" "$2" | tail -n 1)" in
-      "fresh round for "*) echo "leave fresh-round-pending"; exit 0 ;;
+    case "$(grep -oE "fresh round (for|refused|not spawned for) $short" "$2" | tail -n 1)" in
+      "fresh round for "*)
+        wt="$(doc_field "$2" worktree)"
+        lst="$(bash "$0" listing 2>/dev/null)" || { echo unknown; exit 2; }
+        python3 -c '
+import json, os, sys
+try:
+    rows, wt, old, terminal = json.loads(sys.argv[1]), os.path.realpath(sys.argv[2]), sys.argv[3], sys.argv[4].split()
+    live = any(r["sessionId"] != old and isinstance(r.get("cwd"), str) and r["cwd"] and os.path.realpath(r["cwd"]) == wt
+               and str(r.get("state") or r.get("status")) not in terminal for r in rows)
+except Exception:
+    sys.exit(2)
+sys.exit(0 if live else 1)' "$lst" "${wt:-/nonexistent}" "$uuid" "$TERMINAL"
+        case $? in 0) echo "leave fresh-round-pending"; exit 0 ;; 1) ;; *) echo unknown; exit 2 ;; esac ;;
     esac
     echo "fresh $uuid"
     ;;
@@ -839,6 +853,6 @@ PY
     exit 0
     ;;
 
-  -h|--help) sed -n '3,108p' "$0"; exit 0 ;;
+  -h|--help) sed -n '3,109p' "$0"; exit 0 ;;
   *) usage ;;
 esac

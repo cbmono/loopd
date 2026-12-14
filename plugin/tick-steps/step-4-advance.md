@@ -151,7 +151,7 @@ Skip another owner's project: core gate 3.
 
    **Exit 0** prints `owed <uuid> <id>`, `round: …`, `answer: <text>` and `tag: for hand-off <id>`; every delivery note below is `<verb> <uuid> ` followed by that line's text after `tag: `, copied, never composed. The latest hand-off names the
    task's `session:`, its `Q<n>: do:` entry is answered, no `woke`/`resumed`/`dispatched … for hand-off <id>` note follows it,
-   and the session is `stopped` or `done`. **`round: dispatch <role>` means a `qa-reviewer` filed it, and a checker writes no code, or `resumable` says `fresh` — never resume it: dispatch a fresh `loopd:<role>` round as step 3 spawns it, its brief carrying the answer verbatim, the `.loopd/.handoffs/<id>.txt` path and the PR's QA verdict comment URL, and write `dispatched <uuid> ` followed by the `tag:` line's text after `tag: ` under `# Notes` — or, when its id is unresolved, step 3's `spawned; session id unresolved` note, which `--owed` reads the same way.** On `round: resume`, resume it by the three calls below with the message
+   and the session is `stopped` or `done`. **`round: dispatch <role>` means a `qa-reviewer` filed it, and a checker writes no code — never resume it: dispatch a fresh `loopd:<role>` round as step 3 spawns it, its brief carrying the answer verbatim, the `.loopd/.handoffs/<id>.txt` path and the PR's QA verdict comment URL, and write `dispatched <uuid> ` followed by the `tag:` line's text after `tag: ` under `# Notes` — or, when its id is unresolved, step 3's `spawned; session id unresolved` note, which `--owed` reads the same way.** A `fresh:` line: the fresh round below, this answer in its brief, then the same note. On `round: resume`, resume it by the three calls below with the message
    `The human finished hand-off <id>: <text>. Carry on with this task.`, read the id back with
    `resume-id`, and write `woke <uuid> ` / `resumed <uuid> ` followed by the `tag:` line's text after `tag: ` — **the tagged note is written in place of the bare `woke`/`resumed` note the calls below write, never beside it**. That note, or the `resume launched` one
    below, is what makes the next tick answer `not-owed already-resumed`; a bare `woke`/`resumed` note does not. **Exit 1** (`not-owed <why>`, `accepted` for a QA hand-off answered exactly `done` or `accept`, `chore` for an answered chore) — nothing to send. **Exit 2** — no `* DISPATCH` role above the hand-off: unknown, change nothing. A
@@ -165,8 +165,7 @@ Skip another owner's project: core gate 3.
    `The owner answered late concern Q<n>: <answer>. Carry on with this task.`, and write
    `woke <uuid> for late concern Q<n>` / `resumed <uuid> for late concern Q<n>` in place of
    the bare note; with no `session:`, dispatch a fresh round of its `assignee:` as step 3
-   does and write `dispatched <uuid> for late concern Q<n>`. While it is `working`, wait for
-   the round to end. Any other answer owes no round. At most one per task: a later late
+   does and write `dispatched <uuid> for late concern Q<n>`. While it is `working`, wait. Any other answer owes no round. At most one per task: a later late
    concern waits for the owner.
 
    **An interrupted round is resumed in the same tick**: for each task whose newest `round interrupted` note names its `session:`, run
@@ -201,18 +200,17 @@ Skip another owner's project: core gate 3.
    writes at `gh pr ready`: a `working` session is left alone, an ended one is resumed as on
    exit 1. A 3 or 4 lists such PRs too and keeps its code; `UNRECORDED: UNKNOWN` never means "none".
    **2** — it
-   could not answer; treat as unknown, not as fine.
+   could not answer: unknown, not fine.
    **A non-zero verdict is never a re-dispatch.** On exit 1, read the agent's worktree
-   and `agent-sessions.sh logs <the session>` first: the work is usually already
+   and `agent-sessions.sh logs <the session>` first: the work is usually
    committed, and one message asking it to open the PR on what it has recovers it — the
-   same task and same PR,
-   which is the resume step 3 allows. **The resume is three calls:
+   same task and same PR, the resume step 3 allows. **The resume is three calls:
    `${CLAUDE_PLUGIN_ROOT}/scripts/agent-sessions.sh full <the recorded session>`, then
    `${CLAUDE_PLUGIN_ROOT}/scripts/control.sh round <the UUID full printed>`, then
    `cd <worktree> && claude --bg --resume <the UUID full printed> '<the message>'`**, and nothing else.
-   **Never resume a session recorded under another profile**: before the three calls run `agent-sessions.sh resumable <task-doc>`, and go on only on `resume`. `fresh <uuid>`: `park-session.sh fresh <task-doc>`; on `round <role>` spawn ONE round as step 3 does, its `brief:` line and the resume's message in the brief; a refused spawn: `--refused <file>`, the file holding step 3's `dispatch refused:` entry. Else nothing this tick.
-   `round` restarts the role session's `maxAgentMinutes` clock and repeat counter; it is a no-op on an unarmed bundle, and it leaves a `halt` or `gate` on that id standing until `control.sh clear`.
-   The resume itself takes nothing else: the session keeps the agent, model, effort, permission mode and add-dir it was spawned with, and passing any of them starts a COPY under a new id. `full` runs on every recorded value, so a `session:` still holding the short id is resolved before any resume. **`--resume` takes the FULL session id, never the
+   **Never resume a session recorded under another profile**: before the three calls run `agent-sessions.sh resumable <task-doc>`; only `resume` goes on. `fresh <uuid>`: `park-session.sh fresh <task-doc>` — `ready` as below; `round <role>`: spawn ONE round as step 3 does, its `brief:` line and the resume's message in the brief; a refused spawn: `--refused <file>` holding step 3's `dispatch refused:` entry. Another `resumable` answer: a 🔴 item naming it.
+   `round` restarts the role session's `maxAgentMinutes` clock and repeat counter; a no-op on an unarmed bundle, and it leaves a `halt` or `gate` on that id standing until `control.sh clear`.
+   The resume takes nothing else: the session keeps its agent, model, effort, permission mode and add-dir, and passing any of them starts a COPY under a new id. `full` runs on every recorded value, so a `session:` holding the short id is resolved before any resume. **`--resume` takes the FULL session id, never the
    short one**. **A non-zero `full` is neither a resume nor a re-dispatch**: exit 1
    (more than one match) or 2 (none, or unknown) on an `in-progress` task runs
    `${CLAUDE_PLUGIN_ROOT}/scripts/park-session.sh advance <task-doc>`, which answers
