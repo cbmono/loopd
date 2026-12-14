@@ -131,6 +131,11 @@ ok "…and check reads no IDLE"                               "$(hck)" "$RO"
 hof in-review "$HA" "" "* 2026-12-05T11:00:00Z resumed $SR for hand-off $HID\n"
 ok "a tagged resumed note: no step 4"                       "$(gdig | grep -c '^resume owed'):$(gs 4)" 0:0
 ok "…and check reads IDLE again"                            "$(hidl)" "IDLE:"
+FQ="Q3: dispatch refused: workspace trust (Workspace not trusted). The host denied this tick permission to spawn an agent."
+hof in-review "$HA" "$FQ" "- 2026-12-05T11:00:00Z fresh round refused $SH4 · Q3\n"
+ok "a fresh round's refusal entry still open: no step 4"     "$(gdig | grep -c '^resume owed'):$(hidl)" "0:IDLE:"
+hof in-review "$HA" "$FQ --- done" "- 2026-12-05T11:00:00Z fresh round refused $SH4 · Q3\n"
+ok "…and answered, the round is owed again"                 "$(hck)" "$RO"
 hof in-review "" "$HQ"
 ok "the entry unanswered: no step 4"                        "$(gdig | grep -c '^resume owed'):$(gs 4)" 0:0
 ok "…and check reads IDLE"                                  "$(hidl)" "IDLE:"

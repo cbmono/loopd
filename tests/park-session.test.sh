@@ -326,6 +326,13 @@ mv "$S/gh.real" "$S/gh"
 echo pass > "$S/bucket"
 row "checks pass, body clears with a ✗, no thread, worktree clean: ready" m3 ready
 ok "…and the ready answer clears the mark" "$([ -e "$B/.loopd/.step4-holds/draft_projects_p_tasks_m3.md" ] && echo kept || echo cleared)" cleared
+OP="$TMP/other-profile"; mkdir -p "$OP/jobs/${SID%%-*}"; printf '{"state":"done","inFlight":{"tasks":0}}\n' > "$OP/jobs/${SID%%-*}/state.json"
+printf '[{"sessionId":"%s","state":"done"}]\n' "$SID" > "$OP/rows.json"
+printf '#!/usr/bin/env bash\n[ "$1" = agents ] && cat "$CLAUDE_CONFIG_DIR/rows.json"\n' > "$S/claude"; chmod +x "$S/claude"
+CLAUDE_CONFIG_DIR="$OP" bash "$REPO/plugin/scripts/agent-sessions.sh" remember "$B" "$SID"
+ok "fresh, the session ended under another profile, on the same green draft: ready, no round, no note" \
+   "$(cd "$B" && bash "$PS" fresh "$T/m3.md" 2>/dev/null)|$(grep -c 'fresh round' "$T/m3.md")|$(fm m3 stall_count)" "ready|0|"
+bash "$REPO/plugin/scripts/agent-sessions.sh" forget "$B" "$SID" >/dev/null; rm -f "$S/claude"
 echo x > "$WT/dirt"; row "a dirty worktree: leave" m3 leave "dirty"; rm -f "$WT/dirt"
 git -C "$WT" -c user.name=t -c user.email=t@example.com commit -q --allow-empty -m two
 row "an unpushed commit: leave" m3 leave "unpushed"

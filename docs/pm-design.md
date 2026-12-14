@@ -1036,6 +1036,50 @@ absent) included. After the owner unblocks a parked task with a recorded draft, 
 that `pr:` is the expected state, which `check-dispatch.sh` reads as exit 4 until the round
 records it.
 
+**A session another profile holds gets one fresh round, never a resume** (loopd-core/task-052).
+A launcher that rotates Claude profiles left three tasks `in-progress` or `in-review` for more
+than ten ticks: each session was readable under its recorded profile (`done` or `stopped`), the
+tick ran under another, the rule said only "never resume it", and nothing reached `AWAITING.md`.
+Resuming under the recorded profile was rejected: that round would run on the account the
+launcher rotated away from. So every resume in step 4 first asks
+`agent-sessions.sh resumable <task-doc>`:
+
+| Answer | When |
+|---|---|
+| `resume` | `done` or `stopped`, under this profile or with no record |
+| `fresh <uuid>` | under another usable profile: `done`, or `stopped` by the tick (its `stop` left a mark in `.loopd/.sessions/stops/`, or a hand-off, interrupted-round or stalled-stop note names it); `worker` finds no live process; the job record counts no child in flight; no `fresh round for` note is pending for it while a session listed under this profile still runs in its `worktree:` |
+| `leave <why>` | anything else that was read: `working`, `blocked` (the hand-off path), `gone`, a human's stop, a live worker, a child in flight, a pending fresh round still listed in its worktree |
+| `unknown` | a read failed (exit 2), or the recorded profile is not usable here (exit 4, the `forget` row) |
+
+On `fresh`, `park-session.sh fresh <task-doc>` first runs `advance`'s gate on an `in-progress`
+task with a draft and no hand-off owed: checks pass, the body clears, no thread is open and the
+worktree is clean at the PR head, so it answers `ready` and no round is spent on a draft that
+only needed `gh pr ready` (D247). Otherwise it counts the round with `stall-counter.sh record
+--blocker 'profile mismatch round'`. A count of 1 under the cap writes `fresh round for <uuid>`
+under `# Notes` before any spawn and prints the round: the `assignee:`, the recorded worktree
+and a `brief:` line naming the prior session and the PR (`pr:`, else the newest open one from
+`branch:`), push to that branch, no new branch, no `gh pr create`. That note with no newer
+`session:` refuses a second spawn while a session listed under this profile runs in the
+worktree. Once none does, the spawn never ran or ended unrecorded: `resumable` answers `fresh`
+again and the count decides (D244). Any other count spawns nothing: one `fresh round not
+spawned for <uuid>` note names both profiles by short id (D106) and the two ways out, and
+`stall-counter.sh escalate` blocks the task with its `unblock` row (D245). The cap is the
+counter's own, consecutive rounds on one blocker, so a task that records progress between two
+rotations gets a round at each.
+
+A spawn the host refuses (workspace trust under this profile) is `park-session.sh fresh
+<task-doc> --refused <file>`, the file holding the entry step 3's table gives for that refusal.
+It is filed on that task, the pending note is rewritten in place as `fresh round refused <uuid>
+· Q<n>`, the status is kept, the count is given back, and no fresh round is tried on any task
+while a host refusal is open in the bundle. An answered hand-off whose session reads `fresh`
+takes the same route: `session-handoff.sh --owed` prints `round: dispatch <assignee>` and a
+`fresh: <uuid>` line, step 4 runs `park-session.sh fresh` and adds the answer to its brief, and
+neither `--owed` nor `tick-delta.sh` calls the round owed while its refusal entry is open or
+the task is capped (D246). `qa-dispatch.sh state` reads a QA session under its recorded profile
+when that is another usable one, so an ended one answers `gone` or `spent` and no longer holds
+the PR as unknown (D248). `build-awaiting.sh` renders the entry and the escalation with no new
+code.
+
 **Why a recorded `blocked` is the tick's, and an unrecorded one is not.** Measured
 2026-10-15 on CLI 2.1.296: a session whose turn ended normally, with a final message
 addressed to the human, is also `blocked` — its job record (`~/.claude/jobs/<id>/state.json`)

@@ -31,7 +31,8 @@
 #                                human answered the latest hand-off of the task's current session, no note
 #                                delivered it since, and the session has ended. A `qa-reviewer` filer
 #                                (last `* DISPATCH` above the hand-off) gets a fresh round of
-#                                the task's `assignee:`, or `not-owed accepted` on `done`/`accept`
+#                                the task's `assignee:`, or `not-owed accepted` on `done`/`accept`;
+#                                so does a session `agent-sessions.sh resumable` calls `fresh`, with a `fresh: <uuid>` line
 #   session-handoff.sh --evidence <task-doc>...
 #                             -> per open hand-off: `closed <id> Q<n>` (answered `closed on
 #                                evidence: <urls>`, or `closed: transport error, no owner job`
@@ -69,7 +70,7 @@ unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
-usage() { sed -n '7,39p' "$0" >&2; exit 2; }
+usage() { sed -n '7,40p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "session-handoff: python3 is required" >&2; exit 2; }
 
 task=""; tasks=(); jobs=""; owed=0; busy=0; evidence=0; prompt=0
@@ -80,7 +81,7 @@ while [ $# -gt 0 ]; do
     --busy)     busy=1; shift ;;
     --prompt)   prompt=1; busy=prompt; shift ;;
     --evidence) evidence=1; shift ;;
-    -h|--help)  sed -n '3,66p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '3,67p' "$0"; exit 0 ;;
     -*) usage ;;
     *) tasks+=("$1"); shift ;;
   esac
@@ -140,10 +141,20 @@ if [ "$owed" = 1 ]; then
   case "$state" in stopped|done) ;; *) echo "not-owed session-$state"; exit 1 ;; esac
   open="$(bash "$HERE/fold-answers.sh" --list "$task" open_questions 2>/dev/null)" || exit 2
   answered="$(bash "$HERE/fold-answers.sh" --list "$task" answered_questions 2>/dev/null)" || exit 2
-  python3 - "$task" "$sid" "$open" "$answered" "$(fmval assignee)" <<'PY'
-import re, sys
-path, sid, open_q, answered, assignee = sys.argv[1:6]
+  python3 - "$task" "$sid" "$open" "$answered" "$(fmval assignee)" "$HERE" "$status" <<'PY'
+import re, subprocess, sys
+path, sid, open_q, answered, assignee, here, status = sys.argv[1:8]
 notes, last = open(path, encoding="utf-8").read().split("\n"), None
+def fresh_held():  # the open refusal entry or the cap of a fresh round: nothing to deliver until the owner moves
+    marks = [m for l in notes for m in re.finditer(r"fresh round (for|refused|not spawned for) ([0-9a-f]{8})[0-9a-f-]{28}(?: · (Q\d+))?", l)]
+    if not marks or marks[-1].group(2) != sid.split("-")[0]:
+        return ""
+    kind, _, qn = marks[-1].groups()
+    if kind == "not spawned for" and status == "blocked":
+        return "fresh-round-capped"
+    if kind == "refused" and qn and any(re.search(r"(^| · )" + qn + ": dispatch refused: ", e) and " --- " not in e for e in open_q.splitlines()):
+        return "dispatch-refused-open"
+    return ""
 for i, l in enumerate(notes):
     m = re.search(r"needs handed off ([0-9a-f-]+) · hand-off ([0-9a-f]{8}-[0-9a-f]{8}) · (Q\d+)", l)
     if m:
@@ -170,14 +181,27 @@ for e in answered.splitlines() + open_q.splitlines():
             if not roles or (roles[-1] == "qa-reviewer" and not assignee):
                 print("session-handoff: no role for hand-off %s" % hid, file=sys.stderr); sys.exit(2)
             if roles[-1] != "qa-reviewer":
-                rnd = "resume"
+                rnd, fresh = "resume", ""
+                res = subprocess.run(["bash", here + "/agent-sessions.sh", "resumable", path], stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True).stdout.strip()
+                if res.startswith("leave "):
+                    print("not-owed session-" + res[6:]); sys.exit(1)
+                if res.startswith("fresh ") and fresh_held():
+                    print("not-owed " + fresh_held()); sys.exit(1)
+                if res.startswith("fresh ") and assignee:
+                    rnd, fresh = "dispatch " + assignee, res[6:]
+                elif res != "resume":
+                    print("session-handoff: agent-sessions.sh resumable: %s" % (res or "unknown"), file=sys.stderr); sys.exit(2)
             elif ans.strip() in ("done", "accept"):
                 print("not-owed accepted"); sys.exit(1)
             elif ans.strip() == "closed: transport error, no owner job":
                 print("not-owed transport"); sys.exit(1)
             else:
-                rnd = "dispatch " + assignee
-            print("owed %s %s" % (uuid, hid)); print("round: " + rnd); print("answer: " + ans.strip()); print("tag: for hand-off " + hid); sys.exit(0)
+                rnd, fresh = "dispatch " + assignee, ""
+            print("owed %s %s" % (uuid, hid)); print("round: " + rnd); print("answer: " + ans.strip()); print("tag: for hand-off " + hid)
+            if fresh:
+                print("fresh: " + fresh)
+            sys.exit(0)
 print("not-owed unanswered"); sys.exit(1)
 PY
   exit $?

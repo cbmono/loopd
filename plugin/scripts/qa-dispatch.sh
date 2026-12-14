@@ -10,7 +10,7 @@
 #
 # mint prints a nonce and records its sha256; session appends `<head> <session> <epoch>` beside the records and remembers its profile;
 # latest prints the newest session recorded at the head (exit 1 none); owe files one `do` entry per head.
-# state: none · live · unknown (no session line, a listing stale or not older than it, another profile) · gone · spent (the 2nd gone
+# state: none · live · unknown (no session line, a listing stale or not older than it, another profile not usable here) · gone · spent (the 2nd gone
 # at the head). Reasoning: step-4-advance.md.
 # check: 0 a record matches (--nonce: its hash; --after: older) · 1 none, or no bundle · 2 usage or unreadable. Threat model: SCHEMA.md → clause 8.
 set -uo pipefail
@@ -118,10 +118,13 @@ if [ "$cmd" = state ]; then
   [[ "$t" =~ ^[0-9]+$ ]] && [[ "$mt" =~ ^[0-9]+$ ]] && [ "$t" -lt "$mt" ] \
     || unknown "session $s was recorded no earlier than the saved listing"
   p="$(bash "$HERE/agent-sessions.sh" profile-of "$inst" "$s" 2>/dev/null)"
-  [ -z "$p" ] || [ "$(cd "$p" 2>/dev/null && pwd -P)" = "$(bash "$HERE/agent-sessions.sh" profile 2>/dev/null)" ] \
-    || unknown "session $s runs under another profile"
-  st="$(AB_SESSIONS_LISTING="$saved" bash "$HERE/agent-sessions.sh" states "$s" 2>/dev/null)" \
-    || unknown "the saved session listing is unreadable"
+  if [ -z "$p" ] || [ "$(cd "$p" 2>/dev/null && pwd -P)" = "$(bash "$HERE/agent-sessions.sh" profile 2>/dev/null)" ]; then
+    st="$(AB_SESSIONS_LISTING="$saved" bash "$HERE/agent-sessions.sh" states "$s" 2>/dev/null)" \
+      || unknown "the saved session listing is unreadable"
+  else
+    st="$(AB_SESSIONS_LISTING="" bash "$HERE/agent-sessions.sh" --profile "$p" states "$s" 2>/dev/null)" \
+      || unknown "session $s runs under another profile, which is not usable here"
+  fi
   read -r _ st _ <<<"$st"
   case "$st" in
     working|blocked) echo live ;;
