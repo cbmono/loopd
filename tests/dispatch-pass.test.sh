@@ -26,6 +26,7 @@ mkdir -p "$TMP/.claude-plugin"; printf '{\n  "name": "loopd",\n  "version": "9.8
 ID=tick-20261204T120000Z-ab12
 stub() { { printf '#!/usr/bin/env bash\nprintf "%%s\\n" "%s $*" >> "$TMP/calls"\n' "$1"; cat; } > "$S/$1"; }
 stub tick-reap.sh <<'EOF'
+[ -z "${REAP_WAIT:-}" ] || { touch "$TMP/started"; while [ ! -e "$TMP/go" ]; do sleep 0.1; done; }
 [ -z "${REAP_OUT:-}" ] || printf '%b\n' "$REAP_OUT"
 [ -z "${REAP_ERR:-}" ] || printf '%b\n' "$REAP_ERR" >&2
 exit "${REAP_RC:-0}"
@@ -247,6 +248,14 @@ fresh; CHECK_RC=1 REAP_ERR='reaper-stderr-line' run
 ok "without --brief the reaper's stderr is merged as before" "$(has "$OUT" 'reaper-stderr-line')|$(has "$(cat "$TMP/calls")" '--brief')" "yes|no"
 fresh; CHECK_RC=1 REAP_ERR='tick-wanted 2m · cron 5 12 4 12 * · in 60s · extra 1/24 today' brun --extra
 ok "--brief --extra: a tick-wanted line on stderr goes on to spawn" "$(spawns)" 1
+
+fresh; mkdir -p "$TMP/tmpdir"
+REAP_WAIT=1 REAP_ERR=x TMPDIR="$TMP/tmpdir" bash "$S/dispatch-pass.sh" --instance "$B" --gap 10m --brief >/dev/null 2>&1 & pid=$!
+i=0; while [ ! -e "$TMP/started" ] && [ $i -lt 300 ]; do sleep 0.1; i=$((i+1)); done
+held="$(ls "$TMP/tmpdir" | grep -c '^dispatch-pass\.' | tr -d ' ')"
+kill -TERM "$pid"; touch "$TMP/go"; wait "$pid"; RC=$?
+ok "--brief, SIGTERM during the reap: exit 143, its temp file removed (held while it ran)" \
+  "$RC|$held|$(ls "$TMP/tmpdir" | grep -c '^dispatch-pass\.' | tr -d ' ')" "143|1|0"
 
 echo "== a pass writes nothing under .loopd/review-ledger/ (D235) =="
 for c in 0 1; do

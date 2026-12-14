@@ -16,7 +16,7 @@ unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 3
 
-inst="."; gap="10m"; extra=""; brief=""
+inst="."; gap="10m"; extra=""; brief=""; ef=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance|--gap) [ $# -ge 2 ] || { echo "dispatch-pass: $1 needs a value" >&2; exit 3; } ;;
@@ -45,14 +45,14 @@ end() {
 }
 held=0
 release() { [ "$held" = 1 ] || return 0; held=0; bash "$HERE/tick-lock.sh" release --instance "$inst" >/dev/null 2>&1; }
-trap release EXIT
+trap 'release; [ -z "$ef" ] || rm -f "$ef"' EXIT
 trap 'release; printf "%s" "$keep$log"; exit 143' TERM
 trap 'release; printf "%s" "$keep$log"; exit 130' INT
 
 if [ -n "$brief" ]; then
   ef="$(mktemp "${TMPDIR:-/tmp}/dispatch-pass.XXXXXX")" || { say "dispatch-pass: mktemp failed"; end reap 2; }
   keep="$(bash "$HERE/tick-reap.sh" --instance "$inst" --quiet --brief ${extra:+"$extra"} 2>"$ef")"; rc=$?
-  out="$(cat "$ef")"; rm -f "$ef"; [ -z "$keep" ] || keep+=$'\n'
+  out="$(cat "$ef")"; rm -f "$ef"; ef=""; [ -z "$keep" ] || keep+=$'\n'
   say "$out"; out="$keep$out"
 else
   out="$(bash "$HERE/tick-reap.sh" --instance "$inst" --quiet ${extra:+"$extra"} 2>&1)"; rc=$?
