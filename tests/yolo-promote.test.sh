@@ -376,6 +376,36 @@ ok "…after an edit in the same command -> deny"   "$(verdict "$TICK" a1 "$SED 
 ok "…with an added ready in its paths -> deny"    "$(sed -i.bak 's/^status: draft$/status: ready/' "$B/$T"; rm -f "$B/$T.bak"; verdict "$TICK" a1 "$FORGE")" deny:yolo_promote
 git -C "$B" checkout -q -- "$T"
 
+echo "== deny-destructive.sh: yolo_promote, a heredoc body or a substitution an executor runs (yolo-means-yolo task-014) =="
+hd() { printf '%s\n%s\nEOF%s' "$1" "$2" "${3:-}"; }
+HB="fix: commit-as.sh project-manager and yolo-promote.sh"; OWN="bash $CA software-engineer m --stage -- $T"
+for o in "cat <<EOF | bash" "cat <<EOF | busybox sh" "cat <<EOF | timeout 9 bash" "cat <<EOF | nice -n 5 bash" \
+         "cat <<EOF | { bash; }" "cat <<EOF | while read -r l; do eval \"\$l\"; done" "cat <<EOF | sudo -u cat bash" \
+         "tee <<EOF | bash" "git -c alias.p='!bash' p <<EOF" "cat <<EOF | xargs env"; do
+  ok "$o, the run as its body -> deny"                 "$(SEV "$(hd "$o" "$RUN")")" "$YD"
+done
+for nb in "the run|$RUN" "commit-as.sh project-manager|$FORGE"; do
+  ok "bash -c \"\$(cat <<'EOF' …)\", body ${nb%%|*} -> deny" "$(SEV "$(hd "bash -c \"\$(cat <<'EOF'" "${nb#*|}" "${NL})\"")")" "$YD"
+  ok "bash < <(cat <<'EOF' …), body ${nb%%|*} -> deny"  "$(SEV "$(hd "bash < <(cat <<'EOF'" "${nb#*|}" "${NL})")")" "$YD"
+done
+ok "cat <<EOF | bash, body commit-as.sh project-manager -> deny" "$(SEV "$(hd "cat <<EOF | bash" "$FORGE")")" "$YD"
+ok "…its own role, no ready staged: (a), (b), (c) -> allow" \
+   "$(SEV "$(hd "cat <<EOF | bash" "$OWN")")|$(SEV "$(hd "bash -c \"\$(cat <<'EOF'" "$OWN" "${NL})\"")")|$(SEV "$(hd "bash < <(cat <<'EOF'" "$OWN" "${NL})")")" \
+   "allow|allow|allow"
+ok "eval \$(echo <run>) -> deny"                       "$(SEV "eval \$(echo $RUN)")" "$YD"
+ok "bash <(echo <run>) -> deny"                        "$(SEV "bash <(echo $RUN)")" "$YD"
+ok "echo <run> | xargs env -> deny"                    "$(SEV "echo $RUN | xargs env")" "$YD"
+ok "echo <run> | env -Sbash -> deny"                   "$(SEV "echo $RUN | env -Sbash")" "$YD"
+ok "echo <run> | env --split-string=bash -> deny"      "$(SEV "echo $RUN | env --split-string=bash")" "$YD"
+ok "env -P cat bash <run> -> deny"                     "$(SEV "env -P cat bash $RUN")" "$YD"
+ok "a harness run chained with a commit heredoc naming both -> deny" \
+   "$(SEV "$(hd "bash tests/run.sh --changed && git commit -F - <<'EOF'" "$HB")")" "$YD"
+ok "gh pr create --title with bash, --body-file - heredoc naming both -> allow" \
+   "$(SEV "$(hd "gh pr create --title \"fix bash quoting\" --body-file - <<'EOF'" "$HB")")" allow
+ok "git commit -m \"\$(cat <<'EOF' …)\" naming both -> allow" "$(SEV "$(hd "git commit -m \"\$(cat <<'EOF'" "$HB" "${NL})\"")")" allow
+ok "gh pr create --body \"\$(cat <<'EOF' …)\" naming both -> allow" \
+   "$(SEV "$(hd "gh pr create --title \"fix bash quoting\" --body \"\$(cat <<'EOF'" "$HB" "${NL})\"")")" allow
+
 echo "== build-awaiting.sh: the prom row under yolo, refused and granted =="
 BA="$S/build-awaiting.sh"
 prom_row() { : > "$B/$AB_AWAITING"; bash "$BA" --instance "$B" >/dev/null 2>&1; grep '\*\*prom\*\*.*\[Yolo draft\]' "$B/$AB_AWAITING" | sed 's/.*) · //'; }

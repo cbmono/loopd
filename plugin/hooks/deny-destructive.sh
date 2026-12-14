@@ -1999,9 +1999,15 @@ EOF
 # or holds an ANSI-C escape that could spell it. That last rule bites in `yolo_grant` only: here a hook file the
 # agent plants and git runs is the written-script case above. A git directory a glob or a variable builds, or
 # one written in an earlier call, is not seen; nor is an option a command substitution prints (`git fetch
-# $(echo --upload-pack=…)`) or one a word starting with a glob matches from a planted file name (both as on
-# main, recorded as yolo-means-yolo task-012 Q17). `_yp_text` drops a heredoc body only when its opener sits outside
-# quotes, `${…}`, `$[…]` and `((…))`, no backslash-newline splits a `$`, `(`, `<` or `#`, its delimiter is plain
+# $(echo --upload-pack=…)`), one a default-value expansion supplies (`git fetch ${X:---upload-pack=…} origin`,
+# `rg ${X:---pre=sh}`, `awk ${X:--f} x.awk`) or one a word starting with a glob matches from a planted file name (as on
+# main, recorded as yolo-means-yolo task-012 Q17 and D57). A stage feeds a runner (`_yp_feeds`) through an interpreter
+# word, a bare wrapper (`xargs env`) or a git `_yp_inert` refuses; an `env` carrying `-S`, `--split-string` or `-P` is
+# not inert. When a stage of the body-dropped read feeds one and its first token is no drop-list word, whose
+# arguments are data (`_yp_runner`), every heredoc body is read, so a commit heredoc chained with `bash tests/…` is
+# refused: send it in its own call. A substitution naming either script is refused when the stage that opens it
+# feeds a runner or it is the command word (yolo-means-yolo task-014).
+# `_yp_text` drops a heredoc body only when its opener sits outside quotes, `${…}`, `$[…]` and `((…))`, no backslash-newline splits a `$`, `(`, `<` or `#`, its delimiter is plain
 # `[A-Za-z0-9_]`, its terminator appears, no `$` backtick or backslash sits in an unquoted body, and, opened
 # inside parentheses, they stay open and the body holds no unpaired `)`; else it is read (yolo-means-yolo task-012).
 # NARROW ENOUGH TO KEEP: a stage whose command runs nothing it is handed (`_yp_inert`) passes, and
@@ -2027,10 +2033,21 @@ EOT
   return 1
 }
 _yp_inert() { # <stage> -> 0 when its command word runs nothing it is handed
-  local c w n sub="" skip=0 bare="${1//[\"\'\\]/}"
+  local c w n e=0 sub="" skip=0 bare="${1//[\"\'\\]/}"
   case "$1" in *[\<\>]*) [ -n "$(first_word "${1%%[<>]*}")" ] || return 1 ;; esac
   tokens_of "$1" | grep -qE '^[A-Za-z_][A-Za-z0-9_]*=' && return 1
-  c="$(first_word "$1")" || return 0
+  while IFS= read -r w; do
+    case "$w" in
+      env|*/env) e=1 ;;
+      sudo|nohup|time|command|exec|nice|ionice|stdbuf|xargs) ;;
+      --s*|-[SP]*|-[!-]*[SP]*) [ "$e" = 1 ] && return 1 ;;
+      -*) ;;
+      *) break ;;
+    esac
+  done <<EOT
+$(tokens_of "$bare")
+EOT
+  c="$(first_word "$1")" || { [ -z "$(tokens_of "$1")" ]; return; }
   case "$c" in
     cat|head|tail|grep|egrep|fgrep|wc|ls|diff|stat|file|shellcheck|readlink|realpath|basename|dirname|shasum|sha256sum|md5|echo|printf|test|'['|cp|mv|chmod|mkdir|touch|cd|pwd|true) return 0 ;;
     rg) _yp_built_dash "$1" && return 1; tokens_of "$bare" | grep -qE '^--(pre|hostname-bin)' && return 1; return 0 ;;
@@ -2058,8 +2075,9 @@ EOT
   esac
   return 1
 }
-_yp_text() { # <command> -> its stages, one per line: substitutions opened, `&` split, and a heredoc body kept only when fed to a command that runs it
-  printf '%s\n' "$1" | awk '
+_yp_drop='cat|tee|git|gh|printf|echo|wc|grep|jq'
+_yp_text() { # <command> [q][p][k] -> its stages, one per line: substitutions opened, `&` split, and a heredoc body kept only when fed to a command that runs it; `k`: every body kept
+  printf '%s\n' "$1" | awk -v drops="^($_yp_drop)\$" -v keep="$([[ "${2:-}" == *k* ]] && echo 1)" '
     function consumer(s,   i, w, n, a) {
       n = split(s, a, /\$\(|<\(|>\(|`|\||;|&|\(/); s = a[n]
       n = split(s, w, /[ \t]+/)
@@ -2096,7 +2114,7 @@ _yp_text() { # <command> -> its stages, one per line: substitutions opened, `&` 
     function flush(   j) { for (j = 1; j <= nh; j++) print "\034" held[j]; nh = 0 }
     body {
       t = $0; if (strip) sub(/^\t+/, "", t)
-      if (t == term) { body = 0; nh = 0; next }
+      if (t == term) { body = 0; if (keep) flush(); nh = 0; next }
       if (drop) {
         t = $0; if (odp) while (gsub(/\([^()"\047\\$`]*\)/, "", t) > 0) { }
         if ((!quoted && $0 ~ /[$`\\]/) || (odp && t ~ /\)/)) { drop = 0; flush() }
@@ -2112,15 +2130,15 @@ _yp_text() { # <command> -> its stages, one per line: substitutions opened, `&` 
         if (term ~ /^"[A-Za-z0-9_]+"$/ || term ~ /^\047[A-Za-z0-9_]+\047$/) term = substr(term, 2, length(term) - 2)
         else if (term !~ /^[A-Za-z0-9_]+$/) unsure = 1
         c = consumer(substr($0, 1, oa - 1))
-        drop = (!unsure && !shut && c ~ /^(cat|tee|git|gh|printf|echo|wc|grep|jq)$/); body = 1; nh = 0
+        drop = (!unsure && !shut && c ~ drops); body = 1; nh = 0
       }
     }
     END { if (body) flush() }' | _yp_stages "${2:-}"
 }
-_yp_stages() { # [q][p] -> one stage per line, cut at substitutions and `|` `&` `;`; `q`: only outside quotes, `p`: a piped stage opens with `|`
+_yp_stages() { # [q][p] -> one stage per line, cut at substitutions and `|` `&` `;`; `q`: only outside quotes, `p`: a piped stage opens with `|`, a substitution with \035
   awk -v mode="$1" '
-    function blind(s) { gsub(/\$\(|[<>]\(|`/, "\n", s); gsub(/>\|/, "> ", s); gsub(/\|\|/, "\n", s); gsub(/\|&?/, pipe, s); gsub(/[&;]/, "\n", s); return s }
-    BEGIN { pipe = (mode ~ /p/) ? "\n|" : "\n"; bad = (mode !~ /q/) }
+    function blind(s) { gsub(/\$\(|[<>]\(|`/, opened, s); gsub(/>\|/, "> ", s); gsub(/\|\|/, "\n", s); gsub(/\|&?/, pipe, s); gsub(/[&;]/, "\n", s); return s }
+    BEGIN { pipe = (mode ~ /p/) ? "\n|" : "\n"; opened = (mode ~ /p/) ? "\n\035" : "\n"; bad = (mode !~ /q/) }
     { r[NR] = $0; if (sub(/^\034/, "", r[NR])) bad = 1 }
     END {
       for (k = 1; k <= NR && !bad; k++) {
@@ -2158,6 +2176,22 @@ _yp_shell() { # <stage> -> prints the interpreter word it may hand its input to;
 $(tokens_of "$1")
 EOF
   return 1
+}
+_yp_feeds() { # <stage> -> prints the word that runs what it is handed: an interpreter, a bare wrapper or a git `_yp_inert` refuses
+  local w
+  _yp_shell "$1" && return 0
+  if ! first_word "$1" >/dev/null; then
+    w="$(tokens_of "$1" | grep -vE '^[A-Za-z_][A-Za-z0-9_]*=' | head -n1)"
+    case "$w" in ''|-*) ;; *) printf '%s' "${w##*/}"; return 0 ;; esac
+  fi
+  [ "$(first_word "$1")" = git ] && ! _yp_inert "$1" && { printf git; return 0; }
+  return 1
+}
+_yp_runner() { # <stage> -> 0 when it feeds a runner and its first token is no drop-list word, whose arguments are data (`git` only when `_yp_inert`)
+  local w
+  w="$(tokens_of "$1" | head -n1)"; w="${w##*/}"
+  if [[ "$w" =~ ^($_yp_drop)$ ]]; then [ "$w" = git ] && ! _yp_inert "$1" || return 1; fi
+  _yp_feeds "$1" >/dev/null
 }
 _yp_depth() { # <stage> -> the compound commands it opens, less those it closes
   local w o="${1//[^(]/}" c="${1//[^)]/}" n
@@ -2202,23 +2236,38 @@ EOT
   return 1
 }
 rule_yolo_promote() {
-  local text stage s w role first after tick=0 pm=0 want="" runs named=0 piped pend=0 depth=0 split=q
+  local text stage s w role first after tick=0 pm=0 want="" runs named=0 piped pend=0 depth=0 split=q opened prev=""
   case "${1//[\"\'\\]/}" in *yolo-promote.sh*|*commit-as.sh*) ;; *) return 1 ;; esac
   _tick_spawn_exempt "$1" && return 1
   _yp_names_dotgit "$1"
   local pre='^[[:space:]]*((env|nohup|command|exec|time|nice|xargs)[[:space:]]+)*((bash|sh|zsh|dash|ksh)[[:space:]]+(-[abd-z]+[[:space:]]+)*)?((/|~/|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?/)[^=!{}()$`;&|<>*?]*/|[A-Za-z0-9._-]+/([A-Za-z0-9._/-]*/)?)?$'
   text="$(_yp_text "$1" q)"; runs="$(_yp_runs "$text")"
   [ "$runs" = 0 ] || { split=""; text="$(_yp_text "$1")"; runs="$(_yp_runs "$text")"; }
+  while IFS= read -r stage; do
+    _yp_runner "$stage" || continue
+    split="${split}k"; text="$(_yp_text "$1" "$split")"; runs="$(_yp_runs "$text")"; break
+  done <<EOF
+$text
+EOF
   case "$(printf '%s' "$text" | tr -d "\"'\\\\")" in *yolo-promote.sh*|*commit-as.sh*) ;; *) return 1 ;; esac
   [ -n "$PLUGIN_NAME" ] && [ "$AGENT_TYPE" = "$PLUGIN_NAME:project-manager" ] && { pm=1; [ -z "$AGENT_ID" ] && tick=1; }
   while IFS= read -r stage; do
     case "$stage" in '|'*) piped=1 ;; *) piped=$pend ;; esac
-    stage="${stage#|}"
+    stage="${stage#|}"; opened=0
+    case "$stage" in $'\035'*) opened=1; stage="${stage#?}" ;; esac
+    if [ "$opened" = 1 ] && { [ -z "${prev// }" ] || _yp_runner "$prev"; }; then
+      w="$(_yp_feeds "$prev")" && w="\`$w\`" || w="the command word"
+      case "$(printf '%s' "$stage" | tr -d "\"'\\\\")" in *yolo-promote.sh*|*commit-as.sh*)
+        printf 'This hands a substitution printing `yolo-promote.sh` or `commit-as.sh` to %s, which would run it unread. Run neither through an interpreter: only the tick promotes (through `yolo-promote.sh`), and the owner promotes with `prom`.' "$w"
+        return 0 ;;
+      esac
+    fi
+    prev="$stage"
     [ -n "${stage// }" ] || { pend=$piped; continue; }
     pend=0
     if [ "$piped" = 0 ] && [ "$depth" = 0 ]; then named=0
     elif [ "$named" = 1 ]; then
-      if w="$(_yp_shell "$stage")"; then
+      if w="$(_yp_feeds "$stage")"; then
         printf 'This pipes a line naming `yolo-promote.sh` or `commit-as.sh` into `%s`, which would run it unread. Run neither through a pipe into an interpreter: only the tick promotes (through `yolo-promote.sh`), and the owner promotes with `prom`.' "$w"
         return 0
       fi
