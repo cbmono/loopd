@@ -306,6 +306,12 @@ ok "merge: a full print reads gh once, for the command" "$(has "$OUT" "gh pr mer
 ok "--quiet, rows unchanged: one line and 0 gh calls" "$(lines):$(grep -c . "$TMP/gh.calls")" "1:0"
 sed -i.bak 's/· refined$/· refined again/' "$B/.loopd/AWAITING.md"; again; closes y; reap --quiet
 ok "…rows changed: the block prints, gh read once (non-vacuity)" "$(has "$OUT" 'ℹ️ **Needs you:**'):$(grep -c . "$TMP/gh.calls")" "yes:1"
+cp "$NYB/fold.md" "$B/.loopd/AWAITING.md"; again; closes y; reap --quiet; again; closes y; reap --quiet
+FB="$(bash "$SC/needs-you-block.sh" --instance "$B" 2>&1)"
+ok "fold.md: --quiet with unchanged rows prints one line" "$(lines)" 1
+sed -i.bak 's/concurrency unknown: deploy.yml$/concurrency unknown: build.yml/' "$B/.loopd/AWAITING.md"; again; closes y; reap --quiet
+ok "…one folded note's text changed at an equal count: the block prints, though it reads the same" \
+   "$(has "$OUT" 'ℹ️ **Needs you:**'):$([ "$(bash "$SC/needs-you-block.sh" --instance "$B" 2>&1)" = "$FB" ] && echo same || echo differ)" "yes:same"
 rm -f "$TMP/bin/gh" "$TMP/gh.calls"
 ok "the hash file sits in the self-ignoring .tick-cost" "$([ -s "$B/.loopd/.tick-cost/needs-you.cksum" ] && echo yes || echo no):$(git -C "$B" status --porcelain --untracked-files=all | grep -c tick-cost | tr -d ' ')" "yes:0"
 again; printf '* TICK 2026-10-29T11:00:00Z by me open: %s · x\n' "$ID" >> "$B/.loopd/log.md"; commit "$B"; state done; reap --quiet

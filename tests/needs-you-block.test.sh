@@ -60,7 +60,7 @@ run; ok "one row: exit 0, heading then the row" "$RC:$OUT" $'0:ℹ️ **Needs yo
 OUT="$(cd "$TMP" && bash "$R" 2>&1)"; RC=$?
 ok "not an instance root: exit 2" "$RC:$(has "$OUT" 'is not an instance root')" "2:yes"
 bash "$R" --bogus >/dev/null 2>&1; ok "an unknown flag: exit 5" "$?" 5
-HDR="$(sed -n '2,12p' "$R")"
+HDR="$(sed -n '2,16p' "$R")"
 ok "every state is in the header with its exit code" \
    "$(for s in '0 `ℹ️ \*\*Needs you:\*\*`' '1 `Nothing needs you.`' '2 `… not an' '3 `… is not a regular file`' '4 `… queue is off' '`awaiting: false`' '(no file)' 'not yet filled' '5 usage' '`--quiet`' '`_None._`'; do
         grep -q -- "$s" <<<"$HDR" && printf y || printf "[$s]"; done)" yyyyyyyyyyy
@@ -179,6 +179,35 @@ DOUT="$(bash "$R" --instance "$C" --extra "$TMP/dup" 2>&1)"; RC=$?
 ok "an --extra answer the queue already holds prints once, under the queue's id" "$RC:$(rows "$DOUT" | grep -c 'retry?'):$(rows "$DOUT" | grep -c .)" "0:1:$(rows "$OUT" | grep -c .)"
 ok "…and the all-at-once line is unchanged" "$(grep '^All items at once' <<<"$DOUT")" "$(grep '^All items at once' <<<"$OUT")"
 
+echo "== a merge or held row's notes fold into ⚠ N warnings; --verbose prints them =="
+cp "$NYB/fold.md" "$B/.loopd/AWAITING.md"; run
+FOLD="$OUT"
+ok "three warned merge rows, a cleared one and a held one: one line each, no note line" \
+   "$RC:$(rows "$OUT" | grep -c .):$(grep -c '^  ' <<<"$OUT")" "0:6:0"
+ok "…each warned row is followed by the next row" "$(for i in 7 8 9; do grep -A1 "^- #$i " <<<"$OUT" | sed -n 2p | grep -c "^- #$((i + 1)) "; done | tr -d '\n')" 111
+ok "…one literal row: the marker before Recommend:" "$(rows "$OUT" | sed -n 1p)" \
+   '- #7 🔀 **merge** — [A](/projects/p/tasks/a.md) · [r#3](https://github.com/o/r/pull/3) · ⚠ 2 warnings · Recommend: wait — see the warning `mrg 7`'
+ok "…singular at one: the held row" "$(rows "$OUT" | grep -c '^- #11 ⏸ \*\*held\*\* — .* · ⚠ 1 warning · Recommend: wait — merge held$')" 1
+ok "…a row with no warning: note keeps mrg, the marker and its merge command" \
+   "$(grep -c '^- #10 .* · ⚠ 2 warnings · Recommend: mrg — cleared for merge `mrg 10`$' <<<"$OUT"):$(grep -A1 '^- #10 ' <<<"$OUT" | sed -n 2p)" \
+   "1:\`gh pr merge 6 --repo o/r --squash --match-head-commit $MH\`"
+ok "…every row at most 200 characters as shown" "$([ "$(widest "$OUT")" -le 200 ] && echo yes || widest "$OUT")" yes
+ok "…the all-at-once line leaves out every wait row" "$(grep '^All items at once' <<<"$OUT")" 'All items at once, with the recommendations: `mrg 10; prom 12`'
+cp "$NYB/note.md" "$B/.loopd/AWAITING.md"; run
+ok "an answer row's note still prints under it" "$(sed -n 3p <<<"$OUT")" '  > criteria: 1 ✗'
+cp "$NYB/fold.md" "$B/.loopd/AWAITING.md"; run --verbose
+ok "--verbose: the same rows, every folded note under its own row" \
+   "$(rows "$OUT" | grep -c .):$(grep -c '^  > ' <<<"$OUT"):$(grep -A2 '^- #8 ' <<<"$OUT" | sed -n 3p)" \
+   "6:9:  > dependent PR [r#9](https://github.com/o/r/pull/9) will be retargeted"
+ok "…and the folded block is the verbose one less its note lines" "$([ "$(grep -v '^  > ' <<<"$OUT")" = "$FOLD" ] && echo same || echo differ)" same
+ok "--verbose --rows-only is --rows-only: every note, the hash input" \
+   "$(bash "$R" --instance "$B" --verbose --rows-only | cksum):$(bash "$R" --instance "$B" --rows-only | grep -c '^  > ')" "$(bash "$R" --instance "$B" --rows-only | cksum):9"
+ok "--verbose --all-line is --all-line" "$(bash "$R" --instance "$B" --verbose --all-line)" 'mrg 10; prom 12'
+OUT="$(bash "$R" --instance "$B" --verbose --extra "$TMP/empty" 2>&1)"; RC=$?
+ok "--verbose --extra: exit 0, the notes printed" "$RC:$(grep -c '^  > ' <<<"$OUT")" 0:9
+ok "whats-up.sh --verbose carries the verbose block; bare, the folded one" \
+   "$(contig "$(cd "$B" && bash "$SC/whats-up.sh" --verbose 2>&1)" "$(bash "$R" --instance "$B" --verbose)"):$(contig "$(cd "$B" && bash "$SC/whats-up.sh" 2>&1)" "$FOLD")" yes:yes
+
 echo "== the pane parity fixture: write-snapshot.sh and needs-you-block.sh on one AWAITING.md =="
 NP="$(sed -n 's/^const NEEDS_PARITY = //p' "$REPO/plugin/hooks/tests/pane.test.ts")"
 P="$TMP/par"; mkdir -p "$P/.loopd" "$P/projects/alpha/tasks"; echo '{}' > "$P/instance.config.json"; echo '{}' > "$P/.loopd/SNAPSHOT.json"
@@ -230,7 +259,8 @@ ok "…and AWAITING.json's shown is those bytes, rendered untouched" \
 sed -n 's/^const NEEDS_CONTRACT = //p' "$REPO/plugin/hooks/tests/pane.test.ts" | python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin)["shown"])' > "$TMP/pane"
 ok "NEEDS_CONTRACT's shown in plugin/hooks/tests/pane.test.ts, which the pane draws, is those bytes" "$(cmp -s "$TMP/shown" "$TMP/pane" && echo same || echo differ)" same
 cp "$KJ" "$TMP/kj"; bash "$R" --instance "$K" --rows-only >/dev/null 2>&1; bash "$R" --instance "$K" --all-line >/dev/null 2>&1
-ok "--rows-only and --all-line record nothing" "$(cmp -s "$TMP/kj" "$KJ" && echo same || echo differ)" same
+bash "$R" --instance "$K" --verbose >/dev/null 2>&1
+ok "--rows-only, --all-line and --verbose record nothing" "$(cmp -s "$TMP/kj" "$KJ" && echo same || echo differ)" same
 bash "$R" --instance "$K" >/dev/null 2>&1
 ok "the next plain print replaces it: no --extra item, row 9 still out" "$(field "$KJ" shown | grep -c '^- #31 \|^- #9 ')" 0
 rm "$K/projects/p/tasks/n.md"; bash "$R" --instance "$K" >/dev/null 2>&1
@@ -251,6 +281,11 @@ ok "on, a core rendering no older than AWAITING.md: its rendered, exit 0" "$(lin
 ok "…whats-up.sh and the banner print the same stored bytes" \
    "$(contig "$(cd "$B" && bash "$SC/whats-up.sh" 2>&1)" "$(bash "$R" --instance "$B")"):$(banner_fence | sed -n 2p)" "yes:- #2 SENTINEL"
 ok "on, --rows-only: still the bash rows" "$(bash "$R" --instance "$B" --rows-only 2>&1 | grep -c '#2 SENTINEL')" 0
+cp "$J" "$TMP/bj"
+ok "on, --verbose: the bash block with the folded notes, never the stored rendered" \
+   "$(bash "$R" --instance "$B" --verbose 2>&1 | grep -c '#2 SENTINEL'):$(bash "$R" --instance "$B" --verbose 2>&1 | grep -A1 '^- #21 ' | sed -n 2p)" \
+   "0:  > warning: a deploy run is in progress on main; merging now cancels it"
+ok "…and AWAITING.json is left as it was" "$(cmp -s "$TMP/bj" "$J" && echo same || echo differ)" same
 touch -t 202001010000 "$J"
 ok "on, an AWAITING.json older than AWAITING.md: falls back to AWAITING.md" "$(line2)" "$BASH2"
 sentinel bash
