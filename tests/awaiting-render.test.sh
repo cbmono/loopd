@@ -956,7 +956,7 @@ echo
 echo "== a folded merge row's notes and command still reach AWAITING.json, from the row text =="
 FJ="$TMP/foldjson"; inst "$FJ"; : > "$FJ/$AB_AWAITING"
 task "$FJ" task-001-a "Warned" in-review '"x"' ''; task "$FJ" task-002-b "Cleared" in-review '"x"' ''
-PATH="$TMP/notegh:$PATH" bash "$SH" --instance "$FJ" \
+AWAITING_GH_READ=on PATH="$TMP/notegh:$PATH" bash "$SH" --instance "$FJ" \
   --merge "$FJ/projects/demo/tasks/task-001-a.md=[r#1](https://github.com/o/r/pull/1) · head $NH" \
   --merge "$FJ/projects/demo/tasks/task-002-b.md=[r#2](https://github.com/o/r/pull/2) · head $NH" \
   --note "$FJ/projects/demo/tasks/task-001-a.md=##mq2 deploy.yml" --note "$FJ/projects/demo/tasks/task-001-a.md=criteria: 1 ✗" \
