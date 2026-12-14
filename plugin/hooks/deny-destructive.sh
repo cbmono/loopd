@@ -2190,9 +2190,10 @@ EOF
 # they are handed (`_yp_inert`), beside expansion syntax a print-only `sed` or `awk` read (`_yg_reads`), the
 # top-level tick's anchored spawn or resume, whose brief is data (`_tick_spawn_exempt`, task-043), and a
 # single-quoted span on one line, split as `yolo_promote` does (`_yp_stages q`), when nothing outside the spans
-# is more than plain words, redirections and `|` `&` `;`, and each stage is a bare inert word that evaluates
-# no argument (`_yg_data`: no wrapper or path, no `test` `[` `[[` `let` `declare` `typeset`, `git` only as
-# `git commit`, no `printf -v` or numeric format); else the blind split above (task-049).
+# is more than plain words, redirections and `|` `&` `;` with no heredoc (the blind split reads those), and
+# each stage is a bare inert word that evaluates no argument (`_yg_data`: no wrapper or path, no `test` `[`
+# `[[` `let` `declare` `typeset`, `git` only as `git commit`, no `printf -v` or numeric format); else the
+# blind split above (task-049).
 _yg_reads() { # <stage> -> 0 when it is `sed -n <addr>p <file>` or an awk program with no exec, pipe or write
   local w n=0 a='([0-9]+|\$|/[^/]*/)'
   case "$(tokens_of "$1" | head -n1)" in
@@ -2210,8 +2211,10 @@ EOT
   return 1
 }
 _yg_data() { # <command> -> 0 when it is plain outside single-quoted spans and each stage is a bare inert word that evaluates no argument
-  local stage s c ws=$' \t\n'
-  case "$(printf '%s\n' "$1" | sed "s/'[^']*'//g")" in *[!A-Za-z0-9._/+@%,:=~\|\&\;\<\>"$ws"-]*) return 1 ;; esac
+  local stage s c p ws=$' \t\n'
+  p="$(printf '%s\n' "$1" | sed "s/'[^']*'//g")"
+  case "$p" in *[!A-Za-z0-9._/+@%,:=~\|\&\;\<\>"$ws"-]*) return 1 ;; esac
+  case "${p//<<</}" in *'<<'*) return 1 ;; esac
   while IFS= read -r stage; do
     [ -n "${stage// }" ] || continue
     s="${stage//\'/}"

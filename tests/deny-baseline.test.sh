@@ -1522,6 +1522,10 @@ ok "…and a commit message naming the grant flag after a semicolon" \
    "$(se "git commit -m 'docs: stamp; init-bundle.sh --yolo-grant'")" "allow"
 ok "…and a printf of the flag chained to a cd and a cat" \
    "$(se "cd docs && printf '%s\n' 'run init-bundle.sh --yolo-grant | no' > n.md && cat n.md")" "allow"
+ok "a second heredoc on a line, its unquoted body holding the grant in single quotes, is refused" \
+   "$(se "cat <<EOF <<true${NL}EOF${NL}echo '\$($YGR)'${NL}true")" "$G"
+ok "…and one unquoted-delimiter heredoc into an inert reader" \
+   "$(se "head <<EOF > n.md${NL}'\$($YGR)'${NL}EOF")" "$G"
 ok "a git subcommand other than commit is refused" \
    "$(se "git fetch --upload-p='x; $YGR' origin")" "$G"
 ok "the printf double-quoted is refused"       "$(se "printf \"$YGK\n\" > notes.md")" "$G"
