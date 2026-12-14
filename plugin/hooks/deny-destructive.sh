@@ -2013,7 +2013,7 @@ EOF
 # every heredoc body is read, so a commit heredoc chained with `bash tests/…` is refused: send it in its own call.
 # Every inert stage inside a substitution, to its closing parenthesis outside quotes and escapes (`_yp_parens`), is
 # refused when it names either script and the stage that opens it feeds a runner or has no command word; a
-# backtick one, or one holding a `case`, a `$'` or a word-start `#`, runs to the end of the command
+# backtick one, or one holding a `case`, a `$'` or an unquoted `#`, runs to the end of the command
 # (yolo-means-yolo task-014). `_yp_text` drops a heredoc body only when its opener sits outside quotes, `${…}`,
 # `$[…]` and `((…))`, no backslash-newline splits a `$`, `(`, `<` or `#`, its delimiter is plain
 # `[A-Za-z0-9_]`, its terminator appears, no `$` backtick or backslash sits in an unquoted body, and, opened
@@ -2240,7 +2240,7 @@ _yp_parens() { # <stage> <quote state> -> "<opened less closed> <quote state aft
       if (c == "\\") { i++; continue }
       if (q == 2) { if (c == "\"") q = 0; continue }
       if (c == "$" && substr($0, i + 1, 1) == "\047") k = 1
-      if (c == "#" && (i == 1 || substr($0, i - 1, 1) ~ /[ \t]/)) k = 1
+      if (c == "#") k = 1
       if (c == "\047") q = 1; else if (c == "\"") q = 2; else if (c == "(") d++; else if (c == ")") d--
     }
     if ($0 ~ /(^|[^A-Za-z0-9_])case([^A-Za-z0-9_]|$)/) k = 1
