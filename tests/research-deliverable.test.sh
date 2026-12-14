@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# research-deliverable.test.sh — a never-dispatched research task: research-deliverable.sh's predicate and
+# research-deliverable.test.sh — a never-dispatched research task: plugin/scripts/research-deliverable.sh's predicate and
 # grep -c check, the `👉 do` row build-awaiting.sh renders from it (and none where it fails), no
 # dispatch, and answer.sh --done's owner close (loopd-core task-051). ok() compares actual to expected.
 set -uo pipefail
