@@ -327,12 +327,15 @@ PY
   printf '%s' "$q"
 }
 file_refusal() { file_q "$1" "fresh round for $2" "- $(now) fresh round refused $2 · @Q@" "${@:3}"; }
-unknown_seen() { # <uuid> -> `unknown <n>/2` counted (step4-hold.sh), or `unknown Q<n>`: the second in a row files the task's one `do` entry
-  local b k o rc q n
+unknown_seen() { # <uuid> -> `unknown <n>/2` counted (step4-hold.sh) once per tick, or `unknown Q<n>`: the second tick in a row files the task's one `do` entry
+  local b k m e t n st rc q
   b="$(bundle)" || { echo unknown; return 0; }
-  k="${docabs#"$b"/}@${1:0:8}"
-  o="$(bash "$HERE/step4-hold.sh" set unknown "$k" --instance "$b" 2>/dev/null)"; rc=$?
-  [ $rc -eq 3 ] || { n="$(cut -f4 "$b/$AB_STEP4_HOLDS/unknown_$(printf '%s' "$k" | tr -c 'A-Za-z0-9._-' '_')" 2>/dev/null)"; echo "unknown${n:+ $n/2}"; return 0; }
+  k="${docabs#"$b"/}@${1:0:8}"; m="$b/$AB_STEP4_HOLDS/unknown_$(printf '%s' "$k" | tr -c 'A-Za-z0-9._-' '_')"
+  e="$(tick_epoch)"; t=""; st=""
+  [ -f "$m" ] && IFS=$'\t' read -r _ _ t _ st < "$m"
+  if [ -n "$e" ] && [[ "$t" =~ ^[0-9]+$ ]] && [ "$t" -ge "$e" ]; then rc=0; [ "$st" != human ] || rc=3
+  else bash "$HERE/step4-hold.sh" set unknown "$k" --instance "$b" >/dev/null 2>&1; rc=$?; fi
+  [ $rc -eq 3 ] || { n="$(cut -f4 "$m" 2>/dev/null)"; echo "unknown${n:+ $n/2}"; return 0; }
   q="$(grep -oE "session unknown $1 · Q[0-9]+" "$doc" | tail -n 1)"
   if [ -z "$q" ]; then
     q="$(file_q "do: session unknown $1: agent-sessions.sh resumable answered unknown on two ticks in a row for $(basename "$doc"), so the tick neither resumes nor re-dispatches it. Once the session is over, run agent-sessions.sh forget . $1 from the bundle root, then answer done." - \
@@ -496,7 +499,6 @@ case "$mode" in
     sid="$(doc_py field session | tr -d "\"' ")"
     unknown_open "$sid" && { echo "leave session-unknown-open"; exit 1; }
     ans="$(bash "$HERE/agent-sessions.sh" resumable "$doc" 2>/dev/null)"; rc=$?
-    [ "$ans:$rc" = unknown:2 ] || { b="$(bundle)" && bash "$HERE/step4-hold.sh" clear unknown "${docabs#"$b"/}@${sid:0:8}" --instance "$b" >/dev/null 2>&1; }
     case "$ans" in
       fresh\ *) old="${ans#fresh }" ;;
       resume|leave\ *) echo "$ans"; exit 1 ;;

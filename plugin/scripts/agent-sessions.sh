@@ -104,8 +104,8 @@
 #                                                or `done`: `inFlight.tasks` 0, or no `inFlight` key at all, the
 #                                                `children=unread` shape), and no `fresh round for` it pending while
 #                                                a session listed here still runs in its `worktree:`); `leave
-#                                                <why>`; `unknown` (exit 2; 4 the recorded profile is unusable)
-#   agent-sessions.sh stop|logs <session-id> [--instance <root>]
+#                                                <why>`; `unknown` (exit 2; 4 the recorded profile is unusable); any answer but exit 2 clears step4-hold.sh's `unknown` count
+#   agent-sessions.sh stop|logs <session-id>  (stop: [--instance <root>])
 #                                             -> `claude stop|logs <its first field>` under the profile; a
 #                                                `stop` that lands leaves its mark in the ignored
 #                                                .loopd/.sessions/stops/ of the bundle `--instance` is in (none if
@@ -742,6 +742,9 @@ PY
   resumable)
     [ $# -eq 2 ] && [ -f "$2" ] || usage
     sid="$(doc_session "$2")"; [ -n "$sid" ] || { echo "leave no-session"; exit 0; }
+    rd="$2"; trap '[ $? -eq 2 ] || unknown_clear' EXIT
+    unknown_clear() { local r d; r="$(bundle_of "$rd")" && d="$(cd "$(dirname "$rd")" && pwd)/${rd##*/}" \
+      && bash "$here/step4-hold.sh" clear unknown "${d#"$r"/}@${sid:0:8}" --instance "$r" >/dev/null 2>&1; }
     p="$(recorded_profile "$2")"; cur="$(cur_profile)"
     if [ -n "$p" ]; then readable "$p" && p="$(cd "$p" && pwd -P)" || { echo unknown; exit 4; }; fi
     P=(bash "$0" --profile "${p:-$cur}")
@@ -761,7 +764,7 @@ PY
     c="$("${P[@]}" children "$uuid" 2>/dev/null)" || { echo unknown; exit 2; }
     j="${c##* job=}"; c="${c#* children=}"; c="${c%% *}"
     if [ "$c" = unread ]; then
-      python3 - "$row" "$p/jobs" <<'PY' && c=0 && j=done
+      python3 - "$row" "$p/jobs" 2>/dev/null <<'PY' && c=0 && j=done
 import json, os, sys
 r = json.loads(sys.argv[1])
 d = json.load(open(os.path.join(sys.argv[2], str(r.get("id") or r["sessionId"].split("-")[0]), "state.json"), encoding="utf-8"))

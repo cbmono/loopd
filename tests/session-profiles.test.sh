@@ -163,11 +163,11 @@ job() { # <profile> <session> <state> [<inFlight tasks>]: CLI 2.1.345-2.1.346's 
   local f=""; [ -z "${4:-}" ] || f="$(printf ',"inFlight":{"tasks":%s,"queued":1}' "$4")"
   printf '{"sessionId":"%s","state":"%s","cliVersion":"2.1.346","children":null%s}\n' "$2" "$3" "$f" > "$1/jobs/${2%%-*}/state.json"
 }
-SDN="$(u 0000c1c1)"; SJW="$(u 0000c2c2)"; SJB="$(u 0000c3c3)"; SJX="$(u 0000c4c4)"; SUN="$(u 0000c5c5)"
-printf '[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]\n' "$(row "$SA" working "$TMP/wt")" "$(row "$SP" done "$TMP/wt")" "$(row "$SQ" stopped "$TMP/wt")" \
+SDN="$(u 0000c1c1)"; SJW="$(u 0000c2c2)"; SJB="$(u 0000c3c3)"; SJX="$(u 0000c4c4)"; SUN="$(u 0000c5c5)"; SUR="$(u 0000c6c6)"
+printf '[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]\n' "$(row "$SA" working "$TMP/wt")" "$(row "$SP" done "$TMP/wt")" "$(row "$SQ" stopped "$TMP/wt")" \
   "$(row "$SV" done "$TMP/wt")" "$(row "$SC2" done "$TMP/wt")" "$(row "$SU" done "$TMP/wt")" "$(row "$SO" done "$TMP/wt")" "$(row "$SM" blocked "$TMP/wt")" \
-  "$(row "$SDN" done "$TMP/wt")" "$(row "$SJW" stopped "$TMP/wt")" "$(row "$SJB" stopped "$TMP/wt")" "$(row "$SJX" stopped "$TMP/wt")" "$(row "$SUN" stopped "$TMP/wt")" > "$A/rows.json"
-printf '[%s,%s,%s]\n' "$(row "$SN" working "$TMP/wt/t3")" "$(row "$SH" done "$TMP/wt")" "$(row "$SO2" done "$TMP/wt")" > "$Bp/rows.json"
+  "$(row "$SDN" done "$TMP/wt")" "$(row "$SJW" stopped "$TMP/wt")" "$(row "$SJB" stopped "$TMP/wt")" "$(row "$SJX" stopped "$TMP/wt")" "$(row "$SUN" stopped "$TMP/wt")" "$(row "$SUR" stopped "$TMP/wt")" > "$A/rows.json"
+printf '[%s,%s,%s,%s]\n' "$(row "$SN" working "$TMP/wt/t3")" "$(row "$SH" done "$TMP/wt")" "$(row "$SO2" done "$TMP/wt")" "$(row "$SUR" stopped "$TMP/wt")" > "$Bp/rows.json"
 printf '[%s]\n' "$(row "$SP3" done "$TMP/wt")" > "$UP/rows.json"
 for s in "$SP" "$SV" "$SO"; do job "$A" "$s" done 0; done; job "$A" "$SQ" stopped; job "$A" "$SM" blocked 0; job "$A" "$SC2" done 2; job "$UP" "$SP3" done 0
 job "$A" "$SDN" done; job "$A" "$SJW" working 0; job "$A" "$SJB" blocked 0; mkdir -p "$A/jobs/${SJX%%-*}"; echo '{' > "$A/jobs/${SJX%%-*}/state.json"
@@ -242,6 +242,16 @@ ok "AWAITING.md renders it as one do row" "$(grep -F "session unknown $SUN" "$B/
 sed -i.bak "s/\(Q1: do: session unknown $SUN: [^\"]*\)\"/\1 --- done\"/" "$PU" && rm -f "$PU.bak"
 ok "answered and still unknown: no second entry for that session" "$(tk):$(tk):$(uqs)" "unknown Q1:unknown Q1:1"
 ok "an answer other than unknown clears the count" "$(rem "$A" "$SUN"; job "$A" "$SUN" stopped; tk >/dev/null; ls "$B/.loopd/.step4-holds" | grep -c unknown_)" 0
+stopped_task task-025-ur.md "$SUR"; PR2="$T/task-025-ur.md"
+tick() { printf 'timestamp: x\nepoch: %s\n' "$1" > "$B/$AB_LOCK"; }
+tk2() { (cd "$B" && STEP4_HOLD_NOW="$1" bash "$SC/park-session.sh" fresh "$PR2" 2>/dev/null); }
+held() { ls "$B/$AB_STEP4_HOLDS" 2>/dev/null | grep -c "unknown_.*${SUR%%-*}"; }
+tick 1000
+ok "one tick counts an unknown once, however often it asks" "$(tk2 1001):$(tk2 1002):$(tk2 1003)" "unknown 1/2:unknown 1/2:unknown 1/2"
+tick 2000
+ok "…the next tick counts the second and files the entry" "$(tk2 2001):$(grep -c "do: session unknown $SUR" "$PR2")" "unknown Q1:1"
+rm -f "$B/$AB_LOCK"; sed -i.bak "s/\(Q1: do: session unknown $SUR: [^\"]*\)\"/\1 --- done\"/" "$PR2" && rm -f "$PR2.bak"
+ok "a resume answer clears the count, on step 4's path without park-session" "$(held):$(rem "$Bp" "$SUR"; res task-025-ur.md):$(held)" "1:resume:0:0"
 ok "not listed under A: leave gone" "$(res task-016-g.md)" "leave gone:0"
 ok "no new frontmatter reader: session: is read through the one keyed reader" \
    "$(grep -c 'index($0, ENVIRON\["K"\]) == 1' "$SESS"):$(grep -c 'index($0, "session:") == 1' "$SESS")" "1:1"
