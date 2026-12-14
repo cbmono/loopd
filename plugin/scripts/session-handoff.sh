@@ -31,7 +31,8 @@
 #                                human answered the latest hand-off of the task's current session, no note
 #                                delivered it since, and the session has ended. A `qa-reviewer` filer
 #                                (last `* DISPATCH` above the hand-off) gets a fresh round of
-#                                the task's `assignee:`, or `not-owed accepted` on `done`/`accept`
+#                                the task's `assignee:`, or `not-owed accepted` on `done`/`accept`;
+#                                so does a session `agent-sessions.sh resumable` calls `fresh`
 #   session-handoff.sh --evidence <task-doc>...
 #                             -> per open hand-off: `closed <id> Q<n>` (answered `closed on
 #                                evidence: <urls>`, or `closed: transport error, no owner job`
@@ -69,7 +70,7 @@ unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
-usage() { sed -n '7,39p' "$0" >&2; exit 2; }
+usage() { sed -n '7,40p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "session-handoff: python3 is required" >&2; exit 2; }
 
 task=""; tasks=(); jobs=""; owed=0; busy=0; evidence=0; prompt=0
@@ -80,7 +81,7 @@ while [ $# -gt 0 ]; do
     --busy)     busy=1; shift ;;
     --prompt)   prompt=1; busy=prompt; shift ;;
     --evidence) evidence=1; shift ;;
-    -h|--help)  sed -n '3,66p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '3,67p' "$0"; exit 0 ;;
     -*) usage ;;
     *) tasks+=("$1"); shift ;;
   esac
@@ -140,9 +141,9 @@ if [ "$owed" = 1 ]; then
   case "$state" in stopped|done) ;; *) echo "not-owed session-$state"; exit 1 ;; esac
   open="$(bash "$HERE/fold-answers.sh" --list "$task" open_questions 2>/dev/null)" || exit 2
   answered="$(bash "$HERE/fold-answers.sh" --list "$task" answered_questions 2>/dev/null)" || exit 2
-  python3 - "$task" "$sid" "$open" "$answered" "$(fmval assignee)" <<'PY'
-import re, sys
-path, sid, open_q, answered, assignee = sys.argv[1:6]
+  python3 - "$task" "$sid" "$open" "$answered" "$(fmval assignee)" "$HERE" <<'PY'
+import re, subprocess, sys
+path, sid, open_q, answered, assignee, here = sys.argv[1:7]
 notes, last = open(path, encoding="utf-8").read().split("\n"), None
 for i, l in enumerate(notes):
     m = re.search(r"needs handed off ([0-9a-f-]+) · hand-off ([0-9a-f]{8}-[0-9a-f]{8}) · (Q\d+)", l)
@@ -171,6 +172,14 @@ for e in answered.splitlines() + open_q.splitlines():
                 print("session-handoff: no role for hand-off %s" % hid, file=sys.stderr); sys.exit(2)
             if roles[-1] != "qa-reviewer":
                 rnd = "resume"
+                res = subprocess.run(["bash", here + "/agent-sessions.sh", "resumable", path], stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True).stdout.strip()
+                if res.startswith("leave "):
+                    print("not-owed session-" + res[6:]); sys.exit(1)
+                if res.startswith("fresh ") and assignee:
+                    rnd = "dispatch " + assignee
+                elif res != "resume":
+                    print("session-handoff: agent-sessions.sh resumable: %s" % (res or "unknown"), file=sys.stderr); sys.exit(2)
             elif ans.strip() in ("done", "accept"):
                 print("not-owed accepted"); sys.exit(1)
             elif ans.strip() == "closed: transport error, no owner job":

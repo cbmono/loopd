@@ -8,16 +8,19 @@
 #   park-session.sh head <task-doc> [<role>]                 steps 3-4: one `head:` note, the PR head (`none` before a push)
 #   park-session.sh recheck <task-doc>                       step 3: before a round on a task unblocked from a park
 #   park-session.sh note <task-doc>                          the `parked:` note a blocked task renders, if current
+#   park-session.sh fresh <task-doc> [--refused <file>]      step 4, `agent-sessions.sh resumable` says `fresh`: `round <assignee>`,
+#                                                            `worktree:` and `brief:` after one `fresh round for <uuid>` note; `refused Q<n>`,
+#                                                            no spawn, on a second round or (`--refused`: the host's refusal text) a refused spawn
 #
 # Exit 0 done (advance: the answer on stdout) · 1 refused, written nothing (park: out of scope; ready: the gate fails; recheck:
-# re-parked or recorded in-review; note: none) · 2 usage or unknown, written nothing · 3 a write failed. Reasoning: docs/pm-design.md#step-4.
+# re-parked or recorded in-review; note: none; fresh: `leave <why>` or `resume`) · 2 usage or unknown, written nothing · 3 a write failed. Reasoning: docs/pm-design.md#step-4.
 set -uo pipefail
 unset CDPATH
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 . "$HERE/lib/parked-note.sh" || exit 2
 . "$HERE/bundle-paths.sh" || exit 2
-usage() { sed -n '5,10p' "$0" >&2; exit 2; }
+usage() { sed -n '5,13p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "park-session: python3 is required" >&2; exit 2; }
 [ $# -ge 2 ] || usage
 mode="$1"; doc="$2"; shift 2
@@ -252,6 +255,57 @@ round_now() { # <why> — bounded by stall-counter.sh: at maxStallRounds it park
   case $rc in 0) say round "$1 · $out" ;; 1) park_now "$fx" "$sess" "$u" "$s" ;; *) say unknown "stall-counter.sh exit $rc" ;; esac
 }
 
+profile_id() { # <profile dir> -> the first field of the UUID in its path, else 8 hex of its checksum: never the path
+  local id; id="$(grep -oE '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}' <<<"$1" | tail -n 1)"
+  if [ -n "$id" ]; then printf '%s' "${id%%-*}"; else printf '%08x' "$(printf '%s' "$1" | cksum | cut -d' ' -f1)"; fi
+}
+refused_open() { # <bundle> -> `Q<n> <task file>`: an unanswered `dispatch refused:` entry on this task, or a host refusal on any other; 2 unknown
+  local f q
+  while IFS= read -r f; do
+    [ -n "$f" ] || continue
+    q="$(bash "$HERE/fold-answers.sh" --list "$f" open_questions 2>/dev/null)" || return 2
+    q="$(grep -vF ' --- ' <<<"$q" | grep -E '^Q[0-9]+: dispatch refused: ')"
+    [ "$f" -ef "$doc" ] || q="$(grep -vF 'dispatch refused: profile mismatch round' <<<"$q")"
+    [ -z "$q" ] || { printf '%s %s\n' "$(head -n 1 <<<"$q" | cut -d: -f1)" "$(basename "$f")"; return 0; }
+  done <<<"$(grep -lF 'dispatch refused:' "$doc" "$1"/projects/*/tasks/*.md 2>/dev/null)"
+  return 0
+}
+file_refusal() { # <entry after `Q<n>: `> <note> <recommendation> <depth 1> <depth 2> <depth 3> -> Q<n>: entry, block and note in one move
+  local qn q tmp="$(dirname "$doc")/.park-session.$$.md"
+  qn="$( { bash "$HERE/fold-answers.sh" --list "$doc" open_questions; bash "$HERE/fold-answers.sh" --list "$doc" answered_questions
+           sed -n 's/^### \(Q[0-9][0-9]*\)[[:space:]]*$/\1:/p' "$doc"; } 2>/dev/null \
+        | grep -oE '(^|[^A-Za-z0-9])Q[0-9]+:' | grep -oE '[0-9]+' | sort -n | tail -n 1)"
+  q="Q$(( ${qn:-0} + 1 ))"
+  cp -p "$doc" "$tmp" || return 3
+  bash "$HERE/fold-answers.sh" --add "$tmp" "$q: $1" >/dev/null || { rm -f "$tmp"; return 3; }
+  python3 - "$tmp" "$q" "- $(now) $2 · $q" "${@:3}" <<'PY' || { rm -f "$tmp"; return 3; }
+import re, sys
+path, q, note, rec, d1, d2, d3 = sys.argv[1:8]
+src = open(path, encoding="utf-8").read()
+end = src.find("\n---", 3) + 4
+head, lines = src[:end], src[end:].split("\n")
+def append_to(heading, add):
+    at = next((i for i, l in enumerate(lines) if re.match(re.escape(heading) + r"\s*$", l)), None)
+    if at is None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines.extend(["", heading, ""] + add + [""])
+        return
+    e = next((i for i in range(at + 1, len(lines)) if re.match(r"#{1,2}\s", lines[i])), len(lines))
+    while e > at + 1 and not lines[e - 1].strip():
+        e -= 1
+    lines[e:e] = add
+append_to("## Question details", ["", "### " + q, "Recommendation: " + rec, "Options:", "1. " + rec, "Context:",
+    "- Depth 1: " + d1, "- Depth 2: " + d2, "- Depth 3: " + d3])
+append_to("# Notes", [note])
+out = head + "\n".join(lines)
+open(path, "w", encoding="utf-8").write(out if out.endswith("\n") else out + "\n")
+PY
+  [ "$(bash "$HERE/fold-answers.sh" --list "$tmp" open_questions 2>/dev/null | grep -cE "^$q: dispatch refused: ")" = 1 ] \
+    && [ "$(grep -cF " $2 · $q" "$tmp")" = 1 ] && mv -f "$tmp" "$doc" || { rm -f "$tmp"; return 3; }
+  printf '%s' "$q"
+}
+
 case "$mode" in
   park)
     [ $# -eq 2 ] || usage
@@ -374,5 +428,74 @@ case "$mode" in
       fi
     fi
     echo "$last" ;;
+  fresh)
+    refusal=""
+    case $# in 0) ;; 2) [ "$1" = --refused ] && [ -f "$2" ] && [ -r "$2" ] || usage; refusal="$2" ;; *) usage ;; esac
+    st="$(doc_py field status)"; st="${st%% *}"
+    case "$st" in done|cancelled) echo "leave task-$st"; exit 1 ;; esac
+    b="$(bundle)" || { echo "park-session: no bundle root above $(basename "$doc")" >&2; exit 2; }
+    held="$(refused_open "$b")" || { echo "park-session: an open_questions list could not be read — nothing written" >&2; exit 2; }
+    if [ -n "$refusal" ]; then
+      last="$(grep -oE 'fresh round (for|refused) [0-9a-f-]{36}' "$doc" | tail -n 1)"
+      case "$last" in
+        "fresh round for "*) ;;
+        "fresh round refused "*) bash "$HERE/stall-counter.sh" reset "$doc" >/dev/null || exit 3; echo "refused ${held%% *}"; exit 0 ;;
+        *) echo "leave no-fresh-round"; exit 1 ;;
+      esac
+      text="$(tr '\n\t\r' '   ' < "$refusal" | sed "s/\"/'/g; s/\\\\//g; s/ --- / - /g; s/  */ /g; s/^ //; s/ \$//")"
+      case "$text" in
+        *'Reason: [Create Unsafe Agents]'*)
+          which='auto-mode classifier (Reason: [Create Unsafe Agents])'
+          remedy='check the spawn asked for --permission-mode auto, this step'"'"'s form: a spawn that asks for a permission-bypass agent is what the classifier refuses, and an installed plugin older than 3.3 still asks for one (claude plugin update, then restart). Never leave auto mode for it' ;;
+        *'Workspace not trusted'*)
+          which='workspace trust (Workspace not trusted)'
+          remedy='run claude once, interactively, in the product repo'"'"'s MAIN clone and accept the trust prompt; it covers every worktree of that clone' ;;
+        *) which="unrecognised, verbatim: $text"; remedy='unknown, read the refusal text' ;;
+      esac
+      q="$(file_refusal "dispatch refused: $which. The host denied this tick permission to spawn an agent. Remedy: $remedy. Cleared by the next spawn that succeeds." \
+            "fresh round refused ${last##* }" done \
+            "The host refused the fresh round of this task that replaces session ${last##* }, which was recorded under another Claude profile." \
+            "Apply the remedy in the entry, then answer done: the next tick dispatches the fresh round again." \
+            "The task keeps its status, and no fresh round is tried on any task while this entry is open.")" || exit 3
+      bash "$HERE/stall-counter.sh" reset "$doc" >/dev/null || exit 3
+      echo "refused $q"; exit 0
+    fi
+    [ -z "$held" ] || { echo "leave dispatch-refused-open ${held% *} on ${held#* }"; exit 1; }
+    ans="$(bash "$HERE/agent-sessions.sh" resumable "$doc" 2>/dev/null)"; rc=$?
+    case "$ans" in
+      fresh\ *) old="${ans#fresh }" ;;
+      resume|leave\ *) echo "$ans"; exit 1 ;;
+      *) echo "park-session: agent-sessions.sh resumable exit $rc — unknown, nothing written" >&2; exit 2 ;;
+    esac
+    role="$(doc_py field assignee | tr -d "\"' ")"
+    [[ "$role" =~ ^[a-z][a-z0-9-]*$ ]] || { echo "park-session: no role to dispatch (assignee:)" >&2; exit 2; }
+    wt="$(doc_py field worktree | sed 's/[[:space:]]*#.*$//' | tr -d "\"'")"
+    [ -n "$wt" ] && [ -d "$wt" ] || { echo "park-session: worktree absent: ${wt:-none recorded}" >&2; exit 2; }
+    br="$(doc_py field branch | tr -d "\"' ")"
+    p="$(the_pr)" || { echo "park-session: the PR could not be read — nothing written" >&2; exit 2; }
+    if [ -n "$p" ]; then
+      read -r u s _ <<<"$p"
+      pr="Pull request: $u ($s). Push to branch $br: never a new branch, never gh pr create."
+    else
+      doc_py pr-empty || { echo "leave pr-not-open"; exit 1; }
+      pr="No pull request is open from branch $br: push to that branch and open the one pull request from it, never from a new branch."
+    fi
+    pa="$(profile_id "$(bash "$HERE/agent-sessions.sh" profile-of "$b" "$old" 2>/dev/null)")"
+    pb="$(profile_id "$(bash "$HERE/agent-sessions.sh" profile 2>/dev/null)")"
+    out="$(bash "$HERE/stall-counter.sh" record "$doc" --blocker 'profile mismatch round' 2>/dev/null)"; rc=$?
+    case $rc in 0|1) ;; 3) exit 3 ;; *) echo "park-session: stall-counter.sh exit $rc — unknown" >&2; exit 2 ;; esac
+    if [ "$(sed -nE 's/^[A-Z]+ +stall ([0-9]+)\/.*$/\1/p' <<<"$out")" = 1 ]; then
+      write - "- $(now) fresh round for $old · recorded under profile $pa, this tick runs under $pb"
+      echo "round $role"
+      echo "worktree: $wt"
+      echo "brief: This is a fresh round of the same task and the same pull request. The prior round ran as session $old under another Claude profile and cannot be resumed here: start from the task document, its # Notes and this worktree as that round left them. $pr"
+      exit 0
+    fi
+    q="$(file_refusal "dispatch refused: profile mismatch round (session ${old%%-*} under profile $pa, this tick under $pb). Its one fresh round is spent, so the tick spawned no second one. Remedy: run the tick under profile $pa; or run agent-sessions.sh forget . $old from the bundle root, and the session reads gone here." \
+          "fresh round not spawned for $old" "run the tick under profile $pa" \
+          "Session ${old%%-*} of this task was recorded under profile $pa and this tick runs under $pb, so the tick cannot resume it." \
+          "One fresh round already replaced a session of this task for that reason; a second is the owner's call, since each one starts without the prior round's context." \
+          "Running the tick under profile $pa resumes it as usual. Forgetting the record makes the session read gone here: step 4 then advances a draft or parks the task.")" || exit 3
+    echo "refused $q" ;;
   *) usage ;;
 esac

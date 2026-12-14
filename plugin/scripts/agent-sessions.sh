@@ -96,7 +96,15 @@
 #   agent-sessions.sh profile-of <bundle-root> <session-id>
 #                                             -> its recorded profile, or nothing
 #   agent-sessions.sh profiles <bundle-root>  -> each usable recorded profile but this one
-#   agent-sessions.sh stop|logs <session-id>  -> `claude stop|logs <its first field>` under the profile
+#   agent-sessions.sh resumable <task-doc>   -> may step 4 resume its `session:` here: `resume` (`done` or
+#                                                `stopped` under this profile); `fresh <uuid>` (under
+#                                                another usable profile: `done`, or `stopped` by the tick
+#                                                (a `stop` mark, or `# Notes` name the stop), no live worker,
+#                                                no child in flight, no `fresh round for` it pending); `leave
+#                                                <why>`; `unknown` (exit 2; 4 the recorded profile is unusable)
+#   agent-sessions.sh stop|logs <session-id>  -> `claude stop|logs <its first field>` under the profile; a
+#                                                `stop` that lands, run inside a bundle, leaves its mark in
+#                                                that bundle's ignored .loopd/.sessions/stops/
 #   [--profile <dir> | --profile-of <task-doc|lock>] <mode> …
 #                                             -> every mode reads, and `stop` stops, under that
 #                                                profile, or the one recorded for the file's
@@ -117,7 +125,7 @@
 set -uo pipefail
 unset CDPATH
 
-usage() { sed -n '3,112p' "$0" >&2; exit 2; }
+usage() { sed -n '3,120p' "$0" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 
 here="$(dirname "${BASH_SOURCE[0]:-$0}")"
@@ -153,10 +161,13 @@ profile_for() { # <bundle-root> <session-id> -> the profile this clone recorded 
   case "$f" in ''|*$'\n'*) return 0 ;; esac
   head -n1 "$f" 2>/dev/null
 }
+doc_session() { # <task-doc|lock> -> its `session:`, or nothing
+  awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit }
+       index($0, "session:") == 1 { sub(/^session:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, ""); gsub(/["\047 ]/, ""); print; exit }' "$1" 2>/dev/null
+}
 recorded_profile() { # <task-doc|lock> -> the profile recorded for its `session:`, or nothing
   local r s; r="$(bundle_of "$1")" || return 0
-  s="$(awk 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit }
-       index($0, "session:") == 1 { sub(/^session:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, ""); gsub(/["\047 ]/, ""); print; exit }' "$1" 2>/dev/null)"
+  s="$(doc_session "$1")"
   [ -z "$s" ] || profile_for "$r" "$s"
 }
 recorded_sessions() { # <bundle-root> -> `<session> TAB <file>` per task, and the tick lock, recording one
@@ -717,6 +728,34 @@ PY
     esac
     ;;
 
+  resumable)
+    [ $# -eq 2 ] && [ -f "$2" ] || usage
+    sid="$(doc_session "$2")"; [ -n "$sid" ] || { echo "leave no-session"; exit 0; }
+    p="$(recorded_profile "$2")"; cur="$(cur_profile)"
+    if [ -n "$p" ]; then readable "$p" && p="$(cd "$p" && pwd -P)" || { echo unknown; exit 4; }; fi
+    P=(bash "$0" --profile "${p:-$cur}")
+    row="$("${P[@]}" row "$sid" 2>/dev/null)"; rc=$?
+    case $rc in 0) ;; 3) echo "leave gone"; exit 0 ;; *) echo unknown; exit 2 ;; esac
+    read -r st uuid <<<"$(python3 -c 'import json, sys; r = json.loads(sys.argv[1]); print(r.get("state") or r.get("status") or "working", r["sessionId"])' "$row" 2>/dev/null)"
+    [ -n "${uuid:-}" ] || { echo unknown; exit 2; }
+    case "$st" in done|stopped) ;; *) echo "leave ${st//[^A-Za-z0-9_-]/}"; exit 0 ;; esac
+    [ -n "$p" ] && [ "$p" != "$cur" ] || { echo resume; exit 0; }
+    short="${uuid%%-*}"
+    r="$(bundle_of "$2")" && s="$(store_of "$r")" || s=""
+    [ "$st" = done ] || [ -f "${s%/*}/stops/$short" ] \
+      || grep -qE "(needs handed off|round interrupted|stalled stop|prompt stall stop|resume stalled:) $short" "$2" \
+      || { echo "leave stopped-by-no-tick-stop"; exit 0; }
+    "${P[@]}" worker "$uuid" >/dev/null 2>&1; rc=$?
+    case $rc in 1) ;; 0) echo "leave worker-live"; exit 0 ;; *) echo unknown; exit 2 ;; esac
+    c="$("${P[@]}" children "$uuid" 2>/dev/null)" || { echo unknown; exit 2; }
+    c="${c#* children=}"; c="${c%% *}"
+    case "$c" in 0) ;; ''|*[!0-9]*) echo unknown; exit 2 ;; *) echo "leave children-in-flight"; exit 0 ;; esac
+    case "$(grep -oE "fresh round (for|refused) $short" "$2" | tail -n 1)" in
+      "fresh round for "*) echo "leave fresh-round-pending"; exit 0 ;;
+    esac
+    echo "fresh $uuid"
+    ;;
+
   profiles)
     [ $# -eq 2 ] && [ -d "$2" ] || usage
     s="$(store_of "$2")" || exit 2
@@ -727,7 +766,14 @@ PY
     exit 0
     ;;
 
-  stop|logs) [ $# -eq 2 ] || usage; command -v claude >/dev/null 2>&1 || exit 2; claude "$1" "${2%%-*}" </dev/null ;;
+  stop|logs)
+    [ $# -eq 2 ] || usage; command -v claude >/dev/null 2>&1 || exit 2
+    claude "$1" "${2%%-*}" </dev/null; rc=$?
+    if [ "$1" = stop ] && [ $rc -eq 0 ] && sid_ok "$2" && r="$(bundle_of "$PWD/.")" && s="$(store_of "$r")"; then
+      mkdir -p "${s%/*}/stops" 2>/dev/null && { [ -f "${s%/*}/.gitignore" ] || printf '*\n' > "${s%/*}/.gitignore"; } \
+        && : > "${s%/*}/stops/${2%%-*}"
+    fi
+    exit $rc ;;
 
   # An Agent-tool subagent runs inside a session, so `claude agents` never lists it; its
   # transcript (<project dir>/<session>/subagents/agent-<id>.jsonl, a Claude Code internal)
@@ -793,6 +839,6 @@ PY
     exit 0
     ;;
 
-  -h|--help) sed -n '3,100p' "$0"; exit 0 ;;
+  -h|--help) sed -n '3,108p' "$0"; exit 0 ;;
   *) usage ;;
 esac

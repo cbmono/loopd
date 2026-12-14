@@ -5,7 +5,8 @@
 # from the bundle root, one task per call.
 #   interrupted-round.sh <task-doc>  -> `woke <uuid>` | `resumed <uuid>` (the tagged note written)
 #     | `escalated` (stall-counter.sh at maxStallRounds, absent ⇒ 2) | `not-owed <why>` (exit 1)
-# Exit 0 · 1 not owed · 2 unknown, nothing launched (a non-zero `full`, another profile, no
+#     | `fresh <uuid>` (exit 1: `agent-sessions.sh resumable`'s answer, another profile's session)
+# Exit 0 · 1 not owed · 2 unknown, nothing launched (a non-zero `full`, `resumable` unknown, no
 # worktree) · 3 a write failed, or the resume launched with its id unread (task `blocked`).
 # Reasoning: docs/pm-design.md#step-4. Verified by tests/session-handoff.test.sh.
 set -uo pipefail
@@ -14,7 +15,7 @@ unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 SESS="$HERE/agent-sessions.sh"
 MSG="The tick stopped this session: its round ended on a Claude API or network error. Carry on with this task where it stopped."
-[ $# -eq 1 ] || { sed -n '6,7p' "$0" >&2; exit 2; }
+[ $# -eq 1 ] || { sed -n '6,8p' "$0" >&2; exit 2; }
 task="$1"; root="$PWD"
 [ -f "$task" ] && [ -r "$task" ] || { echo "interrupted-round: no readable task document: $task" >&2; exit 2; }
 now() { date -u +%Y-%m-%dT%H:%M:%SZ; }
@@ -73,9 +74,13 @@ case "$status" in done|cancelled|blocked) echo "not-owed task-$status"; exit 1 ;
 state="$(bash "$SESS" state "$sid" 2>/dev/null)" || exit 2
 case "$state" in stopped|done) ;; *) echo "not-owed session-$state"; exit 1 ;; esac
 [ -d "$wt" ] || { echo "interrupted-round: no worktree: $wt" >&2; exit 2; }
-pof="$(bash "$SESS" profile-of "$root" "$sid" 2>/dev/null)"
-[ -z "$pof" ] || [ "$pof" = "$(bash "$SESS" profile 2>/dev/null)" ] \
-  || { echo "interrupted-round: $sid was recorded under another profile" >&2; exit 2; }
+res="$(bash "$SESS" resumable "$task" 2>/dev/null)"
+case "$res" in
+  resume) ;;
+  fresh\ *) echo "$res"; exit 1 ;;
+  leave\ *) echo "not-owed session-${res#leave }"; exit 1 ;;
+  *) echo "interrupted-round: $sid is not resumable here: unknown" >&2; exit 2 ;;
+esac
 full="$(bash "$SESS" full "$sid" 2>/dev/null)" || exit 2
 bash "$HERE/stall-counter.sh" record "$task" --blocker transport >/dev/null
 case $? in
