@@ -328,11 +328,11 @@ PY
 }
 file_refusal() { file_q "$1" "fresh round for $2" "- $(now) fresh round refused $2 · @Q@" "${@:3}"; }
 unknown_seen() { # <uuid> -> `unknown <n>/2` counted (step4-hold.sh), or `unknown Q<n>`: the second in a row files the task's one `do` entry
-  local b k o rc q
+  local b k o rc q n
   b="$(bundle)" || { echo unknown; return 0; }
   k="${docabs#"$b"/}@${1:0:8}"
   o="$(bash "$HERE/step4-hold.sh" set unknown "$k" --instance "$b" 2>/dev/null)"; rc=$?
-  [ $rc -eq 3 ] || { echo "unknown $(cut -f4 "$b/$AB_STEP4_HOLDS/unknown_$(printf '%s' "$k" | tr -c 'A-Za-z0-9._-' '_')" 2>/dev/null)/2"; return 0; }
+  [ $rc -eq 3 ] || { n="$(cut -f4 "$b/$AB_STEP4_HOLDS/unknown_$(printf '%s' "$k" | tr -c 'A-Za-z0-9._-' '_')" 2>/dev/null)"; echo "unknown${n:+ $n/2}"; return 0; }
   q="$(grep -oE "session unknown $1 · Q[0-9]+" "$doc" | tail -n 1)"
   if [ -z "$q" ]; then
     q="$(file_q "do: session unknown $1: agent-sessions.sh resumable answered unknown on two ticks in a row for $(basename "$doc"), so the tick neither resumes nor re-dispatches it. Once the session is over, run agent-sessions.sh forget . $1 from the bundle root, then answer done." - \
