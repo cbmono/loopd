@@ -151,7 +151,7 @@ Skip another owner's project: core gate 3.
 
    **Exit 0** prints `owed <uuid> <id>`, `round: …`, `answer: <text>` and `tag: for hand-off <id>`; every delivery note below is `<verb> <uuid> ` followed by that line's text after `tag: `, copied, never composed. The latest hand-off names the
    task's `session:`, its `Q<n>: do:` entry is answered, no `woke`/`resumed`/`dispatched … for hand-off <id>` note follows it,
-   and the session is `stopped` or `done`. **`round: dispatch <role>` means a `qa-reviewer` filed it, and a checker writes no code — never resume it: dispatch a fresh `loopd:<role>` round as step 3 spawns it, its brief carrying the answer verbatim, the `.loopd/.handoffs/<id>.txt` path and the PR's QA verdict comment URL, and write `dispatched <uuid> ` followed by the `tag:` line's text after `tag: ` under `# Notes` — or, when its id is unresolved, step 3's `spawned; session id unresolved` note, which `--owed` reads the same way.** A `fresh:` line: the fresh round below, this answer in its brief, then the same note. On `round: resume`, resume it by the three calls below with the message
+   and the session is `stopped` or `done`. **`round: dispatch <role>` means a `qa-reviewer` filed it, and a checker writes no code — never resume it: dispatch a fresh `loopd:<role>` round as step 3 spawns it, its brief carrying the answer verbatim, the `.loopd/.handoffs/<id>.txt` path and the PR's QA verdict comment URL, and write `dispatched <uuid> ` followed by the `tag:` line's text after `tag: ` under `# Notes` — or, when its id is unresolved, step 3's `spawned; session id unresolved` note, which `--owed` reads the same way.** A `fresh:` line: the fresh round below, then the same note. On `round: resume`, resume it by the three calls below with the message
    `The human finished hand-off <id>: <text>. Carry on with this task.`, read the id back with
    `resume-id`, and write `woke <uuid> ` / `resumed <uuid> ` followed by the `tag:` line's text after `tag: ` — **the tagged note is written in place of the bare `woke`/`resumed` note the calls below write, never beside it**. That note, or the `resume launched` one
    below, is what makes the next tick answer `not-owed already-resumed`; a bare `woke`/`resumed` note does not. **Exit 1** (`not-owed <why>`, `accepted` for a QA hand-off answered exactly `done` or `accept`, `chore` for an answered chore) — nothing to send. **Exit 2** — no `* DISPATCH` role above the hand-off: unknown, change nothing. A
@@ -171,7 +171,7 @@ Skip another owner's project: core gate 3.
    **An interrupted round is resumed in the same tick**: for each task whose newest `round interrupted` note names its `session:`, run
    `${CLAUDE_PLUGIN_ROOT}/scripts/interrupted-round.sh <task-path>` — it counts the interruption (`--blocker transport`), resumes once
    with the tagged note, or prints `escalated` at `maxStallRounds` (absent ⇒ 2). Exit 1 changes nothing (a `qa-reviewer` round re-runs
-   through `review-next.sh`; `fresh <uuid>`: as below); 2 is unknown; 3 is a 🔴 item.
+   through `review-next.sh`; `fresh`: below); 2 is unknown; 3 is a 🔴 item.
 
    **Save the session listing once, after the stop and resume sweep above** —
    `${CLAUDE_PLUGIN_ROOT}/scripts/agent-sessions.sh save <bundle root>` writes one `claude agents`
@@ -208,9 +208,9 @@ Skip another owner's project: core gate 3.
    `${CLAUDE_PLUGIN_ROOT}/scripts/agent-sessions.sh full <the recorded session>`, then
    `${CLAUDE_PLUGIN_ROOT}/scripts/control.sh round <the UUID full printed>`, then
    `cd <worktree> && claude --bg --resume <the UUID full printed> '<the message>'`**, and nothing else.
-   **Never resume a session recorded under another profile**: before the three calls run `agent-sessions.sh resumable <task-doc>`; only `resume` goes on. `fresh <uuid>`: `park-session.sh fresh <task-doc>` — `ready` as below; `round <role>`: spawn ONE round as step 3 does, its `brief:` line and the resume's message in the brief; a refused spawn: `--refused <file>` holding step 3's `dispatch refused:` entry. Another `resumable` answer: a 🔴 item naming it.
-   `round` restarts the role session's `maxAgentMinutes` clock and repeat counter; a no-op on an unarmed bundle, and it leaves a `halt` or `gate` on that id standing until `control.sh clear`.
-   The resume takes nothing else: the session keeps its agent, model, effort, permission mode and add-dir, and passing any of them starts a COPY under a new id. `full` runs on every recorded value, so a `session:` holding the short id is resolved before any resume. **`--resume` takes the FULL session id, never the
+   **Never resume a session recorded under another profile**: before the three calls run `agent-sessions.sh resumable <task-doc>`; only `resume` goes on. `fresh <uuid>`: `park-session.sh fresh <task-doc>` — `ready` as below, or ONE `round <role>`, its `brief:` line plus the resume's message; a refused spawn: `--refused <file>` holding step 3's `dispatch refused:` entry. Else a 🔴 item naming it.
+   `round` restarts the role session's `maxAgentMinutes` clock and repeat counter; a no-op on an unarmed bundle, it leaves a `halt` or `gate` on that id standing until `control.sh clear`.
+   The resume takes nothing else: passing its agent, model, effort, permission mode or add-dir starts a COPY under a new id. `full` runs on every recorded value, resolving a short `session:` before any resume. **`--resume` takes the FULL session id, never the
    short one**. **A non-zero `full` is neither a resume nor a re-dispatch**: exit 1
    (more than one match) or 2 (none, or unknown) on an `in-progress` task runs
    `${CLAUDE_PLUGIN_ROOT}/scripts/park-session.sh advance <task-doc>`, which answers

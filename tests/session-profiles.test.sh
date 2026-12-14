@@ -317,6 +317,7 @@ ok "step 4's foreign-profile rule names resumable" "$(grep -cF 'agent-sessions.s
 ok "…the fresh round" "$(grep -cF 'park-session.sh fresh <task-doc>' "$S4")" 1
 ok "…the refused-spawn entry" "$(grep -cF -- '--refused' "$S4")" 1
 ok "…and sends the hand-off's fresh round the same way" "$(grep -cF 'A `fresh:` line: the fresh round below' "$S4")" 1
+ok "…and reports any other answer" "$(grep -cF 'Else a 🔴 item naming it.' "$S4")" 1
 rm -f "$T"/task-01[0-9]-*.md "$TMP/bin/gh"
 
 echo "== the tick: spawned under A, read from B, stopped under A at the bound =="
