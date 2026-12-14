@@ -33,6 +33,8 @@ TRANSITIONS: frozenset[tuple[str, str]] = frozenset(
         ("in-progress", "in-review"),
         ("in-review", "in-progress"),
         ("in-review", "done"),
+        ("ready", "done"),
+        ("in-progress", "done"),
         *((s, "blocked") for s in ACTIVE),
         *(("blocked", s) for s in ACTIVE[1:]),
         *((s, "cancelled") for s in STATUSES if s not in TERMINAL),

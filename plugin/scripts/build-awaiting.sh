@@ -595,6 +595,20 @@ $(entries "$1" depends_on || true)
 EOF
 }
 
+# A never-dispatched research task research-deliverable.sh clears: one `👉 do` row to start or close it.
+research_row() { # <file> <rel> <title> <status>
+  local v ask rec=""
+  v="$(bash "$HERE/research-deliverable.sh" "$1" 2>/dev/null | sed -n 1p)" || return 0
+  ask="review the deliverable and close it"; [ "$4" != ready ] || ask="start it, or $ask"
+  case "$v" in
+    complete) ask="deliverable looks complete: review it, then close"; rec=" (recommended: close — every criterion passes)" ;;
+    incomplete) rec=" (recommended: start — a criterion still fails)"; [ "$4" = ready ] || rec=" (recommended: finish it — a criterion still fails)" ;;
+    unchecked) ;;
+    *) return 0 ;;
+  esac
+  add "👉" do research "$3" "$2" "$ask; close: \`answer.sh --done ${2#/}\`$rec"
+}
+
 # A session whose recorded profile this clone cannot use reads unknown for good: forgetting the
 # record, from the bundle root, is the owner's one way out (SCHEMA.md → `session:`).
 profile_row() { # <task> <rel> <title>
@@ -659,6 +673,7 @@ for pm in "$inst"/projects/*/project.md; do
     add "📥" inputs "" "$(title_of "$pm")" "${pm#"$inst"}" \
       "add your files to \`projects/$slug/sources/\` — the next tick releases it and refines from them · no files after all ⇒ set \`inputs: now\` in project.md"
   fi
+  pkind="$(fmfirst "$pm" kind | tr -d "\"' ")"
   cur_yolo=0; [ "$(fmfirst "$pm" autonomy | tr -d "\"'" | sed 's/[[:space:]]*$//')" = yolo ] && cur_yolo=1
   cur_design=""; [ -f "$(dirname "$pm")/design.md" ] && cur_design="${pm%project.md}design.md" && cur_design="${cur_design#"$inst"}"
 
@@ -741,6 +756,9 @@ EOF
         add "⛔" unblock "" "$t" "$rel" "${pk:-${trail:-$DEF_UNBLOCK}}" ;;
     esac
     [ "$st" != ready ] || held_deps "$f" "$rel" "$t"
+    case "$st" in ready|in-progress|in-review)
+      tk="$(fmfirst "$f" kind | tr -d "\"' ")"; [ "${tk:-$pkind}" != research ] || research_row "$f" "$rel" "$t" "$st" ;;
+    esac
   done
   cur_grant=""
 

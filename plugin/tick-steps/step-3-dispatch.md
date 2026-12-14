@@ -5,7 +5,8 @@ it on its `steps:` line (`project-manager.md` → "Step files"). Every rule in t
 prompt still binds here — both authority gates, the ownership gate, the UNKNOWN rule.
 
 3. **Dispatch `ready → in-progress`.** **Build tasks only.** Skip any `kind: research`
-   task entirely here — those are human-driven; never spawn an agent for them.
+   task entirely here — those are human-driven; never spawn an agent for them; it has an
+   owner row; write no log line for it.
 
    **One agent per task, and a resume only for that task's next round.** The rule is
    stated once, in `CONVENTIONS.md` → "A subagent works ONE task":

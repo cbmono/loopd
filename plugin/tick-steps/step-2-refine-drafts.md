@@ -47,7 +47,8 @@ Skip another owner's project: core gate 3.
    rules** — its `CLAUDE.md` and `.claude/rules/` — and follow them: never ask for a test
    the repo says a change of that kind does not carry.
    For **`kind: research`** instead turn the project's `deliverables` into concrete,
-   reviewable `acceptance_criteria` — no `target_repo`, no code `assignee`. **Before you
+   reviewable `acceptance_criteria` — no `target_repo`, no code `assignee`; write each
+   checkable one as `` `grep -c <pattern> deliverables/<file>` prints <N> `` (D241). **Before you
    write any `open_questions` entry**, run
    `${CLAUDE_PLUGIN_ROOT}/scripts/service-doc.sh <task-doc>` and
    `${CLAUDE_PLUGIN_ROOT}/scripts/kb-select.sh <task-doc>` on the draft and read what they name: a
