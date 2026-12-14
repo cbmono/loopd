@@ -194,6 +194,9 @@ ok "blocked under A: leave, the hand-off path's" "$(res task-010-m.md)" "leave b
 (cd "$B" && bash "$SESS" stop "$SM" >/dev/null 2>&1)
 ok "stopped through agent-sessions.sh stop, by its ignored mark: fresh" \
    "$(res task-010-m.md):$(command git -C "$B" check-ignore -q ".loopd/.sessions/stops/${SM%%-*}"; echo $?)" "fresh $SM:0:0"
+printf '* 2026-12-13T11:05:00Z round interrupted %s · transport error\n' "$SQ" >> "$T/task-012-q.md"
+ok "interrupted-round.sh hands the fresh answer back, counting and launching nothing" \
+   "$( (cd "$B" && bash "$SC/interrupted-round.sh" "$T/task-012-q.md" 2>/dev/null; echo "rc=$?") | paste -sd' ' -):$(grep -c '^stall_count:' "$T/task-012-q.md")" "fresh $SQ rc=1:0"
 ok "a live worker under A: leave" "$(res task-013-v.md)" "leave worker-live:0"
 ok "a child in flight under A: leave" "$(res task-014-c.md)" "leave children-in-flight:0"
 ok "no job record to count children from: unknown, exit 2" "$(res task-015-u.md)" "unknown:2"

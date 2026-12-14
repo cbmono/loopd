@@ -1036,6 +1036,34 @@ absent) included. After the owner unblocks a parked task with a recorded draft, 
 that `pr:` is the expected state, which `check-dispatch.sh` reads as exit 4 until the round
 records it.
 
+**A session another profile holds gets one fresh round, never a resume** (loopd-core/task-052).
+A launcher that rotates Claude profiles left three tasks `in-progress` or `in-review` for more
+than ten ticks: each session was readable under its recorded profile (`done` or `stopped`), the
+tick ran under another, the rule said only "never resume it", and nothing reached `AWAITING.md`.
+Resuming under the recorded profile was rejected: that round would run on the account the
+launcher rotated away from. So every resume in step 4 first asks
+`agent-sessions.sh resumable <task-doc>`:
+
+| Answer | When |
+|---|---|
+| `resume` | `done` or `stopped`, under this profile or with no record |
+| `fresh <uuid>` | under another usable profile: `done`, or `stopped` by the tick (its `stop` left a mark in `.loopd/.sessions/stops/`, or a hand-off, interrupted-round or stalled-stop note names it); `worker` finds no live process; the job record counts no child in flight; no `fresh round for` note is pending for it |
+| `leave <why>` | anything else that was read: `working`, `blocked` (the hand-off path), `gone`, a human's stop, a live worker, a child in flight, a pending fresh round |
+| `unknown` | a read failed (exit 2), or the recorded profile is not usable here (exit 4, the `forget` row) |
+
+On `fresh`, `park-session.sh fresh <task-doc>` counts the round with `stall-counter.sh record
+--blocker 'profile mismatch round'`. A count of 1 writes `fresh round for <uuid>` under
+`# Notes` before any spawn and prints the round: the `assignee:`, the recorded worktree and a
+`brief:` line naming the prior session and the PR (`pr:`, else the newest open one from
+`branch:`), push to that branch, no new branch, no `gh pr create`. The note with no newer
+`session:` is what refuses a second spawn when a tick died between the spawn and the write.
+Any other count spawns nothing and files `Q<n>: dispatch refused: profile mismatch round …`,
+the owner's entry, with profiles named by short id only (D106). A spawn the host refuses
+(workspace trust under this profile) is `park-session.sh fresh <task-doc> --refused <file>`:
+step 3's `dispatch refused:` entry on that task, its status kept, the count given back, and
+no fresh round on any task while a host refusal is open in the bundle. `build-awaiting.sh`
+renders both entries with no new code.
+
 **Why a recorded `blocked` is the tick's, and an unrecorded one is not.** Measured
 2026-10-15 on CLI 2.1.296: a session whose turn ended normally, with a final message
 addressed to the human, is also `blocked` — its job record (`~/.claude/jobs/<id>/state.json`)
