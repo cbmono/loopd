@@ -239,6 +239,19 @@ bash "$R" --instance "$B" > "$TMP/got" 2>&1; rc=$?
 ok "needs-you-block.sh prints contract.json's rendered, byte for byte" "$rc:$(cmp -s "$TMP/want" "$TMP/got" && echo same || echo differ)" "0:same"
 sed -n 's/^const NEEDS_CONTRACT = //p' "$REPO/plugin/hooks/tests/pane.test.ts" | python3 -c 'import json, sys; sys.stdout.write(json.load(sys.stdin)["rendered"])' > "$TMP/pane"
 ok "NEEDS_CONTRACT in plugin/hooks/tests/pane.test.ts, which the pane draws, is those bytes" "$(cmp -s "$TMP/want" "$TMP/pane" && echo same || echo differ)" same
+kinds() { python3 -c 'import ast, sys
+ts = open(sys.argv[1], encoding="utf-8").read().split("\n")
+i = ts.index("for (const [kind, id, ask, recommendation, reply] of [") + 1
+pane = []
+while not ts[i].startswith("] as const"):
+    pane.append(tuple(ast.literal_eval(ts[i].strip().rstrip(","))))
+    i += 1
+py = next(ast.literal_eval(n.value) for n in ast.parse(open(sys.argv[2], encoding="utf-8").read()).body
+          if isinstance(n, ast.Assign) and getattr(n.targets[0], "id", "") == "KINDS")
+print(("same" if pane == py else "differ") + ":" + str(len(pane)))' "$1" "$REPO/tests/core/test_awaiting.py" 2>&1; }
+ok "pane.test.ts's kinds table is KINDS in tests/core/test_awaiting.py, row for row" "$(kinds "$REPO/plugin/hooks/tests/pane.test.ts")" same:5
+sed "s/^  \['prom', 10, 'refined',/  ['prom', 10, 'refined · stale',/" "$REPO/plugin/hooks/tests/pane.test.ts" > "$TMP/pane.ts"
+ok "…a drifted row in that table is caught" "$(kinds "$TMP/pane.ts")" differ:5
 BLK="$(cat "$TMP/want")"
 ok "whats-up.sh carries those bytes" "$(contig "$(cd "$B" && bash "$SC/whats-up.sh" 2>&1)" "$BLK")" yes
 ok "the banner's model fence is those bytes" "$([ "$(banner_fence)" = "$BLK" ] && echo same || echo differ)" same

@@ -16,6 +16,10 @@ name: Tests (deep)
 # named SKIP — "skipped: plugin eval unavailable — …" — which is the visible-gap behaviour
 # that hid these reds for a month when it was a silent one. A green job with that line in
 # it means "did not run"; a green job without it means "ran and passed".
+#
+# The same job runs tests/mods.test.sh with that CLI: `claude plugin test` runs the mods'
+# kit tests (plugin/hooks/tests/*.test.ts), which are a SKIP on the gate's runners, so here
+# that SKIP fails the step instead of passing it.
 on:
   schedule:
     - cron: "17 4 * * *"
@@ -58,6 +62,18 @@ jobs:
           tests/run.sh --deep
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+
+      - name: Run tests/mods.test.sh with the claude CLI (the mods' kit tests)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          export TMPDIR="${RUNNER_TEMP:-/tmp}"
+          mkdir -p "$TMPDIR"
+          bash tests/mods.test.sh | tee "$TMPDIR/mods.out"
+          if grep -q '^  SKIP  claude plugin' "$TMPDIR/mods.out"; then
+            echo "::error::tests/mods.test.sh skipped claude plugin validate and claude plugin test"
+            exit 1
+          fi
 
   # The gate tier on macOS, nightly. The required check (`harness suite`, tests.yml) moved
   # to ubuntu-latest on 2026-10-09 — 2.5x faster, and the platform where two shipped bugs
