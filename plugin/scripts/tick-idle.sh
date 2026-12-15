@@ -3,8 +3,9 @@
 # a fast-forward to origin when it is ahead by tick-ledger lines only (a union rebase when both sides are), session-sweep.sh, prune-state.sh --apply --offline, `tick-delta.sh record --idle`, a commit of the ledger file
 # it names, a push when `origin` exists, then `tick-delta.sh record --keep-recorded`. A lock with no `session:` (a pass, no
 # tick) also gets an `idle` ticks.tsv row with tokens 0. Releases nothing: the lock is the caller's. --pass (dispatch-pass.sh):
-# no fetch, no ledger line, no commit, a push only when HEAD is ahead of its upstream, unless the ledger window names another
-# login and this one's newest `* TICK` line is older than ownerLiveMinutes/2 (absent 60) — then the tracked line as above.
+# no ledger line, no commit, and the fetch, sync and push only when HEAD is ahead of its upstream, unless the ledger window
+# (this HEAD's and origin/<branch>'s) names another login and this one's newest `* TICK` line is older than
+# ownerLiveMinutes/2 (absent 60) — then the tracked line as above.
 #   tick-idle.sh [--instance DIR] [--tick-id ID] [--pass]
 # Exit: 0 idle recorded · 1 a full tick is owed, nothing recorded (a `U` line, a rebase in progress, origin ahead
 #       by more than ledger lines or neither fast-forwardable nor rebasable, or a sweep line `handed-off`, `stopped … stalled`, `escalated`, `redispatch`, `parked`) · 2 a step failed, nothing recorded
@@ -50,21 +51,24 @@ heartbeat_due() {
   mins="$(sed -n 's/.*"ownerLiveMinutes"[[:space:]]*:[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$inst/instance.config.json" 2>/dev/null | head -n1)"
   cut="$(date -u -r $((now - ${mins:-60} * 30)) +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "@$((now - ${mins:-60} * 30))" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)"
   window="$(tick_ledger_read "$inst")" || return 0
+  [ -z "$br" ] || window+=$'\n'"$(tick_ledger_read "$inst" --at "refs/remotes/origin/$br" 2>/dev/null)"
   grep -qE '^\* TICK [^ ]+ by [^<]' <<<"$window" || return 1
   me="$(bash "$HERE/decision-stamp.sh" --instance "$inst" --self 2>/dev/null)"
   awk -v me="$(printf '%s' "$me" | tr '[:upper:]' '[:lower:]')" -v cut="$cut" '
     /^\* TICK / && $4 == "by" && $5 != "<unknown>" { w = tolower($5); if (w != me) other = 1; else if ($3 >= cut) recent = 1 }
     END { exit !(other && !recent) }' <<<"$window"
 }
-beat=0
+br="$(git -C "$inst" symbolic-ref --quiet --short HEAD 2>/dev/null)"
+beat=0; ahead=0
 [ "$pass" = 0 ] || ! heartbeat_due || beat=1
+[ "$(git -C "$inst" rev-list --count '@{upstream}..HEAD' 2>/dev/null || echo 0)" -eq 0 ] || ahead=1
 
 st="$(git -C "$inst" status --porcelain --untracked-files=no 2>/dev/null)" || full "git status unreadable"
 grep -qE '^(U.|.U|AA|DD) ' <<<"$st" && full "a conflicted path in the bundle"
 for d in rebase-merge rebase-apply; do
   [ -d "$(git -C "$inst" rev-parse --path-format=absolute --git-path "$d" 2>/dev/null)" ] && full "a rebase in progress"
 done
-if { [ "$pass" = 0 ] || [ "$beat" = 1 ]; } && br="$(git -C "$inst" symbolic-ref --quiet --short HEAD 2>/dev/null)" \
+if { [ "$pass" = 0 ] || [ "$beat" = 1 ] || [ "$ahead" = 1 ]; } && [ -n "$br" ] \
    && bounded_git 20 fetch --quiet origin "$br" >/dev/null 2>&1 \
    && ! git -C "$inst" merge-base --is-ancestor "origin/$br" HEAD 2>/dev/null; then
   tick_ledger_only "$inst" "origin/$br" || full "origin is ahead by more than tick-ledger lines"
@@ -82,8 +86,7 @@ cost() { grep -q '^session:' "$inst/$AB_LOCK" 2>/dev/null || [ -z "$id" ] || rec
 
 if [ "$pass" = 1 ] && [ "$beat" = 0 ]; then
   cost
-  if git -C "$inst" remote get-url origin >/dev/null 2>&1 \
-     && [ "$(git -C "$inst" rev-list --count '@{upstream}..HEAD' 2>/dev/null || echo 0)" -gt 0 ]; then
+  if [ "$ahead" = 1 ] && git -C "$inst" remote get-url origin >/dev/null 2>&1; then
     git -C "$inst" push --quiet origin HEAD >/dev/null 2>&1 || fail "the push of HEAD was rejected — the fingerprint is not recorded"
   fi
   bash "$HERE/tick-delta.sh" record --instance "$inst" --keep-recorded >/dev/null 2>&1 || fail "tick-delta.sh record failed"

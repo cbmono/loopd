@@ -178,6 +178,17 @@ ok "…my last line 15m old: no ledger line, no commit" "$RC|$(has "$(calls)" 'c
 fresh; echo "* TICK 2026-12-04T09:00:00Z by me idle — x" >> "$B/.loopd/log/2026-12.md"
 git -C "$B" commit -qam mine; H0="$(git -C "$B" rev-parse HEAD)"; git -C "$B" push -q origin main; TICK_IDLE_NOW=$NOW CHECK_RC=0 run
 ok "…a ledger naming only me: no ledger line" "$RC|$(has "$(calls)" 'commit-as.sh')|$(git -C "$B" rev-parse HEAD)" "0|no|$H0"
+peer() { git clone -q "$O" "$TMP/p$n"; echo "* TICK $1 by other idle — x · tick-o" >> "$TMP/p$n/.loopd/log/2026-12.md"
+  git -C "$TMP/p$n" commit -qam peer; git -C "$TMP/p$n" push -q origin main; git -C "$B" fetch -q origin; }
+fresh; peer 2026-12-04T11:30:00Z; TICK_IDLE_NOW=$NOW CHECK_RC=0 run
+ok "…another login only on origin (check fetched it): merged, then the tracked line pushed" \
+  "$RC|$(has "$(calls)" 'commit-as.sh')|$(grep -c 'by other' "$B/.loopd/log/2026-12.md")|$(git -C "$O" rev-parse main)" \
+  "0|yes|1|$(git -C "$B" rev-parse HEAD)"
+fresh; echo "* TICK 2026-12-04T11:50:00Z by me close — x · tick-m" >> "$B/.loopd/log/2026-12.md"; git -C "$B" commit -qam close
+peer 2026-12-04T11:55:00Z; TICK_IDLE_NOW=$NOW CHECK_RC=0 run
+ok "an unpushed ledger commit, origin ahead by a peer's: union rebase, pushed, idle rc 0" \
+  "$RC|$(last_stage)|$(has "$(calls)" 'commit-as.sh')|$(grep -c 'TICK' "$B/.loopd/log/2026-12.md")|$(git -C "$O" rev-parse main)" \
+  "0|stage: idle rc=0|no|2|$(git -C "$B" rev-parse HEAD)"
 
 echo "== wanted.pending is consumed once =="
 fresh; mkdir -p "$B/.loopd/.tick-cost"; echo 3 > "$B/.loopd/.tick-cost/wanted.pending"; CHECK_RC=0 run
@@ -247,21 +258,24 @@ fresh; H0="$(git -C "$B" rev-parse HEAD)"; CHECK_RC=0 brun
 ok "idle: nothing on either stream, exit 0" "$RC|$SO|$SE" "0||"
 ok "…no new commit, tree clean" "$(git -C "$B" rev-parse HEAD)|$(git -C "$B" status --porcelain)" "$H0|"
 ok "…last-pass: the stamped stage line, then the dropped lines" "$(stamp)|$(has "$LP" 'IDLE: fingerprint')" "stage: idle rc=0|yes"
-fresh; ACQ_RC=1 REAP_OUT='tick-wanted 2m · capped 24/24 today' brun
+fresh; ACQ_RC=1 REAP_ERR='tick-wanted 2m · capped 24/24 today' brun
 ok "held, a capped line: nothing, exit 0" "$RC|$SO|$SE|$(stamp)" "0|||stage: acquire rc=1"
 fresh; REAP_RC=1 REAP_ERR='tick x in progress (session 1234abcd, working) — nothing to dispatch this pass.' brun
 ok "still running: nothing, exit 0" "$RC|$SO|$SE" "0||"
 ok "…the in-progress line in last-pass" "$(has "$LP" 'tick x in progress')" yes
-fresh; REAP_RC=1 REAP_OUT="$WANT" brun
-ok "still running, a cron tick-wanted line: it, then the stage line, exit 0" "$RC|$SO|$SE" "0|$WANT"$'\n'"stage: reap rc=1|"
+fresh; REAP_RC=1 REAP_ERR="tick x in progress — nothing to dispatch this pass."$'\n'"$WANT" brun
+ok "still running, a cron tick-wanted line on stderr: it, then the stage line, exit 0" "$RC|$SO|$SE" "0|$WANT"$'\n'"stage: reap rc=1|"
+fresh; CHECK_RC=0 REAP_ERR="reaped: x · idle"$'\n'"deadline p/task-1 Q1 2026-12-04T13:00:00Z"$'\n'"$WANT" brun
+ok "an idle pass with a deadline on stderr: the deadline, no tick-wanted, the stage line" "$RC|$SO|$SE" \
+  "0|deadline p/task-1 Q1 2026-12-04T13:00:00Z"$'\n'"stage: idle rc=0|"
 fresh; REAP_ERR='reaped: x · idle' brun --extra
 ok "a wanted fire whose marker cleared: nothing, exit 0" "$RC|$SO|$SE" "0||"
 BLK=$'changed: done 1 [p/task-002] · merged 1\nℹ️ **Needs you:**\n- #3 ✅ **prom** — [T](/projects/p/tasks/t.md) · refined `prom 3`'
 fresh; H0="$(git -C "$B" rev-parse HEAD)"; CHECK_RC=0 REAP_OUT="$BLK" REAP_ERR="reaped: $ID · full" brun
 ok "reaped then idle: changed:, the block, the stage line" "$RC|$SO|$SE" "0|$BLK"$'\n'"stage: idle rc=0|"
 ok "…no new commit" "$(git -C "$B" rev-parse HEAD)" "$H0"
-fresh; CHECK_RC=1 REAP_OUT="$BLK"$'\nunpushed: 1 commit(s) ahead of origin/main\ndeadline p/task-1 Q1 2026-12-04T13:00:00Z\n'"$WANT" \
-  REAP_ERR="reaped: $ID · full · facts: done=1 · COST: usage tokens=9" brun
+fresh; CHECK_RC=1 REAP_OUT="$BLK"$'\nunpushed: 1 commit(s) ahead of origin/main' \
+  REAP_ERR="reaped: $ID · full · facts: done=1 · COST: usage tokens=9"$'\ndeadline p/task-1 Q1 2026-12-04T13:00:00Z\n'"$WANT" brun
 ok "a full pass: only the allowed lines, the stage line last, exit 0" "$RC|$SE|$SO" \
   "0||$BLK"$'\nunpushed: 1 commit(s) ahead of origin/main\ndeadline p/task-1 Q1 2026-12-04T13:00:00Z\nspawned: stub\nstage: spawn rc=0'
 ok "…reaped:, COST, IDLE and the check stage only in last-pass" \
@@ -269,7 +283,7 @@ ok "…reaped:, COST, IDLE and the check stage only in last-pass" \
 ok "…the reaper ran --quiet --brief" "$(has "$(cat "$TMP/calls")" "tick-reap.sh --instance $B --quiet --brief")" yes
 fresh; CHECK_RC=1 REAP_ERR="reaped: $ID · full · bound" brun
 ok "…a bound reap read from stderr still records the fingerprint" "$(has "$(calls)" 'tick-end.sh record')" yes
-fresh; ACQ_RC=2 REAP_OUT='tick-wanted 2m · capped 24/24 today' brun
+fresh; ACQ_RC=2 REAP_ERR='tick-wanted 2m · capped 24/24 today' brun
 ok "acquire rc=2 fails: every line on stdout, exit 2" "$RC|$(has "$SO" 'HELD: stub')|$(has "$SO" 'tick-wanted 2m')|$(tail -n1 <<<"$SO")" \
   "2|yes|yes|stage: acquire rc=2"
 fresh; REAP_RC=2 REAP_ERR='UNKNOWN: cannot read session x' brun

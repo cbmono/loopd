@@ -226,7 +226,10 @@ ok "every month between the two is present"       "$(printf '%s\n' "$gaps" | wc 
 mkdir -p "$TMP/i6/$AB_TICK_COST"; printf 'tick-p\t0\t0\t0\t2026-02-05T00:00:00Z\t0\tidle\ntick-f\t9\t1\t1\t2026-02-05T00:00:00Z\t0\tfull\n' > "$TMP/i6/$AB_TICK_COST/ticks.tsv"
 ok "an idle pass in ticks.tsv is a tick of its month, unmeasured" \
    "$("$AU" series --instance "$TMP/i6" | grep -c '^2026-02 · ticks 1 (0 measured) usage UNKNOWN')" 1
-rm -rf "$TMP/i6/$AB_TICK_COST"
+mkdir -p "$TMP/i6/projects/q/tasks"; printf 'PASS tick-q 2026-02-06T00:00:00Z\n' > "$TMP/i6/projects/q/tasks/t.md"
+ok "…a task-doc line shaped like one is not" \
+   "$("$AU" series --instance "$TMP/i6" | grep -c '^2026-02 · ticks 1 (0 measured) usage UNKNOWN')" 1
+rm -rf "$TMP/i6/$AB_TICK_COST" "$TMP/i6/projects/q"
 ok "…and the empty ones read UNKNOWN"           "$(printf '%s\n' "$gaps" | grep -c '^2026-0[23] · ticks 0 (0 measured) usage UNKNOWN · dispatches 0 (0 measured) usage UNKNOWN$')" 2
 ok "a year boundary is counted, not wrapped"      "$(printf '* TICK 2025-12-01T00:00:00Z close: a\n* TICK 2026-01-01T00:00:00Z close: b\n' > "$TMP/i6/$AB_LEDGER"; "$AU" series --instance "$TMP/i6" | wc -l | tr -d ' ')" 2
 mkdir -p "$TMP/i10/$AB_DIR"

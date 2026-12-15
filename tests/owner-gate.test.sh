@@ -137,7 +137,9 @@ cat > "$S/tick-delta.sh" <<'EOF'
 case " $* " in *" --idle "*) echo "* TICK 2026-12-09T12:40:00Z by $HB_BY idle — fingerprint unchanged (tick-delta)" >> "$3/.loopd/log/2026-12.md"
   echo "idle: 2026-12-09T12:40:00Z — commit .loopd/log/2026-12.md" ;; esac
 EOF
-ledger "* TICK 2026-12-09T11:00:00Z by $THEM idle — fingerprint unchanged (tick-delta)" "* TICK 2026-12-09T11:50:00Z by $ME close: x"
+ledger "* TICK 2026-12-09T11:00:00Z by $THEM idle — fingerprint unchanged (tick-delta)"
+GIT clone -q "$O" "$TMP/peer"; echo "* TICK 2026-12-09T11:50:00Z by $ME close: x" >> "$TMP/peer/$AB_LEDGER_DIR/2026-12.md"
+GIT -C "$TMP/peer" commit -qam peer; GIT -C "$TMP/peer" push -q origin main; GIT -C "$B" fetch -q origin
 LATER=$((NOW + 2400))
 ok "their last line 100 minutes old: theirs-absent" "$(OWNER_GATE_NOW=$LATER bash "$OG" --instance "$A" "$TB" 2>/dev/null | cut -f1)" theirs-absent
 HB_BY="$THEM" TICK_IDLE_NOW=$LATER bash "$S/tick-idle.sh" --instance "$B" --pass >/dev/null 2>&1

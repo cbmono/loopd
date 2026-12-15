@@ -6,9 +6,10 @@
 # fire whose reap then prints no `tick-wanted … · cron` line (a `capped` one included) ends after the reap.
 #   dispatch-pass.sh [--gap <gap>] [--extra] [--brief] [--instance DIR]
 # Prints the reaper's lines and `stage: <reap|acquire|check|idle|spawn> rc=<n>` lines; the LAST one is the outcome, the exit
-# its rc. --brief: tick-reap.sh --brief's stdout (a `tick-wanted … · cron` line only at reap rc=1), `spawned:`/`resolve-model:`/
-# `… by name.` lines, then the stage line, exit 0; nothing when that is only reap rc=0|1, acquire rc=1 or idle rc=0; a failing
-# stage prints it all and exits its rc. Every end writes `<ts> stage: …` and the lines to AB_TICK_COST/last-pass. Idle: tick-idle.sh --pass.
+# its rc. --brief: tick-reap.sh --brief's stdout, its stderr `deadline` lines and a `tick-wanted … · cron` line only at reap rc=1,
+# `spawned:`/`resolve-model:`/`… by name.` lines, then the stage line, exit 0; nothing when that is only reap rc=0|1,
+# acquire rc=1 or idle rc=0; a failing stage prints it all and exits its rc. Every end writes `<ts> stage: …` and the lines
+# to AB_TICK_COST/last-pass. Idle: tick-idle.sh --pass.
 # A spawn first appends `check: rc=<n> · <check's first line>` to the lock.
 # A `reaped: … · bound` reap (closeLingerMinutes) runs `tick-end.sh record` after the acquire, so check can read IDLE.
 # Reasoning: dispatcher-in-code/task-001 (D1, D4-D6), loopd-orchestration-cost-and-consistency/task-004, loopd-core/task-061.
@@ -61,7 +62,8 @@ if [ -n "$brief" ]; then
   ef="$(mktemp "${TMPDIR:-/tmp}/dispatch-pass.XXXXXX")" || { say "dispatch-pass: mktemp failed"; end reap 2; }
   keep="$(bash "$HERE/tick-reap.sh" --instance "$inst" --quiet --brief ${extra:+"$extra"} 2>"$ef")"; rc=$?
   out="$(cat "$ef")"; rm -f "$ef"; ef=""; [ -z "$keep" ] || keep+=$'\n'
-  say "$out"; out="$keep$out"
+  al="$(grep -E '^(deadline|tick-wanted) ' <<<"$out")"; [ -z "$al" ] || keep+="$al"$'\n'
+  say "$(grep -vE '^(deadline|tick-wanted) ' <<<"$out")"; out="$keep$out"
 else
   out="$(bash "$HERE/tick-reap.sh" --instance "$inst" --quiet ${extra:+"$extra"} 2>&1)"; rc=$?
   say "$out"

@@ -1006,13 +1006,13 @@ the loop stops being the thing that notices.
 mint, `acquire --as loop`, then `tick-delta.sh check`. Any check exit but 0 spawns the tick as
 before, and first appends `check: rc=<n> · <check's first line>` to the lock, which the reaper
 copies into that tick's `ticks.tsv` row so a spawned-then-idle tick names why it spawned. Exit 0 runs the tick's idle path in shell (`scripts/tick-idle.sh --pass`: the session sweep,
-the daily prune, a push only when `HEAD` is ahead of its upstream, the fingerprint) and releases the lock.
-**An idle pass is recorded in `.loopd/.tick-cost/ticks.tsv` alone** — a row with tokens 0 and kind `idle`, no ledger line, no commit — except on a shared ledger (another login in its window), where one tracked idle line per `ownerLiveMinutes`/2 (absent ⇒ 60) keeps `owner-gate.sh` reading this owner as live; a tick's own idle line stays in the ledger. The pass prints
+the daily prune, the fast-forward or union rebase and a push only when `HEAD` is ahead of its upstream, the fingerprint) and releases the lock.
+**An idle pass is recorded in `.loopd/.tick-cost/ticks.tsv` alone** — a row with tokens 0 and kind `idle`, no ledger line, no commit — except on a shared ledger (another login in its window, this `HEAD`'s or `origin`'s), where one tracked idle line per `ownerLiveMinutes`/2 (absent ⇒ 60) keeps `owner-gate.sh` reading this owner as live; a tick's own idle line stays in the ledger. The pass prints
 `stage: <reap|acquire|check|idle|spawn> rc=<n>` lines, and the skill acts on the last one.
 Under `--brief` a quiet pass (`reap rc=0|1`, `acquire rc=1` or `idle rc=0`, with no line below) prints nothing and exits 0;
 any other prints only the reaper's `changed:` line (the close's `facts:` counts), its Needs-you block when it changed, its `unpushed:`,
 `autonomy downgraded:`, `deadline` and `… by name.` lines, a `tick-wanted … · cron` line at `reap rc=1`, the `spawned:` or `resolve-model:` line, then the last `stage:` line,
-exiting 0 unless that stage is a failure, which prints every line. Every pass writes `<ts> stage: …` and its lines to `.loopd/.tick-cost/last-pass`, which `status-line.sh`'s `last tick` also reads.
+exiting 0 unless that stage is a failure, which prints every line. Every pass writes `<ts> stage: …` and its lines to `.loopd/.tick-cost/last-pass`, whose stamp `status-line.sh`'s `last tick` also reads unless the stage failed.
 `once` and `dry-run` still spawn a tick every time. Under the cron the skill schedules no
 wakeup of its own (its step 3) and skips step 2's wait: the cron is the cadence, a wakeup as
 well would give the session two schedulers and double the passes, and the next fire's reaper

@@ -155,7 +155,7 @@ case "$cmd" in
       closed_tasks "$inst" "$closed" >/dev/null || die2 "cannot copy closed projects' task docs from git history"
     fi
     { tick_ledger_read "$inst" --all || exit 2
-      awk -F'\t' 'NF >= 7 && $1 ~ /^tick-/ && $7 == "idle" && $2 == "0" { print "PASS", $1, $5 }' "$inst/$AB_TICK_COST/ticks.tsv" 2>/dev/null
+      awk -F'\t' 'NF >= 7 && $1 ~ /^tick-/ && $7 == "idle" && $2 == "0" { print "\001PASS", $1, $5 }' "$inst/$AB_TICK_COST/ticks.tsv" 2>/dev/null
       for f in "$inst"/projects/*/tasks/*.md "$closed"/*/tasks/*.md; do [ -e "$f" ] || continue; cat "$f" || exit 2; done
     } | awk '
       function val(s, k,   r) {
@@ -181,7 +181,7 @@ case "$cmd" in
         }
         next
       }
-      $1 == "PASS" && NF == 3 && !($2 in lid) { lid[$2] = 1; m = substr($3, 1, 7); tick[m]++; seen[m] = 1; next }
+      $1 == "\001PASS" && NF == 3 && !($2 in lid) { lid[$2] = 1; m = substr($3, 1, 7); tick[m]++; seen[m] = 1; next }
       $0 ~ /^\* DISPATCH [0-9][0-9][0-9][0-9]-[0-9][0-9]-/ {
         m = substr($3, 1, 7); disp[m]++; dispm[m] += acc("d", m, $0); seen[m] = 1
       }
