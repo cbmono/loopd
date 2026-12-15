@@ -24,7 +24,7 @@ live head, or one `  > ` reason and no command. Relay that line unchanged.
 
 The numbers are the ones the human's next reply addresses — each row's stored id (`- #7 …`),
 which does not shift when the queue changes; a page rendered before ids prints `- <row>` with no reply —
-and each row with an id ends with that reply as inline code (`prom 7`); a reply several rows share is one more line (`prom 3-19 21 22`), and a list of two or
+and each row with an id ends with that reply as inline code (`prom 7`), with no line for a reply several rows share, and a list of two or
 more may end with one unnumbered all-at-once line (`prom 1 2; ok 3`). The reply vocabulary and its
 promote/merge carve-out live in the instance `CLAUDE.md` → "Reporting progress"; follow
 them there, not from a copy here. Replies go to `reply.sh` (a `queued` `ok` lands next tick); this skill never runs it.

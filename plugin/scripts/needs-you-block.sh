@@ -3,7 +3,7 @@
 # needs-you-block.sh — THE Needs-you block, printed by whats-up.sh and tick-reap.sh unchanged:
 # AWAITING.md's rows under their stored ids, one line each (needs-you-rows.py), each 🔀 merge row's
 # merge-line.sh line, every other row's `  > ` notes (a merge or held row's fold to `⚠ N warnings`),
-# a line per shared reply, the all-at-once line less a row hiding a recommendation. Out: a row whose
+# the all-at-once line less a row hiding a recommendation. Out: a row whose
 # every Q<n> left open_questions, no unlabelled one open. Last, `Optional (n):` and the `## Optional` rows. --extra <file>:
 # `<verb> | <target> | <ask> | <recommendation>` lines join under ids row-ids.sh maps, less a queued answer.
 # --rows-only: counted rows and every note (a state line otherwise), no gh read, for tick-reap.sh's hash.
@@ -218,10 +218,10 @@ items="$(printf '%s\n%s' "$items" "$xrows" | sed '/^$/d')"
 noid="$(printf '%s\n%s\n' "$items" "$oitems" | sed '/^$/d' | awk "$(cat "$here/lib/row-id.awk")"'
   { c = index($0, "\036"); if (rowid("* " (c ? substr($0, 1, c - 1) : $0)) == "") { print "yes"; exit } }')"
 
-render() { # [optional]: the Optional group's rows, no heading, token or shared line
+render() { # [optional]: the Optional group's rows, no heading or token
   local opt=no rs="$items"; [ "${1:-}" != optional ] || { opt=yes; rs="$oitems"; }
   [ -n "$rs" ] || { [ "$rows_only$opt" != nono ] || echo "ℹ️ **Needs you:**"; return 0; }
-  printf '%s\n' "$rs" | awk -v ro="$rows_only" -v opt="$opt" -v noid="$noid" -v xset="$xset" "$(cat "$here/lib/reply-ranges.awk" "$here/lib/row-id.awk" "$here/lib/merge-row.awk")"'
+  printf '%s\n' "$rs" | awk -v ro="$rows_only" -v opt="$opt" -v noid="$noid" -v xset="$xset" "$(cat "$here/lib/row-id.awk" "$here/lib/merge-row.awk")"'
   function tok(v, i) {
     if (v == "prom" || v == "approve") return "prom"
     if (v == "merge") return "mrg"
@@ -245,12 +245,7 @@ render() { # [optional]: the Optional group's rows, no heading, token or shared 
       else printf "- #%s %s `%s %d`\n", id[r], unhead(substr(unid("* " $0), 3)), t, id[r]
       if (t != "" && ro != "yes" && (mk = mergemark("* " line[r], note[r])) != "") print mk
       if (note[r] != "") print note[r]
-      if (t == "" || noid == "yes" || index(line[r] "\n" note[r], " · deferred by grant · grant: ")) continue
-      if (!(t in n)) order[++k] = t
-      nums[t, ++n[t]] = id[r]
     }
-    if (ro == "yes") exit
-    for (i = 1; i <= k; i++) if (n[order[i]] >= 2) printf "`%s`\n", ranged(order[i])
   }' | python3 "$here/needs-you-rows.py" $([ "$rows_only$verbose" = nono ] || echo --verbose)
 }
 
