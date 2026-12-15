@@ -22,3 +22,7 @@ Last refreshed: 2026-12-09T10:00:00Z.
 * 🏁 **close** #30 — [Proj](/projects/p/project.md) · all tasks terminal → `/close-project p`
 
 All items at once, with the recommendations: `ans 5 7 9; ok 8; prom 10 12; mrg 20`
+
+## Optional (2)
+* 👉 **do** #24 — [Gated](/projects/p/tasks/r.md) · start it, or review the deliverable and close it (recommended: start — a criterion still fails)
+* ⏸ **held** #25 — [Held](/projects/p/tasks/l.md) · [r#6](https://github.com/o/r/pull/6) merge held: role session live — its round is still running

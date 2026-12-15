@@ -693,6 +693,168 @@ function wrap(s: string, n: number, max: number, first = n): string[] {
   if (cur || !out.length) out.push(cur)
   return out
 }
+// ---------------------------------------------------------------- NEEDS YOU, drawn in needs-you-rows.py's grammar
+const WIDE_CP: [number, number][] = [[0x1100, 0x115f], [0x2e80, 0x303e], [0x3041, 0x33ff], [0x3400, 0x4dbf], [0x4e00, 0x9fff],
+  [0xa000, 0xa4cf], [0xac00, 0xd7a3], [0xf900, 0xfaff], [0xfe30, 0xfe4f], [0xff00, 0xff60], [0xffe0, 0xffe6], [0x20000, 0x3fffd]]
+let EMOJI_P: RegExp | null = null
+try { EMOJI_P = new RegExp('^\\p{Emoji_Presentation}$', 'u') } catch { EMOJI_P = null }
+function cells(s: string): string[] {
+  const out: string[] = []
+  for (const c of s) { if (c === '\ufe0f' && out.length) out[out.length - 1] += c; else out.push(c) }
+  return out
+}
+function cellW(c: string): number {
+  if (c.length > 1 && c.endsWith('\ufe0f')) return 2
+  const n = c.codePointAt(0) ?? 0
+  return (EMOJI_P && EMOJI_P.test(c)) || WIDE_CP.some(([a, b]) => n >= a && n <= b) ? 2 : 1
+}
+function dw(s: string): number { return cells(s).reduce((n, c) => n + cellW(c), 0) }
+function dpad(s: string, n: number): string { return s + ' '.repeat(Math.max(0, n - dw(s))) }
+function dcut(s: string, n: number): string {
+  if (dw(s) <= n) return s
+  let out = ''
+  let used = 0
+  for (const c of cells(s)) { if (used + cellW(c) > n - 1) break; out += c; used += cellW(c) }
+  return out.replace(/[ ·,:;—]+$/u, '') + '…'
+}
+function dwrap(s: string, n: number): string[] {
+  const indent = /^ */.exec(s)![0]
+  const room = Math.max(2, n - indent.length)
+  const out: string[] = []
+  let cur = ''
+  for (let w of s.slice(indent.length).split(' ')) {
+    while (dw(w) > room) {
+      if (cur && room - dw(cur) - 1 < 2) { out.push(cur); cur = '' }
+      const r = cur ? room - dw(cur) - 1 : room
+      let head = ''
+      let used = 0
+      for (const c of cells(w)) { if (used + cellW(c) > r) break; head += c; used += cellW(c) }
+      out.push(cur ? cur + ' ' + head : head); cur = ''; w = w.slice(head.length)
+    }
+    if (!cur) cur = w
+    else if (dw(cur) + 1 + dw(w) <= room) cur += ' ' + w
+    else { out.push(cur); cur = w }
+  }
+  out.push(cur)
+  return out.map(l => indent + l)
+}
+const MD_UNIT = /`([^`]*)`|\[((?:\\.|[^\]\\])*)\]\([^)\s]*\)|\\(.)|\*\*|`/gu
+function plain(s: string): string {
+  return s.replace(MD_UNIT, (_m: string, code?: string, label?: string, esc?: string) =>
+    code !== undefined ? code : label !== undefined ? plain(label) : esc !== undefined ? esc : '')
+}
+const NEED_ROW = /^- #(\d+) (\S+) \*\*([a-z]+)\*\* — \[((?:\\.|[^\]\\])*)\]\([^)\s]*\)(?: · (.*?))?(?: `([a-z]+ \d+)`)?$/u
+const NEED_DONE = /^(.*?)(?: · )?(then answer Q\d+ `done`)$/u
+const NEED_WARN = /^(.*?)(?: · )?(⚠ \d+ warnings?)$/u
+const NEED_COMMAND = /^`[^`]+`$/
+const NEED_OPTIONAL = /^Optional \((\d+)\):$/
+const NEED_FOLD = 3
+const NEED_TITLE_MIN = 8
+type NeedRow = { id: string, glyph: string, verb: string, title: string, ask: string, warn: string, rec: string, reply: string }
+type NeedLine = { kind: 'row', row: NeedRow, optional: boolean } | { kind: 'command' | 'plain', text: string, optional: boolean }
+  | { kind: 'optional', n: string }
+function needRow(l: string): NeedRow | null {
+  const m = NEED_ROW.exec(l)
+  if (!m) return null
+  let trailer = m[5] ?? ''
+  let reply = m[6] ?? ''
+  const done = reply ? null : NEED_DONE.exec(trailer)
+  if (done) { trailer = done[1] ?? ''; reply = done[2] ?? '' }
+  const at = (' · ' + trailer).lastIndexOf(' · Recommend: ')
+  const rec = at < 0 ? '' : (' · ' + trailer).slice(at + 3)
+  let ask = at < 0 ? trailer : (' · ' + trailer).slice(3, Math.max(3, at))
+  const warn = NEED_WARN.exec(ask)
+  if (warn) ask = warn[1] ?? ''
+  return { id: '#' + m[1], glyph: m[2] ?? '', verb: m[3] ?? '', title: plain(m[4] ?? ''), ask: plain(ask), warn: warn ? warn[2] ?? '' : '', rec: plain(rec), reply: plain(reply) }
+}
+function needLines(block: string): NeedLine[] {
+  const out: NeedLine[] = []
+  let optional = false
+  let prev: NeedLine | null = null
+  for (const raw of block.replace(/\n$/, '').split('\n')) {
+    const l = raw.replace(CAT_C, '')
+    const o = NEED_OPTIONAL.exec(l)
+    const row = o ? null : needRow(l)
+    const next: NeedLine = o ? { kind: 'optional', n: o[1] ?? '' }
+      : row ? { kind: 'row', row, optional }
+      : prev && prev.kind === 'row' && !optional && NEED_COMMAND.test(l) ? { kind: 'command', text: plain(l), optional }
+      : { kind: 'plain', text: plain(l), optional }
+    if (o) optional = true
+    out.push(next)
+    prev = next
+  }
+  return out
+}
+type NeedSeg = [string, 'id' | 'verb' | 'title' | 'text' | 'token' | 'muted']
+function needDraw(block: string, W: number): NeedSeg[][] {
+  const parsed = needLines(block)
+  const rows = parsed.flatMap(p => p.kind === 'row' ? [p.row] : [])
+  const idW = Math.max(0, ...rows.map(r => dw(r.id)))
+  const verbW = Math.max(0, ...rows.map(r => dw(r.verb)))
+  const glyphW = Math.max(0, ...rows.map(r => dw(r.glyph)))
+  const lead = (r: NeedRow): NeedSeg[] => [[dpad(r.id, idW) + ' ', 'id'], [dpad(r.glyph, glyphW) + ' ' + dpad(r.verb, verbW) + ' ', 'verb']]
+  const leadW = idW + glyphW + verbW + 3
+  const inset = ' '.repeat(Math.min(idW + 1, Math.max(0, W - 20)))
+  const n = Math.max(2, W - inset.length)
+  const detail = (r: NeedRow): string[] => {
+    const tail = [r.warn, r.rec].filter(Boolean).join(' · ')
+    const token = r.reply.replace(/ /g, '\u00a0')
+    const lay = (ask: string, tail: string) => [ask, tail].filter(Boolean).join(' · ') + (token ? (ask || tail ? ' ' : '') + token : '')
+    // c cut at its end, s whole: s packed back from the second line's end, c in the cells left before it.
+    const fit = (c: string, s: string): string[] | null => {
+      const sw = s.split(' ')
+      let i = sw.length
+      for (let used = -1; i > 0 && used + 1 + dw(sw[i - 1]!) <= n; i--) used += 1 + dw(sw[i - 1]!)
+      const head = sw.slice(0, i).join(' '), l2 = sw.slice(i).join(' ')
+      if (head) return n - dw(head) - 1 >= 2 ? [dcut(c, n - dw(head) - 1) + ' ' + head, l2] : null
+      const first = dwrap(c, n)[0]!, rest = c.slice(first.length).trimStart(), room = n - (l2 ? dw(l2) + 1 : 0)
+      return (rest && room < 2 ? [dcut(c, n), l2] : [first, [rest && dcut(rest, room), l2].filter(Boolean).join(' ')]).filter(Boolean)
+    }
+    let lines = lay(r.ask, tail) ? dwrap(lay(r.ask, tail), n) : []
+    if (lines.length > 2 && r.ask) lines = fit(r.ask, tail ? '· ' + lay('', tail) : token) ?? dwrap(lay('', tail), n)
+    const why = r.rec.indexOf(' — ')
+    if (lines.length > 2 && why >= 0) {
+      const cut = fit(tail, token)
+      if (cut && cut.join(' ').startsWith([r.warn, r.rec.slice(0, why)].filter(Boolean).join(' · '))) lines = cut
+    }
+    const last = lines.length - 1
+    if (token && last >= 0 && lines[last]!.endsWith(token)) {
+      const text = lines[last]!.slice(0, -token.length).trimEnd()
+      lines[last] = text + (!text ? '' : dw(text) + 2 + dw(token) <= n ? '  ' : ' ') + token
+    }
+    return lines.map(l => l.replace(/\u00a0/g, ' '))
+  }
+  const out: NeedSeg[][] = []
+  const optional = parsed.filter(p => p.kind === 'row' && p.optional).length
+  let shown = 0
+  let folding = false
+  for (const p of parsed) {
+    if (p.kind === 'row' && p.optional && ++shown > NEED_FOLD) {
+      if (shown === NEED_FOLD + 1) out.push([['+' + (optional - NEED_FOLD) + ' more · /loopd:whats-up', 'muted']])
+      folding = true
+      continue
+    }
+    if (folding && p.kind === 'plain' && /^\s/.test(p.text)) continue
+    folding = false
+    if (p.kind === 'optional') { out.push([['OPTIONAL (' + p.n + ')', 'muted']]); continue }
+    if (p.kind === 'row' && p.optional) {
+      const room = (keep: string) => W - leadW - (keep ? dw(keep) + 3 : 0)
+      let keep = [p.row.warn, p.row.rec && p.row.rec.split(' — ')[0]].filter(Boolean).join(' · ')
+      if (room(keep) < Math.min(NEED_TITLE_MIN, dw(p.row.title))) keep = p.row.warn
+      out.push([...lead(p.row), [dcut(p.row.title, Math.max(NEED_TITLE_MIN, room(keep))), 'title'], [keep ? ' · ' + keep : '', 'muted']])
+    } else if (p.kind === 'row') {
+      out.push([...lead(p.row), [dcut(p.row.title, Math.max(1, W - leadW)), 'title']])
+      for (const l of detail(p.row)) {
+        const at = p.row.reply ? l.lastIndexOf(p.row.reply) : -1
+        out.push(at >= 0 && at + p.row.reply.length === l.length ? [[inset + l.slice(0, at), 'text'], [p.row.reply, 'token']] : [[inset + l, 'text']])
+      }
+    } else if (p.kind === 'command') {
+      const at = p.text.split(' ').every(w => dw(w) <= n) ? inset : ''
+      for (const l of dwrap(p.text, W - at.length)) out.push([[at + l, 'token']])
+    } else for (const l of p.text && dw(p.text) <= W ? [p.text] : dwrap(p.text || ' ', W)) out.push([[l, p.optional ? 'muted' : 'text']])
+  }
+  return out
+}
 function age(now: number, at: string): string {
   const s = (now - (/^\d{4}-\d\d-\d\dT/.test(at) ? Date.parse(at) : NaN)) / 1000
   if (!isFinite(s) || s < 0) return 'age unknown'
@@ -1000,9 +1162,9 @@ function draw($: any, e: any, now: number): any {
       rows.push(line(' '))
       rows.push(heading('NEEDS YOU', b.itemsUnknown ? null : counts.need_you, NEEDS_YOU, true, needAge(now, b) && ' · refreshed ' + needAge(now, b)))
       rows.push(line(' '))
-      const block = rendered ? rendered.replace(/\n$/, '').split('\n').map(l => l.replace(CAT_C, '')) : null
-      for (const l of block ?? []) for (const part of cols(l) <= W ? [l] : wrap(l, Math.max(1, W), Infinity)) rows.push(line(part, TEXT))
-      if (!block && !b.itemsUnknown) rows.push(line(counts.need_you === 0 ? '   nothing' : '   /loopd:whats-up prints the rows', MUTED))
+      const drawn = rendered ? needDraw(rendered, W) : null
+      for (const segs of drawn ?? []) rows.push(row(...segs.map(([s, k]) => seg(s, NEED_LOOK[k]))))
+      if (!drawn && !b.itemsUnknown) rows.push(line(counts.need_you === 0 ? '   nothing' : '   /loopd:whats-up prints the rows', MUTED))
     }
   }
 
@@ -1123,6 +1285,7 @@ const SECTION = { color: '#86BBD8' }
 const CLOSED = { color: '#6c7488' }
 const LINE = { color: '#33658A' }
 const ASK = { color: '#06969A' }
+const NEED_LOOK = { id: MUTED, verb: NEEDS_YOU, title: { ...TEXT, bold: true }, text: TEXT, token: ASK, muted: MUTED }
 // On a light ground, Option A-pastel and the friendlier-light grant (owner, 2026-11-30): each text at least
 // 4.5:1 on #ffffff, on #F3F3F1 and on its own tint, a tint only ever a background, the rules a #e2e6ed hairline,
 // and the Metrics band the muted tint under the theme's text. On the desktop app, theme keys: it reads no plugin
