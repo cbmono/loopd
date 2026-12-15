@@ -2994,12 +2994,12 @@ test('NEEDS YOU contract: the block needs-you-block.sh last printed is drawn, it
   await ui.unmount()
 })
 
-// tests/core/test_awaiting.py holds the same table over contract.json.
+// tests/core/test_awaiting.py holds the same table over contract.json; tests/needs-you-block.test.sh compares the two.
 for (const [kind, id, ask, recommendation, reply] of [
   ['do', 3, 'rotate the key', 'do — only you can', 'then answer Q2 `done`'],
   ['prom', 10, 'refined', 'prom — no flag on it', '`prom 10`'],
   ['ans', 5, 'Q1: x', 'y', '`ans 5`'],
-  ['mrg', 20, '[r#3](https://github.com/o/r/pull/3)', 'mrg — cleared for merge', '`mrg 20`'],
+  ['mrg', 20, '[r#3](https://github.com/o/r/pull/3) · ⚠ 1 warning', 'mrg — cleared for merge', '`mrg 20`'],
   ['grant', 7, 'Q2: install the foo CLI', 'yes, with brew', '`ans 7`'],
 ] as const) {
   test('NEEDS YOU contract: a ' + kind + ' row carries the ask, recommendation and reply token needs-you-block.sh prints', ONLY, async ($, on) => {
