@@ -138,6 +138,12 @@ ok "a bare id in the same project matches too" "$r" 0
 rm -rf "$M/.loopd"; task task-006 done ""; task task-007 ready '"projects/p/tasks/task-006.md"'
 bash "$SC/tick-wanted.sh" merged --instance "$M" "$M/projects/p/tasks/task-006.md" >/dev/null; r=$?
 ok "a path with no leading slash matches too" "$r" 0
+rm -rf "$M/.loopd"; task task-010-the-slug done ""; task task-011 ready "task-010"
+bash "$SC/tick-wanted.sh" merged --instance "$M" "$M/projects/p/tasks/task-010-the-slug.md" >/dev/null; r=$?
+ok "a bare id matches its one slugged file (<id>-…)" "$r" 0
+rm -rf "$M/.loopd"; task task-012-a done ""; task task-012-b done ""; task task-013 ready "task-012"
+bash "$SC/tick-wanted.sh" merged --instance "$M" "$M/projects/p/tasks/task-012-a.md" >/dev/null; r=$?
+ok "an ambiguous bare id (two task-012-* files) touches nothing" "$r:$([ -e "$M/.loopd/.tick-cost/.tick-wanted" ] && echo yes || echo no)" "1:no"
 ok "step 5 runs it" "$(grep -c 'tick-wanted.sh merged' "$REPO/plugin/tick-steps/step-5-reflect-merges.md" | tr -d ' ')" 1
 ok "session-handoff.sh is not a writer (D15)" "$(grep -c 'tick-wanted' "$SC/session-handoff.sh" | tr -d ' ')" 0
 

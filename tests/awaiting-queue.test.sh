@@ -544,6 +544,8 @@ oq; ot p task-001-c C draft "task-002"; ot p task-002-b B in-progress "task-003"
 orender; simple "blocker-above-blocked: through a rowless task" "$(otitles)" "A C"
 oq; ot p task-001-b B draft "task-002"; ot q task-002-a A draft ""; ot p task-003-c C draft ""
 orender; simple "blocker-above-blocked: a bare id stays in its project" "$(otitles)" "B C A"
+oq; ot p task-001-b B draft "task-002"; ot p task-002-a A draft ""; ot p task-002-c C draft ""
+orender; simple "blocker-above-blocked: an id two files share is no edge (dep-resolve)" "$(otitles)" "B A C"
 oq; ot p task-001-b B blocked "task-002"; ot p task-002-a A draft ""
 orender; simple "blocker-above-blocked: dominates severity"     "$(overbs)" "prom unblock"
 
