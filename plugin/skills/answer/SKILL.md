@@ -3,7 +3,7 @@ name: answer
 disable-model-invocation: true
 description: Answer the PM's pending open_questions interactively — gather the unanswered questions (all projects, one project, or one task), ask them one at a time, then record each through answer.sh (clearing them), then acknowledge or overturn each unanswered D<n> decision. Under a mode that delegates answering it stays the owner's override. Given a blocked task, take your one decision and return it to ready.
 argument-hint: "[<project-slug> | projects/<slug> | [--shown <hash>] <task path> [Q<n>] <n | more | later | text> | <project.md> D<n> <ok | --text overturn> | <project.md> D<a>-D<b> ok | --batch-file <path> | <blocked task path> [<decision>]]  omit for every project"
-allowed-tools: Bash(pwd), Bash(ls:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/decision-stamp.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh status:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/task-owner.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh --info-only:*), Read, Write, Glob, Grep, AskUserQuestion
+allowed-tools: Bash(pwd), Bash(ls:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/decision-stamp.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/yolo-default.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/task-owner.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh --info-only:*), Read, Write, Glob, Grep, AskUserQuestion
 ---
 
 Answer the Project Manager's pending `open_questions` **interactively**, instead of
@@ -48,11 +48,11 @@ the record. `more` prints the next stored depth (1, then 2, then 3) and changes 
   printed (step 2), recording with that block's `shown:` hash.
 
 ## One decision from the arguments — `<project.md> D<n> <ok | --text overturn>`
-Run exactly `${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh <project.md> D<n> ok`, or for an overturn
-`Write` it to `<bundle root>/tmp/answer.txt` and run `… answer.sh <project.md> D<n> --text-file <that path>`,
-and relay its output. It appends ` --- <answer>` and leaves the entry in `decisions:`, where the
+Run exactly `${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh --queue <project.md> D<n> ok`, or for an overturn
+`Write` it to `<bundle root>/tmp/answer.txt` and run `… answer.sh --queue <project.md> D<n> --text-file <that path>`,
+and relay its output: during a tick `queued: the next tick applies it`. Else it appends ` --- <answer>` and leaves the entry in `decisions:`, where the
 next tick folds it (`SCHEMA.md` → `decisions`). **Exit 1** — already answered, not a decision, or
-a tick lock exists: relay its sentence, and on a closed tick the `tick-reap.sh` command it prints. **Exit 3** — an ok-like overturn or uncommitted changes
+a closed or unreadable tick lock: relay its sentence, and on a closed tick the `tick-reap.sh` command it prints. **Exit 3** — an ok-like overturn or uncommitted changes
 in `project.md`, nothing written. Exit 4 reads as above.
 
 ## Several at once — `<project.md> D<a>-D<b> ok` or `--batch-file <path>`
@@ -87,11 +87,8 @@ record with no `by`. Else, for the step a human must take: `session-handoff.sh -
 <id> --step "<command or URL>" [--chrome "<prompt>"] --report "<what to report back>"`.
 
 ## Steps
-0. **Not during a tick.** Run `${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh status --instance .`
-   (`answer.sh`'s rule, `lib/tick-running.sh`). Exit 0: go on. Exit 5, a closed tick awaiting the
-   reaper: say "The last tick closed, but its lock is not reaped yet; reap it, then retry
-   /loopd:answer.", print its `Reap it with:` command, and stop. Any other exit: say "A tick is
-   running; retry /loopd:answer after it." and stop.
+0. **A running tick stops no answer.** Never check the lock: a `Q<n>` answer, `--note` and `--grant`
+   go straight to `answer.sh`, which records them under a held lock; only a `D<n>` takes `--queue`.
 1. **Gather.** Within the scope above, collect every task with a non-empty
    `open_questions` list. For each entry (numbered `Q1:`, `Q2:`, …) record the task path
    + question text. **Every** entry, the ones the installed mode would take
@@ -138,8 +135,8 @@ record with no `by`. Else, for the step a human must take: `session-handoff.sh -
    Ask each with `AskUserQuestion`: `ok` (Recommended) and `overturn`, taking the overturn's text as free text. A `yolo default (<task>)` entry
    whose concern (the text before ` → `) that task's `answered_questions` already holds
    `by <login>` is flagged as stale and offers `overturn` first. Record each with
-   `${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh <project.md> D<n> ok`, or the overturn written
-   to `<bundle root>/tmp/answer.txt` and `… answer.sh <project.md> D<n> --text-file <that path>`
+   `${CLAUDE_PLUGIN_ROOT}/scripts/answer.sh --queue <project.md> D<n> ok`, or the overturn written
+   to `<bundle root>/tmp/answer.txt` and `… answer.sh --queue <project.md> D<n> --text-file <that path>`
    — never by hand. The entry stays in `decisions:`; the next tick folds it. Exits read as step 3.
 5. **Report** which tasks became clean (empty `open_questions`). Under `gated` they're
    now promotable by the human; under `yolo` (`AUTONOMY.md`), a later `/loopd:dispatch` tick re-bakes

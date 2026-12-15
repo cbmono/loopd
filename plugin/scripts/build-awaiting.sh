@@ -52,7 +52,9 @@
 # `(recommended: ok)`: the D<n> is the recommendation, and ` --- ok` takes it. None renders
 # where `well-specified.sh --info-only` says the project's D<n> are information (yolo). An `ok`
 # reply.sh queued (web-queue.sh oks) marks it `ok queued`, out of the all-at-once line, until
-# the next tick's consume; a verdict other than `saved` or `replaced` then marks it with that.
+# the next tick's consume; a verdict other than `saved` or `replaced` then marks it with that. A queued
+# overturn (answer.sh --queue) reads `recommended: wait`, and one that recorded nothing is a `👉 do` row
+# instead, as is a queued ok whose D<n> has no review row, until that D<n> is answered or queued again.
 # A second `👀 review` row, one per gate-file PR the tick merged that touches a critical class
 # (critical-class.sh; the `# Notes` line records every one), names the class, links the PR and lasts until
 # an update changes the running plugin's VERSION or the owner's `ok` signs its mark; it has no reply token.
@@ -667,6 +669,30 @@ profile_row() { # <task> <rel> <title>
   add "👉" do session "$3" "$2" "session ${sid%%-*} unknown: its recorded profile is gone or not usable on this clone, so it may still be running — once it is over, run \`agent-sessions.sh forget . $sid\` from the bundle root (recommended: check it under that profile first)"
 }
 
+# One `👉 do` row per D<n> whose queued answer ended in a verdict that recorded nothing and whose review
+# row does not already say so: an overturn, or a project whose D<n> render no review row.
+queued_rows() { # <project.md> <slug> <D<n>s already marked>
+  local t q v k ds="" al="" read=0 e rest again
+  while IFS=$'\t' read -r t q v k; do
+    [ "$t" = "${1#"$inst"/}" ] && [ "${3#* "$q" }" = "$3" ] || continue
+    case "$v" in mismatch|refused|failed|expired|interrupted|invalid) ;; *) continue ;; esac
+    if [ "$read" = 0 ]; then
+      ds="$(entries "$1" decisions)" && al="$(entries "$1" acknowledged_decisions)" || fail3 "cannot read decisions in $t"
+      read=1
+    fi
+    again="send it again: \`/loopd:answer $t $q ok\`"; [ "$k" = ok ] || again="send it again: \`/loopd:answer $t $q --text <answer>\`"
+    e="$(grep -m1 -- "^$q: " <<<"$ds")"
+    if [ -n "$e" ]; then
+      case "$e" in *" --- "*) rest="${e##* --- }"; [ -z "${rest//[[:space:]]/}" ] || continue ;; esac
+    else
+      ! sed -E 's/^[0-9TZ:-]+( by [^·]*)? · //' <<<"$al" | grep -q -- "^$q: " || continue
+      again="$q is no longer listed there: read the project's decisions first"
+    fi
+    add_node "$1" "/$t" "$2"
+    add "👉" do "$q" "$(title_of "$1")" "/$t" "$q: your queued $k ended $v, so nothing was recorded (recommended: $again)"
+  done <<<"$oks"
+}
+
 # The default trailers, assigned rather than inlined: a backtick or an apostrophe inside a
 # `${x:-…}` default is re-parsed by the shell and the script will not even load.
 DEF_PROM='refined & clean'
@@ -808,24 +834,29 @@ EOF
   done
   cur_grant=""
 
-  d_info=0; [ "$yolo_on" = 1 ] && [ "$cur_yolo" = 1 ] && bash "$HERE/well-specified.sh" --info-only "$pm" && d_info=1
+  qshown=" "; d_info=0; [ "$yolo_on" = 1 ] && [ "$cur_yolo" = 1 ] && bash "$HERE/well-specified.sh" --info-only "$pm" && d_info=1
   if [ "$held" = 0 ] && [ "$d_info" = 0 ] && grep -q '^decisions:' "$pm" && mine "$pm"; then
     dlist="$(entries "$pm" decisions)" || fail3 "cannot read decisions in ${pm#"$inst"}"
     add_node "$pm" "${pm#"$inst"}" "$slug"
     while IFS= read -r e; do
       case "$e" in D[0-9]*:*) ;; *) continue ;; esac
       case "$e" in *' --- '*[![:space:]]*) [ -n "$(printf '%s' "${e##* --- }" | tr -d '[:space:]')" ] && continue ;; esac
-      okq="$(awk -F'\t' -v t="${pm#"$inst"/}" -v q="${e%%:*}" '$1 == t && $2 == q { print $3 }' <<<"$oks")"
+      okq="$(awk -F'\t' -v t="${pm#"$inst"/}" -v q="${e%%:*}" '$1 == t && $2 == q { print $4 " " $3 }' <<<"$oks")"
+      okrec=ok
       case "$okq" in
-        pending) okq=' · ok queued: the next tick applies it' ;;
-        mismatch|refused|failed|expired|interrupted|invalid) okq=" · queued ok $okq: reply ok again" ;;
+        'ok pending') okq=' · ok queued: the next tick applies it' ;;
+        'overturn pending') okq=""; okrec="wait — your overturn is queued, and the next tick applies it" ;;
+        ok\ mismatch|ok\ refused|ok\ failed|ok\ expired|ok\ interrupted|ok\ invalid)
+          okq=" · queued $okq: reply ok again"; qshown="$qshown${e%%:*} " ;;
+        overturn\ mismatch|overturn\ refused|overturn\ failed|overturn\ expired|overturn\ interrupted|overturn\ invalid) continue ;;
         *) okq="" ;;
       esac
-      add "👀" review "${e%%:*}" "$(title_of "$pm")" "${pm#"$inst"}" "$e (recommended: ok)$okq"
+      add "👀" review "${e%%:*}" "$(title_of "$pm")" "${pm#"$inst"}" "$e (recommended: $okrec)$okq"
     done <<EOF
 $dlist
 EOF
   fi
+  queued_rows "$pm" "$slug" "$qshown"
 
   if [ "$held" = 0 ] && [ "$owed" = 0 ] && [ "$ntask" -gt 0 ] && [ "$ntask" = "$nterm" ] && mine "$pm" && ! close_held "$slug"; then
     add_node "$pm" "${pm#"$inst"}" "$slug"

@@ -5,13 +5,23 @@
 #   Usage: answer.sh [--instance DIR] [--first | --grant | --note | --shown <hash>] <task-doc> [Q<n>] <n | more | later | --text <answer> | --text-file <path> | <answer>...>
 #          answer.sh [--instance DIR] --show <task-doc> Q<n>
 #          answer.sh [--instance DIR] --done <task-doc>
-#          answer.sh [--instance DIR] [--claimant <id>] [--shown <hash>] <project.md> D<n> <ok | --text <overturn> | --text-file <path>>
+#          answer.sh [--instance DIR] [--claimant <id> | --queue] [--shown <hash>] <project.md> D<n> <ok | --text <overturn> | --text-file <path>>
 #          answer.sh [--instance DIR] <project.md> D<a>-D<b> ok | --batch-file <path>
 #
 # `D<n>` acknowledges or overturns one unanswered decision, left in `decisions:` for the tick's
 # fold; refused while any tick lock exists (lib/tick-running.sh) but the live one whose claim names `--claimant` (web-queue.sh
 # consume) — a closed tick awaiting the reaper names the tick-reap.sh command that frees it — and an ok-like overturn is exit 3. A dirty document
 # is exit 3 on every path that writes it.
+# `--queue` (one D<n>): under a live tick lock the answer joins web-queue.sh's queue with the committed line's
+# hash, no document changes, and the next tick applies it; text past the queue's limit is exit 1, never cut.
+#
+#   Mode                                      | no lock          | live tick                      | closed, not reaped (or stale, unreadable)
+#   Q<n>, --first, a batch of Q<n>            | recorded at once | recorded at once               | recorded at once
+#   --note, --grant                           | recorded at once | recorded at once               | recorded at once
+#   D<n> ok, D<n> --text <overturn>           | recorded at once | queued with --queue, else refused | refused
+#   D<a>-D<b> ok, a batch holding a D<n>      | recorded at once | refused                        | refused
+#   --done, an unblock decision, a promotion  | recorded at once | recorded at once, never queued | recorded at once
+#
 # A range acknowledges each unanswered D<n> in it; `--batch-file` takes `<doc>\t<Q<n>|D<n>>\t<answer>[\t<hash>]` lines.
 # A batch is checked whole, then written in one commit and one push. Reasoning: session-friction/task-001.
 # `--show` prints Q<n>'s entry and block, then `shown: <hash>` (fold-answers.sh --hash); it writes nothing.
@@ -47,7 +57,7 @@ usage() { sed -n '5,9p' "$0" >&2; exit 2; }
 refuse() { echo "$*"; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "answer: python3 is required" >&2; exit 2; }
 
-inst="."; inst_set=0; claimant=""; doc=""; label=""; forced=0; first=0; grant=0; note=0; words=(); text_file=""; batch_file=""; nopub=0; show=0; shown=""; done_rc=0; close=0
+inst="."; inst_set=0; claimant=""; doc=""; label=""; forced=0; first=0; grant=0; note=0; words=(); text_file=""; batch_file=""; nopub=0; show=0; shown=""; done_rc=0; close=0; queue=0; queued=0; qtmp=""
 HEX64='^[0-9a-f]{64}$'
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -58,6 +68,7 @@ while [ $# -gt 0 ]; do
     --no-publish) nopub=1; shift ;;
     --show)     show=1; shift ;;
     --done)     close=1; shift ;;
+    --queue)    queue=1; shift ;;
     --shown)    [ $# -ge 2 ] && [[ "$2" =~ $HEX64 ]] || usage; shown="$2"; shift 2 ;;
     --claimant) [ $# -ge 2 ] && [[ "$2" =~ ^[A-Za-z0-9._-]+$ ]] || usage; claimant="$2"; shift 2 ;;
     --batch-file) [ $# -eq 2 ] || usage; batch_file="$2"; shift 2 ;;
@@ -71,6 +82,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ "$grant$note" != 11 ] || usage
+[ "$queue" -eq 0 ] || { [[ "$label" =~ ^D[0-9]+$ ]] && [ -z "$claimant$batch_file" ]; } || usage
 [ "$close" -eq 0 ] || { [ "$show" -eq 0 ] && [ -z "$shown$batch_file$label$text_file" ] && [ ${#words[@]} -eq 0 ] &&
   [ "$first$grant$note" = 000 ]; } || usage
 [ -z "$shown" ] || { [[ "$label" =~ ^[QD][0-9]+$ ]] && [ -z "$batch_file" ] && [ "$first$grant$note$show" = 0000 ] &&
@@ -143,12 +155,12 @@ publish() {
   exit "$done_rc"
 }
 
-# tick_gate <what> — refuse a decision while any tick lock exists, but the live one --claimant names.
+# tick_gate <what> — refuse a decision while any tick lock exists, but the live one --claimant names; --queue sets queued on a live one.
 tick_gate() {
   tick_running "$inst"; case $? in
     0) ;;
     1) [ -n "$claimant" ] && [ "$(awk '/^[[:space:]]*#/ { next } index($0, "claimant:") == 1 { sub(/^claimant:[[:space:]]*/, ""); sub(/[[:space:]]+$/, ""); print; exit }' \
-         "$inst/$AB_LOCK_CLAIM" 2>/dev/null)" = "$claimant" ] || refuse "A tick is running, so $1 was not recorded; retry after it." ;;
+         "$inst/$AB_LOCK_CLAIM" 2>/dev/null)" = "$claimant" ] || { [ "$queue" -eq 1 ] && queued=1; } || refuse "A tick is running, so $1 was not recorded; retry after it." ;;
     5) echo "The last tick closed, but its lock is not reaped yet, so $1 was not recorded; reap it, then retry."
        grep 'tick-reap.sh' <<<"$TICK_RUNNING_MSG" | sed 's/^[[:space:]]*//' >&2; exit 1 ;;
     *) refuse "A tick is running, so $1 was not recorded; retry after it." ;;
@@ -178,6 +190,35 @@ dentry() {
   }
   case "$entry" in *" --- "*) rest="${entry##* --- }"; [ -z "${rest// /}" ] || { why="$2 on $s is already answered."; return 2; } ;; esac
   return 0
+}
+
+# queue_decision — hands this D<n>'s answer to web-queue.sh for the next tick, checked at the committed HEAD.
+queue_decision() {
+  local rel="projects/$slug/project.md" rc h from out
+  [ "$inst/$rel" -ef "$doc" ] || refuse "$doc is not a project of the bundle at $inst, so $label was not queued."
+  [[ "$reply" != *" --- "* ]] || { echo "answer: an overturn is one line without ' --- '" >&2; exit 3; }
+  qtmp="$(mktemp -d "${TMPDIR:-/tmp}/answer-queue.XXXXXX")" || exit 3
+  trap 'rm -rf "$qtmp"' EXIT
+  mkdir -p "$qtmp/$slug"
+  git -C "$inst" show "HEAD:./$rel" > "$qtmp/$slug/project.md" 2>/dev/null || refuse "$rel is not committed, so $label was not queued."
+  dentry "$qtmp/$slug/project.md" "$label"; rc=$?
+  h="$(bash "$HERE/fold-answers.sh" --hash "$label" "$qtmp/$slug/project.md" 2>/dev/null | head -n1)"
+  if [ -n "$shown" ] && [ "$rc" -ne 3 ] && [ "$h" != "$shown" ]; then
+    echo "$label on $slug changed since it was shown, so nothing was queued."; exit 7
+  fi
+  [ "$rc" -eq 0 ] || { [ -z "$why" ] || echo "$why"; exit $(( rc == 3 ? 3 : 1 )); }
+  from="$(bash "$HERE/decision-stamp.sh" --instance "$inst" --self 2>/dev/null)"
+  out="$(printf '%s' "$reply" | python3 -c '
+import json, secrets, sys
+rel, q, shown, forced = sys.argv[1:5]
+e = {"type": "ok", "id": "cli-" + secrets.token_hex(8), "task": rel, "q": q, "shown": shown}
+if forced == "1":
+    e.update(type="overturn", text=sys.stdin.buffer.read().decode("utf-8", "replace"))
+sys.stdout.buffer.write(json.dumps(e, ensure_ascii=False).encode("utf-8"))' "$rel" "$label" "$h" "$forced" |
+    bash "$HERE/web-queue.sh" append --ok --from "${from:-<unknown>}" --instance "$inst" 2>&1)" ||
+    { out="$(tail -n1 <<<"$out")"; refuse "$label on $slug was not queued: ${out#refused: }."; }
+  echo "queued: the next tick applies it"
+  exit 0
 }
 
 # block <option|depth> <k> — prints how many are stored, then item k when it exists.
@@ -417,6 +458,7 @@ if [[ "$label" =~ ^D[0-9]+$ ]]; then
   elif [[ "$(tr '[:upper:]' '[:lower:]' <<<"$reply" | sed 's/^[[:space:]]*//')" =~ ^(ok|okay|ack)([^[:alnum:]]|$) ]] || [ -z "${reply// /}" ]; then
     echo "answer: an overturn needs its own text; to acknowledge $label, answer ok" >&2; exit 3
   fi
+  [ "$queued" -eq 0 ] || queue_decision
   if dirty "$doc"; then
     echo "answer: $doc has uncommitted changes; commit or discard them first" >&2; exit 3
   fi
