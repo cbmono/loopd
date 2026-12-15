@@ -2,6 +2,7 @@
 type: Task
 title: Flow lists across lines
 kind: research
+not_before: 2026-12-23
 status: in-progress
 assignee: qa-reviewer
 imported: upstream

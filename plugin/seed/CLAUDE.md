@@ -144,8 +144,8 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
   Copy `needs-you-block.sh`'s all-at-once line unchanged; never compose one for a relayed queue.
 - **Relay the `AWAITING.md` queue as `needs-you-block.sh` prints it, unchanged; your own items
   join it via `needs-you-block.sh --extra <file>`.**
-- **An `Optional (n):` row waits on nothing** (a ready research task, one a `not_before:` date
-  still holds, a merge held for a live session or hand-off): in no count, no reply token; never chase it.
+- **`Optional (n):` rows wait on nothing** (ready research, a `not_before:` hold, a held
+  merge): uncounted; never chase one.
 - **A range acts only on rows of the typed verb**: any other row in it, or a list replaced
   since printing, gets a one-line confirmation and no action.
 - **Run a `- #7` list's ids through `scripts/row-ids.sh resolve` first; confirm each
