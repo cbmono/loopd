@@ -4,12 +4,12 @@
 # and may it be dispatched again?
 #
 #   Usage: review-rounds.sh <pr> --for coderabbit|qa [--last|--commits|--verdicts] [--repo <o>/<n>] [--instance <bundle>]
-#          [--reviewer <login>]   (coderabbit only: one configured `reviewers` login)
+#          [--reviewer <login>]   (coderabbit only: one configured `reviewers` or `requiredReviewers` login)
 #
 # The mechanism behind `CONVENTIONS.md` → "TWO ROUNDS, THEN THE HUMAN DECIDES": one PR ran
 # EIGHT review rounds and, with its siblings, ~70% of a week's budget while the cap was prose.
 # `--for coderabbit` counts the external reviewer (the sibling's REVIEWERS table, or the
-# repo's configured `reviewers` login alone — `resolve-reviewer.sh`) against
+# repo's configured `reviewers` or `requiredReviewers` logins alone — `resolve-reviewer.sh`) against
 # `coderabbitRounds`; `--for qa` counts `okf-verdict` trailers against `qaRounds` — each
 # default 1, from `resolve-review-config.sh`. The two are separate: a commit reviewed by
 # both is one round for each. `--for` is required, so a caller from before the split fails.
@@ -291,6 +291,15 @@ if [ -f "$inst/instance.config.json" ]; then
     *) echo "error: the reviewers entry for $nwo in $inst is unreadable — refusing (fail closed)" >&2
        exit 2 ;;
   esac
+  if [ "${#RV[@]}" -eq 0 ]; then
+    line="$(bash "$(dirname "${BASH_SOURCE[0]:-$0}")/resolve-reviewer.sh" --instance "$inst" --required "$nwo" 2>/dev/null)"
+    case "$?" in
+      0) for l in $line; do RV+=("$l"); [ "$l" != "$only" ] || row="$(printf 'required\t%s\t-' "$l")"; done ;;
+      1) ;;
+      *) echo "error: requiredReviewers in $inst is unreadable — refusing (fail closed)" >&2
+         exit 2 ;;
+    esac
+  fi
 fi
 if [ -n "$only" ]; then
   [ -n "${row:-}" ] || { echo "error: $only is not a configured reviewers login of $nwo — refusing (fail closed)" >&2; exit 2; }
