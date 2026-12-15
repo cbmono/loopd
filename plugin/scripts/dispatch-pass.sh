@@ -5,16 +5,18 @@
 # A trap releases the lock on every exit between the acquire and the spawn. --extra goes to the reaper, and a
 # fire whose reap then prints no `tick-wanted … · cron` line (a `capped` one included) ends after the reap.
 #   dispatch-pass.sh [--gap <gap>] [--extra] [--brief] [--instance DIR]
-# Prints the reaper's lines and `stage: <reap|acquire|check|idle|spawn> rc=<n>` lines; the LAST one is the
-# outcome, and the exit is its rc. --brief: tick-reap.sh --brief's stdout and the last `stage:` line on stdout, the
-# rest on stderr; a failing last stage (not reap rc=0|1, acquire rc=1, idle rc=0, spawn rc=0) keeps it all on stdout.
+# Prints the reaper's lines and `stage: <reap|acquire|check|idle|spawn> rc=<n>` lines; the LAST one is the outcome, the exit
+# its rc. --brief: tick-reap.sh --brief's stdout (a `tick-wanted … · cron` line only at reap rc=1), `spawned:`/`resolve-model:`/
+# `… by name.` lines, then the stage line, exit 0; nothing when that is only reap rc=0|1, acquire rc=1 or idle rc=0; a failing
+# stage prints it all and exits its rc. Every end writes `<ts> stage: …` and the lines to AB_TICK_COST/last-pass. Idle: tick-idle.sh --pass.
 # A spawn first appends `check: rc=<n> · <check's first line>` to the lock.
 # A `reaped: … · bound` reap (closeLingerMinutes) runs `tick-end.sh record` after the acquire, so check can read IDLE.
-# Reasoning: dispatcher-in-code/task-001 (D1, D4-D6), loopd-orchestration-cost-and-consistency/task-004.
+# Reasoning: dispatcher-in-code/task-001 (D1, D4-D6), loopd-orchestration-cost-and-consistency/task-004, loopd-core/task-061.
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 3
+. "$HERE/lib/tick-cost.sh" || exit 3
 
 inst="."; gap="10m"; extra=""; brief=""; ef=""
 while [ $# -gt 0 ]; do
@@ -33,15 +35,21 @@ case "$gap" in ''|*[!A-Za-z0-9\ ]*) echo "dispatch-pass: --gap must be plain tex
 [ -d "$inst" ] || { echo "dispatch-pass: no such instance directory: $inst" >&2; exit 3; }
 
 keep=""; log=""
-say() { [ -n "$1" ] || return 0; if [ -n "$brief" ]; then log+="$1"$'\n'; else printf '%s\n' "$1"; fi; }
+say() { [ -n "$1" ] || return 0; log+="$1"$'\n'; [ -n "$brief" ] || printf '%s\n' "$1"; }
 end() {
-  if [ -n "$brief" ]; then
-    case "$1 rc=$2" in
-      "reap rc=0"|"reap rc=1"|"acquire rc=1"|"idle rc=0"|"spawn rc=0") printf '%s' "$log" >&2; printf '%s' "$keep" ;;
-      *) printf '%s' "$keep$log" ;;
-    esac
-  fi
-  echo "stage: $1 rc=$2"; exit "$2"
+  local s="$1 rc=$2" out
+  { tick_cost_dir "$inst" && printf '%s stage: %s\n%s' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$s" "$keep$log" \
+      > "$inst/$AB_TICK_COST/last-pass"; } 2>/dev/null
+  [ -n "$brief" ] || { echo "stage: $s"; exit "$2"; }
+  case "$s" in
+    "reap rc=0"|"reap rc=1"|"acquire rc=1"|"idle rc=0"|"spawn rc=0") ;;
+    *) printf '%s' "$keep$log"; echo "stage: $s"; exit "$2" ;;
+  esac
+  out="$(printf '%s' "$keep" | awk -v s="$s" '/^tick-wanted / { if (s == "reap rc=1" && / · cron /) print; next } { print }'
+    printf '%s' "$log" | grep -E '^(spawned:|resolve-model:)|by name\.$')"
+  [ -n "$out" ] || [ "$s" = "spawn rc=0" ] || exit 0
+  [ -z "$out" ] || printf '%s\n' "$out"
+  echo "stage: $s"; exit 0
 }
 held=0
 release() { [ "$held" = 1 ] || return 0; held=0; bash "$HERE/tick-lock.sh" release --instance "$inst" >/dev/null 2>&1; }
@@ -76,7 +84,7 @@ say "stage: check rc=$rc"
 first="$(head -n1 <<<"$out")"; why="rc=$rc${first:+ · $first}"
 if [ "$rc" -eq 0 ]; then
   say "$out"
-  out="$(bash "$HERE/tick-idle.sh" --instance "$inst" --tick-id "$id" 2>&1)"; rc=$?
+  out="$(bash "$HERE/tick-idle.sh" --instance "$inst" --tick-id "$id" --pass 2>&1)"; rc=$?
   say "$out"
   [ "$rc" -eq 1 ] || { release; end idle "$rc"; }
   say "stage: idle rc=1"
