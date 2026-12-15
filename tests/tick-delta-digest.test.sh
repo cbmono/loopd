@@ -408,7 +408,8 @@ GIT -C "$CD" add -A; GIT -C "$CD" commit -qm nb
 cdr 2026-12-15 record >/dev/null
 ok "while held: the fingerprint names the task, and check reads IDLE" \
    "$(grep -c '^not-before-held projects/rs/tasks/t1.md$' "$CD/$AB_STATE_DIR"):$(cdr 2026-12-22 check | cut -c1-5)" 1:IDLE:
-ok "the day it ends: DELTA, so AWAITING.md and the board re-render" "$(cdr 2026-12-23 check | head -1 | cut -c1-6):$(cdr 2026-12-23 check | grep -c "^  now:  not-before-held$")" DELTA::1
+NBOUT="$(cdr 2026-12-23 check)"
+ok "the day it ends: DELTA, so AWAITING.md and the board re-render" "$(sed -n 1p <<<"$NBOUT" | cut -c1-6):$(grep -c "^  now:  not-before-held$" <<<"$NBOUT")" DELTA::1
 ok "…and the line is printed even with no hold" "$(cdr 2026-12-23 record >/dev/null; grep -c '^not-before-held$' "$CD/$AB_STATE_DIR")" 1
 
 echo "== replay: a held bundle idles, and each real change still runs the full tick =="
