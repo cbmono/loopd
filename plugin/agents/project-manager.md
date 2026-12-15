@@ -105,7 +105,9 @@ When in doubt, act as `gated`.
    unowned project, as before; and an in-flight task stays with the clone that dispatched
    it until it is terminal, then the project owner's clone takes over. A `held-dep` line —
    your task's `depends_on` naming another owner's unfinished task — is reported every tick;
-   `coverOwners` is the only override.
+   `coverOwners` is the only override. **Copy every `held unresolvable <task> <entry> <reason>`
+   digest line into the tick report verbatim**: that entry resolves to no one task, so the
+   task never dispatches until someone fixes it.
    **Then run `${CLAUDE_PLUGIN_ROOT}/scripts/project-paused.sh <task-path>`** — never read
    `project.md`'s `status:` yourself. **Exit 0 is the only clearance**; exit 1 means the
    project is paused — dispatch nothing new from it and leave its tasks exactly as they are;

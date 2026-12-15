@@ -98,6 +98,13 @@ doc projects/live/tasks/task-032-deploy-empty.md '---' 'type: Task' 'title: D3' 
 doc projects/live/tasks/task-033-deploy-quoted-comment.md '---' 'type: Task' 'title: D4' 'status: ready' 'deploy: "manual # note"' "timestamp: $TS" '---' 'body'
 doc projects/live/tasks/task-034-deploy-quoted-ok.md '---' 'type: Task' 'title: D5' 'status: ready' "deploy: 'manual'  # by hand" "timestamp: $TS" '---' 'body'
 doc projects/live/tasks/task-031-deploy-ok.md '---' 'type: Task' 'title: D2' 'status: ready' 'deploy: auto  # opt-out' "timestamp: $TS" '---' 'body'
+# A bare depends_on id resolves by the one rule (lib/dep-resolve.awk); an unresolvable one is an error.
+doc projects/live/tasks/task-040-bare-ok.md '---' 'type: Task' 'title: B' 'status: ready' 'depends_on: [ task-001 ]' "timestamp: $TS" '---' 'body'
+doc projects/live/tasks/task-041-bare-missing.md '---' 'type: Task' 'title: B' 'status: ready' 'depends_on: [ task-099 ]' "timestamp: $TS" '---' 'body'
+doc projects/live/tasks/task-042-bare-ambiguous.md '---' 'type: Task' 'title: B' 'status: ready' 'depends_on:' '  - task-043' "timestamp: $TS" '---' 'body'
+doc projects/live/tasks/task-043-a.md '---' 'type: Task' 'title: B' 'status: done' "timestamp: $TS" '---' 'body'
+doc projects/live/tasks/task-043-b.md '---' 'type: Task' 'title: B' 'status: done' "timestamp: $TS" '---' 'body'
+doc projects/live/tasks/task-044-slashless.md '---' 'type: Task' 'title: B' 'status: ready' 'depends_on: [ projects/closed/tasks/task-044-gone.md ]' "timestamp: $TS" '---' 'body'
 # CONVENTIONS.md -> "Write less" bounds a Finding at 40 lines and requires a one-line
 # `lesson:`. Both WARN rather than fail: every bundle alive has findings that predate the
 # rule, and a validator that fails on all of them is one people switch off.
@@ -209,6 +216,10 @@ echo "== classes found by review (each was a false negative) =="
 assert "a BLOCK-style dangling depends_on is an error" \
   "$(saw 'dangling reference: /projects/closed/tasks/task-block-gone.md')"
 assert "a BLOCK-style resolving depends_on is silent" "$(not_seen 'task-011-block-ok.md')"
+assert "a bare depends_on id resolving to its <id>- file is silent" "$(not_seen 'task-040-bare-ok.md')"
+assert "a bare depends_on id with no task is an error" "$(saw 'depends_on task-099 unresolvable: no task')"
+assert "a bare id two files share is an error naming both" "$(saw 'depends_on task-043 unresolvable: ambiguous: task-043-a.md task-043-b.md')"
+assert "a slash-less projects/… path joins the dangling check" "$(saw 'dangling reference: /projects/closed/tasks/task-044-gone.md')"
 assert "unterminated frontmatter is an error"        "$(saw 'never closed by a second')"
 assert "an invalid Service status is an error"       "$(saw "status 'retired' is not valid for type Service")"
 assert "a valid Service status is silent"            "$(not_seen 'good-service.md')"
@@ -387,11 +398,29 @@ assert "an untracked over-long Finding is caught" "$(grep -q 'just-written.md' <
 assert "…and the committed clean one is not rechecked" "$(grep -q 'checked 1, skipped 0,' <<<"$CH" && echo 0 || echo 1)"
 cd "$B"
 
+echo "== a new depends_on error is scoped to what the uncommitted change adds (D296) =="
+DS="$TMP/depscope"; mkdir -p "$DS/projects/p/tasks"; cd "$DS"
+echo '{ "org": "x", "reposRoot": "/tmp" }' > instance.config.json; echo '# Schema' > SCHEMA.md
+doc projects/p/project.md '---' 'type: Project' 'title: P' 'status: active' "timestamp: $TS" '---' 'body'
+dtask() { doc "projects/p/tasks/$1.md" '---' 'type: Task' 'title: T' 'status: ready' "depends_on: [ $2 ]" "timestamp: $TS" '---' 'body'; }
+dtask task-001-old 'task-099, projects/p/tasks/task-gone.md, /projects/p/tasks/task-002-new.md'
+git init -q . && git add -A && git -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -qm init
+dtask task-002-new 'task-098, projects/p/tasks/task-lost.md, /projects/p/project.md'
+set +e; DSO="$(bash "$VALIDATOR" 2>&1)"; set -e
+lvl() { grep -B1 -F -- "$1" <<<"$DSO" | awk 'NR == 1 { print $1 }'; }
+assert "a committed unresolvable bare id warns"          "$([[ "$(lvl 'depends_on task-099 unresolvable: no task')" == WARN ]] && echo 0 || echo 1)"
+assert "…one the change adds errors"                     "$([[ "$(lvl 'depends_on task-098 unresolvable: no task')" == ERROR ]] && echo 0 || echo 1)"
+assert "a committed slash-less dangling path warns"      "$([[ "$(lvl 'dangling reference: /projects/p/tasks/task-gone.md')" == WARN ]] && echo 0 || echo 1)"
+assert "…one the change adds errors"                     "$([[ "$(lvl 'dangling reference: /projects/p/tasks/task-lost.md')" == ERROR ]] && echo 0 || echo 1)"
+assert "a path entry outside tasks/ is not a task path"  "$([[ "$(lvl 'depends_on /projects/p/project.md unresolvable: not a task path')" == ERROR ]] && echo 0 || echo 1)"
+assert "…and exactly those three are errors"             "$(grep -q ' 3 errors,' <<<"$DSO" && echo 0 || echo 1)"
+cd "$B"
+
 echo "== a clean bundle passes, and --strict still passes with no warnings =="
 # task-018/019 stay: they are the two caveat cases that must be CLEAN, not merely unchecked.
 rm -f projects/live/tasks/task-00[2-9]*.md projects/live/tasks/task-01[02]*.md \
       projects/live/tasks/task-016*.md projects/live/tasks/task-017*.md \
-      projects/live/tasks/task-02[01]*.md projects/live/tasks/task-03[023]*.md \
+      projects/live/tasks/task-02[01]*.md projects/live/tasks/task-03[023]*.md projects/live/tasks/task-04[1-4]*.md \
       knowledge/services/bad-service.md knowledge/services/deploy-bad.md knowledge/services/repo-bare.md \
       knowledge/findings/no-lesson.md knowledge/findings/too-long.md \
       knowledge/references/bad-ref.md knowledge/references/no-status-ref.md

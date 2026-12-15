@@ -147,6 +147,8 @@ printf -- '---\ntype: Task\nstatus: draft\n---\n' > "$A/projects/pd/tasks/task-0
 printf -- '---\ntype: Task\nstatus: draft\nopen_questions:\n  - "Q1: which? --- this one"\n---\n' > "$A/projects/pd/tasks/task-002-ans.md"
 printf -- '---\ntype: Task\nstatus: ready\nkind: research\n---\n' > "$A/projects/pd/tasks/task-003-up.md"
 printf -- '---\ntype: Task\nstatus: ready\nkind: research\ndepends_on: [ projects/pd/tasks/task-003-up.md ]\n---\n' > "$A/projects/pa/tasks/task-003-wait.md"
+printf -- '---\ntype: Task\nstatus: ready\nkind: research\nowner: %s\n---\n' "$THEM" > "$A/projects/pa/tasks/task-004-their-slug.md"
+printf -- '---\ntype: Task\nstatus: ready\nkind: research\ndepends_on: [ task-004 ]\n---\n' > "$A/projects/pa/tasks/task-005-wait.md"
 mkdir -p "$A/projects/pe/tasks" "$A/projects/pf/tasks"
 printf -- '---\ntype: Design\ninputs_hash: 0000000000000000\ntasks:\n  - "api → task-001"\n---\n' > "$A/projects/pe/design.md"
 printf -- '---\ntype: Task\nstatus: done\nacceptance_criteria:\n  - "c"\n---\n' > "$A/projects/pe/tasks/task-002-unmapped.md"
@@ -164,9 +166,11 @@ ok "no redraw, design or critique line for their projects" "$(grep -cE '^(redraw
 ok "the report still names each of their tasks, read-only" "$(grep -cE "^theirs projects/pd/tasks/task-00[123]-[a-z]+\.md (draft|ready) $THEM\$" <<<"$D" | tr -d ' ')" 3
 ok "step 2 is not named for it" "$(grep '^steps:' <<<"$D" | grep -c 'step-2' | tr -d ' ')" 0
 ok "a dependency on their unfinished task is a held-dep line" "$(n "^held-dep projects/pa/tasks/task-003-wait.md projects/pd/tasks/task-003-up.md $THEM\$")" 1
+ok "…and a bare id naming their slugged task is one too" "$(n "^held-dep projects/pa/tasks/task-005-wait.md projects/pa/tasks/task-004-their-slug.md $THEM\$")" 1
 ok "check reads IDLE when their project holds the only owed work" "$(run)" "rc:0 IDLE: finger"
 : > "$TMP/aw.md"; bash "$S/build-awaiting.sh" --instance "$A" --out "$TMP/aw.md" >/dev/null 2>&1
 ok "the board (AWAITING.md) holds a waits row for the held dependency" "$(grep -c "⏸ \*\*waits\*\*.*waits on \[task-003-up\](/projects/pd/tasks/task-003-up.md), $THEM's unfinished task" "$TMP/aw.md" | tr -d ' ')" 1
+ok "…and one for the bare id naming their slugged task" "$(grep -c "⏸ \*\*waits\*\*.*waits on \[task-004-their-slug\](/projects/pa/tasks/task-004-their-slug.md), $THEM's unfinished task" "$TMP/aw.md" | tr -d ' ')" 1
 ok "…and it counts: above any ## Optional heading (loopd-core task-060)" "$(awk '/^## Optional/ { o = 1 } /\*\*waits\*\*/ { print (o ? "optional" : "counted"); exit }' "$TMP/aw.md")" counted
 : > "$A/$AB_SNAPSHOT"; ( cd "$A" && bash "$S/write-snapshot.sh" --quiet >/dev/null 2>&1 )
 ok "the board's snapshot still names their project and tasks, not mine" \
@@ -178,7 +182,7 @@ ok "coverOwners: their in-flight task is a task line with its PR read" "$(n "^ta
 ok "coverOwners: no session fact for a session this machine cannot list" "$(n "^unmonitored $RUN")$(grep -c "$(u b2b20002)" <<<"$D" | tr -d ' ')" 00
 ok "coverOwners: the held dependency is open" "$(n '^held-dep ')" 0
 printf '{ "ownerGithubUser": "%s" }\n' "$ME" > "$A/instance.config.local.json"
-GIT -C "$A" rm -rq projects/pd projects/pe projects/pf projects/pa/tasks/task-003-wait.md && GIT -C "$A" commit -qm "pd: gone"
+GIT -C "$A" rm -rq projects/pd projects/pe projects/pf projects/pa/tasks/task-003-wait.md projects/pa/tasks/task-004-their-slug.md projects/pa/tasks/task-005-wait.md && GIT -C "$A" commit -qm "pd: gone"
 
 echo "== 004b: every writer refuses another owner's task (Q1, Q4, D15) =="
 : > "$CALLS"; GIT init -q "$TMP/clone"

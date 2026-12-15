@@ -55,6 +55,12 @@ printf '%s\n' "$GOOD"               | task t9-pr ready research
 perl -pi -e 's|^pr: \[ \]$|pr: [ "https://github.com/o/r/pull/9" ]|' "$T/t9-pr.md"
 printf '%s\n' "$GOOD"               | task t10-cav ready research 'open_caveats:' '  - "the rollout has not landed"'
 printf '%s\n' "$GOOD"               | task t11-arts ready research 'artifacts:' '- /projects/r/deliverables/old.md'
+printf '%s\n' "$GOOD"               | task t13-done-slug done research
+printf '%s\n' "$GOOD"               | task t12-bare ready research 'depends_on: [ t13 ]'
+printf '%s\n' "$GOOD"               | task t14-miss ready research 'depends_on: [ t99 ]'
+printf '%s\n' "$GOOD"               | task t15-a done research
+printf '%s\n' "$GOOD"               | task t15-b done research
+printf '%s\n' "$GOOD"               | task t16-amb ready research 'depends_on: [ t15 ]'
 git -C "$B" add -A && git -C "$B" commit -qm init && git -C "$B" remote add origin "$B.git" && git -C "$B" push -q -u origin main
 
 state() { bash "$CHK" "$T/$1.md" 2>/dev/null | sed -n 1p; }
@@ -64,6 +70,9 @@ echo "== the predicate =="
 ok "complete: every grep -c criterion holds (a ^ pattern)"     "$(state t1-good)" complete
 ok "incomplete: the stub still has its TODO: line"             "$(state t2-stub)" incomplete
 ok "an unmet depends_on: ineligible (exit 1)"                  "$(rc t3-dep)" 1
+ok "a bare id naming its one slugged, done task: complete"       "$(state t12-bare)" complete
+ok "a bare id with no task: ineligible, not a task here"       "$(state t14-miss)" "ineligible: depends_on t99 is not a task here"
+ok "a bare id two files share: ineligible, naming both"        "$(state t16-amb)" "ineligible: depends_on t15 is ambiguous: t15-a.md t15-b.md"
 ok "an open question: ineligible"                              "$(rc t4-q)" 1
 ok "in-progress: eligible"                                     "$(state t5-prog)" incomplete
 ok "no kind: inherits research; prose ⇒ unchecked"             "$(state t6-nokind)" unchecked

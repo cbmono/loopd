@@ -212,6 +212,10 @@ d1; cr no-kind
 ok "…and so is one with no kind (build by default)" "$(crun1)" "$DREADY_MSG"
 d1 'depends_on: [ d0 ]\n'; cr bare-id
 ok "…and one whose bare-id depends_on is done" "$(crun1)" "$DREADY_MSG"
+DSLUG="$INST/projects/proj-d/tasks/d9-the-slug.md"; printf -- '---\ntype: Task\nstatus: done\npr: []\n---\n' > "$DSLUG"
+d1 'depends_on: [ d9 ]\n'; cr slugged-bare-id
+ok "…and one whose bare id names its one slugged, done task (d9-the-slug.md)" "$(crun1)" "$DREADY_MSG"
+rm -f "$DSLUG"; d1 'depends_on: [ d0 ]\n'
 sed -i.bak 's/^status: done/status: cancelled/' "$INST/projects/proj-d/tasks/d0.md"; rm -f "$INST/projects/proj-d/tasks/d0.md.bak"; cr cancelled-dep
 ok "…or cancelled (terminal, as step 3 reads it)" "$(crun1)" "$DREADY_MSG"
 ok "…while record wrote no owed-work line: every line is a fingerprint key" \
@@ -226,6 +230,15 @@ for c in "unmet depends_on|depends_on: [ /projects/proj-a/tasks/t2.md ]\n" \
   d1 "${c#*|}"; cr "${c%%|*}"
   ok "${c%%|*} stays IDLE" "$(crun check)" "rc:0 IDLE: finger"
 done
+d1 'depends_on: [ task-006 ]\n'; cr held-unresolvable
+ok "an unresolvable bare id: digest prints held unresolvable <task> <entry> <reason>" \
+   "$(CLW digest | grep -cx 'held unresolvable projects/proj-d/tasks/d1.md task-006 no task')" 1
+ok "…and check stays IDLE"                       "$(crun check)" "rc:0 IDLE: finger"
+d1 'depends_on: [ task@6 ]\n'; cr held-malformed
+ok "…an entry outside [A-Za-z0-9._/-]{1,120} is printed as malformed (D294)" \
+   "$(CLW digest | grep -cx 'held unresolvable projects/proj-d/tasks/d1.md malformed not a task path')" 1
+ok "the core copies the line into the tick report verbatim, beside held-dep (D290)" \
+   "$(tr '\n' ' ' < "$REPO/plugin/agents/project-manager.md" | tr -s ' ' | grep -cF 'is the only override. **Copy every `held unresolvable <task> <entry> <reason>` digest line into the tick report verbatim**' | tr -d ' ')" 1
 ok "…and the file gates forked neither task-owner.sh nor project-paused.sh for it" "$(grep -cE '^project-paused |tasks/d1\.md' "$GATELOG" | tr -d ' ')" 0
 ok "…nor the claude agents listing"         "$(grep -c 'agents' "$CLDIR/calls")" 0
 

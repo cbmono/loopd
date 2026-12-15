@@ -112,6 +112,7 @@ unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/kb-words.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/validate-baseline.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/not-before.sh" || exit 2
+DEP_RESOLVE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/dep-resolve.sh"
 
 STRICT=0; CHANGED=0; NAMED=(); NAMED_INDEX=0; BASELINE=""; AGAINST=""; WRITE=""; SKIP_MOUNT=0
 usage() { echo "usage: $0 [--strict] [--changed] [--baseline | --against <file>] [<path>...] | --write-baseline [<file>] | --skip-mount [--strict] [<path>...]" >&2; exit 2; }
@@ -388,12 +389,12 @@ question_blocks() { # <file> -> "Q<n> <options> <depths> <recommendation 0|1>" p
   ' "$1"
 }
 
-# Labels of the open questions HEAD's copy of <file> lists; exit 1 when git cannot say. A
-# document missing from HEAD is looked up as a staged rename, then by file name (task ids
-# are unique); else, when this change deletes any document, it may be a move and is
-# unknown. Only then is every question in it new.
-head_labels() { # <file>
-  local p="$1" src hfm
+# HEAD's copy of <file>'s frontmatter; exit 1 when git cannot say. A document missing from
+# HEAD is looked up as a staged rename, then by file name (task ids are unique); else, when
+# this change deletes any document, it may be a move and is unknown. Only then is it empty:
+# everything in it is new.
+head_fm() { # <file>
+  local p="$1" src
   git rev-parse -q --verify HEAD >/dev/null 2>&1 || return 1
   if ! git cat-file -e "HEAD:$p" 2>/dev/null; then
     p="$(git diff --cached -M --relative --name-status --diff-filter=R HEAD -- . 2>/dev/null \
@@ -410,8 +411,20 @@ head_labels() { # <file>
   # Read whole, never piped into frontmatter: it stops at the closing `---`, and the
   # SIGPIPE that sends `git show` on a large document is a failure under pipefail.
   src="$(git show "HEAD:$p" 2>/dev/null)" || return 1
-  hfm="$(frontmatter /dev/stdin <<<"$src")" || true
+  frontmatter /dev/stdin <<<"$src" || true
+}
+head_labels() { # <file> -> labels of the open questions HEAD's copy lists; exit 1 when git cannot say
+  local hfm
+  hfm="$(head_fm "$1")" || return 1
   list_entries "$hfm" open_questions | sed -n 's/^\(Q[0-9][0-9]*\):.*/\1/p'
+}
+# Whether the uncommitted change adds <text> to $file's frontmatter (as a <key> entry when
+# named); never when git cannot say. A check scoped this way errors, else warns (conventions #9).
+new_in_change() { # <text> [<key>]
+  if [[ -z "$head_state" ]]; then head_state=1; head_text="$(head_fm "$file")" || head_state=unknown; fi
+  [[ "$head_state" == 1 ]] || return 1
+  if [[ $# -gt 1 ]]; then ! grep -qxF -- "$1" <<<"$(list_entries "$head_text" "$2")"
+  else ! grep -qF -- "$1" <<<"$head_text"; fi
 }
 
 fail() {
@@ -668,11 +681,24 @@ while IFS= read -r file; do
     done <<< "$(list_entries "$fm" tasks | grep -oE 'task-[0-9]+' | sort -u || true)"
   fi
 
-  structural="$(refs_for "$fm" 'objective|project|phase|depends_on' '/(objectives|projects|knowledge|agents)/[A-Za-z0-9._/-]+[.]md')"
+  head_state=""
+  structural="$(refs_for "$fm" 'objective|project|phase|depends_on' '/?(objectives|projects|knowledge|agents)/[A-Za-z0-9._/-]+[.]md')"
   while IFS= read -r ref; do
-    [[ -n "$ref" ]] || continue
-    [[ -e ".$ref" ]] || fail "$rel" "dangling reference: $ref"
+    [[ -n "$ref" && ! -e "./${ref#/}" ]] || continue
+    if [[ "$ref" == /* ]] || new_in_change "$ref"; then fail "$rel" "dangling reference: /${ref#/}"
+    else warn "$rel" "dangling reference: /${ref#/}"; fi
   done <<< "$structural"
+
+  if [[ "$type" == Task && "$rel" == projects/*/tasks/*.md ]]; then
+    while IFS= read -r dep; do
+      [[ -n "$dep" ]] || continue
+      rc=0; got="$(bash "$DEP_RESOLVE" "$file" "$dep")" || rc=$?
+      [[ $rc -eq 1 ]] || continue
+      [[ "$dep" == */*.md && "$got" == "unresolvable no task" ]] && continue
+      if new_in_change "$dep" depends_on; then fail "$rel" "depends_on $dep unresolvable: ${got#unresolvable }"
+      else warn "$rel" "depends_on $dep unresolvable: ${got#unresolvable }"; fi
+    done <<< "$(list_entries "$fm" depends_on)"
+  fi
 
   declared="$(refs_for "$fm" 'artifacts' '/projects/[A-Za-z0-9._/-]+[.]md')"
   while IFS= read -r ref; do

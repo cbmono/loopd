@@ -290,7 +290,7 @@ model:                                # optional: override model routing — a t
 target_repo: <org>/<repo>             # BUILD only: inherits project default if omitted
 objective: /objectives/<slug>.md
 phase: /projects/<slug>/phases/<n>-<slug>.md          # optional, links task to its phase
-depends_on:                           # optional
+depends_on: # optional; <id> = <id>.md|ONE <id>-*
   - "/projects/<slug>/tasks/<id>.md"
 acceptance_criteria:                  # PM fills/expands during refine
   - "<testable outcome>"

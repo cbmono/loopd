@@ -36,6 +36,11 @@ Skip another owner's project: core gate 3.
    diagram below, then the project critique), or name it in the close line as
    `design: not written (<project>: <reason>)`.
 
+   **After writing a task's `depends_on`, run
+   `${CLAUDE_PLUGIN_ROOT}/scripts/validate-bundle.sh <task-doc>`** from the bundle root, as
+   `add-task.sh` does: an entry it calls `unresolvable` never lets the task dispatch, so fix
+   it before the commit.
+
    **Refine drafts.** For each `draft` whose `acceptance_criteria` are empty/thin
    (not yet refined): enrich it, add concrete `acceptance_criteria`, and record
    reasoning in `# Notes`. For **`kind: build`** also resolve `target_repo` (confirm
