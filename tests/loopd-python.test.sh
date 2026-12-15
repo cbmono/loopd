@@ -201,10 +201,11 @@ hook_reach() { # <tree> — the roots and every file they source, exec or read, 
     while IFS= read -r r; do [ -n "$r" ] && q+=("$r"); done <<<"$(refs "$tree" "$f")"
   done
 }
-hook_hits() { # <tree> — each reached file, or register.ts, that names the resolver
+hook_hits() { # <tree> — each reached file, or register.ts, that names the resolver; a plugin/data/ file is read, never run
   local f
   while IFS= read -r f; do
     [ -n "$f" ] || continue
+    case "$f" in plugin/data/*) continue ;; esac
     [ -n "$(grep -v '^[[:space:]]*#' "$1/$f" | grep -E "$PAT")" ] && printf '%s\n' "$f"
   done <<<"$(hook_reach "$1")"
   grep -qE "$PAT" "$1/plugin/hooks/register.ts" && echo plugin/hooks/register.ts

@@ -151,11 +151,12 @@ deadline_lines() {
 }
 
 unpushed_report() {
-  local o
+  local l
   [ -n "$(unpushed_line "$inst")" ] || return 0
-  o="$(bash "$HERE/push-commit.sh" "$inst" 2>&1 >/dev/null)" && return 0
+  bash "$HERE/push-commit.sh" "$inst" >/dev/null && return 0
   [ $? -eq 4 ] || return 0
-  printf '%s · push failed, run: git -C %s push\n' "$(grep -m1 '^unpushed: ' <<<"$o")" "$(cd "$inst" && pwd -P)"
+  l="$(unpushed_line "$inst")"; [ -n "$l" ] || return 0
+  printf '%s · push failed, run: git -C %s push\n' "$l" "$(cd "$inst" && pwd -P)"
 }
 
 try_lines() {

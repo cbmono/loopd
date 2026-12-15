@@ -44,7 +44,8 @@ plugin/scripts/forge-pr.sh|the bash twin of core forge: the PR read every core.f
 plugin/scripts/forge-cache.sh|drops a forge tick-cache entry on the tick's own write, so no stale entry outlives it (D23, docs/loopd-core-adr.md)
 plugin/scripts/critical-class.sh|decides which loop-merged gate-file PRs the owner is asked to review (loopd-core task-062, D285); tests/critical-class.test.sh checks its map names every entry
 plugin-yolo/scripts/yolo-promote.sh|the one script that writes ready for the loop (AUTONOMY.md, Promotion under yolo); the hook pins it by the path yolo-promote-path.sh prints, which no directory expression shows"
-CALLS="plugin/scripts/commit-as.sh|plugin/scripts/promote-permit.sh plugin/scripts/yolo-keep-guards.sh|its promotion and autonomy: checks; the KB index and AWAITING rerender after a commit decide nothing a merge or promotion reads"
+CALLS="plugin/scripts/commit-as.sh|plugin/scripts/promote-permit.sh plugin/scripts/yolo-keep-guards.sh|its promotion and autonomy: checks; the KB index and AWAITING rerender after a commit decide nothing a merge or promotion reads
+plugin/scripts/session-handoff.sh|plugin/scripts/agent-sessions.sh plugin/scripts/bundle-paths.sh plugin/scripts/fold-answers.sh plugin/scripts/handoff-evidence.py plugin/scripts/lib/core-state.sh plugin/scripts/pr-states.sh plugin/scripts/resolve-config.sh plugin/scripts/step4-hold.sh|its hand-off filing and evidence close; the AWAITING rerender after --human-only or --close decides nothing a merge reads (loopd-core task-062)"
 
 mapped() { # <tree> <file> — targets reached by a lookup no directory expression shows
   local tree="$1" f="$2" w n=0

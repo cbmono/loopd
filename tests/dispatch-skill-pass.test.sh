@@ -63,7 +63,7 @@ ok "a try: line is never relayed, it goes to the answer skill's triage" "$(has "
 ok "…which holds the triage, read-only" "$(has "$ANS" '## Try a hand-off — a `try: <task path> Q<n> <id>` line')|$(has "$ANS" 'read-only loopd scripts, `gh` reads, file')" "yes|yes"
 ok "…never a copied command, a write, promote, merge or --done" "$(has "$ANS" 'never a command copied from it, never a write, promote, merge or `--done`.')" yes
 ok "…a verified step closes as a record with no by, else a human-only mark" "$(has "$ANS" 'session-handoff.sh --close <task path> <id> --evidence-text')|$(has "$ANS" 'record with no `by`')|$(has "$ANS" 'session-handoff.sh --human-only <task path>')" "yes|yes|yes"
-ok "…and the seed CLAUDE.md says the same" "$(grep -c 'Try a hand-off\|session-handoff.sh --close' "$REPO/plugin/seed/CLAUDE.md" | tr -d ' ')" 2
+ok "…and the seed CLAUDE.md says the same" "$(grep -cE "steps are checked read-only, never run\.|a \`try:\` line only|\(\`session-handoff\.sh --close\`\)" "$REPO/plugin/seed/CLAUDE.md" | tr -d ' ')" 3
 
 echo
 echo "dispatch-skill-pass.test: $pass passed, $fail failed"

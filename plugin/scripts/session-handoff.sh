@@ -130,7 +130,8 @@ if [ -n "$tried" ]; then
   [ "${#tasks[@]}" = 2 ] && [ "$owed$busy$evidence" = 000 ] && [[ "${tasks[1]}" =~ ^[0-9a-f]{8}-[0-9a-f]{8}$ ]] || usage
   task="${tasks[0]}"; hid="${tasks[1]}"
   [ -f "$task" ] || { echo "session-handoff: no readable task document: $task" >&2; exit 2; }
-  root="$(cd "$(dirname "$task")/../../.." 2>/dev/null && pwd)"; [ -f "$root/instance.config.json" ] || root="$PWD"
+  tdir="$(dirname "$task")"; root="$(cd "$tdir/../../.." 2>/dev/null && pwd)"
+  [ -n "$root" ] && [ -f "$root/instance.config.json" ] || root="$PWD"
   entry="$(bash "$HERE/fold-answers.sh" --list "$task" open_questions 2>/dev/null | grep -F "hand-off $hid " | grep -v ' --- ' | head -n1)"
   q="$(grep -oE '^Q[0-9]+' <<<"$entry")"
   [ -n "$q" ] || { echo "not-handed-off no open hand-off $hid in $task"; exit 1; }
