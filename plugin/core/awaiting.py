@@ -284,12 +284,8 @@ def render(rows: Sequence[Row], verbs: Collection[str]) -> tuple[int, str]:
     counted = [row for row in rows if not row.optional]
     optional = [row for row in rows if row.optional]
     out = [HEADING]
-    shared: list[tuple[str, int]] = []
     for row in counted:
         out += lines_of(row, verbs)
-        if row.reply and not row.deferred:
-            shared.append((row.reply.split(" ", 1)[0], row.id))
-    out += [f"`{ranged(name, ids)}`" for name, ids in grouped(shared).items() if len(ids) >= 2]
     line = all_at_once(counted)
     if line is not None:
         out.append(f"{ALL_AT_ONCE}`{line}`")

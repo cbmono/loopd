@@ -79,8 +79,8 @@ ok "…which an AWAITING row already carries" "$(has "$STYLE" 'already carries i
 ok "…or says why it has none"             "$(has "$STYLE" 'An item with no sensible default says why')" yes
 ok "…display-only on promote and merge"   "$(has "$STYLE" 'On a promote or merge item it is display-only — only a typed `prom` or `mrg` acts')" yes
 ok "…only the item's exact reply may follow the recommendation" "$(has "$STYLE" 'Only the item'"'"'s exact reply as inline code may follow it (`prom 3`, `mrg 20`, `ans 1`), which `/loopd:whats-up` appends to a relayed row')" yes
-ok "…and a reply several rows share is one more line" "$(has "$STYLE" 'a reply several rows share is one more inline-code line after the list (`prom 3-19 21 22`).')" yes
-ok "…a list of two or more ends with one unnumbered all-at-once line" "$(has "$STYLE" '**A `Needs you` list of two or more items ends with one unnumbered line**, after those reply lines: `All items at once, with the recommendations:` then one inline-code span')" yes
+ok "…and a reply several rows share is no line of its own" "$(has "$STYLE" 'a reply several rows share is never a line of its own, since each row ends with its own.')" yes
+ok "…a list of two or more ends with one unnumbered all-at-once line" "$(has "$STYLE" '**A `Needs you` list of two or more items ends with one unnumbered line**, after the last item: `All items at once, with the recommendations:` then one inline-code span')" yes
 ok "…verb groups split by '; ', one item has none, the unrecommended left out" "$(has "$STYLE" 'verb groups separated by `; ` (`prom 1 2; ok 3`). A list of one item has none; an unblock, a close, a warned item and an answer with any unrecommended question are left out')" yes
 ok "…a relayed queue copies needs-you-block.sh's line, never composes one" "$(has "$STYLE" 'A relayed queue never composes one: it copies `needs-you-block.sh`'"'"'s all-at-once line unchanged, and a queue printed with none relays none')" yes
 ok "…which the project-manager's tick report never carries" "$(has "$STYLE" 'keeps its own line as written; the project-manager'"'"'s tick report never carries one.')" yes

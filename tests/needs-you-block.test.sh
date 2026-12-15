@@ -89,9 +89,9 @@ for page in zero-rows one-row id-less note deferred stray-all contract merge; do
   case "$page" in
     id-less) ok "…no reply token, ranged or all-at-once line" "$(grep -cE '`(prom|ans|ok|mrg|cls) [0-9]|All items at once' <<<"$BLK" | tr -d ' ')" 0
              ok "…each row unnumbered, verbatim" "$(grep -c '^- ✅ \*\*prom\*\* — ' <<<"$BLK")" 2 ;;
-    deferred) ok "…the deferred row keeps its token, joins neither line" \
-                "$(grep -c '^- #2 .* · Recommend: wait — deferred by grant `prom 2`$' <<<"$BLK"):$(grep '^`prom' <<<"$BLK"):$(grep -o 'recommendations: .*' <<<"$BLK")" \
-                '1:`prom 1 3`:recommendations: `prom 1 3`' ;;
+    deferred) ok "…the deferred row keeps its token, no shared line, out of the all-at-once line" \
+                "$(grep -c '^- #2 .* · Recommend: wait — deferred by grant `prom 2`$' <<<"$BLK"):$(grep -c '^`prom' <<<"$BLK"):$(grep -o 'recommendations: .*' <<<"$BLK")" \
+                '1:0:recommendations: `prom 1 3`' ;;
     stray-all) ok "…an all-at-once line naming an id no row has: not printed" "$(has "$BLK" 'All items at once')" no ;;
     merge) ok "…the merge command from merge-line.sh under its row" "$(grep -A1 '^- #7 ' <<<"$BLK" | sed -n 2p)" "\`gh pr merge 3 --repo o/r --squash --match-head-commit $MH\`" ;;
   esac

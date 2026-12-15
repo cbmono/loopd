@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 # whats-up.test.sh — plugin/scripts/whats-up.sh prints needs-you-block.sh's rows under their ids,
-# verbatim, each ending with its reply token (one combined line per shared token, then
+# verbatim, each ending with its reply token (no line for a shared token; then
 # AWAITING.md's all-at-once line, which build-awaiting.sh renders here), reads
 # nothing else (git stubbed to fail, task docs that disagree; gh stubbed, read only through
 # merge-line.sh, once per 🔀 merge row with a token, for its command line), takes the tick line
@@ -248,7 +248,7 @@ ok "the answer skill shows it beside each question" \
 ok "…and option 1, labelled (Recommended), takes it" \
    "$(grep -c 'option 1 first and' "$HERE/../plugin/skills/answer/SKILL.md")" 1
 
-echo "== every row ends with its exact reply; a shared reply adds one combined line =="
+echo "== every row ends with its exact reply; a shared reply adds no line =="
 T="$TMP/tok"; mkdir -p "$T/.loopd"; echo '{}' > "$T/instance.config.json"
 { printf '## 🔴 Awaiting you (16)\n'
   i=0; for v in 🧰:grant ⛔:unblock 👉:do ❓:answer 👀:review ✅:prom ✅:prom ✅:prom ✅:approve 🔀:merge ⏸:held ✅:prom 🏁:close ⏳:continue 📥:inputs ✅:prom; do
@@ -264,9 +264,7 @@ ok "a prom row ends with prom"               "$(tail_of 6)" '`prom 6`'
 ok "a legacy approve row ends with prom too" "$(tail_of 9)" '`prom 9`'
 ok "merge ends with mrg, close with cls"     "$(tail_of 10)|$(tail_of 13)" '`mrg 10`|`cls 13`'
 ok "do, held, continue and inputs rows get none" "$(tail_of 3)|$(tail_of 11)|$(tail_of 14)|$(tail_of 15)" '|||'
-ok "one combined line per shared reply, first use first" "$(grep '^`' <<<"$out" | tr '\n' '|')" '`ans 1 2 4`|`prom 6-9 12 16`|'
-ok "…after the last row, before the blank line" "$(grep -n -A1 '^- #16 ' <<<"$out" | sed -n '2s/^[0-9]*-//p')" '`ans 1 2 4`'
-ok "a reply one row has adds no line"        "$(grep -cE '^`(mrg|cls|ok) ' <<<"$out")" 0
+ok "no reply line of its own, shared or not" "$(grep -cE '^`(ans|prom|mrg|cls|ok|go) ' <<<"$out")" 0
 ok "the rows are still sixteen lines under their ids" "$(grep -cE '^- #[0-9]+ ' <<<"$out")" 16
 printf '* a row with no verb, naming **merge** later\n' >> "$T/.loopd/AWAITING.md"
 out="$(cd "$T" && PATH="$TMP/stub:$PATH" bash "$S" 2>&1)"
@@ -299,8 +297,8 @@ arender --facts "$A/projects/p/tasks/task-07-f.md=stale" \
 out="$(arun)"
 ok "the fixture renders ten rows, the close last"  "$(grep -cE '^- #[0-9]+ ' <<<"$out")/$(grep -c '^- #10 🏁 \*\*close\*\*' <<<"$out")" 10/1
 ok "one line, verbs in first-use order, ranged, groups split by '; '" "$(allof "$out")" '`ans 2; prom 4-6; mrg 8`'
-ok "…unnumbered, after the combined lines, before the blank line" \
-   "$(grep -B1 -A1 '^All items at once' <<<"$out" | sed -n '1p;3p' | tr '\n' '|')" '`mrg 8 9`||'
+ok "…unnumbered, after the last row, before the blank line" \
+   "$(grep -B1 -A1 '^All items at once' <<<"$out" | sed -n '1p;3p' | cut -c1-6 | tr '\n' '|')" '- #10 ||'
 ok "left out: unblock 1, the unrecommended answer 3, stale prom 7, warned merge 9, close 10" \
    "$(allof "$out" | tr -c '0-9-' ' ' | awk '{ for (i = 1; i <= NF; i++) { n = split($i, r, "-"); for (x = r[1]; x <= r[n]; x++) printf "%s ", x } }')" '2 4 5 6 8 '
 ok "the line is never numbered and adds no row" "$(grep -cE '^([0-9]*\.|- #[0-9]*) All items' <<<"$out")/$(grep -cE '^- #[0-9]+ ' <<<"$out")" 0/10
@@ -321,9 +319,9 @@ abundle; t task-04-c draft; t task-05-d draft; t task-06-e draft
 printf '\n# Notes\n\n- 2026-12-04T10:00:00Z by example-user-007: grant — (at draft) do not promote yet\n' >> "$A/projects/p/tasks/task-05-d.md"
 arender; out="$(arun)"
 ok "a deferred-by-grant row keeps its own reply token (D7)" "$(grep -c '^- #2 .* · Recommend: wait — deferred by grant `prom 2`$' <<<"$out")" 1
-ok "…but joins neither the combined line nor the all-at-once line" "$(grep '^`prom ' <<<"$out")|$(allof "$out")" '`prom 1 3`|`prom 1 3`'
+ok "…but stays out of the all-at-once line" "$(grep -c '^`prom ' <<<"$out")|$(allof "$out")" '0|`prom 1 3`'
 sed -i.bak 's/: grant — /: granted — /' "$A/projects/p/tasks/task-05-d.md"; arender; out="$(arun)"
-ok "mutant: no grant line -> the combined line takes it back" "$(grep '^`prom ' <<<"$out")|$(allof "$out")" '`prom 1-3`|`prom 1-3`'
+ok "mutant: no grant line -> the all-at-once line takes it back" "$(grep -c '^`prom ' <<<"$out")|$(allof "$out")" '0|`prom 1-3`'
 abundle; t task-08-m in-review; t task-09-n in-review; t task-10-o in-review
 printf '\n# Notes\n\n- 2026-12-04T10:00:00Z by example-user-007: grant — (at in-review) merge after the release\n' >> "$A/projects/p/tasks/task-09-n.md"
 arender --merge "$A/projects/p/tasks/task-08-m.md=[r#8](https://example.com/pull/8)" \
@@ -331,7 +329,7 @@ arender --merge "$A/projects/p/tasks/task-08-m.md=[r#8](https://example.com/pull
   --merge "$A/projects/p/tasks/task-10-o.md=[r#10](https://example.com/pull/10)"
 out="$(arun)"
 ok "a noted, granted merge row carries the mark on its note line" "$(grep -c '^  > criteria: ok · deferred by grant · grant: merge after the release$' "$A/.loopd/AWAITING.md")" 1
-ok "…and joins neither the combined line nor the all-at-once line" "$(grep '^`mrg ' <<<"$out")|$(allof "$out")" '`mrg 1 3`|`mrg 1 3`'
+ok "…and stays out of the all-at-once line" "$(grep -c '^`mrg ' <<<"$out")|$(allof "$out")" '0|`mrg 1 3`'
 ok "…its folded row reads deferred by grant, never cleared for merge" \
    "$(grep -c '^- #2 .* · ⚠ 1 warning · Recommend: wait — deferred by grant `mrg 2`$' <<<"$out"):$(grep -c 'cleared for merge `mrg 2`' <<<"$out")" 1:0
 
@@ -372,7 +370,7 @@ ok "a moved head: one head moved note, no command" "$(after 2)" "  > head moved 
 ok "a MERGED PR: one not open note"          "$(after 3)" "  > not open — the PR is merged; no merge command"
 ok "a CLOSED PR: one not open note"          "$(after 4)" "  > not open — the PR is closed; no merge command"
 ok "held, wait, answer, prom, warned and deferred rows: no command; the warned row's note folded" \
-   "$(for i in 5 6 7 8 9 10; do after "$i" | cut -c1-3; done | tr '\n' '|'):$(grep -c '^- #9 .* · ⚠ 1 warning · Recommend: wait — see the warning `mrg 9`$' <<<"$out")" '- #|- #|- #|- #|- #|`mr|:1'
+   "$(for i in 5 6 7 8 9 10; do after "$i" | cut -c1-3; done | tr '\n' '|'):$(grep -c '^- #9 .* · ⚠ 1 warning · Recommend: wait — see the warning `mrg 9`$' <<<"$out")" '- #|- #|- #|- #|- #||:1'
 ok "…the wait row keeps its reply token"     "$(grep -c '^- #6 .* `mrg 6`$' <<<"$out")" 1
 ok "one command line in all, the one --squash" "$(grep -c '^`gh pr merge ' <<<"$out")/$(grep -c -- '--squash' <<<"$out")" 1/1
 ok "gh read once per merge row with a token, never for held, wait, answer, prom, warned, deferred" "$(calls)" "1 2 3 4 "
