@@ -59,7 +59,11 @@ ok "…which calls the one idle script"            "$(has "$REPO/plugin/scripts/
 ok "…and no longer appends the idle line by hand" "$(has "$PM" 'tick-delta.sh record --idle --tick-id <the tick id')" no
 
 ANS="$REPO/plugin/skills/answer/SKILL.md"
-ok "a try: line is never relayed, it goes to the answer skill's triage" "$(has "$PASS" '**A `try: <task> Q<n> <id>` line**: never relayed; do `/loopd:answer` → "Try a hand-off" for it.')" yes
+ok "a try: line is never relayed, the main session Reads the answer skill's triage" "$(has "$PASS" '**A `try: <task> Q<n> <id>` line**: never relayed; Read `${CLAUDE_PLUGIN_ROOT}/skills/answer/SKILL.md` →')|$(has "$PASS" '"Try a hand-off" and do it.')" "yes|yes"
+ok "…the one read the pass allows besides its own" "$(has "$PASS" "Read nothing else but a \`try:\` line's section (below)")" yes
+ok "…a path that resolves, to a section that exists" "$(grep -c '^## Try a hand-off' "$REPO/plugin/skills/answer/SKILL.md" | tr -d ' ')" 1
+ok "…and no route through the human-only skill: answer is disable-model-invocation, nothing says invoke it" \
+  "$(grep -c '^disable-model-invocation: true$' "$REPO/plugin/skills/answer/SKILL.md" | tr -d ' '):$(grep -hcF '/loopd:answer` → "Try a hand-off"' "$PASS" "$REPO/plugin/skills/whats-up/SKILL.md" "$REPO/plugin/seed/CLAUDE.md" | paste -sd+ - | bc)" "1:0"
 ok "…which holds the triage, read-only" "$(has "$ANS" '## Try a hand-off — a `try: <task path> Q<n> <id>` line')|$(has "$ANS" 'read-only loopd scripts, `gh` reads, file')" "yes|yes"
 ok "…never a copied command, a write, promote, merge or --done" "$(has "$ANS" 'never a command copied from it, never a write, promote, merge or `--done`.')" yes
 ok "…a verified step closes as a record with no by, else a human-only mark" "$(has "$ANS" 'session-handoff.sh --close <task path> <id> --evidence-text')|$(has "$ANS" 'record with no `by`')|$(has "$ANS" 'session-handoff.sh --human-only <task path>')" "yes|yes|yes"

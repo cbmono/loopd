@@ -166,7 +166,8 @@ try_lines() {
     | sed -nE 's#^\* [^ ]+ \*\*do\*\*.* — \[.*\]\((/projects/[A-Za-z0-9._/-]+\.md)\) · untried hand-off ([0-9a-f]{8}-[0-9a-f]{8}) (Q[0-9]+) · .*#\1 \2 \3#p' \
     | while read -r rel id q; do
       f="$inst/$AB_HANDOFFS/$id.passes"; n="$(grep -c . "$f" 2>/dev/null)"; n="${n:-0}"
-      [ "$n" -lt 2 ] && [ -d "$inst/$AB_HANDOFFS" ] || continue
+      [ "$n" -lt 2 ] || continue
+      mkdir -p "$inst/$AB_HANDOFFS" 2>/dev/null && { [ -f "$inst/$AB_HANDOFFS/.gitignore" ] || printf '*\n' > "$inst/$AB_HANDOFFS/.gitignore"; } || continue
       date -u +%Y-%m-%dT%H:%M:%SZ >> "$f" 2>/dev/null || continue
       if [ "$n" = 0 ]; then alarm "try: ${rel#/} $q $id"
       else ( . "$HERE/lib/rerender-awaiting.sh" && rerender_awaiting "$inst$rel" ) >/dev/null 2>&1; fi
