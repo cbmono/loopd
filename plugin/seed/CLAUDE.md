@@ -121,7 +121,7 @@ hand-off text and icons follow `.claude/output-styles/brief.md`, the source of t
   (`prom 3`). A lone merge or close whose verb is the advice carries none; a choice, or
   advice other than the verb (wait), keeps it.
 
-Reasoning goes in the task doc, the commit message or a `Finding`, not a status message.
+Reasoning belongs where it is durable: the task doc, a commit or a `Finding`, not a status message.
 
 **Replies to a `Needs you:` list are shorthand.** Numbers address your most recent
 one; `1 n 2`, `1,2`, `1+2`, `1 2 3` and `1. and 2.` are the same; `3-19` is a range; `all` takes
