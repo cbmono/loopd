@@ -625,8 +625,12 @@ HN='re-enable it with `gh workflow enable deploy.yml` after the merge'
 bash "$SH" --instance "$MR" --held "$MRT=session-live [demo#7](https://github.com/octo/demo/pull/7)" --note "$MRT=$HN" >/dev/null 2>&1
 ok "a held row's --note with inline code renders as text under it" "$(says_held 'role session live')/$(notes)" "1/1/  > $HN"
 ok "…and the page carries no own-line command" "$(grep -c '^`[^`]*`$' "$MR/$AB_AWAITING" | tr -d ' ')" 0
+WU="$(cd "$MR" && bash "$REPO/plugin/scripts/whats-up.sh" 2>/dev/null)"
+ok "a loop-internal held row (session live) is hidden: whats-up.sh prints none, the count is 0" \
+   "$(grep -c 'held' <<<"$WU" | tr -d ' '):$(grep -c '^## Hidden (1)$' "$MR/$AB_AWAITING"):$(. "$REPO/plugin/scripts/bundle-paths.sh"; . "$REPO/plugin/scripts/counts.sh"; ab_need_you "$MR")" "0:1:0"
+bash "$SH" --instance "$MR" --held "$MRT=review-unread [demo#7](https://github.com/octo/demo/pull/7)" >/dev/null 2>&1
 WU="$(cd "$MR" && bash "$REPO/plugin/scripts/whats-up.sh" 2>/dev/null | grep -F '⏸ **held**')"
-ok "whats-up.sh relays the held row with no reply token" "$(grep -c . <<<"$WU" | tr -d ' ')/$(grep -cE '`[a-z]+ [0-9]+`$' <<<"$WU" | tr -d ' ')" 1/0
+ok "a held row the owner acts on: whats-up.sh relays it with no reply token" "$(grep -c . <<<"$WU" | tr -d ' ')/$(grep -cE '`[a-z]+ [0-9]+`$' <<<"$WU" | tr -d ' ')" 1/0
 listing working "$DEADPID"
 ok "session working with no live pid (dead) -> no merge row (exit 2)" "$(render_from_rn)" "2 0"
 ok "…held as session unknown" "$(says_held 'session unknown')" 1/1

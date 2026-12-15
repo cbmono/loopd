@@ -317,7 +317,7 @@ handoff_tier() { # <hand-off id> <Q<n>> -> TIER_PRE (hidden: the untried prefix)
     done < <(tail -n +2 "$d/$1")
     return
   fi
-  grep -qxE 'filed by --(busy|prompt)' "$d/$1.txt" 2>/dev/null && return
+  tail -n +2 "$d/$1.txt" 2>/dev/null | grep -qxE 'filed by --(busy|prompt)' && return
   n="$(grep -c . "$d/$1.passes" 2>/dev/null)"
   [ "${n:-0}" -ge 2 ] && return
   TIER_PRE="untried hand-off $1 $2 · "; cur_opt=2
