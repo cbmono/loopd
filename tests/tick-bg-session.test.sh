@@ -266,7 +266,7 @@ ok "a merge row: the stored head off the row, merge-line.sh's command under it, 
    "$(has "$OUT" $'ℹ️ **Needs you:**\n- #7 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) `mrg 7`\n`gh pr merge 3 --repo o/r --squash --match-head-commit '"$MH"$'`\n  > criteria: 1 ✗')" yes
 
 echo "== autonomy downgrades after reaped: (facts-from-code task-006) =="
-DGL="autonomy downgraded: p asks yolo, gated in force (AUTONOMY.md absent)"
+DGL="autonomy downgraded: p asks yolo, gated in force (AUTONOMY.md absent) · next: run \`/plugin install loopd-yolo@loopd\`, or set \`autonomy: gated\` in projects/p/project.md"
 proj() { mkdir -p "$B/projects/p"; printf -- '---\ntype: Project\nstatus: active\nautonomy: %s\n---\n' "$1" > "$B/projects/p/project.md"; }
 proj yolo; again; closes "downgraded"; reap
 ok "full: reaped:, then the downgrade, then the close line" \

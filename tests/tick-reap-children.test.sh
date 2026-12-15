@@ -221,7 +221,12 @@ spawned; O="$TMP/o$n.git"; git init -q --bare -b main "$O"
 git -C "$B" branch -qM main; git -C "$B" remote add origin "$O"; git -C "$B" push -q -u origin main >/dev/null 2>&1
 closed_ago 600; listing fork-live "" working running; job fork-live; reap --quiet
 ok "unpushed close, 10m ⇒ released" "$RC:$(locked)" "0:no"
-ok "…and prints the unpushed: line" "$(has "$OUT" 'unpushed: 1 commit(s) ahead of origin/main')" yes
+ok "…pushed by the release, so no unpushed: line" "$(has "$OUT" 'unpushed:'):$(git -C "$B" rev-list --count '@{u}..HEAD')" "no:0"
+spawned; O="$TMP/o$n.git"; git init -q --bare -b main "$O"
+git -C "$B" branch -qM main; git -C "$B" remote add origin "$O"; git -C "$B" push -q -u origin main >/dev/null 2>&1
+git -C "$B" remote set-url --push origin "$TMP/no-such-remote.git"
+closed_ago 600; listing fork-live "" working running; job fork-live; reap --quiet
+ok "a push that fails: the unpushed: line, with the command to run" "$(has "$OUT" "unpushed: 1 commit(s) ahead of origin/main · push failed, run: git -C $(cd "$B" && pwd -P) push")" yes
 
 echo "== a critique still running at the bound gets its not-run receipt =="
 spawned; mkdir -p "$B/projects/p/tasks" "$B/.loopd/.tick-start"; git -C "$B" config user.name t; git -C "$B" config user.email t@example.com

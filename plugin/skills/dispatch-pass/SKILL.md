@@ -1,8 +1,8 @@
 ---
 name: dispatch-pass
 disable-model-invocation: true
-description: One cron fire of the /loopd:dispatch loop — runs dispatch-pass.sh and acts on its last stage line; the job /loopd:dispatch creates, not typed by hand
-argument-hint: "<gap> [wanted]  the loop's gap (e.g. 10m); wanted = the one-shot extra fire"
+description: One cron fire of the /loopd:dispatch loop — runs dispatch-pass.sh and acts on its last stage line; not typed by hand
+argument-hint: "<gap> [wanted]  the loop's gap (10m); wanted = the extra fire"
 allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh:*), CronCreate, CronList, PushNotification
 ---
 
@@ -24,7 +24,7 @@ the `stage:` line and its diagnostics only on a failure row. Then **act on its L
 | `stage: acquire rc=1` | HELD, a clean skip: end the pass, nothing put in front of the human |
 | `stage: acquire rc=2` or `rc=3` | to the human, and stop |
 | `stage: idle rc=0` | idle, the lock released: end the pass |
-| `stage: idle rc=2` | an idle step failed (commit, push, `record`), the lock released: report the line |
+| `stage: idle rc=2` | an idle step failed, the lock released: report the line |
 | `stage: spawn rc=0` | the tick is dispatched: end the pass |
 | `stage: spawn rc=1` or `rc=3` | 1 already released the lock, 3 is a refusal; report it |
 
@@ -33,8 +33,10 @@ shows no non-recurring job naming `/loopd:dispatch`, `CronCreate` one — `cron`
 `prompt` = `/loopd:dispatch-pass <gap> wanted`, not recurring. A `capped` line arms nothing.
 
 **A `deadline <task-id> Q<n> <ISO 8601>` line**: send one `PushNotification` per line, text
-`<task-id> Q<n> due <ISO 8601>`, never the question text; with no push tool, print it under
+`<task-id> Q<n> due <ISO 8601>`, never the question text; no push tool: print it under
 `Needs you:`. `Needs you:` lines are printed as they came.
 
+**A `try: <task> Q<n> <id>` line**: never relayed; do `/loopd:answer` → "Try a hand-off" for it.
+
 **A `loopd-signal:` line later in this session** is one wake: run this pass once as a
-`wanted` fire. Schedule nothing else — the cron is the cadence; `/loopd:dispatch stop` ends it.
+`wanted` fire; the cron is the cadence, `/loopd:dispatch stop` ends it.

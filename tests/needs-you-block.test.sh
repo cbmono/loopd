@@ -328,7 +328,7 @@ ok "a research do row compacts to its action-first ask and its recommendation" \
   "$(printf -- '- #4 👉 **do** — [R](/projects/r/tasks/t.md) · deliverable looks complete: review it, then close; close: `answer.sh --done projects/r/tasks/t.md` (recommended: close — every criterion passes)\n' | python3 "$SC/needs-you-rows.py")" \
   "- #4 👉 **do** — [R](/projects/r/tasks/t.md) · deliverable looks complete: review it… · Recommend: close — every criterion passes"
 
-echo "== row classes: a row nothing waits on is optional, every other row counts (loopd-core task-060) =="
+echo "== row classes: optional, hidden (the loop still works on it), every other row counts (loopd-core task-060, D287) =="
 O="$TMP/o"; mkdir -p "$O/.loopd"; echo '{}' > "$O/instance.config.json"; echo '{}' > "$O/.loopd/SNAPSHOT.json"
 for pj in g y b; do mkdir -p "$O/projects/$pj/tasks" "$O/projects/$pj/deliverables"; printf 'A\n' > "$O/projects/$pj/deliverables/done.md"; done
 printf -- '---\ntype: Project\ntitle: "G"\nkind: research\nstatus: active\n---\n' > "$O/projects/g/project.md"
@@ -351,50 +351,58 @@ held() { local h="$O/projects/b/tasks/h"; printf -- '--held\n%s\n' "$h-live.md=s
 orender() { # [today] — AWAITING.md from the fixture, its held rows passed as a tick passes them
   : > "$O/.loopd/AWAITING.md"; local a=(); while IFS= read -r l; do a+=("$l"); done < <(held)
   CHECKPOINT_TODAY="${1:-2026-12-15}" bash "$SC/build-awaiting.sh" --instance "$O" "${a[@]}" >/dev/null 2>&1; }
-cls() { awk -v p="/$1.md)" '/^## Optional/ { o = 1 } /^\* / && index($0, p) { print (o ? "optional" : "counted"); f = 1; exit }
+cls() { awk -v p="/$1.md)" '/^## Optional/ { o = 1 } /^## Hidden/ { o = 2 } /^\* / && index($0, p) { print (o == 2 ? "hidden" : o ? "optional" : "counted"); f = 1; exit }
   END { if (!f) print "none" }' "$O/.loopd/AWAITING.md"; }
 rowof() { grep -F "/$1.md)" "$O/.loopd/AWAITING.md"; }
 orender
-ok "blocking do (a hand-off waiting on the owner): counted (regression guard)" "$(cls b/tasks/d-hand)" counted
+ok "an untried hand-off: hidden" "$(cls b/tasks/d-hand)" hidden
 ok "gated ready research, verdict incomplete: optional" "$(cls g/tasks/r-incomplete)" optional
 ok "gated ready research, verdict unchecked: optional" "$(cls g/tasks/r-unchecked)" optional
 ok "yolo ready research, verdict incomplete: optional" "$(cls y/tasks/r-yolo)" optional
 ok "ready research, verdict complete: counted" "$(cls g/tasks/r-complete)" counted
 ok "in-progress research: counted" "$(cls g/tasks/r-progress)" counted
 ok "in-review research: counted" "$(cls g/tasks/r-review)" counted
-ok "held for session-live: optional" "$(cls b/tasks/h-live)" optional
+ok "held for session-live: hidden" "$(cls b/tasks/h-live)" hidden
 ok "held for hand-off: optional" "$(cls b/tasks/h-hoff)" optional
 ok "held for review-unread: counted" "$(cls b/tasks/h-unread)" counted
 ok "held for base-not-default: counted" "$(cls b/tasks/h-bnd)" counted
 ok "held for base-open: counted" "$(cls b/tasks/h-bopen)" counted
-ok "held for session-unknown: counted" "$(cls b/tasks/h-sunk)" counted
+ok "held for session-unknown: hidden" "$(cls b/tasks/h-sunk)" hidden
 ok "a row the table does not name (prom): counted" "$(cls b/tasks/p-draft)" counted
 CHECKPOINT_TODAY=2026-12-15 bash "$SC/build-awaiting.sh" --instance "$O" --carry >/dev/null 2>&1
 ok "--carry with no --held: a carried held row keeps its class from its text" \
-   "$(cls b/tasks/h-live):$(cls b/tasks/h-hoff):$(cls b/tasks/h-unread)" optional:optional:counted
+   "$(cls b/tasks/h-live):$(cls b/tasks/h-hoff):$(cls b/tasks/h-unread):$(cls b/tasks/h-sunk)" hidden:optional:counted:hidden
 orender
 ok "not_before ahead: optional, reading not before <date>" "$(cls g/tasks/r-hold):$(rowof g/tasks/r-hold | grep -c 'not before 2026-12-23 — deliverable looks complete')" optional:1
 ok "not_before malformed: fails open to its class, no date read" "$(cls g/tasks/r-bad):$(rowof g/tasks/r-bad | grep -c 'not before')" counted:0
 ok "…and validate-bundle.sh reports it" "$(cd "$O" && bash "$SC/validate-bundle.sh" 2>&1 | grep -B1 "not_before: '2026-13-01' is not a YYYY-MM-DD date" | grep -c 'WARN   projects/g/tasks/r-bad.md')" 1
-ok "the heading counts 10, the Optional heading 6" "$(grep -c '^## 🔴 Awaiting you (10)$' "$O/.loopd/AWAITING.md"):$(grep -c '^## Optional (6)$' "$O/.loopd/AWAITING.md")" 1:1
-ok "ab_need_you leaves optional rows out" "$(. "$SC/bundle-paths.sh"; . "$SC/counts.sh"; ab_need_you "$O")" 10
+ok "the heading counts 8, the Optional heading 5, the Hidden heading 3" "$(grep -c '^## 🔴 Awaiting you (8)$' "$O/.loopd/AWAITING.md"):$(grep -c '^## Optional (5)$' "$O/.loopd/AWAITING.md"):$(grep -c '^## Hidden (3)$' "$O/.loopd/AWAITING.md")" 1:1:1
+ok "ab_need_you leaves optional and hidden rows out" "$(. "$SC/bundle-paths.sh"; . "$SC/counts.sh"; ab_need_you "$O")" 8
 OB="$(bash "$R" --instance "$O" 2>&1)"; RC=$?
-OPT="$(sed -n '/^Optional (6):$/,$p' <<<"$OB" | grep '^- ')"
-ok "the block: one Optional (6): line, the six optional rows after it, ids kept, no token" \
-   "$RC:$(grep -c '^Optional (6):$' <<<"$OB"):$(grep -c '^- #[0-9]* ' <<<"$OPT"):$(grep -c '`[a-z]* [0-9]*`$' <<<"$OPT")" 0:1:6:0
-ok "…every counted row above that line" "$(sed -n '/^Optional (6):$/q;p' <<<"$OB" | grep -c '^- #')" 10
+OPT="$(sed -n '/^Optional (5):$/,$p' <<<"$OB" | grep '^- ')"
+ok "the block: one Optional (5): line, the five optional rows after it, ids kept, no token" \
+   "$RC:$(grep -c '^Optional (5):$' <<<"$OB"):$(grep -c '^- #[0-9]* ' <<<"$OPT"):$(grep -c '`[a-z]* [0-9]*`$' <<<"$OPT")" 0:1:5:0
+ok "…every counted row above that line" "$(sed -n '/^Optional (5):$/q;p' <<<"$OB" | grep -c '^- #')" 8
+ok "…and no hidden row anywhere in it" "$(grep -cE 'd-hand|h-live|h-sunk|untried hand-off' <<<"$OB")" 0
+HIDS="$(python3 -c 'import json, sys
+print(" ".join(str(r["id"]) for r in json.load(open(sys.argv[1], encoding="utf-8"))["rows"] if r.get("hidden") is True))' "$O/.loopd/AWAITING.json" 2>/dev/null)"
+ALLT=" $(bash "$R" --instance "$O" --all-line 2>/dev/null | tr -c '0-9\n' ' ' | tr '\n' ' ') "
+hid_in_all=0; for h in $HIDS; do case "$ALLT" in *" ${h#\#} "*) hid_in_all=$((hid_in_all+1)) ;; esac; done
+ok "the all-at-once line names no hidden row's id" "$(wc -w <<<"$HIDS" | tr -d ' '):$hid_in_all" 3:0
 OID="$(sed -n 's/^- #\([0-9]*\) .*\[r-incomplete\].*$/\1/p' <<<"$OPT")"
 ok "row-ids.sh resolve still names an optional row's id" "$(bash "$SC/row-ids.sh" resolve --instance "$O" "$OID" | cut -f3)" /projects/g/tasks/r-incomplete.md
-ok "--rows-only (the reap hash) leaves optional rows out" "$(bash "$R" --instance "$O" --rows-only | grep -c '^- #'):$(bash "$R" --instance "$O" --rows-only | grep -c 'r-incomplete')" 10:0
-ok "AWAITING.json: optional: true on exactly those six rows" "$(python3 -c 'import json, sys
-d = json.load(open(sys.argv[1], encoding="utf-8")); print(sum(1 for r in d["rows"] if r.get("optional") is True), len(d["rows"]))' "$O/.loopd/AWAITING.json")" "6 16"
+ok "--rows-only (the reap hash) leaves optional and hidden rows out" "$(bash "$R" --instance "$O" --rows-only | grep -c '^- #'):$(bash "$R" --instance "$O" --rows-only | grep -cE 'r-incomplete|d-hand|h-live')" 8:0
+ok "AWAITING.json: optional on those five rows, hidden on the three, write_json never raising on a hidden id" "$(python3 -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8")); print(sum(1 for r in d["rows"] if r.get("optional") is True), sum(1 for r in d["rows"] if r.get("hidden") is True), len(d["rows"]))' "$O/.loopd/AWAITING.json")" "5 3 16"
 if py="$("$SC/loopd-python" --no-write 2>/dev/null)"; then
   ok "the core renders those rows to the same block, the Optional group included" \
      "$("$py" -I "$REPO/plugin/core" --instance "$O" render 2>&1 | cmp -s - <(python3 -c 'import json, sys; sys.stdout.write(json.load(open(sys.argv[1], encoding="utf-8"))["rendered"])' "$O/.loopd/AWAITING.json") && echo same || echo differ)" same
 else echo "  SKIP  the core parity case (no Python 3.15: plugin/scripts/loopd-python exit 3)"; fi
 ( cd "$O" && bash "$SC/write-snapshot.sh" --quiet )
 ok "the snapshot's need_you and per-project items (the badges) leave them out" "$(python3 -c 'import json, sys
-d = json.load(open(sys.argv[1], encoding="utf-8")); print(d["counts"]["need_you"], sorted({i["slug"] for i in d["awaiting_items"]}), sum(1 for i in d["awaiting_items"] if i["task"] in ("r-incomplete", "h-live")))' "$O/.loopd/SNAPSHOT.json")" "10 ['b', 'g'] 0"
+d = json.load(open(sys.argv[1], encoding="utf-8")); print(d["counts"]["need_you"], sorted({i["slug"] for i in d["awaiting_items"]}), sum(1 for i in d["awaiting_items"] if i["task"] in ("r-incomplete", "h-live", "d-hand", "h-sunk")))' "$O/.loopd/SNAPSHOT.json")" "8 ['b', 'g'] 0"
+ok "…while the board still lists the hidden hand-off's task" "$(python3 -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8")); print(sum(1 for p in d["projects"] for t in p.get("tasks", []) if t.get("id") == "d-hand"))' "$O/.loopd/SNAPSHOT.json")" 1
 H1="$(bash "$R" --instance "$O" --rows-only | cksum)"; otask g r-more ready "$STUB"; orender
 ok "a new optional row leaves the reap hash as it was" "$(bash "$R" --instance "$O" --rows-only | cksum)" "$H1"
 otask g r-more ready "$GOOD"; orender

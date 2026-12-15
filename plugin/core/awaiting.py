@@ -69,6 +69,7 @@ class Row:
     hash: str | None = None
     handoff: Handoff | None = None
     optional: bool = False
+    hidden: bool = False
 
 
 def check(value: object, schema: Mapping[str, object], where: str) -> list[str]:
@@ -151,6 +152,7 @@ def rows_of(doc: Mapping[str, object]) -> list[Row]:
                 hash=text_of(raw, "hash"),
                 handoff=handoff_of(raw.get("handoff")),
                 optional=raw.get("optional") is True,
+                hidden=raw.get("hidden") is True,
             )
         )
     return rows
@@ -180,7 +182,7 @@ def trailer(row: Row) -> str:
 
 def token(row: Row) -> str | None:
     """build-awaiting.sh's all_tok: the row's verb in the all-at-once line, or none."""
-    if row.deferred or row.optional:
+    if row.deferred or row.optional or row.hidden:
         return None
     judged = trailer(row) + (f"\n{row.note}" if row.note else "")
     if WARNED.search(judged):
@@ -279,6 +281,7 @@ def lines_of(row: Row, verbs: Collection[str]) -> list[str]:
 
 
 def render(rows: Sequence[Row], verbs: Collection[str]) -> tuple[int, str]:
+    rows = [row for row in rows if not row.hidden]
     if not rows:
         return 1, NOTHING
     counted = [row for row in rows if not row.optional]

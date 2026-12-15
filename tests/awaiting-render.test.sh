@@ -625,8 +625,12 @@ HN='re-enable it with `gh workflow enable deploy.yml` after the merge'
 bash "$SH" --instance "$MR" --held "$MRT=session-live [demo#7](https://github.com/octo/demo/pull/7)" --note "$MRT=$HN" >/dev/null 2>&1
 ok "a held row's --note with inline code renders as text under it" "$(says_held 'role session live')/$(notes)" "1/1/  > $HN"
 ok "…and the page carries no own-line command" "$(grep -c '^`[^`]*`$' "$MR/$AB_AWAITING" | tr -d ' ')" 0
+WU="$(cd "$MR" && bash "$REPO/plugin/scripts/whats-up.sh" 2>/dev/null)"
+ok "a loop-internal held row (session live) is hidden: whats-up.sh prints none, the count is 0" \
+   "$(grep -c 'held' <<<"$WU" | tr -d ' '):$(grep -c '^## Hidden (1)$' "$MR/$AB_AWAITING"):$(. "$REPO/plugin/scripts/bundle-paths.sh"; . "$REPO/plugin/scripts/counts.sh"; ab_need_you "$MR")" "0:1:0"
+bash "$SH" --instance "$MR" --held "$MRT=review-unread [demo#7](https://github.com/octo/demo/pull/7)" >/dev/null 2>&1
 WU="$(cd "$MR" && bash "$REPO/plugin/scripts/whats-up.sh" 2>/dev/null | grep -F '⏸ **held**')"
-ok "whats-up.sh relays the held row with no reply token" "$(grep -c . <<<"$WU" | tr -d ' ')/$(grep -cE '`[a-z]+ [0-9]+`$' <<<"$WU" | tr -d ' ')" 1/0
+ok "a held row the owner acts on: whats-up.sh relays it with no reply token" "$(grep -c . <<<"$WU" | tr -d ' ')/$(grep -cE '`[a-z]+ [0-9]+`$' <<<"$WU" | tr -d ' ')" 1/0
 listing working "$DEADPID"
 ok "session working with no live pid (dead) -> no merge row (exit 2)" "$(render_from_rn)" "2 0"
 ok "…held as session unknown" "$(says_held 'session unknown')" 1/1
@@ -933,20 +937,25 @@ echo "== one review row per gate-file PR the tick merged, until an update instal
 GF="$TMP/gate-merges"; inst "$GF"; : > "$GF/$AB_AWAITING"
 printf -- '---\ntype: Project\ntitle: "Demo"\nstatus: active\ndecisions:\n  - "D1: no cache"\n---\n' > "$GF/projects/demo/project.md"
 GVER="$(head -n1 "$REPO/plugin/VERSION")"; GH40=0123456789abcdef0123456789abcdef01234567
-gmark() { # <pr> <version>
+gmark() { # <pr> <version> [<class>]
   mkdir -p "$GF/$AB_GATE_MERGES"
-  printf 'https://github.com/demo/app/pull/%s\t%s\t%s\n' "$1" "$GH40" "$2" > "$GF/$AB_GATE_MERGES/demo_app_$1"
+  printf 'https://github.com/demo/app/pull/%s\t%s\t%s\t%s\n' "$1" "$GH40" "$2" "${3:-spend}" > "$GF/$AB_GATE_MERGES/demo_app_$1"
 }
 grows() { bash "$SH" --instance "$GF" >/dev/null 2>&1; grep -c 'the loop merged this gate-file PR' "$GF/$AB_AWAITING"; }
 ok "no mark ⇒ no row" "$(grows)" 0
 gmark 7 "$GVER"; gmark 8 "$GVER"
 ok "two PRs merged under the running version ⇒ two rows" "$(grows)" 2
-ok "the row links the PR, names the head and says what to do" \
-   "$(grep -cF '— [app#7](https://github.com/demo/app/pull/7) · the loop merged this gate-file PR at 0123456 (recommended: read it before `/loopd:update` installs it)' "$GF/$AB_AWAITING")" 1
+ok "the row links the PR, names the head and its class, and says what to do" \
+   "$(grep -cF '— [app#7](https://github.com/demo/app/pull/7) · the loop merged this gate-file PR at 0123456, touches spend (recommended: read it before `/loopd:update` installs it)' "$GF/$AB_AWAITING")" 1
 ok "…as a review row" "$(grep -c '^\* 👀 \*\*review\*\* #[0-9]* — \[app#[78]\]' "$GF/$AB_AWAITING")" 2
 GBLOCK="$(bash "$REPO/plugin/scripts/needs-you-block.sh" --instance "$GF" --rows-only 2>/dev/null)"
 ok "…that takes no reply token, while the D<n> row keeps its ok" \
    "$(grep -c 'gate-file PR.*`ok [0-9]*`$' <<<"$GBLOCK")/$(grep -c 'D1: no cache.*`ok [0-9]*`$' <<<"$GBLOCK")" "0/1"
+gmark 9 "$GVER" -
+ok "a non-critical merge (class -) ⇒ no row, while the critical ones keep theirs" "$(grows):$(grep -c 'pull/9)' "$GF/$AB_AWAITING")" "2:0"
+gmark 9 "$GVER" secrets-auth-gates,spend
+ok "a critical merge names every class it touches" "$(grows):$(grep -c 'pull/9) · .*, touches secrets-auth-gates, spend (' "$GF/$AB_AWAITING")" "3:1"
+rm -f "$GF/$AB_GATE_MERGES/demo_app_9"
 gmark 8 0.0.1
 ok "a mark an earlier version wrote ⇒ its row is gone" "$(grows)" 1
 printf 'not-a-url\t%s\t%s\n' "$GH40" "$GVER" > "$GF/$AB_GATE_MERGES/junk"
@@ -968,6 +977,40 @@ ok "the JSON is written, its rendered folded: no note line, two markers" \
    "$(python3 -c 'import json, sys; r = json.load(open(sys.argv[1], encoding="utf-8"))["rendered"]; print(r.count("\n  > "), r.count("⚠ 2 warnings"))' "$FJ/${AB_AWAITING%.md}.json" 2>&1)" "0 2"
 ok "…the warned row: both notes, no command" "$(fjrow Warned)" "<none>|  > warning: concurrency unknown: deploy.yml/  > criteria: 1 ✗"
 ok "…the cleared row: its command and both notes" "$(fjrow Cleared)" "\`gh pr merge 2|  > criteria: 2 ✗/  > dependent PR r#3 will be retargeted"
+
+echo
+echo "== a hand-off goes to the main session first: hidden until tried, owner-facing with its step (loopd-core task-062) =="
+HO="$TMP/handoff-first"; inst "$HO"; : > "$HO/$AB_AWAITING"; HID=22222222-ccccdddd
+HT="$HO/projects/demo/tasks/task-001-h.md"
+task "$HO" task-001-h "Handed" in-progress '"x"' "\"Q1: do: finish the agent's hand-off $HID — its jobs are in AWAITING.md; answer done, or with what its next round should know\""
+mkdir -p "$HO/$AB_HANDOFFS"; printf 'run one idle pass and confirm the ledger line\n' > "$HO/$AB_HANDOFFS/$HID.txt"
+hblock() { bash "$REPO/plugin/scripts/needs-you-block.sh" --instance "$HO" 2>/dev/null; }
+hcount() { (. "$REPO/plugin/scripts/bundle-paths.sh"; . "$REPO/plugin/scripts/counts.sh"; ab_need_you "$HO"); }
+bash "$SH" --instance "$HO" >/dev/null 2>&1
+ok "untried: under ## Hidden, its prefix naming the id and Q1" "$(sed -n '/^## Hidden (1)$/,$p' "$HO/$AB_AWAITING" | grep -c "untried hand-off $HID Q1 · ")" 1
+ok "…absent from needs-you-block.sh and the count" "$(hblock | grep -c 'idle pass'):$(hcount)" "0:0"
+RP="$(bash "$REPO/plugin/scripts/tick-reap.sh" --instance "$HO" --brief 2>/dev/null)"
+ok "the first --brief pass prints one try: line for it" "$RP" "try: projects/demo/tasks/task-001-h.md Q1 $HID"
+ok "…a pass without --brief counts nothing" "$(bash "$REPO/plugin/scripts/tick-reap.sh" --instance "$HO" --quiet >/dev/null 2>&1; grep -c . "$HO/$AB_HANDOFFS/$HID.passes")" 1
+bash "$REPO/plugin/scripts/session-handoff.sh" --human-only "$HT" "$HID" --step 'https://example.com/runs/1' --report 'the run conclusion' >/dev/null 2>&1
+ok "--human-only refuses a URL with no Claude in Chrome prompt" "$(bash "$REPO/plugin/scripts/session-handoff.sh" --human-only "$HT" "$HID" --step 'https://example.com/runs/1' --report 'x' >/dev/null 2>&1; echo $?):$([ -e "$HO/$AB_HANDOFFS/$HID" ] && echo marked || echo none)" "2:none"
+ok "…and a step with no report back" "$(bash "$REPO/plugin/scripts/session-handoff.sh" --human-only "$HT" "$HID" --step 'git -C . push' >/dev/null 2>&1; echo $?)" 2
+bash "$REPO/plugin/scripts/session-handoff.sh" --human-only "$HT" "$HID" --step 'https://example.com/runs/1' \
+  --chrome 'Open the run and read its conclusion' --report 'the run conclusion' >/dev/null 2>&1
+HB="$(hblock)"
+ok "human-only: the row shows, counted, with the URL on its command line" "$(grep -c '^- #[0-9]* 👉 \*\*do\*\* .*idle pass.*Recommend: run the step below — then report back' <<<"$HB"):$(grep -A1 'idle pass' <<<"$HB" | sed -n 2p):$(hcount)" "1:https://example.com/runs/1:1"
+ok "…the Chrome prompt and report back: as notes" "$(grep -c '^  > Claude in Chrome prompt: Open the run' <<<"$HB"):$(grep -c '^  > report back: the run conclusion' <<<"$HB")" "1:1"
+ok "…and AWAITING.json carries the URL as the row's command" "$(python3 -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8")); print([r.get("command") for r in d["rows"] if r["verb"] == "do"])' "$HO/.loopd/AWAITING.json" 2>/dev/null)" "['https://example.com/runs/1']"
+rm -f "$HO/$AB_HANDOFFS/$HID"; bash "$SH" --instance "$HO" >/dev/null 2>&1
+bash "$REPO/plugin/scripts/tick-reap.sh" --instance "$HO" --brief >/dev/null 2>&1
+ok "untried past two passes: it shows to the owner, no second try: line" "$(hblock | grep -c 'idle pass'):$(grep -c . "$HO/$AB_HANDOFFS/$HID.passes"):$(bash "$REPO/plugin/scripts/tick-reap.sh" --instance "$HO" --brief 2>/dev/null | grep -c '^try:')" "1:2:0"
+rm -f "$HO/$AB_HANDOFFS/$HID.passes"; printf 'filed by --busy\n' >> "$HO/$AB_HANDOFFS/$HID.txt"; bash "$SH" --instance "$HO" >/dev/null 2>&1
+ok "a filed by line inside the hand-off's own text is data: still hidden" "$(hblock | grep -c 'idle pass')" 0
+printf 'filed by --busy\n' > "$HO/$AB_HANDOFFS/$HID.by"; bash "$SH" --instance "$HO" >/dev/null 2>&1
+ok "a --busy hand-off (its .by mark) goes straight to the owner" "$(hblock | grep -c 'idle pass')" 1
+OUTC="$(bash "$REPO/plugin/scripts/session-handoff.sh" --close "$HT" "$HID" --evidence-text 'ledger line at 2026-12-15T10:00:00Z' 2>&1)"
+ok "--close: answered as a record with no by, and the row gone" "$OUTC:$(grep -c "^  - \"[^\"]*Q1: do: finish the agent's hand-off $HID .* --- closed on evidence (main session): ledger line at" "$HT"):$(grep -c ' by [a-z]' "$HT"):$(hblock | grep -c 'idle pass')" "closed $HID Q1:1:0:0"
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

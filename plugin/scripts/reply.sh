@@ -17,6 +17,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/counts.sh" || exit 2
 . "$HERE/lib/tick-running.sh" || exit 2
+. "$HERE/lib/gate-mark.sh" || exit 2
 usage() { sed -n '5p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "reply: python3 is required" >&2; exit 2; }
 
@@ -133,13 +134,10 @@ d_taken() { # <where> <refusal> — a tick took the lock after the gate: queue t
   done
 }
 sign_off() { # <target index> — the owner's sign-off on a gate-file PR's AB_GATE_MERGES mark
-  local k="$1" m f="" u h v
-  for m in "$inst/$AB_GATE_MERGES"/*; do
-    [ -f "$m" ] && IFS=$'\t' read -r u h v _ < "$m" && [ "$u" = "${T_path[$k]}" ] && { f="$m"; break; }
-  done
-  [ -n "$f" ] || { T_st[$k]="refused: no gate-file merge of ${T_path[$k]} is recorded on this clone"; return; }
-  if printf '%s\t%s\t%s\tsigned-by %s %s\n' "$u" "$h" "$v" "$(who)" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${f%/*}/.sign.$$" &&
-     mv -f "${f%/*}/.sign.$$" "$f"; then T_st[$k]=ok
+  local k="$1" f
+  f="$(gm_find "$inst/$AB_GATE_MERGES" "${T_path[$k]}")" && gm_read "$f" \
+    || { T_st[$k]="refused: no gate-file merge of ${T_path[$k]} is recorded on this clone"; return; }
+  if gm_write "$f" "$GM_URL" "$GM_HEAD" "$GM_VER" "$GM_CLASS" "signed-by $(who) $(date -u +%Y-%m-%dT%H:%M:%SZ)"; then T_st[$k]=ok
   else T_st[$k]="refused: the sign-off could not be written"; fi
 }
 

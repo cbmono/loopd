@@ -4,7 +4,8 @@
 # AWAITING.md's rows under their stored ids, one line each (needs-you-rows.py), each 🔀 merge row's
 # merge-line.sh line, every other row's `  > ` notes (a merge or held row's fold to `⚠ N warnings`),
 # the all-at-once line less a row hiding a recommendation. Out: a row whose
-# every Q<n> left open_questions, no unlabelled one open. Last, `Optional (n):` and the `## Optional` rows. --extra <file>:
+# every Q<n> left open_questions, no unlabelled one open, and every `## Hidden` row. A `  > step: ` note
+# prints as its row's command line. Last, `Optional (n):` and the `## Optional` rows. --extra <file>:
 # `<verb> | <target> | <ask> | <recommendation>` lines join under ids row-ids.sh maps, less a queued answer.
 # --rows-only: counted rows and every note (a state line otherwise), no gh read, for tick-reap.sh's hash.
 # --verbose: every folded note under its row, never the stored `rendered`, never recorded as `shown`;
@@ -244,7 +245,10 @@ render() { # [optional]: the Optional group's rows, no heading or token
       else if (t == "") printf "- #%s %s\n", id[r], unhead(substr(unid("* " $0), 3))
       else printf "- #%s %s `%s %d`\n", id[r], unhead(substr(unid("* " $0), 3)), t, id[r]
       if (t != "" && ro != "yes" && (mk = mergemark("* " line[r], note[r])) != "") print mk
-      if (note[r] != "") print note[r]
+      if (note[r] == "") continue
+      k = split(note[r], nl, "\n")
+      for (j = 1; j <= k; j++) if (index(nl[j], "  > step: ") == 1) { st = substr(nl[j], 11); print (st ~ /^https?:\/\// ? st : "`" st "`") }
+      for (j = 1; j <= k; j++) if (index(nl[j], "  > step: ") != 1) print nl[j]
     }
   }' | python3 "$here/needs-you-rows.py" $([ "$rows_only$verbose" = nono ] || echo --verbose)
 }

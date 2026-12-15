@@ -281,6 +281,8 @@ ok "a full pass: only the allowed lines, the stage line last, exit 0" "$RC|$SE|$
 ok "…reaped:, COST, IDLE and the check stage only in last-pass" \
   "$(has "$LP" "reaped: $ID")|$(has "$LP" 'COST:')|$(has "$LP" 'stage: check rc=1')|$(stamp)" "yes|yes|yes|stage: spawn rc=0"
 ok "…the reaper ran --quiet --brief" "$(has "$(cat "$TMP/calls")" "tick-reap.sh --instance $B --quiet --brief")" yes
+fresh; CHECK_RC=0 REAP_OUT='try: projects/p/tasks/t.md Q2 11111111-aaaabbbb' REAP_ERR="reaped: $ID · idle" brun
+ok "an idle pass with a try: line: it, then the stage line (an allowed prefix, task-062)" "$RC|$SO|$SE" "0|try: projects/p/tasks/t.md Q2 11111111-aaaabbbb"$'\n'"stage: idle rc=0|"
 fresh; CHECK_RC=1 REAP_ERR="reaped: $ID · full · bound" brun
 ok "…a bound reap read from stderr still records the fingerprint" "$(has "$(calls)" 'tick-end.sh record')" yes
 fresh; ACQ_RC=2 REAP_ERR='tick-wanted 2m · capped 24/24 today' brun
@@ -354,7 +356,7 @@ ok "…an uncommitted close: its commit-by-name line on stdout" "$(sed -n 1p <<<
 git -C "$R" add -A; git -C "$R" commit -qm c; rm -rf "$RSC"; RSC=""
 cp "$REPO/tests/fixtures/needs-you-block/zero-rows.md" "$R/.loopd/AWAITING.md"; rclose "y"; rreap
 ok "Nothing needs you. goes to stderr" "$SO|$(has "$SE" 'Nothing needs you.')" "|yes"
-DGL="autonomy downgraded: p asks yolo, gated in force (AUTONOMY.md absent)"
+DGL="autonomy downgraded: p asks yolo, gated in force (AUTONOMY.md absent) · next: run \`/plugin install loopd-yolo@loopd\`, or set \`autonomy: gated\` in projects/p/project.md"
 mkdir -p "$R/projects/p"; printf -- '---\ntype: Project\nstatus: active\nautonomy: yolo\n---\n' > "$R/projects/p/project.md"
 rclose "y"; rreap
 ok "a changed autonomy downgraded: line is kept on stdout" "$SO" "$DGL"
