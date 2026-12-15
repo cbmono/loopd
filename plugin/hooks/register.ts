@@ -749,6 +749,7 @@ const NEED_WARN = /^(.*?)(?: · )?(⚠ \d+ warnings?)$/u
 const NEED_COMMAND = /^`[^`]+`$/
 const NEED_OPTIONAL = /^Optional \((\d+)\):$/
 const NEED_FOLD = 3
+const NEED_TITLE_MIN = 8
 type NeedRow = { id: string, glyph: string, verb: string, title: string, ask: string, warn: string, rec: string, reply: string }
 type NeedLine = { kind: 'row', row: NeedRow, optional: boolean } | { kind: 'command' | 'plain', text: string, optional: boolean }
   | { kind: 'optional', n: string }
@@ -798,10 +799,24 @@ function needDraw(block: string, W: number): NeedSeg[][] {
   const detail = (r: NeedRow): string[] => {
     const tail = [r.warn, r.rec].filter(Boolean).join(' · ')
     const token = r.reply.replace(/ /g, '\u00a0')
-    const lay = (ask: string) => [ask, tail].filter(Boolean).join(' · ') + (token ? (ask || tail ? ' ' : '') + token : '')
-    let lines = lay(r.ask) ? dwrap(lay(r.ask), n) : []
-    for (let k = dw(r.ask) - 1; lines.length > 2 && k >= 2; k--) lines = dwrap(lay(dcut(r.ask, k)), n)
-    if (lines.length > 2 && r.ask) lines = dwrap(lay(''), n)
+    const lay = (ask: string, tail: string) => [ask, tail].filter(Boolean).join(' · ') + (token ? (ask || tail ? ' ' : '') + token : '')
+    // c cut at its end, s whole: s packed back from the second line's end, c in the cells left before it.
+    const fit = (c: string, s: string): string[] | null => {
+      const sw = s.split(' ')
+      let i = sw.length
+      for (let used = -1; i > 0 && used + 1 + dw(sw[i - 1]!) <= n; i--) used += 1 + dw(sw[i - 1]!)
+      const head = sw.slice(0, i).join(' '), l2 = sw.slice(i).join(' ')
+      if (head) return n - dw(head) - 1 >= 2 ? [dcut(c, n - dw(head) - 1) + ' ' + head, l2] : null
+      const first = dwrap(c, n)[0]!, rest = c.slice(first.length).trimStart(), room = n - (l2 ? dw(l2) + 1 : 0)
+      return (rest && room < 2 ? [dcut(c, n), l2] : [first, [rest && dcut(rest, room), l2].filter(Boolean).join(' ')]).filter(Boolean)
+    }
+    let lines = lay(r.ask, tail) ? dwrap(lay(r.ask, tail), n) : []
+    if (lines.length > 2 && r.ask) lines = fit(r.ask, tail ? '· ' + lay('', tail) : token) ?? dwrap(lay('', tail), n)
+    const why = r.rec.indexOf(' — ')
+    if (lines.length > 2 && why >= 0) {
+      const cut = fit(tail, token)
+      if (cut && cut.join(' ').startsWith([r.warn, r.rec.slice(0, why)].filter(Boolean).join(' · '))) lines = cut
+    }
     const last = lines.length - 1
     if (token && last >= 0 && lines[last]!.endsWith(token)) {
       const text = lines[last]!.slice(0, -token.length).trimEnd()
@@ -810,17 +825,23 @@ function needDraw(block: string, W: number): NeedSeg[][] {
     return lines.map(l => l.replace(/\u00a0/g, ' '))
   }
   const out: NeedSeg[][] = []
+  const optional = parsed.filter(p => p.kind === 'row' && p.optional).length
   let shown = 0
-  let folded = 0
+  let folding = false
   for (const p of parsed) {
+    if (p.kind === 'row' && p.optional && ++shown > NEED_FOLD) {
+      if (shown === NEED_FOLD + 1) out.push([['+' + (optional - NEED_FOLD) + ' more · /loopd:whats-up', 'muted']])
+      folding = true
+      continue
+    }
+    if (folding && p.kind === 'plain' && /^\s/.test(p.text)) continue
+    folding = false
     if (p.kind === 'optional') { out.push([['OPTIONAL (' + p.n + ')', 'muted']]); continue }
-    if (p.optional && p.kind === 'row' && ++shown > NEED_FOLD) folded++
-    if (p.optional && folded) continue
     if (p.kind === 'row' && p.optional) {
-      const keep = [p.row.warn, p.row.rec && p.row.rec.split(' — ')[0]].filter(Boolean).join(' · ')
-      const room = W - leadW - (keep ? dw(keep) + 3 : 0)
-      out.push([...lead(p.row), [dcut(p.row.title, Math.max(2, room)), 'title'], [keep && room >= 2 ? ' · ' + keep : '', 'muted']])
-      if (keep && room < 2) for (const l of dwrap(keep, n)) out.push([[inset + l, 'muted']])
+      const room = (keep: string) => W - leadW - (keep ? dw(keep) + 3 : 0)
+      let keep = [p.row.warn, p.row.rec && p.row.rec.split(' — ')[0]].filter(Boolean).join(' · ')
+      if (room(keep) < Math.min(NEED_TITLE_MIN, dw(p.row.title))) keep = p.row.warn
+      out.push([...lead(p.row), [dcut(p.row.title, Math.max(NEED_TITLE_MIN, room(keep))), 'title'], [keep ? ' · ' + keep : '', 'muted']])
     } else if (p.kind === 'row') {
       out.push([...lead(p.row), [dcut(p.row.title, Math.max(1, W - leadW)), 'title']])
       for (const l of detail(p.row)) {
@@ -832,7 +853,6 @@ function needDraw(block: string, W: number): NeedSeg[][] {
       for (const l of dwrap(p.text, W - at.length)) out.push([[at + l, 'token']])
     } else for (const l of p.text && dw(p.text) <= W ? [p.text] : dwrap(p.text || ' ', W)) out.push([[l, p.optional ? 'muted' : 'text']])
   }
-  if (folded) out.push([['+' + folded + ' more · /loopd:whats-up', 'muted']])
   return out
 }
 function age(now: number, at: string): string {

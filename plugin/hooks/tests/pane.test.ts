@@ -3227,6 +3227,44 @@ test('NEEDS YOU drawn: past three optional rows the rest fold into one line, a h
   ])
 })
 
+test('NEEDS YOU drawn: a long ask is cut in one pass, its work bounded by the ask length', ONLY, async ($, on) => {
+  const ask = Array.from({ length: 600 }, (_, i) => 'w' + i).join(' ')
+  const t0 = performance.now()
+  const drawn = await needDrawn($, on, `- #3 👉 **do** — [Hand](/p/h.md) · ${ask} · Recommend: do — only you can · then answer Q2 \`done\`\n`)
+  expect(drawn.slice(1)).toEqual(['   w0 w1 w2 w3 w4 w5 w6 w7… · Recommend:', '   do — only you can  then answer Q2 done'])
+  expect(performance.now() - t0).toBeLessThan(1000)
+})
+
+test('NEEDS YOU drawn at 41 columns: a long warning, Recommend and token keep two detail lines; the reason is cut after the ask, the token and command never', ONLY, async ($, on) => {
+  const block = ['ℹ️ **Needs you:**',
+    '- #21 🔀 **merge** — [W](/p/w.md) · [r#4](https://github.com/o/r/pull/4) · ⚠ 12 warnings · Recommend: wait — the deploy on main is still running and merging now cancels the run `mrg 21`',
+    '`gh pr merge 4 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`'].join('\n') + '\n'
+  expect(await needDrawn($, on, block)).toEqual([
+    'ℹ️ Needs you:',
+    '#21 🔀 merge W',
+    '    ⚠ 12 warnings · Recommend: wait — the',
+    '    deploy on main is still runni… mrg 21',
+    'gh pr merge 4 --repo o/r --squash',
+    '--match-head-commit',
+    '0123456789abcdef0123456789abcdef01234567',
+  ])
+})
+
+test('NEEDS YOU drawn: an optional row with a long Recommend drops it on its one line before its title falls below a readable width', ONLY, async ($, on) => {
+  const block = ['ℹ️ **Needs you:**', 'Optional (1):',
+    '- #24 👉 **do** — [Start the gated research task](/p/r.md) · start it · Recommend: start it once the vendor sends the signed inputs — a criterion fails'].join('\n') + '\n'
+  expect(await needDrawn($, on, block)).toEqual(['ℹ️ Needs you:', 'OPTIONAL (1)', '#24 👉 do Start the gated research task'])
+})
+
+test('NEEDS YOU drawn: the fold skips its rows and their notes, and draws a later line after it', ONLY, async ($, on) => {
+  const o = (id: number) => `- #${id} 👉 **do** — [T${id}](/p/${id}.md) · x · Recommend: y`
+  const block = ['ℹ️ **Needs you:**', 'Optional (5):', o(1), o(2), o(3), o(4), '  > note under 4', o(5), 'Later line.'].join('\n') + '\n'
+  expect(await needDrawn($, on, block)).toEqual([
+    'ℹ️ Needs you:', 'OPTIONAL (5)', '#1 👉 do T1 · Recommend: y', '#2 👉 do T2 · Recommend: y', '#3 👉 do T3 · Recommend: y',
+    '+2 more · /loopd:whats-up', 'Later line.',
+  ])
+})
+
 test('DECISIONS: an older snapshot with no decision key counts one per item', ONLY, async ($, on) => {
   const w = world({ ...SNAP, awaiting_items: ten.map(({ decision, ...rest }) => rest) }, true, { ...FIXTURE_COUNTS, need_you: 10 })
   stubs(on, w)
