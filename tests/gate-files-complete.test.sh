@@ -42,6 +42,7 @@ plugin/scripts/prompt_pending.py|imported by agent-sessions-classify.py and agen
 plugin/scripts/loopd-python|picks the interpreter every core run uses, so an edit to it changes what runs plugin/core (loopd-core task-002 Q13)
 plugin/scripts/forge-pr.sh|the bash twin of core forge: the PR read every core.forge flag value falls back to (D3, docs/loopd-core-adr.md)
 plugin/scripts/forge-cache.sh|drops a forge tick-cache entry on the tick's own write, so no stale entry outlives it (D23, docs/loopd-core-adr.md)
+plugin/scripts/critical-class.sh|decides which loop-merged gate-file PRs the owner is asked to review (loopd-core task-062, D285); tests/critical-class.test.sh checks its map names every entry
 plugin-yolo/scripts/yolo-promote.sh|the one script that writes ready for the loop (AUTONOMY.md, Promotion under yolo); the hook pins it by the path yolo-promote-path.sh prints, which no directory expression shows"
 CALLS="plugin/scripts/commit-as.sh|plugin/scripts/promote-permit.sh plugin/scripts/yolo-keep-guards.sh|its promotion and autonomy: checks; the KB index and AWAITING rerender after a commit decide nothing a merge or promotion reads"
 

@@ -32,6 +32,9 @@ case "${1:-} ${2:-}" in
       printf '"p%d":{"pullRequest":{"state":"%s","headRefOid":"0123456789abcdef0123456789abcdef01234567","mergeCommit":null,"comments":{"nodes":[%s]}}}' "$i" "${GHSTATE:-MERGED}" "$(cat "$TMP/comments" 2>/dev/null)"
     done
     printf '}}\n' ;;
+  "pr diff")
+    [ "${GHDIFF:-ok}" = fail ] && exit 1
+    printf 'plugin/data/x.tsv\n' ;;
   "pr comment")
     c="$(cat "$TMP/post.count" 2>/dev/null || echo 0)"; echo $((c + 1)) > "$TMP/post.count"
     [ "$c" -lt "${GHPOSTFAIL:-0}" ] && exit 1
@@ -121,7 +124,7 @@ ok "the tick's merge, a receipt with no gate mark: marker only" "$(run "$MERGE")
 greset; gmarked
 ok "the tick's merge, a gate-marked receipt: exit 0, the marker posted" "$(run "$MERGE"):$(posts)" "0:1"
 ok "…one # Notes line naming the PR and the head" "$(gnotes)" 1
-ok "…one mark: the PR, the head, this plugin's version" "$(cat "$GM" 2>/dev/null)" "$URL	$HEAD40	$(head -n1 "$REPO/plugin/VERSION")"
+ok "…one mark: the PR, the head, this plugin's version, its critical class" "$(cat "$GM" 2>/dev/null)" "$URL	$HEAD40	$(head -n1 "$REPO/plugin/VERSION")	availability"
 ok "…in a directory that ignores itself" "$(cat "$B/$AB_GATE_MERGES/.gitignore" 2>/dev/null)" '*'
 cp "$TMP/comments.keep" "$TMP/comments"; run "$MERGE" >/dev/null
 ok "…a rerun adds no second line" "$(gnotes)" 1
@@ -133,6 +136,25 @@ ok "a marked PR the read does not say MERGED: neither" "$(GHSTATE=OPEN run "$MER
 greset; gmarked; mkdir -p "$B/$AB_GATE_MERGES"; printf '%s\tabc\t0.0.1\n' "${URL%7}3" > "$B/$AB_GATE_MERGES/o_r_3"
 run "$MERGE" >/dev/null
 ok "a mark an earlier version wrote is dropped when the next is written" "$(ls "$B/$AB_GATE_MERGES" | tr '\n' ' ')" "o_r_7 "
+
+echo "== the mark's class field: never empty, and signed stays a field of its own (lib/gate-mark.sh) =="
+. "$SC/lib/gate-mark.sh"
+gmread() { gm_read "$GM" && printf '%s|%s' "$GM_CLASS" "$GM_SIGNED"; }
+greset; gmarked; run "$MERGE" >/dev/null
+ok "unsigned critical: the class reads as the class, signed empty" "$(gmread)" "availability|"
+gm_read "$GM"; gm_write "$GM" "$GM_URL" "$GM_HEAD" "$GM_VER" "$GM_CLASS" "signed-by example-user-007 2026-12-15T00:00:00Z"
+ok "signed critical: class in field 4, the sign-off in field 5" "$(gmread):$(cut -f4 "$GM")" "availability|signed-by example-user-007 2026-12-15T00:00:00Z:availability"
+greset; bash "$SC/clearance-receipt.sh" record required-checks.sh --gate-files plugin/data/verbs.tsv --bundle "$B" --repo o/r --pr 7 --head "$HEAD40"
+run "$MERGE" >/dev/null
+ok "non-critical: a mark whose class is -, and the # Notes line still written" "$(cut -f4 "$GM" 2>/dev/null):$(gmread):$(gnotes)" "-:-|:1"
+greset; mkdir -p "$B/$AB_GATE_MERGES"; printf '%s\t%s\t1.0.0\n' "$URL" "$HEAD40" > "$GM"
+ok "a mark an older writer left (no class): reads unknown" "$(gmread)" "unknown|"
+greset; gmarked; printf '{"criticalClasses":{"spend":["*.tsv"]}}\n' > "$B/instance.config.json"
+GHDIFF=fail run "$MERGE" >/dev/null
+ok "a config class with the PR's paths unread: unknown joins the class" "$(cut -f4 "$GM" 2>/dev/null)" "availability,unknown"
+greset; gmarked; printf '{"criticalClasses":{"spend":["*.tsv"]}}\n' > "$B/instance.config.json"; run "$MERGE" >/dev/null
+ok "…read, a non-gate path the config class matches adds it" "$(cut -f4 "$GM" 2>/dev/null)" "availability,spend"
+printf '{}\n' > "$B/instance.config.json"
 
 echo "== merge-marker.sh read =="
 printf '{"body":"%s"}' "$LINE" > "$TMP/comments"

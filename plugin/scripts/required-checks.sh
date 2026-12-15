@@ -159,6 +159,7 @@ plugin/scripts/lib/core-state.sh
 plugin/scripts/core-shim.sh
 plugin/scripts/core-shadow.sh
 plugin/scripts/lib/state-adapters.sh
+plugin/scripts/critical-class.sh
 "
 
 usage() {

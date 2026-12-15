@@ -933,20 +933,25 @@ echo "== one review row per gate-file PR the tick merged, until an update instal
 GF="$TMP/gate-merges"; inst "$GF"; : > "$GF/$AB_AWAITING"
 printf -- '---\ntype: Project\ntitle: "Demo"\nstatus: active\ndecisions:\n  - "D1: no cache"\n---\n' > "$GF/projects/demo/project.md"
 GVER="$(head -n1 "$REPO/plugin/VERSION")"; GH40=0123456789abcdef0123456789abcdef01234567
-gmark() { # <pr> <version>
+gmark() { # <pr> <version> [<class>]
   mkdir -p "$GF/$AB_GATE_MERGES"
-  printf 'https://github.com/demo/app/pull/%s\t%s\t%s\n' "$1" "$GH40" "$2" > "$GF/$AB_GATE_MERGES/demo_app_$1"
+  printf 'https://github.com/demo/app/pull/%s\t%s\t%s\t%s\n' "$1" "$GH40" "$2" "${3:-spend}" > "$GF/$AB_GATE_MERGES/demo_app_$1"
 }
 grows() { bash "$SH" --instance "$GF" >/dev/null 2>&1; grep -c 'the loop merged this gate-file PR' "$GF/$AB_AWAITING"; }
 ok "no mark ⇒ no row" "$(grows)" 0
 gmark 7 "$GVER"; gmark 8 "$GVER"
 ok "two PRs merged under the running version ⇒ two rows" "$(grows)" 2
-ok "the row links the PR, names the head and says what to do" \
-   "$(grep -cF '— [app#7](https://github.com/demo/app/pull/7) · the loop merged this gate-file PR at 0123456 (recommended: read it before `/loopd:update` installs it)' "$GF/$AB_AWAITING")" 1
+ok "the row links the PR, names the head and its class, and says what to do" \
+   "$(grep -cF '— [app#7](https://github.com/demo/app/pull/7) · the loop merged this gate-file PR at 0123456, touches spend (recommended: read it before `/loopd:update` installs it)' "$GF/$AB_AWAITING")" 1
 ok "…as a review row" "$(grep -c '^\* 👀 \*\*review\*\* #[0-9]* — \[app#[78]\]' "$GF/$AB_AWAITING")" 2
 GBLOCK="$(bash "$REPO/plugin/scripts/needs-you-block.sh" --instance "$GF" --rows-only 2>/dev/null)"
 ok "…that takes no reply token, while the D<n> row keeps its ok" \
    "$(grep -c 'gate-file PR.*`ok [0-9]*`$' <<<"$GBLOCK")/$(grep -c 'D1: no cache.*`ok [0-9]*`$' <<<"$GBLOCK")" "0/1"
+gmark 9 "$GVER" -
+ok "a non-critical merge (class -) ⇒ no row, while the critical ones keep theirs" "$(grows):$(grep -c 'pull/9)' "$GF/$AB_AWAITING")" "2:0"
+gmark 9 "$GVER" secrets-auth-gates,spend
+ok "a critical merge names every class it touches" "$(grows):$(grep -c 'pull/9) · .*, touches secrets-auth-gates, spend (' "$GF/$AB_AWAITING")" "3:1"
+rm -f "$GF/$AB_GATE_MERGES/demo_app_9"
 gmark 8 0.0.1
 ok "a mark an earlier version wrote ⇒ its row is gone" "$(grows)" 1
 printf 'not-a-url\t%s\t%s\n' "$GH40" "$GVER" > "$GF/$AB_GATE_MERGES/junk"

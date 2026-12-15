@@ -392,19 +392,19 @@ ok "…D4 is acknowledged ok in one commit" "$(dec "$B" | grep -c '^D4: .* --- o
 
 echo "== GATE-FILE REVIEW ROW: ok signs the PR's mark, never the lock gate; the row is gone at the same VERSION =="
 B="$(fixture gate)"; GV="$(head -n1 "$TMP/plugin/VERSION")"; mkdir -p "$B/$AB_GATE_MERGES"
-for n in 825 826; do printf 'https://github.com/example-user-007/loopd/pull/%s\t%s\t%s\n' "$n" "$HEAD40" "$GV" > "$B/$AB_GATE_MERGES/example-user-007_loopd_$n"; done
+for n in 825 826; do printf 'https://github.com/example-user-007/loopd/pull/%s\t%s\t%s\tspend\n' "$n" "$HEAD40" "$GV" > "$B/$AB_GATE_MERGES/example-user-007_loopd_$n"; done
 render; g="$(awk -F'\t' '$2 == "review" && $3 ~ /pull\/825$/ { print $1 }' "$B/$AB_ROW_IDS/map")"; h="$(awk -F'\t' '$2 == "review" && $3 ~ /pull\/826$/ { print $1 }' "$B/$AB_ROW_IDS/map")"
 awk -F'\t' -v OFS='\t' -v g="$g" '$1 == g { $1 = 686 } { print }' "$B/$AB_ROW_IDS/map" > "$TMP/map" && mv "$TMP/map" "$B/$AB_ROW_IDS/map"
 sed "s/ #$g — / #686 — /" "$B/$AB_AWAITING" > "$TMP/aw" && mv "$TMP/aw" "$B/$AB_AWAITING"
 ok "fixture: two gate-file review rows, one replayed as #686" "$(grep -c 'pull/82[56]' "$B/$AB_AWAITING")|$(grep -c ' #686 — ' "$B/$AB_AWAITING")" "2|1"
 run "$B" "ok all"
-ok "ok all signs no gate-file row: one skipped line" "$(grep -c '	ok	skipped: 2 gate-file review rows; each signs off by its own id$' <<<"$OUT")|$(cut -f4 "$B/$AB_GATE_MERGES/example-user-007_loopd_825" | grep -c .)" "1|0"
+ok "ok all signs no gate-file row: one skipped line" "$(grep -c '	ok	skipped: 2 gate-file review rows; each signs off by its own id$' <<<"$OUT")|$(cut -f5 "$B/$AB_GATE_MERGES/example-user-007_loopd_825" | grep -c .)" "1|0"
 run "$B" "ok 1-999"
-ok "…nor does a range"                         "$(grep -c 'skipped: 2 gate-file' <<<"$OUT")|$(cat "$B/$AB_GATE_MERGES"/* | cut -f4 | grep -c .)" "1|0"
+ok "…nor does a range"                         "$(grep -c 'skipped: 2 gate-file' <<<"$OUT")|$(cat "$B/$AB_GATE_MERGES"/* | cut -f5 | grep -c .)" "1|0"
 XPATH="$TMP/slp:$TMP/bin"; bash "$LOCK" acquire --instance "$B" >/dev/null 2>&1; c0="$(commits "$B")"
 run "$B" "ok 686"
 ok "ok 686 during a live tick: signed, no lock read, no wait" "$RC|$(row 686)|$(grep -c '^lock:' <<<"$OUT")|$(count sleep.log)|$(grep -c 'no document' <<<"$OUT")" "0|ok | ok|0|0|0"
-ok "…the mark carries the owner's login, nothing committed" "$(cut -f4 "$B/$AB_GATE_MERGES/example-user-007_loopd_825" | cut -d' ' -f1-2)|$(( $(commits "$B") - c0 ))" "signed-by example-user-007|0"
+ok "…the mark keeps its class and carries the owner's login, nothing committed" "$(cut -f4 "$B/$AB_GATE_MERGES/example-user-007_loopd_825")|$(cut -f5 "$B/$AB_GATE_MERGES/example-user-007_loopd_825" | cut -d' ' -f1-2)|$(( $(commits "$B") - c0 ))" "spend|signed-by example-user-007|0"
 bash "$LOCK" release --instance "$B" >/dev/null 2>&1
 run "$B" "ok $h"
 ok "…and with no tick running"                 "$RC|$(row "$h")" "0|ok | ok"

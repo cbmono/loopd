@@ -8,7 +8,7 @@
 # bundle, or gh saying `was already merged` (a merge before the tick's): nothing, exit 0. Reads
 # the merge command and its output only; never decides or blocks it. A merge confirmed at a head
 # whose receipt marks a GATE_FILES hit also appends `loop merged gate-file PR <url> at <head>` to
-# those `# Notes` and writes its AB_GATE_MERGES mark (url, head, this plugin's VERSION).
+# those `# Notes` and writes its AB_GATE_MERGES mark (lib/gate-mark.sh), its class from critical-class.sh.
 # Reasoning: facts-from-code/task-007.
 # Verified by tests/tick-merge-mark.test.sh.
 set -uo pipefail
@@ -21,6 +21,7 @@ root="$(cd -P -- "${CLAUDE_PROJECT_DIR:-$PWD}" 2>/dev/null && pwd -P)" || exit 0
 command -v jq >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 || exit 0
 SC="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../scripts" 2>/dev/null && pwd)" || exit 0
 . "$SC/bundle-paths.sh" 2>/dev/null || exit 0
+. "$SC/lib/gate-mark.sh" 2>/dev/null || exit 0
 
 lock_field() { awk -v k="$1:" '!/^#/ && index($0, k) == 1 { sub(/^[^:]*:[[:space:]]*/, ""); print; exit }' "$root/$AB_LOCK" 2>/dev/null; }
 sid="$(jq -r '.session_id // ""' <<<"$payload" 2>/dev/null)"
@@ -119,12 +120,13 @@ failed() { # <url> <owner/repo> <number> <why>
   rc=1
 }
 gate_merged() { # <url> <owner/repo> <number> <head> — the tick merged a PR whose receipt marks a GATE_FILES hit
-  local dir="$root/$AB_GATE_MERGES" v m
+  local dir="$root/$AB_GATE_MERGES" v m c
   note "$2" "$3" "loop merged gate-file PR $1 at $4"
   v="$(head -n1 "$SC/../VERSION" 2>/dev/null | tr -cd '0-9A-Za-z.-')"; v="${v:-unknown}"
+  c="$(bash "$SC/critical-class.sh" --bundle "$root" --repo "$2" --pr "$3" --head "$4" 2>/dev/null | head -n1)"
   mkdir -p "$dir" 2>/dev/null && { [ -e "$dir/.gitignore" ] || printf '*\n' > "$dir/.gitignore"; } || return 0
-  for m in "$dir"/*; do [ -f "$m" ] && [ "$(cut -f3 "$m" 2>/dev/null)" != "$v" ] && rm -f "$m"; done
-  printf '%s\t%s\t%s\n' "$1" "$4" "$v" > "$dir/$(printf '%s' "$2" | tr -c 'A-Za-z0-9._-' '_')_$3"
+  for m in "$dir"/*; do [ -f "$m" ] && { ! gm_read "$m" || [ "$GM_VER" != "$v" ]; } && rm -f "$m"; done
+  gm_write "$dir/$(printf '%s' "$2" | tr -c 'A-Za-z0-9._-' '_')_$3" "$1" "$4" "$v" "${c:-unknown}"
 }
 
 while read -r squash auto sha repo op; do

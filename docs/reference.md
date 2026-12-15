@@ -483,6 +483,7 @@ runs `normalise-config.sh`, which reports a key in the wrong file.
 | `maxAgentsInFlight` | **4** | either; local wins |
 | `maxPrLoc` | **500** (the seed ships 2000) | tracked |
 | `maxPrFiles` | **100** | tracked |
+| `criticalClasses` (class → path globs) | the plugin's default map alone (`critical-class.sh map`) | tracked — only adds classes a loop-merged gate-file PR's paths match; never removes one |
 | `models` / `roleTiers` | everything inherits the session model | either; `/loopd:init` seeds them into the local file |
 | `roleEffort` | no effort is passed: an Agent-tool spawn runs at the agent's frontmatter `effort:`, a `claude --bg` spawn at the machine's `modelSettings[<model>].effortLevel` (else the model default); seeded on the next stamp — medium for orchestration roles, high for those that write code or adjudicate | either; seeded like `roleTiers` |
 | `commitAttribution` | `claude` — target-repo commits keep the `Co-Authored-By: Claude` trailer and PR bodies the attribution line the harness instructs; `none` drops both | either; local wins |

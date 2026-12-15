@@ -27,6 +27,8 @@
       "doc": {"absent": "**500** (the seed ships 2000)"}},
     "maxPrFiles": {"type": ["integer"], "absent": 100, "file": "tracked",
       "doc": {"absent": "**100**"}},
+    "criticalClasses": {"type": ["object"], "absent": null, "file": "tracked", "seeded": false,
+      "doc": {"label": "`criticalClasses` (class → path globs)", "absent": "the plugin's default map alone (`critical-class.sh map`)", "note": "only adds classes a loop-merged gate-file PR's paths match; never removes one"}},
     "models": {"type": ["object"], "absent": null, "file": "either",
       "doc": {"label": "`models` / `roleTiers`", "absent": "everything inherits the session model", "note": "`/loopd:init` seeds them into the local file"}},
     "roleTiers": {"type": ["object"], "absent": null, "file": "either"},

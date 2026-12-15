@@ -53,7 +53,8 @@
 # where `well-specified.sh --info-only` says the project's D<n> are information (yolo). An `ok`
 # reply.sh queued (web-queue.sh oks) marks it `ok queued`, out of the all-at-once line, until
 # the next tick's consume; a verdict other than `saved` or `replaced` then marks it with that.
-# A second `👀 review` row, one per gate-file PR the tick merged, links the PR and lasts until
+# A second `👀 review` row, one per gate-file PR the tick merged that touches a critical class
+# (critical-class.sh; the `# Notes` line records every one), names the class, links the PR and lasts until
 # an update changes the running plugin's VERSION or the owner's `ok` signs its mark; it has no reply token.
 #
 # A build draft's `prom` row is marked `unverified` (no `## Verified facts`, or a facts
@@ -107,6 +108,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/rebake-owed.sh" || exit 2
 . "$HERE/lib/parked-note.sh" || exit 2
 . "$HERE/lib/not-before.sh" || exit 2
+. "$HERE/lib/gate-mark.sh" || exit 2
 usage() { echo "Usage: $(basename "$0") [--instance DIR] [--out FILE] [--trailer PATH=TEXT]... [--merge PATH=LINK]... [--held PATH=WHY LINK]... [--note PATH=TEXT]... [--facts PATH=VERDICT]... [--carry [--touched PATH]... [--drop-merged PATH]...]" >&2; exit 2; }
 fail3() { echo "build-awaiting: $1" >&2; exit 3; }
 
@@ -818,16 +820,16 @@ EOF
   fi
 done
 
-# A `👀 review` row per gate-file PR the tick merged (tick-merge-mark.sh's AB_GATE_MERGES mark),
+# A `👀 review` row per gate-file PR the tick merged whose mark names a critical class (lib/gate-mark.sh),
 # while the plugin that merged it is the one running. It carries no D<n>; a single-id `ok` signs its mark (reply.sh).
 gate_ver="$(head -n1 "$HERE/../VERSION" 2>/dev/null | tr -cd '0-9A-Za-z.-')"
 for m in "$inst/$AB_GATE_MERGES"/*; do
-  [ -f "$m" ] && IFS=$'\t' read -r gurl ghead gver gsigned < "$m" || continue
-  [ -n "$gate_ver" ] && [ "$gver" = "$gate_ver" ] && [ -z "$gsigned" ] && [[ "$ghead" =~ ^[0-9a-f]{40}$ ]] || continue
-  [[ "$gurl" =~ ^https://github\.com/[A-Za-z0-9._-]+/([A-Za-z0-9._-]+)/pull/([0-9]+)$ ]] || continue
-  add_node "$m" "$gurl" gate-merges
-  add "👀" review "" "${BASH_REMATCH[1]}#${BASH_REMATCH[2]}" "$gurl" \
-    "the loop merged this gate-file PR at ${ghead:0:7} (recommended: read it before \`/loopd:update\` installs it)"
+  gm_read "$m" || continue
+  [ -n "$gate_ver" ] && [ "$GM_VER" = "$gate_ver" ] && [ -z "$GM_SIGNED" ] && [ "$GM_CLASS" != - ] && [[ "$GM_HEAD" =~ ^[0-9a-f]{40}$ ]] || continue
+  [[ "$GM_URL" =~ ^https://github\.com/[A-Za-z0-9._-]+/([A-Za-z0-9._-]+)/pull/([0-9]+)$ ]] || continue
+  add_node "$m" "$GM_URL" gate-merges
+  add "👀" review "" "${BASH_REMATCH[1]}#${BASH_REMATCH[2]}" "$GM_URL" \
+    "the loop merged this gate-file PR at ${GM_HEAD:0:7}, touches ${GM_CLASS//,/, } (recommended: read it before \`/loopd:update\` installs it)"
 done
 
 # A `👉 report` row per loopd-generic cause review-causes.sh queued (D13): never a question, so no yolo tick answers it.
