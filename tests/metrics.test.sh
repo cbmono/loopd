@@ -356,6 +356,11 @@ for fm in log.md:09 log/2026-06.md:06 log/2026-11.md:11; do
 done
 TICK_LEDGER_NOW=2026-11-01 bash "$M" "$X"
 ok "an idle tick from each file, one shard outside the default window" "$(jq -c .idle_tick_spend.idle_ticks "$X/.loopd/METRICS.json")" 3
+printf '* TICK 2026-11-03T00:00:00Z by example-user-007 idle — fingerprint unchanged (tick-delta) · tick-p1 · swept: x\n' >> "$X/.loopd/log/2026-11.md"
+mkdir -p "$X/.loopd/.tick-cost"; printf 'tick-p1\t0\t0\t0\t2026-11-03T00:00:00Z\t0\tidle\ntick-p2\t0\t0\t0\t2026-11-04T00:00:00Z\t0\tidle\ntick-p2\t0\t0\t0\t2026-11-04T00:00:00Z\t0\tidle\ntick-f\t9\t1\t1\t2026-11-04T00:00:00Z\t0\tfull\n' > "$X/.loopd/.tick-cost/ticks.tsv"
+TICK_LEDGER_NOW=2026-11-01 bash "$M" "$X"
+ok "idle passes from ticks.tsv rows (tokens 0, idle), once each, a ledger-named one not twice" \
+  "$(jq -c '[.idle_tick_spend.idle_ticks, .periods["2026-11"].idle_ticks]' "$X/.loopd/METRICS.json")" '[5,3]'
 
 echo "== mean and median, and a closed project's tasks from git history =="
 H="$TMP/history"; HT="$H/projects/old/tasks"; mkdir -p "$H/.loopd/.merge-holds" "$H/projects/live/tasks" "$HT"

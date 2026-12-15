@@ -12,19 +12,19 @@ One fire of the `/loopd:dispatch` loop. Read nothing else — the pass owns ever
 
     ${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --gap <gap> --brief
 
-Relay only its `changed:` line, a `Needs you:` block and `unpushed:`, `autonomy downgraded:` or
-`… by name.` lines, by prefix, not stream; the `stage:` line and its diagnostics only on a failure
-row. Then **act on its LAST `stage:` line**, never the exit code — three stages share codes:
+**Empty output ⇒ end the pass and reply with nothing.** Else: Relay only its `changed:` line, a
+`Needs you:` block and `unpushed:`, `autonomy downgraded:` or `… by name.` lines, by prefix;
+the `stage:` line and its diagnostics only on a failure row. Then **act on its LAST `stage:` line**, never the exit code:
 
 | Last line | Action |
 |---|---|
 | `stage: reap rc=0` | a `wanted` fire whose marker already cleared: end the pass |
-| `stage: reap rc=1` | the tick is still running: end the pass; a `tick-wanted` line arms the extra fire (below) |
+| `stage: reap rc=1` | the tick is running: end the pass; a `tick-wanted` line arms the extra fire (below) |
 | `stage: reap rc=2` or `rc=4` | put the line in front of the human |
-| `stage: acquire rc=1` | HELD — a clean skip, not an error: end the pass successfully, nothing put in front of the human |
+| `stage: acquire rc=1` | HELD, a clean skip: end the pass, nothing put in front of the human |
 | `stage: acquire rc=2` or `rc=3` | to the human, and stop |
-| `stage: idle rc=0` | the idle tick is recorded and the lock released: end the pass |
-| `stage: idle rc=2` | an idle step failed (commit, push, `record`) and the lock is released: report the line |
+| `stage: idle rc=0` | idle, the lock released: end the pass |
+| `stage: idle rc=2` | an idle step failed (commit, push, `record`), the lock released: report the line |
 | `stage: spawn rc=0` | the tick is dispatched: end the pass |
 | `stage: spawn rc=1` or `rc=3` | 1 already released the lock, 3 is a refusal; report it |
 
