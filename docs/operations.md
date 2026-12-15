@@ -1989,6 +1989,16 @@ The `clean-copy-rule` row reports a bundle whose `.claude/settings.json` and
 `.claude/settings.local.json` both lack the exact `Bash(pbcopy < tmp/copy/copy-1.txt)`
 allow rule the style's clean-copy step runs, and prints the rule to add; it writes neither
 file, and it is silent on a machine without `pbcopy` or a bundle with no `settings.json`.
+The seed settings also carry `"bashEditDiffEnabled": false` (task-066, D336): per the
+Claude Code 2.1.346 settings schema the key is off by default except in auto and
+bypassPermissions modes when the Bash tool handles file edits — the main session's mode —
+so every bundle script that edits a task doc printed its diff; only user, flag or policy
+settings turn it on elsewhere. The trade-off: it hides real file edits made through Bash in
+every session of the bundle. The key sits above `worktree`, away from the `$schema` line, so
+the seed merge adds it cleanly; a clean `.json` merge that would repeat a top-level key (a
+human's own `true` higher up) is reported as `CONFLICT` instead, and left untouched. The
+`bash-edit-diff` row warns only when the bundle's `.claude/settings.json` lacks the key; an
+explicit `true` is a `✓` naming the choice.
 
 ### Per-instance settings
 

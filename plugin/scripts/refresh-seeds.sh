@@ -39,6 +39,8 @@
 #     rule, not a question. The `DECIDABLE` table below is one row per class and the rule
 #     that resolves it; `--apply` applies it and reports RESOLVED, naming the rule. A class
 #     not in the table is still a CONFLICT for the human.
+#   · A clean `.json` merge that repeats a top-level key is a CONFLICT: JSON keeps the last
+#     value, so a human's earlier `true` would silently read as the seed's `false`.
 #   · NOTHING WITH CONFLICT MARKERS IS EVER WRITTEN INTO THE BUNDLE TREE. Every copy this
 #     script keeps goes under `.loopd/refresh/<file>.<epoch>` — gitignored, out of the
 #     way of the bundle's own git status — and the report names the path.
@@ -532,6 +534,17 @@ seed_ported() { # <base> <seed> <bundle copy> <seed-relative path>
     }' "$1" "$2" "$3"
 }
 
+json_dup_keys() { # <file> — the top-level keys it repeats, space-separated
+  awk '
+    { l = $0; gsub(/"([^"\\]|\\.)*"/, "", l) }
+    depth == 1 && match($0, /^[[:space:]]*"([^"\\]|\\.)*"[[:space:]]*:/) {
+      k = substr($0, RSTART, RLENGTH); sub(/^[[:space:]]*"/, "", k); sub(/"[[:space:]]*:$/, "", k)
+      if (seen[k]++ == 1) out = out (out == "" ? "" : " ") k
+    }
+    { o = l; c = l; depth += gsub(/[\[{]/, "", o) - gsub(/[\]}]/, "", c) }
+    END { print out }' "$1"
+}
+
 report() { printf '  %-9s %s\n' "$1" "$2"; }
 detail() { printf '            %s\n' "$1"; }
 
@@ -779,10 +792,19 @@ EOF
     insync=$((insync+1)); continue
   fi
 
-  if [ "$merge_rc" -gt 0 ]; then
+  dupkeys=""
+  if [ "$merge_rc" -eq 0 ]; then
+    case "$rel" in *.json) [ -n "$(json_dup_keys "$cmp_inst")" ] || dupkeys="$(json_dup_keys "$TMPD/merged")" ;; esac
+  fi
+
+  if [ "$merge_rc" -gt 0 ] || [ -n "$dupkeys" ]; then
     conflict=$((conflict+1))
     report "CONFLICT" "$rel"
-    detail "hand-diverged from the seed ($merge_rc conflicting hunk(s)) — NOT touched."
+    if [ -n "$dupkeys" ]; then
+      detail "the merge is clean but repeats top-level key(s): $dupkeys — NOT touched."
+    else
+      detail "hand-diverged from the seed ($merge_rc conflicting hunk(s)) — NOT touched."
+    fi
     detail "the seed change to port, relative to base $short:"
     # The ---/+++ header names temp paths, which tells the reader nothing; the hunks are
     # the message. Header lines are dropped rather than relabelled.

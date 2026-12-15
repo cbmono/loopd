@@ -127,6 +127,7 @@ config-layers|ambiguous|no
 config-unknown-keys|ambiguous|yes
 review-config|ambiguous|yes
 output-style|ambiguous|no
+bash-edit-diff|ambiguous|no
 clean-copy-rule|ambiguous|no
 script-rules|idempotent|yes
 tick-lock|human|yes
@@ -1113,6 +1114,34 @@ PY
       good "output style: $sel — a choice of this bundle's own (the seed's Brief is at .claude/output-styles/brief.md)"
       return 0 ;;
   esac
+}
+
+# =========================================================================================
+# CHECK 6b2 — bash-edit-diff (AMBIGUOUS — never repaired; banner:no)
+# =========================================================================================
+# Reasoning: docs/operations.md → "The Brief output style".
+check_bash_edit_diff() {
+  _warned=0
+  local settings="$ROOT/.claude/settings.json" val=""
+  if [ -f "$settings" ] && command -v python3 >/dev/null 2>&1; then
+    val="$(python3 - "$settings" <<'PY' 2>/dev/null
+import json,sys
+try:
+    v=json.load(open(sys.argv[1])).get("bashEditDiffEnabled")
+    print({True:"true",False:"false"}.get(v,"") if isinstance(v,bool) else "")
+except Exception:
+    print("")
+PY
+)"
+  fi
+  case "$val" in
+    false) good "bash edit diff: off — .claude/settings.json sets bashEditDiffEnabled false" ;;
+    true)  good "bash edit diff: on — a choice of this bundle's own (the seed ships false)" ;;
+    *)
+      warn "bash edit diff: .claude/settings.json sets no bashEditDiffEnabled, so a bundle script's task-doc edits print as diffs in auto mode"
+      hint "add \"bashEditDiffEnabled\": false to $ROOT/.claude/settings.json (/${PLUGIN_NAME}:init's seed merge adds it unless it reports CONFLICT or UNKNOWN)" ;;
+  esac
+  return "$_warned"
 }
 
 # =========================================================================================

@@ -11,7 +11,7 @@ You steer; background agents do the work. **The core loop — memorise this:**
 >
 > You create work and set direction; the PM refines it; you approve at the first
 > gate; role agents build **in the background** and open PRs; you merge at the
-> second gate. Everything else is support. **Steer, don't watch** — `.loopd/AWAITING.md`
+> second gate. **Steer, don't watch** — `.loopd/AWAITING.md`
 > tells you what needs *you*.
 
 **The commands are the `loopd` plugin — per machine, not per instance.**
@@ -32,10 +32,12 @@ check-and-fix (config, tick locks: reported only); another bundle: `/loopd:init`
 exists: that file is bundle-local, reached by its absolute bundle path.** **Call a script
 one command per call, by its absolute path** — no `VAR=` path, `$(…)`, `~` or
 `; echo "EXIT=$?"`: a permission rule matches the command text, so each re-prompts;
-`/loopd:init` writes the rules that match: exact, one per read-only script of one version
-(auto mode drops a wildcard path), so re-stamp after an update (it drops rules of a gone
-root or version); writing scripts (`commit-as.sh`, `answer.sh`, `reply.sh`) and other
-versions are not pre-allowed. A path with a space matches no rule; use this space-free one:
+`/loopd:init` writes exact rules, one per read-only script of one version (auto mode
+drops a wildcard path); re-stamp after an update, which drops a gone root's or version's;
+writing scripts (`commit-as.sh`, `answer.sh`, `reply.sh`) and other versions are not
+pre-allowed. A path with a space matches no rule: use this space-free one, and print owner
+commands with the absolute path it prints, never a path containing whitespace; with no
+space-free alias, single-quote the path:
 
 ```sh
 (cd -P "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/plugins/.." && ls -d "$PWD"/plugins/cache/*/loopd/*/scripts) | sort -V | tail -1
@@ -76,8 +78,8 @@ so product-repo sessions aren't told they are a control panel. -->
 
 ## Where things are
 - Target repos are cloned locally under `reposRoot` (see `instance.config.json`)
-  and pushed to `github.com/<org>/<repo>` (`org` from the same file). Default
-  branches vary — always detect the default branch.
+  and pushed to `github.com/<org>/<repo>` (`org` from the same file). Always
+  detect the default branch.
 - `repos/<name>` here is a **symlink view** of those clones, for reading only:
   build work happens in a worktree under `worktreeRoot` (absent, `<reposRoot>/_wt`),
   and paths you record in docs use the real `reposRoot` path.
@@ -200,8 +202,6 @@ PR; the `loopd:` namespace is required — a bare role-agent name does not resol
 with the full brief: the ref, the repo, "root cause + ranked next steps, and a
 Finding draft if durable". Report the result when it lands; a known fix is a
 separate dispatch or a tracked task.
-
-Subagents return only their final message, so brief each one completely.
 
 **One agent, one task — resume it only for that task's next round.** The rule is
 stated once, in [`CONVENTIONS.md`](.loopd/CONVENTIONS.md) → "A subagent works ONE task":

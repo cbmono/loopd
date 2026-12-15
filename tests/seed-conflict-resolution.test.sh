@@ -383,5 +383,33 @@ sed '/^seed rule B$/d' "$NR/plugin/seed/CLAUDE.md" > "$TMP/x" && mv "$TMP/x" "$N
 DROP5="$(bash "$R5" "$INST5" 2>&1)"
 assert "the seed then drops the ported line: CONFLICT" "$(has 'CONFLICT  CLAUDE.md$' "$DROP5")"
 
+echo "== the real seed's bashEditDiffEnabled merges in; a repeated top-level key is a CONFLICT =="
+TPL6="$TMP/tpl6"; cp -R "$TPL" "$TPL6"
+SEED6="$TPL6/plugin/seed/.claude/settings.json"
+grep -v '"bashEditDiffEnabled"' "$REPO/plugin/seed/.claude/settings.json" > "$SEED6"
+( cd "$TPL6" && git add -A && { gc "template, seed settings before the key" || true; } )
+INST6="$TMP/group6/_ai-bridge-diff"; mkdir -p "$INST6"
+bash "$TPL6/plugin/scripts/init-bundle.sh" "$INST6" > "$TMP/stamp6.out" 2>&1
+SET6="$INST6/.claude/settings.json"; cp "$SET6" "$TMP/settings6.stamped"
+cp "$REPO/plugin/seed/.claude/settings.json" "$SEED6"
+( cd "$TPL6" && git add -A && { gc "template, bashEditDiffEnabled false" || true; } )
+R6="$TPL6/plugin/scripts/refresh-seeds.sh"
+key6() { python3 -c 'import json,sys; print(json.dumps(json.load(open(sys.argv[1])).get(sys.argv[2])))' "$SET6" "$1"; }
+awk '{ if (/^  "\$schema"/) { print $0 ","; print "  \"mine\": true" } else print }' "$TMP/settings6.stamped" > "$SET6"
+AFTER6="$(bash "$R6" "$INST6" --apply 2>&1)"
+assert "a key appended after \$schema: the seed key is PORTED" "$(has 'PORTED  *\.claude/settings\.json$' "$AFTER6")"
+assert "…the result reads false, and keeps the bundle's key" "$([ "$(key6 bashEditDiffEnabled)/$(key6 mine)" = false/true ] && echo 0 || echo 1)"
+awk 'NR == 1 { print; print "  \"bashEditDiffEnabled\": true,"; next } { print }' "$TMP/settings6.stamped" > "$SET6"
+cp "$SET6" "$TMP/settings6.above"
+ABOVE6="$(bash "$R6" "$INST6" --apply 2>&1)"
+assert "a human true above the seed's line: CONFLICT" "$(has 'CONFLICT  \.claude/settings\.json$' "$ABOVE6")"
+assert "…naming the repeated key"                   "$(has 'repeats top-level key(s): bashEditDiffEnabled' "$ABOVE6")"
+assert "…and the file is untouched, still true"     "$(yes_if cmp -s "$TMP/settings6.above" "$SET6")"
+awk '/^  "worktree": \{/ { print "  \"bashEditDiffEnabled\": true," } { print }' "$TMP/settings6.stamped" > "$SET6"
+cp "$SET6" "$TMP/settings6.at"
+AT6="$(bash "$R6" "$INST6" --apply 2>&1)"
+assert "a human true at the seed's own line: CONFLICT" "$(has 'CONFLICT  \.claude/settings\.json$' "$AT6")"
+assert "…and the file is untouched"                 "$(yes_if cmp -s "$TMP/settings6.at" "$SET6")"
+
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
