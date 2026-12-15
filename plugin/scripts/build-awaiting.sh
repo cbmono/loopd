@@ -95,8 +95,13 @@
 #
 # A row nothing waits on is OPTIONAL, decided at its `add` call and only read after: a ready research
 # row whose verdict is incomplete or unchecked (a `not_before:` date still ahead also reads `not before
-# <date>`), and a held row for session-live or hand-off. Every other row counts. Optional rows render
-# under `## Optional (n)` after the counted section, keep their ids, and take no reply token.
+# <date>`), and a held row for hand-off. A row the loop still works on is HIDDEN, decided there too: a
+# held row for session-live or session-unknown, and a hand-off the main session has not tried — not
+# `--busy` or `--prompt`, no `human-only` mark in `$AB_HANDOFFS/<id>`, fewer than two passes in
+# `<id>.passes` (tick-reap.sh --brief); its text opens `untried hand-off <id> <Q<n>> · `. A marked one
+# shows its step as a `  > step: ` note, rendered as the row's command line (loopd-core D287).
+# Every other row counts. Optional rows render under `## Optional (n)`, hidden ones under
+# `## Hidden (n)` last; both keep their ids and take no reply token, and no reader but the board prints a hidden one.
 #
 # GENERIC PLUGIN FILE — no org, repo or path literals.
 set -uo pipefail
@@ -302,17 +307,35 @@ print(b.get("hash", "") + "\x1f" + out, end="")
   printf '%s\x1f%s' "$h" "$o"
 }
 
+handoff_tier() { # <hand-off id> <Q<n>> -> TIER_PRE (hidden: the untried prefix), TIER_STEP (marked: its notes); cur_opt
+  local d="$inst/$AB_HANDOFFS" n l
+  TIER_PRE=""; TIER_STEP=""
+  if [ -f "$d/$1" ] && IFS= read -r l < "$d/$1" && [ "${l#"human-only $1: "}" != "$l" ]; then
+    TIER_STEP=$'\n'"  > step: ${l#"human-only $1: "}"
+    while IFS= read -r l; do
+      case "$l" in 'Claude in Chrome prompt: '?*|'report back: '?*) TIER_STEP+=$'\n'"  > $l" ;; esac
+    done < <(tail -n +2 "$d/$1")
+    return
+  fi
+  grep -qxE 'filed by --(busy|prompt)' "$d/$1.txt" 2>/dev/null && return
+  n="$(grep -c . "$d/$1.passes" 2>/dev/null)"
+  [ "${n:-0}" -ge 2 ] && return
+  TIER_PRE="untried hand-off $1 $2 · "; cur_opt=2
+}
+
 do_row() { # <entry> <file> <rel> <title>
   local r t h=""; r="$(rec_of "$2" "$1")"; r="${r#*$'\x1f'}"
   local l; l="$(printf '%s' "$1" | grep -oE 'hand-off [0-9a-f]{8}-[0-9a-f]{8}' | head -1)"; l="${l#hand-off }"
+  TIER_PRE=""; TIER_STEP=""
   case "$1" in
     *'hand-off '*) t="$(handoff_text "$1" "$2")"; h="$l"$'\x1d'"$(qlabel "$1")"$'\x1d'"$t"
+                   handoff_tier "$l" "$(qlabel "$1")"
                    # Its sentence already ends "then answer Q<n> done": the recommendation, said once.
                    case "$r|$t" in 'recommended: done|'*'`done`') r="" ;; esac ;;
     *) t="$1" ;;
   esac
   [ -n "$l" ] || l="$(qlabel "$1")"
-  cur_handoff="$h"; add "👉" do "$l" "$4" "$3" "$t${r:+ ($r)}"; cur_handoff=""
+  cur_handoff="$h"; add "👉" do "$l" "$4" "$3" "$TIER_PRE$t${r:+ ($r)}$TIER_STEP"; cur_handoff=""; cur_opt=0
 }
 
 handoffs_of() { # <file> <rel> <title> -> one 👉 row per unanswered hand-off or deploy entry
@@ -454,6 +477,7 @@ notes_of() { # <file>
 
 WHY_LIVE="role session live — its round is still running; the row returns once it ends"
 WHY_HANDOFF="hand-off open — finish its do row first"
+WHY_UNKNOWN="session unknown — no fresh session listing (agent-sessions.sh save); the next tick reads it again"
 merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the ⏸ held row in its place (a base hold rides under a merge row as a note)
   local m h why
   [ "${dropped#* "${2#/}" }" = "$dropped" ] || return 0
@@ -461,12 +485,12 @@ merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the �
   h="$(lookup "$1" held)"
   case "${h%% *}" in
     '') ;;
-    session-live) why="$WHY_LIVE"; cur_opt=1 ;;
+    session-live) why="$WHY_LIVE"; cur_opt=2 ;;
     hand-off) why="$WHY_HANDOFF"; cur_opt=1 ;;
     review-unread) why="review state unread twice in a row (step4-hold.sh bound) — read it, then re-run step 4" ;;
     base-open) why="stack in progress — waits for the lower PR" ;;
     base-not-default) why="base is not the default branch — retarget and rebase first" ;;
-    *) why="session unknown — no fresh session listing (agent-sessions.sh save); the next tick reads it again" ;;
+    *) why="$WHY_UNKNOWN"; cur_opt=2 ;;
   esac
   if [ -n "$m" ] && case "${h%% *}" in base-open|base-not-default) true ;; *) false ;; esac; then
     cur_opt=0
@@ -487,7 +511,7 @@ carried_merge() { # <link> <title>
   for v in merge held; do
     old_row "$v" "$1"; [ "$OLD" -ge 0 ] || continue
     g="🔀"; [ "$v" = merge ] || g="⏸"
-    case "$v|${o_text[$OLD]%%$'\n'*}" in "held|"*" merge held: $WHY_LIVE"*|"held|"*" merge held: $WHY_HANDOFF"*) cur_opt=1 ;; esac
+    case "$v|${o_text[$OLD]%%$'\n'*}" in "held|"*" merge held: $WHY_HANDOFF"*) cur_opt=1 ;; "held|"*" merge held: $WHY_LIVE"*|"held|"*" merge held: $WHY_UNKNOWN"*) cur_opt=2 ;; esac
     if [ "${touched#* "${1#/}" }" = "$touched" ]; then add "$g" "$v" "" "$2" "$1" ""; return; fi
     o_used[$OLD]=1; t="${o_text[$OLD]% · grant: *}"; t="${t%"$DEFER"}"; first="${t%%$'\n'*}"; t="${t#"$first"}"
     case "$v|$first" in
@@ -583,7 +607,7 @@ add() { # <glyph> <verb> <label> <title> <link> <text>
         row_hash+=("$cur_hash"); row_rec+=("$all_rec"); row_handoff+=("$cur_handoff")
         row_node+=("$node"); row_sev+=("$(sev_of "$2")"); row_opt+=("$cur_opt")
         [ "$2" = prom ] && row_design+=("$cur_design") || row_design+=("")
-        if [ -n "$mark" ] || [ "$cur_opt" = 1 ]; then row_tok+=(""); else row_tok+=("$(all_tok "$2" "$CARRIED$cur_grant")"); fi; }
+        if [ -n "$mark" ] || [ "$cur_opt" != 0 ]; then row_tok+=(""); else row_tok+=("$(all_tok "$2" "$CARRIED$cur_grant")"); fi; }
 all_tok() { # <verb> <row text> -> its token in the all-at-once line, or nothing
   printf '%s' "$2" | grep -qiE '^  > warning: |recommended: (wait|don.?t|do not)' && return 0
   case "$1" in
@@ -910,7 +934,7 @@ if [ "$(printf '%s\n' "$ord" | grep -cE '^[0-9]+$')" != "$nrow" ] \
   ord="$(seq 0 $((nrow - 1)) 2>/dev/null)"
 fi
 [ "$nrow" -gt 0 ] || ord=""
-ord="$(for want in 0 1; do while IFS= read -r i; do [ -z "$i" ] || [ "${row_opt[$i]}" != "$want" ] || echo "$i"; done <<<"$ord"; done)"
+ord="$(for want in 0 1 2; do while IFS= read -r i; do [ -z "$i" ] || [ "${row_opt[$i]}" != "$want" ] || echo "$i"; done <<<"$ord"; done)"
 
 # STABLE ROW IDS. Only a render to the real AWAITING.md moves the map: a new key takes the
 # next value of a counter that never goes back, not even past the largest id on the page, and
@@ -968,7 +992,7 @@ if [ "$real" = 1 ]; then
 elif [ "$(printf '%s\n' "$ids" | grep -c .)" != "$nrow" ]; then ids=""
 fi
 
-linked=" "; pos=0; all=""; orows=""
+linked=" "; pos=0; all=""; orows=""; hrows=""
 while IFS= read -r i; do
   [ -n "$i" ] || continue
   pos=$((pos + 1)); rid="$(printf '%s\n' "$ids" | sed -n "${pos}p")"
@@ -978,7 +1002,9 @@ while IFS= read -r i; do
   rt="${r%%$'\x1f'*}"; r="${r#*$'\x1f'}"; rl="${r%%$'\x1f'*}"; r="${r#*$'\x1f'}"
   line="$(row "$rg" "$rv" "$rid" "$rt" "$rl" "$r")"
   dz="${row_design[$i]}"
-  if [ "${row_opt[$i]}" = 1 ]; then orows="$orows$line
+  if [ "${row_opt[$i]}" = 2 ]; then hrows="$hrows$line
+"
+  elif [ "${row_opt[$i]}" = 1 ]; then orows="$orows$line
 "
   # One design link per project: its first promote row in render order, never again.
   elif [ -n "$dz" ] && [ "${linked#* "$dz" }" = "$linked" ]; then
@@ -993,7 +1019,7 @@ $ord
 EOF
 
 n="$(printf '%s' "$rows" | ab_need_you "$inst" -)" || fail3 "cannot count the rows"
-no="$(printf '%s' "$orows" | grep -c '^\* ')"
+no="$(printf '%s' "$orows" | grep -c '^\* ')"; nh="$(printf '%s' "$hrows" | grep -c '^\* ')"
 body="$rows"
 [ -n "$rows" ] || body="_None._
 "
@@ -1018,6 +1044,7 @@ tmp="$out.tmp.$$"
   printf '## 🔴 Awaiting you (%s)\n' "$n"
   printf '%s' "$body"
   [ -z "$orows" ] || printf '\n## Optional (%s)\n%s' "$no" "$orows"
+  [ -z "$hrows" ] || printf '\n## Hidden (%s)\n%s' "$nh" "$hrows"
 } > "$tmp" || { rm -f "$tmp"; fail3 "cannot write beside $out"; }
 mv "$tmp" "$out" || { rm -f "$tmp"; fail3 "cannot replace $out"; }
 
@@ -1059,12 +1086,16 @@ for n, l in enumerate(lines[:tail]):
     if m: at.setdefault(m.group(1), n)
 rows = []
 for k, (rid, glyph, verb, title, link, text, rec, digest, handoff, tr, prs, opt) in enumerate(recs):
-    a = at[rid]; end = at[recs[k + 1][0]] if k + 1 < len(recs) else tail
-    under = [l for l in lines[a + 1:end] if not shape(l)]; notes = text.count("\n"); shown = 0 if verb in ("merge", "held") else notes
+    kind = "project" if link.endswith("/project.md") else "task"
+    if opt == "2":
+        rows.append({"id": int(rid), "verb": verb, "text": text.split("\n")[0], "task": link, "kind": kind, "hidden": True})
+        continue
+    a = at[rid]; end = next((at[r[0]] for r in recs[k + 1:] if r[11] != "2"), tail)
+    stepped = text.count("\n  > step: ")
+    under = [l for l in lines[a + 1:end] if not shape(l)]; notes = text.count("\n") - stepped; shown = 0 if verb in ("merge", "held") else notes
     if len(under) - shown not in (0, 1): raise ValueError(rid)
     head = lines[a][len("- #%s " % rid):]
-    row = {"id": int(rid), "verb": verb, "text": head, "task": link,
-           "kind": "project" if link.endswith("/project.md") else "task"}
+    row = {"id": int(rid), "verb": verb, "text": head, "task": link, "kind": kind}
     if opt == "1": row["optional"] = True
     m = re.search(r" `((?:prom|mrg|cls|ans|ok) %s)`$" % rid, head)
     if m: row["reply"] = m.group(1); row["text"] = head = head[:m.start()]
@@ -1073,7 +1104,7 @@ for k, (rid, glyph, verb, title, link, text, rec, digest, handoff, tr, prs, opt)
         if rec == "1": row["recommendation"] = "; ".join(found)
     elif found: row["recommendation"] = found[0]
     if len(under) > shown: row["command"] = under[0]
-    if notes: row["note"] = "\n".join(under[len(under) - notes:] if shown else text.split("\n")[1:])
+    if notes: row["note"] = "\n".join(under[len(under) - notes:] if shown else [l for l in text.split("\n")[1:] if not l.startswith("  > step: ")])
     if " · deferred by grant · grant: " in "\n".join([text] + under): row["deferred"] = True
     m = re.search(r"\]\((https://github\.com/[^)\s]+/pull/\d+)\)", text)
     if m and verb in ("merge", "held"): row["link"] = m.group(1)

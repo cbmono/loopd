@@ -17,6 +17,8 @@
 # Before it, on the same exits: `deadline <task-id> Q<n> <ISO 8601>` per unanswered question whose
 # `Deadline:` (fold-answers.sh --block) is under an hour away or past, once per clone (AB_TICK_COST/deadlines.sent).
 # --brief (implies --quiet): stdout holds a `changed: ` line, the block and the alarm lines; the rest goes to stderr.
+# Under --brief, on the same exits: `try: <task path> Q<n> <hand-off id>` per AWAITING.md `## Hidden` untried hand-off
+# this clone has not counted yet; each pass appends to `$AB_HANDOFFS/<id>.passes`, and the second re-renders so it shows.
 #   tick-reap.sh [--instance DIR] [--wait] [--quiet] [--brief] [--extra]
 #   (--wait: poll until the tick is not live · --extra: this fire is the one-shot, counted only
 #    while the marker stands)
@@ -24,7 +26,8 @@
 # date whatever the session is doing: it writes a `not run` receipt for each critique AB_TICK_START/critiques
 # lists with no entry since the spawn, then stops the session and its children (verdict `bound`;
 # dispatch-pass.sh records the fingerprint). Every read and stop of the session runs under the
-# profile this clone recorded for it (agent-sessions.sh remember). Every release prints `unpushed:` when HEAD is ahead of its upstream.
+# profile this clone recorded for it (agent-sessions.sh remember). Every release with HEAD ahead of its upstream pushes
+# (push-commit.sh); only a failed push (exit 4) prints `unpushed: <n> commit(s) ahead of <upstream> · push failed, run: git -C <bundle> push`.
 #
 # Exit: 0 nothing held, or reaped and released · 1 live, drop this fire (--wait: past budget)
 #       2 cannot tell, lock kept · 3 usage · 4 BLOCKED, lock kept · 5 --wait slice over, rerun
@@ -147,6 +150,29 @@ deadline_lines() {
   return 0
 }
 
+unpushed_report() {
+  local o
+  [ -n "$(unpushed_line "$inst")" ] || return 0
+  o="$(bash "$HERE/push-commit.sh" "$inst" 2>&1 >/dev/null)" && return 0
+  [ $? -eq 4 ] || return 0
+  printf '%s · push failed, run: git -C %s push\n' "$(grep -m1 '^unpushed: ' <<<"$o")" "$(cd "$inst" && pwd -P)"
+}
+
+try_lines() {
+  local rel id q f n
+  [ "$brief" = yes ] && [ -f "$inst/$AB_AWAITING" ] || return 0
+  awk '/^## Hidden [(]/ { h = 1; next } /^##[[:space:]]/ { h = 0 } h' "$inst/$AB_AWAITING" 2>/dev/null \
+    | sed -nE 's#^\* [^ ]+ \*\*do\*\*.* — \[.*\]\((/projects/[A-Za-z0-9._/-]+\.md)\) · untried hand-off ([0-9a-f]{8}-[0-9a-f]{8}) (Q[0-9]+) · .*#\1 \2 \3#p' \
+    | while read -r rel id q; do
+      f="$inst/$AB_HANDOFFS/$id.passes"; n="$(grep -c . "$f" 2>/dev/null)"; n="${n:-0}"
+      [ "$n" -lt 2 ] && [ -d "$inst/$AB_HANDOFFS" ] || continue
+      date -u +%Y-%m-%dT%H:%M:%SZ >> "$f" 2>/dev/null || continue
+      if [ "$n" = 0 ]; then alarm "try: ${rel#/} $q $id"
+      else ( . "$HERE/lib/rerender-awaiting.sh" && rerender_awaiting "$inst$rel" ) >/dev/null 2>&1; fi
+    done
+  return 0
+}
+
 # The last line on every exit but usage: whether a tick is wanted, and when the extra fire lands.
 wanted_line() {
   local d="$inst/$AB_TICK_COST" m iso ep last now used k sp tgt f
@@ -221,13 +247,13 @@ release() { # <verdict> <close line>
     [ "$v" = closed ] && v=$rkind || v="$rkind · $v"
     fx="${2#* · facts: }"; [ "$fx" = "$2" ] || v="$v · facts: ${fx%% · *}"
     aside "reaped: $tick · $v${usage:+ · $usage}"
-    unpushed_line "$inst"
+    unpushed_report
     downgrades
     needs_you
     exit 0
   fi
   echo "reaped: $tick · $v · session $short $state"
-  unpushed_line "$inst"
+  unpushed_report
   downgrades
   printf '%s\n' "$2"
   needs_you
@@ -374,7 +400,7 @@ assess() {
   ended
 }
 
-trap 'deadline_lines; wanted_line' EXIT
+trap 'deadline_lines; try_lines; wanted_line' EXIT
 
 if [ "$wait" = no ]; then
   assess; rc=$?

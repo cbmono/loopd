@@ -27,6 +27,7 @@ control.sh writing halt, gate and steer write the kill-switch state its hook rea
 core-shadow.sh writing appends the shadow record under .loopd/.core-diff
 core-shim.sh writing starts core-shadow.sh, which writes
 criteria-close.sh writing files draft tasks through add-task.sh, or writes a do question into a task doc
+critical-class.sh writing reaches clearance-receipt.sh, whose record mode writes gate state (it calls only gate-files, a read)
 critique-score.sh writing reaches fold-answers.sh, which rewrites task docs
 counts.sh writing writes counts.json, which the pane mod reads
 decision-stamp.sh read-only

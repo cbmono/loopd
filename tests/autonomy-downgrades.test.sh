@@ -48,11 +48,11 @@ run() { OUT="$(CLAUDE_CONFIG_DIR="$1" bash "$DG" --bundle "$B" 2>&1)"; RC=$?; }
 
 echo "== without the companion: every asked mode is a downgrade =="
 reset; project p1 active 'autonomy: yolo'; run "$EMPTY"
-ok "yolo asked, no AUTONOMY.md ⇒ one line" "$RC:$OUT" "0:autonomy downgraded: p1 asks yolo, gated in force (AUTONOMY.md absent)"
+ok "yolo asked, no AUTONOMY.md ⇒ one line" "$RC:$OUT" "0:autonomy downgraded: p1 asks yolo, gated in force (AUTONOMY.md absent) · next: run \`/plugin install loopd-yolo@loopd\`, or set \`autonomy: gated\` in projects/p1/project.md"
 reset; project p1 active 'autonomy: gated'; project p2 active ''; run "$EMPTY"
 ok "gated and no autonomy: ⇒ nothing" "$RC:$OUT" "0:"
 reset; project p1 paused 'autonomy: yolo'; project p2 done 'autonomy: yolo'; project p3 draft 'autonomy: yolo'; run "$EMPTY"
-ok "paused counts, done and any other status are skipped" "$OUT" "autonomy downgraded: p1 asks yolo, gated in force (AUTONOMY.md absent)"
+ok "paused counts, done and any other status are skipped" "$OUT" "autonomy downgraded: p1 asks yolo, gated in force (AUTONOMY.md absent) · next: run \`/plugin install loopd-yolo@loopd\`, or set \`autonomy: gated\` in projects/p1/project.md"
 
 echo "== with the companion: only an undefined mode =="
 reset; project p1 active 'autonomy: yolo'; run "$CFG"
@@ -60,11 +60,11 @@ ok "yolo defined (Mode + Merge under) ⇒ nothing" "$RC:$OUT" "0:"
 reset; project p1 active 'autonomy: "yolo"'; project p2 active 'autonomy: YOLO'; run "$CFG"
 ok "\"yolo\" and YOLO read as yolo ⇒ nothing" "$OUT" ""
 reset; project p1 active 'autonomy: turbo'; run "$CFG"
-ok "an undefined mode ⇒ mode undefined" "$OUT" "autonomy downgraded: p1 asks turbo, gated in force (mode undefined)"
+ok "an undefined mode ⇒ mode undefined" "$OUT" "autonomy downgraded: p1 asks turbo, gated in force (mode undefined) · next: set \`autonomy:\` in projects/p1/project.md to gated or a mode AUTONOMY.md defines"
 reset; project p1 active 'autonomy: half'; run "$CFG"
-ok "Mode: with no Merge under ⇒ mode undefined" "$OUT" "autonomy downgraded: p1 asks half, gated in force (mode undefined)"
+ok "Mode: with no Merge under ⇒ mode undefined" "$OUT" "autonomy downgraded: p1 asks half, gated in force (mode undefined) · next: set \`autonomy:\` in projects/p1/project.md to gated or a mode AUTONOMY.md defines"
 reset; project p1 active "$(printf 'autonomy: yo\033lo')"; run "$CFG"
-ok "yo<ESC>lo ⇒ asks yo" "$OUT" "autonomy downgraded: p1 asks yo, gated in force (mode undefined)"
+ok "yo<ESC>lo ⇒ asks yo" "$OUT" "autonomy downgraded: p1 asks yo, gated in force (mode undefined) · next: set \`autonomy:\` in projects/p1/project.md to gated or a mode AUTONOMY.md defines"
 reset; project p1 active "$(printf 'autonomy: \001yolo')"; run "$CFG"
 ok "a leading control byte ⇒ gated, nothing" "$RC:$OUT" "0:"
 reset; project p1 active 'autonomy: yolo'; project p2 active 'autonomy: turbo'; run "$CFG"
@@ -74,7 +74,7 @@ echo "== unknown and usage =="
 reset; project p1 active 'autonomy: yolo'
 mkdir -p "$TMP/stub"; cp "$SC"/*.sh "$TMP/stub/" 2>/dev/null; printf '#!/bin/sh\nexit 2\n' > "$TMP/stub/resolve-autonomy.sh"
 OUT="$(CLAUDE_CONFIG_DIR="$CFG" bash "$TMP/stub/autonomy-downgrades.sh" --bundle "$B" 2>&1)"
-ok "resolve-autonomy.sh exit 2 ⇒ unknown" "$OUT" "autonomy downgraded: p1 asks yolo, gated in force (unknown)"
+ok "resolve-autonomy.sh exit 2 ⇒ unknown" "$OUT" "autonomy downgraded: p1 asks yolo, gated in force (unknown) · next: run \`claude plugin update loopd@loopd\`, then \`/loopd:init .\` from the bundle root"
 bash "$DG" >/dev/null 2>&1; ok "no --bundle ⇒ exit 3" "$?" 3
 bash "$DG" --bundle "$TMP/nope" >/dev/null 2>&1; ok "a missing bundle ⇒ exit 3" "$?" 3
 ok "resolve-autonomy.sh is called, not reimplemented" "$(grep -c 'resolve-autonomy.sh' "$DG" | tr -d ' ')" 2

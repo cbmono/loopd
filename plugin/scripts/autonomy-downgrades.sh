@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # autonomy-downgrades.sh — one line per active or paused project whose `autonomy:` asks a mode the
 # installation does not give it:
-#   autonomy downgraded: <slug> asks <mode>, gated in force (AUTONOMY.md absent|mode undefined|unknown)
+#   autonomy downgraded: <slug> asks <mode>, gated in force (AUTONOMY.md absent|mode undefined|unknown) · next: <step>
 # The mode is read as merge-permit.sh reads it, and defined by its `# Mode:` and `## Merge under` test;
 # the file in force comes from resolve-autonomy.sh (exit 2 there is `unknown`). Stateless.
 #   autonomy-downgrades.sh --bundle <dir>
@@ -46,6 +46,11 @@ for proj in "$bundle"/projects/*/project.md; do
   fi
   slug="${proj%/project.md}"; slug="${slug##*/}"
   case "$slug" in ''|*[!A-Za-z0-9._-]*) continue ;; esac
-  printf 'autonomy downgraded: %s asks %s, gated in force (%s)\n' "$slug" "$mode" "$reason"
+  case "$reason" in
+    "AUTONOMY.md absent") step="run \`/plugin install loopd-yolo@loopd\`, or set \`autonomy: gated\` in projects/$slug/project.md" ;;
+    "mode undefined") step="set \`autonomy:\` in projects/$slug/project.md to gated or a mode AUTONOMY.md defines" ;;
+    *) step="run \`claude plugin update loopd@loopd\`, then \`/loopd:init .\` from the bundle root" ;;
+  esac
+  printf 'autonomy downgraded: %s asks %s, gated in force (%s) · next: %s\n' "$slug" "$mode" "$reason" "$step"
 done
 exit 0

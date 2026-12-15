@@ -22,6 +22,13 @@ FOLDED = ("merge", "held")
 CLAUSE = re.compile(r" — | → |; |(?<=[.?!]) ")
 MARKED = re.compile(r"^(unverified|stale|no design yet)\b|(?<![^\W\d_])wait(?![^\W\d_])", re.I)
 UNIT = re.compile(r"\[(?:\\.|[^\]\\])*\]\([^)\s]*\)|\\.|\*\*|.", re.S)
+DO_STEPS = (
+    (re.compile(r"^Q\d+: do: deploy "), "deploy it — then answer done"),
+    (re.compile(r"^Q\d+: do: slack post "), "post it — then answer done"),
+    (re.compile(r"^Q\d+: do: qa rerun "), "rerun the qa review — then answer done"),
+    (re.compile(r"^Q\d+: do: session unknown "), "check the session — then answer done"),
+    (re.compile(r"close: "), "review the deliverable — then close it"),
+)
 
 
 def width(unit: str) -> int:
@@ -62,6 +69,8 @@ def recs_of(trailer: str) -> list[str]:
 
 
 def advice(verb: str, trailer: str, notes: str, deferred: bool, recs: list[str]) -> str:
+    if verb == "do" and "  > report back: " in notes:
+        return "run the step below — then report back"
     if recs:
         m = PART.match(recs[0])
         if m and m.group(1) is not None:
@@ -81,9 +90,9 @@ def advice(verb: str, trailer: str, notes: str, deferred: bool, recs: list[str])
         if marked:
             return f"wait — {marked.group(0).lower()}"
         return "prom — no flag on it" if verb == "prom" else "mrg — cleared for merge"
-    return {"close": "cls — project finished", "held": "wait — merge held", "do": "do — only you can"}.get(
-        verb, "none — not given"
-    )
+    if verb == "do":
+        return next((step for kind, step in DO_STEPS if kind.search(trailer)), "do its jobs")
+    return {"close": "cls — project finished", "held": "wait — merge held"}.get(verb, "none — not given")
 
 
 def compact(line: str, notes: str) -> str:

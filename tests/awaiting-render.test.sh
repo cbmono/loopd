@@ -974,5 +974,37 @@ ok "the JSON is written, its rendered folded: no note line, two markers" \
 ok "…the warned row: both notes, no command" "$(fjrow Warned)" "<none>|  > warning: concurrency unknown: deploy.yml/  > criteria: 1 ✗"
 ok "…the cleared row: its command and both notes" "$(fjrow Cleared)" "\`gh pr merge 2|  > criteria: 2 ✗/  > dependent PR r#3 will be retargeted"
 
+echo
+echo "== a hand-off goes to the main session first: hidden until tried, owner-facing with its step (loopd-core task-062) =="
+HO="$TMP/handoff-first"; inst "$HO"; : > "$HO/$AB_AWAITING"; HID=22222222-ccccdddd
+HT="$HO/projects/demo/tasks/task-001-h.md"
+task "$HO" task-001-h "Handed" in-progress '"x"' "\"Q1: do: finish the agent's hand-off $HID — its jobs are in AWAITING.md; answer done, or with what its next round should know\""
+mkdir -p "$HO/$AB_HANDOFFS"; printf 'run one idle pass and confirm the ledger line\n' > "$HO/$AB_HANDOFFS/$HID.txt"
+hblock() { bash "$REPO/plugin/scripts/needs-you-block.sh" --instance "$HO" 2>/dev/null; }
+hcount() { (. "$REPO/plugin/scripts/bundle-paths.sh"; . "$REPO/plugin/scripts/counts.sh"; ab_need_you "$HO"); }
+bash "$SH" --instance "$HO" >/dev/null 2>&1
+ok "untried: under ## Hidden, its prefix naming the id and Q1" "$(sed -n '/^## Hidden (1)$/,$p' "$HO/$AB_AWAITING" | grep -c "untried hand-off $HID Q1 · ")" 1
+ok "…absent from needs-you-block.sh and the count" "$(hblock | grep -c 'idle pass'):$(hcount)" "0:0"
+RP="$(bash "$REPO/plugin/scripts/tick-reap.sh" --instance "$HO" --brief 2>/dev/null)"
+ok "the first --brief pass prints one try: line for it" "$RP" "try: projects/demo/tasks/task-001-h.md Q1 $HID"
+ok "…a pass without --brief counts nothing" "$(bash "$REPO/plugin/scripts/tick-reap.sh" --instance "$HO" --quiet >/dev/null 2>&1; grep -c . "$HO/$AB_HANDOFFS/$HID.passes")" 1
+bash "$REPO/plugin/scripts/session-handoff.sh" --human-only "$HT" "$HID" --step 'https://example.com/runs/1' --report 'the run conclusion' >/dev/null 2>&1
+ok "--human-only refuses a URL with no Claude in Chrome prompt" "$(bash "$REPO/plugin/scripts/session-handoff.sh" --human-only "$HT" "$HID" --step 'https://example.com/runs/1' --report 'x' >/dev/null 2>&1; echo $?):$([ -e "$HO/$AB_HANDOFFS/$HID" ] && echo marked || echo none)" "2:none"
+ok "…and a step with no report back" "$(bash "$REPO/plugin/scripts/session-handoff.sh" --human-only "$HT" "$HID" --step 'git -C . push' >/dev/null 2>&1; echo $?)" 2
+bash "$REPO/plugin/scripts/session-handoff.sh" --human-only "$HT" "$HID" --step 'https://example.com/runs/1' \
+  --chrome 'Open the run and read its conclusion' --report 'the run conclusion' >/dev/null 2>&1
+HB="$(hblock)"
+ok "human-only: the row shows, counted, with the URL on its command line" "$(grep -c '^- #[0-9]* 👉 \*\*do\*\* .*idle pass.*Recommend: run the step below — then report back' <<<"$HB"):$(grep -A1 'idle pass' <<<"$HB" | sed -n 2p):$(hcount)" "1:https://example.com/runs/1:1"
+ok "…the Chrome prompt and report back: as notes" "$(grep -c '^  > Claude in Chrome prompt: Open the run' <<<"$HB"):$(grep -c '^  > report back: the run conclusion' <<<"$HB")" "1:1"
+ok "…and AWAITING.json carries the URL as the row's command" "$(python3 -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8")); print([r.get("command") for r in d["rows"] if r["verb"] == "do"])' "$HO/.loopd/AWAITING.json" 2>/dev/null)" "['https://example.com/runs/1']"
+rm -f "$HO/$AB_HANDOFFS/$HID"; bash "$SH" --instance "$HO" >/dev/null 2>&1
+bash "$REPO/plugin/scripts/tick-reap.sh" --instance "$HO" --brief >/dev/null 2>&1
+ok "untried past two passes: it shows to the owner, no second try: line" "$(hblock | grep -c 'idle pass'):$(grep -c . "$HO/$AB_HANDOFFS/$HID.passes"):$(bash "$REPO/plugin/scripts/tick-reap.sh" --instance "$HO" --brief 2>/dev/null | grep -c '^try:')" "1:2:0"
+rm -f "$HO/$AB_HANDOFFS/$HID.passes"; printf 'filed by --busy\n' >> "$HO/$AB_HANDOFFS/$HID.txt"; bash "$SH" --instance "$HO" >/dev/null 2>&1
+ok "a --busy hand-off goes straight to the owner" "$(hblock | grep -c 'idle pass')" 1
+OUTC="$(bash "$REPO/plugin/scripts/session-handoff.sh" --close "$HT" "$HID" --evidence-text 'ledger line at 2026-12-15T10:00:00Z' 2>&1)"
+ok "--close: answered as a record with no by, and the row gone" "$OUTC:$(grep -c "^  - \"[^\"]*Q1: do: finish the agent's hand-off $HID .* --- closed on evidence (main session): ledger line at" "$HT"):$(grep -c ' by [a-z]' "$HT"):$(hblock | grep -c 'idle pass')" "closed $HID Q1:1:0:0"
+
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

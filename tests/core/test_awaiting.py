@@ -122,7 +122,7 @@ def test_the_render_of_the_contract_rows_is_the_stored_block_byte_for_byte() -> 
 
 
 KINDS = [
-    ("do", 3, "rotate the key", "do — only you can", "then answer Q2 `done`"),
+    ("do", 3, "rotate the key", "do its jobs", "then answer Q2 `done`"),
     ("prom", 10, "refined", "prom — no flag on it", "`prom 10`"),
     ("ans", 5, "Q1: x", "y", "`ans 5`"),
     (
@@ -188,6 +188,19 @@ def test_every_row_optional_prints_the_group_and_exit_0() -> None:
         0,
         f"{awaiting.HEADING}\nOptional (1):\n- #4 👉 **do** — [R](/r.md) · start it\n",
     )
+
+
+def test_a_hidden_row_is_never_rendered_counted_or_tokened() -> None:
+    rows = [
+        row(1, "prom", reply="prom 1"),
+        row(2, "prom", reply="prom 2"),
+        row(3, "prom", reply="prom 3", hidden=True),
+    ]
+    code, out = awaiting.render(rows, VERBS)
+    assert code == 0 and "- #3 " not in out and "`prom 1 2`" in out
+    assert awaiting.token(rows[2]) is None
+    raw = {"id": 4, "verb": "do", "text": "👉 **do** — [R](/r.md) · untried", "hidden": True}
+    assert awaiting.render(awaiting.rows_of({"rows": [raw]}), VERBS) == (1, "Nothing needs you.\n")
 
 
 def test_no_row_renders_the_nothing_line_and_exit_1() -> None:

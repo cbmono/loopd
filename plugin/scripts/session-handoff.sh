@@ -39,6 +39,14 @@
 #                                when every `filed job` line is one; no `by`), `open <id> <why>` (nothing
 #                                written) or `deferred <id>` (past 20 per call; next tick)
 #
+#   session-handoff.sh --human-only <task-doc> <id> --step <command|URL> --report <what to report back> [--chrome <prompt>]
+#                             -> `human-only <id> Q<n>`: the main session tried an open hand-off and a human must
+#                                act; writes `$AB_HANDOFFS/<id>` (`human-only <id>: <step>`, the prompt, `report back:`)
+#                                and re-renders AWAITING.md. A URL needs --chrome; a backtick or newline is refused.
+#   session-handoff.sh --close <task-doc> <id> --evidence-text <what the main session verified>
+#                             -> `closed <id> Q<n>`: answered `closed on evidence (main session): <text>`, no `by`
+#                                (loopd-core D286), and AWAITING.md re-rendered. Exit 1 on either: no such open hand-off.
+#
 # `--evidence` marks `deferred`, `unknown`, `pr-not-merged` and a run why with step4-hold.sh; clears the rest,
 # and a named task's mark whose hand-off printed no line (answered, so no longer open).
 #
@@ -70,10 +78,10 @@ unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
-usage() { sed -n '7,40p' "$0" >&2; exit 2; }
+usage() { sed -n '7,47p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "session-handoff: python3 is required" >&2; exit 2; }
 
-task=""; tasks=(); jobs=""; owed=0; busy=0; evidence=0; prompt=0
+task=""; tasks=(); jobs=""; owed=0; busy=0; evidence=0; prompt=0; tried=""; step=""; report=""; chrome=""; proof=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --jobs-dir) [ $# -ge 2 ] || usage; jobs="$2"; shift 2 ;;
@@ -81,7 +89,10 @@ while [ $# -gt 0 ]; do
     --busy)     busy=1; shift ;;
     --prompt)   prompt=1; busy=prompt; shift ;;
     --evidence) evidence=1; shift ;;
-    -h|--help)  sed -n '3,67p' "$0"; exit 0 ;;
+    --human-only|--close) tried="${1#--}"; shift ;;
+    --step|--report|--chrome|--evidence-text) [ $# -ge 2 ] || usage
+                case "$1" in --step) step="$2" ;; --report) report="$2" ;; --chrome) chrome="$2" ;; *) proof="$2" ;; esac; shift 2 ;;
+    -h|--help)  sed -n '3,74p' "$0"; exit 0 ;;
     -*) usage ;;
     *) tasks+=("$1"); shift ;;
   esac
@@ -113,6 +124,31 @@ if [ "$evidence" = 1 ]; then
     done
   done
   exit "$rc"
+fi
+if [ -n "$tried" ]; then
+  [ "${#tasks[@]}" = 2 ] && [ "$owed$busy$evidence" = 000 ] && [[ "${tasks[1]}" =~ ^[0-9a-f]{8}-[0-9a-f]{8}$ ]] || usage
+  task="${tasks[0]}"; hid="${tasks[1]}"
+  [ -f "$task" ] || { echo "session-handoff: no readable task document: $task" >&2; exit 2; }
+  root="$(cd "$(dirname "$task")/../../.." 2>/dev/null && pwd)"; [ -f "$root/instance.config.json" ] || root="$PWD"
+  entry="$(bash "$HERE/fold-answers.sh" --list "$task" open_questions 2>/dev/null | grep -F "hand-off $hid " | grep -v ' --- ' | head -n1)"
+  q="$(grep -oE '^Q[0-9]+' <<<"$entry")"
+  [ -n "$q" ] || { echo "not-handed-off no open hand-off $hid in $task"; exit 1; }
+  one() { [ -n "$1" ] && [ "$1" = "$(printf '%s' "$1" | tr -d '\n\r`')" ]; }
+  if [ "$tried" = close ]; then
+    one "$proof" || { echo "session-handoff: --close needs --evidence-text, one line with no backtick" >&2; exit 2; }
+    ( cd "$root" && bash "$HERE/fold-answers.sh" --clear "$entry" "closed on evidence (main session): $proof" "$task" ) >/dev/null || exit 2
+    echo "closed $hid $q"
+  else
+    one "$step" && one "$report" || { echo "session-handoff: --human-only needs --step (a command or URL) and --report, one line each with no backtick" >&2; exit 2; }
+    case "$step" in http://*|https://*) one "$chrome" || { echo "session-handoff: a URL step needs --chrome <prompt>" >&2; exit 2; } ;; esac
+    [ -z "$chrome" ] || one "$chrome" || exit 2
+    mkdir -p "$root/$AB_HANDOFFS" && { [ -f "$root/$AB_HANDOFFS/.gitignore" ] || printf '*\n' > "$root/$AB_HANDOFFS/.gitignore"; } \
+      && { printf 'human-only %s: %s\n' "$hid" "$step"; [ -z "$chrome" ] || printf 'Claude in Chrome prompt: %s\n' "$chrome"
+           printf 'report back: %s\n' "$report"; } > "$root/$AB_HANDOFFS/$hid" || exit 2
+    echo "human-only $hid $q"
+  fi
+  . "$HERE/lib/rerender-awaiting.sh" && rerender_awaiting "$task"
+  exit 0
 fi
 [ -n "${tasks[*]+x}" ] && [ "${#tasks[@]}" = 1 ] || usage
 task="${tasks[0]}"
@@ -315,7 +351,8 @@ filed_prs() { # -> `filed pr <url> <STATE> <head> <merge>` per PR URL in the nee
 file_it() { # -> prints Q<n>
   mkdir -p "$store" && { [ -f "$store/.gitignore" ] || printf '*\n' > "$store/.gitignore"; } \
     && printf '%s\n' "$needs" > "$store/$hid.txt" && filed_prs >> "$store/$hid.txt" \
-    && { [ -z "$jobs_of" ] || printf '%s\n' "$jobs_of" | sed 's/^/filed job /' >> "$store/$hid.txt"; } || return 2
+    && { [ -z "$jobs_of" ] || printf '%s\n' "$jobs_of" | sed 's/^/filed job /' >> "$store/$hid.txt"; } \
+    && { [ "$busy" = 0 ] || printf 'filed by --%s\n' "$([ "$busy" = prompt ] && echo prompt || echo busy)" >> "$store/$hid.txt"; } || return 2
   local qn n entry tmp="$(dirname "$task")/.session-handoff.$$.md"
   # The highest number in use ANYWHERE: an `advisor: Q1:` entry and a `### Q1` heading
   # both hold their number, and a second `### Q1` would answer the wrong block.
@@ -327,10 +364,10 @@ file_it() { # -> prints Q<n>
   [ "$kind" = chore ] && entry="$n: do: chore hand-off $hid — the agent's steps before the merge are in AWAITING.md; answer done once they are done, no round follows"
   cp -p "$task" "$tmp" || return 2
   bash "$HERE/fold-answers.sh" --add "$tmp" "$entry" >/dev/null || { rm -f "$tmp"; return 2; }
-  local why="A role session ended its round with jobs only you can do"
+  local why="A role session ended its round with jobs it could not do itself; the main session tries each first"
   [ "$busy" = 1 ] && why="A role session's round ran past maxBgRoundMinutes"
   [ "$busy" = prompt ] && why="A role session waited on a permission prompt past maxPromptMinutes in two rounds"
-  [ "$kind" = chore ] && why="A role session ended its round with steps before the merge only you can do, which its next round does not need"
+  [ "$kind" = chore ] && why="A role session ended its round with steps before the merge it could not do itself, which its next round does not need"
   python3 - "$tmp" "$n" "$hid" "$uuid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$AB_HANDOFFS" "$why" "$(heads_at)" "$kind" <<'PY' || { rm -f "$tmp"; return 2; }
 import re, sys
 path, q, hid, uuid, now, store, why, heads, kind = sys.argv[1:10]
