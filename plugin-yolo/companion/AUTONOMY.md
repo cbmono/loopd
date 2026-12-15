@@ -438,7 +438,9 @@ these stays exit 4, the human's:
 
 After such a merge core's `tick-merge-mark.sh` hook appends one `# Notes` line to the task,
 `loop merged gate-file PR <url> at <head>`, and `.loopd/AWAITING.md` carries one `👀 review`
-row per PR until `/loopd:update` installs a different plugin version. The gate runs from
+row, naming the class, per PR whose paths touch a critical class (`critical-class.sh`: personal
+data, secrets, auth or the gates, spend, availability; an unread diff counts) until
+`/loopd:update` installs a different plugin version; any other merge has the `# Notes` line alone. The gate runs from
 the installed plugin, so that row is the owner's read before the change becomes the running
 gate. The tick's `OUTCOME:` counts the merge as the tick's, as for every merge it marks.
 

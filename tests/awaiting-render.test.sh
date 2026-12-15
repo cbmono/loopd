@@ -1006,7 +1006,9 @@ rm -f "$HO/$AB_HANDOFFS/$HID"; bash "$SH" --instance "$HO" >/dev/null 2>&1
 bash "$REPO/plugin/scripts/tick-reap.sh" --instance "$HO" --brief >/dev/null 2>&1
 ok "untried past two passes: it shows to the owner, no second try: line" "$(hblock | grep -c 'idle pass'):$(grep -c . "$HO/$AB_HANDOFFS/$HID.passes"):$(bash "$REPO/plugin/scripts/tick-reap.sh" --instance "$HO" --brief 2>/dev/null | grep -c '^try:')" "1:2:0"
 rm -f "$HO/$AB_HANDOFFS/$HID.passes"; printf 'filed by --busy\n' >> "$HO/$AB_HANDOFFS/$HID.txt"; bash "$SH" --instance "$HO" >/dev/null 2>&1
-ok "a --busy hand-off goes straight to the owner" "$(hblock | grep -c 'idle pass')" 1
+ok "a filed by line inside the hand-off's own text is data: still hidden" "$(hblock | grep -c 'idle pass')" 0
+printf 'filed by --busy\n' > "$HO/$AB_HANDOFFS/$HID.by"; bash "$SH" --instance "$HO" >/dev/null 2>&1
+ok "a --busy hand-off (its .by mark) goes straight to the owner" "$(hblock | grep -c 'idle pass')" 1
 OUTC="$(bash "$REPO/plugin/scripts/session-handoff.sh" --close "$HT" "$HID" --evidence-text 'ledger line at 2026-12-15T10:00:00Z' 2>&1)"
 ok "--close: answered as a record with no by, and the row gone" "$OUTC:$(grep -c "^  - \"[^\"]*Q1: do: finish the agent's hand-off $HID .* --- closed on evidence (main session): ledger line at" "$HT"):$(grep -c ' by [a-z]' "$HT"):$(hblock | grep -c 'idle pass')" "closed $HID Q1:1:0:0"
 

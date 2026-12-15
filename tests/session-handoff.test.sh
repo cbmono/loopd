@@ -739,7 +739,7 @@ ok "the board says promotion only for a draft" "$(grep -c 'if t.get("status") ==
 
 echo "== the header's ranges =="
 ok "--help ends with the header's last line" "$(bash "$SH" --help | tail -1)" "# string did not. Reasoning: docs/pm-design.md#step-4. Verified by tests/session-handoff.test.sh."
-ok "usage ends with the synopsis's last line" "$(bash "$SH" 2>&1 | tail -1 | sed 's/^# *//')" "written) or \`deferred <id>\` (past 20 per call; next tick)"
+ok "usage ends with the synopsis's last line" "$(bash "$SH" 2>&1 | tail -1 | sed 's/^# *//')" "(loopd-core D286), and AWAITING.md re-rendered. Exit 1 on either: no such open hand-off."
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"

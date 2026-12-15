@@ -57,7 +57,8 @@
 # A HAND-OFF writes the agent's `needs` VERBATIM (whitespace folded) to the per-clone,
 # ignored `$AB_HANDOFFS/<id>.txt` (line 1, which AWAITING.md renders; then one `filed pr <url>
 # <STATE> <head> <merge>` line per PR URL it names, read at filing, and one `filed job <line>`
-# per `needs` line, so --evidence sees where each job ends) — and the task gets only fixed
+# per `needs` line, so --evidence sees where each job ends; a --busy or --prompt filing also
+# writes `<id>.by`, which shows the row to the owner untried) — and the task gets only fixed
 # text the tick wrote: ONE `Q<n>: do: …hand-off <id>…` entry in `open_questions`, its
 # `### Q<n>` block, and a `needs handed off <uuid> · hand-off <id> · Q<n>` `# Notes` line, in
 # one atomic write, ending `· heads <sha|merged|unknown>…` per `pr:` URL from tick-delta.sh's
@@ -78,7 +79,7 @@ unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
-usage() { sed -n '7,47p' "$0" >&2; exit 2; }
+usage() { sed -n '7,48p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "session-handoff: python3 is required" >&2; exit 2; }
 
 task=""; tasks=(); jobs=""; owed=0; busy=0; evidence=0; prompt=0; tried=""; step=""; report=""; chrome=""; proof=""
@@ -92,7 +93,7 @@ while [ $# -gt 0 ]; do
     --human-only|--close) tried="${1#--}"; shift ;;
     --step|--report|--chrome|--evidence-text) [ $# -ge 2 ] || usage
                 case "$1" in --step) step="$2" ;; --report) report="$2" ;; --chrome) chrome="$2" ;; *) proof="$2" ;; esac; shift 2 ;;
-    -h|--help)  sed -n '3,74p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '3,76p' "$0"; exit 0 ;;
     -*) usage ;;
     *) tasks+=("$1"); shift ;;
   esac
@@ -352,7 +353,7 @@ file_it() { # -> prints Q<n>
   mkdir -p "$store" && { [ -f "$store/.gitignore" ] || printf '*\n' > "$store/.gitignore"; } \
     && printf '%s\n' "$needs" > "$store/$hid.txt" && filed_prs >> "$store/$hid.txt" \
     && { [ -z "$jobs_of" ] || printf '%s\n' "$jobs_of" | sed 's/^/filed job /' >> "$store/$hid.txt"; } \
-    && { [ "$busy" = 0 ] || printf 'filed by --%s\n' "$([ "$busy" = prompt ] && echo prompt || echo busy)" >> "$store/$hid.txt"; } || return 2
+    && { [ "$busy" = 0 ] || printf 'filed by --%s\n' "$([ "$busy" = prompt ] && echo prompt || echo busy)" > "$store/$hid.by"; } || return 2
   local qn n entry tmp="$(dirname "$task")/.session-handoff.$$.md"
   # The highest number in use ANYWHERE: an `advisor: Q1:` entry and a `### Q1` heading
   # both hold their number, and a second `### Q1` would answer the wrong block.
