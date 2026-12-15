@@ -34,7 +34,7 @@ while [ $# -gt 0 ]; do
 done
 [ -f "$inst/instance.config.json" ] || { echo "web-queue: not a loopd bundle: $inst" >&2; exit 2; }
 inst="$(cd "$inst" && pwd -P)"
-WQ_BODY=""; [ "$cmd" = append ] && WQ_BODY="$(head -c 16385)"
+WQ_BODY=""; [ "$cmd" = append ] && WQ_BODY="$(head -c 16385; cat >/dev/null)"
 export WQ_BODY
 
 exec python3 - "$cmd" "$inst" "$from" "$window" "$HERE" "$AB_QUEUE" "$AB_QUEUE_LEDGER" "$AB_LOCK" "$okflag" "$claimant" <<'PY'

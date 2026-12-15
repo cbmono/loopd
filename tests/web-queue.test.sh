@@ -185,5 +185,86 @@ ok "each id-less line prints one verdict, and nothing ran" \
   "$(consume | tr '\n' ' ')|$(q12 ' --- ')" "no-id invalid no-id invalid no-id invalid |0"
 ok "…and leaves the queue, so it is reported once" "$(wc -l < "$D/$AB_QUEUE" | tr -d ' ')|$(consume)" "0|"
 
+echo "== 11. D<n> answers queued from the command line: queue order, last wins, already answered, changed =="
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 AWAITING_GH_READ=off
+ANS="$REPO/plugin/scripts/answer.sh"; FOLD="$REPO/plugin/scripts/fold-answers.sh"; LOCK="$REPO/plugin/scripts/tick-lock.sh"
+PM="projects/plan/project.md"
+dfix() { # [<autonomy>] -> a git bundle in $D with D1-D3 unanswered, under the live tick tick-T
+  D="$TMP/d$((++N))"; mkdir -p "$D/projects/plan/tasks" "$D/$AB_DIR"
+  printf '{ "ownerGithubUser": "example-user-007", "people": { "example-user-007": "u7@example.com" } }\n' > "$D/instance.config.json"
+  printf '/.loopd/\n' > "$D/.gitignore"
+  { printf -- '---\ntype: Project\ntitle: "Plan Seven"\nkind: build\nstatus: active\nautonomy: %s\ndecisions:\n' "${1:-gated}"
+    for i in 1 2 3; do printf '  - "D%d: choice %d — alternatives: none; why: test; reversible: yes"\n' "$i" "$i"; done
+    printf -- 'acknowledged_decisions:\n  - "2026-11-20T10:00:00Z by example-user-007 · D9: an earlier choice --- ok"\n---\n'; } > "$D/$PM"
+  git -C "$D" init -q -b main; git -C "$D" config user.name "Example Human"; git -C "$D" config user.email t@example.com
+  git -C "$D" add -A; git -C "$D" commit -qm init
+  : > "$D/$AB_AWAITING"; ticklock
+}
+ticklock() { bash "$LOCK" acquire --instance "$D" --claimant tick-T >/dev/null 2>&1; bash "$LOCK" acquire --instance "$D" --as tick --agent project-manager --claimant tick-T >/dev/null 2>&1; }
+q() { ( cd "$D" && bash "$ANS" --queue "$PM" "$@" 2>&1 ); }
+tick() { consume --claimant tick-T | cut -d' ' -f2 | paste -sd' ' -; }
+dec() { bash "$FOLD" --list "$D/$PM" decisions | sed -n "s/^$1: .* --- //p"; }
+edit() { perl -pi -e "$1" "$D/$PM" && git -C "$D" commit -qam edit; }
+dfix
+q D2 --text "SECRET-CANARY two stores" >/dev/null; q D1 ok >/dev/null; q D3 --text "three" >/dev/null
+ok "three queued D<n> wait, no document changed" "$(bash "$WQ" pending --instance "$D")|$(git -C "$D" status --porcelain | wc -l | tr -d ' ')|$(git -C "$D" rev-list --count HEAD)" "3|0|1"
+ok "consume applies each, in queue order" "$(tick)|$(git -C "$D" log --reverse --format=%s | tail -n +2 | paste -sd, -)" \
+   "saved saved saved|docs: overturn D2 on plan,docs: acknowledge D1 on plan,docs: overturn D3 on plan"
+ok "…with the words queued" "$(dec D1)|$(dec D2)|$(dec D3)" "ok|SECRET-CANARY two stores|three"
+dfix
+q D1 ok >/dev/null; q D1 --text "use two" >/dev/null
+ok "two entries for one D<n>: the first replaced, the last applied" "$(tick)|$(dec D1)" "replaced saved|use two"
+dfix
+q D1 --text "use two" >/dev/null; q D1 ok >/dev/null
+ok "…an ok after an overturn wins too" "$(tick)|$(dec D1)" "replaced saved|ok"
+dfix; q D1 --text "use two" >/dev/null; edit 's/(D1: .*)"$/$1 --- ok"/'; h="$(cksum < "$D/$PM")"
+ok "an overturn of a D<n> answered since: already-answered, unrun" "$(tick)|$([ "$h" = "$(cksum < "$D/$PM")" ] && echo same)" "already-answered|same"
+dfix; q D1 --text "use two" >/dev/null
+perl -0pi -e 's/  - "D1: [^\n]*\n//; s/(acknowledged_decisions:\n)/$1  - "2026-12-01T00:00:00Z by example-user-007 · D1: choice 1 --- ok"\n/' "$D/$PM"; git -C "$D" commit -qam folded
+ok "…and so is one already folded away" "$(tick)" already-answered
+dfix; q D1 --text "use two" >/dev/null; edit 's/D1: choice 1/D1: choice one/'
+ok "an overturn of a D<n> reworded since: mismatch, nothing written" "$(tick)|$(dec D1)" "mismatch|"
+dfix; q D1 --text "SECRET-CANARY" >/dev/null
+ok "consume never prints an overturn's text, nor does oks" "$(bash "$WQ" oks --instance "$D" | tr '\t' '|')|$(consume --claimant tick-T | grep -c CANARY)" "$PM|D1|pending|overturn|0"
+
+echo "== 12. an overturn needs the command line's flag, so no page can post one =="
+dfix; H="$(bash "$FOLD" --hash D1 "$D/$PM" | sed -n 1p)"
+O='{"type":"overturn","id":"ID","task":"projects/plan/project.md","q":"D1","shown":"'$H'","text":"no"}'
+ok "append without --ok refuses an overturn" "$(add "${O/ID/vvvvvvv1}")|$(bash "$WQ" pending --instance "$D")" "refused: an overturn entry is the command line's to queue|0"
+ok "…with it, queues one" "$(printf '%s' "${O/ID/vvvvvvv2}" | bash "$WQ" append --ok --from example-user-007 --instance "$D" >/dev/null; echo $?)|$(bash "$WQ" pending --instance "$D")" "0|1"
+
+echo "== 13. a queued D<n> that recorded nothing is one Needs-you row until it is answered or queued again =="
+render() { bash "$REPO/plugin/scripts/build-awaiting.sh" --instance "$D" >/dev/null 2>&1; }
+rows() { grep -c "^\* 👉 \*\*do\*\* .*\[Plan Seven\](/$PM) · D1: your queued $1 ended $2, so nothing was recorded" "$D/$AB_AWAITING"; }
+d1() { grep '^\* ' "$D/$AB_AWAITING" | grep -c ' · D1: '; }
+end_as() { # <verdict> — drives the one queued entry to it
+  case "$1" in
+    mismatch) edit 's/D1: choice 1/D1: choice one/' ;;
+    refused) printf '\n' >> "$D/$PM" ;;
+    failed) chmod 000 "$D/$PM" ;;
+    expired) perl -pi -e 's/"ts": "[^"]*"/"ts": "2020-01-01T00:00:00Z"/' "$D/$AB_QUEUE" ;;
+    interrupted) printf '{"at":"x","id":"%s","verdict":"claimed"}\n' "$(sed -n 's/.*"id": "\([^"]*\)".*/\1/p' "$D/$AB_QUEUE")" > "$D/$AB_QUEUE_LEDGER" ;;
+  esac
+  tick; chmod 644 "$D/$PM"; git -C "$D" checkout -q -- "$PM"; render
+}
+for v in mismatch refused failed expired interrupted; do
+  dfix; q D1 --text "SECRET-CANARY" >/dev/null
+  ok "a queued overturn ended $v: its one row, never the text" "$(end_as $v)|$(rows overturn $v)|$(d1)|$(grep -c CANARY "$D/$AB_AWAITING")" "$v|1|1|0"
+done
+q D1 --text "again" >/dev/null; render
+ok "queued again: that row is gone, the review row waits" "$(rows overturn interrupted)|$(grep -c ' D1: .*(recommended: wait — your overturn is queued' "$D/$AB_AWAITING")|$(d1)" "0|1|1"
+ok "…and leaves the all-at-once line" "$(grep -c "^All items at once, with the recommendations: \`ok [0-9]* [0-9]*\`$" "$D/$AB_AWAITING")" 1
+tick >/dev/null; render
+ok "answered: no row names it" "$(d1)|$(dec D1)" "0|again"
+dfix; q D1 ok >/dev/null; end_as mismatch >/dev/null
+ok "a queued ok keeps its one marked review row" "$(rows ok mismatch)|$(grep -c ' · queued ok mismatch: reply ok again$' "$D/$AB_AWAITING")|$(d1)" "0|1|1"
+dfix yolo; cp "$REPO/plugin-yolo/companion/AUTONOMY.md" "$D/AUTONOMY.md"
+perl -pi -e 's/^\{ /{ "yoloKeepGuards": [], /' "$D/instance.config.json"; git -C "$D" add -A; git -C "$D" commit -qm yolo; render
+ok "fixture: a project whose D<n> are information shows no review row" "$(d1)" 0
+q D1 ok >/dev/null; end_as expired >/dev/null
+ok "…and a queued ok that failed there still gets its row" "$(rows ok expired)|$(d1)" "1|1"
+dfix; q D1 --text "no" >/dev/null; edit 's/D1: choice 1/D7: choice 1/'; tick >/dev/null; render
+ok "a D<n> gone from the project: the row says so" "$(rows overturn mismatch)|$(grep -c 'D1 is no longer listed there' "$D/$AB_AWAITING")" "1|1"
+
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

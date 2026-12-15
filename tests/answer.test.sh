@@ -688,9 +688,68 @@ ok "the trace can see a rebuild: a published answer shows one" \
    "$( (cd "$TMP/np-later" && env SHELLOPTS=xtrace bash "$SH" "$TASK_REL" Q1 2 >/dev/null 2>"$TMP/np.trace"); grep -cE '^\++ rerender_awaiting ' "$TMP/np.trace")" 1
 
 echo
+echo "== --queue: a D<n> under a live tick waits for the next one; every other lock and the bare call refuse as before =="
+WQ="$REPO/plugin/scripts/web-queue.sh"; LOCK="$REPO/plugin/scripts/tick-lock.sh"
+live() { bash "$LOCK" acquire --instance "$1" --claimant tick-T >/dev/null 2>&1; }
+entry() { python3 -c 'import json,sys; e=[json.loads(l) for l in open(sys.argv[1])][-1]; print("|".join(str(e.get(k)) for k in sys.argv[2:]))' "$1/$AB_QUEUE" "${@:2}"; }
+waiting() { bash "$WQ" pending --instance "$1"; }
+still() { echo "$(same "$1" "$TMP/q.before"),$(( $(commits "$1") - c0 ))"; }
+B="$(bfix queue)"; c0="$(commits "$B")"; snap "$B" "$TMP/q.before"; live "$B"
+H1="$(bash "$FOLD" --hash D1 "$B/$PROJ_REL" | sed -n 1p)"
+OUT="$(prun "$B" D1 ok 2>&1)"; RC=$?
+ok "without --queue a live tick refuses it"    "$RC,$(waiting "$B"),$(still "$B")" "1,0,yes,0"
+OUT="$(cd "$TMP" && bash "$SH" --queue "$B/$PROJ_REL" D1 ok 2>&1)"; RC=$?
+ok "--queue D1 ok, from any cwd: exit 0, one line" "$RC|$OUT" "0|queued: the next tick applies it"
+ok "…one ok entry with the block's hash and this clone's login" "$(waiting "$B")|$(entry "$B" type task q shown from)" "1|ok|$PROJ_REL|D1|$H1|example-user-007"
+ok "…no document changed, nothing committed"   "$(still "$B")" "yes,0"
+printf 'line one\nline "two" \\ é' > "$TMP/over.txt"
+OUT="$(cd "$B" && bash "$SH" --queue "$PROJ_REL" D4 --text-file "$TMP/over.txt" 2>&1)"; RC=$?
+ok "an overturn queues as its own type, its words whole" "$RC|$OUT|$(entry "$B" type q text)" '0|queued: the next tick applies it|overturn|D4|line one line "two" \ é'
+ok "…no document changed"                      "$(still "$B")" "yes,0"
+n="$(waiting "$B")"
+python3 -c 'print("é" * 2000, end="")' > "$TMP/max.txt"
+ok "2000 characters queue"                     "$(cd "$B" && bash "$SH" --queue "$PROJ_REL" D5 --text-file "$TMP/max.txt" 2>&1)|$(entry "$B" text | tr -d '\n' | python3 -c 'import sys; print(len(sys.stdin.buffer.read().decode()))')" "queued: the next tick applies it|2000"
+n=$((n + 1))
+for len in 2001 200000; do
+  python3 -c 'import sys; print("x" * int(sys.argv[1]), end="")' "$len" > "$TMP/long.txt"
+  OUT="$(cd "$B" && bash "$SH" --queue "$PROJ_REL" D5 --text-file "$TMP/long.txt" 2>&1)"; RC=$?
+  ok "$len characters: exit 1, the limit named, nothing queued" "$RC|$OUT|$(( $(waiting "$B") - n ))" "1|D5 on p was not queued: text is longer than 2000 characters.|0"
+done
+qrc() { (cd "$B" && bash "$SH" --queue "$@" >/dev/null 2>&1; echo "$?,$(( $(waiting "$B") - n ))"); }
+ok "an ok-like overturn: exit 3, not queued"   "$(qrc "$PROJ_REL" D1 --text "OK, fine")" "3,0"
+ok "an overturn holding ' --- ': exit 3, not queued" "$(qrc "$PROJ_REL" D1 --text "a --- b")" "3,0"
+ok "an answered, an acknowledged and an absent D<n>: exit 1, not queued" "$(qrc "$PROJ_REL" D2 ok)|$(qrc "$PROJ_REL" D3 ok)|$(qrc "$PROJ_REL" D8 ok)" "1,0|1,0|1,0"
+ok "a stale --shown: exit 7, not queued"       "$(qrc --shown "$(printf 'a%.0s' $(seq 1 64))" "$PROJ_REL" D1 ok)" "7,0"
+ok "--queue on a Q<n>, a range, --claimant or no label is usage" "$(qrc "$TASK_REL" Q1 1)|$(qrc "$PROJ_REL" D1-D5 ok)|$(qrc --claimant tick-T "$PROJ_REL" D1 ok)|$(qrc --grant "$TASK_REL" go)" "2,0|2,0|2,0|2,0"
+ok "under that live tick a Q<n>, --note and --grant record at once" \
+   "$(run "$B" Q1 1 >/dev/null 2>&1; echo $?)$(cd "$B" && bash "$SH" --note "$TASK_REL" lost auth >/dev/null 2>&1; echo $?)$(cd "$B" && bash "$SH" --grant "$TASK_REL" wait for CI >/dev/null 2>&1; echo $?)|$(lastans "$B" | sed 's/^.*· //')|$(grep -cE ': (note|grant) — ' "$B/$TASK_REL")|$(( $(commits "$B") - c0 ))" "000|Q1: which region? --- eu-central-1|2|3"
+B="$(bfix queue-free)"; c0="$(commits "$B")"
+OUT="$(cd "$B" && bash "$SH" --queue "$PROJ_REL" D1 ok 2>&1)"; RC=$?
+ok "no lock: --queue records at once"          "$RC,$(dec "$B" | grep -c '^D1: .* --- ok$'),$(( $(commits "$B") - c0 )),$(waiting "$B")" "0,1,1,0"
+for lk in unreadable closed; do
+  B="$(bfix "queue-$lk")"; mkdir -p "$B/$AB_DIR"
+  if [ "$lk" = closed ]; then
+    printf '* TICK 2026-11-13T21:43:39Z by someone idle — fingerprint unchanged (tick-delta) · %s\n' "$FID" > "$B/$AB_LEDGER"
+    git -C "$B" add -f -- "$AB_LEDGER" && git -C "$B" commit -qm ledger
+    bash "$LOCK" acquire --instance "$B" --claimant "$FID" >/dev/null 2>&1
+    printf 'session: 00000000-0000-4000-8000-000000000000\n' >> "$B/$AB_LOCK"
+  else : > "$B/$AB_LOCK"; fi
+  c0="$(commits "$B")"; snap "$B" "$TMP/q.before"
+  OUT="$(cd "$B" && bash "$SH" --queue "$PROJ_REL" D1 --text no 2>&1)"; RC=$?
+  ok "a lock that is $lk: --queue refuses, nothing queued" "$RC,$(waiting "$B"),$(still "$B"),$(grep -c '^Reap it with: ' <<<"$OUT")" "1,0,yes,0,$([ "$lk" = closed ] && echo 1 || echo 0)"
+done
+if command -v jq >/dev/null 2>&1; then
+  ok "the hook refuses an agent's --queue, not the main thread's" "$(hook "bash $SH --queue $PROJ_REL D1 ok")|$(hook "bash $SH --queue $PROJ_REL D1 ok" main)" "deny|"
+fi
+
+echo
 echo "== THE SKILL routes arguments to the script =="
 ok "the skill may run answer.sh"             "$(grep -c 'scripts/answer.sh' "$SKILL" | awk '{print ($1>0)?"yes":"no"}')" yes
 ok "…and stays human-invoked only"           "$(grep -c '^disable-model-invocation: true' "$SKILL" | tr -d ' ')" 1
+STEP0="$(awk '/^0\. /{ p = 1 } /^1\. /{ p = 0 } p' "$SKILL" | tr -s '\n ' '  ')"
+ok "step 0 stops no answer on a tick and reads no lock" "$(grep -c 'A running tick stops no answer' <<<"$STEP0")|$(grep -cE 'tick-lock|and stop\.' <<<"$STEP0")|$(grep -c 'tick-lock\.sh' "$SKILL")" "1|0|0"
+ok "…Q<n>, --note and --grant go straight to answer.sh, only D<n> queues" "$(grep -cF 'a `Q<n>` answer, `--note` and `--grant` go straight to `answer.sh`, which records them under a held lock; only a `D<n>` takes `--queue`.' <<<"$STEP0")" 1
+ok "…and all four D<n> commands pass --queue" "$(grep -o 'answer\.sh [^`]*<project.md> D<n> [^`]*`' "$SKILL" | grep -c -- '--queue')|$(grep -o 'answer\.sh [^`]*<project.md> D<n> [^`]*`' "$SKILL" | grep -vc -- '--queue')" "4|0"
 
 echo
 echo "pass=$pass fail=$fail"

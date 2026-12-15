@@ -165,7 +165,8 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
   a refused row by hand; 2 report and stop;
   3 relay the applied table, then the `fallback:` groups by the rules above; 4 committed,
   push failed: relay and stop. **Record any other answer with its own `answer.sh` call**,
-  never by hand-editing a task doc (perl, sed or Edit).
+  never by hand-editing a task doc (perl, sed or Edit). One `D<n>` takes `--queue`: during
+  a tick the next one applies it.
 - **A conditional grant** ("wait, then promote") **is `answer.sh --grant <task> <text>`**,
   never auto-memory, which the PM and other clones cannot see, and never by hand.
   A main-session recovery note is `answer.sh --note <task> <text>`, never a grant.
