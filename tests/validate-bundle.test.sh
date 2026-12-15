@@ -407,7 +407,7 @@ dtask task-001-old 'task-099, projects/p/tasks/task-gone.md, /projects/p/tasks/t
 git init -q . && git add -A && git -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -qm init
 dtask task-002-new 'task-098, projects/p/tasks/task-lost.md, /projects/p/project.md'
 set +e; DSO="$(bash "$VALIDATOR" 2>&1)"; set -e
-lvl() { grep -B1 -F -- "$1" <<<"$DSO" | head -1 | awk '{ print $1 }'; }
+lvl() { grep -B1 -F -- "$1" <<<"$DSO" | awk 'NR == 1 { print $1 }'; }
 assert "a committed unresolvable bare id warns"          "$([[ "$(lvl 'depends_on task-099 unresolvable: no task')" == WARN ]] && echo 0 || echo 1)"
 assert "…one the change adds errors"                     "$([[ "$(lvl 'depends_on task-098 unresolvable: no task')" == ERROR ]] && echo 0 || echo 1)"
 assert "a committed slash-less dangling path warns"      "$([[ "$(lvl 'dangling reference: /projects/p/tasks/task-gone.md')" == WARN ]] && echo 0 || echo 1)"
