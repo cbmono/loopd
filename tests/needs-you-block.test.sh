@@ -369,6 +369,10 @@ ok "held for base-not-default: counted" "$(cls b/tasks/h-bnd)" counted
 ok "held for base-open: counted" "$(cls b/tasks/h-bopen)" counted
 ok "held for session-unknown: counted" "$(cls b/tasks/h-sunk)" counted
 ok "a row the table does not name (prom): counted" "$(cls b/tasks/p-draft)" counted
+CHECKPOINT_TODAY=2026-12-15 bash "$SC/build-awaiting.sh" --instance "$O" --carry >/dev/null 2>&1
+ok "--carry with no --held: a carried held row keeps its class from its text" \
+   "$(cls b/tasks/h-live):$(cls b/tasks/h-hoff):$(cls b/tasks/h-unread)" optional:optional:counted
+orender
 ok "not_before ahead: optional, reading not before <date>" "$(cls g/tasks/r-hold):$(rowof g/tasks/r-hold | grep -c 'not before 2026-12-23 — deliverable looks complete')" optional:1
 ok "not_before malformed: fails open to its class, no date read" "$(cls g/tasks/r-bad):$(rowof g/tasks/r-bad | grep -c 'not before')" counted:0
 ok "…and validate-bundle.sh reports it" "$(cd "$O" && bash "$SC/validate-bundle.sh" 2>&1 | grep -B1 "not_before: '2026-13-01' is not a YYYY-MM-DD date" | grep -c 'WARN   projects/g/tasks/r-bad.md')" 1

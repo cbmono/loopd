@@ -215,7 +215,7 @@ ok "…and one whose bare-id depends_on is done" "$(crun1)" "$DREADY_MSG"
 sed -i.bak 's/^status: done/status: cancelled/' "$INST/projects/proj-d/tasks/d0.md"; rm -f "$INST/projects/proj-d/tasks/d0.md.bak"; cr cancelled-dep
 ok "…or cancelled (terminal, as step 3 reads it)" "$(crun1)" "$DREADY_MSG"
 ok "…while record wrote no owed-work line: every line is a fingerprint key" \
-   "$(grep -v '^#' "$INST/$AB_STATE_DIR" | grep -cvE '^(recorded:|self:|dirty|head|queue|snapshot|task|unmonitored|pr|session|sessions|due|checkpoint|reclaim|close-due)( |$)')" 0
+   "$(grep -v '^#' "$INST/$AB_STATE_DIR" | grep -cvE '^(recorded:|self:|dirty|head|queue|snapshot|task|unmonitored|pr|session|sessions|due|checkpoint|reclaim|close-due|not-before-held)( |$)')" 0
 
 : > "$GATELOG"; : > "$CLDIR/calls"
 for c in "unmet depends_on|depends_on: [ /projects/proj-a/tasks/t2.md ]\n" \
@@ -400,6 +400,16 @@ printf '#!/usr/bin/env bash\necho boom >&2; exit 3\n' > "$TMP/cdbroken/close-del
 CHECKPOINT_TODAY=2026-11-12 bash "$TMP/cdbroken/tick-delta.sh" digest --instance "$CD" > "$TMP/cd.out" 2>"$TMP/cd.err"; rc=$?
 ok "a failing helper: exit 0, the project counted due" "$rc:$(grep -c '^close due projects/fin/project.md$' "$TMP/cd.out")" 0:1
 ok "…and a named cause on stderr"                  "$(grep -c 'close-delay.sh failed for projects/fin: boom' "$TMP/cd.err")" 1
+
+echo "== not_before: a hold ending with time alone moves the fingerprint (loopd-core task-060) =="
+mkdir -p "$CD/projects/rs/tasks"; printf -- '---\ntype: Project\nkind: research\nstatus: active\n---\n' > "$CD/projects/rs/project.md"
+printf -- '---\ntype: Task\nstatus: ready\nnot_before: 2026-12-23\n---\n' > "$CD/projects/rs/tasks/t1.md"
+GIT -C "$CD" add -A; GIT -C "$CD" commit -qm nb
+cdr 2026-12-15 record >/dev/null
+ok "while held: the fingerprint names the task, and check reads IDLE" \
+   "$(grep -c '^not-before-held projects/rs/tasks/t1.md$' "$CD/$AB_STATE_DIR"):$(cdr 2026-12-22 check | cut -c1-5)" 1:IDLE:
+ok "the day it ends: DELTA, so AWAITING.md and the board re-render" "$(cdr 2026-12-23 check | head -1 | cut -c1-6):$(cdr 2026-12-23 check | grep -c "^  now:  not-before-held$")" DELTA::1
+ok "…and the line is printed even with no hold" "$(cdr 2026-12-23 record >/dev/null; grep -c '^not-before-held$' "$CD/$AB_STATE_DIR")" 1
 
 echo "== replay: a held bundle idles, and each real change still runs the full tick =="
 # A stamped instance: a paused build project owing an unlaunched critique, a PR on an in-review

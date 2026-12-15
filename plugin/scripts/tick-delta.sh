@@ -155,6 +155,8 @@
 #   close-due <project.md>...  the all-terminal projects whose closeAfterDays has passed
 #                           (close-delay.sh), printed even when empty: a close coming due with
 #                           time alone is a DELTA once per crossing.
+#   not-before-held <task>...  the tasks whose `not_before:` date is still ahead, printed even
+#                           when empty: the day one ends is a DELTA, so the row and board re-render.
 #   queue/snapshot <present|absent>
 #                           the two artifacts' presence — a stamp that recreates
 #                           AWAITING.md needs one full tick to populate it.
@@ -234,6 +236,7 @@ unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/rebake-owed.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/task-dirt.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/stray-folder.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/not-before.sh" || exit 2
 
 STATE_NAME="$AB_STATE_DIR"
 
@@ -1096,6 +1099,13 @@ $prs"
     [ "$mode" = digest ] && { printf 'close due projects/%s/project.md\n' "$p"; step6=1; }
   done
   printf 'close-due%s\n' "$cdue"
+
+  # A `not_before:` hold ends with time alone as well: its HELD SET, printed even when empty.
+  local nbh="" nbf nbd
+  for nbf in "$inst"/projects/*/tasks/*.md; do
+    [ -f "$nbf" ] && nbd="$(not_before "$nbf")" && [[ "$nbd" > "$(nb_today)" ]] && nbh="$nbh ${nbf#"$inst"/}"
+  done
+  printf 'not-before-held%s\n' "$nbh"
 
   # Every open-PR fact comes from the HOST, via gh's own --jq (no local jq needed). A
   # failure on any one PR poisons the whole fingerprint — better no answer than a match
