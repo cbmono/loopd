@@ -92,6 +92,11 @@
 # task, every PR of it read MERGED, shows no merge or held row. The page keeps the tick's
 # `Last refreshed:` and adds `Updated:` for this write.
 #
+# A row nothing waits on is OPTIONAL, decided at its `add` call and only read after: a ready research
+# row whose verdict is incomplete or unchecked (a `not_before:` date still ahead also reads `not before
+# <date>`), and a held row for session-live or hand-off. Every other row counts. Optional rows render
+# under `## Optional (n)` after the counted section, keep their ids, and take no reply token.
+#
 # GENERIC PLUGIN FILE — no org, repo or path literals.
 set -uo pipefail
 unset CDPATH
@@ -101,6 +106,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/counts.sh" || exit 2
 . "$HERE/lib/rebake-owed.sh" || exit 2
 . "$HERE/lib/parked-note.sh" || exit 2
+. "$HERE/lib/not-before.sh" || exit 2
 usage() { echo "Usage: $(basename "$0") [--instance DIR] [--out FILE] [--trailer PATH=TEXT]... [--merge PATH=LINK]... [--held PATH=WHY LINK]... [--note PATH=TEXT]... [--facts PATH=VERDICT]... [--carry [--touched PATH]... [--drop-merged PATH]...]" >&2; exit 2; }
 fail3() { echo "build-awaiting: $1" >&2; exit 3; }
 
@@ -443,6 +449,8 @@ notes_of() { # <file>
   done
 }
 
+WHY_LIVE="role session live — its round is still running; the row returns once it ends"
+WHY_HANDOFF="hand-off open — finish its do row first"
 merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the ⏸ held row in its place (a base hold rides under a merge row as a note)
   local m h why
   [ "${dropped#* "${2#/}" }" = "$dropped" ] || return 0
@@ -450,22 +458,25 @@ merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the �
   h="$(lookup "$1" held)"
   case "${h%% *}" in
     '') ;;
-    session-live) why="role session live — its round is still running; the row returns once it ends" ;;
-    hand-off) why="hand-off open — finish its do row first" ;;
+    session-live) why="$WHY_LIVE"; cur_opt=1 ;;
+    hand-off) why="$WHY_HANDOFF"; cur_opt=1 ;;
     review-unread) why="review state unread twice in a row (step4-hold.sh bound) — read it, then re-run step 4" ;;
     base-open) why="stack in progress — waits for the lower PR" ;;
     base-not-default) why="base is not the default branch — retarget and rebase first" ;;
     *) why="session unknown — no fresh session listing (agent-sessions.sh save); the next tick reads it again" ;;
   esac
   if [ -n "$m" ] && case "${h%% *}" in base-open|base-not-default) true ;; *) false ;; esac; then
+    cur_opt=0
     add "🔀" merge "" "$3" "$2" "$m${4:+ · $4}$(printf '\n  > %s merge held: %s' "${h#* }" "$why")$(notes_of "$1")"
   elif [ -n "$h" ]; then
     add "⏸" held "" "$3" "$2" "${h#* } merge held: $why${4:+ · $4}$(notes_of "$1")"
   elif [ -n "$m" ]; then
+    cur_opt=0
     add "🔀" merge "" "$3" "$2" "$m${4:+ · $4}$(notes_of "$1")"
   elif [ "$carry" = 1 ]; then
     carried_merge "$2" "$3"
   fi
+  cur_opt=0
 }
 
 carried_merge() { # <link> <title>
@@ -473,6 +484,7 @@ carried_merge() { # <link> <title>
   for v in merge held; do
     old_row "$v" "$1"; [ "$OLD" -ge 0 ] || continue
     g="🔀"; [ "$v" = merge ] || g="⏸"
+    case "$v|${o_text[$OLD]%%$'\n'*}" in "held|"*" merge held: $WHY_LIVE"*|"held|"*" merge held: $WHY_HANDOFF"*) cur_opt=1 ;; esac
     if [ "${touched#* "${1#/}" }" = "$touched" ]; then add "$g" "$v" "" "$2" "$1" ""; return; fi
     o_used[$OLD]=1; t="${o_text[$OLD]% · grant: *}"; t="${t%"$DEFER"}"; first="${t%%$'\n'*}"; t="${t#"$first"}"
     case "$v|$first" in
@@ -525,7 +537,7 @@ row() { printf '* %s **%s**%s — [%s](%s) · %s\n' "$1" "$2" "${3:+ #$3}" "$4" 
 # hand-off id (else Q<n>) on do, and empty on every other verb.
 qlabel() { [[ "$1" =~ ^(Q[0-9]+): ]] && printf '%s' "${BASH_REMATCH[1]}"; }
 
-row_txt=(); row_key=(); row_node=(); row_sev=(); row_design=(); row_tok=(); cur_design=""; cur_grant=""; all_rec=0
+row_txt=(); row_key=(); row_node=(); row_sev=(); row_design=(); row_tok=(); row_opt=(); cur_opt=0; cur_design=""; cur_grant=""; all_rec=0
 not_given=""; row_hash=(); row_rec=(); row_handoff=(); cur_hash=""; cur_handoff=""
 cur_grant_status=""; DEFER=' · deferred by grant'
 node_lines=""; node=0
@@ -566,9 +578,9 @@ add() { # <glyph> <verb> <label> <title> <link> <text>
         case "$2" in answer|grant|prom|unblock|close|merge|held) carried "$2" "$5" "$6" "$3" ;; *) CARRIED="$6" ;; esac
         row_txt+=("$1"$'\x1f'"$2"$'\x1f'"$4"$'\x1f'"$5"$'\x1f'"$CARRIED$mark$cur_grant"); row_key+=("$2	$5	$3")
         row_hash+=("$cur_hash"); row_rec+=("$all_rec"); row_handoff+=("$cur_handoff")
-        row_node+=("$node"); row_sev+=("$(sev_of "$2")")
+        row_node+=("$node"); row_sev+=("$(sev_of "$2")"); row_opt+=("$cur_opt")
         [ "$2" = prom ] && row_design+=("$cur_design") || row_design+=("")
-        if [ -n "$mark" ]; then row_tok+=(""); else row_tok+=("$(all_tok "$2" "$CARRIED$cur_grant")"); fi; }
+        if [ -n "$mark" ] || [ "$cur_opt" = 1 ]; then row_tok+=(""); else row_tok+=("$(all_tok "$2" "$CARRIED$cur_grant")"); fi; }
 all_tok() { # <verb> <row text> -> its token in the all-at-once line, or nothing
   printf '%s' "$2" | grep -qiE '^  > warning: |recommended: (wait|don.?t|do not)' && return 0
   case "$1" in
@@ -598,7 +610,7 @@ EOF
 
 # A never-dispatched research task research-deliverable.sh clears: one `👉 do` row to start or close it.
 research_row() { # <file> <rel> <title> <status>
-  local v ask rec=""
+  local v ask rec="" nb hold=""
   v="$(bash "$HERE/research-deliverable.sh" "$1" 2>/dev/null | sed -n 1p)" || return 0
   ask="review the deliverable and close it"; [ "$4" != ready ] || ask="start it, or $ask"
   case "$v" in
@@ -607,7 +619,13 @@ research_row() { # <file> <rel> <title> <status>
     unchecked) ;;
     *) return 0 ;;
   esac
-  add "👉" do research "$3" "$2" "$ask; close: \`answer.sh --done ${2#/}\`$rec"
+  if [ "$4" = ready ]; then
+    case "$v" in incomplete|unchecked) cur_opt=1 ;; esac
+    if nb="$(not_before "$1")" && [[ "$nb" > "$(nb_today)" ]]; then
+      cur_opt=1; hold="not before $nb — "; rec=" (recommended: wait until $nb)"
+    fi
+  fi
+  add "👉" do research "$3" "$2" "$hold$ask; close: \`answer.sh --done ${2#/}\`$rec"; cur_opt=0
 }
 
 # A session whose recorded profile this clone cannot use reads unknown for good: forgetting the
@@ -898,6 +916,7 @@ if [ "$(printf '%s\n' "$ord" | grep -cE '^[0-9]+$')" != "$nrow" ] \
   ord="$(seq 0 $((nrow - 1)) 2>/dev/null)"
 fi
 [ "$nrow" -gt 0 ] || ord=""
+ord="$(for want in 0 1; do while IFS= read -r i; do [ -z "$i" ] || [ "${row_opt[$i]}" != "$want" ] || echo "$i"; done <<<"$ord"; done)"
 
 # STABLE ROW IDS. Only a render to the real AWAITING.md moves the map: a new key takes the
 # next value of a counter that never goes back, not even past the largest id on the page, and
@@ -955,7 +974,7 @@ if [ "$real" = 1 ]; then
 elif [ "$(printf '%s\n' "$ids" | grep -c .)" != "$nrow" ]; then ids=""
 fi
 
-linked=" "; pos=0; all=""
+linked=" "; pos=0; all=""; orows=""
 while IFS= read -r i; do
   [ -n "$i" ] || continue
   pos=$((pos + 1)); rid="$(printf '%s\n' "$ids" | sed -n "${pos}p")"
@@ -965,8 +984,10 @@ while IFS= read -r i; do
   rt="${r%%$'\x1f'*}"; r="${r#*$'\x1f'}"; rl="${r%%$'\x1f'*}"; r="${r#*$'\x1f'}"
   line="$(row "$rg" "$rv" "$rid" "$rt" "$rl" "$r")"
   dz="${row_design[$i]}"
+  if [ "${row_opt[$i]}" = 1 ]; then orows="$orows$line
+"
   # One design link per project: its first promote row in render order, never again.
-  if [ -n "$dz" ] && [ "${linked#* "$dz" }" = "$linked" ]; then
+  elif [ -n "$dz" ] && [ "${linked#* "$dz" }" = "$linked" ]; then
     rows="$rows$line · [design]($dz)$(pre_mortem_of "$inst$dz")
 "; linked="$linked$dz "
   else
@@ -978,6 +999,7 @@ $ord
 EOF
 
 n="$(printf '%s' "$rows" | ab_need_you "$inst" -)" || fail3 "cannot count the rows"
+no="$(printf '%s' "$orows" | grep -c '^\* ')"
 body="$rows"
 [ -n "$rows" ] || body="_None._
 "
@@ -1001,6 +1023,7 @@ tmp="$out.tmp.$$"
   fi
   printf '## 🔴 Awaiting you (%s)\n' "$n"
   printf '%s' "$body"
+  [ -z "$orows" ] || printf '\n## Optional (%s)\n%s' "$no" "$orows"
 } > "$tmp" || { rm -f "$tmp"; fail3 "cannot write beside $out"; }
 mv "$tmp" "$out" || { rm -f "$tmp"; fail3 "cannot replace $out"; }
 
@@ -1021,8 +1044,8 @@ write_json() {
       [ -n "$known" ] || known="$(ls "$inst/repos" 2>/dev/null | tr '\n' ' ') "
       [ -n "$org" ] || org="$(bash "$HERE/resolve-config.sh" --instance "$inst" org 2>/dev/null)" || org=""
     fi
-    printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\0' "$(printf '%s\n' "$ids" | sed -n "${pos}p")" "${row_txt[$i]}" \
-      "${row_rec[$i]}" "${row_hash[$i]}" "${row_handoff[$i]}" "$tr" "$prs"
+    printf '%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\x1f%s\0' "$(printf '%s\n' "$ids" | sed -n "${pos}p")" "${row_txt[$i]}" \
+      "${row_rec[$i]}" "${row_hash[$i]}" "${row_handoff[$i]}" "$tr" "$prs" "${row_opt[$i]}"
   done > "$recs" <<EOF
 $ord
 EOF
@@ -1032,22 +1055,23 @@ blk, recs, dst, all_line, inst, store, org, known, all_pre = sys.argv[1:10]
 rendered = open(blk, encoding="utf-8").read()
 lines = rendered.split("\n")
 recs = [r.split("\x1f") for r in open(recs, encoding="utf-8").read().split("\0") if r]
+shape = lambda l: l.startswith(all_pre) or re.fullmatch(r"`(prom|mrg|cls|ans|ok)( \d+(-\d+)?)+`|Optional \(\d+\):", l)
 tail = len(lines)
-while tail and (lines[tail - 1] == "" or lines[tail - 1].startswith(all_pre)
-                or re.fullmatch(r"`(prom|mrg|cls|ans|ok)( \d+(-\d+)?)+`", lines[tail - 1])):
+while tail and (lines[tail - 1] == "" or shape(lines[tail - 1])):
     tail -= 1
 at = {}
 for n, l in enumerate(lines[:tail]):
     m = re.match(r"- #(\d+) ", l)
     if m: at.setdefault(m.group(1), n)
 rows = []
-for k, (rid, glyph, verb, title, link, text, rec, digest, handoff, tr, prs) in enumerate(recs):
+for k, (rid, glyph, verb, title, link, text, rec, digest, handoff, tr, prs, opt) in enumerate(recs):
     a = at[rid]; end = at[recs[k + 1][0]] if k + 1 < len(recs) else tail
-    under = lines[a + 1:end]; notes = text.count("\n"); shown = 0 if verb in ("merge", "held") else notes
+    under = [l for l in lines[a + 1:end] if not shape(l)]; notes = text.count("\n"); shown = 0 if verb in ("merge", "held") else notes
     if len(under) - shown not in (0, 1): raise ValueError(rid)
     head = lines[a][len("- #%s " % rid):]
     row = {"id": int(rid), "verb": verb, "text": head, "task": link,
            "kind": "project" if link.endswith("/project.md") else "task"}
+    if opt == "1": row["optional"] = True
     m = re.search(r" `((?:prom|mrg|cls|ans|ok) %s)`$" % rid, head)
     if m: row["reply"] = m.group(1); row["text"] = head = head[:m.start()]
     found = re.findall(r"recommended: ((?:\\.|[^)\\])*)\)", text)
@@ -1081,4 +1105,4 @@ PY
 }
 [ "$real" != 1 ] || write_json || true
 printf '%s' "$not_given" | sed '/^$/d; s/^/awaiting: no recommendation given: /'
-echo "awaiting: $n item(s) -> $out"
+echo "awaiting: $n item(s)${orows:+ (+$no optional)} -> $out"

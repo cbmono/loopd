@@ -4,12 +4,12 @@
 # AWAITING.md's rows under their stored ids, one line each (needs-you-rows.py), each 🔀 merge row's
 # merge-line.sh line, every other row's `  > ` notes (a merge or held row's fold to `⚠ N warnings`),
 # a line per shared reply, the all-at-once line less a row hiding a recommendation. Out: a row whose
-# every Q<n> left open_questions, no unlabelled one open. --extra <file>:
+# every Q<n> left open_questions, no unlabelled one open. Last, `Optional (n):` and the `## Optional` rows. --extra <file>:
 # `<verb> | <target> | <ask> | <recommendation>` lines join under ids row-ids.sh maps, less a queued answer.
-# --rows-only: rows and every note (a state line otherwise), no gh read, for tick-reap.sh's hash.
+# --rows-only: counted rows and every note (a state line otherwise), no gh read, for tick-reap.sh's hash.
 # --verbose: every folded note under its row, never the stored `rendered`, never recorded as `shown`;
 # it combines with any flag, and changes nothing under --rows-only or --all-line.
-# Exit and text: 0 `ℹ️ **Needs you:**` · 1 `Nothing needs you.` (no row, `_None._`) · 2 `… not an
+# Exit and text: 0 `ℹ️ **Needs you:**` (every row optional too) · 1 `Nothing needs you.` (no row, `_None._`) · 2 `… not an
 # instance root` · 3 `… is not a regular file` / `… cannot be read` · 4 `… queue is off: …`
 # (`awaiting: false`), `… off until the next stamp …` (no file), `… not yet filled …` · 5 usage
 # · `--quiet` with unchanged rows: tick-reap.sh prints nothing (exit 0), with 0 gh reads.
@@ -52,8 +52,9 @@ if ! grep -qE '^##[[:space:]].*Awaiting you' "$f"; then
   exit 4
 fi
 
-items="$(awk '/^##[[:space:]].*Awaiting you/ { inblk=1; next }
-              inblk && /^##[[:space:]]/       { exit }
+section() { # <heading pattern> -> that section's rows, one line each, notes joined by \036
+  awk -v pat="$1" '/^##[[:space:]]/ && inblk { exit }
+              /^##[[:space:]]/ && $0 ~ pat    { inblk=1; next }
               inblk && /^[[:space:]]*\* /     { if (r != "") print r; r = $0; sub(/^[[:space:]]*\* /, "", r); next }
               inblk && r != "" && /^[[:space:]]+[^[:space:]]/ { r = r "\036" $0 }
               END { if (r != "") print r }' "$f" | awk -v inst="$(pwd -P)" '
@@ -64,7 +65,10 @@ items="$(awk '/^##[[:space:]].*Awaiting you/ { inblk=1; next }
       if ((getline _ < path) >= 0) { close(path); tgt = path }
       out = out pre tgt ")"
     }
-    print out line }')"
+    print out line }'
+}
+items="$(section 'Awaiting you')"
+oitems="$(section '^## Optional [(]')"
 
 # Answered since the last rebuild
 open_qs() { # <task doc> -> the Q<n> labels still unanswered in its open_questions, `-` for an unlabelled one
@@ -196,7 +200,7 @@ if open(page, encoding="utf-8").read() == text:
 PY
   return 0
 }
-[ -n "$items$xrows" ] || { echo "Nothing needs you."; shown "Nothing needs you."; exit 1; }
+[ -n "$items$xrows" ] || { [ "$rows_only" = no ] && [ -n "$oitems" ]; } || { echo "Nothing needs you."; shown "Nothing needs you."; exit 1; }
 
 if [ "$rows_only$verbose" = nono ] && [ "$skip" = " " ] && [ -z "$extra" ] && [ -f "$json" ] && [ ! "$f" -nt "$json" ] && grep -q '"renderer": "core"' "$json"; then
   core="$(python3 -c '
@@ -211,11 +215,13 @@ sys.stdout.write(d["rendered"]); sys.exit(0 if d.get("rows") else 1)' "$json" 2>
 fi
 
 items="$(printf '%s\n%s' "$items" "$xrows" | sed '/^$/d')"
-noid="$(printf '%s\n' "$items" | awk "$(cat "$here/lib/row-id.awk")"'
+noid="$(printf '%s\n%s\n' "$items" "$oitems" | sed '/^$/d' | awk "$(cat "$here/lib/row-id.awk")"'
   { c = index($0, "\036"); if (rowid("* " (c ? substr($0, 1, c - 1) : $0)) == "") { print "yes"; exit } }')"
 
-render() {
-  printf '%s\n' "$items" | awk -v ro="$rows_only" -v noid="$noid" -v xset="$xset" "$(cat "$here/lib/reply-ranges.awk" "$here/lib/row-id.awk" "$here/lib/merge-row.awk")"'
+render() { # [optional]: the Optional group's rows, no heading, token or shared line
+  local opt=no rs="$items"; [ "${1:-}" != optional ] || { opt=yes; rs="$oitems"; }
+  [ -n "$rs" ] || { [ "$rows_only$opt" != nono ] || echo "ℹ️ **Needs you:**"; return 0; }
+  printf '%s\n' "$rs" | awk -v ro="$rows_only" -v opt="$opt" -v noid="$noid" -v xset="$xset" "$(cat "$here/lib/reply-ranges.awk" "$here/lib/row-id.awk" "$here/lib/merge-row.awk")"'
   function tok(v, i) {
     if (v == "prom" || v == "approve") return "prom"
     if (v == "merge") return "mrg"
@@ -229,10 +235,10 @@ render() {
     if (c) $0 = substr($0, 1, c - 1)
     line[NR] = $0; id[NR] = rowid("* " $0) }
   END {
-    if (ro != "yes") print "ℹ️ **Needs you:**"
+    if (ro != "yes" && opt != "yes") print "ℹ️ **Needs you:**"
     for (r = 1; r <= NR; r++) {
       $0 = line[r]; t = ""
-      if ($2 ~ /^\*\*[a-z]+\*\*$/) t = tok(substr($2, 3, length($2) - 4), id[r])
+      if ($2 ~ /^\*\*[a-z]+\*\*$/ && opt != "yes") t = tok(substr($2, 3, length($2) - 4), id[r])
       if (t == "ok" && $0 !~ / · D[0-9]+:/) t = ""
       if (noid == "yes") printf "- %s\n", unhead($0)
       else if (t == "") printf "- #%s %s\n", id[r], unhead(substr(unid("* " $0), 3))
@@ -251,6 +257,7 @@ render() {
 if [ "$rows_only" = yes ]; then render; exit 0; fi
 blk="$(render | bash "$here/merge-line.sh" --filter)"
 if [ -z "$noid" ]; then all="$(all_line)"; [ -z "$all" ] || blk="$blk"$'\n'"$AB_ALL_AT_ONCE\`$all\`"; fi
+[ -z "$oitems" ] || blk="$blk"$'\n'"Optional ($(printf '%s\n' "$oitems" | grep -c .)):"$'\n'"$(render optional)"
 printf '%s\n' "$blk"
 shown "$blk"
 exit 0
