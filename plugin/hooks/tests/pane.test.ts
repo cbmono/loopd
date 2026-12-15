@@ -245,9 +245,8 @@ test('/pane draws the approved layout at 45 columns: header, PROJECTS, IN PROGRE
     ' ',
     'NEEDS YOU (3)',
     ' ',
-    'ℹ️ **Needs you:**',
-    '- #1 ❓ **answer** — Colour · Recommend: y',
-    '`ans 1`',
+    'ℹ️ Needs you:',
+    '- #1 ❓ answer — Colour · Recommend: y ans 1',
     ' ',
     '─'.repeat(45),
     ' ',
@@ -2931,23 +2930,138 @@ const NEEDS_PARITY = {"awaiting_items": [{"verb": "review", "slug": "alpha", "ta
 // tests/needs-you-block.test.sh reads NEEDS_CONTRACT (keep it one JSON line): the `rendered` and `shown` of
 // tests/fixtures/needs-you-block/contract.json, the bytes needs-you-block.sh prints for contract.md, and for it
 // with contract.extra once contract-answered.md answers row 9.
-const NEEDS_CONTRACT = {"rendered": "ℹ️ **Needs you:**\n- #2 ⛔ **unblock** — [Blocked](/projects/p/tasks/u.md) · blocked · Recommend: none — not given `ans 2`\n- #4 ⛔ **unblock** — [Parked](/projects/p/tasks/k.md) · parked: session gone · [r#5](https://github.com/o/r/pull/5) draft · checks… · Recommend: unblock — fresh round on the kept branch `ans 4`\n- #3 👉 **do** — [Handed](/projects/p/tasks/h.md) · rotate the key · Recommend: do — only you can · then answer Q2 `done`\n- #5 ❓ **answer** — [Ask](/projects/p/tasks/q.md) · Q1: x · Recommend: y `ans 5`\n- #6 ❓ **answer** — [Open](/projects/p/tasks/o.md) · Q1: z · Recommend: none — not given `ans 6`\n- #7 🧰 **grant** — [Tool](/projects/p/tasks/g.md) · Q2: install the foo CLI · Recommend: yes, with brew `ans 7`\n- #9 ❓ **answer** — [Answered](/projects/p/tasks/n.md) · Q1: w · Recommend: v `ans 9`\n- #8 👀 **review** — [Proj](/projects/p/project.md) · D1: SENTINEL-DECISION · Recommend: ok `ok 8`\n- #10 ✅ **prom** — [A](/projects/p/tasks/a.md) · refined · Recommend: prom — no flag on it `prom 10`\n- #11 ✅ **prom** — [B](/projects/p/tasks/b.md) · refined · Recommend: wait — deferred by grant `prom 11`\n- #12 ✅ **prom** — [C](/projects/p/tasks/c.md) · refined · Recommend: prom — no flag on it `prom 12`\n- #13 ✅ **prom** — [D](/projects/p/tasks/d.md) · unverified · refined · Recommend: wait — unverified `prom 13`\n- #20 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · ⚠ 1 warning · Recommend: mrg — cleared for merge `mrg 20`\n`gh pr merge 3 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`\n- #21 🔀 **merge** — [W](/projects/p/tasks/w.md) · [r#4](https://github.com/o/r/pull/4) · ⚠ 1 warning · Recommend: wait — see the warning `mrg 21`\n- #30 🏁 **close** — [Proj](/projects/p/project.md) · all tasks terminal · Recommend: cls — project finished `cls 30`\nAll items at once, with the recommendations: `ans 5 7 9; ok 8; prom 10 12; mrg 20`\n", "shown": "ℹ️ **Needs you:**\n- #2 ⛔ **unblock** — [Blocked](/projects/p/tasks/u.md) · blocked · Recommend: none — not given `ans 2`\n- #4 ⛔ **unblock** — [Parked](/projects/p/tasks/k.md) · parked: session gone · [r#5](https://github.com/o/r/pull/5) draft · checks… · Recommend: unblock — fresh round on the kept branch `ans 4`\n- #3 👉 **do** — [Handed](/projects/p/tasks/h.md) · rotate the key · Recommend: do — only you can · then answer Q2 `done`\n- #5 ❓ **answer** — [Ask](/projects/p/tasks/q.md) · Q1: x · Recommend: y `ans 5`\n- #6 ❓ **answer** — [Open](/projects/p/tasks/o.md) · Q1: z · Recommend: none — not given `ans 6`\n- #7 🧰 **grant** — [Tool](/projects/p/tasks/g.md) · Q2: install the foo CLI · Recommend: yes, with brew `ans 7`\n- #8 👀 **review** — [Proj](/projects/p/project.md) · D1: SENTINEL-DECISION · Recommend: ok `ok 8`\n- #10 ✅ **prom** — [A](/projects/p/tasks/a.md) · refined · Recommend: prom — no flag on it `prom 10`\n- #11 ✅ **prom** — [B](/projects/p/tasks/b.md) · refined · Recommend: wait — deferred by grant `prom 11`\n- #12 ✅ **prom** — [C](/projects/p/tasks/c.md) · refined · Recommend: prom — no flag on it `prom 12`\n- #13 ✅ **prom** — [D](/projects/p/tasks/d.md) · unverified · refined · Recommend: wait — unverified `prom 13`\n- #20 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · ⚠ 1 warning · Recommend: mrg — cleared for merge `mrg 20`\n`gh pr merge 3 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`\n- #21 🔀 **merge** — [W](/projects/p/tasks/w.md) · [r#4](https://github.com/o/r/pull/4) · ⚠ 1 warning · Recommend: wait — see the warning `mrg 21`\n- #30 🏁 **close** — [Proj](/projects/p/project.md) · all tasks terminal · Recommend: cls — project finished `cls 30`\n- #31 👉 **do** — restart the stuck runner · Recommend: go — nobody else can `go 31`\nAll items at once, with the recommendations: `ans 5 7; ok 8; prom 10 12; mrg 20`\n"}
+const NEEDS_CONTRACT = {"rendered": "ℹ️ **Needs you:**\n- #2 ⛔ **unblock** — [Blocked](/projects/p/tasks/u.md) · blocked · Recommend: none — not given `ans 2`\n- #4 ⛔ **unblock** — [Parked](/projects/p/tasks/k.md) · parked: session gone · [r#5](https://github.com/o/r/pull/5) draft · checks… · Recommend: unblock — fresh round on the kept branch `ans 4`\n- #3 👉 **do** — [Handed](/projects/p/tasks/h.md) · rotate the key · Recommend: do — only you can · then answer Q2 `done`\n- #5 ❓ **answer** — [Ask](/projects/p/tasks/q.md) · Q1: x · Recommend: y `ans 5`\n- #6 ❓ **answer** — [Open](/projects/p/tasks/o.md) · Q1: z · Recommend: none — not given `ans 6`\n- #7 🧰 **grant** — [Tool](/projects/p/tasks/g.md) · Q2: install the foo CLI · Recommend: yes, with brew `ans 7`\n- #9 ❓ **answer** — [Answered](/projects/p/tasks/n.md) · Q1: w · Recommend: v `ans 9`\n- #8 👀 **review** — [Proj](/projects/p/project.md) · D1: SENTINEL-DECISION · Recommend: ok `ok 8`\n- #10 ✅ **prom** — [A](/projects/p/tasks/a.md) · refined · Recommend: prom — no flag on it `prom 10`\n- #11 ✅ **prom** — [B](/projects/p/tasks/b.md) · refined · Recommend: wait — deferred by grant `prom 11`\n- #12 ✅ **prom** — [C](/projects/p/tasks/c.md) · refined · Recommend: prom — no flag on it `prom 12`\n- #13 ✅ **prom** — [D](/projects/p/tasks/d.md) · unverified · refined · Recommend: wait — unverified `prom 13`\n- #20 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · ⚠ 1 warning · Recommend: mrg — cleared for merge `mrg 20`\n`gh pr merge 3 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`\n- #21 🔀 **merge** — [W](/projects/p/tasks/w.md) · [r#4](https://github.com/o/r/pull/4) · ⚠ 1 warning · Recommend: wait — see the warning `mrg 21`\n- #30 🏁 **close** — [Proj](/projects/p/project.md) · all tasks terminal · Recommend: cls — project finished `cls 30`\nAll items at once, with the recommendations: `ans 5 7 9; ok 8; prom 10 12; mrg 20`\nOptional (2):\n- #24 👉 **do** — [Gated](/projects/p/tasks/r.md) · start it, or review the deliverable and… · Recommend: start — a criterion still fails\n- #25 ⏸ **held** — [Held](/projects/p/tasks/l.md) · [r#6](https://github.com/o/r/pull/6) merge held: role session live · Recommend: wait — merge held\n", "shown": "ℹ️ **Needs you:**\n- #2 ⛔ **unblock** — [Blocked](/projects/p/tasks/u.md) · blocked · Recommend: none — not given `ans 2`\n- #4 ⛔ **unblock** — [Parked](/projects/p/tasks/k.md) · parked: session gone · [r#5](https://github.com/o/r/pull/5) draft · checks… · Recommend: unblock — fresh round on the kept branch `ans 4`\n- #3 👉 **do** — [Handed](/projects/p/tasks/h.md) · rotate the key · Recommend: do — only you can · then answer Q2 `done`\n- #5 ❓ **answer** — [Ask](/projects/p/tasks/q.md) · Q1: x · Recommend: y `ans 5`\n- #6 ❓ **answer** — [Open](/projects/p/tasks/o.md) · Q1: z · Recommend: none — not given `ans 6`\n- #7 🧰 **grant** — [Tool](/projects/p/tasks/g.md) · Q2: install the foo CLI · Recommend: yes, with brew `ans 7`\n- #8 👀 **review** — [Proj](/projects/p/project.md) · D1: SENTINEL-DECISION · Recommend: ok `ok 8`\n- #10 ✅ **prom** — [A](/projects/p/tasks/a.md) · refined · Recommend: prom — no flag on it `prom 10`\n- #11 ✅ **prom** — [B](/projects/p/tasks/b.md) · refined · Recommend: wait — deferred by grant `prom 11`\n- #12 ✅ **prom** — [C](/projects/p/tasks/c.md) · refined · Recommend: prom — no flag on it `prom 12`\n- #13 ✅ **prom** — [D](/projects/p/tasks/d.md) · unverified · refined · Recommend: wait — unverified `prom 13`\n- #20 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · ⚠ 1 warning · Recommend: mrg — cleared for merge `mrg 20`\n`gh pr merge 3 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`\n- #21 🔀 **merge** — [W](/projects/p/tasks/w.md) · [r#4](https://github.com/o/r/pull/4) · ⚠ 1 warning · Recommend: wait — see the warning `mrg 21`\n- #30 🏁 **close** — [Proj](/projects/p/project.md) · all tasks terminal · Recommend: cls — project finished `cls 30`\n- #31 👉 **do** — restart the stuck runner · Recommend: go — nobody else can `go 31`\nAll items at once, with the recommendations: `ans 5 7; ok 8; prom 10 12; mrg 20`\nOptional (2):\n- #24 👉 **do** — [Gated](/projects/p/tasks/r.md) · start it, or review the deliverable and… · Recommend: start — a criterion still fails\n- #25 ⏸ **held** — [Held](/projects/p/tasks/l.md) · [r#6](https://github.com/o/r/pull/6) merge held: role session live · Recommend: wait — merge held\n"}
 // tests/needs-you-block.test.sh reads NEEDS_OPTIONAL (keep it one JSON line): write-snapshot.sh's items and need_you for
 // tests/fixtures/needs-you-block/optional.md, whose ## Optional rows are in no count; rendered is its block.
 const NEEDS_OPTIONAL = {"awaiting_items": [{"verb": "approve", "slug": "alpha", "task": "task-001", "decision": "", "id": 12}], "need_you": 1, "rendered": "ℹ️ **Needs you:**\n- #12 ✅ **prom** — [Ship it](/projects/alpha/tasks/task-001.md) · refined · Recommend: prom — no flag on it `prom 12`\nOptional (2):\n- #7 👉 **do** — [Ask](/projects/alpha/tasks/task-002.md) · start it, or review the deliverable and… · Recommend: start — a criterion still fails\n- #9 ⏸ **held** — [Land](/projects/alpha/tasks/task-003.md) · [r#3](https://github.com/o/r/pull/3) merge held: role session live · Recommend: wait — merge held\n"}
+// The pane's drawing of NEEDS_CONTRACT at the default width: rows as title, detail and token lines, markdown stripped.
+const NEEDS_DRAWN = {
+  rendered: [
+    'ℹ️ Needs you:',
+    '#2  ⛔ unblock Blocked',
+    '    blocked · Recommend: none — not given',
+    '    ans 2',
+    '#4  ⛔ unblock Parked',
+    '    parked: sessi… · Recommend: unblock —',
+    '    fresh round on the kept branch  ans 4',
+    '#3  👉 do      Handed',
+    '    rotate the key · Recommend: do — only',
+    '    you can  then answer Q2 done',
+    '#5  ❓ answer  Ask',
+    '    Q1: x · Recommend: y  ans 5',
+    '#6  ❓ answer  Open',
+    '    Q1: z · Recommend: none — not given',
+    '    ans 6',
+    '#7  🧰 grant   Tool',
+    '    Q2: install the foo CLI · Recommend:',
+    '    yes, with brew  ans 7',
+    '#9  ❓ answer  Answered',
+    '    Q1: w · Recommend: v  ans 9',
+    '#8  👀 review  Proj',
+    '    D1: SENTINEL-DECISION · Recommend: ok',
+    '    ok 8',
+    '#10 ✅ prom    A',
+    '    refined · Recommend: prom — no flag',
+    '    on it  prom 10',
+    '#11 ✅ prom    B',
+    '    refined · Recommend: wait — deferred',
+    '    by grant  prom 11',
+    '#12 ✅ prom    C',
+    '    refined · Recommend: prom — no flag',
+    '    on it  prom 12',
+    '#13 ✅ prom    D',
+    '    unverified · refined · Recommend:',
+    '    wait — unverified  prom 13',
+    '#20 🔀 merge   M',
+    '    r#3 · ⚠ 1 warning · Recommend: mrg —',
+    '    cleared for merge  mrg 20',
+    'gh pr merge 3 --repo o/r --squash',
+    '--match-head-commit',
+    '0123456789abcdef0123456789abcdef01234567',
+    '#21 🔀 merge   W',
+    '    r#4 · ⚠ 1 warning · Recommend: wait —',
+    '    see the warning  mrg 21',
+    '#30 🏁 close   Proj',
+    '    all tasks terminal · Recommend: cls —',
+    '    project finished  cls 30',
+    'All items at once, with the',
+    'recommendations: ans 5 7 9; ok 8; prom 10',
+    '12; mrg 20',
+    'OPTIONAL (2)',
+    '#24 👉 do      Gated · Recommend: start',
+    '#25 ⏸  held    Held · Recommend: wait',
+  ].join('\n') + '\n',
+  shown: [
+    'ℹ️ Needs you:',
+    '#2  ⛔ unblock Blocked',
+    '    blocked · Recommend: none — not given',
+    '    ans 2',
+    '#4  ⛔ unblock Parked',
+    '    parked: sessi… · Recommend: unblock —',
+    '    fresh round on the kept branch  ans 4',
+    '#3  👉 do      Handed',
+    '    rotate the key · Recommend: do — only',
+    '    you can  then answer Q2 done',
+    '#5  ❓ answer  Ask',
+    '    Q1: x · Recommend: y  ans 5',
+    '#6  ❓ answer  Open',
+    '    Q1: z · Recommend: none — not given',
+    '    ans 6',
+    '#7  🧰 grant   Tool',
+    '    Q2: install the foo CLI · Recommend:',
+    '    yes, with brew  ans 7',
+    '#8  👀 review  Proj',
+    '    D1: SENTINEL-DECISION · Recommend: ok',
+    '    ok 8',
+    '#10 ✅ prom    A',
+    '    refined · Recommend: prom — no flag',
+    '    on it  prom 10',
+    '#11 ✅ prom    B',
+    '    refined · Recommend: wait — deferred',
+    '    by grant  prom 11',
+    '#12 ✅ prom    C',
+    '    refined · Recommend: prom — no flag',
+    '    on it  prom 12',
+    '#13 ✅ prom    D',
+    '    unverified · refined · Recommend:',
+    '    wait — unverified  prom 13',
+    '#20 🔀 merge   M',
+    '    r#3 · ⚠ 1 warning · Recommend: mrg —',
+    '    cleared for merge  mrg 20',
+    'gh pr merge 3 --repo o/r --squash',
+    '--match-head-commit',
+    '0123456789abcdef0123456789abcdef01234567',
+    '#21 🔀 merge   W',
+    '    r#4 · ⚠ 1 warning · Recommend: wait —',
+    '    see the warning  mrg 21',
+    '#30 🏁 close   Proj',
+    '    all tasks terminal · Recommend: cls —',
+    '    project finished  cls 30',
+    '- #31 👉 do — restart the stuck runner ·',
+    'Recommend: go — nobody else can go 31',
+    'All items at once, with the',
+    'recommendations: ans 5 7; ok 8; prom 10',
+    '12; mrg 20',
+    'OPTIONAL (2)',
+    '#24 👉 do      Gated · Recommend: start',
+    '#25 ⏸  held    Held · Recommend: wait',
+  ].join('\n') + '\n',
+}
 const WIDE = { ...PANE, props: { ...PANE.props, bodyColumns: 400 } }
+const DRAW_W = { ...PANE, props: { ...PANE.props, bodyColumns: 45 } }
 const needLines = (rows: string[]) => section(rows, 'NEEDS YOU').join('\n') + '\n'
+const strip = (s: string) => s.replace(/\[((?:\\.|[^\]\\])*)\]\([^)\s]*\)/g, '$1').replace(/\\(.)/g, '$1').replace(/\*\*|`/g, '')
 
-test('NEEDS YOU contract: a rendering no older than AWAITING.md is drawn byte for byte, before any wrap or clip', ONLY, async ($, on) => {
+test('NEEDS YOU contract: a rendering no older than AWAITING.md is drawn as NEEDS_DRAWN', ONLY, async ($, on) => {
   const w = world({ ...SNAP, awaiting_items: NEEDS_PARITY.awaiting_items, awaiting_all: NEEDS_PARITY.awaiting_all }, true, { ...FIXTURE_COUNTS, need_you: 12 })
   w.files.set(AWAITING_MD, { text: '', mtimeMs: 2000 })
   w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'core', rendered: NEEDS_CONTRACT.rendered }), mtimeMs: 2000 })
   stubs(on, w)
   mock.clock(on, { now: GENERATED })
   await open($)
-  const ui = await $.ui.mount({ ...WIDE, surface: 'terminal' })
+  const ui = await $.ui.mount({ ...DRAW_W, surface: 'terminal' })
   const rows = await rowsOf(ui)
-  expect(needLines(rows)).toBe(NEEDS_CONTRACT.rendered)
+  expect(needLines(rows)).toBe(NEEDS_DRAWN.rendered)
   expect(rows.filter(r => r.startsWith('All items at once')).length).toBe(1)
   await ui.unmount()
 })
@@ -2963,7 +3077,8 @@ test('NEEDS YOU optional: the Optional group is drawn, and no badge or heading c
   const rows = await rowsOf(ui)
   expect(needOf(rows, 'alpha')).toBe('1')
   expect(countOf(rows, 'NEEDS YOU')).toBe('1')
-  expect(needLines(rows)).toBe(NEEDS_OPTIONAL.rendered)
+  expect(needLines(rows)).toBe(['ℹ️ Needs you:', '#12 ✅ prom Ship it', '    refined · Recommend: prom — no flag on it  prom 12', 'OPTIONAL (2)',
+    '#7  👉 do   Ask · Recommend: start', '#9  ⏸  held Land · Recommend: wait'].join('\n') + '\n')
   await ui.unmount()
 })
 
@@ -2973,7 +3088,7 @@ test('NEEDS YOU contract: an absent, older or unparseable AWAITING.json draws no
   stubs(on, w)
   mock.clock(on, { now: GENERATED })
   await open($)
-  const ui = await $.ui.mount({ ...WIDE, surface: 'terminal' })
+  const ui = await $.ui.mount({ ...DRAW_W, surface: 'terminal' })
   const drawn = async () => {
     await ui.press({ key: 'refresh' })
     return needLines(await rowsOf(ui))
@@ -2984,11 +3099,11 @@ test('NEEDS YOU contract: an absent, older or unparseable AWAITING.json draws no
   w.files.set(AWAITING_JSON, { text: core, mtimeMs: 1999 })
   expect(await drawn()).toBe(none)
   w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'bash', rendered: NEEDS_CONTRACT.rendered }), mtimeMs: 2001 })
-  expect(await drawn()).toBe(NEEDS_CONTRACT.rendered)
+  expect(await drawn()).toBe(NEEDS_DRAWN.rendered)
   w.files.set(AWAITING_JSON, { text: 'not json', mtimeMs: 2002 })
   expect(await drawn()).toBe(none)
   w.files.set(AWAITING_JSON, { text: core, mtimeMs: 2003 })
-  expect(await drawn()).toBe(NEEDS_CONTRACT.rendered)
+  expect(await drawn()).toBe(NEEDS_DRAWN.rendered)
   w.files.set(AWAITING_MD, { text: '', mtimeMs: 2004 })
   expect(await drawn()).toBe(none)
   await ui.unmount()
@@ -3001,14 +3116,14 @@ test('NEEDS YOU contract: the block needs-you-block.sh last printed is drawn, it
   stubs(on, w)
   mock.clock(on, { now: GENERATED })
   await open($)
-  const ui = await $.ui.mount({ ...WIDE, surface: 'terminal' })
+  const ui = await $.ui.mount({ ...DRAW_W, surface: 'terminal' })
   const said = needLines(await rowsOf(ui))
-  expect(said).toBe(NEEDS_CONTRACT.shown)
-  expect(said).toContain('- #31 👉 **do** — restart the stuck runner · Recommend: go — nobody else can `go 31`')
-  expect([NEEDS_CONTRACT.rendered.includes('- #9 '), said.includes('- #9 ')]).toEqual([true, false])
+  expect(said).toBe(NEEDS_DRAWN.shown)
+  expect(said).toContain('- #31 👉 do — restart the stuck runner ·\nRecommend: go — nobody else can go 31')
+  expect([NEEDS_CONTRACT.rendered.includes('- #9 '), NEEDS_DRAWN.rendered.includes('#9 '), said.includes('#9 ')]).toEqual([true, true, false])
   w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'bash', rendered: NEEDS_CONTRACT.rendered }), mtimeMs: 2001 })
   await ui.press({ key: 'refresh' })
-  expect(needLines(await rowsOf(ui))).toBe(NEEDS_CONTRACT.rendered)
+  expect(needLines(await rowsOf(ui))).toBe(NEEDS_DRAWN.rendered)
   await ui.unmount()
 })
 
@@ -3027,14 +3142,90 @@ for (const [kind, id, ask, recommendation, reply] of [
     mock.clock(on, { now: GENERATED })
     await open($)
     const ui = await $.ui.mount({ ...WIDE, surface: 'terminal' })
-    const row = (lines: string[]) => lines.find(l => l.startsWith('- #' + id + ' '))
-    const drawn = row(section(await rowsOf(ui), 'NEEDS YOU'))
-    expect(drawn).toBe(row(NEEDS_CONTRACT.rendered.split('\n')))
-    expect(drawn).toContain(' · ' + ask + ' · Recommend: ' + recommendation + ' ')
-    expect(drawn!.endsWith(reply)).toBe(true)
+    const source = NEEDS_CONTRACT.rendered.split('\n').find(l => l.startsWith('- #' + id + ' '))!
+    expect(source).toContain(' · ' + ask + ' · Recommend: ' + recommendation + ' ')
+    const lines = section(await rowsOf(ui), 'NEEDS YOU')
+    const at = lines.findIndex(l => l.startsWith('#' + id + ' '))
+    expect(lines[at]).toEndWith(' ' + /— \[([^\]]*)\]/.exec(source)![1])
+    expect(lines[at + 1]).toStartWith('    ' + strip(ask + ' · Recommend: ' + recommendation) + ' ')
+    expect(lines[at + 1]).toEndWith('  ' + strip(reply))
+    expect(lines[at + 1]).not.toMatch(/\*\*|`|\]\(/)
     await ui.unmount()
   })
 }
+
+const needDrawn = async ($: any, on: any, rendered: string, bodyColumns = 45): Promise<string[]> => {
+  const w = world(SNAP, true, { ...FIXTURE_COUNTS, need_you: 15 })
+  w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'bash', rendered }), mtimeMs: 2000 })
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns }, surface: 'terminal' })
+  const rows = section(await rowsOf(ui), 'NEEDS YOU')
+  await ui.unmount()
+  return rows
+}
+
+test('NEEDS YOU drawn: a line the parser does not match is drawn stripped, never dropped', ONLY, async ($, on) => {
+  const block = ['ℹ️ **Needs you:**', '- ✅ **prom** — [Ship it](/p/t.md) · refined', '- #31 👉 **do** — restart `stuck` · Recommend: go `go 31`',
+    '  > criteria: 1 ✗ \\[x\\]', 'Nothing needs you.'].join('\n') + '\n'
+  expect(await needDrawn($, on, block)).toEqual(['ℹ️ Needs you:', '- ✅ prom — Ship it · refined', '- #31 👉 do — restart stuck · Recommend:', 'go go 31', '  > criteria: 1 ✗ [x]', 'Nothing needs you.'])
+})
+
+test('NEEDS YOU drawn: the verb and title columns align across two-column and one-column glyphs, counted and optional rows', ONLY, async ($, on) => {
+  const r = (id: number, g: string, v: string, t: string) => `- #${id} ${g} **${v}** — [${t}](/p/${id}.md) · x · Recommend: y \`ans ${id}\``
+  const block = [r(3, '👉', 'do', 'Do'), r(5, '❓', 'answer', 'Ask'), r(12, '⛔', 'unblock', 'Stop'),
+    '- #40 ⏸ **waits** — [Wait](/p/40.md) · waits on [t](/p/t.md) · Recommend: none — not given',
+    'Optional (1):', '- #41 ⏸ **held** — [Held](/p/41.md) · merge held · Recommend: wait — merge held'].join('\n') + '\n'
+  const titles = (await needDrawn($, on, block)).filter(l => /^(#|OPTIONAL)/.test(l))
+  expect(titles).toEqual(['#3  👉 do      Do', '#5  ❓ answer  Ask', '#12 ⛔ unblock Stop', '#40 ⏸  waits   Wait', 'OPTIONAL (1)', '#41 ⏸  held    Held · Recommend: wait'])
+})
+
+const NEED_LONG = ['ℹ️ **Needs you:**',
+  '- #20 🔀 **merge** — [Fix the needs-you pane so every row fits in three lines](/p/m.md) · [r#3](https://github.com/o/r/pull/3) · a deploy run is in progress on main and merging cancels it · ⚠ 2 warnings · Recommend: wait — see the warning `mrg 20`',
+  '`gh pr merge 3 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`',
+  'Optional (1):', '- #24 👉 **do** — [Start the gated research task once its inputs land](/p/r.md) · start it · Recommend: start'].join('\n') + '\n'
+for (const [body, want] of [
+  [45, [
+    'ℹ️ Needs you:',
+    '#20 🔀 merge Fix the needs-you pane so e…',
+    '    r#3 · a… · ⚠ 2 warnings · Recommend:',
+    '    wait — see the warning  mrg 20',
+    'gh pr merge 3 --repo o/r --squash',
+    '--match-head-commit',
+    '0123456789abcdef0123456789abcdef01234567',
+    'OPTIONAL (1)',
+    '#24 👉 do    Start th… · Recommend: start',
+  ]],
+  [53, [
+    'ℹ️ Needs you:',
+    '#20 🔀 merge Fix the needs-you pane so every row…',
+    '    r#3 · a deploy run is in prog… · ⚠ 2 warnings',
+    '    · Recommend: wait — see the warning  mrg 20',
+    '    gh pr merge 3 --repo o/r --squash',
+    '    --match-head-commit',
+    '    0123456789abcdef0123456789abcdef01234567',
+    'OPTIONAL (1)',
+    '#24 👉 do    Start the gated… · Recommend: start',
+  ]],
+] as [number, string[]][]) {
+  test('NEEDS YOU drawn at ' + (body - 4) + ' columns: the title is cut, then the ask; the warnings, Recommend: and token never; the command wraps whole', ONLY, async ($, on) => {
+    expect(await needDrawn($, on, NEED_LONG, body)).toEqual(want)
+  })
+}
+
+test('NEEDS YOU drawn: past three optional rows the rest fold into one line, a held row among them', ONLY, async ($, on) => {
+  const o = (id: number, g: string, v: string) => `- #${id} ${g} **${v}** — [T${id}](/p/${id}.md) · x · Recommend: y`
+  const block = ['ℹ️ **Needs you:**', 'Optional (5):', o(1, '👉', 'do'), o(2, '⏸', 'held'), o(3, '👉', 'do'), o(4, '⏸', 'held'), o(5, '👉', 'do')].join('\n') + '\n'
+  expect(await needDrawn($, on, block)).toEqual([
+    'ℹ️ Needs you:',
+    'OPTIONAL (5)',
+    '#1 👉 do   T1 · Recommend: y',
+    '#2 ⏸  held T2 · Recommend: y',
+    '#3 👉 do   T3 · Recommend: y',
+    '+2 more · /loopd:whats-up',
+  ])
+})
 
 test('DECISIONS: an older snapshot with no decision key counts one per item', ONLY, async ($, on) => {
   const w = world({ ...SNAP, awaiting_items: ten.map(({ decision, ...rest }) => rest) }, true, { ...FIXTURE_COUNTS, need_you: 10 })
