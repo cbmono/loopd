@@ -76,6 +76,7 @@
 #   held unresolvable <task> <entry> <reason>
 #                           (digest) a ready task's `depends_on` entry dep-resolve.sh cannot resolve (`no task`,
 #                           `ambiguous: <files>`, `not a task path`): it is unmet, so the task is never dispatched.
+#                           <entry> is `malformed` unless it matches [A-Za-z0-9._/-]{1,120}.
 #   unresolved-owner <path> a path whose owner task-owner.sh cannot resolve (its exit 2): not `mine`, so nothing
 #                           is owed on it, and `check` is a DELTA naming it in either fingerprint, never IDLE.
 #   stray folder projects/<slug>/
@@ -580,6 +581,7 @@ CKPT="$(dirname "${BASH_SOURCE[0]}")/continue-checkpoint.sh"
 CLOSE_DELAY="$(dirname "${BASH_SOURCE[0]}")/close-delay.sh"
 OGATE="$(dirname "${BASH_SOURCE[0]}")/owner-gate.sh"
 DEPRES="$(dirname "${BASH_SOURCE[0]}")/dep-resolve.sh"
+DEP_SHOWN='^[A-Za-z0-9._/-]{1,120}$'
 INPUTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/project-inputs.sh"   # absolute: it runs from the instance root
 # `inputs: later` (project-inputs.sh): 1 WAITING keeps the project's drafts from naming step 2
 # — refine has nothing to do until its files land — and 3 ARRIVED names step 2, which owes
@@ -889,16 +891,20 @@ fingerprint() { # <probe|digest>
     [ "$ov" = mine ] || [ "$oo" != - ] || printf 'unresolved-owner %s\n' "$1"
   }
   held_deps() { # <task> -> `held-dep <task> <dep> <owner>` per another owner's unfinished dependency, `held unresolvable` per entry dep-resolve.sh cannot resolve
-    local e t
-    while IFS= read -r e; do
-      [ -n "$e" ] || continue
-      t="$(bash "$DEPRES" "$1" "$e" 2>"$PERR")" || { cause "dep-resolve.sh could not read ${1#"$inst"/}"; return 1; }
-      case "$t" in unresolvable\ *) printf 'held unresolvable %s %s %s\n' "${1#"$inst"/}" "$(oneline "$e")" "${t#unresolvable }"; continue ;; esac
+    local e t out rc i=0 es=()
+    while IFS= read -r e; do [ -n "$e" ] && es+=("$e"); done <<<"$(fmlist "$1" depends_on text | sed 's/^depends_on://; s/#.*//; s/^[[:space:]]*-//' | tr -d "[]\"'" | tr ', ' '\n\n')"
+    [ ${#es[@]} -gt 0 ] || return 0
+    out="$(bash "$DEPRES" "$1" "${es[@]}" 2>"$PERR")"; rc=$?
+    [ "$rc" -le 1 ] || { cause "dep-resolve.sh could not read ${1#"$inst"/}"; return 1; }
+    while IFS= read -r t; do
+      e="${es[$i]}"; i=$((i + 1))
+      [[ "$e" =~ $DEP_SHOWN ]] || e=malformed
+      case "$t" in unresolvable\ *) printf 'held unresolvable %s %s %s\n' "${1#"$inst"/}" "$e" "$(oneline "${t#unresolvable }")"; continue ;; esac
       t="${t#/}"
       case "$(sed -n 's/^status:[[:space:]]*\([A-Za-z-]*\).*/\1/p' "$inst/$t" | head -n1)" in done|cancelled) continue ;; esac
       whose "$t" || return 1
       case "$ov" in mine|covered) ;; *) printf 'held-dep %s %s %s\n' "${1#"$inst"/}" "$t" "$oo" ;; esac
-    done <<<"$(fmlist "$1" depends_on text | sed 's/^depends_on://; s/#.*//; s/^[[:space:]]*-//' | tr -d "[]\"'" | tr ', ' '\n\n')"
+    done <<<"$out"
   }
   for d in "$inst"/projects/*/; do
     [ -d "$d" ] || continue

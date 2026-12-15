@@ -374,19 +374,20 @@ mine() { # <task-path>
 # A `⏸ waits` row per `depends_on` entry of a live task of mine naming another owner's unfinished
 # task: only their clone moves it, and `coverOwners` is the only override (task-004, task-008 Q5).
 held_deps() { # <file> <rel> <title>
-  local d t o
-  while IFS= read -r d; do
-    [ -n "$d" ] || continue
-    t="$(bash "$HERE/dep-resolve.sh" "$1" "$d")" || continue
-    case "$t" in unresolvable\ *) continue ;; esac
+  local d t o out es=()
+  while IFS= read -r d; do [ -n "$d" ] && es+=("$d"); done <<EOF
+$(entries "$1" depends_on || true)
+EOF
+  [ ${#es[@]} -gt 0 ] || return 0
+  out="$(bash "$HERE/dep-resolve.sh" "$1" "${es[@]}")"; [ $? -le 1 ] || return 0
+  while IFS= read -r t; do
+    case "$t" in /projects/*) ;; *) continue ;; esac
     case "$(fmfirst "$inst$t" status)" in done*|cancelled*) continue ;; esac
     o="$( cd "$inst" && bash "$HERE/owner-gate.sh" --offline "${t#/}" 2>/dev/null)" || continue
     case "${o%%$'\t'*}" in mine|covered) continue ;; esac
     o="${o#*$'\t'}"
     add "⏸" waits "" "$3" "$2" "waits on [$(basename "$t" .md)]($t), ${o%%$'\t'*}'s unfinished task — only their clone moves it; \`coverOwners\` in \`instance.config.local.json\` is the override"
-  done <<EOF
-$(entries "$1" depends_on || true)
-EOF
+  done <<<"$out"
 }
 
 # A paused project keeps its `merge` rows and nothing else: only the human merges, and a PR

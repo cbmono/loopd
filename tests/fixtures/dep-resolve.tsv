@@ -1,0 +1,30 @@
+# dep-resolve.tsv — the one `depends_on` rule's regression rows, read by tests/dep-resolve.test.sh
+# and replayable by any other implementation of it (loopd-core D295). TAB-separated.
+#   file <TAB> <bundle path>                                   a task file the fixture bundle holds
+#   case <TAB> <slug> <TAB> <entry> <TAB> <want> <TAB> <exit> <TAB> <label>
+#        resolve <entry> for a task of project <slug>; <want> is the printed line, <exit> dep-resolve.sh's
+file	/projects/p/tasks/task-060-on-a-slug.md
+file	/projects/p/tasks/task-006-a.md
+file	/projects/p/tasks/task-006-b.md
+file	/projects/p/tasks/task-007.md
+file	/projects/p/tasks/task-007-x.md
+file	/projects/q/tasks/task-003-z.md
+file	/projects/r/tasks/task-0601-x.md
+file	/projects/s/tasks/task-060-x.md
+case	p	task-060	/projects/p/tasks/task-060-on-a-slug.md	0	a bare id resolves to its one <id>- file
+case	p	task-060.md	/projects/p/tasks/task-060-on-a-slug.md	0	…and so does <id>.md
+case	p	/projects/q/tasks/task-003-z.md	/projects/q/tasks/task-003-z.md	0	a full path resolves as written
+case	p	projects/q/tasks/task-003-z.md	/projects/q/tasks/task-003-z.md	0	…with no leading slash
+case	p	/projects/q/tasks/task-003-z	/projects/q/tasks/task-003-z.md	0	…with no .md
+case	p	projects/q/tasks/task-003-z	/projects/q/tasks/task-003-z.md	0	…with neither
+case	p	/projects/q/tasks/nope.md	unresolvable no task	1	a missing full path: no task
+case	p	task-099	unresolvable no task	1	a missing id: no task
+case	p	task-006	unresolvable ambiguous: task-006-a.md task-006-b.md	1	two files sharing one id: ambiguous, both named
+case	p	task-007	/projects/p/tasks/task-007.md	0	an exact <id>.md beats <id>-x.md
+case	s	task-06	unresolvable no task	1	task-06 never matches task-060-x.md
+case	r	task-060	unresolvable no task	1	task-060 never matches task-0601-x.md
+case	p	q/task-003	unresolvable not a task path	1	another project's bare id: not a task path
+case	p	../task-007	unresolvable not a task path	1	a .. entry: not a task path
+case	p	/projects/p/project.md	unresolvable not a task path	1	a path outside tasks/: not a task path
+case	p	task-00.	unresolvable no task	1	a regex character is literal, never a pattern
+case	p	a b	unresolvable not a task path	1	a character outside [A-Za-z0-9._-]: not a task path

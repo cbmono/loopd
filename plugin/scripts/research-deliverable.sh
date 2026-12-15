@@ -21,7 +21,7 @@ deps="$(bash "$HERE/fold-answers.sh" --list "$doc" depends_on 2>/dev/null)" || e
 docs=("$doc" "$proj/project.md"); bad=""
 while IFS= read -r d; do
   [ -n "$d" ] || continue
-  r="$(bash "$HERE/dep-resolve.sh" "$doc" "$d")" || exit 2
+  r="$(bash "$HERE/dep-resolve.sh" "$doc" "$d")"; [ $? -le 1 ] || exit 2
   case "$r" in
     'unresolvable not a task path') bad="${bad:-depends_on $d is not a task path}" ;;
     'unresolvable no task') bad="${bad:-depends_on $(basename "$d" .md) is not a task here}" ;;

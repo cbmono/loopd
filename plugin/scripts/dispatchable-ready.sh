@@ -86,6 +86,7 @@ cands="$(awk -v rootlen="${#root}" "$RULE"'
   }
   END {
     flush()
+    for (i = 1; i < ARGC; i++) { k = substr(ARGV[i], rootlen + 1); if (k ~ /\/tasks\//) known[k] = 1 }
     for (p in status) {
       if (status[p] != "ready" || pst[slugof[p]] == "done") continue
       k = kindof[p]; if (k == "") k = pkind[slugof[p]]
@@ -93,7 +94,7 @@ cands="$(awk -v rootlen="${#root}" "$RULE"'
       if (nq[p] > 0) continue
       ok = 1; n = split(depsof[p], d, "\t")
       for (i = 2; i <= n; i++) {
-        t = dep_resolve(d[i], slugof[p], status)
+        t = dep_resolve(d[i], slugof[p], known)
         if (t ~ /^unresolvable / || (status[t] != "done" && status[t] != "cancelled")) { ok = 0; break }
       }
       if (ok) print p

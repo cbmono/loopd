@@ -3,7 +3,8 @@
 #   Usage: dep-resolve.sh <task-doc> <entry>...
 # <task-doc> is a file under <bundle>/projects/<slug>/tasks/. Prints one line per entry, in order:
 # `/projects/<slug>/tasks/<file>.md`, or `unresolvable <reason>` (`no task`, `ambiguous: <files>`,
-# `not a task path`). Exit 0 answered · 2 cannot read · 3 usage. Verified by tests/dep-resolve.test.sh.
+# `not a task path`). A full path or bare id may drop its leading slash and its `.md`.
+# Exit 0 every entry resolved · 1 any unresolvable · 2 cannot read · 3 usage (tests/dep-resolve.test.sh).
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -20,5 +21,6 @@ slug="$(basename "$proj")"; shift
 } | awk -v slug="$slug" "$RULE"'
   { v = substr($0, 3) }
   /^K\t/ { known[v] = 1; next }
-  /^E\t/ { print dep_resolve(v, slug, known) }
+  /^E\t/ { r = dep_resolve(v, slug, known); print r; if (r ~ /^unresolvable /) bad = 1 }
+  END { exit bad }
 '

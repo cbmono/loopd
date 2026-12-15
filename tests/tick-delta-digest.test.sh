@@ -234,8 +234,11 @@ d1 'depends_on: [ task-006 ]\n'; cr held-unresolvable
 ok "an unresolvable bare id: digest prints held unresolvable <task> <entry> <reason>" \
    "$(CLW digest | grep -cx 'held unresolvable projects/proj-d/tasks/d1.md task-006 no task')" 1
 ok "…and check stays IDLE"                       "$(crun check)" "rc:0 IDLE: finger"
-ok "step 3 copies the line into the tick report verbatim" \
-   "$(grep -c 'Copy every `held unresolvable <task> <entry> <reason>` line of the digest into the' "$REPO/plugin/tick-steps/step-3-dispatch.md" | tr -d ' ')" 1
+d1 'depends_on: [ task@6 ]\n'; cr held-malformed
+ok "…an entry outside [A-Za-z0-9._/-]{1,120} is printed as malformed (D294)" \
+   "$(CLW digest | grep -cx 'held unresolvable projects/proj-d/tasks/d1.md malformed not a task path')" 1
+ok "the core copies the line into the tick report verbatim, beside held-dep (D290)" \
+   "$(tr '\n' ' ' < "$REPO/plugin/agents/project-manager.md" | tr -s ' ' | grep -cF 'is the only override. **Copy every `held unresolvable <task> <entry> <reason>` digest line into the tick report verbatim**' | tr -d ' ')" 1
 ok "…and the file gates forked neither task-owner.sh nor project-paused.sh for it" "$(grep -cE '^project-paused |tasks/d1\.md' "$GATELOG" | tr -d ' ')" 0
 ok "…nor the claude agents listing"         "$(grep -c 'agents' "$CLDIR/calls")" 0
 
