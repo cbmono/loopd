@@ -398,6 +398,24 @@ assert "an untracked over-long Finding is caught" "$(grep -q 'just-written.md' <
 assert "…and the committed clean one is not rechecked" "$(grep -q 'checked 1, skipped 0,' <<<"$CH" && echo 0 || echo 1)"
 cd "$B"
 
+echo "== a new depends_on error is scoped to what the uncommitted change adds (D296) =="
+DS="$TMP/depscope"; mkdir -p "$DS/projects/p/tasks"; cd "$DS"
+echo '{ "org": "x", "reposRoot": "/tmp" }' > instance.config.json; echo '# Schema' > SCHEMA.md
+doc projects/p/project.md '---' 'type: Project' 'title: P' 'status: active' "timestamp: $TS" '---' 'body'
+dtask() { doc "projects/p/tasks/$1.md" '---' 'type: Task' 'title: T' 'status: ready' "depends_on: [ $2 ]" "timestamp: $TS" '---' 'body'; }
+dtask task-001-old 'task-099, projects/p/tasks/task-gone.md, /projects/p/tasks/task-002-new.md'
+git init -q . && git add -A && git -c user.email=t@t -c user.name=t -c commit.gpgsign=false commit -qm init
+dtask task-002-new 'task-098, projects/p/tasks/task-lost.md, /projects/p/project.md'
+set +e; DSO="$(bash "$VALIDATOR" 2>&1)"; set -e
+lvl() { grep -B1 -F -- "$1" <<<"$DSO" | head -1 | awk '{ print $1 }'; }
+assert "a committed unresolvable bare id warns"          "$([[ "$(lvl 'depends_on task-099 unresolvable: no task')" == WARN ]] && echo 0 || echo 1)"
+assert "…one the change adds errors"                     "$([[ "$(lvl 'depends_on task-098 unresolvable: no task')" == ERROR ]] && echo 0 || echo 1)"
+assert "a committed slash-less dangling path warns"      "$([[ "$(lvl 'dangling reference: /projects/p/tasks/task-gone.md')" == WARN ]] && echo 0 || echo 1)"
+assert "…one the change adds errors"                     "$([[ "$(lvl 'dangling reference: /projects/p/tasks/task-lost.md')" == ERROR ]] && echo 0 || echo 1)"
+assert "a path entry outside tasks/ is not a task path"  "$([[ "$(lvl 'depends_on /projects/p/project.md unresolvable: not a task path')" == ERROR ]] && echo 0 || echo 1)"
+assert "…and exactly those three are errors"             "$(grep -q ' 3 errors,' <<<"$DSO" && echo 0 || echo 1)"
+cd "$B"
+
 echo "== a clean bundle passes, and --strict still passes with no warnings =="
 # task-018/019 stay: they are the two caveat cases that must be CLEAN, not merely unchecked.
 rm -f projects/live/tasks/task-00[2-9]*.md projects/live/tasks/task-01[02]*.md \
