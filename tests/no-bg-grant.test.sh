@@ -39,16 +39,17 @@ copy_plugin() {
 MK="$TMP/home/.claude/plugins/cache/mk/${PN}/9.9.9"
 copy_plugin "$MK"; copy_plugin "$TMP/checkout/plugin"
 STUB="$TMP/bin"; mkdir -p "$STUB"; printf '#!/bin/sh\nexit 1\n' > "$STUB/gh"; chmod +x "$STUB/gh"
+show_out() { local rc=$?; echo "  stamp exited $rc; its output:"; sed 's/^/    | /' "$TMP/out"; return "$rc"; }
 stamp() { # <plugin root> <instance> [flags…] — stdin is /dev/null: no terminal
   local p="$1" i="$2"; shift 2
   PATH="$STUB:$PATH" HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/home" CLAUDE_CONFIG_DIR="$TMP/home/.claude" \
     GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TMP/home/none" \
-    bash "$p/scripts/init-bundle.sh" "$i" "$@" </dev/null >"$TMP/out" 2>&1
+    bash "$p/scripts/init-bundle.sh" "$i" "$@" </dev/null >"$TMP/out" 2>&1 || show_out
 }
 tty_stamp() { # <answer> <instance> — the answer piped, the TTY test forced open
   PATH="$STUB:$PATH" HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/home" CLAUDE_CONFIG_DIR="$TMP/home/.claude" \
     GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TMP/home/none" BG_GRANT_STDIN=1 \
-    bash "$MK/scripts/init-bundle.sh" "$2" <<<"$1" >"$TMP/out" 2>&1
+    bash "$MK/scripts/init-bundle.sh" "$2" <<<"$1" >"$TMP/out" 2>&1 || show_out
 }
 ROLES="software-engineer devops-engineer qa-reviewer cataloguer"
 rules() { # <instance> -> the spawn rule for each role, one per line
@@ -90,6 +91,7 @@ ok "…and one without" "$([[ "claude --bg --agent $PN:software-engineer --permi
 
 echo "== 1. no terminal: a fresh stamp writes no grant, and says how to say yes =="
 I="$TMP/i1"; git init -q "$I"; set_rules "$I"; stamp "$MK" "$I"; rc=$?
+# Its intermittent 1 (task-055) was step 1e's SIGPIPE race; init-script-allowlist §17 pins it.
 ok "stamp exits 0" "$rc" 0
 ok "no claude allow entry in any .claude/*.json" "$(grants "$I")" 0
 ok "the notice names one spawn rule per role" "$(rules "$I" | grep -cxF -f - <(sed 's/^ *//' "$TMP/out"))" 4
@@ -101,7 +103,7 @@ ok "no trust key anywhere" "$(trust_written "$I")" 0
 # A piped `y` with the TTY test NOT forced is still "no terminal": nothing asked, nothing written.
 I="$TMP/i1b"; mkdir -p "$I"; set_rules "$I"
 PATH="$STUB:$PATH" HOME="$TMP/home" XDG_CONFIG_HOME="$TMP/home" CLAUDE_CONFIG_DIR="$TMP/home/.claude" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$TMP/home/none" \
-  bash "$MK/scripts/init-bundle.sh" "$I" <<<"y" >"$TMP/out" 2>&1
+  bash "$MK/scripts/init-bundle.sh" "$I" <<<"y" >"$TMP/out" 2>&1 || show_out
 ok "a piped y with no terminal writes nothing" "$(grants "$I")" 0
 ok "…and asks nothing" "$(cnt -F "$PROMPT" "$TMP/out")" 0
 
@@ -279,6 +281,17 @@ I="$TMP/i12"; mkdir -p "$I"; ln -s "$I" "$TMP/link12"; set_rules "$I"
 stamp "$MK" "$TMP/link12" --spawn-grant
 ok "the rules name the physical path" "$(cnt -F "\"$RULE\"" "$I/.claude/settings.local.json")" 1
 ok "…and never the link" "$(cnt -F -- "--add-dir $TMP/link12 " "$I/.claude/settings.local.json")" 0
+
+echo "== 13. rules already present are found ahead of a list far past a pipe buffer =="
+# task-055: bg_has piped the whole allow list into a grep -q that exits at its first match, so a
+# list past the 64 KB pipe buffer killed the writer and pipefail read a present rule as missing.
+I="$TMP/i13"; set_rules "$I"; PAD="$(printf '%028000d' 0)"; BIG=()
+for i in 1 2 3 4; do BIG+=("Bash(echo $i$PAD)"); done
+with_rules "$I" "${RULES[@]}" "$RESUME" "$STOP" "${BIG[@]}"; L="$I/.claude/settings.local.json"
+stamp "$MK" "$I"; BEFORE="$(cat "$L")"
+tty_stamp "" "$I"
+ok "a terminal stamp over 112 KB of other rules asks nothing" "$(cnt -F 'Write "' "$TMP/out")" 0
+ok "…leaving the file byte-identical" "$([ "$(cat "$L")" = "$BEFORE" ] && echo yes || echo no)" yes
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"

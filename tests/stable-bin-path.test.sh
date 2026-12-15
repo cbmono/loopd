@@ -35,11 +35,12 @@ done
 
 STUB="$TMP/stub"; mkdir -p "$STUB"; printf '#!/bin/sh\nexit 1\n' > "$STUB/gh"; chmod +x "$STUB/gh"
 CLEAN_PATH="$STUB:/usr/bin:/bin"
+show_out() { local rc=$?; echo "  stamp exited $rc; its output:"; sed 's/^/    | /' "$TMP/out"; return "$rc"; }
 stamp() { # <plugin root> <instance> [extra env…]
   local root="$1" inst="$2"; shift 2
   env -u CLAUDE_CONFIG_DIR PATH="$CLEAN_PATH" HOME="$H" XDG_CONFIG_HOME="$H" \
     GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL="$H/none" PYTHONDONTWRITEBYTECODE=1 "$@" \
-    bash "$root/scripts/init-bundle.sh" --verbose "$inst" </dev/null >"$TMP/out" 2>&1
+    bash "$root/scripts/init-bundle.sh" --verbose "$inst" </dev/null >"$TMP/out" 2>&1 || show_out
 }
 tree() { ( cd "$H" && find . ! -path './.claude/plugins/cache*' | LC_ALL=C sort ); }
 line() { grep -E '^ +if \[ -d ' "$TMP/out" | sed 's/^ *//'; }
@@ -57,6 +58,7 @@ ok "the notice says agents keep the absolute path" "$(n -c 'never point them her
 
 echo "== 2. a stamp from a NEW version re-points the link =="
 stamp "$MK/2.0.0" "$I"; rc=$?
+# Its intermittent 1 (task-055) was step 1e's SIGPIPE race; init-script-allowlist §17 pins it.
 ok "stamp exits 0" "$rc" 0
 ok "the link now resolves to 2.0.0" "$(readlink "$LINK")" "$MK/2.0.0/scripts"
 ok "…and says what it was" "$(n -cF "(was $MK/1.0.0/scripts)" "$TMP/out")" 1
