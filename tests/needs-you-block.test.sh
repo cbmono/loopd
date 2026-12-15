@@ -384,6 +384,11 @@ ok "the block: one Optional (5): line, the five optional rows after it, ids kept
    "$RC:$(grep -c '^Optional (5):$' <<<"$OB"):$(grep -c '^- #[0-9]* ' <<<"$OPT"):$(grep -c '`[a-z]* [0-9]*`$' <<<"$OPT")" 0:1:5:0
 ok "…every counted row above that line" "$(sed -n '/^Optional (5):$/q;p' <<<"$OB" | grep -c '^- #')" 8
 ok "…and no hidden row anywhere in it" "$(grep -cE 'd-hand|h-live|h-sunk|untried hand-off' <<<"$OB")" 0
+HIDS="$(python3 -c 'import json, sys
+print(" ".join(str(r["id"]) for r in json.load(open(sys.argv[1], encoding="utf-8"))["rows"] if r.get("hidden") is True))' "$O/.loopd/AWAITING.json" 2>/dev/null)"
+ALLT=" $(bash "$R" --instance "$O" --all-line 2>/dev/null | tr -c '0-9\n' ' ' | tr '\n' ' ') "
+hid_in_all=0; for h in $HIDS; do case "$ALLT" in *" ${h#\#} "*) hid_in_all=$((hid_in_all+1)) ;; esac; done
+ok "the all-at-once line names no hidden row's id" "$(wc -w <<<"$HIDS" | tr -d ' '):$hid_in_all" 3:0
 OID="$(sed -n 's/^- #\([0-9]*\) .*\[r-incomplete\].*$/\1/p' <<<"$OPT")"
 ok "row-ids.sh resolve still names an optional row's id" "$(bash "$SC/row-ids.sh" resolve --instance "$O" "$OID" | cut -f3)" /projects/g/tasks/r-incomplete.md
 ok "--rows-only (the reap hash) leaves optional and hidden rows out" "$(bash "$R" --instance "$O" --rows-only | grep -c '^- #'):$(bash "$R" --instance "$O" --rows-only | grep -cE 'r-incomplete|d-hand|h-live')" 8:0
