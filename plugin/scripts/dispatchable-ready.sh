@@ -2,9 +2,9 @@
 # dispatchable-ready.sh — the ONE reader of "which `ready` tasks could step 3 dispatch?"
 #   Usage: dispatchable-ready.sh [--instance DIR] [--first]
 # Prints `/projects/<slug>/tasks/<id>.md` per task: `ready`, outside a done project, kind build
-# (task, else project, else build), no open_questions, every depends_on (a path, or a bare id in
-# the same project) done or cancelled — unresolvable is unmet — then project-paused.sh and
-# task-owner.sh not 1.
+# (task, else project, else build), no open_questions, every depends_on (a path, or a bare id: the
+# same project's `<id>.md`, else its one file named `<id>-…`, by lib/dep-resolve.awk) done or
+# cancelled — unresolvable is unmet — then project-paused.sh and task-owner.sh not 1.
 # Their exit 2 COUNTS: doubt never hides work. Cheapest gates first; `--first` stops at one.
 # Exit 0 answered (maybe empty) · 2 cannot read · 3 usage. The cap is the caller's.
 # Read by tick-delta.sh check and session-banner.sh; verified by tests/tick-delta.test.sh.
@@ -21,6 +21,7 @@ while [ $# -gt 0 ]; do
 done
 root="$(cd "$inst" 2>/dev/null && pwd)" || exit 2
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+RULE="$(cat "$here/lib/dep-resolve.awk")" || exit 2
 
 files=()
 for f in "$root"/projects/*/project.md "$root"/projects/*/tasks/*.md; do
@@ -28,7 +29,7 @@ for f in "$root"/projects/*/project.md "$root"/projects/*/tasks/*.md; do
 done
 [ "${#files[@]}" -gt 0 ] || exit 0
 
-cands="$(awk -v rootlen="${#root}" '
+cands="$(awk -v rootlen="${#root}" "$RULE"'
   function flush() {
     if (cur == "") return
     if (isproj) { pkind[slug] = kd; pst[slug] = st; return }
@@ -92,11 +93,8 @@ cands="$(awk -v rootlen="${#root}" '
       if (nq[p] > 0) continue
       ok = 1; n = split(depsof[p], d, "\t")
       for (i = 2; i <= n; i++) {
-        t = d[i]
-        if (t ~ /^\/?projects\/[^\/]+\/tasks\/[^\/]+\.md$/) { if (substr(t, 1, 1) != "/") t = "/" t }
-        else if (t ~ /^[A-Za-z0-9._-]+$/) { sub(/\.md$/, "", t); t = "/projects/" slugof[p] "/tasks/" t ".md" }
-        else { ok = 0; break }
-        if (!(t in status) || (status[t] != "done" && status[t] != "cancelled")) { ok = 0; break }
+        t = dep_resolve(d[i], slugof[p], status)
+        if (t ~ /^unresolvable / || (status[t] != "done" && status[t] != "cancelled")) { ok = 0; break }
       }
       if (ok) print p
     }

@@ -73,6 +73,9 @@
 #                           design, critique, reclaim, close due, a decision) for it. A `covered` task keeps
 #                           its PR facts and no session fact: this machine cannot list that session.
 #   held-dep <task> <dep> <owner>  (digest) a ready task's `depends_on` names another owner's unfinished task.
+#   held unresolvable <task> <entry> <reason>
+#                           (digest) a ready task's `depends_on` entry dep-resolve.sh cannot resolve (`no task`,
+#                           `ambiguous: <files>`, `not a task path`): it is unmet, so the task is never dispatched.
 #   unresolved-owner <path> a path whose owner task-owner.sh cannot resolve (its exit 2): not `mine`, so nothing
 #                           is owed on it, and `check` is a DELTA naming it in either fingerprint, never IDLE.
 #   stray folder projects/<slug>/
@@ -576,6 +579,7 @@ DESIGN_INPUTS="$(dirname "${BASH_SOURCE[0]}")/design-inputs.sh"
 CKPT="$(dirname "${BASH_SOURCE[0]}")/continue-checkpoint.sh"
 CLOSE_DELAY="$(dirname "${BASH_SOURCE[0]}")/close-delay.sh"
 OGATE="$(dirname "${BASH_SOURCE[0]}")/owner-gate.sh"
+DEPRES="$(dirname "${BASH_SOURCE[0]}")/dep-resolve.sh"
 INPUTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/project-inputs.sh"   # absolute: it runs from the instance root
 # `inputs: later` (project-inputs.sh): 1 WAITING keeps the project's drafts from naming step 2
 # — refine has nothing to do until its files land — and 3 ARRIVED names step 2, which owes
@@ -884,11 +888,13 @@ fingerprint() { # <probe|digest>
     case "$ov" in mine|covered|theirs-live|theirs-absent) ;; *) cause "owner-gate.sh answered no verdict for $1"; return 1 ;; esac
     [ "$ov" = mine ] || [ "$oo" != - ] || printf 'unresolved-owner %s\n' "$1"
   }
-  held_deps() { # <task> <project dir/> -> `held-dep <task> <dep> <owner>` per another owner's unfinished dependency
+  held_deps() { # <task> -> `held-dep <task> <dep> <owner>` per another owner's unfinished dependency, `held unresolvable` per entry dep-resolve.sh cannot resolve
     local e t
     while IFS= read -r e; do
-      case "$e" in ''|*..*) continue ;; /projects/*/tasks/*.md|projects/*/tasks/*.md) t="${e#/}" ;; *[!A-Za-z0-9._-]*) continue ;; *) t="${2#"$inst"/}tasks/${e%.md}.md" ;; esac
-      [ -f "$inst/$t" ] || continue
+      [ -n "$e" ] || continue
+      t="$(bash "$DEPRES" "$1" "$e" 2>"$PERR")" || { cause "dep-resolve.sh could not read ${1#"$inst"/}"; return 1; }
+      case "$t" in unresolvable\ *) printf 'held unresolvable %s %s %s\n' "${1#"$inst"/}" "$(oneline "$e")" "${t#unresolvable }"; continue ;; esac
+      t="${t#/}"
       case "$(sed -n 's/^status:[[:space:]]*\([A-Za-z-]*\).*/\1/p' "$inst/$t" | head -n1)" in done|cancelled) continue ;; esac
       whose "$t" || return 1
       case "$ov" in mine|covered) ;; *) printf 'held-dep %s %s %s\n' "${1#"$inst"/}" "$t" "$oo" ;; esac
@@ -1009,7 +1015,7 @@ fingerprint() { # <probe|digest>
       if [ "$mode" = digest ]; then
         case "${st:-unset}" in
           ready)     nready=1; ready_held "$f" "$d" && step3=1
-                     [ "$(fmcount "$f" depends_on)" = 0 ] || held_deps "$f" "$d" || return 1 ;;
+                     [ "$(fmcount "$f" depends_on)" = 0 ] || held_deps "$f" || return 1 ;;
           in-review) step5=1 ;;
         esac
         # An answered hand-off owes its task a resume (step 4), whatever the status.

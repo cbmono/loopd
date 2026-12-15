@@ -20,15 +20,14 @@ no() { echo "ineligible: $*"; exit 1; }
 deps="$(bash "$HERE/fold-answers.sh" --list "$doc" depends_on 2>/dev/null)" || exit 2
 docs=("$doc" "$proj/project.md"); bad=""
 while IFS= read -r d; do
-  case "$d" in
-    '') continue ;;
-    *..*) bad="${bad:-depends_on $d is not a task path}"; continue ;;
-    /projects/*/tasks/*|projects/*/tasks/*) d="$root/${d#/}" ;;
-    *[!A-Za-z0-9._-]*) bad="${bad:-depends_on $d is not a task path}"; continue ;;
-    *) d="$tasks/$d" ;;
+  [ -n "$d" ] || continue
+  r="$(bash "$HERE/dep-resolve.sh" "$doc" "$d")" || exit 2
+  case "$r" in
+    'unresolvable not a task path') bad="${bad:-depends_on $d is not a task path}" ;;
+    'unresolvable no task') bad="${bad:-depends_on $(basename "$d" .md) is not a task here}" ;;
+    unresolvable\ *) bad="${bad:-depends_on $d is ${r#unresolvable }}" ;;
+    *) docs+=("$root$r") ;;
   esac
-  d="${d%.md}.md"; [ -f "$d" ] || { bad="${bad:-depends_on $(basename "$d" .md) is not a task here}"; continue; }
-  docs+=("$d")
 done <<<"$deps"
 heads="$(awk 'FNR == 1 { on = ($0 == "---"); next } on && $0 == "---" { on = 0 }
   on && /^(status|kind):/ { k = $0; sub(/:.*/, "", k); v = $0; sub(/^[a-z]+:[[:space:]]*/, "", v); sub(/[[:space:]]+#.*$/, "", v)

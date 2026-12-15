@@ -112,6 +112,7 @@ unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/kb-words.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/validate-baseline.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/not-before.sh" || exit 2
+DEP_RESOLVE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)/dep-resolve.sh"
 
 STRICT=0; CHANGED=0; NAMED=(); NAMED_INDEX=0; BASELINE=""; AGAINST=""; WRITE=""; SKIP_MOUNT=0
 usage() { echo "usage: $0 [--strict] [--changed] [--baseline | --against <file>] [<path>...] | --write-baseline [<file>] | --skip-mount [--strict] [<path>...]" >&2; exit 2; }
@@ -668,11 +669,20 @@ while IFS= read -r file; do
     done <<< "$(list_entries "$fm" tasks | grep -oE 'task-[0-9]+' | sort -u || true)"
   fi
 
-  structural="$(refs_for "$fm" 'objective|project|phase|depends_on' '/(objectives|projects|knowledge|agents)/[A-Za-z0-9._/-]+[.]md')"
+  structural="$(refs_for "$fm" 'objective|project|phase|depends_on' '/?(objectives|projects|knowledge|agents)/[A-Za-z0-9._/-]+[.]md')"
   while IFS= read -r ref; do
     [[ -n "$ref" ]] || continue
+    ref="/${ref#/}"
     [[ -e ".$ref" ]] || fail "$rel" "dangling reference: $ref"
   done <<< "$structural"
+
+  if [[ "$type" == Task && "$rel" == projects/*/tasks/*.md ]]; then
+    while IFS= read -r dep; do
+      [[ -n "$dep" && "$dep" != */* ]] || continue
+      got="$(bash "$DEP_RESOLVE" "$file" "$dep")" || continue
+      [[ "$got" != unresolvable\ * ]] || fail "$rel" "depends_on $dep unresolvable: ${got#unresolvable }"
+    done <<< "$(list_entries "$fm" depends_on)"
+  fi
 
   declared="$(refs_for "$fm" 'artifacts' '/projects/[A-Za-z0-9._/-]+[.]md')"
   while IFS= read -r ref; do

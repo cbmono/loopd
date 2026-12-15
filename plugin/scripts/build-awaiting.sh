@@ -376,9 +376,9 @@ mine() { # <task-path>
 held_deps() { # <file> <rel> <title>
   local d t o
   while IFS= read -r d; do
-    case "$d" in ''|*..*) continue ;; /projects/*/tasks/*.md|projects/*/tasks/*.md) t="/${d#/}" ;;
-      *[!A-Za-z0-9._-]*) continue ;; *) t="${2%/tasks/*}/tasks/${d%.md}.md" ;; esac
-    [ -f "$inst$t" ] || continue
+    [ -n "$d" ] || continue
+    t="$(bash "$HERE/dep-resolve.sh" "$1" "$d")" || continue
+    case "$t" in unresolvable\ *) continue ;; esac
     case "$(fmfirst "$inst$t" status)" in done*|cancelled*) continue ;; esac
     o="$( cd "$inst" && bash "$HERE/owner-gate.sh" --offline "${t#/}" 2>/dev/null)" || continue
     case "${o%%$'\t'*}" in mine|covered) continue ;; esac
@@ -843,27 +843,18 @@ fi
 order_rows() { # -> row indexes, one per line, in render order
   local i
   { printf '%s' "$node_lines"
+    for f in "$inst"/projects/*/tasks/*.md; do [ -f "$f" ] && printf 'F\t%s\n' "${f#"$inst"}"; done
     for ((i = 0; i < ${#row_txt[@]}; i++)); do
       printf 'R\t%s\t%s\t%s\n' "$i" "${row_node[$i]}" "${row_sev[$i]}"
     done
-  } | awk -F'\t' '
-    $1 == "N" { slug[$2] = $3; base[$2] = $4; rel[$2] = $5; nodes[++nn] = $2; next }
+  } | awk -F'\t' "$(cat "$HERE/lib/dep-resolve.awk")"'
+    $1 == "F" { files[$2] = 1; next }
+    $1 == "N" { slug[$2] = $3; rel[$2] = $5; node_of[$5] = $2; nodes[++nn] = $2; next }
     $1 == "D" { dep[$2, ++nd[$2]] = $3; next }
     $1 == "R" { r = $2; rnode[r] = $3; rsev[r] = $4; rows[++nr] = r; nrows[$3]++; next }
-    function resolve(d, e,   k, n, hits) {   # edges blocker -> dependent e
-      gsub(/^[ \t]+|[ \t]+$/, "", d)
-      if (d ~ /\//) {
-        if (d !~ /^\//) d = "/" d
-        if (d !~ /\.md$/) d = d ".md"
-        for (k = 1; k <= nn; k++) if (rel[nodes[k]] == d) addedge(nodes[k], e)
-        return
-      }
-      sub(/\.md$/, "", d)
-      if (d == "") return
-      for (k = 1; k <= nn; k++) {
-        n = nodes[k]
-        if (slug[n] == slug[e] && (base[n] == d || index(base[n], d "-") == 1)) addedge(n, e)
-      }
+    function resolve(d, e,   t) {   # edge blocker -> dependent e
+      t = dep_resolve(d, slug[e], files)
+      if (t in node_of) addedge(node_of[t], e)
     }
     function addedge(b, e) { if (!((b, e) in edge)) { edge[b, e] = 1; out[b, ++no[b]] = e } }
     END {

@@ -30,6 +30,7 @@ criteria-close.sh writing files draft tasks through add-task.sh, or writes a do 
 critique-score.sh writing reaches fold-answers.sh, which rewrites task docs
 counts.sh writing writes counts.json, which the pane mod reads
 decision-stamp.sh read-only
+dep-resolve.sh read-only
 dependent-prs.sh writing --record writes a clearance receipt
 deploy-mode.sh read-only
 deprecation-windows.sh read-only

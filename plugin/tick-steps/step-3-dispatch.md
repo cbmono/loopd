@@ -8,6 +8,10 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    task entirely here — those are human-driven; never spawn an agent for them; it has an
    owner row; write no log line for it.
 
+   **Copy every `held unresolvable <task> <entry> <reason>` line of the digest into the
+   tick report verbatim**: that task's `depends_on` entry resolves to no one task, so it is
+   never dispatched until someone fixes the entry.
+
    **One agent per task, and a resume only for that task's next round.** The rule is
    stated once, in `CONVENTIONS.md` → "A subagent works ONE task":
 

@@ -4,7 +4,8 @@
 #   tick-wanted.sh touch  [--instance DIR] [--by <writer>]   (answer.sh; hooks/agent-turn-wake.sh --by agent-turn)
 #   tick-wanted.sh merged [--instance DIR] <task-doc>...      (step 5, per task it moved to `done`)
 # `merged` touches only when a `ready` task that dispatchable-ready.sh lists names one of the
-# tasks in its depends_on (a bundle path, with or without its leading slash, or a bare id in the same project).
+# tasks in its depends_on (a bundle path, with or without its leading slash, or a bare id: the same
+# project's `<id>.md`, else its one file named `<id>-…`), resolved by dep-resolve.sh.
 # The marker is one line, `<ISO UTC> <epoch> <writer>`, in AB_TICK_COST; last writer wins (D8).
 # Exit 0 touched · 1 nothing to touch (no bundle, or no ready task unblocked) · 2 cannot · 3 usage.
 set -uo pipefail
@@ -51,11 +52,10 @@ done
 ready="$(bash "$HERE/dispatchable-ready.sh" --instance "$root")" || exit 2
 while IFS= read -r t; do
   [ -n "$t" ] || continue
-  slug="${t#/projects/}"; slug="${slug%%/*}"
   deps="$(bash "$HERE/fold-answers.sh" --list "$root$t" depends_on 2>/dev/null)" || continue
   while IFS= read -r dep; do
     [ -n "$dep" ] || continue
-    case "$dep" in /projects/*) ;; projects/*) dep="/$dep" ;; *) dep="/projects/$slug/tasks/${dep%.md}.md" ;; esac
+    dep="$(bash "$HERE/dep-resolve.sh" "$root$t" "$dep")" || continue
     for m in "${merged[@]}"; do [ "$dep" = "$m" ] && mark "merge"; done
   done <<<"$deps"
 done <<<"$ready"
