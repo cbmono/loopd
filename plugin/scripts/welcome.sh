@@ -1120,26 +1120,43 @@ PY
 # CHECK 6b2 — bash-edit-diff (AMBIGUOUS — never repaired; banner:no)
 # =========================================================================================
 # Reasoning: docs/operations.md → "The Brief output style".
+# Merge order: https://code.claude.com/docs/en/settings.md#settings-precedence
 check_bash_edit_diff() {
   _warned=0
   local settings="$ROOT/.claude/settings.json" val=""
-  if [ -f "$settings" ] && command -v python3 >/dev/null 2>&1; then
-    val="$(python3 - "$settings" <<'PY' 2>/dev/null
-import json,sys
-try:
-    v=json.load(open(sys.argv[1])).get("bashEditDiffEnabled")
-    print({True:"true",False:"false"}.get(v,"") if isinstance(v,bool) else "")
-except Exception:
-    print("")
+  if ! command -v python3 >/dev/null 2>&1; then
+    good "bash edit diff: not judged (python3 absent)"
+    return 0
+  fi
+  val="$(python3 - "$settings" "$ROOT/.claude/settings.local.json" <<'PY' 2>/dev/null
+import json,os,sys
+out="unset"
+for p in sys.argv[1:]:
+    if not os.path.exists(p):
+        continue
+    try:
+        d=json.load(open(p))
+    except Exception:
+        print("unjudged:"+p+" does not parse as JSON"); sys.exit()
+    if not isinstance(d,dict):
+        print("unjudged:"+p+" is not a JSON object"); sys.exit()
+    if "bashEditDiffEnabled" not in d:
+        continue
+    v=d["bashEditDiffEnabled"]
+    if not isinstance(v,bool):
+        print("unjudged:"+p+" sets bashEditDiffEnabled to neither true nor false"); sys.exit()
+    out=("true:" if v else "false:")+os.path.basename(p)
+print(out)
 PY
 )"
-  fi
   case "$val" in
-    false) good "bash edit diff: off — .claude/settings.json sets bashEditDiffEnabled false" ;;
-    true)  good "bash edit diff: on — a choice of this bundle's own (the seed ships false)" ;;
-    *)
-      warn "bash edit diff: .claude/settings.json sets no bashEditDiffEnabled, so a bundle script's task-doc edits print as diffs in auto mode"
-      hint "add \"bashEditDiffEnabled\": false to $ROOT/.claude/settings.json (/${PLUGIN_NAME}:init's seed merge adds it unless it reports CONFLICT or UNKNOWN)" ;;
+    false:*) good "bash edit diff: off — .claude/${val#false:} sets bashEditDiffEnabled false" ;;
+    true:*)  good "bash edit diff: on — a choice of this bundle's own in .claude/${val#true:} (the seed ships false)" ;;
+    unset)
+      warn "bash edit diff: neither .claude/settings.json nor .claude/settings.local.json sets bashEditDiffEnabled, so a bundle script's task-doc edits print as diffs in auto mode"
+      hint "add \"bashEditDiffEnabled\": false to $settings (/${PLUGIN_NAME}:init's seed merge adds it unless it reports CONFLICT or UNKNOWN)" ;;
+    unjudged:*) note "bash edit diff: not judged — ${val#unjudged:}" ;;
+    *) note "bash edit diff: not judged — the JSON reader gave no answer for $settings" ;;
   esac
   return "$_warned"
 }

@@ -161,6 +161,26 @@ ok "…and the settings were not written"  "$([ "$before" = "$(cat "$B/.claude/s
 ok "the seed's false ⇒ ✓"                 "$(saw "$(edrow "$(checkout "$C")")" '✓ bash edit diff: off')" yes
 E="$TMP/e"; mkinst "$E"; printf '{"bashEditDiffEnabled": true}\n' > "$E/.claude/settings.json"
 ok "an explicit true ⇒ ✓ naming the choice, not ⚠" "$(saw "$(edrow "$(checkout "$E")")" '✓ bash edit diff: on — a choice of this bundle')" yes
+edfn="$(awk '/^(warn|good|note|hint)\(\) /; /^check_bash_edit_diff\(\) \{/{f=1} f{print} f && /^}/{exit}' "$WELCOME")"
+edset() ( # <settings.json body> [<settings.local.json body>]
+  printf '%s\n' "$1" > "$E/.claude/settings.json"; rm -f "$E/.claude/settings.local.json"
+  [ -z "$2" ] || printf '%s\n' "$2" > "$E/.claude/settings.local.json"
+  ROOT="$E"; PLUGIN_NAME=loopd; _B_ON=""; _B_OFF=""; eval "$edfn"; check_bash_edit_diff 2>&1 )
+ON='{"bashEditDiffEnabled": true}'; OFF='{"bashEditDiffEnabled": false}'
+ok "a false only in settings.local.json ⇒ ✓ off, no warning" "$(edset '{}' "$OFF")" \
+  "✓ bash edit diff: off — .claude/settings.local.json sets bashEditDiffEnabled false"
+ok "a local true over the seed's false ⇒ ✓ on, naming the local file" "$(edset "$OFF" "$ON")" \
+  "✓ bash edit diff: on — a choice of this bundle's own in .claude/settings.local.json (the seed ships false)"
+ok "a local false over a true ⇒ ✓ off"    "$(edset "$ON" "$OFF")" \
+  "✓ bash edit diff: off — .claude/settings.local.json sets bashEditDiffEnabled false"
+ok "an unparseable settings.json ⇒ one not-judged note, no hint" "$(edset '{"bashEditDiffEnabled": false' '')" \
+  "    bash edit diff: not judged — $E/.claude/settings.json does not parse as JSON"
+ok "an unparseable settings.local.json ⇒ the same, naming it" "$(edset "$OFF" '{')" \
+  "    bash edit diff: not judged — $E/.claude/settings.local.json does not parse as JSON"
+ok "a non-boolean value ⇒ not judged, no hint to add the key again" "$(edset '{"bashEditDiffEnabled": "false"}' '')" \
+  "    bash edit diff: not judged — $E/.claude/settings.json sets bashEditDiffEnabled to neither true nor false"
+NOPY="$TMP/nopy"; mkdir -p "$NOPY"; ln -s "$(command -v rm)" "$NOPY/rm"
+ok "no python3 ⇒ not judged, no hint"     "$(PATH="$NOPY" edset '{}' '')" "✓ bash edit diff: not judged (python3 absent)"
 
 # =======================================================================================
 echo "== 3. Links, keywords, hand-off text, clean copy and the icon set; CLAUDE.md points here =="
@@ -213,7 +233,7 @@ ok "…and its Output style section is one pointer line" "$(awk '/^### Output st
 
 echo
 total=$((pass + fail))
-ok "exactly 93 assertions ran"            "$total" 93
+ok "exactly 100 assertions ran"           "$total" 100
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"
