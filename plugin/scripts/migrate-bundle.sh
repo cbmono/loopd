@@ -54,6 +54,7 @@
 # Verified by tests/migrate-bundle.test.sh.
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/statusline-cmd.sh" || exit 2
 
 APPLY=0; LAYOUT_ONLY=0
 while [[ $# -gt 0 ]]; do
@@ -177,14 +178,12 @@ ignore_rewrite() { # stdin -> stdout
          -e 's#(^|[/!])\.ai-bridge(/|$)#\1.loopd\2#g'
 }
 
-pin_target() { # <root> — the command the statusline pin should carry; nothing if not ours
-  local cur shim
+pin_target() { # the command the statusline pin should carry (lib/statusline-cmd.sh); nothing if not ours
+  local cur
   cur="$(jq -r '.statusLine.command // empty' "$SETTINGS")"
-  [[ "$cur" =~ ^bash\ .*/\.claude/(ai-bridge|loopd)-statusline\.sh$ ]] || return 0
-  for shim in loopd-statusline.sh "${cur##*/}"; do
-    [[ -f ".claude/$shim" ]] && { printf 'bash %s/.claude/%s' "$1" "$shim"; return 0; }
-  done
-  echo "  HUMAN    the statusline pin names a shim .claude/ does not have — repin it by hand" >&2
+  [[ -n "$(sl_form "$cur")" ]] || return 0
+  [[ -f .claude/loopd-statusline.sh ]] && { printf '%s' "$SL_COMMAND"; return 0; }
+  echo "  HUMAN    the statusline pin needs .claude/loopd-statusline.sh, which .claude/ does not have — repin it by hand" >&2
 }
 
 kb_gitdirs() { # <dir> — the KB mount and every read-only source under it
@@ -238,7 +237,7 @@ rename_step() { # <pending>
   elif [[ -n "$refusal" ]]; then
     echo "  REFUSED  $refusal"; human=$((human+1)); return 0
   fi
-  pin=""; [[ -f "$SETTINGS" ]] && pin="$(pin_target "$root")"
+  pin=""; [[ -f "$SETTINGS" ]] && pin="$(pin_target)"
   cur=""; [[ -n "$pin" ]] && cur="$(jq -r .statusLine.command "$SETTINGS")"
   [[ "$pin" != "$cur" ]] || pin=""
   if [[ $APPLY -eq 0 ]]; then
