@@ -1995,8 +1995,13 @@ bypassPermissions modes when the Bash tool handles file edits — the main sessi
 so every bundle script that edits a task doc printed its diff; only user, flag or policy
 settings turn it on elsewhere. The trade-off: it hides real file edits made through Bash in
 every session of the bundle. The key sits above `worktree`, away from the `$schema` line, so
-the seed merge adds it cleanly; a clean `.json` merge that would repeat a top-level key (a
-human's own `true` higher up) is reported as `CONFLICT` instead, and left untouched. The
+the seed merge adds it cleanly; a clean `.json` merge that would repeat a top-level key the
+bundle's copy does not (a human's own `true` higher up) is reported as `CONFLICT` instead,
+and left untouched, while the seed's own line already in the bundle elsewhere is in sync.
+**Observed 2026-12-16 (owner, auto mode, Claude Code 2.1.346): with `false` only in the
+bundle's `.claude/settings.json`, a running session still printed a scripted task-doc
+edit's diff.** Whether a restart, `settings.local.json` or user settings is needed is
+unverified; the owner keeps the key in `settings.local.json`. The
 `bash-edit-diff` row warns only when the bundle's `.claude/settings.json` lacks the key; an
 explicit `true` is a `✓` naming the choice.
 

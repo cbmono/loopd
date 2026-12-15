@@ -39,8 +39,9 @@
 #     rule, not a question. The `DECIDABLE` table below is one row per class and the rule
 #     that resolves it; `--apply` applies it and reports RESOLVED, naming the rule. A class
 #     not in the table is still a CONFLICT for the human.
-#   · A clean `.json` merge that repeats a top-level key is a CONFLICT: JSON keeps the last
-#     value, so a human's earlier `true` would silently read as the seed's `false`.
+#   · A clean `.json` merge that repeats a top-level key the bundle's copy does not is a
+#     CONFLICT: JSON keeps the last value, so a human's earlier `true` would silently read
+#     as the seed's `false`. A bundle already carrying the seed's line elsewhere is in sync.
 #   · NOTHING WITH CONFLICT MARKERS IS EVER WRITTEN INTO THE BUNDLE TREE. Every copy this
 #     script keeps goes under `.loopd/refresh/<file>.<epoch>` — gitignored, out of the
 #     way of the bundle's own git status — and the report names the path.
@@ -534,15 +535,16 @@ seed_ported() { # <base> <seed> <bundle copy> <seed-relative path>
     }' "$1" "$2" "$3"
 }
 
-json_dup_keys() { # <file> — the top-level keys it repeats, space-separated
+json_dup_keys() { # <file> <baseline> — top-level keys <file> repeats and <baseline> does not
   awk '
+    FNR == 1 { depth = 0; split("", seen) }
     { l = $0; gsub(/"([^"\\]|\\.)*"/, "", l) }
     depth == 1 && match($0, /^[[:space:]]*"([^"\\]|\\.)*"[[:space:]]*:/) {
       k = substr($0, RSTART, RLENGTH); sub(/^[[:space:]]*"/, "", k); sub(/"[[:space:]]*:$/, "", k)
-      if (seen[k]++ == 1) out = out (out == "" ? "" : " ") k
+      if (seen[k]++ == 1) { if (FILENAME == ARGV[2]) had[k] = 1; else dup[++n] = k }
     }
     { o = l; c = l; depth += gsub(/[\[{]/, "", o) - gsub(/[\]}]/, "", c) }
-    END { print out }' "$1"
+    END { for (i = 1; i <= n; i++) if (!(dup[i] in had)) out = out (out == "" ? "" : " ") dup[i]; print out }' "$1" "$2"
 }
 
 report() { printf '  %-9s %s\n' "$1" "$2"; }
@@ -787,14 +789,14 @@ EOF
     continue
   fi
 
-  if [ "$merge_rc" -gt 0 ] && seed_ported "$TMPD/base" "$seed_side" "$cmp_inst" "$rel"; then
-    if [ "$APPLY" -eq 1 ] && [ -f "$BASE_DIR/$rel" ]; then cp "$seed_f" "$BASE_DIR/$rel" 2>/dev/null || true; fi
-    insync=$((insync+1)); continue
-  fi
-
   dupkeys=""
   if [ "$merge_rc" -eq 0 ]; then
-    case "$rel" in *.json) [ -n "$(json_dup_keys "$cmp_inst")" ] || dupkeys="$(json_dup_keys "$TMPD/merged")" ;; esac
+    case "$rel" in *.json) dupkeys="$(json_dup_keys "$TMPD/merged" "$cmp_inst")" ;; esac
+  fi
+
+  if { [ "$merge_rc" -gt 0 ] || [ -n "$dupkeys" ]; } && seed_ported "$TMPD/base" "$seed_side" "$cmp_inst" "$rel"; then
+    if [ "$APPLY" -eq 1 ] && [ -f "$BASE_DIR/$rel" ]; then cp "$seed_f" "$BASE_DIR/$rel" 2>/dev/null || true; fi
+    insync=$((insync+1)); continue
   fi
 
   if [ "$merge_rc" -gt 0 ] || [ -n "$dupkeys" ]; then
@@ -826,7 +828,9 @@ EOF
         detail "the conflicted merge is already kept under $AB_DIR/refresh/"
       else
         cbak="$(keep_aside "$TMPD/merged" "$rel" || true)"
-        [ -z "$cbak" ] || detail "the conflicted merge (with markers) is kept at $cbak"
+        if [ -z "$cbak" ]; then :
+        elif [ -n "$dupkeys" ]; then detail "the merge (no markers; it repeats $dupkeys) is kept at $cbak"
+        else detail "the conflicted merge (with markers) is kept at $cbak"; fi
       fi
     fi
     printf '%s\n' "$rel" >> "$TMPD/conflicts"
