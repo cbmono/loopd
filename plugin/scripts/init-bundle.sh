@@ -910,7 +910,7 @@ fi
 # directly under a top-level `{` on its own line, and a settings.json shaped any other way
 # is reported for the human to edit rather than rewritten by a guess.
 SL_SETTINGS="$TARGET/.claude/settings.json"
-. "$BIN_DIR/lib/statusline-cmd.sh"
+. "$BIN_DIR/lib/statusline-cmd.sh" || { echo "init-bundle: cannot read $BIN_DIR/lib/statusline-cmd.sh" >&2; exit 2; }
 SL_JSON="$(sl_json "$SL_COMMAND")"
 
 # 1d-i. THE MIGRATION, which runs BEFORE `refresh-seeds.sh --apply` (step 5) on purpose: it,
@@ -918,7 +918,7 @@ SL_JSON="$(sl_json "$SL_COMMAND")"
 # list edited next to that line reads as the seed change already ported, never a CONFLICT.
 # It also rewrites an absolute loopd or ai-bridge statusLine to the pinned command. One
 # entry per line or nothing: an edit that cannot be made line by line is reported with the
-# hand edit, and the file is left exactly as it was. No jq, no python3.
+# hand edit, and the file is left exactly as it was. Shell, sed and awk only.
 if [ -f "$SL_SETTINGS" ]; then
   sl_no=""
   sl_found="$(awk '
