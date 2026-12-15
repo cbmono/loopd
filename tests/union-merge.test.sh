@@ -213,7 +213,7 @@ ok "A pushes"                                      "$rc:$(cat "$TMP/err")" "0:"
 bash "$SCRIPTS/push-commit.sh" "$TMP/r11-b" 2>"$TMP/err"; rc=$?
 ok "B pushes after it, exit 0"                     "$rc:$(cat "$TMP/err")" "0:"
 ok "…one .gitattributes: B's equals the remote's"  "$(git --git-dir="$TMP/r11.git" show main:.gitattributes | cmp -s - "$TMP/r11-b/.gitattributes" && echo same)" same
-ok "…only the two files naming the clone's own path stay uncommitted" "$(git -C "$TMP/r11-b" status --porcelain | tr '\n' ' ')|$(grep -c "^  not committed: .claude/settings.json acme.code-workspace (names this clone's own path)$" "$TMP/init-b.out")" "?? .claude/settings.json ?? acme.code-workspace |1"
+ok "…only the file naming the clone's own path stays uncommitted (settings.json names none)" "$(git -C "$TMP/r11-b" status --porcelain | tr '\n' ' ')|$(grep -c "^  not committed: acme.code-workspace (names this clone's own path)$" "$TMP/init-b.out")" "?? acme.code-workspace |1"
 
 echo
 echo "== both unpushed, DIFFERENT files: A fresh; B holds an earlier stamp's untracked lines (r13) or a committed hand-written one (r14) =="

@@ -41,6 +41,7 @@ prov,instdir,alias	plugin/scripts/init-bundle.sh
 prov	plugin/scripts/kb-migrate.sh
 prov	plugin/scripts/kb-sync.sh
 instdir	plugin/scripts/link-repos.sh
+fname	plugin/scripts/lib/statusline-cmd.sh
 prov	plugin/scripts/merge-permit.sh
 bundle	plugin/scripts/migrate-bundle.sh	3
 prov	plugin/scripts/papercuts.sh
@@ -140,6 +141,7 @@ prov	tests/seed-promoted-rules.test.sh
 prov	tests/seed-script-paths.test.sh
 prov	tests/seed-size.test.sh
 prov,instdir,frozen	tests/session-banner.test.sh
+instdir,fname	tests/settings-migration.test.sh
 prov	tests/shared-bundle-sync.test.sh
 prov,instdir	tests/snapshot.test.sh
 prov,instdir,frozen	tests/stall-counter.test.sh
