@@ -81,7 +81,7 @@
 # at WARN (SCHEMA.md, "A `source:` is a durable URL").
 #
 # `artifacts:` WARNS rather than fails: a research task legitimately declares a
-# deliverable before it is written.
+# deliverable before it is written. So does a `not_before:` that is not a YYYY-MM-DD date.
 #
 # Two task files in one project sharing a `task-NNN` number WARN: `add-task.sh` on two
 # clones at once can each take the next number, and renaming one is a human's call.
@@ -111,6 +111,7 @@ unset CDPATH
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/kb-words.sh" || exit 2
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/validate-baseline.sh" || exit 2
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/not-before.sh" || exit 2
 
 STRICT=0; CHANGED=0; NAMED=(); NAMED_INDEX=0; BASELINE=""; AGAINST=""; WRITE=""; SKIP_MOUNT=0
 usage() { echo "usage: $0 [--strict] [--changed] [--baseline | --against <file>] [<path>...] | --write-baseline [<file>] | --skip-mount [--strict] [<path>...]" >&2; exit 2; }
@@ -615,6 +616,8 @@ while IFS= read -r file; do
     if [[ "$n" -gt $RESULT_MAX_LINES ]]; then
       warn "$rel" "# Result is $n lines; $AB_CONVENTIONS → \"Write less\" caps it at $RESULT_MAX_LINES — the reasoning belongs in '# Notes'"
     fi
+    nbrc=0; nb="$(not_before "$file")" || nbrc=$?
+    [[ $nbrc -ne 2 ]] || warn "$rel" "not_before: '$nb' is not a YYYY-MM-DD date, so the Needs-you row ignores it ($AB_SCHEMA, 'not_before:')"
 
     # `open_caveats` holds a TERMINAL write only — `done`/`cancelled`. Any other status
     # with a caveat outstanding is the normal working state and stays silent.

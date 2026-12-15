@@ -434,6 +434,13 @@ def state_cell(st):
     g = GLYPH.get(st)
     return ("%s %s" % (g, LABEL[st])) if g else st
 
+def task_state(t):
+    """A task's State cell: `⏳ Waiting until <date>` while the snapshot's not_before holds it."""
+    nb = t.get("not_before")
+    if isinstance(nb, str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}", nb):
+        return "⏳ Waiting until %s" % nb
+    return state_cell(str(t.get("status") or ""))
+
 PENDING = ("draft", "ready", "blocked")
 RUNNING = ("in-progress", "in-review", "review")
 TERMINAL = ("done", "cancelled")
@@ -2618,7 +2625,7 @@ def render_table():
                      % (e(task_handle(p, tid)), e(t.get("title"))))
             o.append("</div></div></td>")
             o.append('<td><span class="state %s">%s</span></td>'
-                     % (TONE.get(st, ""), e(state_cell(st))))
+                     % (TONE.get(st, ""), e(task_state(t))))
             deps = [str(d) for d in tolist(t.get("depends_on"))]
             if deps:
                 # Show the short id, the same form the Task column shows, and copy the

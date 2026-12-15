@@ -27,7 +27,8 @@
           "deferred": {"$comment": "true on a row a grant defers"},
           "link": {"$comment": "the pull request a merge or held row names"},
           "hash": {"$comment": "fold-answers.sh's hash of each open Q<n> block, part of the row key"},
-          "handoff": {"$comment": "a do row's hand-off: sentence (as build-awaiting.sh built it), text (the agent's line), file, question, repo, owner, known, prs"}
+          "handoff": {"$comment": "a do row's hand-off: sentence (as build-awaiting.sh built it), text (the agent's line), file, question, repo, owner, known, prs"},
+          "optional": {"$comment": "true on a row nothing waits on: rendered after one Optional (n): line, no reply token, left out of every count"}
         }
       }
     }

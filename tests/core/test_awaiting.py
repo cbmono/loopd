@@ -168,6 +168,28 @@ def test_the_shown_block_adds_the_extra_item_and_drops_the_answered_row() -> Non
     assert (extra in rendered.split("\n"), extra in shown.split("\n")) == (False, True)
 
 
+def test_a_flagged_row_renders_after_one_optional_line_with_no_reply() -> None:
+    rows = [
+        row(1, "prom", reply="prom 1"),
+        row(2, "prom", reply="prom 2"),
+        row(3, "prom", optional=True),
+    ]
+    code, out = awaiting.render(rows, VERBS)
+    assert code == 0
+    assert out.split("\n")[-3:] == ["Optional (1):", "- #3 ✅ **prom** — [T](/t.md) · refined", ""]
+    assert "`prom 1 2`" in out and "recommendations: `prom 1 2`" in out
+    assert awaiting.token(rows[2]) is None
+
+
+def test_every_row_optional_prints_the_group_and_exit_0() -> None:
+    raw = {"id": 4, "verb": "do", "text": "👉 **do** — [R](/r.md) · start it", "optional": True}
+    assert awaiting.validate({"rows": [raw]}, schema()) == []
+    assert awaiting.render(awaiting.rows_of({"rows": [raw]}), VERBS) == (
+        0,
+        f"{awaiting.HEADING}\nOptional (1):\n- #4 👉 **do** — [R](/r.md) · start it\n",
+    )
+
+
 def test_no_row_renders_the_nothing_line_and_exit_1() -> None:
     assert awaiting.render([], VERBS) == (1, "Nothing needs you.\n")
 
