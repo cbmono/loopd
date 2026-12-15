@@ -142,6 +142,15 @@ D="$TMP/d2"; mk "$D"; rm -f "$D/$AB_LEDGER"
 ok "no log.md ⇒ the time is unknown"       "$(plain "$D" | sed 's/.*· //')" "last tick ?"
 D="$TMP/d3"; mk "$D"; printf '# Log\n\nnothing yet\n' > "$D/$AB_LEDGER"
 ok "a log with no TICK line ⇒ unknown"     "$(plain "$D" | sed 's/.*· //')" "last tick ?"
+D="$TMP/d3p"; mk "$D"; mkdir -p "$D/$AB_TICK_COST"
+printf '2026-09-14T08:00:00Z stage: idle rc=0\nIDLE: x\n' > "$D/$AB_TICK_COST/last-pass"
+EP2="$(date -j -u -f '%Y-%m-%dT%H:%M:%SZ' 2026-09-14T08:00:00Z '+%s' 2>/dev/null)" || EP2=""
+if [ -n "$EP2" ]; then HM2="$(date -r "$EP2" '+%H:%M')"; else HM2="$(date -d 2026-09-14T08:00:00Z '+%H:%M' 2>/dev/null)"; fi
+ok "a quiet pass newer than the ledger: last-pass's stamp is the last tick" \
+   "$(plain "$D" | sed 's/.*· //')|$(printf '2026-09-01T00:00:00Z stage: idle rc=0\n' > "$D/$AB_TICK_COST/last-pass"; plain "$D" | sed 's/.*· //')" \
+   "last tick $HM2|last tick $HM"
+printf '2026-09-14T08:00:00Z stage: idle rc=2\n' > "$D/$AB_TICK_COST/last-pass"
+ok "…a failing pass's stamp is not" "$(plain "$D" | sed 's/.*· //')" "last tick $HM"
 D="$TMP/d3s"; mk "$D"; mkdir -p "$D/$AB_LEDGER_DIR"
 printf '* TICK 2026-09-12T07:00:00Z by cbmono close: older, in the last file read\n' > "$D/$AB_LEDGER_DIR/2026-09.md"
 ok "mixed bundle: the newest TICK across files, not the last file's last" \

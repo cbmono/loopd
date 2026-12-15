@@ -115,6 +115,7 @@ tick_ledger_read "$root" --all | awk -v known="$work/known" "$AWK_LIB"'
     rest = $0; sub(/^\* TICK [^ ]+ /, "", rest); sub(/^by [^ ]+ /, "", rest)
     idle = (rest ~ /^idle/) ? "true" : "false"
     id = (idle == "true" && $NF ~ /^tick-[0-9A-Za-z-]+$/) ? $NF : ""
+    if (idle == "true" && match($0, /\(tick-delta\) · tick-[0-9A-Za-z-]+/)) { t = substr($0, RSTART, RLENGTH); sub(/.* /, "", t); printf "{\"k\":\"lid\",\"id\":%s}\n", q(t) }
     printf "{\"k\":\"tick\",\"month\":%s,\"idle\":%s,\"tokens\":%s,\"id\":%s,\"login\":%s}\n", q(substr($3, 1, 7)), idle,
       measured($0) ? val($0, "tokens") : "null", q(id), q($5)
     s = $0
@@ -226,7 +227,8 @@ if [ -e "$root/$AB_TICK_COST/ticks.tsv" ]; then
   [ -r "$root/$AB_TICK_COST/ticks.tsv" ] || die 2 "cannot read $AB_TICK_COST/ticks.tsv — METRICS.json not written, previous file kept"
   awk "$AWK_LIB"'
     function num(s) { return s ~ /^[0-9]+$/ ? s : "null" }
-    NF >= 4 && $1 ~ /^tick-/ { printf "{\"k\":\"cost\",\"id\":%s,\"tokens\":%s}\n", q($1), num($2) }' FS='\t' "$root/$AB_TICK_COST/ticks.tsv" >> "$rec" \
+    NF >= 4 && $1 ~ /^tick-/ { printf "{\"k\":\"cost\",\"id\":%s,\"tokens\":%s}\n", q($1), num($2) }
+    NF >= 7 && $1 ~ /^tick-/ && $7 == "idle" && $2 == "0" { printf "{\"k\":\"pass\",\"id\":%s,\"month\":%s}\n", q($1), q(substr($5, 1, 7)) }' FS='\t' "$root/$AB_TICK_COST/ticks.tsv" >> "$rec" \
     || die 2 "cannot read $AB_TICK_COST/ticks.tsv"
 fi
 
@@ -316,7 +318,10 @@ def prsource: split("/") | "\(.[-3])-pr-\(.[-1])";
 def prref: split("/") | "\(.[-4])/\(.[-3])#\(.[-1])";
 def gh($s; f): {source: "gh", stale: $s} + f;
 
-recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $disp
+recs("s") as $s | recs("tick") as $lticks | recs("t") as $tasks | recs("d") as $disp
+| (recs("lid") | map({key: .id, value: true}) | keyed) as $LID
+| ($lticks + (recs("pass") | map(select($LID[.id] == null)) | unique_by(.id)
+    | map({k: "tick", month, idle: true, tokens: null, id, login: null}))) as $ticks
 | recs("c") as $cites | recs("a") as $ans | recs("proj") as $proj | recs("store") as $store
 | (recs("holds")[0].names // []) as $marks
 | (recs("hist")[0].state // "unknown" | split(" ")) as $H
@@ -331,7 +336,7 @@ recs("s") as $s | recs("tick") as $ticks | recs("t") as $tasks | recs("d") as $d
 | def tickcost($l): ($l | map(select(.id != null and (.id as $i | $CT | has($i))))) as $j
     | {ticks: ($j | length), measured: ($j | map(select($CT[.id] != null)) | length),
        unknown: ($j | map(select($CT[.id] == null)) | length), tokens: ($j | map($CT[.id] // empty) | total)};
-  ($opens + ($ticks | map(select(.idle and .id != null)))) as $ltk
+  ($opens + ($lticks | map(select(.idle and .id != null)))) as $ltk
 | (if $self != "" then [$self] else $ltk | map(select(.id as $i | $CT | has($i))) | map(.login) | unique end) as $mine
 | ($cites | map({key: .source, value: .kept}) | keyed) as $C
 | (if ($s | map(.ticks_measured) | add // 0) == 0 then null else ($s | map(.tick_tokens // 0) | add) end) as $sup

@@ -110,12 +110,12 @@ fi
 lock=free
 [ -f "$root/$AB_LOCK" ] && lock=held
 
-# --- last tick: the newest `* TICK` timestamp in the ledger's window ----------------------
+# --- last tick: the newest `* TICK` timestamp in the ledger's window or the last pass -------
 # NOT `.tick-state`: tick-delta.sh refuses to stamp it while any task is in-progress, so it
 # is guaranteed stale exactly while `in progress` is non-zero. An `open:` line counts — a tick
 # that started and has not closed is still the last tick.
 last="$UNKNOWN"
-ts="$(tick_ledger_read "$root" 2>/dev/null \
+ts="$({ tick_ledger_read "$root" 2>/dev/null; sed -nE '1s/^([0-9TZ:-]+) stage: (reap rc=[01]|acquire rc=1|idle rc=0|spawn rc=0)$/* TICK \1/p' "$root/$AB_TICK_COST/last-pass" 2>/dev/null; } \
       | awk '/^\* TICK [0-9][0-9][0-9][0-9]-[0-9][0-9]-/ { if ($3 > t) t = $3 } END { print t }')"
 if [ -n "$ts" ]; then
   # The stamp is UTC and the reader is not. BSD first — it needs `-u` on the PARSE and a

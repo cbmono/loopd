@@ -195,7 +195,8 @@ tick counting as oversight. Its rows, each with its population:
   `ticks_without_row`: this clone's ledger ticks with no row (before the writer, or a lock
   freed without `tick-reap.sh`). This clone is `ownerGithubUser`, else the logins of its
   joined ticks; with neither it is `null`. Another login's ticks are excluded.
-* **`idle_tick_spend`.** Covers the ledger's `idle` lines. `tokens_measured` sums only the
+* **`idle_tick_spend`.** Covers the ledger's `idle` lines and the idle passes `dispatch-pass.sh` records only in
+  `ticks.tsv` (column 7 `idle`, tokens 0, an id no ledger idle line names), as `tick-phases.sh` counts them. `tokens_measured` sums only the
   idle ticks measured: a tick-cost row's tokens first, else the idle line's usage.
   `unmeasured_share` is the share with neither, and those ticks are unknown, never zero.
   `tick_cost` is the idle ticks' tick-cost join alone, shaped as `pm_ticks`.

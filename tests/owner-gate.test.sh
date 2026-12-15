@@ -126,6 +126,27 @@ loc '"coverOwners": [ "example-user-008" ]'
 ok "coverOwners opens their task while they are absent" "$(w "$TB" projects/theirs/tasks/task-002-c.md)" 0
 loc
 
+echo "== two clones: an idle --pass on a shared ledger keeps its owner live (D282) =="
+S="$TMP/scripts"; mkdir -p "$S/lib"; SC="$REPO/plugin/scripts"
+cp "$SC/tick-idle.sh" "$SC/bundle-paths.sh" "$S/"; cp "$SC/lib/tick-cost.sh" "$SC/lib/tick-ledger.sh" "$SC/lib/bounded-git.sh" "$SC/lib/union-merge.sh" "$S/lib/"
+for f in session-sweep prune-state; do printf '#!/usr/bin/env bash\n' > "$S/$f.sh"; done
+printf '#!/usr/bin/env bash\necho %s\n' "$THEM" > "$S/decision-stamp.sh"
+printf '#!/usr/bin/env bash\np="${!#}"; git add -- "$p" && git -c user.email=t@example.com -c user.name=T commit -qm "$2" -- "$p"\n' > "$S/commit-as.sh"
+cat > "$S/tick-delta.sh" <<'EOF'
+#!/usr/bin/env bash
+case " $* " in *" --idle "*) echo "* TICK 2026-12-09T12:40:00Z by $HB_BY idle — fingerprint unchanged (tick-delta)" >> "$3/.loopd/log/2026-12.md"
+  echo "idle: 2026-12-09T12:40:00Z — commit .loopd/log/2026-12.md" ;; esac
+EOF
+ledger "* TICK 2026-12-09T11:00:00Z by $THEM idle — fingerprint unchanged (tick-delta)"
+GIT clone -q "$O" "$TMP/peer"; echo "* TICK 2026-12-09T11:50:00Z by $ME close: x" >> "$TMP/peer/$AB_LEDGER_DIR/2026-12.md"
+GIT -C "$TMP/peer" commit -qam peer; GIT -C "$TMP/peer" push -q origin main; GIT -C "$B" fetch -q origin
+LATER=$((NOW + 2400))
+ok "their last line 100 minutes old: theirs-absent" "$(OWNER_GATE_NOW=$LATER bash "$OG" --instance "$A" "$TB" 2>/dev/null | cut -f1)" theirs-absent
+HB_BY="$THEM" TICK_IDLE_NOW=$LATER bash "$S/tick-idle.sh" --instance "$B" --pass >/dev/null 2>&1
+ok "…their clone's quiet pass pushes one tracked line, and they read theirs-live" \
+  "$(GIT -C "$O" show main:"$AB_LEDGER_DIR/2026-12.md" | grep -c '12:40:00Z by') $(OWNER_GATE_NOW=$LATER bash "$OG" --instance "$A" "$TB" 2>/dev/null | cut -f1)" "1 theirs-live"
+ledger "* TICK 2026-12-09T10:30:00Z by $THEM idle — fingerprint unchanged (tick-delta)"
+
 echo "== every unknown reads theirs-live =="
 ok "the same 90-minute line reads theirs-absent while the ledger is readable" "$(v "$TB")" "theirs-absent $THEM"
 GIT -C "$A" config --unset-all remote.origin.fetch

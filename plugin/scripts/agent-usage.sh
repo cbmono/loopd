@@ -6,7 +6,7 @@
 # `usage UNKNOWN` dispatch line once a detached session's numbers exist (session-usage.sh
 # supplies them, `--cached`/`--errors`/`--by` appended after the fixed three — this file
 # still reads no transcript); `series` prints the monthly
-# figures from every ledger shard's TICK pairs and the task docs' dispatch lines, closed projects'
+# figures from every ledger shard's TICK pairs, AB_TICK_COST/ticks.tsv's idle passes and the task docs' dispatch lines, closed projects'
 # from git history (lib/closed-tasks.sh, or `--closed-dir` a caller already filled) — no `gh`, no
 # transcript. Denominated in TOKENS: no money anywhere, ever.
 # Exit: 0 done, 1 refused (already written), 2 cannot answer, 3 usage.
@@ -155,6 +155,7 @@ case "$cmd" in
       closed_tasks "$inst" "$closed" >/dev/null || die2 "cannot copy closed projects' task docs from git history"
     fi
     { tick_ledger_read "$inst" --all || exit 2
+      awk -F'\t' 'NF >= 7 && $1 ~ /^tick-/ && $7 == "idle" && $2 == "0" { print "\001PASS", $1, $5 }' "$inst/$AB_TICK_COST/ticks.tsv" 2>/dev/null
       for f in "$inst"/projects/*/tasks/*.md "$closed"/*/tasks/*.md; do [ -e "$f" ] || continue; cat "$f" || exit 2; done
     } | awk '
       function val(s, k,   r) {
@@ -173,12 +174,14 @@ case "$cmd" in
       # Whichever marker comes FIRST decides the line — the same rule tick-delta.sh
       # closes by. A close summary is free prose and may quote the other word.
       $0 ~ /^\* TICK [0-9][0-9][0-9][0-9]-[0-9][0-9]-/ {
+        if (match($0, /\(tick-delta\) · tick-[0-9A-Za-z-]+/)) { t = substr($0, RSTART, RLENGTH); sub(/.* /, "", t); lid[t] = 1 }
         o = index($0, " open: "); c = index($0, " close: ")
         if (o == 0 || (c > 0 && c < o)) {
           m = substr($3, 1, 7); tick[m]++; tickm[m] += acc("t", m, $0); seen[m] = 1
         }
         next
       }
+      $1 == "\001PASS" && NF == 3 && !($2 in lid) { lid[$2] = 1; m = substr($3, 1, 7); tick[m]++; seen[m] = 1; next }
       $0 ~ /^\* DISPATCH [0-9][0-9][0-9][0-9]-[0-9][0-9]-/ {
         m = substr($3, 1, 7); disp[m]++; dispm[m] += acc("d", m, $0); seen[m] = 1
       }

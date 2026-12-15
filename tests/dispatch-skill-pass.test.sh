@@ -35,6 +35,8 @@ for row in 'stage: reap rc=0' 'stage: reap rc=1' 'stage: reap rc=2' 'stage: acqu
            'stage: idle rc=0' 'stage: idle rc=2' 'stage: spawn rc=0' 'stage: spawn rc=1'; do
   ok "…an action row for \`$row\`" "$(grep -c "^| \`$row" "$PASS" | tr -d ' ')" 1
 done
+ok "…and empty output ends the pass with no reply" "$(has "$PASS" '**Empty output ⇒ end the pass and reply with nothing.**')" yes
+ok "…and the launcher's once wait stays quiet" "$(has "$SKILL" 'A wait that printed nothing: print nothing.')" yes
 ok "reap 1 arms the extra fire"                   "$(has "$PASS" 'a `tick-wanted` line arms the extra fire')" yes
 ok "…as a dispatch-pass wanted one-shot"          "$(has "$PASS" '`prompt` = `/loopd:dispatch-pass <gap> wanted`, not recurring')" yes
 ok "acquire 2 goes to the human"                  "$(has "$PASS" "to the human, and stop")" yes
