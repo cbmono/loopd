@@ -919,6 +919,27 @@ SL_JSON="$(sl_json "$SL_COMMAND")"
 # It also rewrites an absolute loopd or ai-bridge statusLine to the pinned command. One
 # entry per line or nothing: an edit that cannot be made line by line is reported with the
 # hand edit, and the file is left exactly as it was. Shell, sed and awk only.
+sl_json_ok() { # <file> -> 0 when its brackets balance outside strings and no comma is missing or dangling
+  awk '
+    {
+      for (j = 1; j <= length($0); j++) {
+        c = substr($0, j, 1)
+        if (str) { if (c == "\\") j++; else if (c == "\"") str = 0; continue }
+        if (c == "\"") str = 1
+        else if (c == "{" || c == "[") st[++d] = c
+        else if (c == "}" || c == "]") { if (d < 1 || st[d] != (c == "}" ? "{" : "[")) bad = 1; d-- }
+      }
+      if (str) bad = 1
+      t = $0; sub(/^[[:space:]]+/, "", t); sub(/[[:space:]]+$/, "", t)
+      if (t == "") next
+      f = substr(t, 1, 1)
+      if (p == "," && (f == "]" || f == "}")) bad = 1
+      if (p != "" && p != "," && p != "{" && p != "[" && p != ":" && f != "]" && f != "}") bad = 1
+      p = substr(t, length(t), 1)
+    }
+    END { exit (bad || d != 0 || p != "}") }' "$1"
+}
+
 if [ -f "$SL_SETTINGS" ]; then
   sl_no=""
   sl_found="$(awk '
@@ -951,23 +972,25 @@ if [ -f "$SL_SETTINGS" ]; then
           match(s, /^[[:space:]]*"command"[[:space:]]*:[[:space:]]*"/); pre = substr(s, 1, RLENGTH)
           match(s, /"[[:space:]]*,?[[:space:]]*$/); s = pre ENVIRON["SLV"] substr(s, RSTART)
         }
+        if (s ~ /"mcp__claude-in-chrome(__\*)?"/) chrome = 1
         if (inallow && s ~ /^[[:space:]]*\][[:space:]]*,?[[:space:]]*$/) {
           inallow = 0
           if (tail && last) sub(/,[[:space:]]*$/, "", out[last])
         } else if (inallow && s ~ /^[[:space:]]*"mcp__claude-in-chrome(__\*)?"[[:space:]]*,?[[:space:]]*$/) {
           if (s !~ /,[[:space:]]*$/) tail = 1
           continue
+        } else if (inallow && s ~ /^[[:space:]]*$/) {
         } else if (inallow) {
-          if (s ~ /"mcp__claude-in-chrome(__\*)?"/) odd = 1
+          if (s !~ /^[[:space:]]*"([^"\\]|\\.)*"[[:space:]]*,?[[:space:]]*$/) odd = 1
           tail = 0; last = n + 1
         } else if (s ~ /^[[:space:]]*"allow"[[:space:]]*:[[:space:]]*\[[[:space:]]*$/) {
           inallow = 1; last = 0; tail = 0
-        } else if (s ~ /"mcp__claude-in-chrome(__\*)?"/ && s ~ /"allow"/) {
-          odd = 1
+        } else if (s ~ /"allow"[[:space:]]*:/) {
+          other = 1
         }
         out[++n] = s
       }
-      if (odd || inallow) exit 3
+      if (odd || inallow || (other && chrome)) exit 3
       for (i = 1; i <= n; i++) print out[i]
     }' "$SL_SETTINGS" > "$sl_tmp" 2>/dev/null || sl_rc=$?
   sl_grant='^[[:space:]]*"mcp__claude-in-chrome(__\*)?"[[:space:]]*,?[[:space:]]*$'
@@ -980,7 +1003,8 @@ if [ -f "$SL_SETTINGS" ]; then
     echo "        \"$SL_JSON\"" >&2
   elif [ "$sl_out" -eq "$sl_in" ] && [ -z "$sl_no" ]; then
     rm -f "$sl_tmp"
-  elif [ -s "$sl_tmp" ] && [ "$(wc -l < "$sl_tmp")" -ge "$(($(wc -l < "$SL_SETTINGS") - sl_in + sl_out))" ]; then
+  elif [ -s "$sl_tmp" ] && [ "$(wc -l < "$sl_tmp")" -ge "$(($(wc -l < "$SL_SETTINGS") - sl_in + sl_out))" ] \
+       && sl_json_ok "$sl_tmp"; then
     mv "$sl_tmp" "$SL_SETTINGS"
     sl_what=""
     [ "$sl_out" -eq "$sl_in" ] || sl_what="removed the Claude for Chrome allow (a deliberate grant goes in .claude/settings.local.json)"
@@ -988,7 +1012,10 @@ if [ -f "$SL_SETTINGS" ]; then
     echo "  migrated .claude/settings.json: $sl_what"
   else
     rm -f "$sl_tmp"
-    echo "  warn  .claude/settings.json not migrated: could not rewrite $SL_SETTINGS." >&2
+    echo "  warn  .claude/settings.json not migrated: the edited copy did not check out as JSON, so nothing was changed." >&2
+    echo "        By hand: take \"mcp__claude-in-chrome__*\" or \"mcp__claude-in-chrome\" out of permissions.allow" >&2
+    echo "        (a deliberate grant goes in .claude/settings.local.json), and set a loopd statusLine.command to:" >&2
+    echo "        \"$SL_JSON\"" >&2
   fi
 fi
 

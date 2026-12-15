@@ -135,6 +135,25 @@ ok "a one-line statusLine: byte-unchanged, and warned" "$(cksum < "$B/$SET")/$(s
 ok "…the warn quotes the command to set"       "$(said "$SL_JSON")" yes
 
 echo
+echo "-- 5b. QA round 1 shapes: an allow closed on its last element, a blank line, invalid JSON"
+B="$TMP/b11"; fresh "$B"
+printf '{\n  "statusLine": {"type": "command", "command": "mine"},\n  "permissions": {\n    "allow": [\n      "Bash(x)"],\n    "deny": [\n      "mcp__claude-in-chrome__*"\n    ]\n  }\n}\n' > "$B/$SET"
+SUM="$(cksum < "$B/$SET")"; stamp "$B"
+ok "allow closed on its last element: byte-unchanged" "$(cksum < "$B/$SET")" "$SUM"
+ok "…the Claude for Chrome deny rule is still there" "$(grep -c '"mcp__claude-in-chrome__\*"' "$B/$SET" | tr -d ' ')" 1
+ok "…no removal reported, and a warn instead" "$(said 'migrated .claude/settings.json')/$(said 'not migrated')" no/yes
+B="$TMP/b12"; fresh "$B"
+old_settings "$B/$SET" "/usr/local/bin/mine.sh" '      "Bash(x)",' '' '      "mcp__claude-in-chrome__*"'
+stamp "$B"
+ok "a blank line before a trailing grant: the result parses" "$(parses "$B/$SET")" yes
+ok "…and the allow is exactly what the human had" "$(allow "$B/$SET")" "Bash(x)"
+B="$TMP/b13"; fresh "$B"
+printf '{\n  "statusLine": {"type": "command", "command": "mine"},\n  "permissions": {\n    "allow": [\n      "mcp__claude-in-chrome__*",\n      "Bash(x)"\n    ]\n  },\n  "outputStyle": "Brief",\n}\n' > "$B/$SET"
+SUM="$(cksum < "$B/$SET")"; stamp "$B"
+ok "an edit that would not be JSON is never written" "$(cksum < "$B/$SET")" "$SUM"
+ok "…and the warn says why, with the hand edit" "$(said 'did not check out as JSON')/$(said 'deliberate grant goes in .claude/settings.local.json')" yes/yes
+
+echo
 echo "-- 6. jq-free and python-free: it runs with both broken on PATH"
 NOPY="$TMP/nopy"; mkdir -p "$NOPY"
 for t in jq python3 python; do printf '#!/bin/sh\necho "%s ran" >> "%s/ran"\nexit 1\n' "$t" "$TMP" > "$NOPY/$t"; chmod +x "$NOPY/$t"; done
