@@ -151,15 +151,16 @@ ok "the seed settings set bashEditDiffEnabled false" "$(jq -r '.bashEditDiffEnab
 ok "…on the line above worktree, away from \$schema" "$(awk '/"bashEditDiffEnabled"/{getline; print; exit}' "$SETTINGS")" '  "worktree": {'
 ok "bash-edit-diff is a row in CHECKS, ambiguous, off the banner path" "$(bash "$WELCOME" check --list | awk -F'\t' '$1=="bash-edit-diff"{print $2"|"$3}')" "ambiguous|no"
 ok "…with no fix function (never repaired)" "$(grep -c '^fix_bash_edit_diff()' "$WELCOME" | tr -d ' ')" 0
-edrow() { awk '/^(✓|⚠) .*bash edit diff:/{print; exit}' <<<"$(checkout "$1")"; }
-edhint() { awk 'f{print; exit} /^(✓|⚠) .*bash edit diff:/{f=1}' <<<"$(checkout "$1")"; }
-out="$(edrow "$B")"
+edrow() { awk '/^(✓|⚠) .*bash edit diff:/{print; exit}' <<<"$1"; }
+edhint() { awk 'f{print; exit} /^(✓|⚠) .*bash edit diff:/{f=1}' <<<"$1"; }
+oB="$(checkout "$B")"
+out="$(edrow "$oB")"
 ok "no key ⇒ ⚠"                           "$(saw "$out" '⚠ ')" yes
-ok "…with one hint naming the key and the file" "$(saw "$(edhint "$B")" "↳ add \"bashEditDiffEnabled\": false to $B/.claude/settings.json")" yes
+ok "…with one hint naming the key and the file" "$(saw "$(edhint "$oB")" "↳ add \"bashEditDiffEnabled\": false to $B/.claude/settings.json")" yes
 ok "…and the settings were not written"  "$([ "$before" = "$(cat "$B/.claude/settings.json")" ] && echo yes || echo no)" yes
-ok "the seed's false ⇒ ✓"                 "$(saw "$(edrow "$C")" '✓ bash edit diff: off')" yes
+ok "the seed's false ⇒ ✓"                 "$(saw "$(edrow "$(checkout "$C")")" '✓ bash edit diff: off')" yes
 E="$TMP/e"; mkinst "$E"; printf '{"bashEditDiffEnabled": true}\n' > "$E/.claude/settings.json"
-ok "an explicit true ⇒ ✓ naming the choice, not ⚠" "$(saw "$(edrow "$E")" '✓ bash edit diff: on — a choice of this bundle')" yes
+ok "an explicit true ⇒ ✓ naming the choice, not ⚠" "$(saw "$(edrow "$(checkout "$E")")" '✓ bash edit diff: on — a choice of this bundle')" yes
 
 # =======================================================================================
 echo "== 3. Links, keywords, hand-off text, clean copy and the icon set; CLAUDE.md points here =="
