@@ -291,7 +291,7 @@ target_repo: <org>/<repo>             # BUILD only: inherits project default if 
 objective: /objectives/<slug>.md
 phase: /projects/<slug>/phases/<n>-<slug>.md          # optional, links task to its phase
 depends_on:                           # optional
-  - "/projects/<slug>/tasks/<id>.md"   # or a bare id (`task-060`): this project's `<id>.md`, else its ONE file named `<id>-…`; none or several is an error
+  - "/projects/<slug>/tasks/<id>.md"   # or a bare <id>: its <id>.md, else its ONE <id>-* file
 acceptance_criteria:                  # PM fills/expands during refine
   - "<testable outcome>"
 worktree: /abs/path/to/worktree        # optional, BUILD only. MACHINE-READ by the WorktreeCreate hook.
