@@ -78,6 +78,15 @@ ok "the board shows it"                    "$(grep -oE 'refactor backlog</dt><dd
 ok "AWAITING.md was rebuilt"               "$([ -s "$INST/$AB_AWAITING" ] && echo yes || echo no)" yes
 ok "…and does not show it"                 "$(grep -ci 'backlog' "$INST/$AB_AWAITING")" 0
 
+echo "== a ready research task held by not_before: waiting, with its date (loopd-core task-060)"
+mkdir -p "$INST/projects/later/tasks"
+printf -- '---\ntype: Project\ntitle: Later one\nkind: research\nstatus: active\n---\n' > "$INST/projects/later/project.md"
+printf -- '---\ntype: Task\ntitle: Later work\nstatus: ready\nnot_before: 2026-12-23\n---\n' > "$INST/projects/later/tasks/task-001.md"
+P4="$TMP/later.html"; CHECKPOINT_TODAY=2026-12-15 render "$P4"
+ok "before the date: its State cell reads Waiting until the date" "$(grep -c '⏳ Waiting until 2026-12-23' "$P4")" 1
+CHECKPOINT_TODAY=2026-12-23 render "$P4"
+ok "…on the date: Ready again, no waiting cell" "$(grep -c 'Waiting until' "$P4")" 0
+
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

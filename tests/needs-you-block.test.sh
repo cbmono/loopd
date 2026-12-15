@@ -230,6 +230,14 @@ ok "the renderer's row ids and reply tokens are NEEDS_PARITY's" \
 ok "…and its all-at-once line, backticks off" "$(sed -n 's/^\(All items at once.*\)$/\1/p' <<<"$BLK" | tr -d '`')" \
    "$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["all"])' "$NP")"
 
+NO="$(sed -n 's/^const NEEDS_OPTIONAL = //p' "$REPO/plugin/hooks/tests/pane.test.ts")"
+cp "$NYB/optional.md" "$P/.loopd/AWAITING.md"; ( cd "$P" && bash "$SC/write-snapshot.sh" --quiet )
+ok "optional.md: the snapshot's items and need_you are NEEDS_OPTIONAL's, the Optional rows in neither" "$(python3 -c '
+import json,sys; s=json.load(open(sys.argv[1])); p=json.loads(sys.argv[2])
+print("yes" if s["awaiting_items"] == p["awaiting_items"] and s["counts"]["need_you"] == p["need_you"] else "no")' "$P/.loopd/SNAPSHOT.json" "$NO")" yes
+ok "…and its block is NEEDS_OPTIONAL's rendered, links made bundle-relative" \
+   "$(bash "$R" --instance "$P" | sed "s|$P/projects/|/projects/|g")" "$(python3 -c 'import json,sys; sys.stdout.write(json.loads(sys.argv[1])["rendered"].rstrip("\n"))' "$NO")"
+
 echo "== the contract fixture: one page, the same bytes on every surface; core.render on prints rendered =="
 J="$B/.loopd/AWAITING.json"
 stored() { python3 -c 'import json, sys; sys.stdout.write(json.load(open(sys.argv[1], encoding="utf-8"))["rendered"])' "$1"; }
@@ -376,6 +384,10 @@ ok "row-ids.sh resolve still names an optional row's id" "$(bash "$SC/row-ids.sh
 ok "--rows-only (the reap hash) leaves optional rows out" "$(bash "$R" --instance "$O" --rows-only | grep -c '^- #'):$(bash "$R" --instance "$O" --rows-only | grep -c 'r-incomplete')" 10:0
 ok "AWAITING.json: optional: true on exactly those six rows" "$(python3 -c 'import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8")); print(sum(1 for r in d["rows"] if r.get("optional") is True), len(d["rows"]))' "$O/.loopd/AWAITING.json")" "6 16"
+if py="$("$SC/loopd-python" --no-write 2>/dev/null)"; then
+  ok "the core renders those rows to the same block, the Optional group included" \
+     "$("$py" -I "$REPO/plugin/core" --instance "$O" render 2>&1 | cmp -s - <(python3 -c 'import json, sys; sys.stdout.write(json.load(open(sys.argv[1], encoding="utf-8"))["rendered"])' "$O/.loopd/AWAITING.json") && echo same || echo differ)" same
+else echo "  SKIP  the core parity case (no Python 3.15: plugin/scripts/loopd-python exit 3)"; fi
 ( cd "$O" && bash "$SC/write-snapshot.sh" --quiet )
 ok "the snapshot's need_you and per-project items (the badges) leave them out" "$(python3 -c 'import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8")); print(d["counts"]["need_you"], sorted({i["slug"] for i in d["awaiting_items"]}), sum(1 for i in d["awaiting_items"] if i["task"] in ("r-incomplete", "h-live")))' "$O/.loopd/SNAPSHOT.json")" "10 ['b', 'g'] 0"

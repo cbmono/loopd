@@ -167,6 +167,7 @@ ok "a dependency on their unfinished task is a held-dep line" "$(n "^held-dep pr
 ok "check reads IDLE when their project holds the only owed work" "$(run)" "rc:0 IDLE: finger"
 : > "$TMP/aw.md"; bash "$S/build-awaiting.sh" --instance "$A" --out "$TMP/aw.md" >/dev/null 2>&1
 ok "the board (AWAITING.md) holds a waits row for the held dependency" "$(grep -c "⏸ \*\*waits\*\*.*waits on \[task-003-up\](/projects/pd/tasks/task-003-up.md), $THEM's unfinished task" "$TMP/aw.md" | tr -d ' ')" 1
+ok "…and it counts: above any ## Optional heading (loopd-core task-060)" "$(awk '/^## Optional/ { o = 1 } /\*\*waits\*\*/ { print (o ? "optional" : "counted"); exit }' "$TMP/aw.md")" counted
 : > "$A/$AB_SNAPSHOT"; ( cd "$A" && bash "$S/write-snapshot.sh" --quiet >/dev/null 2>&1 )
 ok "the board's snapshot still names their project and tasks, not mine" \
    "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); p=[x for x in d["projects"] if x["slug"]=="pd"][0]; print(p["mine"], len(p["tasks"]))' "$A/$AB_SNAPSHOT" 2>&1)" "False 3"

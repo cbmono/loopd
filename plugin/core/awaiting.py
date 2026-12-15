@@ -13,6 +13,7 @@ PAGE = Path(".loopd/AWAITING.json")
 SCHEMA = Path(__file__).with_name("awaiting.schema.json")
 HEADING = "\u2139\ufe0f **Needs you:**"
 NOTHING = "Nothing needs you.\n"
+OPTIONAL = "Optional ({}):"
 ALL_AT_ONCE = "All items at once, with the recommendations: "
 REPLY_VERBS = ("ok", "appr", "ans", "q", "prom", "prm", "mrg", "cncl", "del")
 INVALID = 3
@@ -67,6 +68,7 @@ class Row:
     link: str | None = None
     hash: str | None = None
     handoff: Handoff | None = None
+    optional: bool = False
 
 
 def check(value: object, schema: Mapping[str, object], where: str) -> list[str]:
@@ -148,6 +150,7 @@ def rows_of(doc: Mapping[str, object]) -> list[Row]:
                 link=text_of(raw, "link"),
                 hash=text_of(raw, "hash"),
                 handoff=handoff_of(raw.get("handoff")),
+                optional=raw.get("optional") is True,
             )
         )
     return rows
@@ -177,7 +180,7 @@ def trailer(row: Row) -> str:
 
 def token(row: Row) -> str | None:
     """build-awaiting.sh's all_tok: the row's verb in the all-at-once line, or none."""
-    if row.deferred:
+    if row.deferred or row.optional:
         return None
     judged = trailer(row) + (f"\n{row.note}" if row.note else "")
     if WARNED.search(judged):
@@ -269,21 +272,31 @@ def body(row: Row, verbs: Collection[str]) -> str:
     return row.text.replace(row.handoff.sentence, sentence(row.handoff, verbs), 1)
 
 
+def lines_of(row: Row, verbs: Collection[str]) -> list[str]:
+    reply = f" `{row.reply}`" if row.reply and not row.optional else ""
+    note = None if row.verb in FOLDED else row.note
+    return [f"- #{row.id} {body(row, verbs)}{reply}"] + [x for x in (row.command, note) if x]
+
+
 def render(rows: Sequence[Row], verbs: Collection[str]) -> tuple[int, str]:
     if not rows:
         return 1, NOTHING
+    counted = [row for row in rows if not row.optional]
+    optional = [row for row in rows if row.optional]
     out = [HEADING]
     shared: list[tuple[str, int]] = []
-    for row in rows:
-        out.append(f"- #{row.id} {body(row, verbs)}" + (f" `{row.reply}`" if row.reply else ""))
-        note = None if row.verb in FOLDED else row.note
-        out += [extra for extra in (row.command, note) if extra]
+    for row in counted:
+        out += lines_of(row, verbs)
         if row.reply and not row.deferred:
             shared.append((row.reply.split(" ", 1)[0], row.id))
     out += [f"`{ranged(name, ids)}`" for name, ids in grouped(shared).items() if len(ids) >= 2]
-    line = all_at_once(rows)
+    line = all_at_once(counted)
     if line is not None:
         out.append(f"{ALL_AT_ONCE}`{line}`")
+    if optional:
+        out.append(OPTIONAL.format(len(optional)))
+        for row in optional:
+            out += lines_of(row, verbs)
     return 0, "".join(f"{entry}\n" for entry in out)
 
 

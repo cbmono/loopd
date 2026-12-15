@@ -118,6 +118,7 @@ printf '# Awaiting you\n' > "$B/$AB_AWAITING"; printf '# SCHEMA\n' > "$B/$AB_SCH
 awaiting() { bash "$SC/build-awaiting.sh" --instance "$B" >/dev/null 2>&1; grep -cF "agent-sessions.sh forget . $SD" "$B/$AB_AWAITING"; }
 ok "AWAITING.md carries a do row with the forget command" "$(awaiting)" 1
 ok "…and that row recommends no unblock" "$(grep -F "forget . $SD" "$B/$AB_AWAITING" | grep -c unblock)" 0
+ok "…and it counts: above any ## Optional heading (loopd-core task-060)" "$(awk -v p="forget . $SD" '/^## Optional/ { o = 1 } index($0, p) { print (o ? "optional" : "counted"); exit }' "$B/$AB_AWAITING")" counted
 ok "forget, from the bundle root, drops the record" "$(cd "$B" && bash "$SESS" forget . "$SD")" "forgot $SD"
 ok "…so it reads under the current profile again: gone" "$(bash "$SESS" --profile-of "$T/task-004-d.md" state "$SD")" gone
 ok "…and the row is gone" "$(awaiting)" 0
