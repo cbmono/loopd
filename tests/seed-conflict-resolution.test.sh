@@ -43,6 +43,7 @@ for f in init-bundle.sh refresh-seeds.sh validate-bundle.sh welcome.sh build-kb-
          bundle-paths.sh; do
   cp "$REPO/plugin/scripts/$f" "$TPL/plugin/scripts/"
 done
+mkdir -p "$TPL/plugin/scripts/lib" && cp "$REPO/plugin/scripts/lib/statusline-cmd.sh" "$TPL/plugin/scripts/lib/"
 cp -R "$REPO/plugin/seed" "$TPL/plugin/seed"
 cp "$REPO/plugin/RETIRED_ROLES" "$TPL/plugin/"
 cp -R "$REPO/plugin/hooks" "$TPL/plugin/hooks"

@@ -323,6 +323,7 @@ assert "…touching neither file"            "$([[ -f log.md && "$(cat "$AB_LEDG
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null LOOPD_KB_TIMEOUT=3
 SCRIPTS="$HERE/../plugin/scripts"
+. "$SCRIPTS/lib/statusline-cmd.sh"
 OLD="$TMP/old-scripts"; cp -R "$SCRIPTS" "$OLD"
 sed -i.bak 's|^AB_DIR=".loopd"$|AB_DIR=".ai-bridge"|' "$OLD/bundle-paths.sh"
 assert "the old copy really resolves .ai-bridge" "$([[ "$(bash "$OLD/bundle-paths.sh" AB_DIR)" == .ai-bridge ]] && echo 0 || echo 1)"
@@ -339,6 +340,7 @@ mk_rename() { # <dir> — a 3.x bundle: tracked state, derived state, a stale pi
   printf '{ "org": "x", "knowledge": { "repo": "%s", "path": "knowledge", "ref": "main" } }\n' "$KBBARE" > instance.config.json
   echo '# Schema' > .ai-bridge/SCHEMA.md; echo '# Log' > .ai-bridge/log.md
   printf '#!/usr/bin/env bash\nexit 0\n' > .claude/ai-bridge-statusline.sh
+  printf '#!/usr/bin/env bash\nexit 0\n' > .claude/loopd-statusline.sh
   cat > .claude/settings.json <<JSON
 {
   "statusLine": { "type": "command", "command": "bash $STALE/.claude/ai-bridge-statusline.sh", "refreshInterval": 5000 },
@@ -374,7 +376,7 @@ BEFORE="$(treesum)"; RD="$(bash "$MIGRATE" 2>&1)"
 assert "a dry run wrote nothing"                "$([[ "$BEFORE" == "$(treesum)" ]] && echo 0 || echo 1)"
 assert "it names the directory move"            "$(grep -q 'WOULD MOVE .ai-bridge -> .loopd' <<<"$RD" && echo 0 || echo 1)"
 assert "it names every ignore-line rewrite"     "$([[ "$(printf '%s\n' "$RD" | grep -c 'WOULD REWRITE .gitignore:')" == "$GI_REFS" ]] && echo 0 || echo 1)"
-assert "it names the pin rewrite, whole path"   "$(grep -qF "WOULD REPIN  .claude/settings.json: bash $STALE/.claude/ai-bridge-statusline.sh -> bash $R/.claude/ai-bridge-statusline.sh" <<<"$RD" && echo 0 || echo 1)"
+assert "it names the pin rewrite, to the pinned form" "$(grep -qF "WOULD REPIN  .claude/settings.json: bash $STALE/.claude/ai-bridge-statusline.sh -> $SL_COMMAND" <<<"$RD" && echo 0 || echo 1)"
 assert "it says how the KB mount is handled"    "$(grep -q 'WOULD KEEP  .ai-bridge/kb.git' <<<"$RD" && grep -qF "WOULD SET   .loopd/kb.git core.worktree $STALE/ -> $R" <<<"$RD" && echo 0 || echo 1)"
 
 echo "== --apply: ignores first, then the move, then the mount and one commit =="
@@ -386,8 +388,8 @@ assert "the derived files are still ignored"    "$(git check-ignore -q .loopd/AW
 assert "a human's own ignore line stayed"       "$(grep -qx 'node_modules/' .gitignore && echo 0 || echo 1)"
 assert ".ai-bridge/ is gone, .loopd/ holds it"  "$([[ ! -e .ai-bridge && -f .loopd/SCHEMA.md && -f .loopd/AWAITING.md ]] && echo 0 || echo 1)"
 assert "git followed the move"                  "$(grep -qx init <<<"$(git log --follow --format=%s -- .loopd/SCHEMA.md)" && echo 0 || echo 1)"
-assert "the pin names the whole new path"       "$([[ "$(jq -r .statusLine.command .claude/settings.json)" == "bash $R/.claude/ai-bridge-statusline.sh" ]] && echo 0 || echo 1)"
-assert "…and that path exists"                  "$([[ -f "$(jq -r .statusLine.command .claude/settings.json | cut -d' ' -f2-)" ]] && echo 0 || echo 1)"
+assert "the pin is the one lib/statusline-cmd.sh pins" "$([[ "$(jq -r .statusLine.command .claude/settings.json)" == "$SL_COMMAND" ]] && echo 0 || echo 1)"
+assert "…naming no absolute path, and its shim exists" "$([[ "$(jq -r .statusLine.command .claude/settings.json)" != *"$R"* && -f .claude/loopd-statusline.sh ]] && echo 0 || echo 1)"
 assert "nothing else in settings.json moved"    "$([[ "$(jq -S 'del(.statusLine.command)' .claude/settings.json)" == "$SET_BEFORE" ]] && echo 0 || echo 1)"
 assert ".loopd/kb.git exists"                   "$([[ -d .loopd/kb.git ]] && echo 0 || echo 1)"
 assert "its core.worktree names the new root"   "$([[ "$(git --git-dir=.loopd/kb.git config core.worktree)" == "$R" ]] && echo 0 || echo 1)"
@@ -617,7 +619,8 @@ MI="$(cd "$W" && bash "$MUT/migrate-bundle.sh" 2>&1)"
 assert "mutant: the import reads human (created by An Importer), a value on disk" "$(grep -q -- '-> human (created by An Importer)' <<<"$(line "$MI" findings/imported)" && echo 0 || echo 1)"
 
 echo "== provenance: without commit-as.sh there is no role list, so nothing is machine =="
-mkdir -p "$TMP/lonely" && cp "$MIGRATE" "$HERE/../plugin/scripts/bundle-paths.sh" "$TMP/lonely/"
+mkdir -p "$TMP/lonely/lib" && cp "$MIGRATE" "$HERE/../plugin/scripts/bundle-paths.sh" "$TMP/lonely/" \
+  && cp "$HERE/../plugin/scripts/lib/statusline-cmd.sh" "$TMP/lonely/lib/"
 LD="$(bash "$TMP/lonely/migrate-bundle.sh" 2>&1)"
 assert "every document git can name falls to human, the rest to nothing" "$(grep -qx 'provenance: 0 machine, 0 mixed, 10 human; 1 unknowable, skipped with no value written.' <<<"$LD" && echo 0 || echo 1)"
 

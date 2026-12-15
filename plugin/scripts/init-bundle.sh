@@ -899,24 +899,135 @@ fi
 # already has is SHADOWED here for every session opened in this bundle. Shadowed, not
 # changed — their file is untouched — but they are told, by name, rather than finding out.
 #
-# The command is written as an ABSOLUTE path to a seeded shim and not to the plugin: a
-# `statusLine` command gets no `${CLAUDE_PLUGIN_ROOT}` expansion, and a version-scoped
-# cache path rots on the next plugin update. The shim resolves the plugin at run time.
+# The command points at a seeded shim and not at the plugin: a `statusLine` command gets
+# no `${CLAUDE_PLUGIN_ROOT}` expansion, and a version-scoped cache path rots on the next
+# plugin update. The shim resolves the plugin at run time. The command itself is the one
+# `lib/statusline-cmd.sh` pins, and it holds NO absolute path: this file is tracked, so a
+# second clone, another machine or a /tmp bundle would run a path that is missing or
+# somebody else's. It finds the bundle from the statusLine's own stdin.
 #
 # The insert is jq-free (nothing in this plugin may need jq) and FAILS CLOSED: it goes in
 # directly under a top-level `{` on its own line, and a settings.json shaped any other way
 # is reported for the human to edit rather than rewritten by a guess.
 SL_SETTINGS="$TARGET/.claude/settings.json"
-SL_SHIM="$TARGET/.claude/loopd-statusline.sh"
+. "$BIN_DIR/lib/statusline-cmd.sh" || { echo "init-bundle: cannot read $BIN_DIR/lib/statusline-cmd.sh" >&2; exit 2; }
+SL_JSON="$(sl_json "$SL_COMMAND")"
+
+# 1d-i. THE MIGRATION, which runs BEFORE `refresh-seeds.sh --apply` (step 5) on purpose: it,
+# not the 3-way merge, takes the Claude for Chrome allow out of an older bundle, so an allow
+# list edited next to that line reads as the seed change already ported, never a CONFLICT.
+# It also rewrites an absolute loopd or ai-bridge statusLine to the pinned command. One
+# entry per line or nothing: an edit that cannot be made line by line is reported with the
+# hand edit, and the file is left exactly as it was. Shell, sed and awk only.
+sl_json_ok() { # <file> -> 0 when its brackets balance outside strings and no comma is missing or dangling
+  awk '
+    {
+      for (j = 1; j <= length($0); j++) {
+        c = substr($0, j, 1)
+        if (str) { if (c == "\\") j++; else if (c == "\"") str = 0; continue }
+        if (c == "\"") str = 1
+        else if (c == "{" || c == "[") st[++d] = c
+        else if (c == "}" || c == "]") { if (d < 1 || st[d] != (c == "}" ? "{" : "[")) bad = 1; d-- }
+      }
+      if (str) bad = 1
+      t = $0; sub(/^[[:space:]]+/, "", t); sub(/[[:space:]]+$/, "", t)
+      if (t == "") next
+      f = substr(t, 1, 1)
+      if (p == "," && (f == "]" || f == "}")) bad = 1
+      if (p != "" && p != "," && p != "{" && p != "[" && p != ":" && f != "]" && f != "}") bad = 1
+      p = substr(t, length(t), 1)
+    }
+    END { exit (bad || d != 0 || p != "}") }' "$1"
+}
+
+if [ -f "$SL_SETTINGS" ]; then
+  sl_no=""
+  sl_found="$(awk '
+    /^[[:space:]]*"statusLine"[[:space:]]*:[[:space:]]*\{[[:space:]]*$/ { sl = 1; next }
+    sl && /^[[:space:]]*\}/ { sl = 0 }
+    sl && /^[[:space:]]*"command"[[:space:]]*:[[:space:]]*".*"[[:space:]]*,?[[:space:]]*$/ {
+      v = $0
+      sub(/^[[:space:]]*"command"[[:space:]]*:[[:space:]]*"/, "", v)
+      sub(/"[[:space:]]*,?[[:space:]]*$/, "", v)
+      print NR " " v; exit
+    }' "$SL_SETTINGS")"
+  if [ -n "$sl_found" ] \
+     && [ "$(sl_form "$(sed 's/\\\(.\)/\1/g' <<<"${sl_found#* }")")" = old ]; then
+    sl_no="${sl_found%% *}"
+  fi
+  sl_odd=no
+  if [ -z "$sl_no" ] && [ "$(sl_form "$(sed 's/\\\(.\)/\1/g' <<<"${sl_found#* }")")" != new ] \
+     && grep -Eq '"bash [^"]*/\.claude/(ai-bridge|loopd)-statusline\.sh"' "$SL_SETTINGS"; then
+    sl_odd=yes
+  fi
+  sl_tmp="$SL_SETTINGS.migrate.$$"
+  sl_rc=0
+  SLNO="$sl_no" SLV="$SL_JSON" awk '
+    { L[NR] = $0 }
+    END {
+      n = 0; inallow = 0; last = 0; tail = 0; odd = 0
+      for (i = 1; i <= NR; i++) {
+        s = L[i]
+        if (i == ENVIRON["SLNO"] + 0) {
+          match(s, /^[[:space:]]*"command"[[:space:]]*:[[:space:]]*"/); pre = substr(s, 1, RLENGTH)
+          match(s, /"[[:space:]]*,?[[:space:]]*$/); s = pre ENVIRON["SLV"] substr(s, RSTART)
+        }
+        if (s ~ /"mcp__claude-in-chrome(__\*)?"/) chrome = 1
+        if (inallow && s ~ /^[[:space:]]*\][[:space:]]*,?[[:space:]]*$/) {
+          inallow = 0
+          if (tail && last) sub(/,[[:space:]]*$/, "", out[last])
+        } else if (inallow && s ~ /^[[:space:]]*"mcp__claude-in-chrome(__\*)?"[[:space:]]*,?[[:space:]]*$/) {
+          if (s !~ /,[[:space:]]*$/) tail = 1
+          continue
+        } else if (inallow && s ~ /^[[:space:]]*$/) {
+        } else if (inallow) {
+          if (s !~ /^[[:space:]]*"([^"\\]|\\.)*"[[:space:]]*,?[[:space:]]*$/) odd = 1
+          tail = 0; last = n + 1
+        } else if (s ~ /^[[:space:]]*"allow"[[:space:]]*:[[:space:]]*\[[[:space:]]*$/) {
+          inallow = 1; last = 0; tail = 0
+        } else if (s ~ /"allow"[[:space:]]*:/) {
+          other = 1
+        }
+        out[++n] = s
+      }
+      if (odd || inallow || (other && chrome)) exit 3
+      for (i = 1; i <= n; i++) print out[i]
+    }' "$SL_SETTINGS" > "$sl_tmp" 2>/dev/null || sl_rc=$?
+  sl_grant='^[[:space:]]*"mcp__claude-in-chrome(__\*)?"[[:space:]]*,?[[:space:]]*$'
+  sl_in="$(grep -Ec "$sl_grant" "$SL_SETTINGS" || true)"; sl_out="$(grep -Ec "$sl_grant" "$sl_tmp" || true)"
+  if [ "$sl_rc" -ne 0 ] || [ "$sl_odd" = yes ]; then
+    rm -f "$sl_tmp"
+    echo "  warn  .claude/settings.json not migrated: it does not hold one entry per line, so nothing was changed." >&2
+    echo "        By hand: take \"mcp__claude-in-chrome__*\" or \"mcp__claude-in-chrome\" out of permissions.allow" >&2
+    echo "        (a deliberate grant goes in .claude/settings.local.json), and set a loopd statusLine.command to:" >&2
+    echo "        \"$SL_JSON\"" >&2
+  elif [ "$sl_out" -eq "$sl_in" ] && [ -z "$sl_no" ]; then
+    rm -f "$sl_tmp"
+  elif [ -s "$sl_tmp" ] && [ "$(wc -l < "$sl_tmp")" -ge "$(($(wc -l < "$SL_SETTINGS") - sl_in + sl_out))" ] \
+       && sl_json_ok "$sl_tmp"; then
+    mv "$sl_tmp" "$SL_SETTINGS"
+    sl_what=""
+    [ "$sl_out" -eq "$sl_in" ] || sl_what="removed the Claude for Chrome allow (a deliberate grant goes in .claude/settings.local.json)"
+    [ -z "$sl_no" ] || sl_what="${sl_what:+$sl_what; }statusLine.command no longer names an absolute path"
+    echo "  migrated .claude/settings.json: $sl_what"
+  else
+    rm -f "$sl_tmp"
+    echo "  warn  .claude/settings.json not migrated: the edited copy did not check out as JSON, so nothing was changed." >&2
+    echo "        By hand: take \"mcp__claude-in-chrome__*\" or \"mcp__claude-in-chrome\" out of permissions.allow" >&2
+    echo "        (a deliberate grant goes in .claude/settings.local.json), and set a loopd statusLine.command to:" >&2
+    echo "        \"$SL_JSON\"" >&2
+  fi
+fi
+
 if [ ! -f "$SL_SETTINGS" ]; then
   echo "  skip  statusLine (no $SL_SETTINGS to write it into)"
 elif grep -q '"statusLine"' "$SL_SETTINGS"; then
   echo "  keep  statusLine (this bundle's .claude/settings.json already has one)"
 elif [ "$(sed -n '/[^[:space:]]/{p;q;}' "$SL_SETTINGS")" != "{" ]; then
   echo "  warn  statusLine not installed: $SL_SETTINGS does not open with a bare \`{\`." >&2
-  echo "        Add it by hand: \"statusLine\": {\"type\": \"command\", \"command\": \"bash $SL_SHIM\", \"refreshInterval\": 5000}" >&2
+  echo "        Add it by hand: \"statusLine\": {\"type\": \"command\", \"command\": \"$SL_JSON\", \"refreshInterval\": 5000}" >&2
 else
-  sl_cmd="$(printf '%s' "bash $SL_SHIM" | sed 's/["\\]/\\&/g')"
+  sl_cmd="$SL_JSON"
   sl_tmp="$SL_SETTINGS.statusline.$$"
   # `refreshInterval`, not triggers: the documented update events go quiet exactly while a
   # coordinator waits on background subagents, which is the dispatch loop in its steady state.

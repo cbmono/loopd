@@ -434,13 +434,15 @@ permitted (forms included) — the loop already self-merges, so carving
 out the browser would be inconsistent. Under `gated`, ask first. Read-only navigation and
 screenshots need no permission either way.
 
-Permissions are pre-wired so nothing stalls: Claude Code's tool permissions sit
-*underneath* a project's `autonomy`, and left prompting a background agent would stall on
-a prompt nobody is watching — the task would read as hung rather than blocked. So
-`plugin/seed/.claude/settings.json` allows `mcp__claude-in-chrome__*` and every instance picks
-it up through the symlink. From there the extension's **per-site permissions** are the
-boundary that actually holds, so restrict there. To restore prompts, shadow the rule with
-`ask` in the instance's `.claude/settings.local.json`.
+Claude Code's tool permissions sit *underneath* a project's `autonomy`. The tracked
+`plugin/seed/.claude/settings.json` grants **no** Claude for Chrome tool: an allow there
+reached every session started in the bundle, the tick included, with no prompt, which made
+"browser writes ask first" an instruction rather than a permission (loopd-core/task-056).
+Every loopd session runs in auto mode, so an unmatched browser call is decided by auto
+mode's classifier, and a worktree role agent never loaded the bundle's permissions anyway.
+A re-stamp takes the old wildcard out of an existing bundle and says so in one line. A
+deliberate grant goes in the instance's gitignored `.claude/settings.local.json`. The
+extension's **per-site permissions** stay the boundary that actually holds, so restrict there.
 
 Agent-facing rules: [`SCHEMA.md` → "Browser access"](../plugin/seed/SCHEMA.md).
 

@@ -76,6 +76,7 @@ mkdir -p "$TPL/plugin/scripts"
 cp -R "$TPL_SRC/plugin/scripts/init-bundle.sh" "$TPL_SRC/plugin/scripts/refresh-seeds.sh" \
       "$TPL_SRC/plugin/scripts/validate-bundle.sh" "$TPL_SRC/plugin/scripts/bundle-paths.sh" \
       "$TPL/plugin/scripts/"
+mkdir -p "$TPL/plugin/scripts/lib" && cp "$TPL_SRC/plugin/scripts/lib/statusline-cmd.sh" "$TPL/plugin/scripts/lib/"
 cp -R "$TPL_SRC/plugin/seed" "$TPL/plugin/seed"
 # VERSION lives INSIDE plugin/ for the root derivation; the root copy is the mirror the
 # repo keeps for its docs and for check-template-version.sh.
@@ -330,6 +331,7 @@ cp -R "$TPL_SRC/plugin/seed" "$MTPL/seed"
 cp "$TPL_SRC/plugin/scripts/init-bundle.sh" "$TPL_SRC/plugin/scripts/refresh-seeds.sh" \
    "$TPL_SRC/plugin/scripts/validate-bundle.sh" "$TPL_SRC/plugin/scripts/bundle-paths.sh" \
    "$MTPL/plugin/scripts/"
+mkdir -p "$MTPL/plugin/scripts/lib" && cp "$TPL_SRC/plugin/scripts/lib/statusline-cmd.sh" "$MTPL/plugin/scripts/lib/"
 cp "$TPL_SRC/VERSION" "$MTPL/plugin/VERSION"
 cp "$TPL_SRC/VERSION" "$MTPL/VERSION"
 printf '# Index\nline A\nline B\n'        > "$MTPL/seed/index.md"
@@ -376,6 +378,7 @@ cp -R "$TPL_SRC/plugin/seed" "$CTPL/plugin/seed"
 cp "$TPL_SRC/plugin/scripts/init-bundle.sh" "$TPL_SRC/plugin/scripts/refresh-seeds.sh" \
    "$TPL_SRC/plugin/scripts/validate-bundle.sh" "$TPL_SRC/plugin/scripts/bundle-paths.sh" \
    "$CTPL/plugin/scripts/"
+mkdir -p "$CTPL/plugin/scripts/lib" && cp "$TPL_SRC/plugin/scripts/lib/statusline-cmd.sh" "$CTPL/plugin/scripts/lib/"
 cp "$TPL_SRC/VERSION" "$CTPL/plugin/VERSION"
 cp "$TPL_SRC/VERSION" "$CTPL/VERSION"
 printf '# Index\nline A\nline B\n'        > "$CTPL/plugin/seed/index.md"
@@ -591,7 +594,7 @@ assert "…and the merged file parses as JSON" \
   "$(yes_if python3 -m json.tool "$SET/.claude/settings.json")"
 set_json() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print("\n".join(d["permissions"]["allow"]) if sys.argv[2]=="allow" else d.get("statusLine",{}).get("command",""))' "$SET/.claude/settings.json" "$1"; }
 assert "…the new allow rule reached the bundle"  "$(yes_if grep -qxF "$NEW_RULE" <<<"$(set_json allow)")"
-assert "…the bundle's own statusLine was kept"   "$(has 'loopd-statusline.sh$' "$(set_json statusLine)")"
+assert "…the bundle's own statusLine was kept"   "$(. "$TPL_SRC/plugin/scripts/lib/statusline-cmd.sh" && [[ "$(set_json statusLine)" == "$SL_COMMAND" ]] && echo 0 || echo 1)"
 assert "…with no conflict marker written"        "$(hasnt '<<<<<<<' "$(cat "$SET/.claude/settings.json")")"
 
 echo

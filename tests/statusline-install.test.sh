@@ -9,8 +9,8 @@
 # any machine that already has a `statusLine` — which is the owner's own machine.
 #
 # THE PROPERTIES:
-#   1. A FRESH STAMP gets the key, as valid JSON, with a `refreshInterval` and a command
-#      pointing at the seeded shim inside the bundle.
+#   1. A FRESH STAMP gets the key, as valid JSON, with a `refreshInterval` and the one
+#      pinned command, which reaches the seeded shim through the bundle root on its stdin.
 #   2. AN ALREADY-STAMPED BUNDLE gets it too — the seed copy is copy-if-absent, so a
 #      re-stamp is the ONLY path by which an existing bundle can ever receive it.
 #   3. AN EXISTING `statusLine` IS NOT REPLACED, silently or otherwise.
@@ -18,6 +18,8 @@
 #      stamp SAYS that the project key shadows it. Shadowing is not the same as clobbering,
 #      and a human who is not told cannot tell the difference.
 #   5. THE SHIM RESOLVES THE PLUGIN AT RUN TIME and degrades to silence when it cannot.
+#   6. THE COMMAND HOLDS NO ABSOLUTE PATH: stdin's `workspace.project_dir`, else
+#      `CLAUDE_PROJECT_DIR`, else nothing at all (loopd-core/task-056).
 # Exit: 0 clean, 1 an assertion failed, 2 the fixture could not be built.
 set -uo pipefail
 
@@ -56,6 +58,8 @@ stamp() { # <instance>
 }
 said() { grep -qF -- "$1" "$TMP/out" && echo yes || echo no; }
 SET=.claude/settings.json
+# THE PINNED statusLine.command (loopd-core/task-056, D261) — a change to it must change this line.
+PINNED='i=$(cat); d=$(printf %s "$i" | sed -n '\''s/.*"project_dir"[[:space:]]*:[[:space:]]*"//p'\'' | sed '\''s/".*//'\''); [ -n "$d" ] || d=${CLAUDE_PROJECT_DIR:-}; [ -n "$d" ] && [ -f "$d/.claude/loopd-statusline.sh" ] && printf %s "$i" | bash "$d/.claude/loopd-statusline.sh"'
 jq_() { python3 - "$1" "$2" <<'PY'
 import json, sys
 try:
@@ -76,8 +80,8 @@ I="$TMP/i1"; mkdir -p "$I"; stamp "$I"
 ok "the bundle has project settings"        "$(yn test -f "$I/$SET")" yes
 ok "…which still parse as JSON"             "$(yn python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$I/$SET")" yes
 ok "statusLine.type is command"             "$(jq_ "$I/$SET" statusLine.type)" command
-ok "…and the command names the seeded shim" \
-   "$(jq_ "$I/$SET" statusLine.command)" "bash $I/.claude/loopd-statusline.sh"
+ok "…and the command is the pinned string, verbatim" \
+   "$(jq_ "$I/$SET" statusLine.command)" "$PINNED"
 ok "…which is really there"                 "$(yn test -f "$I/.claude/loopd-statusline.sh")" yes
 ok "a refreshInterval is set"               "$(jq_ "$I/$SET" statusLine.refreshInterval)" 5000
 ok "…and the permissions block survived"    "$(yn python3 -c '
@@ -157,7 +161,32 @@ ok "it picks 2.2.10 over 2.2.9 (version sort, not lexical)" "${got%% *}" NEW
 ok "…and hands the script THIS bundle"      "$got" "NEW --instance $I"
 
 echo
-echo "-- 8. the wiring the criterion names, in the files that carry it"
+echo "-- 8. the pinned command: no absolute path, the bundle from stdin, else the variable"
+CMD="$(jq_ "$I/$SET" statusLine.command)"
+ok "no token of the command starts with /"   "$(grep -cE '(^|[[:space:];|&(])/' <<<"$CMD" | tr -d ' ')" 0
+ok "the tracked file holds no stamp-target path" "$(grep -cF "$I" "$I/$SET" | tr -d ' ')" 0
+FAKE="$TMP/slhome"; mkdir -p "$FAKE/plugins/cache/mk/${PN}/9.9.9/scripts"
+printf '#!/usr/bin/env bash\necho "LINE $* stdin=$(cat)"\n' > "$FAKE/plugins/cache/mk/${PN}/9.9.9/scripts/status-line.sh"
+OTHER="$TMP/elsewhere"; mkdir -p "$OTHER"
+run_cmd() { # <stdin> [VAR=value] — the command as Claude Code runs it, from another cwd
+  ( cd "$OTHER" && printf '%s' "$1" | env -u CLAUDE_PROJECT_DIR CLAUDE_CONFIG_DIR="$FAKE" ${2:+"$2"} sh -c "$CMD" 2>&1 )
+}
+J1="{\"workspace\": {\"current_dir\": \"$OTHER\", \"project_dir\": \"$I\"}}"
+ok "stdin's project_dir, variable unset ⇒ the status line" "$(run_cmd "$J1")" "LINE --instance $I stdin=$J1"
+J2='{"cwd": "/nowhere"}'
+ok "variable set, stdin without the field ⇒ the status line" \
+   "$(run_cmd "$J2" "CLAUDE_PROJECT_DIR=$I")" "LINE --instance $I stdin=$J2"
+ok "both sources absent ⇒ prints nothing"   "$(run_cmd "$J2")" ""
+ok "…and runs no /-rooted path (no bash in the trace)" \
+   "$( (cd "$OTHER" && printf '%s' "$J2" | env -u CLAUDE_PROJECT_DIR sh -xc "$CMD" 2>&1) | grep -c '^+* *bash' | tr -d ' ')" 0
+SP="$TMP/with space/bundle"; mkdir -p "$SP"; stamp "$SP"
+J3="{\"workspace\": {\"project_dir\": \"$SP\"}}"
+ok "a bundle path holding a space ⇒ the status line" "$(run_cmd "$J3")" "LINE --instance $SP stdin=$J3"
+J4="$(printf '{\n  "session_id": "s1",\n  "workspace": {\n    "project_dir": "%s"\n  }\n}' "$I")"
+ok "stdin is replayed to the shim byte for byte" "$(run_cmd "$J4")" "LINE --instance $I stdin=$J4"
+
+echo
+echo "-- 9. the wiring the criterion names, in the files that carry it"
 ok "the seed ships the shim"                "$(yn test -f "$REPO/plugin/seed/.claude/loopd-statusline.sh")" yes
 ok "the renderer ships beside the scripts"  "$(yn test -x "$REPO/plugin/scripts/status-line.sh")" yes
 ok "init writes PROJECT settings, not \$HOME" \
