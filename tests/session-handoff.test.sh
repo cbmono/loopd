@@ -790,6 +790,9 @@ files "…and one joined by a word or a slash" $'Q6: which bound while rotating\
 files "…one clause that Q6 never held"       'Q6: rotate the key'
 files "…the same after answer Q6"          'answer Q6: rotate the key'
 files "…one word of it that Q6 never held"  'Q6: which bound for staging'
+files "…words in another script"            'Q6: смените ключ'
+files "…beside words Q6 held"              'Q6: which bound 鍵を更新'
+files "…a character outside plain text"    'Q6: which bound ⇒ staging'
 files "…a merge hidden in the text"         'Q6: merge PR #999'
 files "no role to send the round to"        'answer Q6' '' '' '' none
 ok "…with today's entry, note and stored text" \

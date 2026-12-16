@@ -5,7 +5,7 @@
 #   python3 answered_jobs.py <task-doc> <session uuid> <hand-off id>   the needs lines on stdin
 #     exit 0: the closed `Q<n>`s, then their answers, then each line still open · 1 none closes
 # Reasoning: docs/pm-design.md#step-4. Verified by tests/session-handoff.test.sh.
-import os, re, subprocess, sys
+import os, re, subprocess, sys, unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z(?: by [^\n]*?)? · ")
@@ -15,6 +15,7 @@ MERGE = re.compile(r",? then merge PR #(\d+)\.?$")
 CLAUSE = re.compile(
     r"[,;:·—–|()&+`>→]|[.!?]\s|\s[-/]+\s"
     r"|\b(?:then|and|also|plus|but|so|next|before|after|once|when|while|until|unless|if|merge)\b", re.I)
+PLAIN = re.compile(r"[\w\s.?!/'\"%#-]*")
 SMALL = set("a an the this that it its of in on at as for to with or is be".split())
 FILED = re.compile(r"needs handed off ([0-9a-f-]+) · hand-off ([0-9a-f]{8}-[0-9a-f]{8}) · (Q\d+)\b(.*)$")
 CLOSED = re.compile(r" · (all )?closed (Q\d+(?: Q\d+)*) · ")
@@ -28,7 +29,7 @@ def listed(task, key):
 
 
 def words(t):
-    return set(re.findall(r"[a-z0-9]+", t.lower())) - SMALL
+    return set(re.findall(r"\w+", unicodedata.normalize("NFKC", t).casefold())) - SMALL
 
 
 def answer_of(q, answered, open_q):
@@ -97,11 +98,11 @@ class Task:
         w = re.match(r" (?:in|on|of) (\S+?)(?=[:.]?$|: )", rest)
         if w and w.group(1) in self.own:
             rest = rest[w.end():]
-        if not re.match(r"\.?$|: ", rest) or CLAUSE.search(rest[1:].rstrip(".?! ")):
+        if not re.match(r"\.?$|: ", rest) or not PLAIN.fullmatch(rest[1:]) or CLAUSE.search(rest[1:].rstrip(".?! ")):
             return []
         qs = list(dict.fromkeys(re.findall(r"(?<![A-Za-z0-9])Q\d+", line)))
         held = {w for e in self.answered if e.split(":")[0] in qs for w in words(e)}
-        return qs if words(rest) <= held | {q.lower() for q in qs} else []
+        return qs if words(rest) <= held | {q.casefold() for q in qs} else []
 
     def plan(self, lines, uuid, hid):
         """-> ({closed Q<n>: its answer}, the lines still open)."""
