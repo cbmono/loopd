@@ -69,7 +69,7 @@ if [ -d "$root/projects" ]; then
   [ $? -le 1 ] || { echo "prune-state: cannot read the task docs — every hand-off kept" >&2; echo 'hand-off *' > "$work/open"; }
 else : > "$work/open"; fi
 awk -F'\t' '$1 == ".handoffs" { print $2 }' "$work/cand" | while IFS= read -r f; do
-  id="${f##*/}"; id="${id%.txt}"
+  id="${f##*/}"; id="${id%%.*}"
   if grep -qxF "hand-off $id" "$work/open" || grep -qxF 'hand-off *' "$work/open"; then keep "$f"; fi
 done
 

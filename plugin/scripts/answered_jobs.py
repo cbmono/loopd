@@ -101,7 +101,7 @@ class Task:
         if not re.match(r"\.?$|: ", rest) or not PLAIN.fullmatch(rest[1:]) or CLAUSE.search(rest[1:].rstrip(".?! ")):
             return []
         qs = list(dict.fromkeys(re.findall(r"(?<![A-Za-z0-9])Q\d+", line)))
-        held = {w for e in self.answered if e.split(":")[0] in qs for w in words(e)}
+        held = {w for e in self.answered if re.match(r"(?:advisor: )?(%s): " % "|".join(qs), e) for w in words(e)}
         return qs if words(rest) <= held | {q.casefold() for q in qs} else []
 
     def plan(self, lines, uuid, hid):

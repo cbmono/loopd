@@ -709,10 +709,10 @@ QA6='2026-12-15T11:00:00Z · Q6: advisor: which bound? --- yolo default: D93'
 asks() { # <needs> [<answered, comma-separated quoted>] [<open>] [<status>] [<role>] — a blocked U9 round on the task
   local a="${2:-}"
   mk "$QT" "${4:-in-progress}" "$U9" "${3:-[ ]}"
-  A="[ ${a:-\"$QA6\"} ]" python3 - "$QT" <<'PY'
+  A="[ ${a:-\"$QA6\"} ]" G="${ASG-software-engineer}" python3 - "$QT" <<'PY'
 import os, sys
-p = sys.argv[1]; s = open(p).read()
-open(p, "w").write(s.replace("\n---\n", "\nassignee: software-engineer\npr: [ https://github.com/octo/demo/pull/846 ]\nanswered_questions: %s\n---\n" % os.environ["A"], 1))
+p = sys.argv[1]; s = open(p).read(); g = os.environ["G"] and "\nassignee: " + os.environ["G"]
+open(p, "w").write(s.replace("\n---\n", "%s\npr: [ https://github.com/octo/demo/pull/846 ]\nanswered_questions: %s\n---\n" % (g, os.environ["A"]), 1))
 PY
   [ "${5:-}" = none ] || printf "$DISP" "${5:-software-engineer}" >> "$QT"
   QN=$((QN + 1)); job "$U9" "$1"; solo blocked "$((1791558100000 + QN))"
@@ -762,6 +762,11 @@ for l in 'Q6: which bound?' 'answer Q6.' 'answer Q6 in demo/task-100' 'Answer Q3
 done
 asks $'answer Q6\nanswer Q3' "\"$QA3\", \"$QA6\""; one "$QT" >/dev/null
 ok "two closed jobs: both answers on one line" "$(owed)" "round: resume|answer: Q6: yolo default: D93 · Q3: yes: accept the task doc"
+asks 'Q6: which bound?' '"2026-12-15T11:00:00Z · advisor: Q6: which bound? --- yolo default: D93"'
+ok "closes: a Q6 the advisor raised, in its words" "$(verb)" closed-jobs
+asks 'answer Q6' '' '' '' qa-reviewer
+ok "a QA-filed job: closed" "$(verb):$(opens)" closed-jobs:0
+ok "…and owed as a fresh round of the assignee" "$(owed)" "round: dispatch software-engineer|answer: Q6: yolo default: D93"
 
 echo "== …and every other line is filed as today =="
 files() { # <what> <needs> [<answered>] [<open>] [<status>] [<role>]
@@ -794,6 +799,7 @@ files "…words in another script"            'Q6: смените ключ'
 files "…beside words Q6 held"              'Q6: which bound 鍵を更新'
 files "…a character outside plain text"    'Q6: which bound ⇒ staging'
 files "…a merge hidden in the text"         'Q6: merge PR #999'
+ASG='' files "a QA-filed job, no assignee to send it to" 'answer Q6' '' '' '' qa-reviewer
 files "no role to send the round to"        'answer Q6' '' '' '' none
 ok "…with today's entry, note and stored text" \
    "$(bash "$FOLD" --list "$QT" open_questions | grep -c "^Q7: do: finish the agent's hand-off $(id_of "$QT") — its jobs are in AWAITING.md; answer done, or with what its next round should know$"):$(grep -c ' · Q7 · session stopped by the tick · heads unknown$' "$QT"):$(paste -sd'|' - < "$HO/$(id_of "$QT").txt")" \
