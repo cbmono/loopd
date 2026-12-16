@@ -506,16 +506,17 @@ pr_label() { # <row text> -> the PR URL of its leading `[x](url)` link
   case "$l" in '['*'](http'*')'*) l="${l#*](}"; printf '%s' "${l%%)*}" ;; esac
 }
 merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the ⏸ held row in its place (a base hold rides under a merge row as a note)
-  local m h why p i v l ri=() links=$'\n' nl=0 first="" tw=""
+  local m h why p i j v l ri=() links=$'\n' merged=$'\n' nl=0 first="" tw="" bs="" bn
   [ "${dropped#* "${2#/}" }" = "$dropped" ] || return 0
   p="$(pkey "$1")"
   for ((i = 0; i < ${#row_paths[@]}; i++)); do
     [ "${row_paths[$i]}" = "$p" ] || continue
     ri+=("$i"); v="${row_vals[$i]}"
     case "$v" in
-      merge\ *) l="${v#merge }"; l="${l%% · *}" ;;
+      merge\ *) l="${v#merge }"; l="${l%% · *}"; merged="$merged$l"$'\n' ;;
       held\ review-*) l="${v#held }"; l="${l#* }" ;;
-      held\ base-*) continue ;;
+      held\ base-*) [ -n "$bs" ] || { bs=no; ! sliced "$1" || bs=yes; }
+                    [ "$bs" = yes ] || continue; l="${v#held }"; l="${l#* }" ;;
       *) tw=yes; continue ;;
     esac
     case "$links" in *$'\n'"$l"$'\n'*) ;; *) links="$links$l"$'\n'; nl=$((nl + 1)) ;; esac
@@ -525,7 +526,16 @@ merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the �
     for i in "${ri[@]}"; do
       v="${row_vals[$i]}"; cur_opt=0
       case "$v" in
-        merge\ *) add "🔀" merge "$(pr_label "${v#merge }")" "$3" "$2" "${v#merge }${4:+ · $4}$(notes_of "$1" "$i" $first)" ;;
+        merge\ *) l="${v#merge }"; l="${l%% · *}"; bn=""
+           for j in "${ri[@]}"; do
+             h="${row_vals[$j]#held }"
+             case "${row_vals[$j]}" in "held base-"*) [ "${h#* }" = "$l" ] || continue
+               held_why "${h%% *}"; bn="$bn$(printf '\n  > %s merge held: %s' "$l" "$why")$(notes_of "$1" "$j")" ;; esac
+           done
+           add "🔀" merge "$(pr_label "${v#merge }")" "$3" "$2" "${v#merge }${4:+ · $4}$bn$(notes_of "$1" "$i" $first)" ;;
+        "held base-"*) h="${v#held }"; case "$merged" in *$'\n'"${h#* }"$'\n'*) continue ;; esac
+           held_why "${h%% *}"
+           add "⏸" held "$(pr_label "${h#* }")" "$3" "$2" "${h#* } merge held: $why${4:+ · $4}$(notes_of "$1" "$i" $first)" ;;
         *) h="${v#held }"; held_why "${h%% *}"
            add "⏸" held "$(pr_label "${h#* }")" "$3" "$2" "${h#* } merge held: $why${4:+ · $4}$(notes_of "$1" "$i" $first)" ;;
       esac

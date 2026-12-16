@@ -97,6 +97,7 @@ GATE_FILES="
 plugin/scripts/merge-permit.sh
 plugin/scripts/owning-project.sh
 plugin/scripts/slice-map.sh
+plugin/scripts/slice-bind.sh
 plugin/scripts/gate-file-grant.sh
 plugin/scripts/resolve-autonomy.sh
 plugin/scripts/plugin-name.sh

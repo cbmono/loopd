@@ -58,6 +58,7 @@ secrets-auth-gates	plugin/scripts/required-checks.sh
 secrets-auth-gates	plugin/scripts/resolve-autonomy.sh
 secrets-auth-gates	plugin/scripts/review-clearance.sh
 secrets-auth-gates	plugin/scripts/review-next.sh
+secrets-auth-gates	plugin/scripts/slice-bind.sh
 secrets-auth-gates	plugin/scripts/slice-map.sh
 secrets-auth-gates	plugin/scripts/task-owner.sh
 secrets-auth-gates	plugin/scripts/yolo-clean.sh
