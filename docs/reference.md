@@ -529,7 +529,7 @@ reviewer's own automation does. A repo's `reviewers` entry wins there, except on
 | a login has reviewed no head | `hold`, whatever time passed; a `⏸ held` row past `reviewerWaitMinutes` from the PR's last ready-for-review, else its creation | refuses, `waiting on review from <login>` |
 | a login is the PR's author | `hold`, named; the owner's | refuses |
 | changes requested or a failed `okf-verdict` at the head, or any open thread | `implementer-round` | refuses |
-| reviewed at the head, nothing open | `merge-path` | clears |
+| reviewed at the head, nothing open | `merge-path` | clears; under `yolo`, a review carrying an `okf-verdict` trailer also needs the checker table, else the owner merges |
 | reviewed at an earlier head, nothing open | `merge-path` | clears unless the fix was rebased, changed no line, or is over `reviewFixMaxLines` |
 
 ### The `reviewers` entry

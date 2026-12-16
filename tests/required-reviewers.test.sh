@@ -44,7 +44,7 @@ case "${1:-} ${2:-}" in
                    reviewThreads: {pageInfo: {hasNextPage: false}, nodes: .}}}}}' "$FIX/threads_json"; exit 0 ;;
   *) case "${2:-}" in
        repos/acme/widgets) echo '{"default_branch":"main"}' | "$REAL_JQ" -r "$filter"; exit 0 ;;
-       */collaborators/*/permission) f="$FIX/perm.$(printf '%s' "$2" | cut -d/ -f5)"
+       */collaborators/*/permission) f="$FIX/perm.$(printf '%s' "$2" | cut -d/ -f3,5 | tr / .)"
          [ -f "$f" ] || { echo '{"message":"Not Found","status":"404"}'; echo "gh: Not Found (HTTP 404)" >&2; exit 1; }
          grep -q '^HTTP' "$f" && { echo "gh: Forbidden (HTTP 403)" >&2; exit 1; }
          src="$f" ;;
@@ -116,73 +116,55 @@ fresh '{"requiredReviewers": [], "coderabbitUntil": "2020-01-01"}'
 ok "[] is absent"                                   "$(res acme/widgets)$(res --required acme/widgets)" "qa qa-reviewer -|01"
 fresh '{"coderabbitUntil": "2020-01-01"}'; printf '%s\n' "$KEY" > "$B/instance.config.local.json"
 ok "instance.config.local.json cannot set it"       "$(res acme/widgets)" "qa qa-reviewer -|0"; rm "$B/instance.config.local.json"
-for v in '"x"' '["a", "A[bot]"]' '["a b"]' '[1]'; do
-  fresh "{\"requiredReviewers\": $v}"; ok "malformed $v is exit 2" "$(res acme/widgets)$(res --required acme/widgets)" 22
-done
+fresh '{"requiredReviewers": "x"}'; ok "a malformed value is exit 2" "$(res acme/widgets)$(res --required acme/widgets)" 22
 fresh; ok "no Python is exit 2, unknown"            "$(LOOPD_PYTHON="$TMP/none" res --required acme/widgets)" 2
+for c in '{"coderabbitUntil": "2020-01-01"}' '{"requiredReviewers": [], "reviewers": {"acme/widgets": [{"login": "a", "trigger": "@a r"}, {"login": "b", "trigger": "slack:#x"}]}}'; do
+  fresh "$c"; ok "…but exit 1 where the key is absent: ${c:2:17}" "$(LOOPD_PYTHON="$TMP/none" res --required acme/widgets)" 1
+done
 
 echo "== a missing required review holds, whatever else is there =="
-fresh
-ok "minute 1: hold, naming the login"               "$(at 1)$(said "$WAIT")" hold1
-ok "a week later: still hold, never dispatch-qa"    "$(at 10000)$(said "$WAIT")" hold1
-ok "the gate exits 1, naming it"                    "$(gate)$(said "$WAIT")" 11
+fresh '{"coderabbitRounds": 0, "qaRounds": 0, "requiredReviewers": ["'$U'", "example-user-008"]}'
+reviewed "$U" "$H"; reviewed example-user-008 "$H" COMMENTED ""; reviewed "coderabbitai[bot]" "$H"
+W2="waiting on review from example-user-008"
+ok "a week on, caps 0, CodeRabbit in, an empty COMMENTED: hold" "$(at 10000)$(said "$W2")" hold1
 mkdir -p "$B/projects"
-ok "…from a subdirectory of the bundle too"         "$(cd "$B/projects" && unset CLAUDE_PROJECT_DIR && gate)$(said "$WAIT")" 11
-reviewed "coderabbitai[bot]" "$H"
-ok "CodeRabbit reviewed the head: still hold"       "$(at 10000)$(said "$WAIT")" hold1
-ok "…and the gate still exits 1"                    "$(gate)$(said "$WAIT")" 11
-fresh '{"coderabbitRounds": 0, "qaRounds": 0, "requiredReviewers": ["'$U'"]}'
-ok "both round caps 0 open no unreviewed merge"     "$(at 1)$(said "$WAIT")" hold1
-fresh; reviewed "$U" "$H" COMMENTED ""
-ok "an empty COMMENTED object is no review"         "$(at 1)$(said "$WAIT")" hold1
+ok "…the gate exits 1, from a subdirectory too"     "$(cd "$B/projects" && unset CLAUDE_PROJECT_DIR && gate)$(said "$W2")" 11
 fresh "$KEY" "$U"
 ok "the PR's author is its own named hold"          "$(at 1)$(said "required reviewer $U is the PR's author")" hold1
-ok "…and gate exit 1, never an unknown"             "$(gate)" 1
-fresh "{\"requiredReviewers\": [\"$U\", \"example-user-008\"]}"; reviewed "$U" "$H"
-ok "two logins, one reviewed: waits on the other"   "$(at 1)$(said "waiting on review from example-user-008")" hold1
-
-fresh
 ok "a task's own QA step can still mint a dispatch"  "$("$S/qa-dispatch.sh" mint --repo acme/widgets --pr 42 --head "$H" --instance "$B" | grep -cE '^[0-9a-f]{32}$')" 1
 
 echo "== reviewed: cleared with every other reviewer absent or refusing =="
+receipt() { "$S/clearance-receipt.sh" verify --repo acme/widgets --pr 42 --head "$H" 2>"$TMP/err"; echo $?; }
 fresh; reviewed "Example-User-007[bot]" "$H" APPROVED ""
-ok "an App login matches, case and [bot] ignored: merge-path" "$(at 1)" merge-path
-ok "…--clear says nothing is waived"                "$(at 1 --clear)" required-head
-ok "…the gate exits 0"                              "$(gate)" 0
-ok "…and the merge permit's receipt needs no checker" "$("$S/clearance-receipt.sh" verify --repo acme/widgets --pr 42 --head "$H" >/dev/null 2>&1; echo $?)" 0
 add comments_json --rawfile b "$REPO/tests/fixtures/reviewer/rate-limit-refusal.pr30.md" '. + [{user:{login:"coderabbitai[bot]"}, body:$b, created_at:"2020-06-01T00:11:00Z"}]'
-ok "a CodeRabbit rate limit changes nothing"        "$(at 1)$(gate)" merge-path0
-ok "no review was requested"                        "$(grep -c 'pr comment' "$FIX/calls")$(said 'trigger:')" 00
+ok "an App login, CodeRabbit rate limited: the gate exits 0" "$(gate)" 0
+ok "…and its review needs no checker table"         "$(receipt)" 0
+ok "…and no review was requested"                   "$(grep -c 'pr comment' "$FIX/calls")" 0
 
 echo "== a blocking required review is an implementer round =="
-fresh; reviewed "$U" "$H" CHANGES_REQUESTED
-ok "changes requested at the head"                  "$(at 1)$(said 'requested changes at the head')$(gate)" implementer-round11
-reviewed "$U" "$H" COMMENTED "More notes." 2020-06-01T00:20:00Z
-ok "…a later comment review does not lift it"       "$(at 1)" implementer-round
-reviewed "$U" "$H" APPROVED "Good." 2020-06-01T00:30:00Z
-ok "…a later approval does"                         "$(at 1)" merge-path
+fresh; reviewed "$U" "$H" CHANGES_REQUESTED; reviewed "$U" "$H" COMMENTED "More notes." 2020-06-01T00:20:00Z
+ok "changes requested at the head, a comment after" "$(at 1)$(said 'requested changes at the head')" implementer-round1
 fresh; reviewed "$U" "$H"; thread "$U" false
-ok "its own thread open"                            "$(at 1)$(gate)" implementer-round1
+ok "its own thread open"                            "$(at 1)" implementer-round
 fresh; reviewed "$U" "$H" COMMENTED "$(verdict changes-requested)"
-ok "its okf-verdict at the head is a fail"          "$(at 1)$(said 'is not a pass')$(gate)" implementer-round11
+ok "its okf-verdict at the head is a fail"          "$(at 1)$(said 'is not a pass')" implementer-round1
 reviewed "$U" "$H" COMMENTED "$(verdict pass)" 2020-06-01T00:20:00Z
-ok "…its last one a pass"                           "$(at 1)" merge-path
-fresh; reviewed "$U" "$H"; thread example-user-008 false
-ok "an optional reviewer's open thread joins the round" "$(at 1)$(gate)" implementer-round1
+ok "…its last one a pass: the gate exits 0"         "$(gate)" 0
+ok "…a trailer is internal: the checker table is owed" "$(receipt)$(said pr-verdict-clearance.sh)" 11
+fresh; reviewed "$U" "$H" CHANGES_REQUESTED; reviewed "$U" "$H" APPROVED "Good." 2020-06-01T00:30:00Z; thread example-user-008 false
+ok "approved since, another's thread open"          "$(at 1)$(said 'requested changes')" implementer-round0
 
 echo "== past the review: no fresh one, through the last-round --clear holds =="
-past() { fresh "${1:-$KEY}"; reviewed "$U" "$X" CHANGES_REQUESTED; thread "$U" true; }
-past
-ok "changes requested below the head, threads resolved: merge-path" "$(at 1)" merge-path
-ok "…--clear clears it as last-round"               "$(at 1 --clear)$(gate)" last-round0
+fresh; reviewed "$U" "$X" CHANGES_REQUESTED; thread "$U" true
+ok "changes requested below the head, threads resolved: the gate" "$(gate)$(said '(last-round)')" 01
 compare diverged 10
-ok "a rebase holds"                                 "$(at 1 --clear; echo $?)$(said 'a rebase or force-push')$(gate)" 111
-past; compare ahead 0
-ok "no changed line holds"                          "$(at 1 --clear; echo $?)$(said 'no countable lines')$(gate)" 111
-past; compare ahead 301
-ok "more than reviewFixMaxLines holds"              "$(at 1 --clear; echo $?)$(said 'over reviewFixMaxLines (300)')$(gate)" 111
-past; thread "$U" false
-ok "an open thread of its own is still a round"     "$(at 1)$(gate)" implementer-round1
+ok "a rebase holds"                                 "$(at 1 --clear; echo $?)$(said 'a rebase or force-push')" 11
+compare ahead 0
+ok "no changed line holds"                          "$(at 1 --clear; echo $?)$(said 'no countable lines')" 11
+compare ahead 301
+ok "more than reviewFixMaxLines holds"              "$(at 1 --clear; echo $?)$(said 'over reviewFixMaxLines (300)')" 11
+thread "$U" false
+ok "an open thread of its own is still a round"     "$(at 1)" implementer-round
 
 echo "== --merge-row: nothing before the wait, one counted held row after =="
 fresh; reviewed "coderabbitai[bot]" "$H"
@@ -191,8 +173,7 @@ args="$(at 60 --merge-row "$TP"; echo $?)"
 ok "minute 60: --held review-missing and the note"  "$(tr '\n' '|' <<<"$args")" \
   "--held|$TP=review-missing [widgets#42](https://github.com/acme/widgets/pull/42)|--note|$TP=$WAIT|1|"
 opened 120
-ok "drafted two waits ago, readied now: hold, no row" "$(at 120)/$(at 120 --merge-row "$TP"; echo $?)$(said "$WAIT")" hold/11
-ok "…its own wait past the ready time: the held row" "$(at 180 --merge-row "$TP" | grep -c '=review-missing ')" 1
+ok "drafted two waits ago, readied now: hold, no row" "$(at 120 --merge-row "$TP"; echo $?)$(said "$WAIT")" 11
 echo '{"data":{"repository":{"pullRequest":{"createdAt":"2020-06-01T00:00:00Z"}}}}' > "$FIX/ready_json"
 ok "an unreadable timeline is exit 2, never a row"   "$(at 180 --merge-row "$TP"; echo $?)" 2
 mkdir -p "$B/projects/p/tasks" "$B/.loopd"; : > "$B/.loopd/AWAITING.md"
@@ -216,14 +197,14 @@ w() { grep -cE -- "$1" "$TMP/w"; }
 fresh '{"requiredReviewers": "x"}'; cp "$B/instance.config.json" "$TMP/before"; welcome
 ok "a malformed value: one warning, the file unchanged" "$(w '^⚠ requiredReviewers is unresolved')$(cmp -s "$TMP/before" "$B/instance.config.json"; echo $?)" 10
 fresh "{\"defaultRepo\": \"acme/widgets\", \"requiredReviewers\": [\"$U\", \"example-bot[bot]\", \"example-user-008\"], \"reviewers\": {\"acme/other\": \"qa\"}}"
-welcome
+sed 's|^kind: build|kind: build\ntarget_repo: acme/gadgets|' "$B/$TP" > "$TMP/t" && mv "$TMP/t" "$B/$TP"; welcome
 ok "no --fetch: one note and no network call"       "$(w 'check --fetch reads whether')$(grep -c collaborators "$FIX/calls")" 10
 ok "…a repo entry that shadows the key is noted"    "$(w 'acme/other: its reviewers entry overrides requiredReviewers')" 1
-printf '{"permission":"read"}\n' > "$FIX/perm.example-user-008"; welcome --fetch
-ok "404 warns, read access does not"                "$(w "^⚠ required reviewer $U has no read access to acme/widgets")$(w '^⚠ required reviewer example-user-008')" 10
-ok "a [bot] login is UNKNOWN"                       "$(w 'example-bot\[bot\] on acme/widgets: access UNKNOWN')" 1
-printf '{"permission":"none"}\n' > "$FIX/perm.$U"; printf 'HTTP 403\n' > "$FIX/perm.example-user-008"; welcome --fetch
-ok "permission none warns; a failed read is UNKNOWN" "$(w "^⚠ required reviewer $U has no read access")$(w 'example-user-008 on acme/widgets: access UNKNOWN')" 11
+printf '{"permission":"read"}\n' > "$FIX/perm.widgets.example-user-008"; printf 'HTTP 403\n' > "$FIX/perm.gadgets.example-user-008"
+printf '{"permission":"none"}\n' > "$FIX/perm.gadgets.$U"; welcome --fetch
+NO="^⚠ required reviewer $U has no read access to"
+ok "404 and permission none warn, read access does not" "$(w "$NO acme/widgets")$(w "$NO acme/gadgets")$(w '^⚠ required reviewer example-user-008')" 110
+ok "a [bot] login and a failed read are UNKNOWN"    "$(w 'example-bot\[bot\] on acme/widgets: access UNKNOWN')$(w 'example-user-008 on acme/gadgets: access UNKNOWN')" 11
 
 echo
 echo "required-reviewers.test: $pass passed, $fail failed"

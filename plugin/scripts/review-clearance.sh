@@ -1120,11 +1120,12 @@ nwo="$(printf '%s' "$url" | sed -E 's#^https?://[^/]+/([^/]+/[^/]+)/pull/[0-9]+.
 # The verdict trailer is honoured only for an explicitly named NON-VENDOR account. See
 # the tier-4 note: `--reviewer coderabbitai` used to re-arm the highest tier in the file
 # against that vendor's own machine-readable refusal.
+required_only() { # <login> — a requiredReviewers login that is no REVIEWERS vendor
+  match_reviewer "$1" && match_patterns "$1" "$required_logins" && ! match_patterns "$1" "$(rows "$REVIEWERS" | awk '{print $1}')"
+}
 trailer_armed=""
 if [ -n "$want_reviewer" ]; then
-  if ! match_reviewer "$want_reviewer"; then trailer_armed=yes
-  elif match_patterns "$want_reviewer" "$required_logins" \
-    && ! match_patterns "$want_reviewer" "$(rows "$REVIEWERS" | awk '{print $1}')"; then trailer_armed=yes; fi
+  if ! match_reviewer "$want_reviewer" || required_only "$want_reviewer"; then trailer_armed=yes; fi
 fi
 
 # The clearance record the PreToolUse hook reads offline (ai-bridge-v3/task-044) — exit 0
@@ -2068,7 +2069,6 @@ while IFS=$'\037' read -r kind login state commit created updated; do
   #      strict rendering of the body
   if [ -n "$verdict" ]; then
     [[ "$created" < "$last_at" ]] || { last_at="$created"; last_verdict="${tv%% *}"; }
-    [ -n "$cleared_msg" ] || ! match_patterns "$login" "$required_logins" || cleared_kind=external
     [ -n "$cleared_msg" ] || cleared_msg="ok: a validated okf-verdict trailer (verdict ${tv%% *}) from $login ($kind) names head $head_sha on PR $pr"
     continue
   fi
@@ -2094,7 +2094,8 @@ while IFS=$'\037' read -r kind login state commit created updated; do
       # safe direction. What counts as content is `renders_content` above.
       if renders_content "$TMPD/strict"; then
         [ -n "$cleared_msg" ] || { cleared_msg="ok: a submitted review ($state) from $login was made at head $head_sha on PR $pr"
-                                   cleared_kind="$(vendor_kind "$login")"; }
+                                   cleared_kind="$(vendor_kind "$login")"
+                                   if required_only "$login" && verdict_trailer "$TMPD/strict" >/dev/null; then cleared_kind=internal; fi; }
         continue
       fi
       if [ "$state" = "COMMENTED" ]; then

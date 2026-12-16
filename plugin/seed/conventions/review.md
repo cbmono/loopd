@@ -16,7 +16,9 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
   for its `waitMinutes`, else `reviewerWaitMinutes` — or, under the entry's `"mode": "first"`, one at a time in list
   order, the first review at the head from any of them clearing it, and `qa-reviewer` the implicit last. With
   CodeRabbit off — `coderabbitUntil` on or after its date, or the entry's `"coderabbit": false` —
-  it prints `qa qa-reviewer -`: post nothing; a CodeRabbit review already at the head still counts. A review of a head that moves ten minutes later is a spent
+  it prints `qa qa-reviewer -`: post nothing; a CodeRabbit review already at the head still counts. Where
+  it prints `required <login> -` (the bundle's `requiredReviewers`): post nothing either, never a comment, a
+  Slack post or a host review request. That login's review arrives on its own, and no other reviewer is asked. A review of a head that moves ten minutes later is a spent
   review that clears nothing — `review-clearance.sh` answers **exit 4 (stale)** for it,
   which looks identical on the PR page to no review at all.
   **The quota is shared and it is per hour, not per PR.** Three agents pushing fixes into

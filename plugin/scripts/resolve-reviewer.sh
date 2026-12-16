@@ -72,9 +72,10 @@ if [ "$ask" = --next ]; then new=true
 elif [ "$ask" = --required ] && [ ! -e "$cfg" ]; then exit 1
 else
   [ -r "$cfg" ] || unknown "$cfg is unreadable"
-  new="$(jq -rs '.[0] | objects | .coderabbitUntil != null or (.requiredReviewers | . != null and . != []) or ([.reviewers | objects | .[]
+  new="$(jq -rs --arg ask "$ask" '.[0] | objects | (.requiredReviewers | . != null and . != []) as $req
+    | if $ask == "--required" then $req else $req or .coderabbitUntil != null or ([.reviewers | objects | .[]
     | type == "array" or (type == "object" and (has("coderabbit") or has("reviewers") or has("mode") or has("waitMinutes") or has("rounds")
-        or ((.trigger | type) == "string" and (.trigger | startswith("slack:")))))] | any)' "$cfg" 2>/dev/null)"
+        or ((.trigger | type) == "string" and (.trigger | startswith("slack:")))))] | any) end' "$cfg" 2>/dev/null)"
 fi
 if [ "$new" = true ]; then
   py="$("$here/loopd-python" 2>/dev/null)" || { [ "$ask" != --runnable ] || exit 3; false; } \
