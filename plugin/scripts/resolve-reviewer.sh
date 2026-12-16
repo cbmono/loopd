@@ -18,7 +18,7 @@
 # states of a `first` list, no config read: `clear|threads|unread|last-round|gone <login>…` or `ask|wait <login>`.
 # `requiredReviewers`, `coderabbitUntil`, a list, or an entry's `coderabbit`, `reviewers`, `mode`, `waitMinutes`, `rounds` or `slack:#<channel>` trigger (posted by slack-trigger.sh,
 # never commented): plugin/core answers, today from RESOLVE_REVIEWER_TODAY. Exit 0 · 1 none · 2 unknown · 4 usage.
-# No --instance: $CLAUDE_PROJECT_DIR, $PWD, a marked worktree's bundle or a parent of $PWD. SCHEMA.md → "Per-machine config overrides".
+# No --instance: $CLAUDE_PROJECT_DIR, else ab_find_bundle from $PWD. SCHEMA.md → "Per-machine config overrides".
 set -uo pipefail
 unset CDPATH
 
@@ -45,31 +45,15 @@ case "$ask" in *+*) usage "--configured, --coderabbit, --required, --mode, --run
   || usage "not <org>/<repo>: '$repo'"
 command -v jq >/dev/null 2>&1 || unknown "jq is required"
 
-if [ -z "$inst" ]; then
-  inst="${CLAUDE_PROJECT_DIR:-}"
-  [ -n "$inst" ] && [ -f "$inst/instance.config.json" ] || inst="$PWD"
-  if [ ! -f "$inst/instance.config.json" ] && [ -f "$inst/.git" ]; then
-    gd=""; IFS= read -r gd 2>/dev/null < "$inst/.git" || gd=""
-    gd="${gd#gitdir:}"; gd="${gd# }"
-    case "$gd" in ""|/*) ;; *) gd="$inst/$gd" ;; esac
-    cd_="$gd"
-    if [ -n "$gd" ] && [ -f "$gd/commondir" ]; then
-      c=""; IFS= read -r c 2>/dev/null < "$gd/commondir" || c=""
-      case "$c" in "") ;; /*) cd_="$c" ;; *) cd_="$gd/$c" ;; esac
-    fi
-    b=""; [ -n "$cd_" ] && [ -f "$cd_/loopd-bundle" ] && { IFS= read -r b 2>/dev/null < "$cd_/loopd-bundle" || b=""; }
-    [ -n "$b" ] && [ -f "$b/instance.config.json" ] && inst="$b"
-  fi
-  d="$inst"
-  while [ ! -f "$inst/instance.config.json" ] && [ -n "$d" ] && [ "$d" != / ]; do
-    d="$(dirname "$d")"; [ ! -f "$d/instance.config.json" ] || inst="$d"
-  done
-fi
-
 self="${BASH_SOURCE[0]:-$0}"
 [ -L "$self" ] && self="$(readlink "$self" 2>/dev/null || printf '%s' "$self")"
 here="$(cd "$(dirname "$self")" 2>/dev/null && pwd)" && [ -f "$here/bundle-paths.sh" ] \
   || unknown "bundle-paths.sh not found beside this script"
+. "$here/bundle-paths.sh" || unknown "bundle-paths.sh does not load"
+if [ -z "$inst" ]; then
+  if [ -n "${CLAUDE_PROJECT_DIR:-}" ] && ab_is_bundle "$CLAUDE_PROJECT_DIR"; then inst="$CLAUDE_PROJECT_DIR"
+  else inst="$(ab_find_bundle "$PWD")" || inst="$PWD"; fi
+fi
 
 cfg="$inst/instance.config.json"
 if [ "$ask" = --next ]; then new=true

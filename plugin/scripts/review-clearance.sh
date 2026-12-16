@@ -595,8 +595,8 @@ fold() {
 
 # A login as every comparison here wants it: case-folded, with the host's "[bot]" suffix
 # removed. `coderabbitai` and `coderabbitai[bot]` are one account, and the API returns
-# both spellings depending on which endpoint answered.
-norm() { fold "${1%\[bot\]}"; }
+# both spellings depending on which endpoint answered; `gh pr view` adds `app/<name>` for an App author.
+norm() { local l="${1%\[bot\]}"; fold "${l#app/}"; }
 
 # hits <table> <file> — the matching lines of <file>, at most three, or nothing.
 #

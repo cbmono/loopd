@@ -358,7 +358,7 @@ hold() { echo "review-next: hold for the human: $1" >&2; exit 1; }
 
 if [ -z "$inst" ]; then
   if [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ -f "$CLAUDE_PROJECT_DIR/instance.config.json" ]; then inst="$CLAUDE_PROJECT_DIR"
-  else inst="$PWD"; while [ "$inst" != / ] && [ ! -f "$inst/instance.config.json" ]; do inst="$(dirname "$inst")"; done; fi
+  else . "$HERE/bundle-paths.sh" && inst="$(ab_find_bundle "$PWD")" || inst="$PWD"; fi
 fi
 D="$HERE"
 R=(); [ -n "$repo" ] && R=(--repo "$repo")
@@ -367,7 +367,7 @@ meta="$(gh pr view "$pr" ${R[@]+"${R[@]}"} --json url,number,headRefOid,headRefN
         --jq '[.url, (.number|tostring), .headRefOid, (.headRefName // "" | @uri),
                ((.headRepositoryOwner.login // "") + "/" + (.headRepository.name // "")),
                (.baseRefName // ""), (.isCrossRepository | tostring),
-               (.author.login // "" | ascii_downcase | sub("\\[bot\\]$"; ""))] | @tsv' 2>/dev/null)" || unknown "PR $pr is unreadable"
+               (.author.login // "" | ascii_downcase | sub("^app/"; "") | sub("\\[bot\\]$"; ""))] | @tsv' 2>/dev/null)" || unknown "PR $pr is unreadable"
 url="$(printf '%s' "$meta" | cut -f1)"; num="$(printf '%s' "$meta" | cut -f2)"
 prhead="$(printf '%s' "$meta" | cut -f3)"
 if [ -z "$head" ]; then head="$prhead"
@@ -445,16 +445,20 @@ if [ "$rk" = required ]; then
     || unknown "the review objects are unreadable"
   for l in $NEED; do
     [ "$l" != "$author" ] || { RQS+=("rq=$l:author"); continue; }
-    if [ "$(printf '%s\n' "$REVS" | awk -F '\t' -v l="$l" '$1 == l && $2 != "COMMENTED" { print $4 "\t" $2 "\t" $3 }' \
-            | sort -s -k1,1 | tail -n 1 | cut -f2,3)" = "CHANGES_REQUESTED"$'\t'"$head" ]; then RQS+=("rq=$l:changes"); continue; fi
+    last="$(printf '%s\n' "$REVS" | awk -F '\t' -v l="$l" '$1 == l && $2 != "COMMENTED" { print $4 "\t" $2 "\t" $3 }' \
+            | sort -s -k1,1 | tail -n 1 | cut -f2,3)"; owed=""
+    case "$last" in CHANGES_REQUESTED$'\t'*) owed="${last#*$'\t'}" ;; esac
+    [ "$owed" != "$head" ] || { RQS+=("rq=$l:changes"); continue; }
     seen="$("$D/review-rounds.sh" "$num" --for coderabbit --reviewer "$l" --commits --repo "$nwo" --instance "$inst" 2>/dev/null)"
     [ $? -le 1 ] || unknown "the reviews of $l are unreadable"
     [ -n "$seen" ] || { RQS+=("rq=$l:missing"); continue; }
     out="$(CLAUDE_PROJECT_DIR="$inst" "$D/review-clearance.sh" "$num" --repo "$nwo" --head "$head" --reviewer "$l" 2>/dev/null)"
     case $? in
       0) case "$(printf '%s\n' "$out" | sed -n 's/^last-verdict: //p')" in ''|pass) st=head ;; *) st=fail ;; esac ;;
-      6) st=threads ;; 1|3|4|5|8) st=past; PAST="$PAST$l ${seen##*$'\n'}"$'\n' ;; *) st=unread ;;
+      6) st=threads ;; 1|3|4|5|8) st=past ;; *) st=unread ;;
     esac
+    [ "$st" != head ] || [ -z "$owed" ] || st=past
+    [ "$st" != past ] || PAST="$PAST$l ${owed:-${seen##*$'\n'}}"$'\n'
     RQS+=("rq=$l:$st")
   done
 fi

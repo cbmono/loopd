@@ -131,6 +131,14 @@ mkdir -p "$B/projects"
 ok "…the gate exits 1, from a subdirectory too"     "$(cd "$B/projects" && unset CLAUDE_PROJECT_DIR && gate)$(said "$W2")" 11
 fresh "$KEY" "$U"
 ok "the PR's author is its own named hold"          "$(at 1)$(said "required reviewer $U is the PR's author")" hold1
+fresh '{"requiredReviewers": ["example-bot[bot]"]}' app/Example-Bot; reviewed "example-bot[bot]" "$H"
+ok "…an App author, app/<name> to gh: the gate, and review-clearance.sh" \
+  "$(gate)$(said "required reviewer example-bot is the PR's author")$("$S/review-clearance.sh" 42 --repo acme/widgets --head "$H" >/dev/null 2>&1; echo $?)" 113
+fresh; W="$TMP/wt"; mkdir -p "$W/src" "$TMP/clone/.git/worktrees/wt"; printf 'gitdir: %s\n' "$TMP/clone/.git/worktrees/wt" > "$W/.git"
+echo ../.. > "$TMP/clone/.git/worktrees/wt/commondir"; echo "$B" > "$TMP/clone/.git/loopd-bundle"; reviewed "coderabbitai[bot]" "$H"
+for d in "$W" "$W/src"; do
+  ok "a linked worktree finds its bundle from ${d#"$TMP/"}" "$(cd "$d" && unset CLAUDE_PROJECT_DIR && gate)$(said "$WAIT")" 11
+done
 ok "a task's own QA step can still mint a dispatch"  "$("$S/qa-dispatch.sh" mint --repo acme/widgets --pr 42 --head "$H" --instance "$B" | grep -cE '^[0-9a-f]{32}$')" 1
 
 echo "== reviewed: cleared with every other reviewer absent or refusing =="
@@ -166,6 +174,12 @@ compare ahead 0
 ok "no changed line holds"                          "$(at 1 --clear; echo $?)$(said 'no countable lines')" 11
 compare ahead 301
 ok "more than reviewFixMaxLines holds"              "$(at 1 --clear; echo $?)$(said 'over reviewFixMaxLines (300)')" 11
+compare diverged 10; reviewed "$U" "$H" COMMENTED "Still not fixed." 2020-06-01T00:20:00Z
+ok "…nor does its later comment at the head skip it" "$(at 1 --clear; echo $?)$(said 'a rebase or force-push')" 11
+compare ahead 10
+ok "…measured from the request: last-round"          "$(at 1 --clear)$(grep -c "compare/$H" "$FIX/calls")" last-round0
+reviewed "$U" "$H" APPROVED "" 2020-06-01T00:30:00Z
+ok "…until it approves"                              "$(at 1 --clear)" required-head
 thread "$U" false
 ok "an open thread of its own is still a round"     "$(at 1)" implementer-round
 
