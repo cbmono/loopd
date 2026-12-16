@@ -18,8 +18,8 @@
 // decides a permission, starts a process, reaches the network or the environment, writes a
 // file, or walks up from the cwd — tests/mods.test.sh in cbmono/loopd asserts each absence on
 // this source, so none of those is spelled here even as a call. The pane's one outward action
-// is a clipboard write in copyRef(), on a press, of a slug, a row's reply token or the
-// all-at-once line, and nothing else.
+// is a clipboard write in copyRef(), on a press, of a slug, a NEEDS YOU row's
+// `<slug>/<task file stem>`, its reply token or the all-at-once span, and nothing else.
 // What it reads, exactly, is hooks/MODS.md → "What it reads", and that harness asserts every
 // path literal below is in it.
 //
@@ -432,6 +432,8 @@ const AWAITING_MD = '.loopd/AWAITING.md'
 const AWAITING_JSON = '.loopd/AWAITING.json'
 let rendered = ''
 let renderedAt = -1
+// Its `rows`' `task` paths by row id, as needRef() reads them: what a row's label shows and copies.
+let needTasks: Map<string, NeedRef> = new Map()
 async function refreshRendered($: any, root: string): Promise<void> {
   const mtime = async (path: string): Promise<number> => {
     let st: any = null
@@ -441,18 +443,22 @@ async function refreshRendered($: any, root: string): Promise<void> {
   const m = await mtime(AWAITING_JSON)
   if (m < 0 || (await mtime(AWAITING_MD)) > m) {
     if (rendered) reads += 1
-    rendered = ''; renderedAt = -1
+    rendered = ''; renderedAt = -1; needTasks = new Map()
     return
   }
   if (m === renderedAt) return
   let text: unknown = null
   try { text = await $.fs.read(root + '/' + AWAITING_JSON) } catch { text = null }
   reads += 1
-  renderedAt = m; rendered = ''
+  renderedAt = m; rendered = ''; needTasks = new Map()
   try {
     const o = JSON.parse(String(text))
     if (o && typeof o.shown === 'string' && o.shown) rendered = o.shown
     else if (o && typeof o.rendered === 'string') rendered = o.rendered
+    for (const r of o && Array.isArray(o.rows) ? o.rows : []) {
+      const ref = r && Number.isInteger(r.id) && r.id > 0 ? needRef(raw(r.task)) : null
+      if (ref) needTasks.set(String(r.id), ref)
+    }
   } catch { rendered = '' }
 }
 
@@ -753,7 +759,20 @@ const NEED_COMMAND = /^`[^`]+`$/
 const NEED_OPTIONAL = /^Optional \((\d+)\):$/
 const NEED_FOLD = 3
 const NEED_TITLE_MIN = 8
-type NeedRow = { id: string, glyph: string, verb: string, title: string, linked: boolean, ask: string, warn: string, rec: string, reply: string, copy: string }
+// A label wider than this (a project's slug) widens only its own row, never the id column for the rest;
+// and it is cut at NEED_LABEL_MAX, or sooner where the title would fall under NEED_TITLE_MIN. Its copy stays whole.
+const NEED_ID_MAX = 6
+const NEED_LABEL_MAX = 16
+// A row's document, bundle-relative as `rows[].task` gives it: a task labels `t<nnn>` and copies `<slug>/<task file stem>`;
+// a project labels and copies its slug. Any other path, and a row with none, keeps `#<id>` and copies nothing.
+const NEED_TASK = /^\/?projects\/([^/]+)\/(?:tasks\/(task-(\d+)(?:-[^/]*)?)\.md|project\.md)$/
+type NeedRef = { label: string, ref: string }
+function needRef(task: string): NeedRef | null {
+  const m = NEED_TASK.exec(task)
+  if (!m || !okRef(m[1] ?? '') || (m[2] !== undefined && !okRef(m[2]))) return null
+  return m[2] !== undefined ? { label: 't' + m[3], ref: m[1] + '/' + m[2] } : { label: m[1]!, ref: m[1]! }
+}
+type NeedRow = { n: string, id: string, glyph: string, verb: string, title: string, linked: boolean, ask: string, warn: string, rec: string, reply: string, copy: string }
 type NeedLine = { kind: 'row', row: NeedRow, optional: boolean } | { kind: 'command' | 'plain', text: string, copy: string, optional: boolean }
   | { kind: 'optional', n: string }
 function needRow(l: string): NeedRow | null {
@@ -768,7 +787,7 @@ function needRow(l: string): NeedRow | null {
   let ask = at < 0 ? trailer : (' · ' + trailer).slice(3, Math.max(3, at))
   const warn = NEED_WARN.exec(ask)
   if (warn) ask = warn[1] ?? ''
-  return { id: '#' + m[1], glyph: m[2] ?? '', verb: m[3] ?? '', title: plain(m[4] ?? m[5] ?? ''), linked: m[4] !== undefined, ask: plain(ask), warn: warn ? warn[2] ?? '' : '', rec: plain(rec), reply: plain(reply), copy: m[7] ?? '' }
+  return { n: m[1] ?? '', id: '#' + m[1], glyph: m[2] ?? '', verb: m[3] ?? '', title: plain(m[4] ?? m[5] ?? ''), linked: m[4] !== undefined, ask: plain(ask), warn: warn ? warn[2] ?? '' : '', rec: plain(rec), reply: plain(reply), copy: m[7] ?? '' }
 }
 function needLines(block: string): NeedLine[] {
   const out: NeedLine[] = []
@@ -789,16 +808,20 @@ function needLines(block: string): NeedLine[] {
   }
   return out
 }
-type NeedSeg = [string, 'id' | 'verb' | 'title' | 'text' | 'token' | 'muted']
-type NeedDrawn = { segs: NeedSeg[], copy: string }
-function needDraw(block: string, W: number): NeedDrawn[] {
+// A segment's third field is what a press on it copies: only a row's label, its reply token and the all-at-once span have one.
+type NeedSeg = [string, 'id' | 'verb' | 'title' | 'text' | 'token' | 'muted', string?]
+type NeedDrawn = { segs: NeedSeg[] }
+function needDraw(block: string, W: number, refs: Map<string, NeedRef> = new Map()): NeedDrawn[] {
   const parsed = needLines(block)
   const rows = parsed.flatMap(p => p.kind === 'row' ? [p.row] : [])
-  const idW = Math.max(0, ...rows.map(r => dw(r.id)))
   const verbW = Math.max(0, ...rows.map(r => dw(r.verb)))
   const glyphW = Math.max(0, ...rows.map(r => dw(r.glyph)))
-  const lead = (r: NeedRow): NeedSeg[] => [[dpad(r.id, idW) + ' ', 'id'], [dpad(r.glyph, glyphW) + ' ' + dpad(r.verb, verbW) + ' ', 'verb']]
-  const leadW = idW + glyphW + verbW + 3
+  const labelW = Math.max(NEED_ID_MAX, Math.min(NEED_LABEL_MAX, W - glyphW - verbW - 3 - NEED_TITLE_MIN))
+  const label = (r: NeedRow) => dcut(refs.get(r.n)?.label ?? r.id, labelW)
+  const idW = Math.max(0, ...rows.map(r => dw(label(r))).filter(w => w <= NEED_ID_MAX))
+  const lead = (r: NeedRow): NeedSeg[] => [[label(r), 'id', refs.get(r.n)?.ref ?? ''], [' '.repeat(Math.max(0, idW - dw(label(r))) + 1), 'id'],
+    [dpad(r.glyph, glyphW) + ' ' + dpad(r.verb, verbW) + ' ', 'verb']]
+  const leadOf = (r: NeedRow) => Math.max(idW, dw(label(r))) + glyphW + verbW + 3
   const inset = ' '.repeat(Math.min(idW + 1, Math.max(0, W - 20)))
   const n = Math.max(2, W - inset.length)
   const detail = (r: NeedRow): string[] => {
@@ -831,44 +854,45 @@ function needDraw(block: string, W: number): NeedDrawn[] {
   }
   const spill = (r: NeedRow): NeedRow => {
     const words = r.title.split(' ')
+    const room = W - leadOf(r)
     let i = 1
-    for (let used = dw(words[0]!); i < words.length && used + 1 + dw(words[i]!) <= W - leadW; i++) used += 1 + dw(words[i]!)
+    for (let used = dw(words[0]!); i < words.length && used + 1 + dw(words[i]!) <= room; i++) used += 1 + dw(words[i]!)
     return r.linked || i === words.length ? r : { ...r, title: words.slice(0, i).join(' '), ask: [words.slice(i).join(' '), r.ask].filter(Boolean).join(' · ') }
   }
   const out: NeedDrawn[] = []
-  const put = (copy: string, ...segs: NeedSeg[]) => out.push({ segs, copy })
+  const put = (...segs: NeedSeg[]) => out.push({ segs })
   const optional = parsed.filter(p => p.kind === 'row' && p.optional).length
   const urls = (r: NeedRow) => ((r.title + ' ' + r.ask).match(NEED_URL) ?? []).filter(u => !u.endsWith('…'))
   const putUrl = (url: string, look: 'text' | 'muted') => {
     const at = dw(url) <= n ? inset : ''
-    for (const l of dwrap(url, W - at.length)) put('', [at + l, look])
+    for (const l of dwrap(url, W - at.length)) put([at + l, look])
   }
   let shown = 0
   let folding = false
   for (const p of parsed) {
     if (p.kind === 'row' && p.optional && ++shown > NEED_FOLD) {
-      if (shown === NEED_FOLD + 1) put('', ['+' + (optional - NEED_FOLD) + ' more · /loopd:whats-up', 'muted'])
+      if (shown === NEED_FOLD + 1) put(['+' + (optional - NEED_FOLD) + ' more · /loopd:whats-up', 'muted'])
       folding = true
       continue
     }
     if (folding && p.kind === 'plain' && /^\s/.test(p.text)) continue
     folding = false
     if (p.kind === 'optional') {
-      if (out.length && optional) put('', [' ', 'text'])
-      put('', ['OPTIONAL (' + p.n + ')', 'muted'])
+      if (out.length && optional) put([' ', 'text'])
+      put(['OPTIONAL (' + p.n + ')', 'muted'])
       continue
     }
     if (p.kind === 'row' && p.optional) {
-      const room = (keep: string) => W - leadW - (keep ? dw(keep) + 3 : 0)
+      const room = (keep: string) => W - leadOf(p.row) - (keep ? dw(keep) + 3 : 0)
       let keep = [p.row.warn, p.row.rec && p.row.rec.split(' — ')[0]].filter(Boolean).join(' · ')
       if (room(keep) < Math.min(NEED_TITLE_MIN, dw(p.row.title))) keep = p.row.warn
       const title = dcut(p.row.title, Math.max(NEED_TITLE_MIN, room(keep)))
-      put(p.row.copy, ...lead(p.row), [title, 'title'], [keep ? ' · ' + keep : '', 'muted'])
+      put(...lead(p.row), [title, 'title'], [keep ? ' · ' + keep : '', 'muted'])
       for (const url of urls(p.row)) if (!title.includes(url)) putUrl(url, 'muted')
     } else if (p.kind === 'row') {
       const lay = (row: NeedRow) => {
         const r = spill(row)
-        return { r, title: dcut(r.title, Math.max(1, W - leadW)), lines: detail(r) }
+        return { r, title: dcut(r.title, Math.max(1, W - leadOf(r))), lines: detail(r) }
       }
       let drawn = lay(p.row)
       const lost = p.row.linked ? [] : urls(p.row).filter(u => ![drawn.title, ...drawn.lines].some(l => l.includes(u)))
@@ -877,33 +901,29 @@ function needDraw(block: string, W: number): NeedDrawn[] {
         drawn = lay({ ...p.row, title: without(p.row.title), ask: without(p.row.ask) })
       }
       const { r, title, lines } = drawn
-      put(r.copy, ...lead(r), [title, 'title'])
+      put(...lead(r), [title, 'title'])
       for (const url of lost) putUrl(url, 'text')
       for (const l of lines) {
         const at = r.reply ? l.lastIndexOf(r.reply) : -1
-        if (at >= 0 && at + r.reply.length === l.length) put(r.copy, [inset + l.slice(0, at), 'text'], [r.reply, 'token'])
-        else put(r.copy, [inset + l, 'text'])
+        if (at >= 0 && at + r.reply.length === l.length) put([inset + l.slice(0, at), 'text'], [r.reply, 'token', r.copy])
+        else put([inset + l, 'text'])
       }
     } else if (p.kind === 'command') {
       const at = p.text.split(' ').every(w => dw(w) <= n) ? inset : ''
-      for (const l of dwrap(p.text, W - at.length)) put('', [at + l, 'token'])
-    } else for (const l of p.text && dw(p.text) <= W ? [p.text] : dwrap(p.text || ' ', W)) put(p.copy, [l, p.optional ? 'muted' : 'text'])
+      for (const l of dwrap(p.text, W - at.length)) put([at + l, 'token'])
+    } else if (p.copy) {
+      // The all-at-once line: one blank line above it, its span drawn and pressed as a token, the words before it plain.
+      if (out.length && out[out.length - 1]!.segs.some(([s]) => s.trim())) put([' ', 'text'])
+      let before = p.text.slice(0, p.text.length - p.copy.length).replace(/ /g, '').length
+      for (const l of dw(p.text) <= W ? [p.text] : dwrap(p.text, W)) {
+        let at = 0
+        while (at < l.length && before > 0) { if (l[at] !== ' ') before -= 1; at += 1 }
+        while (at < l.length && l[at] === ' ') at += 1
+        put([l.slice(0, at), 'text'], [l.slice(at), 'token', p.copy])
+      }
+    } else for (const l of p.text && dw(p.text) <= W ? [p.text] : dwrap(p.text || ' ', W)) put([l, p.optional ? 'muted' : 'text'])
   }
   return out
-}
-// A line's press targets, parted at each URL: the terminal opens a URL only where no button takes the click.
-function needParts(segs: NeedSeg[]): NeedSeg[][] {
-  const out: NeedSeg[][] = [[]]
-  for (const [s, k] of segs) {
-    let from = 0
-    for (const m of s.matchAll(NEED_URL)) {
-      out[out.length - 1]!.push([s.slice(from, m.index), k])
-      out.push([[m[0], k]], [])
-      from = m.index! + m[0].length
-    }
-    out[out.length - 1]!.push([s.slice(from), k])
-  }
-  return out.map(part => part.filter(([s]) => s)).filter(part => part.length)
 }
 function age(now: number, at: string): string {
   const s = (now - (/^\d{4}-\d\d-\d\dT/.test(at) ? Date.parse(at) : NaN)) / 1000
@@ -1213,11 +1233,19 @@ function draw($: any, e: any, now: number): any {
       rows.push(line(' '))
       rows.push(heading('NEEDS YOU', b.itemsUnknown ? null : counts.need_you, NEEDS_YOU, true, needAge(now, b) && ' · refreshed ' + needAge(now, b)))
       rows.push(line(' '))
-      const drawn = rendered ? needDraw(rendered, W) : null
-      for (const [i, { segs, copy }] of (drawn ?? []).entries()) {
+      const drawn = rendered ? needDraw(rendered, W, needTasks) : null
+      for (const [i, { segs }] of (drawn ?? []).entries()) {
         const text = (part: NeedSeg[]) => row(...part.map(([s, k]) => seg(s, NEED_LOOK[k])))
-        rows.push(!copy ? text(segs) : pressRow(...needParts(segs).map((part, j) => part.every(([s]) => !s.trim() || s.match(NEED_URL)?.[0] === s)
-          ? text(part) : copyBox('copy-need-' + i + (j ? '-' + j : ''), part.reduce((n, [s]) => n + dw(s), 0), text(part), copy))))
+        // Only a segment with something to copy is a button, so a URL beside it stays the terminal's to open.
+        const parts: NeedSeg[][] = []
+        for (const sg of segs.filter(([s]) => s)) {
+          const last = parts[parts.length - 1]
+          if (last && (last[0]![2] ?? '') === (sg[2] ?? '')) last.push(sg)
+          else parts.push([sg])
+        }
+        let k = 0
+        rows.push(!parts.some(part => part[0]![2]) ? text(segs) : pressRow(...parts.map(part => !part[0]![2] ? text(part)
+          : copyBox('copy-need-' + i + (k++ ? '-' + (k - 1) : ''), part.reduce((n, [s]) => n + dw(s), 0), text(part), part[0]![2]!))))
       }
       if (!drawn && !b.itemsUnknown) rows.push(line(counts.need_you === 0 ? '   nothing' : '   /loopd:whats-up prints the rows', MUTED))
     }
