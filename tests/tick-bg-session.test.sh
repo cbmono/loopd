@@ -89,11 +89,13 @@ echo "== tick-spawn.sh: the spawn line and the record =="
 spawned high
 ok "spawn exits 0" "$?" 0
 ok "flags: --bg --agent ${PN}:project-manager --permission-mode auto --model --effort" "$(cat "$ST/flags")" \
-   "--bg --agent ${PN}:project-manager --permission-mode auto --model opus --effort high"
+   "--bg --agent ${PN}:project-manager --permission-mode auto --model opus --effort high --settings {\"worktree\":{\"bgIsolation\":\"none\"}}"
 ok "no listing flag: --strict-mcp-config and --disable-slash-commands measured 0 saved (task-014)" \
    "$(has "$(cat "$ST/flags")" '--strict-mcp-config')/$(has "$(cat "$ST/flags")" '--disable-slash-commands')" no/no
 ok "--print shows that spawn line" \
-   "$(bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --print 2>/dev/null | sed -n "1s/^cd [^ ]* && claude \([^']*\) '.*/\1/p")" "$(cat "$ST/flags")"
+   "$(bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --print 2>/dev/null | sed -n "1s/^cd [^ ]* && claude \([^']*'[^']*'\) '.*/\1/p")" "$(sed "s/--settings \(.*\)/--settings '\1'/" "$ST/flags")"
+ok "--print quotes the settings literal, directly before the brief" \
+   "$(bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --print 2>/dev/null | grep -c -- "--effort high --settings '{\"worktree\":{\"bgIsolation\":\"none\"}}' '" | tr -d ' ')" 1
 ok "it runs in the bundle root" "$(cat "$ST/cwd")" "$B"
 ok "the lock records the full session id" "$(grep -c "^session: $SID\$" "$B/.loopd/.tick-lock" | tr -d ' ')" 1
 spawned

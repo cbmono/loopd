@@ -87,7 +87,7 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    record. Then spawn the role in its own worktree:
 
    ```bash
-   cd <worktree> && claude --bg --agent loopd:<assignee> --permission-mode auto --add-dir <bundle root> --model <alias> --effort <level> '<the whole brief>' < /dev/null
+   cd <worktree> && claude --bg --agent loopd:<assignee> --permission-mode auto --add-dir <bundle root> --model <alias> --effort <level> --settings '{"worktree":{"bgIsolation":"none"}}' '<the whole brief>' < /dev/null
    ```
 
    It returns in about a second printing `backgrounded · <id>` — the 8-character short
@@ -115,7 +115,9 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
      no rule and waits on a prompt; `--model` also stops `--add-dir` taking the brief as a
      second directory. `--effort <level>` sits after `--model`, inside that trailing `*`,
      and is **dropped** when `resolve-effort.sh` prints nothing — the line is then today's,
-     byte for byte. A `--bg --agent` session does NOT read its agent's frontmatter
+     byte for byte. `--settings '{"worktree":{"bgIsolation":"none"}}'` comes next, directly before the
+     brief: Claude Code reads that key from the session's project, the worktree, and refuses
+     every Edit to the bundle without it. A `--bg --agent` session does NOT read its agent's frontmatter
      `effort:` (measured on 2.1.310), so without the flag it runs at the machine's
      `modelSettings[<model>].effortLevel`, else the model's default — as today. `<bundle root>` is the bundle's physical path (`pwd -P` there), typed
      unquoted, the spelling the grant names.
