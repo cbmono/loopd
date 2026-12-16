@@ -18,8 +18,8 @@
 // decides a permission, starts a process, reaches the network or the environment, writes a
 // file, or walks up from the cwd — tests/mods.test.sh in cbmono/loopd asserts each absence on
 // this source, so none of those is spelled here even as a call. The pane's one outward action
-// is a clipboard write in copyRef(), on a press, of a slug, a task path or the all-at-once
-// line, and nothing else.
+// is a clipboard write in copyRef(), on a press, of a slug, a row's reply token or the
+// all-at-once line, and nothing else.
 // What it reads, exactly, is hooks/MODS.md → "What it reads", and that harness asserts every
 // path literal below is in it.
 //
@@ -743,21 +743,24 @@ function plain(s: string): string {
   return s.replace(MD_UNIT, (_m: string, code?: string, label?: string, esc?: string) =>
     code !== undefined ? code : label !== undefined ? plain(label) : esc !== undefined ? esc : '')
 }
-const NEED_ROW = /^- #(\d+) (\S+) \*\*([a-z]+)\*\* — \[((?:\\.|[^\]\\])*)\]\([^)\s]*\)(?: · (.*?))?(?: `([a-z]+ \d+)`)?$/u
+const NEED_HEADING = 'ℹ️ **Needs you:**'
+const NEED_ROW = /^- #(\d+) (\S+) \*\*([a-z]+)\*\* — (?:\[((?:\\.|[^\]\\])*)\]\([^)\s]*\)|(.+?))(?: · (.*?))?(?: `([a-z]+ \d+)`)?$/u
+const NEED_ALL = /^All items at once, with the recommendations: `((?:prom|mrg|ok|ans)(?: \d+(?:-\d+)?)+(?:; (?:prom|mrg|ok|ans)(?: \d+(?:-\d+)?)+)*)`$/
+const NEED_URL = /https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]]/g
 const NEED_DONE = /^(.*?)(?: · )?(then answer Q\d+ `done`)$/u
 const NEED_WARN = /^(.*?)(?: · )?(⚠ \d+ warnings?)$/u
 const NEED_COMMAND = /^`[^`]+`$/
 const NEED_OPTIONAL = /^Optional \((\d+)\):$/
 const NEED_FOLD = 3
 const NEED_TITLE_MIN = 8
-type NeedRow = { id: string, glyph: string, verb: string, title: string, ask: string, warn: string, rec: string, reply: string }
-type NeedLine = { kind: 'row', row: NeedRow, optional: boolean } | { kind: 'command' | 'plain', text: string, optional: boolean }
+type NeedRow = { id: string, glyph: string, verb: string, title: string, linked: boolean, ask: string, warn: string, rec: string, reply: string, copy: string }
+type NeedLine = { kind: 'row', row: NeedRow, optional: boolean } | { kind: 'command' | 'plain', text: string, copy: string, optional: boolean }
   | { kind: 'optional', n: string }
 function needRow(l: string): NeedRow | null {
   const m = NEED_ROW.exec(l)
   if (!m) return null
-  let trailer = m[5] ?? ''
-  let reply = m[6] ?? ''
+  let trailer = m[6] ?? ''
+  let reply = m[7] ?? ''
   const done = reply ? null : NEED_DONE.exec(trailer)
   if (done) { trailer = done[1] ?? ''; reply = done[2] ?? '' }
   const at = (' · ' + trailer).lastIndexOf(' · Recommend: ')
@@ -765,20 +768,21 @@ function needRow(l: string): NeedRow | null {
   let ask = at < 0 ? trailer : (' · ' + trailer).slice(3, Math.max(3, at))
   const warn = NEED_WARN.exec(ask)
   if (warn) ask = warn[1] ?? ''
-  return { id: '#' + m[1], glyph: m[2] ?? '', verb: m[3] ?? '', title: plain(m[4] ?? ''), ask: plain(ask), warn: warn ? warn[2] ?? '' : '', rec: plain(rec), reply: plain(reply) }
+  return { id: '#' + m[1], glyph: m[2] ?? '', verb: m[3] ?? '', title: plain(m[4] ?? m[5] ?? ''), linked: m[4] !== undefined, ask: plain(ask), warn: warn ? warn[2] ?? '' : '', rec: plain(rec), reply: plain(reply), copy: m[7] ?? '' }
 }
 function needLines(block: string): NeedLine[] {
   const out: NeedLine[] = []
   let optional = false
   let prev: NeedLine | null = null
-  for (const raw of block.replace(/\n$/, '').split('\n')) {
+  for (const [i, raw] of block.replace(/\n$/, '').split('\n').entries()) {
+    if (i === 0 && raw === NEED_HEADING) continue
     const l = raw.replace(CAT_C, '')
     const o = NEED_OPTIONAL.exec(l)
     const row = o ? null : needRow(l)
     const next: NeedLine = o ? { kind: 'optional', n: o[1] ?? '' }
       : row ? { kind: 'row', row, optional }
-      : prev && prev.kind === 'row' && !optional && NEED_COMMAND.test(l) ? { kind: 'command', text: plain(l), optional }
-      : { kind: 'plain', text: plain(l), optional }
+      : prev && prev.kind === 'row' && !optional && NEED_COMMAND.test(l) ? { kind: 'command', text: plain(l), copy: '', optional }
+      : { kind: 'plain', text: plain(l), copy: NEED_ALL.exec(l)?.[1] ?? '', optional }
     if (o) optional = true
     out.push(next)
     prev = next
@@ -786,7 +790,8 @@ function needLines(block: string): NeedLine[] {
   return out
 }
 type NeedSeg = [string, 'id' | 'verb' | 'title' | 'text' | 'token' | 'muted']
-function needDraw(block: string, W: number): NeedSeg[][] {
+type NeedDrawn = { segs: NeedSeg[], copy: string }
+function needDraw(block: string, W: number): NeedDrawn[] {
   const parsed = needLines(block)
   const rows = parsed.flatMap(p => p.kind === 'row' ? [p.row] : [])
   const idW = Math.max(0, ...rows.map(r => dw(r.id)))
@@ -824,36 +829,70 @@ function needDraw(block: string, W: number): NeedSeg[][] {
     }
     return lines.map(l => l.replace(/\u00a0/g, ' '))
   }
-  const out: NeedSeg[][] = []
+  // The words of a title with no document to open that pass its line lead the ask.
+  const spill = (r: NeedRow): NeedRow => {
+    const words = r.title.split(' ')
+    let i = words.length
+    while (i > 1 && dw(words.slice(0, i).join(' ')) > W - leadW) i--
+    return r.linked || i === words.length ? r : { ...r, title: words.slice(0, i).join(' '), ask: [words.slice(i).join(' '), r.ask].filter(Boolean).join(' · ') }
+  }
+  const out: NeedDrawn[] = []
+  const put = (copy: string, ...segs: NeedSeg[]) => out.push({ segs, copy })
   const optional = parsed.filter(p => p.kind === 'row' && p.optional).length
   let shown = 0
   let folding = false
   for (const p of parsed) {
     if (p.kind === 'row' && p.optional && ++shown > NEED_FOLD) {
-      if (shown === NEED_FOLD + 1) out.push([['+' + (optional - NEED_FOLD) + ' more · /loopd:whats-up', 'muted']])
+      if (shown === NEED_FOLD + 1) put('', ['+' + (optional - NEED_FOLD) + ' more · /loopd:whats-up', 'muted'])
       folding = true
       continue
     }
     if (folding && p.kind === 'plain' && /^\s/.test(p.text)) continue
     folding = false
-    if (p.kind === 'optional') { out.push([['OPTIONAL (' + p.n + ')', 'muted']]); continue }
+    if (p.kind === 'optional') {
+      if (out.length && optional) put('', [' ', 'text'])
+      put('', ['OPTIONAL (' + p.n + ')', 'muted'])
+      continue
+    }
     if (p.kind === 'row' && p.optional) {
       const room = (keep: string) => W - leadW - (keep ? dw(keep) + 3 : 0)
       let keep = [p.row.warn, p.row.rec && p.row.rec.split(' — ')[0]].filter(Boolean).join(' · ')
       if (room(keep) < Math.min(NEED_TITLE_MIN, dw(p.row.title))) keep = p.row.warn
-      out.push([...lead(p.row), [dcut(p.row.title, Math.max(NEED_TITLE_MIN, room(keep))), 'title'], [keep ? ' · ' + keep : '', 'muted']])
+      const title = dcut(p.row.title, Math.max(NEED_TITLE_MIN, room(keep)))
+      put(p.row.copy, ...lead(p.row), [title, 'title'], [keep ? ' · ' + keep : '', 'muted'])
+      for (const url of (p.row.title + ' ' + p.row.ask).match(NEED_URL) ?? []) {
+        if (url.endsWith('…') || title.includes(url)) continue
+        const at = dw(url) <= n ? inset : ''
+        for (const l of dwrap(url, W - at.length)) put(p.row.copy, [at + l, 'muted'])
+      }
     } else if (p.kind === 'row') {
-      out.push([...lead(p.row), [dcut(p.row.title, Math.max(1, W - leadW)), 'title']])
-      for (const l of detail(p.row)) {
-        const at = p.row.reply ? l.lastIndexOf(p.row.reply) : -1
-        out.push(at >= 0 && at + p.row.reply.length === l.length ? [[inset + l.slice(0, at), 'text'], [p.row.reply, 'token']] : [[inset + l, 'text']])
+      const r = spill(p.row)
+      put(r.copy, ...lead(r), [dcut(r.title, Math.max(1, W - leadW)), 'title'])
+      for (const l of detail(r)) {
+        const at = r.reply ? l.lastIndexOf(r.reply) : -1
+        if (at >= 0 && at + r.reply.length === l.length) put(r.copy, [inset + l.slice(0, at), 'text'], [r.reply, 'token'])
+        else put(r.copy, [inset + l, 'text'])
       }
     } else if (p.kind === 'command') {
       const at = p.text.split(' ').every(w => dw(w) <= n) ? inset : ''
-      for (const l of dwrap(p.text, W - at.length)) out.push([[at + l, 'token']])
-    } else for (const l of p.text && dw(p.text) <= W ? [p.text] : dwrap(p.text || ' ', W)) out.push([[l, p.optional ? 'muted' : 'text']])
+      for (const l of dwrap(p.text, W - at.length)) put('', [at + l, 'token'])
+    } else for (const l of p.text && dw(p.text) <= W ? [p.text] : dwrap(p.text || ' ', W)) put(p.copy, [l, p.optional ? 'muted' : 'text'])
   }
   return out
+}
+// A line's press targets, parted at each URL: the terminal opens a URL only where no button takes the click.
+function needParts(segs: NeedSeg[]): NeedSeg[][] {
+  const out: NeedSeg[][] = [[]]
+  for (const [s, k] of segs) {
+    let from = 0
+    for (const m of s.matchAll(NEED_URL)) {
+      out[out.length - 1]!.push([s.slice(from, m.index), k])
+      out.push([[m[0], k]], [])
+      from = m.index! + m[0].length
+    }
+    out[out.length - 1]!.push([s.slice(from), k])
+  }
+  return out.map(part => part.filter(([s]) => s)).filter(part => part.length)
 }
 function age(now: number, at: string): string {
   const s = (now - (/^\d{4}-\d\d-\d\dT/.test(at) ? Date.parse(at) : NaN)) / 1000
@@ -927,8 +966,9 @@ function draw($: any, e: any, now: number): any {
   // A row with one pressable part: Button is the kit's only pressable, and it cannot sit inside a Text.
   const pressRow = (...parts: any[]) => Box({ flexDirection: 'row', children: parts.filter(Boolean) })
   // https://code.claude.com/docs/en/plugins/mods/reference#buttons-with-children-in-the-desktop-app-and-vs-code
-  const copyButton = (key: string, s: string, look: Record<string, unknown>, ref: string) => Box({ width: cols(s), overflow: 'hidden', children: [
-    Button({ key, plain: true, children: [Text({ mono: true, ...look, children: [s] })], onPress: (press: any) => copyRef($, ref, press && press.surface) })] })
+  const copyBox = (key: string, width: number, label: any, ref: string) => Box({ width, overflow: 'hidden', children: [
+    Button({ key, plain: true, children: [label], onPress: (press: any) => copyRef($, ref, press && press.surface) })] })
+  const copyButton = (key: string, s: string, look: Record<string, unknown>, ref: string) => copyBox(key, cols(s), line(s, look), ref)
   const rows: any[] = []
   const W = (toint(e && e.props ? e.props.bodyColumns : 0) || WIDTH) - 2 * PAD
   const fit = (s: string, room: number) => cut(s, Math.max(1, room))
@@ -1163,7 +1203,11 @@ function draw($: any, e: any, now: number): any {
       rows.push(heading('NEEDS YOU', b.itemsUnknown ? null : counts.need_you, NEEDS_YOU, true, needAge(now, b) && ' · refreshed ' + needAge(now, b)))
       rows.push(line(' '))
       const drawn = rendered ? needDraw(rendered, W) : null
-      for (const segs of drawn ?? []) rows.push(row(...segs.map(([s, k]) => seg(s, NEED_LOOK[k]))))
+      for (const [i, { segs, copy }] of (drawn ?? []).entries()) {
+        const text = (part: NeedSeg[]) => row(...part.map(([s, k]) => seg(s, NEED_LOOK[k])))
+        rows.push(!copy ? text(segs) : pressRow(...needParts(segs).map((part, j) => part.every(([s]) => !s.trim() || s.match(NEED_URL)?.[0] === s)
+          ? text(part) : copyBox('copy-need-' + i + (j ? '-' + j : ''), part.reduce((n, [s]) => n + dw(s), 0), text(part), copy))))
+      }
       if (!drawn && !b.itemsUnknown) rows.push(line(counts.need_you === 0 ? '   nothing' : '   /loopd:whats-up prints the rows', MUTED))
     }
   }
