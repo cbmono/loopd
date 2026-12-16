@@ -173,6 +173,7 @@ const QUEUE_FAILED = '.loopd/.merged-read/failed'
 const QUEUE_ASKED = 'refresh requested — the next session turn rebuilds the queue'
 const QUEUE_TICK = 'refresh: a tick holds the lock — the tick rebuilds the queue'
 const QUEUE_OFF = 'refresh: the queue is off'
+const QUEUE_NO_BOARD = 'refresh: no board, so nothing serves it'
 const LOCK_MS = 600000
 const PANE_GROUPS = 16
 const PANE_ROWS = 40
@@ -564,19 +565,25 @@ async function requestQueue($: any): Promise<void> {
   const { root } = await paneRoot($)
   const now = await nowMs($)
   if (!root) return
+  if (kind !== 'ok') { queueAsked = ''; queueLine = ''; note = QUEUE_NO_BOARD; noteAt = now; return }
   if (queueOff() || !(await exists($, root + '/' + AWAITING_MD))) { queueAsked = ''; queueLine = ''; note = QUEUE_OFF; noteAt = now; return }
   const sid = await sessionId($)
   if (!sid || !isFinite(now)) { note = 'queue refresh not requested — no ' + (sid ? 'clock' : 'session id'); noteAt = now; return }
   const at = new Date(now - now % 1000).toISOString().replace('.000Z', 'Z')
   try { await $.store.set(QUEUE_KEY + root, { sessionId: sid, at }); queueAsked = at; queueLine = QUEUE_ASKED } catch (err) { note = 'queue refresh not requested: ' + why(err); noteAt = now }
 }
-// A served request clears the line; a failed one draws its reason, `tick` the refusal, until a newer AWAITING.json is read.
+// The newest marker at or after this pane's press settles it (another pane's later press supersedes it): served
+// clears the line; failed draws its reason, `tick` the refusal, until a newer AWAITING.json is read.
 async function queueState($: any, root: string): Promise<void> {
   if (!queueAsked) return
   const before = queueLine
+  const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/
+  const served = (await readMoved($, root + '/' + QUEUE_SERVED)).trim()
   const failed = /^(\S+) (.+)$/.exec((await readMoved($, root + '/' + QUEUE_FAILED)).trim())
-  if ((await readMoved($, root + '/' + QUEUE_SERVED)).trim() === queueAsked) { queueAsked = ''; queueLine = '' }
-  else if (failed && failed[1] === queueAsked) { queueAsked = ''; queueLine = failed[2] === 'tick' ? QUEUE_TICK : 'refresh failed: ' + clean(failed[2]) }
+  const s = ISO.test(served) && served >= queueAsked ? served : ''
+  const f = failed && ISO.test(failed[1] ?? '') && (failed[1] ?? '') >= queueAsked ? failed : null
+  if (f && (!s || (f[1] ?? '') > s)) { queueAsked = ''; queueLine = f[2] === 'tick' ? QUEUE_TICK : 'refresh failed: ' + clean(f[2]) }
+  else if (s) { queueAsked = ''; queueLine = '' }
   if (queueLine !== before) reads += 1
 }
 // The pending request: '' when none or a file at least as new is read, REQUESTED until the

@@ -1486,6 +1486,35 @@ test('QUEUE REFRESH: with the queue off or AWAITING.md absent a press says so an
   expect(store.size).toBe(0)
   expect(await text()).toContain('refresh: the queue is off')
 })
+test('QUEUE REFRESH: with the board off (no SNAPSHOT.json) a press writes no record, since nothing would serve it', ONLY, async ($, on) => {
+  const w = queueWorld()
+  w.files.delete(SNAPSHOT)
+  const { store, text } = await pressQueue($, on, w)
+  expect(store.size).toBe(0)
+  expect(await text()).toContain('refresh: no board, so nothing serves it')
+  expect(await text()).not.toContain('refresh requested')
+})
+
+test('QUEUE REFRESH: a later press from another pane settles this one; an older marker does not', ONLY, async ($, on) => {
+  const w = queueWorld()
+  const { clock, text } = await pressQueue($, on, w)
+  w.files.set(QUEUE_SERVED, { text: '2026-10-08T01:02:03Z\n', mtimeMs: 3000 })
+  await clock.advance(5000)
+  expect(await text()).toContain(QUEUE_ASKED)
+  w.files.set(QUEUE_SERVED, { text: '2026-10-08T01:02:30Z\n', mtimeMs: 3100 })
+  await clock.advance(5000)
+  expect(await text()).not.toContain('refresh requested')
+})
+test('QUEUE REFRESH: another pane\'s later failure settles this one with its line', ONLY, async ($, on) => {
+  const w = queueWorld()
+  const { clock, text } = await pressQueue($, on, w)
+  w.files.set(QUEUE_FAILED, { text: '2026-10-08T01:02:30Z tick\n', mtimeMs: 3000 })
+  await clock.advance(5000)
+  const t = await text()
+  expect(t).toContain(QUEUE_TICK)
+  expect(t).not.toContain('refresh requested')
+})
+
 test('QUEUE REFRESH: counts.json queue off writes no record either', ONLY, async ($, on) => {
   const w = queueWorld()
   w.files.set(COUNTS, { text: JSON.stringify({ ...(countsOf(SNAP) as any), queue: 'off' }), mtimeMs: 500 })

@@ -2,7 +2,9 @@
 # each doc --touched, the instance from the first doc's path), then rewrites SNAPSHOT.json; rerender_awaiting_instance <inst>
 # touches none and renders only when a merged PR drops a row, or always with --force (0 rendered · 1 tick refused · 2 lock
 # busy · 3 build failed, RR_REASON). All render on tick_running 0 or 5 (else one stderr line), checked again after the PR
-# read, and hold $AB_MERGED_READ/lock (RR_LOCK_WAIT s, 10 unset; taken over past 2 min). The PR read: every in-review
+# read, and hold $AB_MERGED_READ/lock (RR_LOCK_WAIT s, 10 unset; taken over from a dead pid or past 2 min; a busy lock
+# rewinds the stamp of a read whose drops it could not render). rr_dir/rr_pending: the folder and its served/failed marks.
+# The PR read: every in-review
 # task's `pr:` URLs in one pr-states.sh call (10 s cap), at most once per 300 s per clone ($AB_MERGED_READ/stamp), never
 # with AWAITING_GH_READ=off; a task whose every URL reads MERGED is passed --drop-merged, anything unread drops nothing.
 # The unforced instance render backdates SNAPSHOT.json to that stamp, so an edit made during it stays newer. Never fails
@@ -45,28 +47,41 @@ rr_free() {
   printf 'awaiting: AWAITING.md not rebuilt: %s\n' "$(printf '%s' "$TICK_RUNNING_MSG" | tr -s '\n\t ' '   ')" >&2
   return 1
 }
-rr_lock() {
-  local d="$1/$AB_MERGED_READ" n="${RR_LOCK_WAIT:-10}"
-  case "$n" in ''|*[!0-9]*) n=10 ;; esac
-  n=$((n * 5 + 1))
+rr_dir() {
+  local d="$1/$AB_MERGED_READ"
   mkdir -p "$d" 2>/dev/null && [ ! -L "$d" ] || return 1
   [ -e "$d/.gitignore" ] || printf '*\n' > "$d/.gitignore" 2>/dev/null
+}
+rr_pending() {
+  local d="$1/$AB_MERGED_READ"
+  [ "$(cat "$d/served" 2>/dev/null)" != "$2" ] && [ "$(cut -d' ' -f1 "$d/failed" 2>/dev/null)" != "$2" ]
+}
+rr_lock() {
+  local d="$1/$AB_MERGED_READ" n="${RR_LOCK_WAIT:-10}" pid
+  case "$n" in ''|*[!0-9]*) n=10 ;; esac
+  n=$((n * 5 + 1))
+  rr_dir "$1" || return 1
   until mkdir "$d/lock" 2>/dev/null; do
     [ "$n" -gt 0 ] || return 1
     n=$((n - 1))
-    if [ -n "$(find "$d/lock" -maxdepth 0 -mmin +2 2>/dev/null)" ]; then rm -rf "$d/lock" 2>/dev/null; else sleep 0.2; fi
+    pid="$(cat "$d/lock/pid" 2>/dev/null)"
+    if { [ -n "$pid" ] && ! kill -0 "$pid" 2>/dev/null; } || [ -n "$(find "$d/lock" -maxdepth 0 -mmin +2 2>/dev/null)" ]; then
+      rm -rf "$d/lock" 2>/dev/null
+    else sleep 0.2; fi
   done
+  echo $$ > "$d/lock/pid" 2>/dev/null
 }
 rr_build() {
   local inst="$1" s="$2" rc=0
   shift 2
   RR_REASON=""
   if ! rr_lock "$inst"; then
+    [ -z "${RR_DROP[*]+x}" ] || rm -f "$inst/$AB_MERGED_READ/stamp"
     echo "awaiting: AWAITING.md not rebuilt: another render holds $AB_MERGED_READ/lock" >&2
     return 2
   fi
   bash "$s/build-awaiting.sh" --instance "$inst" --carry "$@" ${RR_DROP[@]+"${RR_DROP[@]}"} >/dev/null 2>&1 || rc=$?
-  rmdir "$inst/$AB_MERGED_READ/lock" 2>/dev/null
+  rm -f "$inst/$AB_MERGED_READ/lock/pid"; rmdir "$inst/$AB_MERGED_READ/lock" 2>/dev/null
   [ "$rc" = 0 ] && return 0
   RR_REASON="build-awaiting.sh exit $rc"
   echo "awaiting: AWAITING.md not rebuilt ($RR_REASON); the next tick renders it" >&2
@@ -102,8 +117,7 @@ $(bash "$s/fold-answers.sh" --list "$f" pr 2>/dev/null)
 EOF
   done
   [ "${#urls[@]}" -gt 0 ] || return 0
-  mkdir -p "$inst/$AB_MERGED_READ" 2>/dev/null && [ ! -L "$inst/$AB_MERGED_READ" ] || return 0
-  [ -e "$inst/$AB_MERGED_READ/.gitignore" ] || printf '*\n' > "$inst/$AB_MERGED_READ/.gitignore"
+  rr_dir "$inst" || return 0
   date +%s > "$inst/$AB_MERGED_READ/stamp" 2>/dev/null || return 0
   st="$(bash "$s/pr-states.sh" "${urls[@]}" 2>/dev/null)" || return 0
   while IFS= read -r line; do

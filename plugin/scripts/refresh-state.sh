@@ -19,6 +19,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || exit 0
 . "$here/bundle-paths.sh" 2>/dev/null || exit 0
 . "$here/counts.sh" 2>/dev/null || exit 0
 . "$here/lib/tick-ledger.sh" 2>/dev/null || exit 0
+. "$here/lib/rerender-awaiting.sh" 2>/dev/null || exit 0
 
 root="$(ab_board_root "${1:-}")" && cd "$root" 2>/dev/null || exit 0   # never a raw argv
 stamp="$(ab_refresh_stamp "$root")"
@@ -71,12 +72,11 @@ store_request() { # <key prefix> — the newest whole-second `at` of a <prefix><
 # A board-mode pane Refresh not yet in .merged-read/served or failed: prints its `at`. Each look touches
 # .merged-read/looked, so status-line.sh asks again only after a newer store write.
 queue_request() {
-  local d="$AB_MERGED_READ" at
-  mkdir -p "$d" 2>/dev/null && [ ! -L "$d" ] || return 0
-  [ -e "$d/.gitignore" ] || printf '*\n' > "$d/.gitignore" 2>/dev/null
-  touch "$d/looked" 2>/dev/null
+  local at
+  rr_dir "$root" || return 0
+  touch "$AB_MERGED_READ/looked" 2>/dev/null
   at="$(store_request loopd.awaiting.refresh.)"
-  [ -n "$at" ] && [ "$(cat "$d/served" 2>/dev/null)" != "$at" ] && [ "$(cut -d' ' -f1 "$d/failed" 2>/dev/null)" != "$at" ] || return 0
+  [ -n "$at" ] && rr_pending "$root" "$at" || return 0
   printf '%s\n' "$at"
 }
 # A pane Refresh: the newest loopd.metrics.refresh.<root> store record whose root resolves to

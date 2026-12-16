@@ -144,8 +144,11 @@ ok "the first trigger reads once and drops the merged row" "$(calls)|$(merges "$
 bash "$S/refresh-state.sh" "$B"; sleep 1
 ok "a second trigger inside 5 min makes no second call"  "$(calls)" 1
 B="$(fix busy)"; stub ok "MERGED OPEN OPEN"; mkdir -p "$B/$AB_MERGED_READ/lock"; cp "$B/$AB_AWAITING" "$TMP/aw.before"
-bash "$S/refresh-merged.sh" "$B"
+RR_LOCK_WAIT=0 bash "$S/refresh-merged.sh" "$B"
 ok "refresh-merged.sh with the render lock held: AWAITING.md unchanged" "$(cmp -s "$B/$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)" same
+ok "…the read's drops unrendered, so its stamp is rewound"  "$(calls)|$([ -e "$B/$AB_MERGED_READ/stamp" ] && echo stamp || echo none)" "1|none"
+rmdir "$B/$AB_MERGED_READ/lock"; RR_LOCK_WAIT=0 bash "$S/refresh-merged.sh" "$B"
+ok "…so the next run reads again and drops the merged row" "$(calls)|$(merges "$B")" "2|$I4:4 $I5:5"
 
 echo "== every carry render holds the per-root lock (D363) =="
 B="$(fix carry-lock)"; cp "$B/$AB_AWAITING" "$TMP/aw.before"; mkdir -p "$B/$AB_MERGED_READ"; date +%s > "$B/$AB_MERGED_READ/stamp"
@@ -159,6 +162,10 @@ ok "a lock released within RR_LOCK_WAIT: it waits, then renders" "$(grep -c '^Up
 B="$(fix carry-stale)"; mkdir -p "$B/$AB_MERGED_READ/lock"; touch -t 202001010000 "$B/$AB_MERGED_READ/lock"; date +%s > "$B/$AB_MERGED_READ/stamp"
 RR_LOCK_WAIT=0 bash -c '. "$1/lib/rerender-awaiting.sh"; rerender_awaiting "$2"' _ "$S" "$B/$C/task-004.md" 2>/dev/null
 ok "a lock older than 2 min is taken over"               "$(grep -c '^Updated: ' "$B/$AB_AWAITING")" 1
+B="$(fix carry-dead)"; mkdir -p "$B/$AB_MERGED_READ/lock"; date +%s > "$B/$AB_MERGED_READ/stamp"
+sh -c 'exit 0' & dead=$!; wait "$dead"; echo "$dead" > "$B/$AB_MERGED_READ/lock/pid"
+RR_LOCK_WAIT=1 bash -c '. "$1/lib/rerender-awaiting.sh"; rerender_awaiting "$2"' _ "$S" "$B/$C/task-004.md" 2>/dev/null
+ok "a fresh lock whose holder pid is dead is taken over at once" "$(grep -c '^Updated: ' "$B/$AB_AWAITING")|$([ -d "$B/$AB_MERGED_READ/lock" ] && echo held || echo free)" "1|free"
 
 echo "== a board-mode pane Refresh: refresh-state.sh serves the store record once (loopd-core/task-067) =="
 STORE="$CLAUDE_CONFIG_DIR/plugins/store"; mkdir -p "$STORE"
@@ -177,6 +184,16 @@ touch -t 202001010000 "$B/$AB_AWAITING"
 bash "$S/refresh-state.sh" "$B"; sleep 1.5
 ok "a second turn serves it no second time"              "$(find "$B/$AB_AWAITING" -newermt 2021-01-01 | grep -c .)" 0
 ok "status-line's due check reads .merged-read/looked"   "$([ -e "$B/$AB_MERGED_READ/looked" ] && echo yes || echo no)" yes
+
+echo "== status-line.sh wakes the worker only for a store write newer than .merged-read/looked =="
+B="$(fix sline)"; fresh "$B"
+sl() { bash "$S/status-line.sh" --instance "$1" --color never </dev/null >/dev/null 2>&1; }
+bash "$S/refresh-state.sh" "$B"; sleep 2
+press "$B" 2026-12-16T11:00:00Z; sleep 1.1; touch "$B/$AB_MERGED_READ/looked"; sleep 1.1
+sl "$B"; sleep 2
+ok "store older than looked: no worker, nothing served"   "$([ -e "$B/$AB_MERGED_READ/served" ] && echo served || echo none)" none
+press "$B" 2026-12-16T11:00:05Z; sl "$B"; waitfor "$B/$AB_MERGED_READ/served"
+ok "a newer store write: the worker serves that press"    "$(cat "$B/$AB_MERGED_READ/served" 2>/dev/null)" 2026-12-16T11:00:05Z
 
 echo "== the forced render is refused while a tick holds the lock, and nothing runs (D302) =="
 B="$(fix press-tick)"; cp "$B/$AB_AWAITING" "$TMP/aw.before"
