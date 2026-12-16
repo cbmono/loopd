@@ -89,11 +89,13 @@ echo "== tick-spawn.sh: the spawn line and the record =="
 spawned high
 ok "spawn exits 0" "$?" 0
 ok "flags: --bg --agent ${PN}:project-manager --permission-mode auto --model --effort" "$(cat "$ST/flags")" \
-   "--bg --agent ${PN}:project-manager --permission-mode auto --model opus --effort high"
+   "--bg --agent ${PN}:project-manager --permission-mode auto --model opus --effort high --settings {\"worktree\":{\"bgIsolation\":\"none\"}}"
 ok "no listing flag: --strict-mcp-config and --disable-slash-commands measured 0 saved (task-014)" \
    "$(has "$(cat "$ST/flags")" '--strict-mcp-config')/$(has "$(cat "$ST/flags")" '--disable-slash-commands')" no/no
 ok "--print shows that spawn line" \
-   "$(bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --print 2>/dev/null | sed -n "1s/^cd [^ ]* && claude \([^']*\) '.*/\1/p")" "$(cat "$ST/flags")"
+   "$(bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --print 2>/dev/null | sed -n "1s/^cd [^ ]* && claude \([^']*'[^']*'\) '.*/\1/p")" "$(sed "s/--settings \(.*\)/--settings '\1'/" "$ST/flags")"
+ok "--print quotes the settings literal, directly before the brief" \
+   "$(bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --print 2>/dev/null | grep -c -- "--effort high --settings '{\"worktree\":{\"bgIsolation\":\"none\"}}' '" | tr -d ' ')" 1
 ok "it runs in the bundle root" "$(cat "$ST/cwd")" "$B"
 ok "the lock records the full session id" "$(grep -c "^session: $SID\$" "$B/.loopd/.tick-lock" | tr -d ' ')" 1
 spawned
@@ -115,7 +117,9 @@ ok "every guardrail line appears verbatim" "$missing" 0
 cp "$ST/brief" "$TMP/real-brief"
 bash -c "$(bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --print 2>/dev/null)" >/dev/null
 ok "the single-quoted --print form reaches claude byte for byte" "$(cmp -s "$ST/brief" "$TMP/real-brief" && echo yes || echo no)" yes
-bash -c "$(bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --print 2>/dev/null | sed "s/'\\\\''/'/g; s/ '/ \"/; s/' < \/dev\/null/\" < \/dev\/null/")" >/dev/null 2>&1
+rm -f "$ST/brief"
+bash -c "$(bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --print 2>/dev/null | sed "s/'\\\\''/'/g; s/}}' '/}}' \"/; s/' < \/dev\/null/\" < \/dev\/null/")" >/dev/null 2>&1
+ok "…the double-quoted form still reaches claude, so the check is not vacuous" "$([ -s "$ST/brief" ] && echo yes || echo no)" yes
 ok "…while a double-quoted form does not (non-vacuity)" "$(cmp -s "$ST/brief" "$TMP/real-brief" && echo same || echo differs)" differs
 bundle; bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --dry-run --print 2>/dev/null > "$TMP/dry"
 ok "--dry-run: the brief says DRY RUN" "$(has "$(cat "$TMP/dry")" 'Mode: DRY RUN — do steps 1–2')" yes

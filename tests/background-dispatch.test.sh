@@ -143,7 +143,14 @@ PATH="$PATH_WITH" bash "$CHECK" "$TMP/live-full.md"  >/dev/null 2>"$TMP/e4"; ok 
 ok "…and is named WORKING like its short form"        "$(grep -c 'is WORKING' "$TMP/e4")" 1
 
 echo "== the tick's own instructions carry the clauses a wave costs =="
-ok "step 3 spawns with claude --bg, the brief last" "$(has "$S3" "claude --bg --agent loopd:<assignee> --permission-mode auto --add-dir <bundle root> --model <alias> --effort <level> '<the whole brief>'")" yes
+ok "step 3 spawns with claude --bg, the brief last" "$(has "$S3" "claude --bg --agent loopd:<assignee> --permission-mode auto --add-dir <bundle root> --model <alias> --effort <level> --settings '{\"worktree\":{\"bgIsolation\":\"none\"}}' '<the whole brief>'")" yes
+BGLIT="--effort <level> --settings '{\"worktree\":{\"bgIsolation\":\"none\"}}' '<the whole brief>'"
+SPAWNS="$(grep -rhoE "claude --bg --agent [^\`]*'<the whole brief>'" "$REPO/plugin" --include='*.md' --include='*.sh')"
+ok "task-077: step 3 and step 4 give at least two spawn lines" "$([ "$(grep -c . <<<"$SPAWNS")" -ge 2 ] && echo yes || echo no)" yes
+ok "…every one carries the settings literal before the brief" "$(grep -cvF -- "$BGLIT" <<<"$SPAWNS" | tr -d ' ')" 0
+ok "…a line without it would be caught" "$(grep -cvF -- "$BGLIT" <<<"claude --bg --agent x --effort <level> '<the whole brief>'" | tr -d ' ')" 1
+ok "…and no resume line carries --settings" \
+   "$(grep -rhE 'claude --bg --resume' "$REPO/plugin" --include='*.md' --include='*.sh' | grep -c -- '--settings' | tr -d ' ')" 0
 ok "…and names the --bg/-p conflict"      "$(has "$S3" '**`--bg` and `-p` conflict**')"    yes
 ok "…in auto mode: the command line asks for it" "$(has "$S3" '--permission-mode auto --add-dir <bundle root>')" yes
 ok "…and never for a bypass agent"         "$(has "$S3" '--permission-mode bypassPermissions --add-dir')" no

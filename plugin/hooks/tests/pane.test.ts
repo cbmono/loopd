@@ -269,7 +269,7 @@ test('/pane draws the approved layout at 45 columns: header, PROJECTS, IN PROGRE
   expect(buttons.map((b: any) => [b.key, b.props.label, b.props.hotkey, b.props.plain, b.props.autoFocus])).toEqual([
     ['view-projects', 'Projects', undefined, true, undefined], ['view-metrics', 'Metrics', undefined, true, undefined],
     ...['alpha', 'beta', 'gamma', 'zeta', 'delta', 'epsilon'].map((s, i) => ['copy-project-' + i, s, undefined, true, undefined]),
-    ['copy-need-0', '#1 ❓ answer Colour', undefined, true, undefined], ['copy-need-1', '   Recommend: y  ans 1', undefined, true, undefined],
+    ['copy-need-1', 'ans 1', undefined, true, undefined],
     ['answer', '✎ Answer Questions', undefined, true, undefined], ['refresh', '↻ Refresh', undefined, true, undefined],
     ['close', '✕ Close Pane', undefined, true, undefined]])
   // No hotkey on any button, so the kit draws no `a:`/`r:`/`c:` hint.
@@ -605,7 +605,7 @@ test('malformed JSON is one error line and no throw; wrong types draw as 0', ONL
   text = await shown(ui)
   expect(await rowsOf(ui)).toEqual([...header(96, 'loopd v4.11.0 · org: fixture-org'), ' '.repeat(85) + 'age unknown', ' ', 'PROJECTS', ' ', ' ',
     'IN PROGRESS (?)', ' ', '   ? working · ? idle · ? dead', ' ', '   nothing right now', ' ', ' ', 'IN REVIEW (?)', ' ', '   none', ' ', ' ',
-    'NEEDS YOU (?)', ' ', ROWS_HINT, ' ', '─'.repeat(96), ' ', ' ', 'counts unavailable — run /loopd:init'])
+    'NEEDS YOU (?)', ' ', ROWS_HINT, ' ', '─'.repeat(96), ' ', ' ', 'refresh: the queue is off'])
   await ui.unmount()
 })
 
@@ -738,7 +738,7 @@ test('UPDATE LINE: a newer latest_version draws one pink line last, the commands
     w.files.set(COUNTS, versions(plugin, latest, m++))
     await ui.press({ key: 'refresh' })
     rows = await rowsOf(ui)
-    expect(rows.at(-1)).toBe(' ')
+    expect(rows.at(-1)).toBe('refresh: the queue is off')
     expect(rows.join('\n')).not.toContain('Update available')
   }
   await ui.unmount()
@@ -1392,6 +1392,137 @@ for (const [name, met, want] of METRICS_LINES) {
   })
 }
 
+// ---------------------------------------------------------------- Refresh in the Projects view
+const QUEUE_SERVED = CWD + '/.loopd/.merged-read/served'
+const QUEUE_FAILED = CWD + '/.loopd/.merged-read/failed'
+const QUEUE_ASKED = 'refresh requested — the next session turn rebuilds the queue'
+const QUEUE_TICK = 'refresh: a tick holds the lock — the tick rebuilds the queue'
+const PRESSED = '2026-10-08T01:02:04Z'
+const block = (title: string) => JSON.stringify({ renderer: 'bash', rendered: 'ℹ️ **Needs you:**\n- #1 ❓ **answer** — ' + title + ' · Recommend: y `ans 1`\n' })
+function queueWorld(): World {
+  const w = world(SNAP)
+  w.files.set(AWAITING_MD, { text: '# Awaiting you\n', mtimeMs: 1900 })
+  w.files.set(AWAITING_JSON, { text: block('Colour'), mtimeMs: 2000 })
+  return w
+}
+async function pressQueue($: any, on: any, w: World) {
+  stubs(on, w)
+  const store = asking(on)
+  const clock = mock.clock(on, { now: GENERATED + 1500 })
+  await open($)
+  const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
+  await ui.press({ key: 'refresh' })
+  return { store, clock, ui, text: async () => (await rowsOf(ui)).join(' ') }
+}
+
+test('QUEUE REFRESH: a press in the Projects view writes one store record and starts nothing; the Metrics view writes no queue record', ONLY, async ($, on) => {
+  const w = queueWorld()
+  const { store, clock, ui, text } = await pressQueue($, on, w)
+  expect([...store.entries()]).toEqual([['loopd.awaiting.refresh.' + CWD, { sessionId: SID, at: PRESSED }]])
+  expect(await text()).toContain(QUEUE_ASKED)
+  expect(w.submitted).toEqual([])
+  await clock.advance(61000)
+  await ui.press({ key: 'view-metrics' })
+  await ui.press({ key: 'refresh' })
+  expect(store.get('loopd.awaiting.refresh.' + CWD)).toEqual({ sessionId: SID, at: PRESSED })
+  expect([...store.keys()]).toEqual(['loopd.awaiting.refresh.' + CWD, 'loopd.metrics.refresh.' + CWD])
+  await ui.unmount()
+})
+
+test('QUEUE REFRESH: served, the line goes, the new block is drawn and NEEDS YOU reads refreshed just now off awaiting_updated_at', ONLY, async ($, on) => {
+  const w = queueWorld()
+  w.files.set(SNAPSHOT, { text: JSON.stringify({ ...SNAP, awaiting_refreshed_at: REFRESHED }), mtimeMs: 1000 })
+  const { clock, ui, text } = await pressQueue($, on, w)
+  expect((await rowsOf(ui)).find(r => r.startsWith('NEEDS YOU'))).toMatch(/· refreshed 22 min ago$/)
+  w.files.set(QUEUE_SERVED, { text: PRESSED + '\n', mtimeMs: 3000 })
+  w.files.set(AWAITING_MD, { text: '# Awaiting you\n', mtimeMs: 2900 })
+  w.files.set(AWAITING_JSON, { text: block('Size'), mtimeMs: 3000 })
+  w.files.set(SNAPSHOT, { text: JSON.stringify({ ...SNAP, awaiting_refreshed_at: REFRESHED, awaiting_updated_at: PRESSED }), mtimeMs: 3000 })
+  await clock.advance(5000)
+  const t = await text()
+  expect(t).not.toContain('refresh requested')
+  expect(t).toContain('Size')
+  expect((await rowsOf(ui)).find(r => r.startsWith('NEEDS YOU'))).toMatch(/· refreshed just now$/)
+  await ui.unmount()
+})
+
+test('QUEUE REFRESH: a tick holding the lock draws the one refusal line, and the block stays', ONLY, async ($, on) => {
+  const w = queueWorld()
+  const { clock, text } = await pressQueue($, on, w)
+  w.files.set(QUEUE_FAILED, { text: PRESSED + ' tick\n', mtimeMs: 3000 })
+  await clock.advance(5000)
+  const t = await text()
+  expect(t).toContain(QUEUE_TICK)
+  expect(t).not.toContain('refresh requested')
+  expect(t).not.toContain('refresh failed')
+  expect(t).toContain('Colour')
+})
+
+test('QUEUE REFRESH: a failed rebuild draws refresh failed and keeps the last block through the removed AWAITING.json, until a newer one lands', ONLY, async ($, on) => {
+  const w = queueWorld()
+  const { clock, text } = await pressQueue($, on, w)
+  w.files.delete(AWAITING_JSON)
+  w.files.set(AWAITING_MD, { text: '# Awaiting you\n', mtimeMs: 2500 })
+  await clock.advance(5000)
+  expect(await text()).toContain('Colour')
+  w.files.set(QUEUE_FAILED, { text: PRESSED + ' build-awaiting.sh exit 3\n', mtimeMs: 3000 })
+  await clock.advance(5000)
+  let t = await text()
+  expect(t).toContain('refresh failed: build-awaiting.sh exit 3')
+  expect(t).toContain('Colour')
+  expect(t).not.toContain(ROWS_HINT.trim())
+  w.files.set(AWAITING_JSON, { text: block('Size'), mtimeMs: 4000 })
+  await clock.advance(5000)
+  t = await text()
+  expect(t).not.toContain('refresh failed')
+  expect(t).toContain('Size')
+  expect(t).not.toContain('Colour')
+})
+
+test('QUEUE REFRESH: with the queue off or AWAITING.md absent a press says so and writes no record', ONLY, async ($, on) => {
+  const w = queueWorld()
+  w.files.delete(AWAITING_MD)
+  const { store, text } = await pressQueue($, on, w)
+  expect(store.size).toBe(0)
+  expect(await text()).toContain('refresh: the queue is off')
+})
+test('QUEUE REFRESH: with the board off (no SNAPSHOT.json) a press writes no record, since nothing would serve it', ONLY, async ($, on) => {
+  const w = queueWorld()
+  w.files.delete(SNAPSHOT)
+  const { store, text } = await pressQueue($, on, w)
+  expect(store.size).toBe(0)
+  expect(await text()).toContain('refresh: no board, so nothing serves it')
+  expect(await text()).not.toContain('refresh requested')
+})
+
+test('QUEUE REFRESH: a later press from another pane settles this one; an older marker does not', ONLY, async ($, on) => {
+  const w = queueWorld()
+  const { clock, text } = await pressQueue($, on, w)
+  w.files.set(QUEUE_SERVED, { text: '2026-10-08T01:02:03Z\n', mtimeMs: 3000 })
+  await clock.advance(5000)
+  expect(await text()).toContain(QUEUE_ASKED)
+  w.files.set(QUEUE_SERVED, { text: '2026-10-08T01:02:30Z\n', mtimeMs: 3100 })
+  await clock.advance(5000)
+  expect(await text()).not.toContain('refresh requested')
+})
+test('QUEUE REFRESH: another pane\'s later failure settles this one with its line', ONLY, async ($, on) => {
+  const w = queueWorld()
+  const { clock, text } = await pressQueue($, on, w)
+  w.files.set(QUEUE_FAILED, { text: '2026-10-08T01:02:30Z tick\n', mtimeMs: 3000 })
+  await clock.advance(5000)
+  const t = await text()
+  expect(t).toContain(QUEUE_TICK)
+  expect(t).not.toContain('refresh requested')
+})
+
+test('QUEUE REFRESH: counts.json queue off writes no record either', ONLY, async ($, on) => {
+  const w = queueWorld()
+  w.files.set(COUNTS, { text: JSON.stringify({ ...(countsOf(SNAP) as any), queue: 'off' }), mtimeMs: 500 })
+  const { store, text } = await pressQueue($, on, w)
+  expect(store.size).toBe(0)
+  expect(await text()).toContain('refresh: the queue is off')
+})
+
 test('METRICS VIEW: source none draws —, stale draws the figure marked stale, unknown and junk draw ?, never 0, and no value is cut', ONLY, async ($, on) => {
   const met = {
     ...MET,
@@ -1850,6 +1981,20 @@ test('the bar follows the task documents: the poll re-reads only a file whose mt
   expect(w.reads).toBe(first + 1)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await shown(ui)).toContain('████░░░░░░ 2/5 done · Alpha project')
+  expect(w.submitted).toEqual([])
+  await ui.unmount()
+})
+
+test('QUEUE REFRESH: simple mode\'s Refresh requests no rebuild', SIMPLE, async ($, on) => {
+  const w = bundle()
+  w.files.set(AWAITING_MD, { text: '# Awaiting you\n', mtimeMs: 1900 })
+  stubs(on, w)
+  const store = asking(on)
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'refresh' })
+  expect(store.size).toBe(0)
   expect(w.submitted).toEqual([])
   await ui.unmount()
 })
@@ -2984,6 +3129,7 @@ const NEEDS_DRAWN = {
     '#30 🏁 close   Proj',
     '    all tasks terminal · Recommend: cls —',
     '    project finished  cls 30',
+    ' ',
     'All items at once, with the',
     'recommendations: ans 5 7 9; ok 8; prom 10',
     '12; mrg 20',
@@ -3039,6 +3185,7 @@ const NEEDS_DRAWN = {
     '    project finished  cls 30',
     '#31 👉 do      restart the stuck runner',
     '    Recommend: go — nobody else can go 31',
+    ' ',
     'All items at once, with the',
     'recommendations: ans 5 7; ok 8; prom 10',
     '12; mrg 20',
@@ -3282,7 +3429,7 @@ test('NEEDS YOU drawn: a row with no link draws its id muted and its token last;
   await ui.unmount()
 })
 
-test('NEEDS YOU click: a row copies its reply token, counted or optional, the all-at-once line its whole span; a row with no token copies nothing', ONLY, async ($, on) => {
+test('NEEDS YOU click: a counted row copies its reply token, the all-at-once line its whole span; an optional row and a row with no token copy nothing', ONLY, async ($, on) => {
   const { w, got, ui, redraw } = await needPane($, on, NEED_CLICKS)
   const presses = async () => {
     const out: [string, string][] = []
@@ -3296,16 +3443,123 @@ test('NEEDS YOU click: a row copies its reply token, counted or optional, the al
     return out
   }
   const all = 'ans 5; prom 10-12 14-16 18-20 22-24'
-  expect(await presses()).toEqual([
-    ['#5  ❓ answer Pick the format', 'ans 5'], ['Q1: see', 'ans 5'], ['first · Recommend: csv  ans 5', 'ans 5'],
-    ['#31 👉 do     restart the stuck runner on', 'go 31'], ['the build host · Recommend: go —', 'go 31'], ['nobody else can  go 31', 'go 31'],
-    ['All items at once, with the', all], ['recommendations: ans 5; prom 10-12 14-16', all], ['18-20 22-24', all],
-    ['#25 ⏸  held   Land the… · Recommend: wait', 'ok 25'],
-  ])
-  expect(await footer(ui)).toEqual(['copied: ok 25'])
+  // Only the token and the span are buttons: a title, an ask and the words before the span copy nothing.
+  expect(await presses()).toEqual([['ans 5', 'ans 5'], ['go 31', 'go 31'], ['ans 5; prom 10-12 14-16', all], ['18-20 22-24', all]])
+  expect((await footer(ui))[0]).toStartWith('copied: ans 5; prom')
   expect(w.submitted).toEqual([])
   expect((await redraw('All items at once, with the recommendations: `rm 1; prom 2`\n')).length).toBeGreaterThan(0)
   expect(await presses()).toEqual([])
+  await ui.unmount()
+})
+
+// AWAITING.json's `rows` beside the block: each row's `task`, which labels it on the pane and is what its label copies.
+const NEED_TASKS = {
+  renderer: 'bash',
+  rendered: ['ℹ️ **Needs you:**',
+    '- #764 ✅ **prom** — [Ship it](/projects/alpha/tasks/task-078-ship-it.md) · refined · Recommend: prom `prom 764`',
+    '- #765 🏁 **close** — [Alpha](/projects/alpha/project.md) · all tasks terminal · Recommend: cls `cls 765`',
+    '- #766 👉 **do** — restart the runner · Recommend: go `go 766`',
+    '- #768 ❓ **answer** — [Odd](/projects/alpha/tasks/odd.md) · Q1: y · Recommend: z `ans 768`',
+    'All items at once, with the recommendations: `prom 764`',
+    'Optional (1):',
+    '- #767 ⏸ **held** — [Land](/projects/beta/tasks/task-009-land.md) · merge held · Recommend: wait'].join('\n') + '\n',
+  rows: [
+    { id: 764, verb: 'prom', text: 'x', task: '/projects/alpha/tasks/task-078-ship-it.md', kind: 'task', reply: 'prom 764' },
+    { id: 765, verb: 'close', text: 'x', task: '/projects/alpha/project.md', kind: 'project', reply: 'cls 765' },
+    { id: 766, verb: 'do', text: 'x', reply: 'go 766' },
+    { id: 768, verb: 'answer', text: 'x', task: '/projects/../tasks/task-001-odd.md', kind: 'task', reply: 'ans 768' },
+    { id: 767, verb: 'held', text: 'x', task: '/projects/beta/tasks/task-009-land.md', kind: 'task', optional: true },
+  ],
+}
+const needTaskPane = async ($: any, on: any) => {
+  const w = world(SNAP, true, { ...FIXTURE_COUNTS, need_you: 4 })
+  w.files.set(AWAITING_JSON, { text: JSON.stringify(NEED_TASKS), mtimeMs: 2000 })
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  const got = copies(on)
+  await open($)
+  const ui = await $.ui.mount({ ...DRAW_W, surface: 'terminal' })
+  return { w, got, ui }
+}
+
+test('NEEDS YOU label: a row is labelled t<nnn> from its task file, counted or optional; a project row by its slug; no task or an unsafe path keeps #<id>', ONLY, async ($, on) => {
+  const { ui } = await needTaskPane($, on)
+  expect(needSection(await rowsOf(ui))).toEqual([
+    't078  ✅ prom   Ship it',
+    '      refined · Recommend: prom  prom 764',
+    'alpha 🏁 close  Alpha',
+    '      all tasks terminal · Recommend: cls',
+    '      cls 765',
+    '#766  👉 do     restart the runner',
+    '      Recommend: go  go 766',
+    '#768  ❓ answer Odd',
+    '      Q1: y · Recommend: z  ans 768',
+    ' ',
+    'All items at once, with the',
+    'recommendations: prom 764',
+    ' ',
+    'OPTIONAL (1)',
+    't009  ⏸  held   Land · Recommend: wait',
+  ])
+  await ui.unmount()
+})
+
+test('NEEDS YOU click: only a label and a command are buttons; t<nnn> copies <slug>/<task file stem>, a project label its slug, a token or the span itself', ONLY, async ($, on) => {
+  const { w, got, ui } = await needTaskPane($, on)
+  const out: [string, string][] = []
+  for (const b of (await ui.findAll({ type: 'Button' })).filter((b: any) => String(b.key).startsWith('copy-need-'))) {
+    got.length = 0
+    await ui.press({ key: b.key })
+    out.push([b.text, got[0].text])
+  }
+  expect(out).toEqual([
+    ['t078', 'alpha/task-078-ship-it'], ['prom 764', 'prom 764'], ['alpha', 'alpha'], ['cls 765', 'cls 765'],
+    ['go 766', 'go 766'], ['ans 768', 'ans 768'], ['prom 764', 'prom 764'], ['t009', 'beta/task-009-land'],
+  ])
+  expect(await footer(ui)).toEqual(['copied: beta/task-009-land'])
+  expect(w.submitted).toEqual([])
+  await ui.unmount()
+})
+
+test('NEEDS YOU label: a slug wider than the id column is cut on its own row, which stays inside the width; the other rows keep their column; its copy stays whole', ONLY, async ($, on) => {
+  const slug = 'a-project-slug-far-too-long-for-the-pane'
+  const w = world(SNAP, true, { ...FIXTURE_COUNTS, need_you: 3 })
+  w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'bash',
+    rendered: ['ℹ️ **Needs you:**',
+      '- #764 ✅ **prom** — [Ship it](/projects/alpha/tasks/task-078-ship-it.md) · refined · Recommend: prom `prom 764`',
+      `- #765 🏁 **close** — [Long project title here](/projects/${slug}/project.md) · all tasks terminal · Recommend: cls \`cls 765\``,
+      '- #766 👉 **do** — restart the runner · Recommend: go `go 766`'].join('\n') + '\n',
+    rows: [{ id: 764, verb: 'prom', text: 'x', task: '/projects/alpha/tasks/task-078-ship-it.md' },
+      { id: 765, verb: 'close', text: 'x', task: `/projects/${slug}/project.md`, kind: 'project' }, { id: 766, verb: 'do', text: 'x' }] }), mtimeMs: 2000 })
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  const got = copies(on)
+  await open($)
+  const ui = await $.ui.mount({ ...DRAW_W, surface: 'terminal' })
+  const rows = needSection(await rowsOf(ui))
+  expect(rows).toEqual([
+    't078 ✅ prom  Ship it',
+    '     refined · Recommend: prom  prom 764',
+    'a-project-slug-… 🏁 close Long project t…',
+    '     all tasks terminal · Recommend: cls',
+    '     cls 765',
+    '#766 👉 do    restart the runner',
+    '     Recommend: go  go 766',
+  ])
+  for (const r of rows) expect(cols(r) + (r.match(/[✅🏁👉]/gu) ?? []).length).toBeLessThanOrEqual(41)
+  const keys = (await ui.findAll({ type: 'Button' })).filter((b: any) => b.text === 'a-project-slug-…').map((b: any) => String(b.key))
+  expect(keys.length).toBe(1)
+  await ui.press({ key: keys[0] ?? '' })
+  expect(got.map((g: any) => g.text)).toEqual([slug])
+  await ui.unmount()
+})
+
+test('NEEDS YOU colour: the all-at-once span takes a reply token\'s colour, the words before it the text colour', ONLY, async ($, on) => {
+  const { ui } = await needTaskPane($, on)
+  const texts = await ui.findAll({ type: 'Text' })
+  const colour = (t: string) => texts.filter((el: any) => el.text === t && el.props.color !== undefined).map((el: any) => el.props.color)
+  expect([colour('prom 764'), colour('go 766'), colour('All items at once, with the'), colour('recommendations: ')])
+    .toEqual([['#06969A', '#06969A'], ['#06969A'], ['text'], ['text']])
   await ui.unmount()
 })
 
@@ -3319,7 +3573,7 @@ test('NEEDS YOU click: a row with no token whose text ends in another row\'s tok
     expect([row, rows.join(' ').replace(/ +/g, ' ').includes(row.includes('step') ? 'step 13' : 'prom 12'), await texts()]).toEqual([row, true, 0])
   }
   await redraw('ℹ️ **Needs you:**\n- #13 👀 **review** — [Land it](/p/t.md) · after `prom 12` · Recommend: ok `ok 13`\n')
-  await ui.press({ key: 'copy-need-0' })
+  await ui.press({ key: 'copy-need-1' })
   expect(got.map((g: any) => g.text)).toEqual(['ok 13'])
   await ui.unmount()
 })

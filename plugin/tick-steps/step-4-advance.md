@@ -436,9 +436,9 @@ Skip another owner's project: core gate 3.
      **nowhere else**. Its record holds the next tick at that head and is what `SCHEMA.md`
      clause 8 reads.
      The brief also names the task's `project.md` path, whose `acknowledged_decisions:` the
-     reviewer reads beside `answered_questions`. Every fresh spawn of this step is step 3's
-     line, run from the task's `worktree:`; this one:
-     `cd <worktree> && claude --bg --agent loopd:qa-reviewer --permission-mode auto --add-dir <bundle root> --model <alias> --effort <level> '<the whole brief>' < /dev/null`
+     reviewer reads beside `answered_questions`. Each fresh spawn here is step 3's
+     line from the task's `worktree:`:
+     `cd <worktree> && claude --bg --agent loopd:qa-reviewer --permission-mode auto --add-dir <bundle root> --model <alias> --effort <level> --settings '{"worktree":{"bgIsolation":"none"}}' '<the whole brief>' < /dev/null`
      The `cd` only arms the deny hook: the brief says write nothing there and review the PR
      diff unless `HEAD` is `<sha>`. Then record its session id
      (`qa-dispatch.sh session … --session <full id>`, same flags) and say why in the tick summary.

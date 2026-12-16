@@ -96,9 +96,10 @@
 # `Last refreshed:` and adds `Updated:` for this write.
 #
 # A row nothing waits on is OPTIONAL, decided at its `add` call and only read after: a ready research
-# row whose verdict is incomplete or unchecked (a `not_before:` date still ahead also reads `not before
-# <date>`), and a held row for hand-off. A row the loop still works on is HIDDEN, decided there too: a
-# held row for session-live or session-unknown, and a hand-off the main session has not tried — not
+# row whose verdict is incomplete or unchecked, and a held row for hand-off. A row the loop still works
+# on, or nobody can act on yet, is HIDDEN, decided there too: a ready research row whose `not_before:`
+# date is still ahead (`not before <date>`), a held row for session-live or session-unknown, and a
+# hand-off the main session has not tried — not
 # `--busy` or `--prompt`, no `human-only` mark in `$AB_HANDOFFS/<id>`, fewer than two passes in
 # `<id>.passes` (tick-reap.sh --brief); its text opens `untried hand-off <id> <Q<n>> · `. A marked one
 # shows its step as a `  > step: ` note, rendered as the row's command line (loopd-core D287).
@@ -687,7 +688,7 @@ research_row() { # <file> <rel> <title> <status>
   if [ "$4" = ready ]; then
     case "$v" in incomplete|unchecked) cur_opt=1 ;; esac
     if nb="$(not_before "$1")" && [[ "$nb" > "$(nb_today)" ]]; then
-      cur_opt=1; hold="not before $nb — "; rec=" (recommended: wait until $nb)"
+      cur_opt=2; hold="not before $nb — "; rec=" (recommended: wait until $nb)"
     fi
   fi
   add "👉" do research "$3" "$2" "$hold$ask; close: \`answer.sh --done ${2#/}\`$rec"; cur_opt=0

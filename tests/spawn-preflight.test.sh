@@ -134,7 +134,7 @@ echo
 echo "== step 3: the preflight runs before the wave, through task-003's channel =="
 pre_at="$(head -n1 <<<"$(grep -n 'scripts/spawn-preflight.sh --instance' "$S3")" | cut -d: -f1)"
 write_at="$(head -n1 <<<"$(grep -n 'set `assignee` +' "$S3")" | cut -d: -f1)"
-spawn_at="$(head -n1 <<<"$(grep -nF "claude --bg --agent loopd:<assignee> --permission-mode auto --add-dir <bundle root> --model <alias> --effort <level> '<the whole brief>'" "$S3")" | cut -d: -f1)"
+spawn_at="$(head -n1 <<<"$(grep -nF "claude --bg --agent loopd:<assignee> --permission-mode auto --add-dir <bundle root> --model <alias> --effort <level> --settings '{\"worktree\":{\"bgIsolation\":\"none\"}}' '<the whole brief>'" "$S3")" | cut -d: -f1)"
 ok "the preflight is named in step 3"        "$([ -n "$pre_at" ] && echo yes || echo no)" yes
 # The spawn line, with and without --effort, against the UNCHANGED per-role rule: a
 # permission rule's `*` is a glob, so bash's own `==` pattern match stands in for it.
@@ -150,6 +150,8 @@ ok "…and matches the spawn WITH --effort"     "$([[ $eff_line == $pat ]] && ec
 ok "…and the spawn WITHOUT it"                "$([[ $bare_line == $pat ]] && echo yes || echo no)" yes
 # shellcheck disable=SC2053
 ok "…while --effort BEFORE --model matches nothing" "$([[ "claude --bg --agent loopd:software-engineer --permission-mode auto --add-dir /b --effort high --model opus 'b'" == $pat ]] && echo yes || echo no)" no
+# shellcheck disable=SC2053
+ok "task-077: …and the spawn with the settings literal" "$([[ "claude --bg --agent loopd:software-engineer --permission-mode auto --add-dir /b --model opus --effort high --settings '{\"worktree\":{\"bgIsolation\":\"none\"}}' 'brief'" == $pat ]] && echo yes || echo no)" yes
 ok "…before the first status write"          "$([ "${pre_at:-999}" -lt "${write_at:-0}" ] && echo yes || echo no)" yes
 ok "…and so before the first spawn"          "$([ "${pre_at:-999}" -lt "${spawn_at:-0}" ] && echo yes || echo no)" yes
 ok "…with a per-call token"                  "$(yn grep -qF 'spawn-preflight.sh --instance <bundle root> --token <token>' "$S3")" yes

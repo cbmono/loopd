@@ -65,8 +65,8 @@ CHECK="tool\.check"
 REACH='\$\.(process|http|env)\.'
 FSWRITE='\$\.fs\.(write|ancestors)'
 FSREAD='\$\.fs\.(read|stat|exists|list)'
-# The pane's one outward action, a clipboard write on a press of a slug, a row's reply
-# token or the all-at-once line, is admitted in copyRef() only.
+# The pane's one outward action, a clipboard write on a press of a slug, a row's task ref,
+# its reply token or the all-at-once span, is admitted in copyRef() only.
 COPY='\$\.ui\.copy\('
 # The same three on a `claude plugin validate` calls: line, where the `$.` prefix may or may
 # not be printed — prefix-optional, so an absent prefix cannot turn the check vacuous.
@@ -153,6 +153,10 @@ ok "…and the metrics path as bundle-paths.sh does ('$AB_METRICS')" \
    "$([ "$(count "'$AB_METRICS'" "$MOD")" -ge 1 ] && echo yes || echo no)" yes
 ok "…and the metrics run lock under bundle-paths.sh's '$AB_METRICS_RUN'" \
    "$([ "$(count "'$AB_METRICS_RUN/lock'" "$MOD")" -ge 1 ] && echo yes || echo no)" yes
+for m in served failed; do
+  ok "…and the queue refresh's $m marker under bundle-paths.sh's '$AB_MERGED_READ', declared in MODS.md" \
+     "$(count "'$AB_MERGED_READ/$m'" "$MOD")/$(reads_section "$DOC" | grep -cF "\`$AB_MERGED_READ/$m\`")" 1/1
+done
 # A message to another session is a line Claude there reads, never a prompt this mod
 # submits in its place: a module that sends may not also submit.
 ok "…sends a message, so it never submits a prompt" \

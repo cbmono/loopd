@@ -18,8 +18,8 @@
 // decides a permission, starts a process, reaches the network or the environment, writes a
 // file, or walks up from the cwd — tests/mods.test.sh in cbmono/loopd asserts each absence on
 // this source, so none of those is spelled here even as a call. The pane's one outward action
-// is a clipboard write in copyRef(), on a press, of a slug, a row's reply token or the
-// all-at-once line, and nothing else.
+// is a clipboard write in copyRef(), on a press, of a slug, a NEEDS YOU row's
+// `<slug>/<task file stem>`, its reply token or the all-at-once span, and nothing else.
 // What it reads, exactly, is hooks/MODS.md → "What it reads", and that harness asserts every
 // path literal below is in it.
 //
@@ -166,6 +166,14 @@ const METRICS_FAILED = '.loopd/.metrics-run/failed'
 const METRICS_SERVED = '.loopd/.metrics-run/served'
 const REFRESH_KEY = 'loopd.metrics.refresh.'
 const REQUESTED = 'refresh requested — the next session turn computes it'
+// A Refresh in the Projects view: one store record per bundle; `refresh-merged.sh --force` leaves `served` (<at>) or `failed` (<at> <reason>)
+const QUEUE_KEY = 'loopd.awaiting.refresh.'
+const QUEUE_SERVED = '.loopd/.merged-read/served'
+const QUEUE_FAILED = '.loopd/.merged-read/failed'
+const QUEUE_ASKED = 'refresh requested — the next session turn rebuilds the queue'
+const QUEUE_TICK = 'refresh: a tick holds the lock — the tick rebuilds the queue'
+const QUEUE_OFF = 'refresh: the queue is off'
+const QUEUE_NO_BOARD = 'refresh: no board, so nothing serves it'
 const LOCK_MS = 600000
 const PANE_GROUPS = 16
 const PANE_ROWS = 40
@@ -252,6 +260,7 @@ type Board = {
   items: Need[] | null     // null: a snapshot written before awaiting_items, or with the queue off
   itemsUnknown: boolean    // awaiting_items is null: AWAITING.md could not be read (D7)
   refreshed: string        // awaiting_refreshed_at: the last tick's render of AWAITING.md, ISO or 'never'; '' when absent or unshaped
+  updated: string          // awaiting_updated_at: the last out-of-tick render, ISO; '' when absent or unshaped
 }
 type N = number | null     // null is drawn `?`
 type Counts = {
@@ -295,6 +304,8 @@ let counts: Counts = NO_COUNTS
 let view: 'projects' | 'metrics' = 'projects'
 let metrics: Metrics = NO_METRICS
 let asked = ''           // the `at` of this pane's last Refresh request; '' once a METRICS.json at least as new is read
+let queueAsked = ''      // the `at` of this pane's last Projects-view Refresh; '' once served or failed
+let queueLine = ''       // QUEUE_ASKED, QUEUE_TICK or `refresh failed: …`; '' once served or a newer AWAITING.json is read
 let reads = 0            // how many times the file was actually read (the poll skips an unchanged one)
 let timer: { cancel: () => void } | null = null
 let answerQueued = false
@@ -381,6 +392,7 @@ function shape(json: unknown): Board | null {
     projects: toint(counts.projects), tasks: toint(counts.tasks),
     rows, items, itemsUnknown: top.awaiting_items === null,
     refreshed: top.awaiting_refreshed_at === 'never' || (typeof top.awaiting_refreshed_at === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(top.awaiting_refreshed_at)) ? top.awaiting_refreshed_at : '',
+    updated: typeof top.awaiting_updated_at === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(top.awaiting_updated_at) ? top.awaiting_updated_at : '',
   }
 }
 
@@ -432,6 +444,8 @@ const AWAITING_MD = '.loopd/AWAITING.md'
 const AWAITING_JSON = '.loopd/AWAITING.json'
 let rendered = ''
 let renderedAt = -1
+// Its `rows`' `task` paths by row id, as needRef() reads them: what a row's label shows and copies.
+let needTasks: Map<string, NeedRef> = new Map()
 async function refreshRendered($: any, root: string): Promise<void> {
   const mtime = async (path: string): Promise<number> => {
     let st: any = null
@@ -440,19 +454,25 @@ async function refreshRendered($: any, root: string): Promise<void> {
   }
   const m = await mtime(AWAITING_JSON)
   if (m < 0 || (await mtime(AWAITING_MD)) > m) {
+    if (rendered && queueLine) return
     if (rendered) reads += 1
-    rendered = ''; renderedAt = -1
+    rendered = ''; renderedAt = -1; needTasks = new Map()
     return
   }
   if (m === renderedAt) return
   let text: unknown = null
   try { text = await $.fs.read(root + '/' + AWAITING_JSON) } catch { text = null }
   reads += 1
-  renderedAt = m; rendered = ''
+  renderedAt = m; rendered = ''; needTasks = new Map()
+  if (!queueAsked) queueLine = ''
   try {
     const o = JSON.parse(String(text))
     if (o && typeof o.shown === 'string' && o.shown) rendered = o.shown
     else if (o && typeof o.rendered === 'string') rendered = o.rendered
+    for (const r of o && Array.isArray(o.rows) ? o.rows : []) {
+      const ref = r && Number.isInteger(r.id) && r.id > 0 ? needRef(raw(r.task)) : null
+      if (ref) needTasks.set(String(r.id), ref)
+    }
   } catch { rendered = '' }
 }
 
@@ -540,6 +560,32 @@ async function requestMetrics($: any): Promise<void> {
   const at = new Date(now - now % 1000).toISOString().replace('.000Z', 'Z')
   try { await $.store.set(REFRESH_KEY + root, { sessionId: sid, at }); asked = at } catch (err) { note = 'metrics refresh not requested: ' + why(err); noteAt = now }
 }
+// Refresh in the Projects view: one record per bundle asking refresh-state.sh for a forced carry render of the queue.
+async function requestQueue($: any): Promise<void> {
+  const { root } = await paneRoot($)
+  const now = await nowMs($)
+  if (!root) return
+  if (kind !== 'ok') { queueAsked = ''; queueLine = ''; note = QUEUE_NO_BOARD; noteAt = now; return }
+  if (queueOff() || !(await exists($, root + '/' + AWAITING_MD))) { queueAsked = ''; queueLine = ''; note = QUEUE_OFF; noteAt = now; return }
+  const sid = await sessionId($)
+  if (!sid || !isFinite(now)) { note = 'queue refresh not requested — no ' + (sid ? 'clock' : 'session id'); noteAt = now; return }
+  const at = new Date(now - now % 1000).toISOString().replace('.000Z', 'Z')
+  try { await $.store.set(QUEUE_KEY + root, { sessionId: sid, at }); queueAsked = at; queueLine = QUEUE_ASKED } catch (err) { note = 'queue refresh not requested: ' + why(err); noteAt = now }
+}
+// The newest marker at or after this pane's press settles it (another pane's later press supersedes it): served
+// clears the line; failed draws its reason, `tick` the refusal, until a newer AWAITING.json is read.
+async function queueState($: any, root: string): Promise<void> {
+  if (!queueAsked) return
+  const before = queueLine
+  const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/
+  const served = (await readMoved($, root + '/' + QUEUE_SERVED)).trim()
+  const failed = /^(\S+) (.+)$/.exec((await readMoved($, root + '/' + QUEUE_FAILED)).trim())
+  const s = ISO.test(served) && served >= queueAsked ? served : ''
+  const f = failed && ISO.test(failed[1] ?? '') && (failed[1] ?? '') >= queueAsked ? failed : null
+  if (f && (!s || (f[1] ?? '') > s)) { queueAsked = ''; queueLine = f[2] === 'tick' ? QUEUE_TICK : 'refresh failed: ' + clean(f[2]) }
+  else if (s) { queueAsked = ''; queueLine = '' }
+  if (queueLine !== before) reads += 1
+}
 // The pending request: '' when none or a file at least as new is read, REQUESTED until the
 // hook's served marker holds it, then a failed run's exit code, or 'computing'.
 async function requestState($: any, root: string, generated: string): Promise<string> {
@@ -618,6 +664,7 @@ async function refresh($: any, force: boolean): Promise<void> {
   if (!at.root) { kind = 'not-bundle'; board = null; detail = 'not a loopd bundle — no ' + CONFIG + ' in ' + clean(at.cwd); mtimeMs = -1; metrics = NO_METRICS; return }
   const root = at.root
   await refreshCounts($, root, force)
+  await queueState($, root)
   await refreshRendered($, root)
   if (view === 'metrics' && brandAt !== root) await readBrand($, root)
   if (view === 'metrics') await refreshMetrics($, root, force)
@@ -753,7 +800,20 @@ const NEED_COMMAND = /^`[^`]+`$/
 const NEED_OPTIONAL = /^Optional \((\d+)\):$/
 const NEED_FOLD = 3
 const NEED_TITLE_MIN = 8
-type NeedRow = { id: string, glyph: string, verb: string, title: string, linked: boolean, ask: string, warn: string, rec: string, reply: string, copy: string }
+// A label wider than this (a project's slug) widens only its own row, never the id column for the rest;
+// and it is cut at NEED_LABEL_MAX, or sooner where the title would fall under NEED_TITLE_MIN. Its copy stays whole.
+const NEED_ID_MAX = 6
+const NEED_LABEL_MAX = 16
+// A row's document, bundle-relative as `rows[].task` gives it: a task labels `t<nnn>` and copies `<slug>/<task file stem>`;
+// a project labels and copies its slug. Any other path, and a row with none, keeps `#<id>` and copies nothing.
+const NEED_TASK = /^\/?projects\/([^/]+)\/(?:tasks\/(task-(\d+)(?:-[^/]*)?)\.md|project\.md)$/
+type NeedRef = { label: string, ref: string }
+function needRef(task: string): NeedRef | null {
+  const m = NEED_TASK.exec(task)
+  if (!m || !okRef(m[1] ?? '') || (m[2] !== undefined && !okRef(m[2]))) return null
+  return m[2] !== undefined ? { label: 't' + m[3], ref: m[1] + '/' + m[2] } : { label: m[1]!, ref: m[1]! }
+}
+type NeedRow = { n: string, id: string, glyph: string, verb: string, title: string, linked: boolean, ask: string, warn: string, rec: string, reply: string, copy: string }
 type NeedLine = { kind: 'row', row: NeedRow, optional: boolean } | { kind: 'command' | 'plain', text: string, copy: string, optional: boolean }
   | { kind: 'optional', n: string }
 function needRow(l: string): NeedRow | null {
@@ -768,7 +828,7 @@ function needRow(l: string): NeedRow | null {
   let ask = at < 0 ? trailer : (' · ' + trailer).slice(3, Math.max(3, at))
   const warn = NEED_WARN.exec(ask)
   if (warn) ask = warn[1] ?? ''
-  return { id: '#' + m[1], glyph: m[2] ?? '', verb: m[3] ?? '', title: plain(m[4] ?? m[5] ?? ''), linked: m[4] !== undefined, ask: plain(ask), warn: warn ? warn[2] ?? '' : '', rec: plain(rec), reply: plain(reply), copy: m[7] ?? '' }
+  return { n: m[1] ?? '', id: '#' + m[1], glyph: m[2] ?? '', verb: m[3] ?? '', title: plain(m[4] ?? m[5] ?? ''), linked: m[4] !== undefined, ask: plain(ask), warn: warn ? warn[2] ?? '' : '', rec: plain(rec), reply: plain(reply), copy: m[7] ?? '' }
 }
 function needLines(block: string): NeedLine[] {
   const out: NeedLine[] = []
@@ -789,16 +849,20 @@ function needLines(block: string): NeedLine[] {
   }
   return out
 }
-type NeedSeg = [string, 'id' | 'verb' | 'title' | 'text' | 'token' | 'muted']
-type NeedDrawn = { segs: NeedSeg[], copy: string }
-function needDraw(block: string, W: number): NeedDrawn[] {
+// A segment's third field is what a press on it copies: only a row's label, its reply token and the all-at-once span have one.
+type NeedSeg = [string, 'id' | 'verb' | 'title' | 'text' | 'token' | 'muted', string?]
+type NeedDrawn = { segs: NeedSeg[] }
+function needDraw(block: string, W: number, refs: Map<string, NeedRef> = new Map()): NeedDrawn[] {
   const parsed = needLines(block)
   const rows = parsed.flatMap(p => p.kind === 'row' ? [p.row] : [])
-  const idW = Math.max(0, ...rows.map(r => dw(r.id)))
   const verbW = Math.max(0, ...rows.map(r => dw(r.verb)))
   const glyphW = Math.max(0, ...rows.map(r => dw(r.glyph)))
-  const lead = (r: NeedRow): NeedSeg[] => [[dpad(r.id, idW) + ' ', 'id'], [dpad(r.glyph, glyphW) + ' ' + dpad(r.verb, verbW) + ' ', 'verb']]
-  const leadW = idW + glyphW + verbW + 3
+  const labelW = Math.max(NEED_ID_MAX, Math.min(NEED_LABEL_MAX, W - glyphW - verbW - 3 - NEED_TITLE_MIN))
+  const label = (r: NeedRow) => dcut(refs.get(r.n)?.label ?? r.id, labelW)
+  const idW = Math.max(0, ...rows.map(r => dw(label(r))).filter(w => w <= NEED_ID_MAX))
+  const lead = (r: NeedRow): NeedSeg[] => [[label(r), 'id', refs.get(r.n)?.ref ?? ''], [' '.repeat(Math.max(0, idW - dw(label(r))) + 1), 'id'],
+    [dpad(r.glyph, glyphW) + ' ' + dpad(r.verb, verbW) + ' ', 'verb']]
+  const leadOf = (r: NeedRow) => Math.max(idW, dw(label(r))) + glyphW + verbW + 3
   const inset = ' '.repeat(Math.min(idW + 1, Math.max(0, W - 20)))
   const n = Math.max(2, W - inset.length)
   const detail = (r: NeedRow): string[] => {
@@ -831,44 +895,45 @@ function needDraw(block: string, W: number): NeedDrawn[] {
   }
   const spill = (r: NeedRow): NeedRow => {
     const words = r.title.split(' ')
+    const room = W - leadOf(r)
     let i = 1
-    for (let used = dw(words[0]!); i < words.length && used + 1 + dw(words[i]!) <= W - leadW; i++) used += 1 + dw(words[i]!)
+    for (let used = dw(words[0]!); i < words.length && used + 1 + dw(words[i]!) <= room; i++) used += 1 + dw(words[i]!)
     return r.linked || i === words.length ? r : { ...r, title: words.slice(0, i).join(' '), ask: [words.slice(i).join(' '), r.ask].filter(Boolean).join(' · ') }
   }
   const out: NeedDrawn[] = []
-  const put = (copy: string, ...segs: NeedSeg[]) => out.push({ segs, copy })
+  const put = (...segs: NeedSeg[]) => out.push({ segs })
   const optional = parsed.filter(p => p.kind === 'row' && p.optional).length
   const urls = (r: NeedRow) => ((r.title + ' ' + r.ask).match(NEED_URL) ?? []).filter(u => !u.endsWith('…'))
   const putUrl = (url: string, look: 'text' | 'muted') => {
     const at = dw(url) <= n ? inset : ''
-    for (const l of dwrap(url, W - at.length)) put('', [at + l, look])
+    for (const l of dwrap(url, W - at.length)) put([at + l, look])
   }
   let shown = 0
   let folding = false
   for (const p of parsed) {
     if (p.kind === 'row' && p.optional && ++shown > NEED_FOLD) {
-      if (shown === NEED_FOLD + 1) put('', ['+' + (optional - NEED_FOLD) + ' more · /loopd:whats-up', 'muted'])
+      if (shown === NEED_FOLD + 1) put(['+' + (optional - NEED_FOLD) + ' more · /loopd:whats-up', 'muted'])
       folding = true
       continue
     }
     if (folding && p.kind === 'plain' && /^\s/.test(p.text)) continue
     folding = false
     if (p.kind === 'optional') {
-      if (out.length && optional) put('', [' ', 'text'])
-      put('', ['OPTIONAL (' + p.n + ')', 'muted'])
+      if (out.length && optional) put([' ', 'text'])
+      put(['OPTIONAL (' + p.n + ')', 'muted'])
       continue
     }
     if (p.kind === 'row' && p.optional) {
-      const room = (keep: string) => W - leadW - (keep ? dw(keep) + 3 : 0)
+      const room = (keep: string) => W - leadOf(p.row) - (keep ? dw(keep) + 3 : 0)
       let keep = [p.row.warn, p.row.rec && p.row.rec.split(' — ')[0]].filter(Boolean).join(' · ')
       if (room(keep) < Math.min(NEED_TITLE_MIN, dw(p.row.title))) keep = p.row.warn
       const title = dcut(p.row.title, Math.max(NEED_TITLE_MIN, room(keep)))
-      put(p.row.copy, ...lead(p.row), [title, 'title'], [keep ? ' · ' + keep : '', 'muted'])
+      put(...lead(p.row), [title, 'title'], [keep ? ' · ' + keep : '', 'muted'])
       for (const url of urls(p.row)) if (!title.includes(url)) putUrl(url, 'muted')
     } else if (p.kind === 'row') {
       const lay = (row: NeedRow) => {
         const r = spill(row)
-        return { r, title: dcut(r.title, Math.max(1, W - leadW)), lines: detail(r) }
+        return { r, title: dcut(r.title, Math.max(1, W - leadOf(r))), lines: detail(r) }
       }
       let drawn = lay(p.row)
       const lost = p.row.linked ? [] : urls(p.row).filter(u => ![drawn.title, ...drawn.lines].some(l => l.includes(u)))
@@ -877,33 +942,29 @@ function needDraw(block: string, W: number): NeedDrawn[] {
         drawn = lay({ ...p.row, title: without(p.row.title), ask: without(p.row.ask) })
       }
       const { r, title, lines } = drawn
-      put(r.copy, ...lead(r), [title, 'title'])
+      put(...lead(r), [title, 'title'])
       for (const url of lost) putUrl(url, 'text')
       for (const l of lines) {
         const at = r.reply ? l.lastIndexOf(r.reply) : -1
-        if (at >= 0 && at + r.reply.length === l.length) put(r.copy, [inset + l.slice(0, at), 'text'], [r.reply, 'token'])
-        else put(r.copy, [inset + l, 'text'])
+        if (at >= 0 && at + r.reply.length === l.length) put([inset + l.slice(0, at), 'text'], [r.reply, 'token', r.copy])
+        else put([inset + l, 'text'])
       }
     } else if (p.kind === 'command') {
       const at = p.text.split(' ').every(w => dw(w) <= n) ? inset : ''
-      for (const l of dwrap(p.text, W - at.length)) put('', [at + l, 'token'])
-    } else for (const l of p.text && dw(p.text) <= W ? [p.text] : dwrap(p.text || ' ', W)) put(p.copy, [l, p.optional ? 'muted' : 'text'])
+      for (const l of dwrap(p.text, W - at.length)) put([at + l, 'token'])
+    } else if (p.copy) {
+      // The all-at-once line: one blank line above it, its span drawn and pressed as a token, the words before it plain.
+      if (out.length && out[out.length - 1]!.segs.some(([s]) => s.trim())) put([' ', 'text'])
+      let before = p.text.slice(0, p.text.length - p.copy.length).replace(/ /g, '').length
+      for (const l of dw(p.text) <= W ? [p.text] : dwrap(p.text, W)) {
+        let at = 0
+        while (at < l.length && before > 0) { if (l[at] !== ' ') before -= 1; at += 1 }
+        while (at < l.length && l[at] === ' ') at += 1
+        put([l.slice(0, at), 'text'], [l.slice(at), 'token', p.copy])
+      }
+    } else for (const l of p.text && dw(p.text) <= W ? [p.text] : dwrap(p.text || ' ', W)) put([l, p.optional ? 'muted' : 'text'])
   }
   return out
-}
-// A line's press targets, parted at each URL: the terminal opens a URL only where no button takes the click.
-function needParts(segs: NeedSeg[]): NeedSeg[][] {
-  const out: NeedSeg[][] = [[]]
-  for (const [s, k] of segs) {
-    let from = 0
-    for (const m of s.matchAll(NEED_URL)) {
-      out[out.length - 1]!.push([s.slice(from, m.index), k])
-      out.push([[m[0], k]], [])
-      from = m.index! + m[0].length
-    }
-    out[out.length - 1]!.push([s.slice(from), k])
-  }
-  return out.map(part => part.filter(([s]) => s)).filter(part => part.length)
 }
 function age(now: number, at: string): string {
   const s = (now - (/^\d{4}-\d\d-\d\dT/.test(at) ? Date.parse(at) : NaN)) / 1000
@@ -927,8 +988,11 @@ function headAge(now: number, b: Board): string {
   const w = counts.written_at
   return age(now, counts.state === 'ok' && /^\d{4}-\d\d-\d\dT/.test(w) && isFinite(Date.parse(w)) ? w : b.generated_at)
 }
-// NEEDS YOU's own age: when a tick last rendered AWAITING.md, which an out-of-tick render keeps.
-const needAge = (now: number, b: Board) => b.refreshed === 'never' ? 'never' : b.refreshed ? age(now, b.refreshed) : ''
+// NEEDS YOU's own age: the newer of a tick's render of AWAITING.md and an out-of-tick render's `Updated:`.
+const needAge = (now: number, b: Board) => {
+  const at = b.updated && (b.refreshed === 'never' || !b.refreshed || b.updated > b.refreshed) ? b.updated : b.refreshed
+  return at === 'never' ? 'never' : at ? age(now, at) : ''
+}
 // A NaN on either side keeps the note: a clock that cannot be read never hides it.
 const noteLive = (now: number) => note !== '' && !(now - noteAt >= NOTE_MS)
 const countsGone = () => counts.state !== 'ok'
@@ -1213,11 +1277,19 @@ function draw($: any, e: any, now: number): any {
       rows.push(line(' '))
       rows.push(heading('NEEDS YOU', b.itemsUnknown ? null : counts.need_you, NEEDS_YOU, true, needAge(now, b) && ' · refreshed ' + needAge(now, b)))
       rows.push(line(' '))
-      const drawn = rendered ? needDraw(rendered, W) : null
-      for (const [i, { segs, copy }] of (drawn ?? []).entries()) {
+      const drawn = rendered ? needDraw(rendered, W, needTasks) : null
+      for (const [i, { segs }] of (drawn ?? []).entries()) {
         const text = (part: NeedSeg[]) => row(...part.map(([s, k]) => seg(s, NEED_LOOK[k])))
-        rows.push(!copy ? text(segs) : pressRow(...needParts(segs).map((part, j) => part.every(([s]) => !s.trim() || s.match(NEED_URL)?.[0] === s)
-          ? text(part) : copyBox('copy-need-' + i + (j ? '-' + j : ''), part.reduce((n, [s]) => n + dw(s), 0), text(part), copy))))
+        // Only a segment with something to copy is a button, so a URL beside it stays the terminal's to open.
+        const parts: NeedSeg[][] = []
+        for (const sg of segs.filter(([s]) => s)) {
+          const last = parts[parts.length - 1]
+          if (last && (last[0]![2] ?? '') === (sg[2] ?? '')) last.push(sg)
+          else parts.push([sg])
+        }
+        let k = 0
+        rows.push(!parts.some(part => part[0]![2]) ? text(segs) : pressRow(...parts.map(part => !part[0]![2] ? text(part)
+          : copyBox('copy-need-' + i + (k++ ? '-' + (k - 1) : ''), part.reduce((n, [s]) => n + dw(s), 0), text(part), part[0]![2]!))))
       }
       if (!drawn && !b.itemsUnknown) rows.push(line(counts.need_you === 0 ? '   nothing' : '   /loopd:whats-up prints the rows', MUTED))
     }
@@ -1256,7 +1328,7 @@ function draw($: any, e: any, now: number): any {
         key: 'refresh', ...label('↻ Refresh', RULE),
         onPress: async () => {
           await refresh($, true)
-          if (view === 'metrics') { await requestMetrics($); await refresh($, false) }
+          if (view === 'metrics') { await requestMetrics($); await refresh($, false) } else await requestQueue($)
           $.ui.invalidate('ui.render')
         },
       }),
@@ -1270,8 +1342,8 @@ function draw($: any, e: any, now: number): any {
   }))
   rows.push(line(' '))
   // Below the buttons, so they never move. A refused submit is said, not swallowed (convention 12).
-  const info = noteLive(now) ? note : answerQueued ? 'answer queued' : kind === 'ok' && countsGone() ? 'counts unavailable — run /loopd:init' : ''
-  if (info) rows.push(line(fit(info, W), MUTED))
+  const info = noteLive(now) ? note : answerQueued ? 'answer queued' : view === 'projects' && queueLine ? queueLine : kind === 'ok' && countsGone() ? 'counts unavailable — run /loopd:init' : ''
+  if (info) for (const l of info === queueLine ? wrap(info, W, ROW_LINES) : [fit(info, W)]) rows.push(line(l, MUTED))
   if (updateDue()) {
     const cmd = (s: string) => seg(s, chip({ ...HINT, bold: true }))
     const head = 'Update available! Run: ', one = '/' + UPDATE, two = '/reload-plugins'

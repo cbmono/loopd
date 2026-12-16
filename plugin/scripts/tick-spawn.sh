@@ -64,10 +64,11 @@ case "$model" in *haiku*) die 3 "the tick resolved to $model — auto mode is un
 cmd=(claude --bg --agent "${PLUGIN_NAME:-loopd}:project-manager" --permission-mode auto)
 [ -n "$model" ] && cmd+=(--model "$model")
 [ -n "$effort" ] && cmd+=(--effort "$effort")
+settings='{"worktree":{"bgIsolation":"none"}}'
 
 if [ "$print" = yes ]; then
   q="'\\''"
-  printf 'cd %s && %s '\''%s'\'' < /dev/null\n' "$inst" "${cmd[*]}" "${brief//\'/$q}"
+  printf 'cd %s && %s --settings '\''%s'\'' '\''%s'\'' < /dev/null\n' "$inst" "${cmd[*]}" "$settings" "${brief//\'/$q}"
   exit 0
 fi
 
@@ -75,7 +76,7 @@ LOCK="$inst/$AB_LOCK"
 minted="$(awk '!/^#/ && index($0, "claimant:") == 1 { sub(/^claimant:[[:space:]]*/, ""); print; exit }' "$LOCK" 2>/dev/null)"
 [ "$minted" = "$tick" ] || die 3 "no lock minted for $tick — run tick-lock.sh acquire --claimant $tick first"
 
-out="$(cd "$inst" && "${cmd[@]}" "$brief" < /dev/null 2>&1)"; rc=$?
+out="$(cd "$inst" && "${cmd[@]}" --settings "$settings" "$brief" < /dev/null 2>&1)"; rc=$?
 short="$(printf '%s\n' "$out" | sed -n 's/.*backgrounded[^0-9a-f]*\([0-9a-f]\{8\}\).*/\1/p' | head -1)"
 if [ "$rc" -ne 0 ] || [ -z "$short" ]; then
   bash "$HERE/tick-lock.sh" release --instance "$inst"

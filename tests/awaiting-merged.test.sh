@@ -3,7 +3,7 @@
 # out-of-tick render reads every in-review task's PRs in one stubbed `gh api graphql` call, drops
 # only a task whose every PR reads MERGED, keeps every row on any failure or at the cap, reads at
 # most once per 5 minutes per clone, never with AWAITING_GH_READ=off, and re-checks the tick lock
-# after the read; refresh-state.sh starts the read detached.
+# after the read; refresh-state.sh starts the read detached and serves a pane Refresh once (task-067).
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -59,7 +59,7 @@ base() { # calendar task-003/004/005 in review, one PR each, each with a merge r
   for n in 3 4 5; do
     printf -- '---\ntype: Task\ntitle: Sync %s\nkind: build\nstatus: in-review\npr: [ "https://github.com/o/r/pull/%s" ]\n---\n' "$n" "$n" > "$b/$C/task-00$n.md"
   done
-  printf '/%s\n/%s\n/%s/\n' "$AB_SNAPSHOT" "$AB_AWAITING" "$AB_ROW_IDS" > "$b/.gitignore"
+  printf '/%s\n/%s\n/%s\n/%s/\n' "$AB_SNAPSHOT" "$AB_AWAITING" "${AB_AWAITING%.md}.json" "$AB_ROW_IDS" > "$b/.gitignore"
   ( cd "$b" && git init -q -b main && git config user.name "Example Human" && git config user.email t@example.com && git add -A && git commit -qm fx ) >/dev/null
   : > "$b/$AB_AWAITING"
   ( cd "$b" && AWAITING_GH_READ=off bash "$S/build-awaiting.sh" \
@@ -153,7 +153,89 @@ i=0; while [ "$(merges "$B")" != "$I4:4 $I5:5" ] && [ $i -lt 100 ]; do sleep 0.1
 ok "the first trigger reads once and drops the merged row" "$(calls)|$(merges "$B")" "1|$I4:4 $I5:5"
 bash "$S/refresh-state.sh" "$B"; sleep 1
 ok "a second trigger inside 5 min makes no second call"  "$(calls)" 1
-ok "refresh-merged.sh is separately locked"               "$(grep -c '^dir="$root/$AB_MERGED_READ"; lock="$dir/lock"$' "$S/refresh-merged.sh")" 1
+B="$(fix busy)"; stub ok "MERGED OPEN OPEN"; mkdir -p "$B/$AB_MERGED_READ/lock"; cp "$B/$AB_AWAITING" "$TMP/aw.before"
+RR_LOCK_WAIT=0 bash "$S/refresh-merged.sh" "$B"
+ok "refresh-merged.sh with the render lock held: AWAITING.md unchanged" "$(cmp -s "$B/$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)" same
+ok "…the read's drops unrendered, so its stamp is rewound"  "$(calls)|$([ -e "$B/$AB_MERGED_READ/stamp" ] && echo stamp || echo none)" "1|none"
+rmdir "$B/$AB_MERGED_READ/lock"; RR_LOCK_WAIT=0 bash "$S/refresh-merged.sh" "$B"
+ok "…so the next run reads again and drops the merged row" "$(calls)|$(merges "$B")" "2|$I4:4 $I5:5"
+
+echo "== every carry render holds the per-root lock (D363) =="
+B="$(fix carry-lock)"; cp "$B/$AB_AWAITING" "$TMP/aw.before"; mkdir -p "$B/$AB_MERGED_READ"; date +%s > "$B/$AB_MERGED_READ/stamp"
+mkdir "$B/$AB_MERGED_READ/lock"
+ERR="$(RR_LOCK_WAIT=0 bash -c '. "$1/lib/rerender-awaiting.sh"; rerender_awaiting "$2"' _ "$S" "$B/$C/task-004.md" 2>&1 >/dev/null)"
+ok "rerender_awaiting under a held lock: AWAITING.md unchanged" "$(cmp -s "$B/$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)" same
+ok "…and one stderr line names the lock"                 "$(printf '%s' "$ERR" | grep -c 'another render holds .*lock')" 1
+( sleep 1; rmdir "$B/$AB_MERGED_READ/lock" ) &
+RR_LOCK_WAIT=30 bash -c '. "$1/lib/rerender-awaiting.sh"; rerender_awaiting "$2"' _ "$S" "$B/$C/task-004.md" 2>/dev/null; wait
+ok "a lock released within RR_LOCK_WAIT: it waits, then renders" "$(grep -c '^Updated: ' "$B/$AB_AWAITING")|$([ -d "$B/$AB_MERGED_READ/lock" ] && echo held || echo free)" "1|free"
+B="$(fix carry-stale)"; mkdir -p "$B/$AB_MERGED_READ/lock"; touch -t 202001010000 "$B/$AB_MERGED_READ/lock"; date +%s > "$B/$AB_MERGED_READ/stamp"
+RR_LOCK_WAIT=0 bash -c '. "$1/lib/rerender-awaiting.sh"; rerender_awaiting "$2"' _ "$S" "$B/$C/task-004.md" 2>/dev/null
+ok "a lock older than 2 min is taken over"               "$(grep -c '^Updated: ' "$B/$AB_AWAITING")" 1
+B="$(fix carry-dead)"; mkdir -p "$B/$AB_MERGED_READ/lock"; date +%s > "$B/$AB_MERGED_READ/stamp"
+sh -c 'exit 0' & dead=$!; wait "$dead"; echo "$dead" > "$B/$AB_MERGED_READ/lock/pid"
+RR_LOCK_WAIT=1 bash -c '. "$1/lib/rerender-awaiting.sh"; rerender_awaiting "$2"' _ "$S" "$B/$C/task-004.md" 2>/dev/null
+ok "a fresh lock whose holder pid is dead is taken over at once" "$(grep -c '^Updated: ' "$B/$AB_AWAITING")|$([ -d "$B/$AB_MERGED_READ/lock" ] && echo held || echo free)" "1|free"
+
+echo "== a board-mode pane Refresh: refresh-state.sh serves the store record once (loopd-core/task-067) =="
+STORE="$CLAUDE_CONFIG_DIR/plugins/store"; mkdir -p "$STORE"
+press() { printf '{"loopd.awaiting.refresh.%s": {"sessionId": "s", "at": "%s"}}\n' "$1" "$2" > "$STORE/loopd_loopd-x.json"; }
+fresh() { mkdir -p "$1/$AB_MERGED_READ" && date +%s > "$1/$AB_MERGED_READ/stamp"; }
+waitfor() { local i=0; while [ ! -e "$1" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done; }
+AT1=2026-12-16T10:00:00Z
+B="$(fix press)"; stub ok "OPEN OPEN OPEN"; fresh "$B"
+press "$B" "$AT1"
+bash "$S/refresh-state.sh" "$B"; waitfor "$B/$AB_MERGED_READ/served"
+ok "served names the press"                              "$(cat "$B/$AB_MERGED_READ/served" 2>/dev/null)" "$AT1"
+ok "…a forced carry render: Updated: added, every row kept, no gh call" "$(grep -c '^Updated: ' "$B/$AB_AWAITING")|$(merges "$B")|$(calls)" "1|$ALL|0"
+ok "…AWAITING.json rewritten after the press"            "$(find "$B/${AB_AWAITING%.md}.json" -newer "$B/$AB_MERGED_READ/press" | grep -c .)" 1
+ok "…and the snapshot carries the Updated: stamp"        "$(python3 -c 'import json,sys; print("awaiting_updated_at" in json.load(open(sys.argv[1])))' "$B/$AB_SNAPSHOT")" True
+touch -t 202001010000 "$B/$AB_AWAITING"
+bash "$S/refresh-state.sh" "$B"; sleep 1.5
+ok "a second turn serves it no second time"              "$(find "$B/$AB_AWAITING" -newermt 2021-01-01 | grep -c .)" 0
+ok "status-line's due check reads .merged-read/looked"   "$([ -e "$B/$AB_MERGED_READ/looked" ] && echo yes || echo no)" yes
+
+echo "== status-line.sh wakes the worker only for a store write newer than .merged-read/looked =="
+B="$(fix sline)"; fresh "$B"
+sl() { bash "$S/status-line.sh" --instance "$1" --color never </dev/null >/dev/null 2>&1; }
+bash "$S/refresh-state.sh" "$B"; sleep 2
+press "$B" 2026-12-16T11:00:00Z; sleep 1.1; touch "$B/$AB_MERGED_READ/looked"; sleep 1.1
+sl "$B"; sleep 2
+ok "store older than looked: no worker, nothing served"   "$([ -e "$B/$AB_MERGED_READ/served" ] && echo served || echo none)" none
+press "$B" 2026-12-16T11:00:05Z; sl "$B"; waitfor "$B/$AB_MERGED_READ/served"
+ok "a newer store write: the worker serves that press"    "$(cat "$B/$AB_MERGED_READ/served" 2>/dev/null)" 2026-12-16T11:00:05Z
+
+echo "== the forced render is refused while a tick holds the lock, and nothing runs (D302) =="
+B="$(fix press-tick)"; cp "$B/$AB_AWAITING" "$TMP/aw.before"
+bash "$S/tick-lock.sh" acquire --instance "$B" >/dev/null 2>&1
+bash "$S/refresh-merged.sh" "$B" --force "$AT1"
+ok "failed reads '<at> tick', AWAITING.md unchanged"     "$(cat "$B/$AB_MERGED_READ/failed" 2>/dev/null)|$(cmp -s "$B/$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)" "$AT1 tick|same"
+ok "…and nothing served"                                 "$([ -e "$B/$AB_MERGED_READ/served" ] && echo yes || echo no)" no
+bash "$S/tick-lock.sh" release --instance "$B" >/dev/null 2>&1
+
+echo "== a busy render lock leaves the request for the next run (D362) =="
+B="$(fix press-busy)"; fresh "$B"; mkdir "$B/$AB_MERGED_READ/lock"
+bash "$S/refresh-merged.sh" "$B" --force "$AT1"
+ok "busy: neither marker written"                        "$([ -e "$B/$AB_MERGED_READ/served" ] || [ -e "$B/$AB_MERGED_READ/failed" ] && echo marker || echo none)" none
+rmdir "$B/$AB_MERGED_READ/lock"; bash "$S/refresh-merged.sh" "$B" --force "$AT1"
+ok "…the next run serves it"                             "$(cat "$B/$AB_MERGED_READ/served" 2>/dev/null)" "$AT1"
+
+echo "== a failed rebuild or the queue off leaves a failed marker =="
+B="$(fix press-fail)"; fresh "$B"
+chmod 000 "$B/$AB_AWAITING"
+bash "$S/refresh-merged.sh" "$B" --force "$AT1"; chmod 644 "$B/$AB_AWAITING"
+ok "an unreadable AWAITING.md: failed names the build's exit" "$(cut -d' ' -f1-2 "$B/$AB_MERGED_READ/failed" 2>/dev/null)" "$AT1 build-awaiting.sh"
+B="$(fix press-nojson)"; fresh "$B"
+sed -i.bak '/AWAITING.json/d' "$B/.gitignore"
+bash "$S/refresh-merged.sh" "$B" --force "$AT1"
+ok "no newer AWAITING.json: failed, never served"        "$(cat "$B/$AB_MERGED_READ/failed" 2>/dev/null)|$([ -e "$B/$AB_MERGED_READ/served" ] && echo yes || echo no)" "$AT1 no AWAITING.json written|no"
+B="$(fix press-off)"
+python3 - "$B/instance.config.json" <<'PY3'
+import json, sys
+c = json.load(open(sys.argv[1])); c["awaiting"] = False; json.dump(c, open(sys.argv[1], "w"))
+PY3
+bash "$S/refresh-merged.sh" "$B" --force "$AT1"
+ok "awaiting: false: failed says the queue is off"       "$(cat "$B/$AB_MERGED_READ/failed" 2>/dev/null)" "$AT1 the queue is off"
 
 echo "== the tick lock: checked again after the read (D46) =="
 B="$(fix race)"; cp "$B/$AB_AWAITING" "$TMP/aw.before"; stub lock "MERGED MERGED MERGED"
