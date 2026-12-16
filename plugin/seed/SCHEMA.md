@@ -933,7 +933,9 @@ holds to. A slice PR's table holds only its owned rows, each led by its number c
 line naming the other criteria and the slice or PR each lands in; `pr-body-clearance.sh` counts
 `criteria=M` from those rows and refuses a missing or extra row, an unbound PR, and a criterion
 with no owner or two. The task stays `in-review` while any slice has no merged PR
-(`criteria-close.sh`). Without `pr_criteria:` a task is one whole table, as before.
+(`criteria-close.sh`). A slice built on an earlier slice's branch is a stacked PR: while it is
+open, or its round's session is live, the earlier slice stays an owner merge (`AUTONOMY.md`
+preconditions 6 and 7). Without `pr_criteria:` a task is one whole table, as before.
 
 **Independent verification gate.** Before an `in-review` PR is eligible to merge it
 must pass an **independent** reviewer — fresh context, judged on real signals
