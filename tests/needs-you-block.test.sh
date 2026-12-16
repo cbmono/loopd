@@ -404,7 +404,7 @@ if py="$("$SC/loopd-python" --no-write 2>/dev/null)"; then
   ok "the core renders those rows to the same block, the Optional group included" \
      "$("$py" -I "$REPO/plugin/core" --instance "$O" render 2>&1 | cmp -s - <(python3 -c 'import json, sys; sys.stdout.write(json.load(open(sys.argv[1], encoding="utf-8"))["rendered"])' "$O/.loopd/AWAITING.json") && echo same || echo differ)" same
 else echo "  SKIP  the core parity case (no Python 3.15: plugin/scripts/loopd-python exit 3)"; fi
-( cd "$O" && bash "$SC/write-snapshot.sh" --quiet )
+( cd "$O" && CHECKPOINT_TODAY=2026-12-15 bash "$SC/write-snapshot.sh" --quiet )
 ok "the snapshot's need_you and per-project items (the badges) leave them out" "$(python3 -c 'import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8")); print(d["counts"]["need_you"], sorted({i["slug"] for i in d["awaiting_items"]}), sum(1 for i in d["awaiting_items"] if i["task"] in ("r-incomplete", "h-live", "d-hand", "h-sunk", "r-hold")))' "$O/.loopd/SNAPSHOT.json")" "8 ['b', 'g'] 0"
 ok "…and the held task keeps its snapshot entry: ready, not_before its date, for the Waiting until cell" "$(python3 -c 'import json, sys
