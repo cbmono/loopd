@@ -43,13 +43,14 @@ rr_owed() { # <inst> <scripts dir> [doc]... — a carry render touching the docs
   elif [ -n "$t" ]; then cat "$t" >> "$f" 2>/dev/null && rm -f "$t"; fi
   return "$rc"
 }
+rr_status() {
+  awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit }
+       /^status:/ { sub(/^status:[[:space:]]*/, ""); gsub(/["'\'' \r]/, ""); print; exit }' "$1" 2>/dev/null
+}
 rr_terminal_rows() {
   local p
   while IFS= read -r p; do
-    case "$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit }
-                 /^status:/ { sub(/^status:[[:space:]]*/, ""); gsub(/["'\'' \r]/, ""); print; exit }' "$1$p" 2>/dev/null)" in
-      done|cancelled) return 0 ;;
-    esac
+    case "$(rr_status "$1$p")" in done|cancelled) return 0 ;; esac
   done < <(sed -nE 's#^\* [^ ]+ \*\*(merge|held)\*\*.* — \[.*\]\((/projects/[A-Za-z0-9._/-]+\.md)\) · .*#\2#p' "$1/$AB_AWAITING" 2>/dev/null)
   return 1
 }
@@ -135,9 +136,7 @@ rr_read_merged() {
   rr_gh_due "$inst" || return 0
   for f in "$inst"/projects/*/tasks/*.md; do
     [ -f "$f" ] || continue
-    st="$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit }
-               /^status:/ { sub(/^status:[[:space:]]*/, ""); gsub(/["'\'' \r]/, ""); print; exit }' "$f")"
-    [ "$st" = in-review ] || continue
+    [ "$(rr_status "$f")" = in-review ] || continue
     k="${f#"$inst"/}"
     while IFS= read -r u; do
       [ -n "$u" ] || continue
