@@ -488,7 +488,7 @@ merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the �
     session-live) why="$WHY_LIVE"; cur_opt=2 ;;
     hand-off) why="$WHY_HANDOFF"; cur_opt=1 ;;
     review-unread) why="review state unread twice in a row (step4-hold.sh bound) — read it, then re-run step 4" ;;
-    review-missing) why="a required review is missing — the note names the reviewer" ;;
+    review-missing) why="a required review is missing (class out-of-band) — the note names the reviewer" ;;
     base-open) why="stack in progress — waits for the lower PR" ;;
     base-not-default) why="base is not the default branch — retarget and rebase first" ;;
     *) why="$WHY_UNKNOWN"; cur_opt=2 ;;

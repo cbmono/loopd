@@ -526,7 +526,7 @@ reviewer's own automation does. A repo's `reviewers` entry wins there, except on
 
 | On the PR | `review-next.sh` | The merge gate |
 |---|---|---|
-| a login has reviewed no head | `hold`, whatever time passed; a `⏸ held` row past `reviewerWaitMinutes` from the PR's creation | refuses, `waiting on review from <login>` |
+| a login has reviewed no head | `hold`, whatever time passed; a `⏸ held` row past `reviewerWaitMinutes` from the PR's last ready-for-review, else its creation | refuses, `waiting on review from <login>` |
 | a login is the PR's author | `hold`, named; the owner's | refuses |
 | changes requested or a failed `okf-verdict` at the head, or any open thread | `implementer-round` | refuses |
 | reviewed at the head, nothing open | `merge-path` | clears |

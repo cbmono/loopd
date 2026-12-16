@@ -22,7 +22,7 @@
 # `waiting on review from <login>` until each has a round at any head, with no trigger, no wait-out and no QA; then changes
 # (CHANGES_REQUESTED at the head), an open thread or a failed okf-verdict there is implementer-round, else merge-path. No other
 # reviewer is asked or waited for. --merge-row prints `--held <task-path>=review-missing <link>` once reviewerWaitMinutes have
-# passed since the PR's createdAt (exit 1, nothing before); --clear prints required-head (nothing waived) or last-round per login past its review.
+# passed since its last ready-for-review, else its createdAt (exit 1, nothing before); --clear prints required-head (nothing waived) or last-round per login past its review.
 # cr (qa only): off where only the off rule made the repo qa — never an explicit "qa" entry. off never asks
 # CodeRabbit, yet its review at the head clears and a PR it reviewed or is processing keeps its CodeRabbit state.
 # A --head of 7-39 hex is expanded to the PR's head it prefixes; anything else not 40 hex is unknown.
@@ -363,10 +363,10 @@ fi
 D="$HERE"
 R=(); [ -n "$repo" ] && R=(--repo "$repo")
 
-meta="$(gh pr view "$pr" ${R[@]+"${R[@]}"} --json url,number,headRefOid,headRefName,headRepository,headRepositoryOwner,baseRefName,isCrossRepository,createdAt,author \
+meta="$(gh pr view "$pr" ${R[@]+"${R[@]}"} --json url,number,headRefOid,headRefName,headRepository,headRepositoryOwner,baseRefName,isCrossRepository,author \
         --jq '[.url, (.number|tostring), .headRefOid, (.headRefName // "" | @uri),
                ((.headRepositoryOwner.login // "") + "/" + (.headRepository.name // "")),
-               (.baseRefName // ""), (.isCrossRepository | tostring), (.createdAt // ""),
+               (.baseRefName // ""), (.isCrossRepository | tostring),
                (.author.login // "" | ascii_downcase | sub("\\[bot\\]$"; ""))] | @tsv' 2>/dev/null)" || unknown "PR $pr is unreadable"
 url="$(printf '%s' "$meta" | cut -f1)"; num="$(printf '%s' "$meta" | cut -f2)"
 prhead="$(printf '%s' "$meta" | cut -f3)"
@@ -437,7 +437,7 @@ case "$rc" in 7|2) [ -z "$mrow" ] || [ "$rc" = 7 ] || unknown "review-clearance.
 
 RQS=(); PAST=""; REVS=""
 if [ "$rk" = required ]; then
-  author="$(printf '%s' "$meta" | cut -f9)"
+  author="$(printf '%s' "$meta" | cut -f8)"
   [ -n "$author" ] || unknown "the PR's author is unreadable"
   REVS="$(gh api "/repos/$nwo/pulls/$num/reviews?per_page=100" --paginate --jq '.[]
     | select(.state | IN("APPROVED", "CHANGES_REQUESTED", "COMMENTED"))
@@ -561,8 +561,13 @@ if [ -n "$mrow" ]; then
   case " ${RQS[*]-} " in *:missing\ *|*:author\ *)
     judge "${facts[@]}" || unknown "the review state is unreadable"
     wait_m="$(bash "$D/resolve-review-config.sh" --instance "$inst" reviewerWaitMinutes)" || unknown "reviewerWaitMinutes unreadable"
-    age="$(jq -nr --arg t "$(printf '%s' "$meta" | cut -f8)" --argjson now "${REVIEW_NEXT_NOW:-$(date +%s)}" '$now - ($t | fromdateiso8601)' 2>/dev/null)" \
-      || unknown "when the PR was created is unreadable"
+    since="$(gh api graphql -F owner="${nwo%%/*}" -F name="${nwo##*/}" -F number="$num" -f query='query($owner:String!,$name:String!,$number:Int!){
+        repository(owner:$owner,name:$name){pullRequest(number:$number){createdAt
+          ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{... on ReadyForReviewEvent{createdAt}}}}}}' \
+      --jq '.data.repository.pullRequest | .createdAt as $c | .ready.nodes | if type != "array" then error("no timeline") elif length > 0 then last.createdAt else $c end' 2>/dev/null)" \
+      || unknown "when the PR became ready for review is unreadable"
+    age="$(jq -nr --arg t "$since" --argjson now "${REVIEW_NEXT_NOW:-$(date +%s)}" '$now - ($t | fromdateiso8601)' 2>/dev/null)" \
+      || unknown "when the PR became ready for review is unreadable"
     [ "$age" -lt $((wait_m * 60)) ] || printf -- '--held\n%s=review-missing %s\n--note\n%s=%s\n' "$mrow" "[${nwo##*/}#$num]($url)" "$mrow" "$REQ_HELD"
     exit 1 ;;
   esac

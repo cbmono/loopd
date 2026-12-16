@@ -205,11 +205,11 @@ if "$S/loopd-python" --no-write >/dev/null 2>&1; then
   at 9; ok "a slack: trigger waits from slack-trigger.sh's marker: not yet at minute 9" "$(waits)" ""
   at 11; ok "…expired at minute 11, from the marker and no other comment" "$(waits)" "wait-expired $URL TS;"
 
-  echo "== requiredReviewers: one clock from the PR's createdAt =="
+  echo "== requiredReviewers: one clock from the PR's last ready-for-review, else createdAt =="
   rq() { printf '{ "requiredReviewers": ["%s"], "core": {"forge": "%s"} }\n' "$1" "$2" > "$B/instance.config.json"; }
   opened() { # <created minutes> [review login] [review minutes] [body]
     pr OPEN C1 200
-    jq -c --arg c "$(iso "$1")" --arg l "${2:-}" --arg t "$(iso "${3:-0}")" --arg b "${4-Looks fine.}" '.data.repository.pullRequest |= (.createdAt = $c
+    jq -c --arg c "$(iso "$1")" --arg l "${2:-}" --arg t "$(iso "${3:-0}")" --arg b "${4-Looks fine.}" '.data.repository.pullRequest |= (.createdAt = $c | .ready.nodes = []
       | .reviewed.nodes = (if $l == "" then [] else [{state: "COMMENTED", submittedAt: $t, body: $b, author: {login: $l}}] end))' "$GHDIR/pr" > "$GHDIR/pr.t" && mv "$GHDIR/pr.t" "$GHDIR/pr"
   }
   rq Dave-Bot off; opened 0
@@ -220,7 +220,13 @@ if "$S/loopd-python" --no-write >/dev/null 2>&1; then
   opened 0 coderabbitai 5; ok "another login's review does not stop it" "$(waits)" "wait-expired $URL required:dave-bot;"
   opened 0 'dave-bot[bot]' 5 ""; ok "…nor an empty COMMENTED object of its own" "$(waits)" "wait-expired $URL required:dave-bot;"
   opened 0 'dave-bot[bot]' 5; ok "its own review does" "$(waits)" ""
-  cp "$GHDIR/pr" "$TMP/reviewed"; opened 0
+  ready() { jq -c --arg r "$(iso "$1")" '.data.repository.pullRequest.ready.nodes = [{createdAt: $r}]' "$GHDIR/pr" > "$GHDIR/pr.t" && mv "$GHDIR/pr.t" "$GHDIR/pr"; }
+  opened 0; ready 120; at 121; ok "drafted two waits ago, readied now: no line" "$(waits)" ""
+  at 180; ok "…one line once its own wait passes" "$(waits)" "wait-expired $URL required:dave-bot;"
+  opened 0 dave-bot 5; ready 120; at 500; ok "…none when the login reviewed the draft" "$(waits)" ""
+  opened 0; jq -c 'del(.data.repository.pullRequest.ready)' "$GHDIR/pr" > "$GHDIR/pr.t" && mv "$GHDIR/pr.t" "$GHDIR/pr"; fresh
+  ok "no readable timeline is exit 2" "$(rc check)" 2
+  opened 0
   jq -c 'del(.data.repository.pullRequest.createdAt)' "$GHDIR/pr" > "$GHDIR/pr.t" && mv "$GHDIR/pr.t" "$GHDIR/pr"; fresh
   ok "no createdAt is exit 2, never silence" "$(rc check)" 2
   printf '{ "requiredReviewers": "x" }\n' > "$B/instance.config.json"; fresh; ok "a malformed key is exit 2" "$(rc check)" 2

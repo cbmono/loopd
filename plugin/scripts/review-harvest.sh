@@ -128,7 +128,7 @@ harvest_repo() {
   done
   bg "$WORK/rv" bash "$HERE/resolve-reviewer.sh" --instance "$inst" "$repo" && rv="$(cat "$WORK/rv")" || rv=""
   trig="$(printf '@coderabbitai review\n%s\n' "$(cut -f3 <<<"$rv")" | jq -R 'select(. != "" and . != "-") | ascii_downcase' | jq -cs 'unique')"
-  decl="$(awk -F'\t' '$1 == "configured" { print $2 }' <<<"$rv" | jq -R 'select(. != "") | ascii_downcase' | jq -cs .)"
+  decl="$(awk -F'\t' '$1 == "configured" || $1 == "required" { print $2 }' <<<"$rv" | jq -R 'select(. != "") | ascii_downcase' | jq -cs .)"
   while IFS=$'\t' read -r at num url head author; do
     harvest_pr "$repo" "$at" "$num" "$url" "$head" "$author" "$trig" "$decl" || return 1
     set_cursor "$repo" "$at" "$num" || { echo "review-harvest: $repo: cannot write $CUR" >&2; return 1; }

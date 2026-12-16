@@ -3,7 +3,7 @@
 # The bash twin of `plugin/core forge lines`: reads each PR with its own `gh api graphql` call,
 # paging status contexts and review threads 100 at a time (PR_PAGES at most), and prints one
 # `<url>\t<pr line>` per PR, or `<url>\tCAUSE\t<why>` and stops at the first it cannot read.
-# <trigger> `required` (a `requiredReviewers` login) times the wait from the PR's createdAt instead.
+# <trigger> `required` (a `requiredReviewers` login) times the wait from the PR's last ready-for-review, else its createdAt.
 # <reviewer>, <trigger> and <own ids> are tick-delta.sh's TICK_DELTA_REVIEWER, _TRIGGER and _OWN.
 # Exit 0 · 2 usage. Called by tick-delta.sh, through the core.forge shim. Tests: tests/forge.test.sh.
 set -uo pipefail
@@ -20,7 +20,8 @@ PR_QUERY='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pull
   reviewThreads(first:100){totalCount pageInfo{hasNextPage endCursor} nodes{isResolved}}
   comments(last:20){nodes{id databaseId author{login __typename} body createdAt}}
   commits(last:1){nodes{commit{committedDate statusCheckRollup{contexts(first:100){'"$CTX_NODES"'}}}}}}}}'
-REVIEWED='state createdAt reviewed:reviews(last:100){nodes{state submittedAt body author{login}}}'
+REVIEWED='state createdAt reviewed:reviews(last:100){nodes{state submittedAt body author{login}}}
+  ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{... on ReadyForReviewEvent{createdAt}}}'
 CTX_PAGE='query($o:String!,$r:String!,$n:Int!,$c:String!){repository(owner:$o,name:$r){pullRequest(number:$n){
   headRefOid commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100,after:$c){'"$CTX_NODES"'}}}}}}}}'
 THR_PAGE='query($o:String!,$r:String!,$n:Int!,$c:String!){repository(owner:$o,name:$r){pullRequest(number:$n){
@@ -82,7 +83,7 @@ def own($tg; $rl): $tg != "" and type == "object" and (.body | type) == "string"
        + "\t" + (if $rq then $ENV.TICK_DELTA_REVIEWER as $rl
            | ([$p.reviewed.nodes // [] | .[] | select((.author.login // "" | ascii_downcase | sub("\\[bot\\]$"; "")) == $rl
                 and (.state != "COMMENTED" or (.body // "" | trim) != "") and (.submittedAt | ep) != "-")] | last) as $v
-           | "required:\($rl) \($p.createdAt | ep) \(if $v then "\($rl) \($v.submittedAt | ep)" else "- -" end)"
+           | "required:\($rl) \($p.ready.nodes | if type != "array" then "-" elif length > 0 then last.createdAt | ep else $p.createdAt | ep end) \(if $v then "\($rl) \($v.submittedAt | ep)" else "- -" end)"
          else "\($l.id // "-") \($l.createdAt | ep) \($r.author.login // "-" | ascii_downcase | sub("\\[bot\\]$"; "")) \($r.submittedAt | ep)" end)
   end'
 

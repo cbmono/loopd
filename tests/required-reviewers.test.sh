@@ -39,7 +39,8 @@ case "${1:-} ${2:-}" in
   "pr view") src="$FIX/pr_json" ;;
   "pr checks") echo '[{"name":"CI","bucket":"pass","state":"SUCCESS"}]' | "$REAL_JQ" -r "${filter:-.}"; exit 0 ;;
   "pr diff") echo a.sh; exit 0 ;;
-  "api graphql") "$REAL_JQ" -c --slurpfile p "$FIX/pr_json" '{data: {repository: {pullRequest: {headRefOid: $p[0].headRefOid,
+  "api graphql") case "$*" in *READY_FOR_REVIEW_EVENT*) "$REAL_JQ" -r "$filter" "$FIX/ready_json"; exit $? ;; esac
+                 "$REAL_JQ" -c --slurpfile p "$FIX/pr_json" '{data: {repository: {pullRequest: {headRefOid: $p[0].headRefOid,
                    reviewThreads: {pageInfo: {hasNextPage: false}, nodes: .}}}}}' "$FIX/threads_json"; exit 0 ;;
   *) case "${2:-}" in
        repos/acme/widgets) echo '{"default_branch":"main"}' | "$REAL_JQ" -r "$filter"; exit 0 ;;
@@ -73,6 +74,11 @@ fresh() { # [config] [author] — a PR at H opened at T0, X its first commit, no
   printf '[{"sha":"%s"},{"sha":"%s"}]\n' "$X" "$H" > "$FIX/commits_json"
   for f in reviews comments threads; do printf '[]\n' > "$FIX/${f}_json"; done
   printf '[{"filename":"a.sh"}]\n' > "$FIX/files_json"; compare ahead 10
+  opened
+}
+opened() { # [ready minutes after T0] — the PR's timeline, created at T0
+  "$REAL_JQ" -n --arg c "$T0" --argjson m "${1:-null}" --argjson e "$E0" '{data:{repository:{pullRequest:{createdAt:$c,
+    ready:{nodes:(if $m == null then [] else [{createdAt:($e + $m * 60 | todate)}] end)}}}}}' > "$FIX/ready_json"
 }
 compare() { # <status> <changed lines>
   "$REAL_JQ" -n --arg s "$1" --argjson n "$2" '{status:$s, commits:[], files:[{filename:"a.sh", status:"modified", additions:$n, deletions:0, patch:(if $n > 0 then "@@ +x" else "@@" end)}]}' > "$FIX/compare_json"
@@ -181,6 +187,11 @@ ok "minute 59: prints nothing, exit 1"              "$(at 59 --merge-row "$TP"; 
 args="$(at 60 --merge-row "$TP"; echo $?)"
 ok "minute 60: --held review-missing and the note"  "$(tr '\n' '|' <<<"$args")" \
   "--held|$TP=review-missing [widgets#42](https://github.com/acme/widgets/pull/42)|--note|$TP=$WAIT|1|"
+opened 120
+ok "drafted two waits ago, readied now: hold, no row" "$(at 120)/$(at 120 --merge-row "$TP"; echo $?)$(said "$WAIT")" hold/11
+ok "…its own wait past the ready time: the held row" "$(at 180 --merge-row "$TP" | grep -c '=review-missing ')" 1
+echo '{"data":{"repository":{"pullRequest":{"createdAt":"2020-06-01T00:00:00Z"}}}}' > "$FIX/ready_json"
+ok "an unreadable timeline is exit 2, never a row"   "$(at 180 --merge-row "$TP"; echo $?)" 2
 mkdir -p "$B/projects/p/tasks" "$B/.loopd"; : > "$B/.loopd/AWAITING.md"
 printf -- '---\ntype: Project\ntitle: "P"\nstatus: active\nautonomy: gated\n---\n' > "$B/projects/p/project.md"
 printf -- '---\ntype: Task\ntitle: "T"\nkind: build\nstatus: in-review\npr: ["https://github.com/acme/widgets/pull/42"]\n---\n' > "$B/$TP"
@@ -189,11 +200,12 @@ A=(); while IFS= read -r l; do A+=("$l"); done <<<"$(sed '$d' <<<"$args")"
 ok "rendered as exactly one counted row"            "$(grep -c 'awaiting: 1 item' "$TMP/built")$(grep -c '^\* ' "$B/.loopd/AWAITING.md")" 11
 ok "…held, no merge row, its note naming the login" "$(grep -c '\*\*held\*\*' "$B/.loopd/AWAITING.md")$(grep -c '\*\*merge\*\*' "$B/.loopd/AWAITING.md")$(grep -c "$WAIT" "$B/.loopd/AWAITING.md")" 101
 block="$(bash "$S/needs-you-block.sh" --instance "$B" 2>/dev/null | grep '^- ')"
+ok "…shown with class out-of-band and the PR's URL"  "$(grep -c 'class out-of-band' "$B/.loopd/AWAITING.md")$(grep -c 'https://github.com/acme/widgets/pull/42' <<<"$block")" 11
 ok "…Recommend: wait, and no reply token"           "$(grep -c 'Recommend: wait' <<<"$block")$(grep -c '`' <<<"$block")" 10
 
 echo "== round counting =="
-fresh; reviewed "$U" "$X"; reviewed "coderabbitai[bot]" "$H"
-ok "review-rounds.sh counts the required login alone" "$("$S/review-rounds.sh" 42 --for coderabbit --repo acme/widgets --instance "$B" 2>/dev/null)" 1
+fresh; reviewed "$U" "$X"; reviewed "$U" "$H"; reviewed "coderabbitai[bot]" "$H"
+ok "review-rounds.sh counts the required login alone" "$("$S/review-rounds.sh" 42 --for coderabbit --repo acme/widgets --instance "$B" 2>/dev/null)" 2
 
 echo "== /loopd:welcome check =="
 welcome() { bash "$S/welcome.sh" check --instance "$B" --style plain "$@" 2>/dev/null > "$TMP/w"; }

@@ -92,7 +92,7 @@ signature". Never on a PR body.
    independent reviewer actually reviewed *this diff* is what decides step 4, so it comes
    first: reading it afterwards is how a PR ends up reviewed twice over one diff.
    **Which reviewer that is: `${CLAUDE_PLUGIN_ROOT}/scripts/resolve-reviewer.sh <org>/<repo>`** —
-   `coderabbit`, a `configured` login (read its review objects as below and classify with
+   `coderabbit`, a `configured` or `required` login (read its review objects as below and classify with
    `review-clearance.sh <pr> --repo <org>/<repo> --reviewer <login>`), or `qa`: none, you are it.
    **Read CodeRabbit's existing review; run the CLI only if the repo has no
    integration.** Never pay for the same reviewer twice. Decide in this order:

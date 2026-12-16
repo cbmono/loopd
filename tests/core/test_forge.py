@@ -107,13 +107,18 @@ def test_a_required_ask_reads_created_at_and_its_own_reviews() -> None:
     assert forge.REVIEWED not in forge.query([url])
 
     def wait(*nodes: dict[str, object]) -> str:
-        pr = {"createdAt": "2020-06-01T00:00:00Z", "reviewed": {"nodes": list(nodes)}}
+        pr = {
+            "createdAt": "2020-06-01T00:00:00Z",
+            "reviewed": {"nodes": list(nodes)},
+            "ready": {"nodes": ready},
+        }
         return forge.required_wait(pr, ask.reviewer)
 
     def review(who: str, body: str, state: str = "COMMENTED") -> dict[str, object]:
         at = "2020-06-01T00:01:00Z"
         return {"author": {"login": who}, "body": body, "state": state, "submittedAt": at}
 
+    ready: list[dict[str, object]] = []
     none = "required:example-user-008 1590969600 - -"
     seen = "required:example-user-008 1590969600 example-user-008 1590969660"
     assert wait() == none
@@ -121,6 +126,9 @@ def test_a_required_ask_reads_created_at_and_its_own_reviews() -> None:
     assert wait(review("Example-User-008", " ")) == none
     assert wait(review("Example-User-008[bot]", "Fine.")) == seen
     assert wait(review("example-user-008", "", "APPROVED")) == seen
+    ready.append({"createdAt": "2020-06-01T02:00:00Z"})
+    assert wait() == "required:example-user-008 1590976800 - -"
+    assert forge.required_wait({"createdAt": "2020-06-01T00:00:00Z"}, "x") == "required:x - - -"
 
 
 def test_a_cached_node_without_the_reviews_is_read_again_for_a_required_ask(

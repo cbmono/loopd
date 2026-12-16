@@ -29,7 +29,11 @@ FIELDS = (
     " commits(last:1){nodes{commit{committedDate statusCheckRollup{contexts(first:100){%s}}}}}"
 )
 REQUIRED = "required"
-REVIEWED = " createdAt reviewed:reviews(last:100){nodes{state submittedAt body author{login}}}"
+REVIEWED = (
+    " createdAt reviewed:reviews(last:100){nodes{state submittedAt body author{login}}}"
+    " ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT])"
+    "{nodes{... on ReadyForReviewEvent{createdAt}}}"
+)
 CONNS = (
     (
         "contexts",
@@ -281,11 +285,7 @@ def trim(value: str) -> str:
 
 def login(value: Any) -> str:
     name = alt(value, "")
-    return re.sub(
-        r"\[bot\]$",
-        "",
-        "".join(c.lower() if "A" <= c <= "Z" else c for c in text(name)),
-    )
+    return re.sub(r"\[bot\]$", "", "".join(c.lower() if "A" <= c <= "Z" else c for c in text(name)))
 
 
 def is_type(value: Any, kind: type | tuple[type, ...]) -> bool:
@@ -297,10 +297,7 @@ def why(pr: Any) -> str:
         return "no pullRequest object"
     r = (alt(dig(pr, ("reviews", "nodes")), []) or [None])[-1]
     c = (alt(dig(pr, ("commits", "nodes")), []) or [None])[-1]
-    x = alt(
-        dig(c, ("commit", "statusCheckRollup", "contexts")),
-        {"totalCount": 0, "nodes": []},
-    )
+    x = alt(dig(c, ("commit", "statusCheckRollup", "contexts")), {"totalCount": 0, "nodes": []})
     s = alt(dig(x, ("nodes",)), [])
     t = pr.get("reviewThreads")
     ks = dig(pr, ("comments", "nodes"))
@@ -381,10 +378,7 @@ def line(pr: dict[str, Any], ask: Ask) -> str:
     last = lt if lt is not None else ln if ln is not None else first
     kn = next((k for k in reversed(ks) if not (own(k) or mine(k))), None)
     k = kn if kn is not None else first
-    x = alt(
-        dig(c, ("commit", "statusCheckRollup", "contexts")),
-        {"totalCount": 0, "nodes": []},
-    )
+    x = alt(dig(c, ("commit", "statusCheckRollup", "contexts")), {"totalCount": 0, "nodes": []})
     s: list[Any] = alt(dig(x, ("nodes",)), [])
     threads = dig(pr, ("reviewThreads", "nodes"))
     status = sorted(
@@ -440,7 +434,10 @@ def required_wait(pr: dict[str, Any], reviewer: str) -> str:
         and epoch(n.get("submittedAt")) != "-"
     ]
     at = f"{reviewer} {epoch(seen[-1]['submittedAt'])}" if seen else "- -"
-    return f"required:{reviewer} {epoch(pr.get('createdAt'))} {at}"
+    ready = dig(pr, ("ready", "nodes"))
+    start = dig(ready, (-1, "createdAt")) if ready else pr.get("createdAt")
+    since = epoch(start) if isinstance(ready, list) else "-"
+    return f"required:{reviewer} {since} {at}"
 
 
 def rows(read: Read, asks: Sequence[Ask]) -> str:

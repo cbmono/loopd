@@ -125,7 +125,7 @@
 #                           (`own` ones too), else the newest not `own`; the id names it: a wait
 #                           ending with time alone is a DELTA once per crossing.
 #                           Read from the `pr` request; `record` keeps the first read's lines.
-#                           A `requiredReviewers` login waits from the PR's createdAt and prints
+#                           A `requiredReviewers` login waits from the PR's last ready-for-review, else its createdAt, and prints
 #                           `required:<login>` as the id, with no review of it at any head.
 #                           TICK_DELTA_NOW (epoch) overrides the clock. Step 4's review-next.sh decides.
 #   web queue               not a line: an unconsumed web-board entry (web-queue.sh pending)
@@ -862,10 +862,10 @@ wait_expired() { # <url> <login> "<comment id> <comment epoch> <review login> <r
   local cid cat rl rat now w="${4:-}"
   read -r cid cat rl rat <<<"$3"
   case "$cat" in ''|*[!0-9]*)
-    case "$cid" in required:*) cause "gh PR query for $1 answered no createdAt"; return 1 ;; esac
+    case "$cid" in required:*) cause "gh PR query for $1 answered no readable start of the review wait"; return 1 ;; esac
     return 0 ;;
   esac
-  case "$rat" in ''|*[!0-9]*) ;; *) [ "$rl" = "$2" ] && [ "$rat" -gt "$cat" ] && return 0 ;; esac
+  case "$cid $rat" in *' '|*' '*[!0-9]*) ;; required:*) return 0 ;; *) [ "$rl" = "$2" ] && [ "$rat" -gt "$cat" ] && return 0 ;; esac
   if [ -z "$w" ] && [ -z "$WAITM" ]; then
     WAITM="$(bash "$REVIEW_CONFIG" --instance "$inst" reviewerWaitMinutes 2>"$PERR")" \
       || { cause "resolve-review-config.sh could not read reviewerWaitMinutes: $(head -n1 "$PERR")"; return 1; }
