@@ -207,13 +207,14 @@ const PAD = 2           // the operator pane's padding, left and right; every ro
 const BAR = 10          // progress-bar cells, whatever the task count
 const ROW_LINES = 3     // a wrapped row's most lines, every section alike; the last is cut
 const VIEW_LINES = 2
-const BUTTON_LINES = 4
+const BUTTON_LINES = 5
 const BANNER_MIN_ROWS = 20
 // write-snapshot.sh's verb set, minus nothing: the pane names the verb, never the reason.
 const VERBS = ['approve', 'answer', 'merge', 'unblock', 'close'] as const
 const ANSWER = 'loopd:answer'
 const NEW_PROJECT = 'loopd:new-project'
 const UPDATE = 'loopd:update'
+const DISPATCH_CMD = '/loopd:dispatch'
 // The simple mode's whole walk. The list and read calls below are derived from these two
 // globs, so MODS.md's declaration of them is the declaration of the walk.
 const TASK_DOCS = 'projects/*/tasks/*.md'
@@ -491,6 +492,51 @@ async function refreshCounts($: any, root: string, force: boolean): Promise<void
   counts = readCounts(text, m)
 }
 
+// ---------------------------------------------------------------- the dispatch footer
+// dispatch-pass.sh's one line, AB_TICK_COST/dispatch-state in bundle-paths.sh: `gap= last= stage= rc= lock=`.
+const DISPATCH = '.loopd/.tick-cost/dispatch-state'
+type Dispatch = { mtimeMs: number; gap: string; gapMs: number; last: number; stage: string; lock: string; since: number }
+const NO_DISPATCH: Dispatch = { mtimeMs: -1, gap: '', gapMs: NaN, last: NaN, stage: '', lock: '', since: NaN }
+let dispatch: Dispatch = NO_DISPATCH
+let dispatchRoot = ''
+let shownFooter = ''
+
+const isoMs = (s: string) => /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(s) ? Date.parse(s) : NaN
+function readDispatch(text: unknown, m: number): Dispatch {
+  const f: Record<string, string> = {}
+  for (const kv of (typeof text === 'string' ? text.split('\n')[0] ?? '' : '').trim().split(/\s+/)) {
+    const i = kv.indexOf('=')
+    if (i > 0) f[kv.slice(0, i)] = kv.slice(i + 1)
+  }
+  const g = /^(\d{1,4})([mh]?)$/.exec(f.gap ?? '')
+  const [lock = '', at = ''] = (f.lock ?? '').split('@')
+  return { mtimeMs: m, gap: g ? g[0] : '', gapMs: g ? parseInt(g[1]!, 10) * (g[2] === 'h' ? 3600000 : 60000) : NaN,
+    last: isoMs(f.last ?? ''), stage: clean(f.stage ?? ''), lock: clean(lock), since: isoMs(at) }
+}
+async function refreshDispatch($: any, root: string): Promise<void> {
+  if (root !== dispatchRoot) { dispatch = NO_DISPATCH; dispatchRoot = root }
+  if (!root) return
+  let st: any = null
+  try { st = await $.fs.stat(root + '/' + DISPATCH) } catch { st = null }
+  const m = st && st.kind === 'file' && typeof st.mtimeMs === 'number' ? st.mtimeMs : -1
+  if (m === dispatch.mtimeMs) return
+  let text: unknown = null
+  if (m >= 0) { try { text = await $.fs.read(root + '/' + DISPATCH) } catch { text = null } reads += 1 }
+  dispatch = m < 0 ? NO_DISPATCH : readDispatch(text, typeof text === 'string' ? m : -2)
+}
+const hhmm = (ms: number) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') }
+// Running is the last pass within twice the gap; a clock that cannot be read never calls the loop stopped.
+// Simple mode draws no tick suffix: it names no operator machinery.
+function footer(now: number): string {
+  const d = dispatch
+  if (!dispatchRoot) return ''
+  if (d.mtimeMs === -1) return 'Dispatch: never started · ' + DISPATCH_CMD
+  if (!isFinite(d.last) || !d.gap) return 'Dispatch: record unreadable · ' + DISPATCH_CMD
+  const tick = MODE === 'simple' ? '' : d.lock === 'held' ? ' · tick running' + (isFinite(d.since) ? ' since ' + hhmm(d.since) : '') : d.lock === 'blocked' ? ' · tick blocked' : ''
+  if (d.stage === 'stopped' || now - d.last > 2 * d.gapMs) return 'Dispatch: stopped — no pass since ' + hhmm(d.last) + ' (gap ' + d.gap + ') · ' + DISPATCH_CMD + tick
+  return 'Dispatch: every ' + d.gap + ' · ' + (d.stage === 'started' ? 'started ' : 'last pass ') + hhmm(d.last) + ' · next ~' + hhmm(d.last + d.gapMs) + tick
+}
+
 function readMetrics(text: unknown, path: string, m: number): Metrics {
   const bad = (d: string): Metrics => ({ ...NO_METRICS, state: 'malformed', path, mtimeMs: m, detail: d })
   if (typeof text !== 'string') return bad('could not read ' + METRICS)
@@ -660,6 +706,7 @@ async function paneRoot($: any): Promise<{ root: string; cwd: string | null }> {
 // field, a vanished file or a refused call costs one line in the pane, never a throw.
 async function refresh($: any, force: boolean): Promise<void> {
   const at = await paneRoot($)
+  await refreshDispatch($, at.root)
   if (at.cwd === null) { kind = 'malformed'; board = null; detail = 'cannot read the working directory'; metrics = NO_METRICS; return }
   if (!at.root) { kind = 'not-bundle'; board = null; detail = 'not a loopd bundle — no ' + CONFIG + ' in ' + clean(at.cwd); mtimeMs = -1; metrics = NO_METRICS; return }
   const root = at.root
@@ -1085,6 +1132,7 @@ function draw($: any, e: any, now: number): any {
     line(' '),
   ] }))
 
+  let footRoom = true
   if (view === 'metrics') {
     const body = toint(e && e.props && e.props.scroll ? e.props.scroll.bodyRows : 0)
     const showBanner = body <= 0 || body >= BANNER_MIN_ROWS
@@ -1109,6 +1157,7 @@ function draw($: any, e: any, now: number): any {
         })
       }
       const room = body > 0 ? body - VIEW_LINES - head.length - BUTTON_LINES : Infinity
+      footRoom = room >= 0
       let shown = blocks
       if (blocks.reduce((n, b) => n + b.lines.length, 0) > room) {
         shown = []
@@ -1298,6 +1347,8 @@ function draw($: any, e: any, now: number): any {
   rows.push(line(' '))
   rows.push(line('─'.repeat(W), LINE))
   rows.push(line(' '))
+  shownFooter = footer(now)
+  if (shownFooter && footRoom) rows.push(line(fit(shownFooter, W), MUTED))
   // A Button drops `color`; a coloured Text child is the kit's route to a coloured label.
   const label = (s: string, look: Record<string, unknown>) => ({ label: s, plain: true, children: [Text({ mono: true, ...look, children: [s] })] })
   rows.push(Box({
@@ -1591,6 +1642,7 @@ async function doc($: any, path: string, mtimeMs: number): Promise<Doc> {
 
 async function refreshSimple($: any): Promise<boolean> {
   const at = await paneRoot($)
+  await refreshDispatch($, at.root)
   if (at.cwd === null) { const was = kind; kind = 'malformed'; detail = 'cannot read the working directory'; return was !== kind }
   if (!at.root) { const was = kind; kind = 'not-bundle'; detail = 'not a loopd bundle — no ' + CONFIG + ' in ' + clean(at.cwd); simple = []; return was !== kind }
   const root = at.root
@@ -1647,6 +1699,7 @@ async function refreshSimple($: any): Promise<boolean> {
     formMtime = fm < 0 ? -1 : typeof text === 'string' ? fm : -2
   }
   s += FORM_FILE + ':' + formMtime + ';'
+  s += DISPATCH + ':' + dispatch.mtimeMs + ';'
   if (formHeld && formMtime !== formHeld.mtimeMs) {
     if (formHeld.kind === 'cancel') createNote = 'Cancelled — nothing saved.'
     formHeld = null
@@ -1804,10 +1857,11 @@ function drawForm($: any, e: any, rows: any[]): void {
   ] }))
 }
 
-function drawSimple($: any, e: any): any {
+function drawSimple($: any, e: any, now: number): any {
   const { Box, Text, Button, Input } = $.ui.resolve(e)
   const line = (s: string, props: Record<string, unknown> = {}) => Text({ ...props, children: [s] })
   const rows: any[] = []
+  shownFooter = footer(now)
   if (kind !== 'ok') {
     rows.push(line(kind === 'unread' ? 'loopd: reading…' : detail, { dimColor: kind === 'unread' }))
   } else {
@@ -1876,6 +1930,7 @@ function drawSimple($: any, e: any): any {
     else if (!sending) rows.push(Button({ key: 'new-project', label: simple.length ? 'New project' : 'Start your first project', hotkey: 'n', onPress: () => formRun($, 'open', '') }))
   }
   rows.push(line(' '))
+  if (kind === 'ok' && shownFooter) rows.push(line(shownFooter, { dimColor: true }))
   rows.push(Button({ key: 'refresh', label: 'Refresh', hotkey: 'r', onPress: async () => { await refreshSimple($); $.ui.invalidate('ui.render') } }))
   return Box({ flexDirection: 'column', children: rows })
 }
@@ -1908,8 +1963,8 @@ function startPoll($: any): void {
   if (timer) return
   try {
     timer = $.clock.every(POLL_MS, async () => {
-      const moved = await reread($, false)
-      if (moved || (MODE === 'operator' && ageKey(await nowMs($)) !== shownAge)) {
+      const moved = await reread($, false), now = await nowMs($)
+      if (moved || (MODE === 'operator' && ageKey(now) !== shownAge) || footer(now) !== shownFooter) {
         try { $.ui.invalidate('ui.render') } catch { /* no surface to redraw */ }
       }
     })
@@ -1975,7 +2030,7 @@ function registerPane(on: any) {
       startPoll($)
     }
     paint(await ground($, e))
-    return MODE === 'simple' ? drawSimple($, e) : draw($, e, await nowMs($))
+    return MODE === 'simple' ? drawSimple($, e, await nowMs($)) : draw($, e, await nowMs($))
   })
 }
 

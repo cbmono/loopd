@@ -188,6 +188,8 @@ const cols = (s: string) => Array.from(s).length
 const AWAITING_MD = CWD + '/.loopd/AWAITING.md'
 const AWAITING_JSON = CWD + '/.loopd/AWAITING.json'
 const ROWS_HINT = '   /loopd:whats-up prints the rows'
+// The dispatch footer above the buttons when the bundle has no dispatch-state record.
+const NEVER = 'Dispatch: never started · /loopd:dispatch'
 // The banner's mark, the brand line cut to the width beside row 2, the rule to the edge beside row 3.
 const LOGO = ['   ▄▄▄▄', '◀━▐    ▌', '  ▝▄▄▄▄▘'] as const
 function header(w: number, brand = 'loopd v4.11.0 · example · org: fixture-org'): string[] {
@@ -250,6 +252,7 @@ test('/pane draws the approved layout at 45 columns: header, PROJECTS, IN PROGRE
     ' ',
     '─'.repeat(45),
     ' ',
+    NEVER,
     ' ',                               // the buttons' Box sits between these two
   ])
   for (const r of rows) expect(cols(r)).toBeLessThanOrEqual(45)
@@ -274,10 +277,10 @@ test('/pane draws the approved layout at 45 columns: header, PROJECTS, IN PROGRE
     ['close', '✕ Close Pane', undefined, true, undefined]])
   // No hotkey on any button, so the kit draws no `a:`/`r:`/`c:` hint.
   expect(text).not.toMatch(/\b[arc]:/)
-  // A blank line, a rule of the pane's width and a blank line above the buttons; one blank line under them.
+  // A blank line, a rule of the pane's width, a blank line and the dispatch footer above the buttons; one blank line under them.
   const drawn = ((await ui.drawn()) as any).children
   const at = drawn.findIndex((c: any) => c.type === 'Box' && c.props.key === 'buttons')
-  expect(drawn.slice(at - 3, at).map(flat).concat(drawn.slice(at + 1).map(flat))).toEqual([' ', '─'.repeat(45), ' ', ' '])
+  expect(drawn.slice(at - 4, at).map(flat).concat(drawn.slice(at + 1).map(flat))).toEqual([' ', '─'.repeat(45), ' ', NEVER, ' '])
   // The pane is padded 2 columns either side; the operator row adds no padding of its own.
   const root = ((await ui.drawn()) as any).props
   expect([root.paddingLeft, root.paddingRight]).toEqual([2, 2])
@@ -605,7 +608,7 @@ test('malformed JSON is one error line and no throw; wrong types draw as 0', ONL
   text = await shown(ui)
   expect(await rowsOf(ui)).toEqual([...header(96, 'loopd v4.11.0 · org: fixture-org'), ' '.repeat(85) + 'age unknown', ' ', 'PROJECTS', ' ', ' ',
     'IN PROGRESS (?)', ' ', '   ? working · ? idle · ? dead', ' ', '   nothing right now', ' ', ' ', 'IN REVIEW (?)', ' ', '   none', ' ', ' ',
-    'NEEDS YOU (?)', ' ', ROWS_HINT, ' ', '─'.repeat(96), ' ', ' ', 'refresh: the queue is off'])
+    'NEEDS YOU (?)', ' ', ROWS_HINT, ' ', '─'.repeat(96), ' ', NEVER, ' ', 'refresh: the queue is off'])
   await ui.unmount()
 })
 
@@ -987,7 +990,7 @@ test('with nothing needing you: NEEDS YOU (0) and a dim nothing, never hidden; t
   const rows = await rowsOf(ui)
   expect(rows).toEqual([...header(45), ' '.repeat(36) + '1 min ago', ' ', 'PROJECTS (1)', ' ',
     '✓ article-evaluation' + ' '.repeat(19) + 'closed', ' ', ' ', 'IN PROGRESS (0)', ' ', '   1 working · 1 idle · 0 dead', ' ', '   nothing right now', ' ', ' ',
-    'IN REVIEW (0)', ' ', '   none', ' ', ' ', 'NEEDS YOU (0)', ' ', '   nothing', ' ', '─'.repeat(45), ' ', ' '])
+    'IN REVIEW (0)', ' ', '   none', ' ', ' ', 'NEEDS YOU (0)', ' ', '   nothing', ' ', '─'.repeat(45), ' ', NEVER, ' '])
   expect(await shown(ui)).not.toMatch(/PROJECTS \(0\)|none in /)
   const all = await ui.findAll({ type: 'Text' })
   const look = (t: string) => all.filter((el: any) => el.text === t).map((el: any) => el.props.color)
@@ -1115,7 +1118,7 @@ async function screen(ui: any): Promise<string[]> {
         : [flat(c)])
 }
 const metricsRows = async (ui: any) => {
-  const s = (await screen(ui)).slice(2, -5)
+  const s = (await screen(ui)).slice(2, -6)
   const b = s[0] === LOGO[0] ? s.slice(3) : s
   return b[0] === ' ' ? b.slice(1) : b
 }
@@ -1160,6 +1163,7 @@ test('METRICS VIEW: Projects and Metrics are plain buttons with no hotkey; Proje
     ' ',
     '─'.repeat(45),
     ' ',
+    NEVER,
     '✎ Answer Questions  ↻ Refresh  ✕ Close Pane',
     ' ',
   ])
@@ -1628,14 +1632,14 @@ test('METRICS PANE: past bodyRows it draws what fits, never a group label alone,
   const w = metricsWorld(SNAP, MET3)
   stubs(on, w)
   mock.clock(on, { now: GENERATED })
-  const ui = await showMetrics($, w, tall(49, 30))
+  const ui = await showMetrics($, w, tall(49, 31))
   const all = await screen(ui)
   const body = await metricsRows(ui)
   expect(body.slice(-3)).toEqual(['Owner response', fig('Answers given', '2'), '… 13 more'])
-  expect(all.findIndex(l => l.includes('↻ Refresh'))).toBeLessThan(30)
-  expect(all.length - 1).toBeLessThanOrEqual(30)
+  expect(all.findIndex(l => l.includes('↻ Refresh'))).toBeLessThan(31)
+  expect(all.length - 1).toBeLessThanOrEqual(31)
   await ui.unmount()
-  for (const [rows, more] of [[31, 13], [29, 14], [12, 22]] as const) {
+  for (const [rows, more] of [[32, 13], [30, 14], [13, 22]] as const) {
     const again = await $.ui.mount({ ...tall(49, rows), surface: 'terminal' })
     const lines = await screen(again)
     expect(lines.findIndex(l => l.includes('↻ Refresh'))).toBeLessThan(rows)
@@ -1655,7 +1659,7 @@ test('METRICS BANNER: the row budget counts the banner, which yields below 20 bo
   stubs(on, w)
   mock.clock(on, { now: GENERATED })
   await open($)
-  for (const [rows, banner, cut, more] of [[30, true, 25, 13], [20, true, 15, 20], [19, false, 14, 17], [12, false, 7, 22], [8, false, -1, 0]] as const) {
+  for (const [rows, banner, cut, more] of [[30, true, 23, 14], [20, true, 14, 21], [19, false, 12, 18], [12, false, 6, 23], [8, false, -1, 0]] as const) {
     const ui = await $.ui.mount({ ...tall(49, rows), surface: 'terminal' })
     await ui.press({ key: 'view-metrics' })
     const lines = await screen(ui)
@@ -2547,7 +2551,7 @@ test('SAME NUMBERS: every section count is the value counts.json gives, and no N
     ' ', ' ', 'IN REVIEW (1)', ' ', '   software-engineer  Merge me',
     ' ', ' ', 'NEEDS YOU (7)', ' ',
     ROWS_HINT,
-    ' ', '─'.repeat(45), ' ', ' ',
+    ' ', '─'.repeat(45), ' ', NEVER, ' ',
   ])
   // A project's count is its AWAITING items; a close is its `done`, not a count.
   expect(rows).toContain('● alpha' + ' '.repeat(18) + '4 need you · running')
@@ -2572,7 +2576,7 @@ test('COUNTS UNAVAILABLE: no counts.json keeps the layout with ? and one hint un
   expect(rows).toContain('   ? working · ? idle · ? dead')
   expect(rows).toContain('   software-engineer  Ship the widget' + ' '.repeat(7) + '?')
   expect(rows).toContain('● alpha' + ' '.repeat(28) + '2 need you')      // labels stay with no counts.json, as the bar's
-  expect(rows.slice(rows.indexOf('NEEDS YOU (?)'))).toEqual(['NEEDS YOU (?)', ' ', ROWS_HINT, ' ', '─'.repeat(45), ' ', ' ', HINT])
+  expect(rows.slice(rows.indexOf('NEEDS YOU (?)'))).toEqual(['NEEDS YOU (?)', ' ', ROWS_HINT, ' ', '─'.repeat(45), ' ', NEVER, ' ', HINT])
   expect(rows.filter(r => r === HINT)).toHaveLength(1)
   expect(rows.join('\n')).not.toContain('.loopd/counts.json')
   await ui.unmount()
@@ -2639,7 +2643,7 @@ test('AWAITING READ FAILURE: awaiting_items null is unknown — NEEDS YOU (?) wi
   await open($)
   const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
   const rows = await rowsOf(ui)
-  expect(rows.slice(rows.indexOf('NEEDS YOU (?)'))).toEqual(['NEEDS YOU (?)', ' ', ' ', '─'.repeat(45), ' ', ' '])
+  expect(rows.slice(rows.indexOf('NEEDS YOU (?)'))).toEqual(['NEEDS YOU (?)', ' ', ' ', '─'.repeat(45), ' ', NEVER, ' '])
   expect(rows).toContain('● alpha' + ' '.repeat(31) + 'running')   // no fallback count either
   expect(await ui.findAll({ type: 'Button' }).then((b: any[]) => b.filter(x => String(x.key).startsWith('copy-need-')))).toEqual([])
   await ui.unmount()
@@ -3786,5 +3790,99 @@ test('GROUND: a light /theme puts the Metrics band on the muted tint under the t
   answer = () => ({ value: { theme: 'dark' } })
   await ui.press({ key: 'refresh' })
   expect(await look()).toEqual([['#2c2f37'], true])
+  await ui.unmount()
+})
+
+// ---------------------------------------------------------------- the dispatch footer
+// dispatch-pass.sh's record, AB_TICK_COST/dispatch-state; HH:MM is the pane's local time.
+const DISPATCH_STATE = CWD + '/.loopd/.tick-cost/dispatch-state'
+const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z')
+const hm = (ms: number) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') }
+const LAST = GENERATED - 5 * 60000
+const record = (w: World, line: string, mtimeMs = 7000) => w.files.set(DISPATCH_STATE, { text: line + '\n', mtimeMs })
+const footerOf = async (ui: any) => (await shown(ui)).split('\n').filter(l => l.startsWith('Dispatch:'))
+
+test('DISPATCH FOOTER: running within twice the gap, stopped past it or on a stop, never started with no record — above the buttons', ONLY, async ($, on) => {
+  const w = world(SNAP)
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await footerOf(ui)).toEqual([NEVER])
+  record(w, 'gap=30m last=' + iso(LAST) + ' stage=idle rc=0 lock=free')
+  await ui.press({ key: 'refresh' })
+  expect(await footerOf(ui)).toEqual(['Dispatch: every 30m · last pass ' + hm(LAST) + ' · next ~' + hm(LAST + 30 * 60000)])
+  const drawn = ((await ui.drawn()) as any).children
+  const at = drawn.findIndex((c: any) => c.type === 'Box' && c.props.key === 'buttons')
+  expect(flat(drawn[at - 1])).toMatch(/^Dispatch: every 30m/)
+  record(w, 'gap=30m last=' + iso(LAST) + ' stage=stopped rc=0 lock=free', 7001)
+  await ui.press({ key: 'refresh' })
+  expect(await footerOf(ui)).toEqual(['Dispatch: stopped — no pass since ' + hm(LAST) + ' (gap 30m) · /loopd:dispatch'])
+  record(w, 'gap=30m last=' + iso(LAST) + ' stage=started rc=0 lock=free', 7002)
+  await ui.press({ key: 'refresh' })
+  expect(await footerOf(ui)).toEqual(['Dispatch: every 30m · started ' + hm(LAST) + ' · next ~' + hm(LAST + 30 * 60000)])
+  w.files.delete(DISPATCH_STATE)
+  await ui.press({ key: 'refresh' })
+  expect(await footerOf(ui)).toEqual([NEVER])
+  await ui.unmount()
+})
+
+test('DISPATCH FOOTER: the poll flips running to stopped as the clock passes twice the gap, with no file moving', ONLY, async ($, on) => {
+  const w = world(SNAP)
+  const last = GENERATED - 60 * 60000 + 2000
+  record(w, 'gap=30m last=' + iso(last) + ' stage=spawn rc=0 lock=free')
+  stubs(on, w)
+  const clock = mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  expect(await footerOf(ui)).toEqual(['Dispatch: every 30m · last pass ' + hm(last) + ' · next ~' + hm(last + 30 * 60000)])
+  const reads = w.reads
+  await clock.advance(5000)
+  expect(await footerOf(ui)).toEqual(['Dispatch: stopped — no pass since ' + hm(last) + ' (gap 30m) · /loopd:dispatch'])
+  expect(w.reads).toBe(reads)
+  await ui.unmount()
+})
+
+test('DISPATCH FOOTER: a held lock adds tick running since HH:MM, a stale or unattributable one tick blocked', ONLY, async ($, on) => {
+  const w = world(SNAP)
+  const since = LAST - 3 * 60000
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const running = 'Dispatch: every 30m · last pass ' + hm(LAST) + ' · next ~' + hm(LAST + 30 * 60000)
+  const cases: [string, string][] = [
+    ['held@' + iso(since), running + ' · tick running since ' + hm(since)],
+    ['held', running + ' · tick running'],
+    ['blocked', running + ' · tick blocked'],
+    ['free', running],
+  ]
+  let m = 8000
+  for (const [lock, want] of cases) {
+    record(w, 'gap=30m last=' + iso(LAST) + ' stage=acquire rc=1 lock=' + lock, m++)
+    await ui.press({ key: 'refresh' })
+    expect(await footerOf(ui)).toEqual([want])
+  }
+  record(w, 'gap=30m last=' + iso(LAST - 61 * 60000) + ' stage=reap rc=4 lock=blocked', m++)
+  await ui.press({ key: 'refresh' })
+  expect(await footerOf(ui)).toEqual(['Dispatch: stopped — no pass since ' + hm(LAST - 61 * 60000) + ' (gap 30m) · /loopd:dispatch · tick blocked'])
+  await ui.unmount()
+})
+
+test('DISPATCH FOOTER IN SIMPLE MODE: running, stopped and never started above Refresh, with no tick suffix', SIMPLE, async ($, on) => {
+  const w = bundle()
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const foot = async () => (await everything(ui)).split('\n').filter(l => l.startsWith('Dispatch:'))
+  expect(await foot()).toEqual([NEVER])
+  record(w, 'gap=10m last=' + iso(LAST) + ' stage=spawn rc=0 lock=held@' + iso(LAST))
+  await ui.press({ key: 'refresh' })
+  expect(await foot()).toEqual(['Dispatch: every 10m · last pass ' + hm(LAST) + ' · next ~' + hm(LAST + 10 * 60000)])
+  record(w, 'gap=10m last=' + iso(LAST - 30 * 60000) + ' stage=idle rc=0 lock=blocked', 7001)
+  await ui.press({ key: 'refresh' })
+  expect(await foot()).toEqual(['Dispatch: stopped — no pass since ' + hm(LAST - 30 * 60000) + ' (gap 10m) · /loopd:dispatch'])
+  expect(await everything(ui)).not.toMatch(/tick/i)
   await ui.unmount()
 })
