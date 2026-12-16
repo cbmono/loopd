@@ -391,6 +391,11 @@ ok "a draft not yet in pr: is gated as the slice its rows own, then recorded bou
 cp "$S/body.ok" "$S/body.md"; before="$(cksum < "$T3/s4.md")"; rm -f "$S/readied"
 ok "…and with pr: empty, a whole-task body (no numbered rows) refuses: exit 1, nothing written" \
    "$(CLAUDE_PROJECT_DIR="$B3" bash "$PS" ready "$T3/s4.md" >/dev/null 2>&1; echo "$?|$([ "$(cksum < "$T3/s4.md")" = "$before" ] && echo same)")" "1|same"
+printf '## Description\n\nSlice 2, safe because it only stops retries.\n\nVerified: `a.test.sh` 40/0 on [run 1](https://example.invalid/runs/1).\n\n### Criteria (1 ✓ / 0 ✗)\n\n| # | Criterion | ✓ | Verified by |\n|---|---|---|---|\n| 2 | the retry stops after five | ✓ | `a.test.sh` 40/0 locally |\n\nOther criteria: 1 in slice 1.\n\n### Decided without asking\n\n- none — every choice was named by a criterion\n' > "$S/body.md"
+printf -- '---\ntype: Task\ntitle: "s5"\nstatus: in-progress\nassignee: software-engineer\ntarget_repo: o/r\nworktree: %s\nbranch: fix/s5\nacceptance_criteria: [a, b]\npr_criteria: ["1 · 1", "2 · 2"]\npr: ["%s · slice 1"]\nsession: %s\nopen_questions: []\n---\n\n# Notes\n\n%s\n' \
+  "$WT" "$U2" "$SID" "$BASE" > "$T/s5.md"
+echo "OPEN false $X" > "$S/view.8"; echo "$URL draft" > "$S/list.open"; echo "OPEN true $H" > "$S/view"; rm -f "$S/readied"
+row "slice 1 open in pr:, a dead session's slice-2 draft from branch: is found: ready" s5 ready
 cp "$S/body.ok" "$S/body.md"; rm -f "$S/readied"
 
 echo "== 12. recheck keeps a recorded pr: (D174) =="

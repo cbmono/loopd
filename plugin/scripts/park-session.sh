@@ -181,24 +181,25 @@ view() { # <url> -> `<OPEN|MERGED|CLOSED> <true|false> <head sha>`; exit 2 unkno
   printf '%s' "$out"
 }
 
-the_pr() { # -> `<url> <draft|open> <head>`: an open PR in pr:, else (pr: empty, or a slice task's) the newest open from branch: not in it; empty none; 2 unknown
-  local u v st dr hd list s
-  if ! doc_py pr-empty; then
-    while IFS= read -r u; do
-      [ -n "$u" ] || continue
+the_pr() { # -> `<url> <draft|open> <head>`: (pr: empty, or a slice task's) the newest open from branch: not in pr:, else an open PR in pr:; empty none; 2 unknown
+  local u v st dr hd list s sliced=""
+  bash "$HERE/slice-map.sh" hash "$doc" >/dev/null 2>&1; [ $? -eq 3 ] || sliced=1
+  if [ -n "$sliced" ] || doc_py pr-empty; then
+    list="$(prs open)" || return 2
+    list="$(awk 'NR == FNR { if ($1 != "") r[$1] = 1; next } !($1 in r)' <(doc_py pr-urls) - <<<"$list")"
+    if [ -n "$list" ]; then
+      read -r u s <<<"$(head -n1 <<<"$list")"
       v="$(view "$u")" || return 2
-      read -r st dr hd <<<"$v"
-      if [ "$st" = OPEN ]; then [ "$dr" = true ] && s=draft || s=open; printf '%s %s %s' "$u" "$s" "$hd"; return 0; fi
-    done <<<"$(doc_py pr-urls)"
-    bash "$HERE/slice-map.sh" hash "$doc" >/dev/null 2>&1; [ $? -ne 3 ] || return 0
+      read -r _ _ hd <<<"$v"
+      printf '%s %s %s' "$u" "$s" "$hd"; return 0
+    fi
   fi
-  list="$(prs open)" || return 2
-  list="$(awk 'NR == FNR { if ($1 != "") r[$1] = 1; next } !($1 in r)' <(doc_py pr-urls) - <<<"$list")"
-  [ -n "$list" ] || return 0
-  read -r u s <<<"$(head -n1 <<<"$list")"
-  v="$(view "$u")" || return 2
-  read -r _ _ hd <<<"$v"
-  printf '%s %s %s' "$u" "$s" "$hd"
+  while IFS= read -r u; do
+    [ -n "$u" ] || continue
+    v="$(view "$u")" || return 2
+    read -r st dr hd <<<"$v"
+    if [ "$st" = OPEN ]; then [ "$dr" = true ] && s=draft || s=open; printf '%s %s %s' "$u" "$s" "$hd"; return 0; fi
+  done <<<"$(doc_py pr-urls)"
 }
 
 moved() { # <url> <head> -> 0 moved since the newest `head:` note for assignee:, past any tick rebase; 1 not; 2 no record
