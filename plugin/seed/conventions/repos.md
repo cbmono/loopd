@@ -30,8 +30,8 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
   carries `agent-<opaque-id>`, never the task, so it cannot place one for you):
   `git worktree add <path> -b <branch> origin/<default-branch>`. Don't rely on the
   `EnterWorktree` tool, which may be unavailable to you as a subagent.
-  (`settings.json` sets `worktree.bgIsolation: none` so the control panel manages
-  worktrees itself; harness isolation would only isolate this repo, not the product repos.)
+  (`settings.json` sets `worktree.bgIsolation: none`, and every role spawn passes it with
+  `--settings` for its worktree, so the control panel manages worktrees itself; harness isolation would only isolate this repo, not the product repos.)
   **Nothing deletes your worktree while you are working in it, and what deletes it after
   refuses on anything of yours.** `prune-worktrees.sh` still only prints removal commands;
   the one thing that deletes is `reclaim-worktree.sh`, which the tick runs for a task that

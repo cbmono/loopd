@@ -135,6 +135,7 @@ ledger-union|ambiguous|yes
 orphan-processes|human|yes
 memory-stale|human|no
 ts-lsp-binary|human|no
+bg-settings-flag|human|no
 state-prune|human|no
 agent-budget|human|no
 python-core|note|no
@@ -1675,6 +1676,31 @@ PY
   fi
   warn "typescript-lsp: enabled, but typescript-language-server is not on PATH (the plugin installs no binary)"
   hint "yours, not fix's: npm i -g typescript-language-server typescript"
+  return 1
+}
+
+# =========================================================================================
+# CHECK 10b — bg-settings-flag (HUMAN — never repaired; banner:no)
+# =========================================================================================
+# THE FACT: `claude --help` lists no `--settings`, the flag every role spawn passes to turn
+# off Claude Code's background-session worktree guard (task-077). Updating the CLI is the human's.
+check_bg_settings_flag() {
+  _warned=0
+  local help
+  if ! command -v claude >/dev/null 2>&1; then
+    good "claude --settings: not judged (no claude on PATH)"
+    return 0
+  fi
+  help="$(claude --help 2>/dev/null)"
+  if [ -z "$help" ]; then
+    good "claude --settings: not judged (claude --help printed nothing)"
+    return 0
+  fi
+  if printf '%s\n' "$help" | grep -qE -- '^[[:space:]]*--settings[[:space:]]'; then
+    good "claude --settings: the installed CLI lists the flag"
+    return 0
+  fi
+  warn "claude --settings: the installed CLI has no --settings flag"
   return 1
 }
 

@@ -1510,6 +1510,10 @@ ok "…and a cd path through .." \
 ok "a flag that changes the child's hooks is refused" \
    "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN --settings /tmp/s.json '$BRF'")" "$M"
 ok "…and a second --agent" "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN --agent other '$BRF'")" "$M"
+BGS="--settings '{\"worktree\":{\"bgIsolation\":\"none\"}}'"
+ok "task-077: the settings literal before a brief naming the merge stays data" \
+   "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN $BGS '$BRF' < /dev/null")" "allow"
+ok "…but a merge after it is refused" "$(verdict_bg "$INSTROOT" "$PN:project-manager" "$SPN $BGS 'x' && gh pr merge 12")" "$M"
 ok "…and ./claude" "$(verdict_bg "$INSTROOT" "$PN:project-manager" "cd $WTREE && ./claude --bg '$BRF'")" "$M"
 ok "the dispatched agent running the merge itself is refused" "$(verdict_agent "$WTREE" 'gh pr merge 12')" "$M"
 ok "agent_commits_as_human lets the tick's spawn brief name promote.sh (task-018)" \
@@ -1566,6 +1570,13 @@ for fl in --bare "--agents x" "--plugin-url x" "--settings /tmp/s.json" "--setti
   ok "Q1: the spawn with $fl is refused" "$(tick "$TSPN $fl $BRH")" "$H"
 done
 ok "…and a resume with any spawn flag"         "$(tick "$TRSM --model opus $BRH")" "$H"
+ok "task-077: the spawn with the settings literal passes" "$(tick "$TSPN $BGS $BRH")" "allow"
+for bs in "--settings '{\"worktree\":{\"bgIsolation\":\"none\"},\"hooks\":{}}'" \
+          "--settings '{\"worktree\":{\"bgIsolation\":\"all\"}}'" "--settings '{\"worktree\": {\"bgIsolation\":\"none\"}}'"; do
+  ok "…but not $bs" "$(tick "$TSPN $bs $BRH")" "$H"
+done
+ok "…nor before --effort" "$(tick "${TSPN% --effort high} $BGS --effort high $BRH")" "$H"
+ok "…and a resume stays flag-free" "$(tick "$TRSM $BGS $BRH")" "$H"
 ok "the tick's claude -p naming promote.sh stays refused" \
    "$(tick "claude -p 'run plugin/scripts/promote.sh a.md'")" "$H"
 ok "…and a real stage after the brief"         "$(tick "$TSPN 'x' && promote.sh a.md")" "$H"
