@@ -69,15 +69,17 @@ mode="${own%%$'\t'*}"; owners="${own#*$'\t'}"
 
 # 2b. A slice PR (SCHEMA.md → "Slice PRs"): the committed task's mapping is complete, the PR is
 # bound to a slice, the mapping is the one recorded at the first binding, and the body was read
-# against it. A task with no `pr_criteria:` passes no hash, exactly as before.
+# as that slice against it. Either copy carrying `pr_criteria:` makes it a slice PR; a task
+# with none passes no hash, exactly as before.
 map=()
 SLICEMAP="$HERE/slice-map.sh"
-tasks="$("$OWNER" --bundle "$bundle" --repo "$repo" --pr "$pr" --tasks --committed 2>/dev/null)" \
-  || refuse "no committed task document names $repo#$pr, so its slice cannot be read"
+tasks="$("$OWNER" --bundle "$bundle" --repo "$repo" --pr "$pr" --tasks 2>/dev/null)" \
+  || refuse "no task document names $repo#$pr, so its slice cannot be read"
 while IFS= read -r t; do
   [ -n "$t" ] || continue
-  committed_doc="$(git -C "$bundle" show "HEAD:./$t" 2>/dev/null)" || refuse "cannot read the committed $t"
-  printf '%s\n' "$committed_doc" | grep -q '^pr_criteria:' || continue
+  committed_doc="$(git -C "$bundle" show "HEAD:./$t" 2>/dev/null)" || committed_doc=""
+  grep -q '^pr_criteria:' "$bundle/$t" 2>/dev/null || printf '%s\n' "$committed_doc" | grep -q '^pr_criteria:' || continue
+  printf '%s\n' "$committed_doc" | grep -q '^pr_criteria:' || refuse "$t splits its criteria across slices, and its committed copy carries no pr_criteria"
   [ "$(printf '%s\n' "$tasks" | grep -c .)" -eq 1 ] || refuse "$repo#$pr is named by several tasks and $t splits its criteria across slices"
   [ -x "$SLICEMAP" ] || refuse "slice-map.sh is missing, so the slice of $repo#$pr cannot be read"
   tf="$(mktemp "${TMPDIR:-/tmp}/merge-permit.XXXXXX")" || refuse "cannot read the slice mapping of $t"

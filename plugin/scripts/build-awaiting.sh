@@ -121,7 +121,7 @@ fail3() { echo "build-awaiting: $1" >&2; exit 3; }
 
 inst="$PWD"; out=""
 trailer_paths=(); trailer_texts=(); touched_in=(); merge_paths=(); merge_links=(); facts_paths=(); facts_verdicts=()
-hold_paths=(); hold_vals=(); note_paths=(); note_texts=(); carry=0; touched=" "; dropped_in=(); dropped=" "
+hold_paths=(); hold_vals=(); note_paths=(); note_texts=(); note_owner=(); carry=0; touched=" "; dropped_in=(); dropped=" "
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || usage; inst="$2"; shift 2 ;;
@@ -137,7 +137,8 @@ while [ $# -gt 0 ]; do
                 hold_paths+=("${2%%=*}");    hold_vals+=("${2#*=}");     shift 2 ;;
     --note)     [ $# -ge 2 ] || usage
                 case "$2" in *=?*) ;; *) usage ;; esac
-                note_paths+=("${2%%=*}");    note_texts+=("$(printf '%s' "${2#*=}" | tr -d '\r\n')"); shift 2 ;;
+                no=-1; for ((mi = ${#merge_paths[@]} - 1; mi >= 0; mi--)); do [ "${merge_paths[$mi]}" = "${2%%=*}" ] && { no=$mi; break; }; done
+                note_paths+=("${2%%=*}");    note_texts+=("$(printf '%s' "${2#*=}" | tr -d '\r\n')"); note_owner+=("$no"); shift 2 ;;
     --facts)    [ $# -ge 2 ] || usage
                 case "${2#*=}" in verified|missing|stale|unknown|research) ;; *) usage ;; esac
                 facts_paths+=("${2%%=*}");   facts_verdicts+=("${2#*=}"); shift 2 ;;
@@ -462,12 +463,15 @@ lookup() { # <path> <"trailer"|"merge"|"held"|"facts">  -> prints the value, or 
 }
 
 # Every --note for a task, in the order given, one `  > ` line each under its merge or held row;
-# a merge-queue.sh `merge-row:` token (`##mq1`/`##mq2`) reads as its warning.
-notes_of() { # <file>
+# a merge-queue.sh `merge-row:` token (`##mq1`/`##mq2`) reads as its warning. With <merge index>,
+# only the notes given after that --merge (a slice PR's own row), plus any given before every
+# --merge when <first> is set.
+notes_of() { # <file> [<merge index> [<first>]]
   local i n w k
   k="$(pkey "$1")"
   for ((i = 0; i < ${#note_paths[@]}; i++)); do
     [ "${note_paths[$i]}" = "$k" ] || continue
+    [ -z "${2:-}" ] || [ "${note_owner[$i]}" = "$2" ] || { [ -n "${3:-}" ] && [ "${note_owner[$i]}" = -1 ]; } || continue
     n="${note_texts[$i]}"
     case "$n" in
       '##mq1 '*) w="${n#\#\#mq1 }"; n="warning: a ${w#* } run is in progress on ${w%% *}; merging now cancels it" ;;
@@ -481,8 +485,19 @@ WHY_LIVE="role session live — its round is still running; the row returns once
 WHY_HANDOFF="hand-off open — finish its do row first"
 WHY_UNKNOWN="session unknown — no fresh session listing (agent-sessions.sh save); the next tick reads it again"
 merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the ⏸ held row in its place (a base hold rides under a merge row as a note)
-  local m h why
+  local m h why p i mi=() first=""
   [ "${dropped#* "${2#/}" }" = "$dropped" ] || return 0
+  p="$(pkey "$1")"
+  for ((i = 0; i < ${#merge_paths[@]}; i++)); do [ "${merge_paths[$i]}" = "$p" ] && mi+=("$i"); done
+  if [ "${#mi[@]}" -gt 1 ]; then
+    first=yes
+    for i in "${mi[@]}"; do
+      cur_opt=0
+      add "🔀" merge "" "$3" "$2" "${merge_links[$i]}${4:+ · $4}$(notes_of "$1" "$i" $first)"
+      first=""
+    done
+    return 0
+  fi
   m="$(lookup "$1" merge)"
   h="$(lookup "$1" held)"
   case "${h%% *}" in

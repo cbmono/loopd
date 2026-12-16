@@ -24,6 +24,7 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CACHE_HOME="$TMP/xd
 GH="$TMP/gh"; mkdir -p "$TMP/bin" "$GH"
 cat > "$TMP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
+if [ "$1 $2" = "pr view" ]; then n="${3##*/}"; [ -f "$GH_FIX/$n.state" ] || exit 1; cat "$GH_FIX/$n.state"; exit 0; fi
 q="${@: -1}"; i=0; out='{}'
 for n in $(printf '%s' "$q" | grep -oE 'number:[0-9]+' | cut -d: -f2); do
   if [ -f "$GH_FIX/$n.body" ]; then
@@ -67,6 +68,25 @@ for f in "$S"/*; do case "${f##*/}" in loopd-python|criteria-close.sh) ;; *) ln 
 cp "$S/criteria-close.sh" "$C/"
 stub() { printf '#!/usr/bin/env bash\n%s\n' "$1" > "$C/loopd-python"; chmod +x "$C/loopd-python"; }
 copy() { out="$(bash "$C/criteria-close.sh" "$P/task-034-route-table.md" 2>"$TMP/err")"; rc=$?; }
+
+echo "== 0a. a task split across slice PRs holds until every slice has a merged PR (loopd-core/task-071) =="
+sliced() { # <pr: block lines...>
+  { printf -- '---\ntype: Task\ntitle: "Route table"\nkind: build\nstatus: in-review\nopen_questions: []\n'
+    printf 'acceptance_criteria:\n  - "a"\n  - "b"\npr_criteria:\n  - "1 · 1"\n  - "2 · 2"\npr:\n'
+    printf '  - "%s"\n' "$@"; printf 'timestamp: 2026-12-01T00:00:00Z\n---\n\n# Notes\n'; } > "$P/task-034-route-table.md"
+}
+bundle; pr 1 MERGED $'Just a description.\n'
+sliced "$URL/1 · slice 1"
+stub 'exit 3'; copy
+ok "no Python 3.15, slice 2 with no PR: in-review" "$out|$rc|$(grep -c 'slice 2 has no merged PR' "$TMP/err")" "in-review|0|1"
+flag off; copy
+ok "core.criteria-owners off, slice 2 with no PR: in-review" "$out|$rc" "in-review|0"
+pr 2 OPEN $'Slice 2.\n'; sliced "$URL/1 · slice 1" "$URL/2 · slice 2"; copy
+ok "slice 2's PR open: in-review" "$out|$(grep -c 'slice 2 has no merged PR' "$TMP/err")" "in-review|1"
+sliced "$URL/1 · slice 1" "$URL/3 · slice 2"; copy
+ok "gh cannot read slice 2's PR: in-review" "$out|$(grep -c 'gh cannot read' "$TMP/err")" "in-review|1"
+pr 2 MERGED $'Slice 2.\n'; sliced "$URL/1 · slice 1" "$URL/2 · slice 2"; copy
+ok "both slices merged: past the hold, flag off prints done" "$out|$rc" "done|0"
 
 echo "== 0. no interpreter, core.criteria-owners off, a verb exception =="
 bundle; pr 1 MERGED $'Just a description.\n'

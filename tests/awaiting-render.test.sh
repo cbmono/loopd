@@ -283,6 +283,18 @@ bash "$SH" --instance "$M" --carry --touched "$M/projects/demo/tasks/task-004-d.
 ok "--carry --touched keeps the link and its stored head, drops the trailer" \
    "$(grep '^\* 🔀' "$M/$AB_AWAITING" | sed 's/^.* — \[Green\]([^)]*) · //')" "[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH"
 
+echo "== two slice PRs of one task: one merge row per PR, each note under its own PR (loopd-core/task-071) =="
+M2="$TMP/slices"; inst "$M2"; : > "$M2/$AB_AWAITING"
+task "$M2" task-004-d "Sliced" in-review '"x"' ''
+ST="$M2/projects/demo/tasks/task-004-d.md"
+bash "$SH" --instance "$M2" \
+  --merge "$ST=[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH" --note "$ST=1 ✗ criteria: criterion 2 needs a live run" \
+  --merge "$ST=[ai-bridge#8](https://github.com/cbmono/ai-bridge/pull/8) · head $MH" --note "$ST=dependent PRs: none" >/dev/null 2>&1
+ok "one 🔀 row per slice PR" "$(grep -c '^\* 🔀' "$M2/$AB_AWAITING" | tr -d ' ')" 2
+under() { awk -v pr="$1" '/^\* /{ on = index($0, "/pull/" pr ")") > 0; next } on && /^  > /' "$M2/$AB_AWAITING"; }
+ok "…slice 1's row carries its M ✗ criteria line" "$(under 7)" "  > 1 ✗ criteria: criterion 2 needs a live run"
+ok "…and slice 2's row only its own note" "$(under 8)" "  > dependent PRs: none"
+
 # =====================================================================================
 # A QA DISAGREEMENT IS A Q<n> ENTRY ON DISK (qa-disagreement.sh), so the render needs no
 # flag and no host: a `gh` that records every call must see none.

@@ -42,7 +42,8 @@
 # ok() follows this directory's convention: it compares actual to expected.
 set -uo pipefail
 
-SCRIPT="$(cd "$(dirname "$0")/.." && pwd)/plugin/scripts/pr-body-clearance.sh"
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+SCRIPT="$REPO/plugin/scripts/pr-body-clearance.sh"
 SELFTEST_OK="pr-body-clearance: self-test ok"
 HEAD_SHA="0c2592f7bb98d3de9a7a181d1762dfcaf80785d9"
 OTHER_SHA="0123456789abcdef0123456789abcdef01234567"
@@ -1204,6 +1205,58 @@ rc=0; "$SCRIPT" >/dev/null 2>&1 || rc=$?
 ok "no arguments -> usage error"   "$rc" 2
 serve "$GOOD"
 expect "an unknown option -> usage error" 2 42 --nope
+
+echo
+echo "== a slice PR carries and clears only the rows it owns (loopd-core/task-071) =="
+SB="$TMP/slice-bundle"; ST="$SB/projects/p/tasks/task-001-split.md"; mkdir -p "$(dirname "$ST")"
+echo '{}' > "$SB/instance.config.json"
+slice_task() { # <pr_criteria entries...>
+  { printf -- '---\ntype: Task\nacceptance_criteria:\n  - "the retry backs off"\n  - "the cache expires"\n  - "the log rotates"\npr_criteria:\n'
+    printf '  - "%s"\n' "$@"
+    printf 'pr:\n  - "https://github.com/acme/widgets/pull/42 · slice 1"\n---\n'; } > "$ST"
+}
+slice_body() { # <rows "n|mark|evidence"...>
+  local r rows=() chk=0 crs=0
+  for r in "$@"; do rows+=("| ${r%%|*} | criterion ${r%%|*} | $(cut -d'|' -f2 <<<"$r") | $(cut -d'|' -f3 <<<"$r") |")
+    case "$r" in *'|✓|'*) chk=$((chk+1)) ;; *) crs=$((crs+1)) ;; esac; done
+  local why=""; [ "$crs" -eq 0 ] || why=" — the cache needs a live run"
+  body_file '## Description' '' 'Slice 1 of the split.' '' 'Verified: `t.test.sh` 4/0 on [run 1](https://example.com/runs/1)' '' \
+    "### Criteria ($chk ✓ / $crs ✗$why)" '' '| # | Criterion | ✓ | Verified by |' '|---|---|---|---|' "${rows[@]}" '' \
+    'Other criteria: 2, 3 in slice 2.'
+}
+slice_task "1 · 1" "2 · 2, 3"
+S1="$(slice_body '1|✓|`retry.test.sh` 12/0')"
+expect "slice 1 owning criterion 1 ✓, as a draft -> clears" 0 --body-file "$S1" --task "$ST" --slice 1
+expect "…the same body read as slice 2 -> refused" 1 --body-file "$S1" --task "$ST" --slice 2
+says   "  …naming the missing rows" "MISSING: the row(s) for criteria 2 3, which slice 2 owns."
+says   "  …and the extra one" "EXTRA: row(s) for criteria 1, which slice 2 does not own."
+expect "a slice task with no --slice -> refused" 1 --body-file "$S1" --task "$ST"
+S1X="$(slice_body '1|✓|`retry.test.sh` 12/0' '2|✗|needs a live run')"
+expect "slice 1 carrying a row it does not own -> refused" 1 --body-file "$S1X" --task "$ST" --slice 1
+says   "  …naming it" "EXTRA: row(s) for criteria 2, which slice 1 does not own."
+slice_task "1 · 1" "2 · 2"
+expect "criterion 3 with no owner -> refused" 1 --body-file "$S1" --task "$ST" --slice 1
+says   "  …naming the criterion" "criterion 3: no owner in pr_criteria"
+slice_task "1 · 1, 2" "2 · 2, 3"
+expect "criterion 2 owned twice -> refused" 1 --body-file "$S1" --task "$ST" --slice 1
+says   "  …naming both owners" "criterion 2: two owners, slice 1, slice 2"
+slice_task "1 · 1" "2 · 2, 3"
+serve "$S1"
+RCPT="$(CLAUDE_PROJECT_DIR="$SB" "$REPO/plugin/scripts/clearance-receipt.sh" path --repo acme/widgets --pr 42 --head "$HEAD_SHA")"
+H="$("$REPO/plugin/scripts/slice-map.sh" hash "$ST")"
+out="$(CLAUDE_PROJECT_DIR="$SB" "$SCRIPT" 42 2>&1)"; rc=$?
+ok_slice() { if [ "$2" = "$3" ]; then printf '  PASS  %s\n' "$1"; pass=$((pass+1)); else printf '  FAIL  %s — got [%s], want [%s]\n' "$1" "$2" "$3"; fail=$((fail+1)); fi; }
+ok_slice "the bound PR, found through the bundle -> clears" "$rc" 0
+ok_slice "…and its pass line records criteria=0 with the mapping hash and slice" \
+  "$(awk '$1 == "pass" { print $4, $5 }' "$RCPT")" "criteria=0 map=$H.1"
+sed -i.bak 's/pull\/42 · slice 1/pull\/42/' "$ST"
+out="$(CLAUDE_PROJECT_DIR="$SB" "$SCRIPT" 42 2>&1)"; rc=$?
+ok_slice "the same PR unbound in pr: -> refused, exit 1" "$rc|$(grep -c 'bound to none' <<<"$out")" "1|1"
+grep -v '^pr_criteria:\|^  - "[12] ·' "$ST" > "$ST.whole"; mv "$ST.whole" "$ST"
+WB="$(body_file '## Description' '' 'Whole task.' '' 'Verified: `t.test.sh` 4/0 on [run 1](https://example.com/runs/1)' '' \
+  '### Criteria (1 ✓ / 0 ✗)' '' '| Criterion | ✓ | Verified by |' '|---|---|---|' '| the retry backs off | ✓ | `retry.test.sh` 12/0 |')"
+serve "$WB"; out="$(CLAUDE_PROJECT_DIR="$SB" "$SCRIPT" 42 2>&1)"; rc=$?
+ok_slice "a task with no pr_criteria clears as whole-task, no hash" "$rc|$(awk '$1 == "pass" { print $5 }' "$RCPT")" "0|"
 
 echo
 echo "pass=$pass fail=$fail"

@@ -449,6 +449,58 @@ ok "…and on a fail line too" \
    "$("$RECEIPT" record pr-body-clearance.sh --fail --criteria 0 --bundle "$BUNDLE" --repo "$NWO" --pr 226 --head "$SHA" >/dev/null 2>&1; echo $?)" 2
 
 echo
+echo "== a slice PR merges on its owned rows alone (loopd-core/task-071) =="
+# A 3-of-12 slice: slice 1 owns criteria 2, 5 and 9 of twelve, slice 2 the rest. The body and the
+# checker's table go through the real pr-body-clearance.sh and pr-verdict-clearance.sh.
+KEEP_BUNDLE="$BUNDLE"; BUNDLE="$TMP/slicebundle"; mkdir -p "$BUNDLE/projects/sl/tasks"
+printf '{}\n' > "$BUNDLE/instance.config.json"; cp "$KEEP_BUNDLE/AUTONOMY.md" "$BUNDLE/"
+printf -- '---\ntype: Project\ntitle: "sl"\nautonomy: yolo\n---\n' > "$BUNDLE/projects/sl/project.md"
+SLT="$BUNDLE/projects/sl/tasks/task-001.md"
+{ printf -- '---\ntype: Task\ntitle: "split"\nstatus: in-review\nacceptance_criteria:\n'
+  for i in $(seq 1 12); do printf '  - "criterion %s holds"\n' "$i"; done
+  printf 'pr_criteria:\n  - "1 · 2, 5, 9"\n  - "2 · 1, 3, 4, 6, 7, 8, 10, 11, 12"\npr: [ https://github.com/%s/pull/226 ]\n---\n' "$NWO"; } > "$SLT"
+"$REPO/plugin/scripts/slice-map.sh" bind "$SLT" "https://github.com/$NWO/pull/226" >/dev/null
+SLH="$("$REPO/plugin/scripts/slice-map.sh" hash "$SLT")"
+commit_bundle() { git -C "$BUNDLE" add -A >/dev/null 2>&1; git -C "$BUNDLE" -c user.email=t@example.com -c user.name=t commit -qm fixture >/dev/null 2>&1; }
+git -C "$BUNDLE" init -q >/dev/null 2>&1; commit_bundle
+SLB="$TMP/slice-body.md"; SLC="$TMP/slice-checker.md"
+{ printf '## Description\n\nSlice 1 of 2.\n\nVerified: `t.test.sh` 4/0 on [run 1](https://example.com/runs/1)\n\n'
+  printf '### Criteria (3 ✓ / 0 ✗)\n\n| # | Criterion | ✓ | Verified by |\n|---|---|---|---|\n'
+  for i in 2 5 9; do printf '| %s | criterion %s holds | ✓ | `c%s.test.sh` 4/0 |\n' "$i" "$i" "$i"; done
+  printf '\nOther criteria: 1, 3, 4, 6, 7, 8, 10, 11, 12 in slice 2.\n\n### Decided without asking\n\nnone — every choice is named by a criterion.\n'; } > "$SLB"
+{ printf '| # | Criterion | Verdict | Evidence |\n|---|---|---|---|\n'
+  for i in 9 2 5; do printf '| %s | criterion %s holds | PASS | `c%s.test.sh` 4/0 |\n' "$i" "$i" "$i"; done; } > "$SLC"
+slice_rec() { # <map token or ""> — the receipts the tick writes for slice 1 at $SHA
+  forget
+  local s; for s in review-clearance.sh required-checks.sh; do "$RECEIPT" record "$s" --bundle "$BUNDLE" --repo "$NWO" --pr 226 --head "$SHA"; done
+  "$REPO/plugin/scripts/pr-body-clearance.sh" --body-file "$SLB" --task "$SLT" --slice 1 >/dev/null 2>&1 \
+    && "$RECEIPT" record pr-body-clearance.sh --criteria 0 ${1:+--map "$1"} --bundle "$BUNDLE" --repo "$NWO" --pr 226 --head "$SHA"
+  "$REPO/plugin/scripts/pr-verdict-clearance.sh" --body-file "$SLB" --checker-file "$SLC" >/dev/null 2>&1 \
+    && "$RECEIPT" record pr-verdict-clearance.sh --bundle "$BUNDLE" --repo "$NWO" --pr 226 --head "$SHA"
+  "$RECEIPT" record dependent-prs.sh --dependents clear --bundle "$BUNDLE" --repo "$NWO" --pr 226 --head "$SHA"
+  "$HOLD" check "$SLT" --head "$SHA" --instance "$BUNDLE" --record --repo "$NWO" --pr 226 >/dev/null 2>&1
+}
+slice_rec "$SLH.1"
+ok "slice 1 of 2, its 3 owned rows ✓, checker by number: permitted while slice 2 is open" "$(verdict "$MERGE" "$PM")" allow
+slice_rec ""
+ok "a pass line with no pr_criteria hash ⇒ refused" "$(verdict "$MERGE" "$PM")/$(reason | grep -c 'no pr_criteria hash')" "deny:subagent_merge/1"
+slice_rec "$SLH.2"
+ok "a pass line read as another slice ⇒ refused" "$(verdict "$MERGE" "$PM")/$(reason | grep -c 'committed task says')" "deny:subagent_merge/1"
+sed -i.bak 's/"1 · 2, 5, 9"/"1 · 2, 5"/; s/"2 · 1, 3, 4/"2 · 9, 1, 3, 4/' "$SLT"; commit_bundle
+slice_rec "$("$REPO/plugin/scripts/slice-map.sh" hash "$SLT").1"
+ok "the mapping changed after the first binding ⇒ refused" "$(verdict "$MERGE" "$PM")/$(reason | grep -c 'first slice binding')" "deny:subagent_merge/1"
+mv "$SLT.bak" "$SLT"; sed -i.bak 's/pull\/226 · slice 1/pull\/226/' "$SLT"; commit_bundle
+slice_rec "$SLH.1"
+ok "the PR unbound in the committed pr: ⇒ refused" "$(verdict "$MERGE" "$PM")/$(reason | grep -c 'not bound to a slice')" "deny:subagent_merge/1"
+mv "$SLT.bak" "$SLT"; commit_bundle
+slice_rec "$SLH.1"
+"$RECEIPT" record merge-hold.sh --hold live --mark sess --bundle "$BUNDLE" --repo "$NWO" --pr 226 --head "$SHA"
+"$RECEIPT" record dependent-prs.sh --dependents dependent --bundle "$BUNDLE" --repo "$NWO" --pr 226 --head "$SHA"
+ok "a live session building slice 2 on slice 1's branch ⇒ refused, an owner merge (task-073)" \
+  "$(verdict "$MERGE" "$PM")/$(reason | grep -c 'live')" "deny:subagent_merge/1"
+BUNDLE="$KEEP_BUNDLE"
+
+echo
 echo "== the record is written by the clearance scripts, and read without network =="
 ok "verify is exit 0 for a complete record" \
    "$("$RECEIPT" verify --bundle "$BUNDLE" --repo "$NWO" --pr 226 --head "$SHA" >/dev/null 2>&1; echo $?)" 0
