@@ -5,11 +5,11 @@
 #
 #   clearance-receipt.sh record <script> [--kind internal|external] [--fail [--at YYYY-MM-DDTHH:MM:SSZ]] --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record required-checks.sh --gate-files P[,P...] --repo O/R --pr N --head SHA [--bundle DIR]
-#   clearance-receipt.sh record pr-body-clearance.sh --criteria M [--map H] --repo O/R --pr N --head SHA [--bundle DIR]
+#   clearance-receipt.sh record pr-body-clearance.sh --criteria M [--map H.S] --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record review-next.sh --unreviewed last-round|qa-head|qa-zero|zero-zero --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record merge-hold.sh --hold clear|live|hand-off|concern|unknown --mark M --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record dependent-prs.sh --dependents clear|dependent|unknown --repo O/R --pr N --head SHA [--bundle DIR]
-#   clearance-receipt.sh verify [--unreviewed] [--criteria] [--map H] --repo O/R --pr N --head SHA [--bundle DIR]
+#   clearance-receipt.sh verify [--unreviewed] [--criteria] [--map H.S] --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh path   --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh gate-files --repo O/R --pr N --head SHA [--bundle DIR]
 #
@@ -17,7 +17,7 @@
 # `record` never fails a caller: outside a bundle it exits 0 having written nothing.
 # An `--unreviewed` line is read only by `verify --unreviewed` (merge-permit.sh, `yolo` only).
 # `verify --criteria` also needs the pr-body-clearance.sh pass to carry `criteria=0` (precondition 3).
-# `--map H`: that pass read a slice body against the task's `pr_criteria:` hash H (slice-map.sh).
+# `--map H.S`: that pass read the body as slice S against the task's `pr_criteria:` hash H (slice-map.sh).
 # `gate-files`: 0 printing the GATE_FILES paths the required-checks.sh pass at this head marks, one
 # per line, else 1.
 # Reasoning: ai-bridge-v3/task-044, loopd-papercuts/task-010, loopd-papercuts/task-005.
@@ -76,7 +76,7 @@ while [ $# -gt 0 ]; do
       esac ;;
     --map)
       case "$mode" in record) [ "$script" = pr-body-clearance.sh ] || usage ;; verify) ;; *) usage ;; esac
-      case "${2:-}" in ''|*[!0-9a-f]*) usage ;; esac; map="$2"; shift 2 ;;
+      [[ "${2:-}" =~ ^[0-9a-f]+\.[0-9]+$ ]] || usage; map="$2"; shift 2 ;;
     --gate-files)
       [ "$mode" = record ] && [ "$script" = required-checks.sh ] && [ $# -ge 2 ] && [ -n "$2" ] || usage
       case "$2" in *[!A-Za-z0-9._/,-]*) usage ;; esac
@@ -179,7 +179,7 @@ EOF
       got_map="$(awk '$1 == "pass" && $2 == "pr-body-clearance.sh" { c = ""; for (i = 4; i <= NF; i++) if ($i ~ /^map=/) c = substr($i, 5) } END { print c }' "$file" 2>/dev/null)"
       [ "$got_map" = "$map" ] || {
         if [ -z "$got_map" ]; then echo "clearance-receipt: the pr-body-clearance.sh pass at $head carries no pr_criteria hash, so it read no slice: re-run it against the task" >&2
-        else echo "clearance-receipt: the pr-body-clearance.sh pass at $head read pr_criteria $got_map, and the task's is now $map: re-run it" >&2; fi
+        else echo "clearance-receipt: the pr-body-clearance.sh pass at $head read pr_criteria and slice $got_map, and the committed task says $map: re-run it" >&2; fi
         exit 1; }
     fi
     [ -z "$crit" ] && exit 0

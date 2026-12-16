@@ -82,7 +82,7 @@ def pr_items():
 if op == "pr-empty":
     sys.exit(1 if pr_items() else 0)
 if op == "pr-urls":
-    print("\n".join(x for x in pr_items() if re.match(r"https?://\S+/pull/[0-9]+$", x))); sys.exit(0)
+    print("\n".join(m.group(1) for m in (re.match(r"(https?://\S+/pull/[0-9]+)(\s*·\s*slice\s+[0-9]+)?$", x) for x in pr_items()) if m)); sys.exit(0)
 if op == "returned":
     r = returned(); print(r or ""); sys.exit(0 if r else 1)
 STAMP = r"^[-*] (?:DISPATCH )?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) "
@@ -104,9 +104,9 @@ if op == "write":  # <status|-> <note> [<pr-url>]
     st = next((i for i in range(1, close) if re.match(r"status:", lines[i])), None)
     if st is None: sys.exit(1)
     if args[0] != "-": lines[st] = "status: " + args[0]
-    if len(args) > 2 and args[2] not in pr_items():
+    if len(args) > 2 and args[2] not in [x.split()[0] for x in pr_items()]:
         keep, p = pr_items(), pr_span()[0]
-        new = "pr: [%s]" % ", ".join(keep + [args[2]])
+        new = "pr: [%s]" % ", ".join(['"%s"' % x if " " in x else x for x in keep] + [args[2]])
         if p is None: lines.insert(close, new)
         else:
             end = pr_span()[1]
@@ -157,7 +157,11 @@ pr_part() { # <url> <state> -> ` · <url> <state> · checks <c>`
   printf ' · %s %s · checks %s' "$1" "$2" "$(checks_of "$1")"
 }
 
-write() { doc_py write "$@" || { echo "park-session: could not write $doc" >&2; exit 3; }; }
+write() { doc_py write "$@" || { echo "park-session: could not write $doc" >&2; exit 3; }; [ $# -lt 3 ] || bind "$3"; }
+bind() { # <url> — a task split across slice PRs binds it to its slice (slice-map.sh)
+  grep -q '^pr_criteria:' "$doc" 2>/dev/null || return 0
+  bash "$HERE/slice-map.sh" bind "$doc" "$1" >&2 || echo "park-session: $1 is bound to no slice — the gate refuses it until it is" >&2
+}
 SESS=(bash "$HERE/agent-sessions.sh" --profile-of "$doc")
 profile_known() {
   "${SESS[@]}" profile >/dev/null 2>&1 \
@@ -417,7 +421,7 @@ case "$mode" in
     [ "$st" = in-progress ] || refuse "status ${st:-none}, not in-progress"
     moved "$u" "$hd" || refuse "head $hd has not moved since the round's head: note"
     [ "$(checks_of "$u")" = pass ] || refuse "checks at $hd do not pass"
-    g="$(gate "$u" "$hd")"; [ "$g" = ok ] || refuse "$g"
+    bind "$u" 2>/dev/null; g="$(gate "$u" "$hd")"; [ "$g" = ok ] || refuse "$g"
     if [ "$s" = draft ]; then gh pr ready "$u" >/dev/null 2>&1 </dev/null || { echo "park-session: gh pr ready $u failed — nothing written" >&2; exit 2; }; fi
     out="$(bash "$HERE/pr-state-check.sh" "$doc" "$u")"; rc=$?
     [ $rc -eq 0 ] || { printf '%s\n' "$out"; exit "$rc"; }

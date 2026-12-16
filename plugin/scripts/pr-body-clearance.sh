@@ -21,7 +21,7 @@
 # mapping and the binding come from the task document, never from the body: `--task` names it,
 # or route 2 finds it through `owning-project.sh --tasks` in the bundle it runs in; route 1
 # takes the slice from `--slice`, route 2 from the PR's `<url> · slice <n>` entry in `pr:`, and
-# an unbound PR of such a task is exit 1. The pass line adds `map=<hash>` (`slice-map.sh hash`).
+# an unbound PR of such a task is exit 1. The pass line adds `map=<hash>.<slice>` (`slice-map.sh hash`).
 #
 # `--write-tally` rewrites the criteria heading's `N ✓ / M ✗` from the table's rows, keeping
 # its ✗ reason (dropped at 0 ✗): exit 0 written or already true, 1 a state it will not
@@ -1788,7 +1788,7 @@ decide "$TMPD/body" "$TMPD/rendered" "the body of PR $pr ($url)"; drc=$?
 # answer this script just gave. A pass carries the tally's ✗ count; any other answer is a
 # fail line, so a body edited at the same head cannot leave an earlier pass standing.
 REC=(--fail); [ "$drc" -eq 0 ] && REC=(--criteria "$CRIT_CRS")
-[ "$drc" -eq 0 ] && [ -n "$SLICE_HASH" ] && REC+=(--map "$SLICE_HASH")
+[ "$drc" -eq 0 ] && [ -n "$SLICE_HASH" ] && REC+=(--map "$SLICE_HASH.$SLICE_ID")
 "$(dirname "${BASH_SOURCE[0]:-$0}")/clearance-receipt.sh" record pr-body-clearance.sh "${REC[@]}" \
   --repo "$nwo" \
   --pr "$(printf '%s' "$raw" | jq -r '.number // ""' 2>/dev/null)" \

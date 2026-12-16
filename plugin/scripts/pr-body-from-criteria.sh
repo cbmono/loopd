@@ -2,18 +2,26 @@
 # pr-body-from-criteria.sh — print the early draft-PR body for a task: `## Description`, a
 # TL;DR, a `Verified:` line citing the branch, every `acceptance_criteria` entry as a `✗`
 # row and a `none — nothing decided yet` placeholder, which clears `pr-body-clearance.sh`.
-#   Usage: pr-body-from-criteria.sh <task-doc>
+#   Usage: pr-body-from-criteria.sh <task-doc> [--slice <id>]
+# `--slice`: only the rows that slice owns in `pr_criteria:`, each led by its number, and one
+# line naming every other criterion and the slice or PR it lands in (SCHEMA.md → "Slice PRs").
 # Exit: 0 printed · 2 usage or unreadable file · 3 no frontmatter, no criteria, no `branch:`
 # or no `target_repo:` (the task's, else its project's), named on stderr.
 # The agent rewrites both placeholders before `gh pr ready`: software-engineer.md step 5.
 set -uo pipefail
 unset CDPATH
 
-[ $# -eq 1 ] || { sed -n '5p' "$0" >&2; exit 2; }
+[ $# -eq 1 ] || { [ $# -eq 3 ] && [ "$2" = --slice ]; } || { sed -n '5p' "$0" >&2; exit 2; }
 [ -f "$1" ] && [ -r "$1" ] || { echo "pr-body-from-criteria: cannot read $1" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "pr-body-from-criteria: python3 is required" >&2; exit 2; }
+owned=""; others=""
+if [ $# -eq 3 ]; then
+  owned="$(bash "$(dirname "$0")/slice-map.sh" owned "$1" "$3")" && [ -n "$owned" ] \
+    || { echo "pr-body-from-criteria: no slice $3 in the pr_criteria: of $1" >&2; exit 3; }
+  others="$(bash "$(dirname "$0")/slice-map.sh" others "$1" "$3")" || exit 3
+fi
 
-python3 - "$1" <<'PY'
+python3 - "$1" "$owned" "$others" <<'PY'
 import os, re, sys
 
 ESC = {"n": "\n", "t": "\t", '"': '"', "\\": "\\", "/": "/"}
@@ -138,13 +146,29 @@ if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repo or ""):
     die("no target_repo: in %s or its project.md" % path)
 title = cell(field(head, "title") or "this task")
 
-n = len(crit)
+own = [int(x) for x in sys.argv[2].split()]
+if any(k < 1 or k > len(crit) for k in own):
+    die("slice owns a criterion the task does not have")
+rows = [(k, crit[k - 1]) for k in own] if own else [(0, c) for c in crit]
+n = len(rows)
 print("## Description\n")
 print("Draft opened at the first push for %s; every criterion below is unverified until it is marked ready.\n" % title)
 print("Verified: nothing yet; the work is on [%s](https://github.com/%s/tree/%s).\n" % (branch, repo, branch))
 print("### Criteria (0 ✓ / %d ✗ — not yet verified)\n" % n)
-print("| Criterion | ✓ | Verified by |\n|---|---|---|")
-for c in crit:
-    print("| %s | ✗ | not yet verified |" % cell(c))
+if own:
+    print("| # | Criterion | ✓ | Verified by |\n|---|---|---|---|")
+    for k, c in rows:
+        print("| %d | %s | ✗ | not yet verified |" % (k, cell(c)))
+    lands = {}
+    for line in sys.argv[3].splitlines():
+        k, s, u = line.split("\t")
+        lands.setdefault((int(s), u), []).append(k)
+    if lands:
+        print("\nOther criteria: " + "; ".join("%s in slice %d%s" % (", ".join(ks), s, "" if u == "-" else " (%s)" % u)
+                                          for (s, u), ks in sorted(lands.items())) + ".")
+else:
+    print("| Criterion | ✓ | Verified by |\n|---|---|---|")
+    for _, c in rows:
+        print("| %s | ✗ | not yet verified |" % cell(c))
 print("\n### Decided without asking\n\nnone — nothing decided yet")
 PY

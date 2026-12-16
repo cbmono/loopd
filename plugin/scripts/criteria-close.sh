@@ -30,6 +30,20 @@ pid="$(basename "$TASK" | grep -oE '^task-[0-9]+')" || usage
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/criteria-close.XXXXXX")" || exit 2
 trap 'rm -rf "$WORK"' EXIT
 
+# A task split across slice PRs (`pr_criteria:`) stays in-review until every slice has a MERGED
+# PR, and when a state cannot be read — ahead of every fail-open branch below.
+if grep -q '^pr_criteria:' "$TASK"; then
+  hold() { echo "criteria-close: $1" >&2; echo in-review; exit 0; }
+  sl="$(bash "$HERE/slice-map.sh" slices "$TASK" 2>/dev/null)" || hold "pr_criteria cannot be read"
+  while IFS=$'\t' read -r id urls; do
+    merged=""
+    for u in $urls; do
+      st="$(gh pr view "$u" --json state -q .state </dev/null 2>/dev/null)" || hold "gh cannot read the state of $u"
+      [ "$st" = MERGED ] && merged=yes
+    done
+    [ -n "$merged" ] || hold "slice $id has no merged PR"
+  done <<<"$sl"
+fi
 q="$(bash "$HERE/fold-answers.sh" --list "$TASK" open_questions 2>/dev/null |
      grep -E '^Q[0-9]+: do: check the ✗ criteria' | grep -vF ' --- ' | head -n 1 | grep -oE '^Q[0-9]+')"
 [ -n "$q" ] && { echo "criteria-close: $q is open" >&2; echo in-review; exit 0; }

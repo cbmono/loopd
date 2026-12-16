@@ -72,7 +72,8 @@ mode="${own%%$'\t'*}"; owners="${own#*$'\t'}"
 # against it. A task with no `pr_criteria:` passes no hash, exactly as before.
 map=()
 SLICEMAP="$HERE/slice-map.sh"
-tasks="$("$OWNER" --bundle "$bundle" --repo "$repo" --pr "$pr" --tasks --committed 2>/dev/null)" || tasks=""
+tasks="$("$OWNER" --bundle "$bundle" --repo "$repo" --pr "$pr" --tasks --committed 2>/dev/null)" \
+  || refuse "no committed task document names $repo#$pr, so its slice cannot be read"
 while IFS= read -r t; do
   [ -n "$t" ] || continue
   committed_doc="$(git -C "$bundle" show "HEAD:./$t" 2>/dev/null)" || refuse "cannot read the committed $t"
@@ -82,11 +83,11 @@ while IFS= read -r t; do
   tf="$(mktemp "${TMPDIR:-/tmp}/merge-permit.XXXXXX")" || refuse "cannot read the slice mapping of $t"
   printf '%s\n' "$committed_doc" > "$tf"
   why="$("$SLICEMAP" check "$tf" 2>&1)" || { rm -f "$tf"; refuse "$t: ${why:-its pr_criteria cannot be read}"; }
-  why="$("$SLICEMAP" slice "$tf" "$repo#$pr" 2>&1)" || { rm -f "$tf"; refuse "$t: $why"; }
+  slice="$("$SLICEMAP" slice "$tf" "$repo#$pr" 2>&1)" || { rm -f "$tf"; refuse "$t: $slice"; }
   h="$("$SLICEMAP" hash "$tf" 2>/dev/null)"; base="$("$SLICEMAP" baseline "$tf" 2>/dev/null)"; rm -f "$tf"
   [ -n "$h" ] || refuse "$t: its pr_criteria cannot be hashed"
   [ "$base" = "$h" ] || refuse "$t: pr_criteria is $h, and the hash recorded at the first slice binding is ${base:-absent}; the owner merges"
-  map=(--map "$h")
+  map=(--map "$h.$slice")
 done <<<"$tasks"
 
 # 3. Does that mode DELEGATE THE MERGE, per the capability file itself? Nothing in the
