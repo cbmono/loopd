@@ -1653,26 +1653,32 @@ fi
 
 # --- a slice PR: which rows this body must carry, from the task document ------
 SLICEMAP="$(dirname "${BASH_SOURCE[0]:-$0}")/slice-map.sh"
+FAIL_REC=()
+bail() { # <code> — a slice refusal; on route 2 it records the fail line first, as decide's answer does
+  [ "${#FAIL_REC[@]}" -eq 0 ] || "$(dirname "${BASH_SOURCE[0]:-$0}")/clearance-receipt.sh" record pr-body-clearance.sh \
+    --fail "${FAIL_REC[@]}" >/dev/null 2>&1 || true
+  exit "$1"
+}
 slice_setup() { # <task-doc> <slice id, or a PR URL to look up in pr:>
   local rc
   "$SLICEMAP" check "$1"; rc=$?
   case "$rc" in
-    3) [ -z "$slice_arg" ] || { echo "refuse: --slice $slice_arg, but $1 carries no pr_criteria:" >&2; exit 1; }
+    3) [ -z "$slice_arg" ] || { echo "refuse: --slice $slice_arg, but $1 carries no pr_criteria:" >&2; bail 1; }
        return 0 ;;
     0) ;;
-    1) echo "refuse: the pr_criteria: of $1 leaves a criterion unowned or doubly owned (above)." >&2; exit 1 ;;
-    *) echo "error: the pr_criteria: of $1 cannot be read — refusing (fail closed)" >&2; exit 2 ;;
+    1) echo "refuse: the pr_criteria: of $1 leaves a criterion unowned or doubly owned (above)." >&2; bail 1 ;;
+    *) echo "error: the pr_criteria: of $1 cannot be read — refusing (fail closed)" >&2; bail 2 ;;
   esac
   case "$2" in
     http*) SLICE_ID="$("$SLICEMAP" slice "$1" "$2")" || {
-             echo "refuse: $1 splits its criteria across slices, and this PR is bound to none." >&2; exit 1; } ;;
-    '') echo "refuse: $1 splits its criteria across slices: name the slice with --slice <id>." >&2; exit 1 ;;
+             echo "refuse: $1 splits its criteria across slices, and this PR is bound to none." >&2; bail 1; } ;;
+    '') echo "refuse: $1 splits its criteria across slices: name the slice with --slice <id>." >&2; bail 1 ;;
     *) SLICE_ID="$2" ;;
   esac
   SLICE_OWNED="$("$SLICEMAP" owned "$1" "$SLICE_ID" | tr '\n' ' ' | sed 's/ $//')"
-  [ -n "$SLICE_OWNED" ] || { echo "refuse: $1 has no slice $SLICE_ID in pr_criteria:" >&2; exit 1; }
+  [ -n "$SLICE_OWNED" ] || { echo "refuse: $1 has no slice $SLICE_ID in pr_criteria:" >&2; bail 1; }
   SLICE_HASH="$("$SLICEMAP" hash "$1")" && [ -n "$SLICE_HASH" ] || {
-    echo "error: no hash for the pr_criteria: of $1 — refusing (fail closed)" >&2; exit 2; }
+    echo "error: no hash for the pr_criteria: of $1 — refusing (fail closed)" >&2; bail 2; }
   SLICE_TASK="$1"
 }
 find_task() { # <owner/name> <number> -> the one task naming the PR in this bundle, or nothing
@@ -1685,7 +1691,7 @@ find_task() { # <owner/name> <number> -> the one task naming the PR in this bund
   if [ "$n" -gt 1 ]; then
     while IFS= read -r t; do
       grep -q '^pr_criteria:' "$b/$t" 2>/dev/null || continue
-      echo "refuse: $1#$2 is named by $n task documents, and $t splits its criteria across slices." >&2; exit 1
+      echo "refuse: $1#$2 is named by $n task documents, and $t splits its criteria across slices." >&2; return 1
     done <<<"$found"
     return 0
   fi
@@ -1776,7 +1782,8 @@ printf '%s' "$raw" | jq -j '.body // ""' > "$TMPD/body" 2>/dev/null || {
 render_body "$TMPD/body" "$TMPD/rendered"
 [ "$TALLY" -eq 0 ] || { tally_line "$TMPD/rendered"; exit $?; }
 nwo="$(printf '%s' "$url" | sed -E 's#^https?://[^/]+/([^/]+/[^/]+)/pull/[0-9]+.*#\1#')"
-[ -n "$task_doc" ] || task_doc="$(find_task "$nwo" "$(printf '%s' "$raw" | jq -r '.number // ""' 2>/dev/null)")"
+FAIL_REC=(--repo "$nwo" --pr "$(printf '%s' "$raw" | jq -r '.number // ""' 2>/dev/null)" --head "$head_sha")
+[ -n "$task_doc" ] || task_doc="$(find_task "$nwo" "${FAIL_REC[3]}")" || bail 1
 [ -z "$task_doc" ] || slice_setup "$task_doc" "$url"
 report_length "$TMPD/body" "PR $pr body"
 "$(dirname "${BASH_SOURCE[0]:-$0}")/wording-notes.sh" "$TMPD/body" >&2 || true

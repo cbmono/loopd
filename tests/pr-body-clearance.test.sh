@@ -1252,6 +1252,12 @@ ok_slice "…and its pass line records criteria=0 with the mapping hash and slic
 sed -i.bak 's/pull\/42 · slice 1/pull\/42/' "$ST"
 out="$(CLAUDE_PROJECT_DIR="$SB" "$SCRIPT" 42 2>&1)"; rc=$?
 ok_slice "the same PR unbound in pr: -> refused, exit 1" "$rc|$(grep -c 'bound to none' <<<"$out")" "1|1"
+ok_slice "…recording a fail line, so the earlier pass at this head cannot stand" "$(awk '$2 == "pr-body-clearance.sh" { print $1 }' "$RCPT")" fail
+sed -i.bak 's/pull\/42$/pull\/42 · slice 1/' "$ST"
+printf -- '---\ntype: Task\npr: [ https://github.com/acme/widgets/pull/42 ]\n---\n' > "$SB/projects/p/tasks/task-002-other.md"
+out="$(CLAUDE_PROJECT_DIR="$SB" "$SCRIPT" 42 2>&1)"; rc=$?
+ok_slice "a second task naming the PR beside a split one -> refused, exit 1" "$rc|$(grep -c 'named by 2 task documents' <<<"$out")" "1|1"
+rm -f "$SB/projects/p/tasks/task-002-other.md"
 grep -v '^pr_criteria:\|^  - "[12] ·' "$ST" > "$ST.whole"; mv "$ST.whole" "$ST"
 WB="$(body_file '## Description' '' 'Whole task.' '' 'Verified: `t.test.sh` 4/0 on [run 1](https://example.com/runs/1)' '' \
   '### Criteria (1 ✓ / 0 ✗)' '' '| Criterion | ✓ | Verified by |' '|---|---|---|' '| the retry backs off | ✓ | `retry.test.sh` 12/0 |')"
