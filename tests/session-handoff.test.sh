@@ -827,6 +827,9 @@ ok "…unanswered: not owed" "$(one --owed "$QT")" "not-owed unanswered rc=1"
 ok "…answered: the closed answer is appended" "$(owed)" "round: resume|answer: done, both · Q6: yolo default: D93"
 mv "$HO/$IDX.txt" "$TMP/moved.txt"
 ok "…on a clone without the stored text too" "$(owed)" "round: resume|answer: done, both · Q6: yolo default: D93"
+asks "$MX" '' '' '' qa-reviewer; one "$QT" >/dev/null
+( cd "$B" && bash "$ANS" --instance "$B" "$QT" Q7 --text 'done' ) >/dev/null 2>&1
+ok "…QA-filed and answered done: the closed answer still owes the assignee a round" "$(owed)" "round: dispatch software-engineer|answer: done · Q6: yolo default: D93"
 
 echo "== …a job asking for an open Q<n>: filed, then owed once that Q<n> is answered =="
 asks 'answer Q8' '' '[ "Q8: which region?" ]'

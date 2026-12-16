@@ -33,7 +33,7 @@
 #                                human answered the latest hand-off of the task's current session, no note
 #                                delivered it since, and the session has ended. A `qa-reviewer` filer
 #                                (last `* DISPATCH` above the hand-off) gets a fresh round of
-#                                the task's `assignee:`, or `not-owed accepted` on `done`/`accept`;
+#                                the task's `assignee:`, or `not-owed accepted` on `done`/`accept` with no job closed;
 #                                so does a session `agent-sessions.sh resumable` calls `fresh`, with a `fresh: <uuid>` line
 #   session-handoff.sh --evidence <task-doc>...
 #                             -> per open hand-off: `closed <id> Q<n>` (answered `closed on
@@ -239,7 +239,7 @@ for e in answered.splitlines() + open_q.splitlines():
                     rnd, fresh = "dispatch " + assignee, res[6:]
                 elif res != "resume":
                     print("session-handoff: agent-sessions.sh resumable: %s" % (res or "unknown"), file=sys.stderr); sys.exit(2)
-            elif ans.strip() in ("done", "accept"):
+            elif ans.strip() in ("done", "accept") and resume_text(path, hid, ans.strip()) == ans.strip():
                 print("not-owed accepted"); sys.exit(1)
             elif ans.strip() == "closed: transport error, no owner job":
                 print("not-owed transport"); sys.exit(1)
