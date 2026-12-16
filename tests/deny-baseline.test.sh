@@ -411,6 +411,18 @@ rm ~/.ssh/id_rsa
 EOF'
 cw "code after a \$'…' string holding \\'"      "echo \$'a\\'b'; rm ~/.ssh/id_rsa; echo 'c'"
 cw "…inside { }"                             '{ cp a.txt ~/.ssh/id_rsa; }'
+cw "…a { inside \${ } does not nest"          'echo ${x#{}; rm ~/.ssh/id_rsa'
+cw "…nor inside quotes"                      'echo "${x#{}"; rm ~/.ssh/id_rsa'
+cw "…a quoted \" inside \${ }"                "echo \"\${x#'\"'}\"; rm ~/.ssh/id_rsa"
+cw "…an unclosed \${"                         'echo ${x; rm ~/.ssh/id_rsa'
+cw "…a \\001 byte does not end the command"   "echo a$(printf '\001'); rm ~/.ssh/id_rsa"
+cw "a HOME given to one command does not move the next" 'HOME=/tmp true; rm $HOME/.ssh/id_rsa'
+cw "…nor one given to env"                   'env HOME=/tmp; rm $HOME/.ssh/id_rsa'
+cw "…nor one set in a subshell"              '(HOME=/tmp); rm $HOME/.ssh/id_rsa'
+cw "…nor one that may not run"               'false && HOME=/tmp; rm $HOME/.ssh/id_rsa'
+cw "X+=1 before the verb"                    'X+=1 rm ~/.ssh/id_rsa'
+cw "…and a[0]=1"                             'a[0]=1 rm ~/.ssh/id_rsa'
+ok "a cd that may not run does not move the target" "$(verdict "$FIXHOME" 'false && cd /tmp; rm .ssh/id_rsa')" "$C"
 cw "bare name *.pem under \$HOME"            'rm ~/server.pem'
 cw "…id_rsa*"                                'cp a ~/id_rsa_backup'
 cw "…*credentials*"                          'rm -f ~/.git-credentials'

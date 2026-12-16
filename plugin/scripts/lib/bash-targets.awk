@@ -4,7 +4,9 @@
 # also reads quoted text holding a separator as a command. One line per path,
 # `<kind> TAB <verb> TAB <absolute path>`: `w` a target (`>` is a redirect), `f` an mv source,
 # `i` the name a cp or mv source takes if its destination is a directory, `n` a named word.
-# An unresolved expansion stays in the path as `$_`. Run under LC_ALL=C.
+# An unresolved expansion stays in the path as `$_`. Read twice, the second time with every `cd`
+# and every change to HOME, PWD or CLAUDE_CONFIG_DIR ignored, since either may not run: a caller
+# refuses on both readings. Run under LC_ALL=C.
 # Tests: tests/deny-baseline.test.sh (rule 7b), tests/session-store-write.test.sh.
 function path(p) { if (p ~ /^~\//) p = ENVIRON["H"] substr(p, 2); return p ~ /^\// ? p : D "/" p }
 function put(kind, verb, p) { if (p != "" && p !~ /\n/) print kind "\t" verb "\t" path(p) }
@@ -29,26 +31,41 @@ function arithmetic(   at, d, c) {
   }
   I = at; return 0
 }
-function dollar(   j, d, t, v) {
+# `${` nests, `{` does not; quotes, escapes and substitutions hide a `}`. With no closing brace
+# the rest is read as code.
+function brace(inq,   at, c, t, v, quoting, j) {
+  at = I; t = substr(S, I + 2)
+  match(t, /^[#!]?[A-Za-z0-9_@*?-]*(\[[^]]*\])?/)
+  quoting = !inq || substr(t, RLENGTH + 1, 1) ~ /[#%\/^,]/
+  I += 2
+  while (I <= N) {
+    c = substr(S, I, 1)
+    if (c == "}") {
+      t = substr(S, at + 2, I - at - 2); I++
+      if (!match(t, /^[A-Za-z_][A-Za-z0-9_]*/)) return "$_"
+      v = substr(t, 1, RLENGTH); t = substr(t, RLENGTH + 1)
+      if (t != "" && t !~ /^:?-/) return "$_"
+      if (V[v] != "") return V[v]
+      if (t == "") return "$_"
+      sub(/^:?-/, "", t)
+      return sub(/^(~|\$HOME|\$\{HOME\})/, "", t) ? ENVIRON["H"] t : t
+    }
+    if (c == "\\") I += 2
+    else if (c == "\047" && quoting) {
+      j = index(substr(S, I + 1), "\047"); if (!j) break
+      I += j + 1
+    }
+    else if (c == "\"") dquoted()
+    else if (c == "$") dollar(inq)
+    else if (c == "`") { I++; run("`") }
+    else I++
+  }
+  I = at + 2; return "$_"
+}
+function dollar(inq,   v) {
   if (substr(S, I + 1, 2) == "((") { I++; if (arithmetic()) return "$_"; I-- }
   if (substr(S, I + 1, 1) == "(") { I += 2; run(")"); return "$_" }
-  if (substr(S, I + 1, 1) == "{") {
-    for (j = I + 2; j <= N; j++) {
-      t = substr(S, j, 1)
-      if (t == "{") d++
-      else if (t == "}" && d-- == 0) break
-    }
-    t = substr(S, I + 2, j - I - 2)
-    if (t ~ /\$\(|`/) nested(t)
-    I = j + 1
-    if (!match(t, /^[A-Za-z_][A-Za-z0-9_]*/)) return "$_"
-    v = substr(t, 1, RLENGTH); t = substr(t, RLENGTH + 1)
-    if (t != "" && t !~ /^:?-/) return "$_"
-    if (V[v] != "") return V[v]
-    if (t == "") return "$_"
-    sub(/^:?-/, "", t)
-    return sub(/^(~|\$HOME|\$\{HOME\})/, "", t) ? ENVIRON["H"] t : t
-  }
+  if (substr(S, I + 1, 1) == "{") return brace(inq)
   if (!match(substr(S, I + 1, 80), /^[A-Za-z_][A-Za-z0-9_]*/)) {
     I++; if (index("@*#?!$-0123456789", substr(S, I, 1)) && I <= N) { I++; return "$_" }
     return "$"
@@ -60,7 +77,7 @@ function dquoted(   c, o) {
   for (I++; I <= N;) {
     c = substr(S, I, 1)
     if (c == "\"") { I++; break }
-    if (c == "$") { o = o dollar(); continue }
+    if (c == "$") { o = o dollar(1); continue }
     if (c == "`") { I++; run("`"); o = o "$_"; continue }
     if (c == "\\" && index("\"\\$`\n", substr(S, I + 1, 1))) { I++; c = substr(S, I, 1); if (c == "\n") c = "" }
     o = o c; I++
@@ -84,7 +101,7 @@ function bodies(   k, t, e, line, c) {
       if (HQ[k] || line !~ /[$`]/) { I += e; continue }
       while (I <= N && (c = substr(S, I, 1)) != "\n")
         if (c == "\\") I += 2
-        else if (c == "$") dollar()
+        else if (c == "$") dollar(1)
         else if (c == "`") { I++; run("`") }
         else I++
       I++
@@ -104,14 +121,20 @@ function nested(t,   s, n, i, d, b) {
   while (I <= N) run("")
   DEPTH--; HN = HB; HB = b; S = s; N = n; I = i; D = d
 }
-function cmd(W, n,   i, c, w, j, m, O, dest, inplace, script, only, base) {
+function assign(w,   v, add) {
+  if (!match(w, /^[A-Za-z_][A-Za-z0-9_]*\+?=/)) return
+  v = substr(w, 1, RLENGTH - 1); w = substr(w, RLENGTH + 1); add = sub(/\+$/, "", v)
+  if (!(FIXED && v in GIVEN)) V[v] = (add ? V[v] : "") w
+}
+function cmd(W, n,   i, c, w, j, m, O, dest, inplace, script, only, base, runner) {
   for (j = 1; j <= n; j++) name(W[j])
   for (i = 1; i <= n; i++) {
     if (W[i] == "timeout") i++
-    else if (match(W[i], /^[A-Za-z_][A-Za-z0-9_]*=/)) V[substr(W[i], 1, RLENGTH - 1)] = substr(W[i], RLENGTH + 1)
-    else if (W[i] !~ /^(-.*|if|then|elif|else|while|until|do|!|\{|time|command|builtin|exec|env|sudo|nohup|nice|ionice|stdbuf|xargs|export|local|declare|readonly)$/) break
+    else if (W[i] ~ /^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=/) continue
+    else if (W[i] ~ /^(time|command|builtin|exec|env|sudo|nohup|nice|ionice|stdbuf|xargs)$/) runner = 1
+    else if (W[i] !~ /^(-.*|if|then|elif|else|while|until|do|!|\{|export|local|declare|readonly)$/) break
   }
-  if (i > n) return
+  if (i > n) { if (!runner) for (j = 1; j <= n; j++) assign(W[j]); return }
   c = W[i]; sub(/.*\//, "", c)
   if (c == "for") { if (n >= i + 3) V[W[i + 1]] = W[i + 3]; return }
   if (c == "eval") { for (j = i + 1; j <= n; j++) w = w " " W[j]; nested(w); return }
@@ -138,7 +161,7 @@ function cmd(W, n,   i, c, w, j, m, O, dest, inplace, script, only, base) {
     if (c ~ /^(sed|perl)$/ && !script) { script = 1; continue }
     O[++m] = w
   }
-  if (c == "cd") { D = m ? path(O[1]) : ENVIRON["H"]; return }
+  if (c == "cd") { if (!FIXED) D = m ? path(O[1]) : ENVIRON["H"]; return }
   if (c ~ /^(sed|perl)$/ && !inplace) return
   if (c ~ /^(mv|cp|ln|install|rsync)$/) {
     if (dest == "" && (m > 1 || c ~ /^(mv|cp)$/)) dest = O[m--]
@@ -211,5 +234,11 @@ function run(end,   c, W, n, w, has, red, was, j, quoted) {
     else { w = w c; I++ }
   }
 }
-BEGIN { RS = "\001"; D = ENVIRON["D"]; V["PWD"] = D; V["HOME"] = ENVIRON["H"]; V["CLAUDE_CONFIG_DIR"] = ENVIRON["C"] }
-NR == 1 { S = $0; N = length(S); I = 1; while (I <= N) run("") }
+function scan() {
+  split("", V); V["PWD"] = D = ENVIRON["D"]; V["HOME"] = ENVIRON["H"]; V["CLAUDE_CONFIG_DIR"] = ENVIRON["C"]
+  S = TEXT; N = length(S); HN = HB = DEPTH = 0; I = 1
+  while (I <= N) run("")
+}
+BEGIN { RS = "\001"; GIVEN["PWD"]; GIVEN["HOME"]; GIVEN["CLAUDE_CONFIG_DIR"] }
+{ TEXT = TEXT (NR > 1 ? "\001" : "") $0 }
+END { scan(); FIXED = 1; scan() }
