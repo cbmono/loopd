@@ -145,6 +145,44 @@ ok "…naming the chosen one"               "$(saw "$out" 'output style: Explana
 ok "…and where the seed's Brief is"       "$(saw "$out" '.claude/output-styles/brief.md')" yes
 
 # =======================================================================================
+echo "== 2b. bashEditDiffEnabled: the seed sets false, the welcome row warns only when unset =="
+# =======================================================================================
+ok "the seed settings set bashEditDiffEnabled false" "$(jq -r '.bashEditDiffEnabled' "$SETTINGS")" false
+ok "…on the line above worktree, away from \$schema" "$(awk '/"bashEditDiffEnabled"/{getline; print; exit}' "$SETTINGS")" '  "worktree": {'
+ok "bash-edit-diff is a row in CHECKS, ambiguous, off the banner path" "$(bash "$WELCOME" check --list | awk -F'\t' '$1=="bash-edit-diff"{print $2"|"$3}')" "ambiguous|no"
+ok "…with no fix function (never repaired)" "$(grep -c '^fix_bash_edit_diff()' "$WELCOME" | tr -d ' ')" 0
+edrow() { awk '/^(✓|⚠) .*bash edit diff:/{print; exit}' <<<"$1"; }
+edhint() { awk 'f{print; exit} /^(✓|⚠) .*bash edit diff:/{f=1}' <<<"$1"; }
+oB="$(checkout "$B")"
+out="$(edrow "$oB")"
+ok "no key ⇒ ⚠"                           "$(saw "$out" '⚠ ')" yes
+ok "…with one hint naming the key and the file" "$(saw "$(edhint "$oB")" "↳ add \"bashEditDiffEnabled\": false to $B/.claude/settings.json")" yes
+ok "…and the settings were not written"  "$([ "$before" = "$(cat "$B/.claude/settings.json")" ] && echo yes || echo no)" yes
+ok "the seed's false ⇒ ✓"                 "$(saw "$(edrow "$(checkout "$C")")" '✓ bash edit diff: off')" yes
+E="$TMP/e"; mkinst "$E"; printf '{"bashEditDiffEnabled": true}\n' > "$E/.claude/settings.json"
+ok "an explicit true ⇒ ✓ naming the choice, not ⚠" "$(saw "$(edrow "$(checkout "$E")")" '✓ bash edit diff: on — a choice of this bundle')" yes
+edfn="$(awk '/^(warn|good|note|hint)\(\) /; /^check_bash_edit_diff\(\) \{/{f=1} f{print} f && /^}/{exit}' "$WELCOME")"
+edset() ( # <settings.json body> [<settings.local.json body>]
+  printf '%s\n' "$1" > "$E/.claude/settings.json"; rm -f "$E/.claude/settings.local.json"
+  [ -z "$2" ] || printf '%s\n' "$2" > "$E/.claude/settings.local.json"
+  ROOT="$E"; PLUGIN_NAME=loopd; _B_ON=""; _B_OFF=""; eval "$edfn"; check_bash_edit_diff 2>&1 )
+ON='{"bashEditDiffEnabled": true}'; OFF='{"bashEditDiffEnabled": false}'
+ok "a false only in settings.local.json ⇒ ✓ off, no warning" "$(edset '{}' "$OFF")" \
+  "✓ bash edit diff: off — .claude/settings.local.json sets bashEditDiffEnabled false"
+ok "a local true over the seed's false ⇒ ✓ on, naming the local file" "$(edset "$OFF" "$ON")" \
+  "✓ bash edit diff: on — a choice of this bundle's own in .claude/settings.local.json (the seed ships false)"
+ok "a local false over a true ⇒ ✓ off"    "$(edset "$ON" "$OFF")" \
+  "✓ bash edit diff: off — .claude/settings.local.json sets bashEditDiffEnabled false"
+ok "an unparseable settings.json ⇒ one not-judged note, no hint" "$(edset '{"bashEditDiffEnabled": false' '')" \
+  "    bash edit diff: not judged — $E/.claude/settings.json does not parse as JSON"
+ok "an unparseable settings.local.json ⇒ the same, naming it" "$(edset "$OFF" '{')" \
+  "    bash edit diff: not judged — $E/.claude/settings.local.json does not parse as JSON"
+ok "a non-boolean value ⇒ not judged, no hint to add the key again" "$(edset '{"bashEditDiffEnabled": "false"}' '')" \
+  "    bash edit diff: not judged — $E/.claude/settings.json sets bashEditDiffEnabled to neither true nor false"
+NOPY="$TMP/nopy"; mkdir -p "$NOPY"; ln -s "$(command -v rm)" "$NOPY/rm"
+ok "no python3 ⇒ not judged, no hint"     "$(PATH="$NOPY" edset '{}' '')" "✓ bash edit diff: not judged (python3 absent)"
+
+# =======================================================================================
 echo "== 3. Links, keywords, hand-off text, clean copy and the icon set; CLAUDE.md points here =="
 # =======================================================================================
 SEED_CLAUDE="$REPO/plugin/seed/CLAUDE.md"
@@ -189,12 +227,13 @@ ok "seed CLAUDE.md: only the reply token follows Recommend" "$(saw "$(flat "$SEE
 ok "…its shorthand list names the range form" "$(saw "$(flat "$SEED_CLAUDE")" '`3-19` is a range;')" yes
 ok "…a range acts only on rows of the typed verb, the rest confirmed" "$(saw "$(flat "$SEED_CLAUDE")" '**A range acts only on rows of the typed verb**: any other row in it, or a list replaced since printing, gets a one-line confirmation and no action.')" yes
 ok "…and the typed-only carve-out stands" "$(saw "$(flat "$SEED_CLAUDE")" 'act on either only when the reply types `prom` or `mrg`; a bare number whose glyph is promote or merge gets a one-line confirmation and no action**')" yes
+ok "seed CLAUDE.md: owner commands print the resolver's space-free path, else quoted" "$(saw "$(flat "$SEED_CLAUDE")" 'print owner commands with the absolute path it prints, never a path containing whitespace; with no space-free alias, single-quote the path:')" yes
 ok "seed CLAUDE.md names the style as the source" "$(grep -c -F '.claude/output-styles/brief.md' "$SEED_CLAUDE" | tr -d ' ')" 2
 ok "…and its Output style section is one pointer line" "$(awk '/^### Output style$/{f=1; next} f && /^#/{exit} f && NF' "$SEED_CLAUDE" | wc -l | tr -d ' ')" 1
 
 echo
 total=$((pass + fail))
-ok "exactly 83 assertions ran"            "$total" 83
+ok "exactly 100 assertions ran"           "$total" 100
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"

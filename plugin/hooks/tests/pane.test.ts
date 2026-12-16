@@ -245,8 +245,8 @@ test('/pane draws the approved layout at 45 columns: header, PROJECTS, IN PROGRE
     ' ',
     'NEEDS YOU (3)',
     ' ',
-    'ℹ️ Needs you:',
-    '- #1 ❓ answer — Colour · Recommend: y ans 1',
+    '#1 ❓ answer Colour',
+    '   Recommend: y  ans 1',
     ' ',
     '─'.repeat(45),
     ' ',
@@ -269,6 +269,7 @@ test('/pane draws the approved layout at 45 columns: header, PROJECTS, IN PROGRE
   expect(buttons.map((b: any) => [b.key, b.props.label, b.props.hotkey, b.props.plain, b.props.autoFocus])).toEqual([
     ['view-projects', 'Projects', undefined, true, undefined], ['view-metrics', 'Metrics', undefined, true, undefined],
     ...['alpha', 'beta', 'gamma', 'zeta', 'delta', 'epsilon'].map((s, i) => ['copy-project-' + i, s, undefined, true, undefined]),
+    ['copy-need-0', '#1 ❓ answer Colour', undefined, true, undefined], ['copy-need-1', '   Recommend: y  ans 1', undefined, true, undefined],
     ['answer', '✎ Answer Questions', undefined, true, undefined], ['refresh', '↻ Refresh', undefined, true, undefined],
     ['close', '✕ Close Pane', undefined, true, undefined]])
   // No hotkey on any button, so the kit draws no `a:`/`r:`/`c:` hint.
@@ -2937,7 +2938,6 @@ const NEEDS_OPTIONAL = {"awaiting_items": [{"verb": "approve", "slug": "alpha", 
 // The pane's drawing of NEEDS_CONTRACT at the default width: rows as title, detail and token lines, markdown stripped.
 const NEEDS_DRAWN = {
   rendered: [
-    'ℹ️ Needs you:',
     '#2  ⛔ unblock Blocked',
     '    blocked · Recommend: none — not given',
     '    ans 2',
@@ -2987,12 +2987,12 @@ const NEEDS_DRAWN = {
     'All items at once, with the',
     'recommendations: ans 5 7 9; ok 8; prom 10',
     '12; mrg 20',
+    ' ',
     'OPTIONAL (2)',
     '#24 👉 do      Gated · Recommend: start',
     '#25 ⏸  held    Held · Recommend: wait',
   ].join('\n') + '\n',
   shown: [
-    'ℹ️ Needs you:',
     '#2  ⛔ unblock Blocked',
     '    blocked · Recommend: none — not given',
     '    ans 2',
@@ -3037,11 +3037,12 @@ const NEEDS_DRAWN = {
     '#30 🏁 close   Proj',
     '    all tasks terminal · Recommend: cls —',
     '    project finished  cls 30',
-    '- #31 👉 do — restart the stuck runner ·',
-    'Recommend: go — nobody else can go 31',
+    '#31 👉 do      restart the stuck runner',
+    '    Recommend: go — nobody else can go 31',
     'All items at once, with the',
     'recommendations: ans 5 7; ok 8; prom 10',
     '12; mrg 20',
+    ' ',
     'OPTIONAL (2)',
     '#24 👉 do      Gated · Recommend: start',
     '#25 ⏸  held    Held · Recommend: wait',
@@ -3049,7 +3050,12 @@ const NEEDS_DRAWN = {
 }
 const WIDE = { ...PANE, props: { ...PANE.props, bodyColumns: 400 } }
 const DRAW_W = { ...PANE, props: { ...PANE.props, bodyColumns: 45 } }
-const needLines = (rows: string[]) => section(rows, 'NEEDS YOU').join('\n') + '\n'
+// NEEDS YOU's rows: from the line after its heading's blank to the blank above the buttons' rule.
+function needSection(rows: string[]): string[] {
+  const rest = rows.slice(rows.findIndex(r => r.startsWith('NEEDS YOU')) + 2)
+  return rest.slice(0, rest.findIndex(r => /^─+$/.test(r)) - 1)
+}
+const needLines = (rows: string[]) => needSection(rows).join('\n') + '\n'
 const strip = (s: string) => s.replace(/\[((?:\\.|[^\]\\])*)\]\([^)\s]*\)/g, '$1').replace(/\\(.)/g, '$1').replace(/\*\*|`/g, '')
 
 test('NEEDS YOU contract: a rendering no older than AWAITING.md is drawn as NEEDS_DRAWN', ONLY, async ($, on) => {
@@ -3077,7 +3083,7 @@ test('NEEDS YOU optional: the Optional group is drawn, and no badge or heading c
   const rows = await rowsOf(ui)
   expect(needOf(rows, 'alpha')).toBe('1')
   expect(countOf(rows, 'NEEDS YOU')).toBe('1')
-  expect(needLines(rows)).toBe(['ℹ️ Needs you:', '#12 ✅ prom Ship it', '    refined · Recommend: prom — no flag on it  prom 12', 'OPTIONAL (2)',
+  expect(needLines(rows)).toBe(['#12 ✅ prom Ship it', '    refined · Recommend: prom — no flag on it  prom 12', ' ', 'OPTIONAL (2)',
     '#7  👉 do   Ask · Recommend: start', '#9  ⏸  held Land · Recommend: wait'].join('\n') + '\n')
   await ui.unmount()
 })
@@ -3119,7 +3125,7 @@ test('NEEDS YOU contract: the block needs-you-block.sh last printed is drawn, it
   const ui = await $.ui.mount({ ...DRAW_W, surface: 'terminal' })
   const said = needLines(await rowsOf(ui))
   expect(said).toBe(NEEDS_DRAWN.shown)
-  expect(said).toContain('- #31 👉 do — restart the stuck runner ·\nRecommend: go — nobody else can go 31')
+  expect(said).toContain('#31 👉 do      restart the stuck runner\n    Recommend: go — nobody else can go 31')
   expect([NEEDS_CONTRACT.rendered.includes('- #9 '), NEEDS_DRAWN.rendered.includes('#9 '), said.includes('#9 ')]).toEqual([true, true, false])
   w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'bash', rendered: NEEDS_CONTRACT.rendered }), mtimeMs: 2001 })
   await ui.press({ key: 'refresh' })
@@ -3144,7 +3150,7 @@ for (const [kind, id, ask, recommendation, reply] of [
     const ui = await $.ui.mount({ ...WIDE, surface: 'terminal' })
     const source = NEEDS_CONTRACT.rendered.split('\n').find(l => l.startsWith('- #' + id + ' '))!
     expect(source).toContain(' · ' + ask + ' · Recommend: ' + recommendation + ' ')
-    const lines = section(await rowsOf(ui), 'NEEDS YOU')
+    const lines = needSection(await rowsOf(ui))
     const at = lines.findIndex(l => l.startsWith('#' + id + ' '))
     expect(lines[at]).toEndWith(' ' + /— \[([^\]]*)\]/.exec(source)![1])
     expect(lines[at + 1]).toStartWith('    ' + strip(ask + ' · Recommend: ' + recommendation) + ' ')
@@ -3161,7 +3167,7 @@ const needDrawn = async ($: any, on: any, rendered: string, bodyColumns = 45): P
   mock.clock(on, { now: GENERATED })
   await open($)
   const ui = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns }, surface: 'terminal' })
-  const rows = section(await rowsOf(ui), 'NEEDS YOU')
+  const rows = needSection(await rowsOf(ui))
   await ui.unmount()
   return rows
 }
@@ -3169,7 +3175,7 @@ const needDrawn = async ($: any, on: any, rendered: string, bodyColumns = 45): P
 test('NEEDS YOU drawn: a line the parser does not match is drawn stripped, never dropped', ONLY, async ($, on) => {
   const block = ['ℹ️ **Needs you:**', '- ✅ **prom** — [Ship it](/p/t.md) · refined', '- #31 👉 **do** — restart `stuck` · Recommend: go `go 31`',
     '  > criteria: 1 ✗ \\[x\\]', 'Nothing needs you.'].join('\n') + '\n'
-  expect(await needDrawn($, on, block)).toEqual(['ℹ️ Needs you:', '- ✅ prom — Ship it · refined', '- #31 👉 do — restart stuck · Recommend:', 'go go 31', '  > criteria: 1 ✗ [x]', 'Nothing needs you.'])
+  expect(await needDrawn($, on, block)).toEqual(['- ✅ prom — Ship it · refined', '#31 👉 do restart stuck', '    Recommend: go  go 31', '  > criteria: 1 ✗ [x]', 'Nothing needs you.'])
 })
 
 test('NEEDS YOU drawn: the verb and title columns align across two-column and one-column glyphs, counted and optional rows', ONLY, async ($, on) => {
@@ -3187,24 +3193,24 @@ const NEED_LONG = ['ℹ️ **Needs you:**',
   'Optional (1):', '- #24 👉 **do** — [Start the gated research task once its inputs land](/p/r.md) · start it · Recommend: start'].join('\n') + '\n'
 for (const [body, want] of [
   [45, [
-    'ℹ️ Needs you:',
     '#20 🔀 merge Fix the needs-you pane so e…',
     '    r#3 · a… · ⚠ 2 warnings · Recommend:',
     '    wait — see the warning  mrg 20',
     'gh pr merge 3 --repo o/r --squash',
     '--match-head-commit',
     '0123456789abcdef0123456789abcdef01234567',
+    ' ',
     'OPTIONAL (1)',
     '#24 👉 do    Start th… · Recommend: start',
   ]],
   [53, [
-    'ℹ️ Needs you:',
     '#20 🔀 merge Fix the needs-you pane so every row…',
     '    r#3 · a deploy run is in prog… · ⚠ 2 warnings',
     '    · Recommend: wait — see the warning  mrg 20',
     '    gh pr merge 3 --repo o/r --squash',
     '    --match-head-commit',
     '    0123456789abcdef0123456789abcdef01234567',
+    ' ',
     'OPTIONAL (1)',
     '#24 👉 do    Start the gated… · Recommend: start',
   ]],
@@ -3214,11 +3220,124 @@ for (const [body, want] of [
   })
 }
 
+const NEED_CLICKS = ['ℹ️ **Needs you:**',
+  '- #5 ❓ **answer** — [Pick the format](/p/q.md) · Q1: see https://example.com/counted first · Recommend: csv `ans 5`',
+  '- #3 👉 **do** — [Handed](/p/h.md) · rotate the key · Recommend: do its jobs · then answer Q2 `done`',
+  '- #31 👉 **do** — restart the stuck runner on the build host · Recommend: go — nobody else can `go 31`',
+  'All items at once, with the recommendations: `ans 5; prom 10-12 14-16 18-20 22-24`',
+  'Optional (2):',
+  '- #24 👉 **do** — [Read the live tick time](/p/r.md) · see https://example.com/optional, then start · Recommend: start — a criterion still fails',
+  '- #25 ⏸ **held** — [Land the parser](/p/l.md) · merge held · Recommend: wait — merge held `ok 25`'].join('\n') + '\n'
+const needPane = async ($: any, on: any, rendered: string) => {
+  const w = world(SNAP, true, { ...FIXTURE_COUNTS, need_you: 3 })
+  let mtimeMs = 2000
+  const put = (text: string) => w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'bash', rendered: text }), mtimeMs: mtimeMs++ })
+  put(rendered)
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  const got = copies(on)
+  await open($)
+  const ui = await $.ui.mount({ ...DRAW_W, surface: 'terminal' })
+  const redraw = async (text: string, at: any = ui) => { put(text); await at.press({ key: 'refresh' }); return needSection(await rowsOf(at)) }
+  return { w, got, ui, redraw }
+}
+
+test('NEEDS YOU heading: only a first line equal to the block heading is dropped', ONLY, async ($, on) => {
+  const row = '- #12 ✅ **prom** — [Ship it](/p/t.md) · refined `prom 12`', one = ['#12 ✅ prom Ship it', '    refined  prom 12']
+  const { ui, redraw } = await needPane($, on, 'ℹ️ **Needs you:**\n' + row + '\n')
+  expect(needSection(await rowsOf(ui))).toEqual(one)
+  expect(await redraw('Nothing needs you.\n')).toEqual(['Nothing needs you.'])
+  expect(await redraw(row + '\nℹ️ **Needs you:**\n')).toEqual([...one, 'ℹ️ Needs you:'])
+  expect(await redraw('ℹ️ **Needs you:** two\n' + row + '\n')).toEqual(['ℹ️ Needs you: two', ...one])
+  await ui.unmount()
+})
+
+test('NEEDS YOU optional: a URL in the ask is drawn whole, outside every button, as on a counted row', ONLY, async ($, on) => {
+  const { ui, redraw } = await needPane($, on, NEED_CLICKS)
+  await ui.unmount()
+  for (const bodyColumns of [45, 53, 100]) {
+    const at = await $.ui.mount({ ...PANE, props: { ...PANE.props, bodyColumns }, surface: 'terminal' })
+    const rows = needSection(await rowsOf(at))
+    for (const url of ['https://example.com/counted', 'https://example.com/optional']) {
+      expect([bodyColumns, url, rows.filter(r => r.includes(url)).length]).toEqual([bodyColumns, url, 1])
+      expect((await at.findAll({ type: 'Button' })).filter((b: any) => b.text.includes(url)).length).toBe(0)
+    }
+    expect(rows[rows.findIndex(r => r.startsWith('#24 ')) + 1]).toBe('    https://example.com/optional')
+    await at.unmount()
+  }
+  // A URL the block already cut opens nothing, and one whole on the title line is drawn once.
+  const opt = (id: number, rest: string) => `- #${id} 👉 **do** — ${rest} · Recommend: y`
+  const again = await $.ui.mount({ ...DRAW_W, surface: 'terminal' })
+  expect(await redraw(['ℹ️ **Needs you:**', 'Optional (2):', opt(1, '[T](/p/1.md) · https://example.com/cut…'), opt(2, 'https://e.co/x')].join('\n') + '\n', again))
+    .toEqual(['OPTIONAL (2)', '#1 👉 do T · Recommend: y', '#2 👉 do https://e.co/x · Recommend: y'])
+  await again.unmount()
+})
+
+test('NEEDS YOU drawn: a row with no link draws its id muted and its token last; the words past its title line lead the ask', ONLY, async ($, on) => {
+  const { ui } = await needPane($, on, NEED_CLICKS)
+  const rows = needSection(await rowsOf(ui)), at = rows.findIndex(r => r.includes('#31 '))
+  expect(rows.slice(at, at + 3)).toEqual(['#31 👉 do     restart the stuck runner on', '    the build host · Recommend: go —', '    nobody else can  go 31'])
+  const ids = (await ui.findAll({ type: 'Text' })).filter((el: any) => /^#\d+ *$/.test(el.text)).map((el: any) => [el.text.trim(), el.props.color])
+  expect(ids).toEqual(['#5', '#3', '#31', '#24', '#25'].map(id => [id, '#6c7488']))
+  await ui.unmount()
+})
+
+test('NEEDS YOU click: a row copies its reply token, counted or optional, the all-at-once line its whole span; a row with no token copies nothing', ONLY, async ($, on) => {
+  const { w, got, ui, redraw } = await needPane($, on, NEED_CLICKS)
+  const presses = async () => {
+    const out: [string, string][] = []
+    for (const b of (await ui.findAll({ type: 'Button' })).filter((b: any) => String(b.key).startsWith('copy-need-'))) {
+      const text = b.text.trim()
+      got.length = 0
+      await ui.press({ key: b.key })
+      expect(got.map((g: any) => g.surface)).toEqual(['terminal'])
+      out.push([text, got[0].text])
+    }
+    return out
+  }
+  const all = 'ans 5; prom 10-12 14-16 18-20 22-24'
+  expect(await presses()).toEqual([
+    ['#5  ❓ answer Pick the format', 'ans 5'], ['Q1: see', 'ans 5'], ['first · Recommend: csv  ans 5', 'ans 5'],
+    ['#31 👉 do     restart the stuck runner on', 'go 31'], ['the build host · Recommend: go —', 'go 31'], ['nobody else can  go 31', 'go 31'],
+    ['All items at once, with the', all], ['recommendations: ans 5; prom 10-12 14-16', all], ['18-20 22-24', all],
+    ['#25 ⏸  held   Land the… · Recommend: wait', 'ok 25'],
+  ])
+  expect(await footer(ui)).toEqual(['copied: ok 25'])
+  expect(w.submitted).toEqual([])
+  expect((await redraw('All items at once, with the recommendations: `rm 1; prom 2`\n')).length).toBeGreaterThan(0)
+  expect(await presses()).toEqual([])
+  await ui.unmount()
+})
+
+test('NEEDS YOU click: a row with no token whose text ends in another row\'s token, or in no reply verb, copies nothing', ONLY, async ($, on) => {
+  const { got, ui, redraw } = await needPane($, on, NEED_CLICKS)
+  const texts = async () => (await ui.findAll({ type: 'Button' })).filter((b: any) => String(b.key).startsWith('copy-need-')).length
+  for (const row of ['- #13 👀 **review** — [Land it](/p/t.md) · ready · Recommend: first reply `prom 12`',
+    '- #13 👉 **do** — restart it, then reply `prom 12`', '- #13 👀 **review** — [Land it](/p/t.md) · ready · Recommend: see `step 13`',
+    '- #1 👀 **review** — [Land it](/p/t.md) · ready · Recommend: first reply `prom 12`']) {
+    const rows = await redraw('ℹ️ **Needs you:**\n' + row + '\n')
+    expect([row, rows.join(' ').replace(/ +/g, ' ').includes(row.includes('step') ? 'step 13' : 'prom 12'), await texts()]).toEqual([row, true, 0])
+  }
+  await redraw('ℹ️ **Needs you:**\n- #13 👀 **review** — [Land it](/p/t.md) · after `prom 12` · Recommend: ok `ok 13`\n')
+  await ui.press({ key: 'copy-need-0' })
+  expect(got.map((g: any) => g.text)).toEqual(['ok 13'])
+  await ui.unmount()
+})
+
+test('NEEDS YOU drawn: a counted row with no link draws a URL too wide for its title line whole, outside every button', ONLY, async ($, on) => {
+  const url = 'https://github.com/example/loopd/pull/852'
+  const { ui, redraw } = await needPane($, on, `ℹ️ **Needs you:**\n- #31 👉 **do** — ${url} · Recommend: go \`go 31\`\n`)
+  expect(needSection(await rowsOf(ui))).toEqual(['#31 👉 do ', url, '    Recommend: go  go 31'])
+  expect(await redraw(`- #31 👉 **do** — merge ${url}, then restart the runner · Recommend: go \`go 31\`\n`))
+    .toEqual(['#31 👉 do merge then restart the runner', url, '    Recommend: go  go 31'])
+  expect((await ui.findAll({ type: 'Button' })).filter((b: any) => b.text.includes('https://')).length).toBe(0)
+  await ui.unmount()
+})
+
 test('NEEDS YOU drawn: past three optional rows the rest fold into one line, a held row among them', ONLY, async ($, on) => {
   const o = (id: number, g: string, v: string) => `- #${id} ${g} **${v}** — [T${id}](/p/${id}.md) · x · Recommend: y`
   const block = ['ℹ️ **Needs you:**', 'Optional (5):', o(1, '👉', 'do'), o(2, '⏸', 'held'), o(3, '👉', 'do'), o(4, '⏸', 'held'), o(5, '👉', 'do')].join('\n') + '\n'
   expect(await needDrawn($, on, block)).toEqual([
-    'ℹ️ Needs you:',
     'OPTIONAL (5)',
     '#1 👉 do   T1 · Recommend: y',
     '#2 ⏸  held T2 · Recommend: y',
@@ -3240,7 +3359,6 @@ test('NEEDS YOU drawn at 41 columns: a long warning, Recommend and token keep tw
     '- #21 🔀 **merge** — [W](/p/w.md) · [r#4](https://github.com/o/r/pull/4) · ⚠ 12 warnings · Recommend: wait — the deploy on main is still running and merging now cancels the run `mrg 21`',
     '`gh pr merge 4 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`'].join('\n') + '\n'
   expect(await needDrawn($, on, block)).toEqual([
-    'ℹ️ Needs you:',
     '#21 🔀 merge W',
     '    ⚠ 12 warnings · Recommend: wait — the',
     '    deploy on main is still runni… mrg 21',
@@ -3253,14 +3371,14 @@ test('NEEDS YOU drawn at 41 columns: a long warning, Recommend and token keep tw
 test('NEEDS YOU drawn: an optional row with a long Recommend drops it on its one line before its title falls below a readable width', ONLY, async ($, on) => {
   const block = ['ℹ️ **Needs you:**', 'Optional (1):',
     '- #24 👉 **do** — [Start the gated research task](/p/r.md) · start it · Recommend: start it once the vendor sends the signed inputs — a criterion fails'].join('\n') + '\n'
-  expect(await needDrawn($, on, block)).toEqual(['ℹ️ Needs you:', 'OPTIONAL (1)', '#24 👉 do Start the gated research task'])
+  expect(await needDrawn($, on, block)).toEqual(['OPTIONAL (1)', '#24 👉 do Start the gated research task'])
 })
 
 test('NEEDS YOU drawn: the fold skips its rows and their notes, and draws a later line after it', ONLY, async ($, on) => {
   const o = (id: number) => `- #${id} 👉 **do** — [T${id}](/p/${id}.md) · x · Recommend: y`
   const block = ['ℹ️ **Needs you:**', 'Optional (5):', o(1), o(2), o(3), o(4), '  > note under 4', o(5), 'Later line.'].join('\n') + '\n'
   expect(await needDrawn($, on, block)).toEqual([
-    'ℹ️ Needs you:', 'OPTIONAL (5)', '#1 👉 do T1 · Recommend: y', '#2 👉 do T2 · Recommend: y', '#3 👉 do T3 · Recommend: y',
+    'OPTIONAL (5)', '#1 👉 do T1 · Recommend: y', '#2 👉 do T2 · Recommend: y', '#3 👉 do T3 · Recommend: y',
     '+2 more · /loopd:whats-up', 'Later line.',
   ])
 })

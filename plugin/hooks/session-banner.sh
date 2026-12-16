@@ -1624,7 +1624,7 @@ case "$plugin_root" in *[[:space:]]*)
   case "$call_root" in ""|*[!A-Za-z0-9/._@+-]*) ;; *)
     {
       echo
-      echo "Plugin scripts   call them through $call_root/scripts/ — \${CLAUDE_PLUGIN_ROOT} expands to a path with a space that no allow rule matches"
+      echo "Plugin scripts   call them, and print owner commands, through $call_root/scripts/ — \${CLAUDE_PLUGIN_ROOT} expands to a path with a space that no allow rule matches and that does not paste as one command"
     } | model_only ;;
   esac ;;
 esac
