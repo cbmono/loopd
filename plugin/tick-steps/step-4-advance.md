@@ -401,7 +401,7 @@ Skip another owner's project: core gate 3.
    - **What next on a PR — ONE SCRIPT DECIDES, and you never re-derive it.** Run
      `${CLAUDE_PLUGIN_ROOT}/scripts/review-next.sh <pr> --repo <org>/<repo> --head <sha> --record <task-doc>`
      and act on the one word it prints; a `pr_criteria:` task first runs
-     `${CLAUDE_PLUGIN_ROOT}/scripts/slice-bind.sh <task-doc> <url>`. It runs `review-clearance.sh` (with that `--record`),
+     `slice-bind.sh <task-doc> <url>`. It runs `review-clearance.sh` (with that `--record`),
      both `review-rounds.sh` counts, the QA dispatch record and `resolve-reviewer.sh` — where
      the table says CodeRabbit, read the reviewer it names (`configured`: its login, cleared
      with `--reviewer <login>`) — and **the answer is the same

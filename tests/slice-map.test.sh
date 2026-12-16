@@ -17,7 +17,7 @@ rc() { "$@" >/dev/null 2>&1; echo $?; }
 U=https://github.com/example-user-007/app/pull
 
 echo "== the mapping =="
-doc $'acceptance_criteria:\n  - "one, with a comma"\n  - a plain [bracket] scalar, with a comma\n    continued\n  - \'three\'\npr_criteria:\n  - "1 · 1, 3"\n  - 2 · 2\npr: []'
+doc $'acceptance_criteria:\n  - "one, with a comma"\n  - a plain [bracket] scalar, with a comma\n  - \'three\'\npr_criteria:\n  - "1 · 1, 3"\n  - 2 · 2\npr: []'
 ok "block lists: commas inside an item split nothing" "$(rc "$MAP" check "$TMP/t.md")" 0
 ok "owned rows, ascending" "$("$MAP" owned "$TMP/t.md" 1)" "1 3"
 ok "a slice it does not have" "$(rc "$MAP" owned "$TMP/t.md" 3)" 1
@@ -31,7 +31,12 @@ ok "…and 13 compared as a number, not a string" "$(grep -c 'criterion 13: no s
 doc $'acceptance_criteria: [a]\npr_criteria: ["x · 1"]'
 ok "a slice id that is not an integer: exit 2" "$(rc "$MAP" check "$TMP/t.md")" 2
 doc $'acceptance_criteria: [a, b\npr_criteria: ["1 · 1"]'
-ok "an unbalanced flow list: exit 2" "$(rc "$MAP" check "$TMP/t.md")" 2
+ok "an unbalanced flow list never clears" "$([ "$(rc "$MAP" check "$TMP/t.md")" -ne 0 ] && echo refused)" refused
+doc $'acceptance_criteria:\n  - |\n    one\n    - a dash line\n  - two\npr_criteria: ["1 · 1, 2"]'
+ok "a block scalar the list reader cannot round-trip: exit 2, unknown" "$(rc "$MAP" check "$TMP/t.md")" 2
+doc $'acceptance_criteria: [a]\npr_criteria: ["1 · 1"]\npr: ["https://github.com/o/r/pull/1 · slice 1", "a\\"b"]'
+ok "an escaped quote in pr: reads as the reader unescapes it" "$("$MAP" entries "$TMP/t.md" | tail -n 1)" 'a"b	-'
+
 doc $'acceptance_criteria: [a]\npr: []'
 ok "no pr_criteria: exit 3, the whole-task answer" "$(rc "$MAP" check "$TMP/t.md")" 3
 

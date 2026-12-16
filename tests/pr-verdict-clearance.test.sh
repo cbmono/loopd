@@ -143,6 +143,36 @@ ok "a body with no criteria table is exit 2"    \
    "$(rc_of "$SCRIPT" --body-file "$QUOTED" --checker-file "$AGREE")" 2
 
 echo
+echo "== a slice body aligns with the checker by number, not position (loopd-core/task-071) =="
+SLICE="$(mk \
+  '## Description' '' 'One sentence.' '' \
+  'Verified: `foo.test.sh` 40/0 on [run 12](https://example.invalid/12).' '' \
+  '### Criteria (2 ✓ / 0 ✗)' '' \
+  '| # | Criterion | ✓ | Verified by |' \
+  '|---|---|---|---|' \
+  '| 2 | the retry backs off on 429 | ✓ | `foo.test.sh` 40/0 |' \
+  '| 5 | the token is never logged | ✓ | `grep -r TOKEN src/` clean |' '' \
+  'Other criteria: 1, 3, 4 in slice 2.' '' \
+  '### Decided without asking' 'none — every choice is named by a criterion.')"
+S_FAIL="$(mk \
+  '| # | Criterion | Verdict | Evidence |' \
+  '|---|---|---|---|' \
+  '| 5 | the token is never logged | FAIL | `grep -rn TOKEN src/` hits log.ts:31 |' \
+  '| 2 | the retry backs off on 429 | PASS | `foo.test.sh` 40/0 |')"
+S_OTHER="$(mk \
+  '| # | Criterion | Verdict | Evidence |' \
+  '|---|---|---|---|' \
+  '| 2 | the retry backs off on 429 | PASS | `foo.test.sh` 40/0 |' \
+  '| 6 | the cache expires | PASS | `cache.test.sh` 3/0 |')"
+srun() { "$SCRIPT" --body-file "$SLICE" --checker-file "$1"; }
+SOUT="$(srun "$S_FAIL" 2>&1)"
+ok "a checker FAIL on worker row 5, listed first: exit 1" "$(rc_of srun "$S_FAIL")" 1
+ok "…naming criterion 5"                     "$(printf '%s' "$SOUT" | grep -c 'criterion 5')" 1
+ok "…and quoting worker row 5, not row 2"    "$(printf '%s' "$SOUT" | grep '^  worker : ' | grep -c 'never logged')" 1
+ok "checker rows 2 and 6 against worker 2 and 5: exit 2" "$(rc_of srun "$S_OTHER")" 2
+ok "…naming both number sets"                "$(srun "$S_OTHER" 2>&1 | tr -s ' \n' ' ' | grep -c 'criteria 2 5 and the checker.s are 2 6 ')" 1
+
+echo
 echo "== the checker is not the author (SCHEMA.md clause 8) =="
 ok "distinct logins clear"                  \
    "$(rc_of run "$AGREE" --checker-login qa-bot --author-login worker-bot)" 0

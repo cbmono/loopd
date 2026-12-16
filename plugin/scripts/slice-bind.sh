@@ -10,7 +10,7 @@
 # The body is the PR's (`gh pr view`), or the file. A slice that already has a PR takes a second
 # one, the replacement for a closed slice PR. Exit: 0 bound, or already bound · 1 refused (not in
 # pr:, a mapping slice-map.sh check refuses, rows that match no slice, or a pr: entry holding a
-# quote or a backslash, which its reader does not unescape) · 2 usage, an unreadable
+# quote or a backslash, which it writes verbatim and so never re-escapes) · 2 usage, an unreadable
 # mapping or body, or a write that did not land. Reads through slice-map.sh.
 set -uo pipefail
 unset CDPATH

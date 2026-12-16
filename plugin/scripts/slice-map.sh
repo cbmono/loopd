@@ -18,44 +18,17 @@
 set -uo pipefail
 unset CDPATH
 
+HERE="$(dirname "${BASH_SOURCE[0]:-$0}")"
 usage() { sed -n '6,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 op="${1:-}"; task="${2:-}"
 [ -n "$op" ] && [ -n "$task" ] || usage
 [ -f "$task" ] && [ -r "$task" ] || { echo "slice-map: cannot read $task" >&2; exit 2; }
 
-items() { # <key> -> one frontmatter list item per line (block or flow form, quotes honoured)
-  LC_ALL=C awk -v k="$1" '
-    NR == 1 { if ($0 !~ /^---[[:space:]]*$/) exit; next }
-    /^---[[:space:]]*$/ { exit }
-    /^[A-Za-z_][A-Za-z0-9_-]*:/ { on = (index($0, k ":") == 1); if (on) buf = buf substr($0, length(k) + 2) "\n"; next }
-    on { buf = buf $0 "\n" }
-    function emit(s) {
-      gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); sub(/^-([[:space:]]+|$)/, "", s)
-      gsub(/^[[:space:]]+|[[:space:]]+$/, "", s)
-      if (s != "" && s != "null" && s != "~") print s
-    }
-    END {
-      q = ""; cur = ""; d = 0; n = length(buf); flow = (buf ~ /^[ \t]*\[/)
-      for (i = 1; i <= n; i++) {
-        c = substr(buf, i, 1)
-        if (q != "") { if (c == q) q = ""; else cur = cur c; continue }
-        if (c == "\"" || c == "\047") { q = c; continue }
-        if (c == "#" && (i == 1 || substr(buf, i - 1, 1) ~ /[[:space:]]/)) {
-          while (i < n && substr(buf, i + 1, 1) != "\n") i++
-          continue
-        }
-        if (flow && c == "[") { d++; continue }
-        if (flow && c == "]") { if (--d < 0) break; continue }
-        if (c == "," && d > 0) { emit(cur); cur = ""; continue }
-        if (c == "\n") {
-          if (d <= 0 && substr(buf, i + 1) ~ /^[ \t]*-([ \t]|\n|$)/) { emit(cur); cur = "" } else cur = cur " "
-          continue
-        }
-        cur = cur c
-      }
-      if (q != "" || d != 0) { printf "slice-map: unbalanced %s in %s:\n", (q != "" ? "quote" : "brackets"), k > "/dev/stderr"; exit 2 }
-      emit(cur)
-    }' "$task"
+# One frontmatter list item per line, through the repo's one list reader. No frontmatter is no list;
+# a list fold-answers.sh cannot round-trip is exit 2, unknown.
+items() { # <key>
+  [ "$(head -n 1 "$task")" = "---" ] || return 0
+  bash "$HERE/fold-answers.sh" --list "$task" "$1" || { echo "slice-map: $1 in $task cannot be read" >&2; exit 2; }
 }
 
 ncrit() { local out; out="$(items acceptance_criteria)" || exit 2; printf '%s\n' "$out" | grep -c . ; }
