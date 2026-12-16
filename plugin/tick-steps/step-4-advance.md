@@ -106,15 +106,15 @@ Skip another owner's project: core gate 3.
      `${CLAUDE_PLUGIN_ROOT}/scripts/session-handoff.sh <task-path>`. The text goes to
      `.loopd/.handoffs/<id>.txt` (one `👉 do` row), the task gets ONE `Q<n>: do:` entry and
      a `needs handed off` note, and the session is stopped. The task keeps its status. Exit 3 — the stop did
-     not land: report it; the next tick retries and writes nothing twice. Exit 1 (a live
+     not land: report it; the next tick retries. Exit 1 (a live
      `waitingFor` prompt, or no `needs`) or 2 — change nothing. **A chore** — every `needs`
      line starts `chore:`, a step before the merge the next round does not need — prints
      `handed-off <short> <id> Q<n> chore`: the entry is `Q<n>: do: chore hand-off <id> …`,
-     the row is the same `👉 do` reminder, it holds the merge like any hand-off, and once
-     answered `--owed` prints `not-owed chore`: no round. **`stopped <short>
+     the row is the same `👉 do` reminder, it holds the merge alike and owes no round. **`stopped <short>
      already-answered Q<n>`** — the round repeated, at the same PR heads, the hand-off it
      was resumed with or the answered chore its session filed: no entry, one `needs not filed again` note, the session stopped.
      **`interrupted <short> <uuid>`** — every `needs` line is the CLI's transport error: no entry, one `round interrupted` note, the session stopped.
+     **`closed-jobs <short> <id> Q<n>`** — every line only asks for a `Q<n>` this task has answered: filed already answered, no row; `--owed` below owes its round this tick.
    - **`prompt <uuid> <why>`, any other why** — a `waitingFor` prompt, or nothing shows
      its turn ended. Never stopped by the tick: surface it as `claude attach <the UUID's
      first field>` to answer it — a `permission prompt` past
@@ -129,13 +129,13 @@ Skip another owner's project: core gate 3.
    ${CLAUDE_PLUGIN_ROOT}/scripts/session-handoff.sh --evidence <task-path>...
    ```
 
-   **`closed <id> Q<n>`** — every job is the CLI's transport error, or named a URL, each PR it named was open at filing and
-   is merged now, and each run or workflow it named has a default-branch run concluding
+   **`closed <id> Q<n>`** — every job is the CLI's transport error, or only asks for a `Q<n>` answered since, or named a URL, each PR open at filing and
+   merged now, each run or workflow with a default-branch run concluding
    `success` after the hand-off whose head contains the commit it waited on: the entry is
-   answered `closed on evidence: <urls>` with no `by`, and `--owed` below owes its round as
+   answered with no `by`, and `--owed` below owes its round as
    for a human answer. It writes no status and no merge receipt. **`open <id> <why>`** and
    **`deferred <id>`** (past 20 needing reads; next tick) write nothing to the task: the row
-   waits for the human as before. `deferred`, `open … unknown`, `pr-not-merged` and a run why
+   waits for the human. `deferred`, `open … unknown`, `pr-not-merged` and a run why
    (`no-commit`, `no-run`, `run-not-success`) leave a `step4-hold.sh` evidence mark, which
    `tick-delta.sh check` retries after 60 minutes; `closed`, every other why and a hand-off answered since clear it. **Exit 2** (a close not written) or any other non-zero: no hand-off
    is closed by what failed, and `--owed` below still runs.
@@ -149,9 +149,7 @@ Skip another owner's project: core gate 3.
    ${CLAUDE_PLUGIN_ROOT}/scripts/session-handoff.sh --owed <task-path>
    ```
 
-   **Exit 0** prints `owed <uuid> <id>`, `round: …`, `answer: <text>` and `tag: for hand-off <id>`; every delivery note below is `<verb> <uuid> ` followed by that line's text after `tag: `, copied, never composed. The latest hand-off names the
-   task's `session:`, its `Q<n>: do:` entry is answered, no `woke`/`resumed`/`dispatched … for hand-off <id>` note follows it,
-   and the session is `stopped` or `done`. **`round: dispatch <role>` means a `qa-reviewer` filed it, and a checker writes no code — never resume it: dispatch a fresh `loopd:<role>` round as step 3 spawns it, its brief carrying the answer verbatim, the `.loopd/.handoffs/<id>.txt` path and the PR's QA verdict comment URL, and write `dispatched <uuid> ` followed by the `tag:` line's text after `tag: ` under `# Notes` — or, when its id is unresolved, step 3's `spawned; session id unresolved` note, which `--owed` reads the same way.** A `fresh:` line: the fresh round below, then the same note. On `round: resume`, resume it by the three calls below with the message
+   **Exit 0** prints `owed <uuid> <id>`, `round: …`, `answer: <text>` and `tag: for hand-off <id>`; every delivery note below is `<verb> <uuid> ` followed by that line's text after `tag: `, copied, never composed. **`round: dispatch <role>` means a `qa-reviewer` filed it, and a checker writes no code — never resume it: dispatch a fresh `loopd:<role>` round as step 3 spawns it, its brief carrying the answer verbatim, the `.loopd/.handoffs/<id>.txt` path and the PR's QA verdict comment URL, and write `dispatched <uuid> ` followed by the `tag:` line's text after `tag: ` under `# Notes` — or, when its id is unresolved, step 3's `spawned; session id unresolved` note, which `--owed` reads the same way.** A `fresh:` line: the fresh round below, then the same note. On `round: resume`, resume it by the three calls below with the message
    `The human finished hand-off <id>: <text>. Carry on with this task.`, read the id back with
    `resume-id`, and write `woke <uuid> ` / `resumed <uuid> ` followed by the `tag:` line's text after `tag: ` — **the tagged note is written in place of the bare `woke`/`resumed` note the calls below write, never beside it**. That note, or the `resume launched` one
    below, is what makes the next tick answer `not-owed already-resumed`; a bare `woke`/`resumed` note does not. **Exit 1** (`not-owed <why>`, `accepted` for a QA hand-off answered exactly `done` or `accept`, `chore` for an answered chore) — nothing to send. **Exit 2** — no `* DISPATCH` role above the hand-off: unknown, change nothing. A

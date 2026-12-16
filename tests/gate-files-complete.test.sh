@@ -36,6 +36,7 @@ plugin/scripts/yolo-default.sh|decides which open questions the loop clears with
 tests/prompt-budget.test.sh|holds the prompt byte ceilings, raised only by the owner; the prompt files it budgets are not gate files, step-4-advance.md aside
 plugin/tick-steps/step-4-advance.md|the tick's merge, hold and session-stop rules, its yolo unknown-hold and the transport-interrupted stop under the standing grant (AUTONOMY.md preconditions 5-6; loopd-core task-047, D234)
 plugin/scripts/transport_error.py|imported by session-handoff.sh, handoff-evidence.py and tick-delta.sh, an import no directory expression shows; it decides which hand-off holds a merge (loopd-core task-047)
+plugin/scripts/answered_jobs.py|imported by session-handoff.sh, handoff-evidence.py and tick-delta.sh, as transport_error.py is; it decides which hand-off closes and stops holding a merge (loopd-core task-068)
 plugin/data/verbs.tsv|the verb registry: deny-destructive.sh refuses an agent each script in its hook column, and plugin/core, which no walk follows, refuses each human verb
 plugin/core/|a prefix: every core file is gated whatever imports it, because a static walk cannot see a lazy import (docs/loopd-core-adr.md)
 plugin/scripts/prompt_pending.py|imported by agent-sessions-classify.py and agent-sessions.sh prompt-stall, an import no directory expression shows (loopd-core task-042)

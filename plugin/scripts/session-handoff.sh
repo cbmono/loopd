@@ -14,7 +14,9 @@
 #                                same heads, the answered hand-off its round was resumed with or
 #                                the answered chore this session filed; `interrupted <short> <uuid>`
 #                                when every `needs` line is the CLI's transport error
-#                                (transport_error.py): no hand-off, one `round interrupted` note
+#                                (transport_error.py): no hand-off, one `round interrupted` note;
+#                                `closed-jobs <short> <id> Q<n>` when every line asks only for a `Q<n>`
+#                                the task has answered (answered_jobs.py): the entry is written answered, no `by`
 #   session-handoff.sh --busy <task-doc>
 #                             -> as a hand-off, for a round past maxBgRoundMinutes: its `needs`,
 #                                or `busy past maxBgRoundMinutes — stopped` when it has none
@@ -79,7 +81,7 @@ unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
-usage() { sed -n '7,48p' "$0" >&2; exit 2; }
+usage() { sed -n '7,50p' "$0" >&2; exit 2; }
 command -v python3 >/dev/null 2>&1 || { echo "session-handoff: python3 is required" >&2; exit 2; }
 
 task=""; tasks=(); jobs=""; owed=0; busy=0; evidence=0; prompt=0; tried=""; step=""; report=""; chrome=""; proof=""
@@ -93,7 +95,7 @@ while [ $# -gt 0 ]; do
     --human-only|--close) tried="${1#--}"; shift ;;
     --step|--report|--chrome|--evidence-text) [ $# -ge 2 ] || usage
                 case "$1" in --step) step="$2" ;; --report) report="$2" ;; --chrome) chrome="$2" ;; *) proof="$2" ;; esac; shift 2 ;;
-    -h|--help)  sed -n '3,76p' "$0"; exit 0 ;;
+    -h|--help)  sed -n '3,78p' "$0"; exit 0 ;;
     -*) usage ;;
     *) tasks+=("$1"); shift ;;
   esac
@@ -182,6 +184,8 @@ if [ "$owed" = 1 ]; then
   python3 - "$task" "$sid" "$open" "$answered" "$(fmval assignee)" "$HERE" "$status" <<'PY'
 import re, subprocess, sys
 path, sid, open_q, answered, assignee, here, status = sys.argv[1:8]
+sys.path.insert(0, here)
+from answered_jobs import resume_text
 notes, last = open(path, encoding="utf-8").read().split("\n"), None
 def fresh_held():  # the open refusal entry or the cap of a fresh round: nothing to deliver until the owner moves
     if any(" --- " not in e and re.search(r"(^| · )Q\d+: do: session unknown " + sid[:8], e) for e in open_q.splitlines()):
@@ -241,7 +245,7 @@ for e in answered.splitlines() + open_q.splitlines():
                 print("not-owed transport"); sys.exit(1)
             else:
                 rnd, fresh = "dispatch " + assignee, ""
-            print("owed %s %s" % (uuid, hid)); print("round: " + rnd); print("answer: " + ans.strip()); print("tag: for hand-off " + hid)
+            print("owed %s %s" % (uuid, hid)); print("round: " + rnd); print("answer: " + resume_text(path, hid, ans.strip())); print("tag: for hand-off " + hid)
             if fresh:
                 print("fresh: " + fresh)
             sys.exit(0)
@@ -311,6 +315,7 @@ info="$(read_needs "$row" "$rec" "$sid" "$busy")" || { echo "session-handoff: un
 read -r state hid uuid waiting live kind <<EOF
 $info
 EOF
+closed=""; closed_text=""
 needs="$(printf '%s\n' "$info" | sed -n 2p)"; jobs_of="$(printf '%s\n' "$info" | sed -n '3,$p')"
 
 stop_it() { # -> 0 the stop landed, 3 it did not
@@ -354,6 +359,7 @@ file_it() { # -> prints Q<n>
   mkdir -p "$store" && { [ -f "$store/.gitignore" ] || printf '*\n' > "$store/.gitignore"; } \
     && printf '%s\n' "$needs" > "$store/$hid.txt" && filed_prs >> "$store/$hid.txt" \
     && { [ -z "$jobs_of" ] || printf '%s\n' "$jobs_of" | sed 's/^/filed job /' >> "$store/$hid.txt"; } \
+    && { [ -z "$closed" ] || printf 'closed job %s\n' $closed >> "$store/$hid.txt"; } \
     && { [ "$busy" = 0 ] || printf 'filed by --%s\n' "$([ "$busy" = prompt ] && echo prompt || echo busy)" > "$store/$hid.by"; } || return 2
   local qn n entry tmp="$(dirname "$task")/.session-handoff.$$.md"
   # The highest number in use ANYWHERE: an `advisor: Q1:` entry and a `### Q1` heading
@@ -366,13 +372,19 @@ file_it() { # -> prints Q<n>
   [ "$kind" = chore ] && entry="$n: do: chore hand-off $hid — the agent's steps before the merge are in AWAITING.md; answer done once they are done, no round follows"
   cp -p "$task" "$tmp" || return 2
   bash "$HERE/fold-answers.sh" --add "$tmp" "$entry" >/dev/null || { rm -f "$tmp"; return 2; }
+  local in=open_questions field=""
+  [ -z "$closed" ] || field=" · closed $closed"
+  if [ -n "$closed" ] && [ -z "$jobs_of" ]; then
+    in=answered_questions; field=" · all closed $closed"
+    bash "$HERE/fold-answers.sh" --clear "$entry" "$closed_text" "$tmp" >/dev/null || { rm -f "$tmp"; return 2; }
+  fi
   local why="A role session ended its round with jobs it could not do itself; the main session tries each first"
   [ "$busy" = 1 ] && why="A role session's round ran past maxBgRoundMinutes"
   [ "$busy" = prompt ] && why="A role session waited on a permission prompt past maxPromptMinutes in two rounds"
   [ "$kind" = chore ] && why="A role session ended its round with steps before the merge it could not do itself, which its next round does not need"
-  python3 - "$tmp" "$n" "$hid" "$uuid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$AB_HANDOFFS" "$why" "$(heads_at)" "$kind" <<'PY' || { rm -f "$tmp"; return 2; }
+  python3 - "$tmp" "$n" "$hid" "$uuid" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$AB_HANDOFFS" "$why" "$(heads_at)" "$kind" "$field" <<'PY' || { rm -f "$tmp"; return 2; }
 import re, sys
-path, q, hid, uuid, now, store, why, heads, kind = sys.argv[1:10]
+path, q, hid, uuid, now, store, why, heads, kind, field = sys.argv[1:11]
 src = open(path, encoding="utf-8").read()
 end = src.find("\n---", 3) + 4
 head, lines = src[:end], src[end:].split("\n")
@@ -393,7 +405,8 @@ def append_to(heading, add):
     while e > at + 1 and not lines[e - 1].strip():
         e -= 1
     lines[e:e] = add
-append_to("## Question details", ["", "### " + q,
+if not field.startswith(" · all "):
+    append_to("## Question details", ["", "### " + q,
     "Recommendation: done",
     "Options:",
     "1. done",
@@ -402,12 +415,12 @@ append_to("## Question details", ["", "### " + q,
     "- Depth 2: The jobs are in AWAITING.md; the full text is `%s/%s.txt` on the clone that filed it, and `claude logs %s` shows the session." % (store, hid, uuid.split("-")[0]),
     "- Depth 3: Answer `done` once they are done: no round follows, and the merge waits until then." if kind == "chore" else
     "- Depth 3: Your answer is the resumed session's next message — `done`, or anything it should know first."])
-append_to("# Notes", ["* %s needs handed off %s · hand-off %s · %s%s · session stopped by the tick · heads %s" % (now, uuid, hid, q, " · chore" if kind == "chore" else "", heads)])
+append_to("# Notes", ["* %s needs handed off %s · hand-off %s · %s%s · session stopped by the tick · heads %s" % (now, uuid, hid, q, " · chore" if kind == "chore" else field, heads)])
 out = head + "\n".join(lines)
 open(path, "w", encoding="utf-8").write(out if out.endswith("\n") else out + "\n")
 PY
   # Read it back before it replaces the task: the entry once, the note once.
-  [ "$(bash "$HERE/fold-answers.sh" --list "$tmp" open_questions 2>/dev/null | grep -cF "hand-off $hid ")" = 1 ] \
+  [ "$(bash "$HERE/fold-answers.sh" --list "$tmp" "$in" 2>/dev/null | grep -cF "hand-off $hid ")" = 1 ] \
     && [ "$(grep -cF "· hand-off $hid ·" "$tmp")" = 1 ] && mv -f "$tmp" "$task" || { rm -f "$tmp"; return 2; }
   printf '%s' "$n"
 }
@@ -527,7 +540,13 @@ if [ "$busy" != 1 ] && again="$(answered_again)"; then
   stop_it || exit 3
   echo "stopped $short already-answered $aq"; exit 0
 fi
+if [ "$busy" = 0 ] && [ "$kind" = - ] && ! grep -qF "· hand-off $hid ·" "$task" \
+   && plan="$(python3 "$HERE/answered_jobs.py" "$task" "$uuid" "$hid" <<<"$jobs_of" 2>/dev/null)"; then
+  closed="$(sed -n 1p <<<"$plan")"; closed_text="$(sed -n 2p <<<"$plan")"
+  jobs_of="$(sed -n '3,$p' <<<"$plan")"; needs="$(tr '\n' ' ' <<<"$jobs_of" | sed 's/ *$//')"
+fi
 handoff || exit 2
 stop_it || exit 3
+grep -qF "· hand-off $hid · $q · all closed " "$task" && { echo "closed-jobs $short $hid $q"; exit 0; }
 [ "$kind" = chore ] && q="$q chore"
 echo "handed-off $short $hid $q"

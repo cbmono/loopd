@@ -196,6 +196,17 @@ ok "…--evidence leaves it open"                              "$(tev)" "open $T
 ok "…and its do row stays until the owner answers"           "$(gaw)" 1
 txo "$ENF"; rm -f "$G/$AB_HANDOFFS/$TX.txt"
 ok "no stored text on this clone: check owes no close"       "$(gdig | grep -c '^transport close owed')" 0
+aqo() { # <answered_questions entry, or nothing> — an open hand-off whose only job is "answer Q5"
+  gtask t in-review "kind: build\nsession: $SH4\nassignee: software-engineer\nopen_questions: [ \"$TQ\" ]\nanswered_questions: [ ${1:+\"$1\"} ]\n" "$GU" \
+    "\n# Notes\n\n* DISPATCH 2026-12-05T09:00:00Z · software-engineer · round 1\n* 2026-12-05T10:00:00Z needs handed off $SH4 · hand-off $TX · Q1 · session stopped by the tick · heads merged\n"
+  printf 'answer Q5\nfiled job answer Q5\n' > "$G/$AB_HANDOFFS/$TX.txt"; gc "aqo-$RANDOM"; gtick
+}
+aqo ""
+ok "a hand-off asking for an unanswered Q5: check owes no close" "$(gdig | grep -c '^answered close owed')" 0
+aqo "2026-12-05T11:00:00Z by jane · Q5: which region? --- eu"
+ok "Q5 answered: check names the close and step 4" \
+   "$(hck):$(gs 4)" "DELTA: answered close owed projects/g/tasks/t.md — a hand-off that only asks for an answered question; step 4's --evidence closes it.:1"
+ok "…--evidence closes it, and then its round is owed"      "$(tev):$(gdig | grep -c '^answered close owed'):$(gdig | grep -c '^resume owed')" "closed $TX Q1:0:1"
 gtask t in-review "kind: build\n" "$GU"; rm -f "$G/$AB_HANDOFFS/$TX.txt" "$AWG"; gpr; gc txo-reset
 
 echo "== the tick's own comment: keyed by the id its POST returned, never by login =="

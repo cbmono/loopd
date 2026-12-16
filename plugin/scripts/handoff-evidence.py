@@ -3,7 +3,7 @@ job (each `filed job` line) names a URL and every URL has evidence: a PR open at
 `filed pr` record) and MERGED now, or a workflow's run on this repo's default branch, not from
 a pull request, concluding `success` after the hand-off's stamp whose head contains the commit
 the hand-off waited on; or one whose every `filed job` line is the CLI's transport error
-(transport_error.py), with no read. Anything else, or any failed read, keeps it open and writes nothing.
+(transport_error.py), or asks only for a `Q<n>` answered since (answered_jobs.py), with no read. Anything else, or any failed read, keeps it open and writes nothing.
 10 URLs per hand-off, 20 needing reads per call; one batched PR read (pr-states.sh); run reads
 share one 10 s budget. Exit 0 · 2 a close that could not be written.
 Reasoning: docs/pm-design.md#step-4. Verified by tests/session-handoff.test.sh."""
@@ -15,6 +15,7 @@ import sys
 import time
 from urllib.parse import quote
 
+import answered_jobs
 from transport_error import transport_only
 
 CAP, MAX_URLS, MAX_HANDOFFS = 10, 10, 20
@@ -118,6 +119,9 @@ def assess(task, root, src, entry, q, hid):
     jobs = [l[len("filed job "):] for l in lines[1:] if l.startswith("filed job ")]
     if transport_only(jobs):
         return {"task": task, "root": root, "entry": entry, "q": q, "hid": hid, "transport": True}, None
+    answers = answered_jobs.stored(task, os.path.join(root, store_rel), hid)
+    if answers:
+        return {"task": task, "root": root, "entry": entry, "q": q, "hid": hid, "answers": answers}, None
     for l in lines[1:]:
         f = l.split()
         if len(f) == 6 and f[:2] == ["filed", "pr"]:
@@ -150,12 +154,25 @@ def close(h, note):
     return 0
 
 
+def close_answered(h):
+    """Closed, its text is stored as a filing that closed every job stores it: a repeat then files."""
+    if close(h, answered_jobs.text(h["answers"])):
+        return 1
+    path = os.path.join(h["root"], store_rel, h["hid"] + ".txt")
+    kept = [l for l in open(path, encoding="utf-8").read().split("\n") if l.startswith("closed job ")]
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.write("\n".join([""] + kept + ["closed job " + q for q in h["answers"]]) + "\n")
+    return 0
+
+
 def main():
     pending, failed = [], 0
     for args in handoffs():
         h, why = assess(*args)
         if h and h.get("transport"):
             failed |= close(h, "closed: transport error, no owner job")
+        elif h and h.get("answers"):
+            failed |= close_answered(h)
         elif h and len(pending) >= MAX_HANDOFFS:
             print("deferred %s" % args[5])
         elif h:

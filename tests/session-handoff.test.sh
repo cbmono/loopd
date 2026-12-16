@@ -703,6 +703,133 @@ ok "…and the standing grant names the stop, in step 4 and the seed" \
    "$(cnt "$S4" "lists the human's jobs or only the CLI's transport error, is the tick's"):$(cnt "$REPO/plugin/seed/CLAUDE.md" 'or found only a transport error')" 1:1
 printf '%s\n' "$CFG0" > "$B/instance.config.json"; rm -f "$TT" "$TT.bak"; all_blocked
 
+echo "== a job that only asks for an answered Q<n>: closed at filing, owed in the same tick (loopd-core task-068) =="
+QT="$T/task-100-asks.md"; QN=0
+QA6='2026-12-15T11:00:00Z · Q6: advisor: which bound? --- yolo default: D93'
+asks() { # <needs> [<answered, comma-separated quoted>] [<open>] [<status>] [<role>] — a blocked U9 round on the task
+  local a="${2:-}"
+  mk "$QT" "${4:-in-progress}" "$U9" "${3:-[ ]}"
+  A="[ ${a:-\"$QA6\"} ]" python3 - "$QT" <<'PY'
+import os, sys
+p = sys.argv[1]; s = open(p).read()
+open(p, "w").write(s.replace("\n---\n", "\nassignee: software-engineer\npr: [ https://github.com/octo/demo/pull/846 ]\nanswered_questions: %s\n---\n" % os.environ["A"], 1))
+PY
+  [ "${5:-}" = none ] || printf "$DISP" "${5:-software-engineer}" >> "$QT"
+  QN=$((QN + 1)); job "$U9" "$1"; solo blocked "$((1791558100000 + QN))"
+}
+opens() { bash "$FOLD" --list "$QT" open_questions | grep -c ': do: '; }
+verb() { one "$QT" | cut -d' ' -f1; }
+owed() { ( cd "$B" && bash "$SH" --owed "$QT" 2>/dev/null ) | sed -n '2,3p' | paste -sd'|' -; }
+deliver() { printf '* 2026-12-15T12:00:00Z woke %s for hand-off %s\n' "$U9" "$(id_of "$QT")" >> "$QT"; }
+
+asks 'Answer Q6 in task-100'; : > "$TMP/calls"
+OUT="$(one "$QT")"; IDQ="$(id_of "$QT")"
+ok "a yolo-defaulted Q6: closed, not handed off" "$OUT" "closed-jobs e9e9e9e9 $IDQ Q7 rc=0"
+ok "…no open do: entry" "$(opens)" 0
+ok "…the entry written answered, with no by" "$(bash "$FOLD" --list "$QT" answered_questions | grep -cE "^[0-9T:-]+Z · Q7: do: finish the agent's hand-off $IDQ .* --- Q6: yolo default: D93\$")" 1
+ok "…one needs handed off note" "$(grep -c "needs handed off $U9 · hand-off $IDQ · Q7 · all closed Q6 · session stopped by the tick · heads unknown$" "$QT")" 1
+render
+ok "…no owner row" "$(grep -c 'task-100-asks' "$AWF")" 0
+ok "…and the session stopped" "$(cnt "$TMP/calls" "stop e9e9e9e9")" 1
+ok "…owed at once: resume, with the answer on one line" "$(owed)" "round: resume|answer: Q6: yolo default: D93"
+ok "…and no merge hold from it" "$(bash "$REPO/plugin/scripts/merge-hold.sh" check "$QT" --head "$HH" --instance "$B" 2>/dev/null | grep -c 'hand-off open')" 0
+deliver
+ok "…once delivered, not owed again" "$(one --owed "$QT")" "not-owed already-resumed rc=1"
+solo blocked 1791558200000
+ok "the resumed round asks for it again: filed for the owner" "$(one "$QT" | cut -d' ' -f1,4-)" "handed-off Q8 rc=0"
+ok "…and --evidence leaves that one to the owner" "$(evs "$QT")" "open $(id_of "$QT") no-url rc=0"
+asks 'answer Q6'
+ok "a stop that does not land: exit 3" "$(STUB_STUCK=1 one "$QT")" "rc=3"
+ok "…the retry prints the same verb and writes nothing twice" "$(verb):$(grep -c 'needs handed off' "$QT"):$(bash "$FOLD" --list "$QT" answered_questions | grep -c ': do: ')" "closed-jobs:1:1"
+FORK=f0f0f0f0-0000-4000-8000-0000000000f0
+asks 'answer Q6'; one "$QT" >/dev/null
+printf '* 2026-12-15T12:00:00Z resumed %s for hand-off %s\n' "$FORK" "$(id_of "$QT")" >> "$QT"
+sed -i.bak "s/^session: .*/session: $FORK/" "$QT"; job "$FORK" 'answer Q6'
+printf '[{"id":"f0f0f0f0","sessionId":"%s","kind":"background","state":"blocked","startedAt":1791558300000}]\n' "$FORK" > "$TMP/agents.json"
+ok "a resume that forked is the same session: its repeat is filed" "$(verb)" handed-off
+
+echo "== …the observed line closes, and so do these shapes =="
+QA3='2026-12-15T21:20:06Z by cbmono · Q3: Accept the task doc? --- yes: accept the task doc'
+L846='Q3: accept the task doc as the home for the criteria-4/6 tables, then merge PR #846'
+asks "$L846" "\"$QA3\""; RC0="$(ls -A "$B/.loopd" | grep -c receipt)"
+ok "Q3 …, then merge PR #846 of this task: closed" "$(verb)" closed-jobs
+ok "…owed with Q3's answer" "$(owed)" "round: resume|answer: Q3: yes: accept the task doc"
+render
+ok "…no merge row and no receipt from this path" "$(grep -c 'task-100-asks' "$AWF"):$(ls -A "$B/.loopd" | grep -c receipt)" "0:$RC0"
+for l in 'Q6: which bound?' 'answer Q6.' 'answer Q6 in demo/task-100' 'Answer Q3 and Q6 in task-100-asks.md: the two bounds' 'answer Q6, then merge PR #846'; do
+  asks "$l" "\"$QA3\", \"$QA6\""; ok "closes: $l" "$(verb)" closed-jobs
+done
+asks $'answer Q6\nanswer Q3' "\"$QA3\", \"$QA6\""; one "$QT" >/dev/null
+ok "two closed jobs: both answers on one line" "$(owed)" "round: resume|answer: Q6: yolo default: D93 · Q3: yes: accept the task doc"
+
+echo "== …and every other line is filed as today =="
+files() { # <what> <needs> [<answered>] [<open>] [<status>] [<role>]
+  asks "${@:2}"; ok "files: $1" "$(verb):$(opens)" handed-off:1
+}
+files "Q6 named in passing"                 'tell us whether Q6 still holds'
+files "no colon after a leading Q6"         'Q6 needs a yes'
+files "a list bullet before it"             '- answer Q6'
+files "another task's Q6"                   'answer Q6 in task-020'
+files "another project's task of this number" 'answer Q6 in other/task-100'
+files "another task named later on the line" 'Q6: the bound task-020 uses'
+files "…or spelled as words"                'Q6: the bound task 20 uses'
+files "a Q<n> nobody asked"                 'answer Q9'
+files "one answered and one not"            'answer Q6 and Q9'
+files "a second Q<n> in the text, unanswered" 'Q6: the same bound as Q9'
+files "an answered do: entry"               'answer Q6' '"2026-12-15T11:00:00Z · Q6: do: rotate the key --- done"'
+files "a do: entry closed on evidence"      'answer Q6' '"2026-12-15T11:00:00Z · Q6: do: finish the agent'"'"'s hand-off e9e9e9e9-000000bb — x --- closed on evidence: https://github.com/octo/demo/pull/7"'
+files "Q6 answered before and asked again"  'answer Q6' "\"$QA6\", \"2026-12-15T11:30:00Z · Q6: which limit? --- 5\""
+files "a merge of a PR that is not this task's" 'answer Q6, then merge PR #847'
+files "a merge with a condition"            'answer Q6, then merge PR #846 once CI is green'
+for c in ', rotate the key' '; rotate the key' ' and rotate the key' ', then rotate the key' '. Rotate the key' ' — rotate the key' ' (rotate the key)' ' by rotating the key'; do
+  files "a trailing clause:$c"              "answer Q6$c"
+done
+files "…after the colon form too"           'Q6: 25 ms. Then rotate the key'
+files "…a merge hidden in the text"         'Q6: merge PR #999'
+files "no role to send the round to"        'answer Q6' '' '' '' none
+ok "…with today's entry, note and stored text" \
+   "$(bash "$FOLD" --list "$QT" open_questions | grep -c "^Q7: do: finish the agent's hand-off $(id_of "$QT") — its jobs are in AWAITING.md; answer done, or with what its next round should know$"):$(grep -c ' · Q7 · session stopped by the tick · heads unknown$' "$QT"):$(paste -sd'|' - < "$HO/$(id_of "$QT").txt")" \
+   "1:1:answer Q6|filed job answer Q6"
+asks 'chore: answer Q6'
+ok "files: a chore: line" "$(one "$QT" | cut -d' ' -f1,4-):$(opens)" "handed-off Q7 chore rc=0:1"
+for s in done cancelled; do
+  asks 'answer Q6' '' '' "$s"; ok "files: a $s task" "$(verb):$(opens)" stopped:1
+done
+asks 'answer Q6'; solo working 1791558400000
+ok "files: --busy" "$(one --busy "$QT" | cut -d' ' -f1):$(opens)" handed-off:1
+ok "…which --evidence never closes by its Q<n>" "$(evs "$QT")" "open $(id_of "$QT") no-url rc=0"
+ok "--prompt never reaches the close" "$(awk '/^if \[ "\$prompt" = 1 \]; then/ { p = NR } /answered_jobs.py" "\$task"/ { c = NR } END { print (p && c > p) }' "$SH")" 1
+
+echo "== …a mixed hand-off: the open jobs filed, the closed answers ride along =="
+MX=$'Answer Q6 in task-100\nrotate the prod API key\n  revoke the old one'
+asks "$MX"; IDX="$(python3 -c 'import hashlib, sys; print("e9e9e9e9-" + hashlib.sha256("\n".join(sys.argv[1:]).encode()).hexdigest()[:8])' "$U9" "$((1791558100000 + QN))" 'Answer Q6 in task-100 rotate the prod API key revoke the old one')"
+ok "handed off, the id over the full text" "$(one "$QT")" "handed-off e9e9e9e9 $IDX Q7 rc=0"
+ok "…the store holds the open jobs, then closed job Q6" "$(paste -sd'|' - < "$HO/$IDX.txt")" \
+   "rotate the prod API key revoke the old one|filed job rotate the prod API key|filed job revoke the old one|closed job Q6"
+render
+ok "…the row shows the open jobs only" "$(grep -c 'task-100-asks.*rotate the prod API key' "$AWF"):$(grep -c 'task-100-asks.*Answer Q6' "$AWF")" 1:0
+ok "…unanswered: not owed" "$(one --owed "$QT")" "not-owed unanswered rc=1"
+( cd "$B" && bash "$ANS" --instance "$B" "$QT" Q7 --text 'done, both' ) >/dev/null 2>&1
+ok "…answered: the closed answer is appended" "$(owed)" "round: resume|answer: done, both · Q6: yolo default: D93"
+mv "$HO/$IDX.txt" "$TMP/moved.txt"
+ok "…on a clone without the stored text too" "$(owed)" "round: resume|answer: done, both · Q6: yolo default: D93"
+
+echo "== …a job asking for an open Q<n>: filed, then owed once that Q<n> is answered =="
+asks 'answer Q8' '' '[ "Q8: which region?" ]'
+ok "an open Q8: filed as today" "$(verb):$(opens)" handed-off:1
+IDO="$(id_of "$QT")"
+ok "…--evidence leaves it while Q8 is open" "$(evs "$QT"):$(one --owed "$QT")" "open $IDO no-url rc=0:not-owed unanswered rc=1"
+( cd "$B" && bash "$ANS" --instance "$B" "$QT" Q8 --text 'eu-central-1' ) >/dev/null 2>&1
+ok "Q8 answered: the next --evidence closes it, no done from the owner" "$(evs "$QT"):$(opens)" "closed $IDO Q9 rc=0:0"
+ok "…with no by" "$(bash "$FOLD" --list "$QT" answered_questions | grep -cE "^[0-9T:-]+Z · Q9: do: .* --- Q8: eu-central-1\$")" 1
+ok "…and the round is owed" "$(owed)" "round: resume|answer: Q8: eu-central-1"
+deliver; solo blocked 1791558500000
+ok "…the same job again: filed for the owner, and not closed again" "$(verb):$(evs "$QT"):$(opens)" "handed-off:open $(id_of "$QT") no-url rc=0:1"
+asks $'answer Q8\nrotate the key' '' '[ "Q8: which region?" ]'; one "$QT" >/dev/null
+( cd "$B" && bash "$ANS" --instance "$B" "$QT" Q8 --text 'eu-central-1' ) >/dev/null 2>&1
+ok "one job of two answered: still the owner's" "$(evs "$QT"):$(opens)" "open $(id_of "$QT") no-url rc=0:1"
+mv "$QT" "$TMP/asks-done.md"; all_blocked
+
 echo "== not its case, and unknown =="
 : > "$TMP/calls"
 ok "blocked with no needs" "$(one "$T/task-031-none.md")" "not-handed-off no-needs rc=1"
@@ -724,6 +851,7 @@ ok "step 5 stops a done task's session through it" "$(cnt "$S5" 'scripts/session
 ok "…filing a pending needs first" "$(cnt "$S5" '**A `needs` it still holds is filed first**')" 1
 ok "step 4 describes the chore row" "$(cnt "$S4" 'the row is the same `👉 do` reminder')" 1
 ok "…and the already-answered line" "$(cnt "$S4" 'already-answered Q<n>`**')" 1
+ok "…and the closed-jobs line" "$(cnt "$S4" '**`closed-jobs <short> <id> Q<n>`**')" 1
 for f in plugin/agents/software-engineer.md plugin/agents/devops-engineer.md plugin/agents/qa-reviewer.md \
          plugin/seed/CONVENTIONS.md plugin/seed/conventions/rounds.md; do
   ok "$f names the chore: marker" "$(grep -q '`chore:`' "$REPO/$f" && echo yes)" yes
