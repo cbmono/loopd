@@ -133,8 +133,9 @@ wait. The worker reads no network itself; it starts `${CLAUDE_PLUGIN_ROOT}/scrip
 a lock of its own, which reads every `in-review` task's PRs from GitHub in one call (10 s cap) at
 most once per 5 minutes per clone and re-renders `AWAITING.md` (NEEDS YOU's rows) without a merge
 row whose every PR reads `MERGED`; any failed read keeps every row. Other rows are still rebuilt
-by the tick, an answer, an unblock or a promote. NEEDS YOU's heading prints the snapshot's
-`awaiting_refreshed_at`, the last tick's render, as an age.
+by the tick, an answer, an unblock, a promote or a Projects-view Refresh. NEEDS YOU's heading prints
+the newer of the snapshot's `awaiting_refreshed_at`, the last tick's render, and `awaiting_updated_at`,
+the last out-of-tick render, as an age.
 
 No operator button has a hotkey: the kit draws a Button's `hotkey` as an `a:` hint before
 its label (owner, 2026-11-11: no hints), so each is pressed, never keyed.
@@ -142,7 +143,7 @@ its label (owner, 2026-11-11: no hints), so each is pressed, never keyed.
 | Button | Does |
 |---|---|
 | **Answer Questions** | `$.command.run({ command: 'loopd:answer' })` — runs `/loopd:answer` once in **this** session, as if you had typed it. The engine queues a plugin's command run until the session is idle, so this is idle-only by contract. (Not `$.prompt.submit`: the host refuses a prompt text that begins with `/`, measured on 2.1.293.) A refused run is drawn on the info line as `answer refused: <reason>`, never swallowed. **It is the human pressing a key at their own prompt, not automation**: nothing here runs on a timer, and no message goes to another session. One press, one queued run; a second press while one is queued is ignored and the info line says `answer queued`. |
-| **Refresh** | re-read the snapshot and `counts.json` now — and `METRICS.json` while the Metrics view is shown — mtime or not; it runs nothing. In the Metrics view it also writes one plugin-store record, `loopd.metrics.refresh.<bundle root>` = `{ sessionId, at }` (`at` in whole UTC seconds, the newest press winning; no session id, no record and a line saying so), which `refresh-state.sh` serves with one `metrics.sh` run (`docs/metrics.md` → "When it is written"). The snapshot is rewritten by each tick, `/loopd:board`, `hooks/refresh-state.sh` after any session's turn on the bundle, and — right after their commit — `answer.sh`, `unblock.sh`, `new-project-file.sh` and the `new-project`, `close-project` and `handoff` skills, so an in-session change needs no tick to show here. |
+| **Refresh** | re-read the snapshot and `counts.json` now — and `METRICS.json` while the Metrics view is shown — mtime or not; it runs nothing. In the Metrics view it also writes one plugin-store record, `loopd.metrics.refresh.<bundle root>` = `{ sessionId, at }` (`at` in whole UTC seconds, the newest press winning; no session id, no record and a line saying so), which `refresh-state.sh` serves with one `metrics.sh` run (`docs/metrics.md` → "When it is written"). In the Projects view it writes `loopd.awaiting.refresh.<bundle root>` = `{ sessionId, at }` the same way, which `refresh-state.sh` serves once with `refresh-merged.sh --force`: a `--carry` render of `AWAITING.md` and the snapshot, the PR read still at most once per 5 minutes, refused while a tick holds the lock. The line under the buttons says `refresh requested`, then nothing once served (NEEDS YOU reads `refreshed just now`), `refresh: a tick holds the lock — the tick rebuilds the queue`, or `refresh failed: <reason>` with the last block kept; with the queue off or no `AWAITING.md`, `refresh: the queue is off` and no record. Simple mode and the Metrics view request no rebuild. The snapshot is rewritten by each tick, `/loopd:board`, `hooks/refresh-state.sh` after any session's turn on the bundle, and — right after their commit — `answer.sh`, `unblock.sh`, `new-project-file.sh` and the `new-project`, `close-project` and `handoff` skills, so an in-session change needs no tick to show here. |
 | **Close Pane** | `$.ui.close({ id: 'loopd-board' })`, the path `/pane close` takes; the poll stops. |
 | **Projects**, **Metrics** | switch the view; it runs nothing and reads only what the view draws. `simple` mode has neither |
 | a PROJECTS name | `$.ui.copy({ text, surface })` — the pane's **one outward action**: the slug, the snapshot's `slug`, onto the clipboard of the surface the press came from, so you can paste it into the session with your reply. A slug that is not a folder-name shape (empty, `/`, `..`, whitespace) is never copied. |
@@ -276,7 +277,7 @@ of the two it chose. Every path literal the module spells is in this table; `tes
 quoted glob. The `.loopd/SNAPSHOT.json`, `.loopd/counts.json`, `.loopd/METRICS.json`, `.loopd/.metrics-run`, `.loopd/.answer-later` and
 `.loopd/.new-project/form.json` spellings are `AB_SNAPSHOT`, `AB_COUNTS`, `AB_METRICS`, `AB_METRICS_RUN`, `AB_ANSWER_LATER` and
 `AB_NEW_PROJECT_FORM` in `plugin/scripts/bundle-paths.sh`; `.loopd/AWAITING.md` is `AB_AWAITING` there and
-`.loopd/AWAITING.json` is the file `build-awaiting.sh` writes beside it; `.git`, `commondir` and `loopd-bundle`
+`.loopd/AWAITING.json` is the file `build-awaiting.sh` writes beside it; `.loopd/.merged-read` is `AB_MERGED_READ`; `.git`, `commondir` and `loopd-bundle`
 are git's and `link-repos.sh`'s. Outside the filesystem the pane reads one value: the selected
 theme's name, off `$.settings.read()` at each draw, to pick its colour set.
 
@@ -291,6 +292,8 @@ theme's name, off `$.settings.read()` at each draw, to pick its colour set.
 | `.loopd/.metrics-run/lock` | pane (`operator`) | `stat` every poll while the Metrics view is shown; never read or listed | the directory a `metrics.sh` run holds. Present with an mtime under 10 minutes old ⇒ *computing…*; absent or older ⇒ no run in flight |
 | `.loopd/.metrics-run/served` | pane (`operator`) | after a Refresh in the Metrics view, until a `METRICS.json` at least as new is read: `stat` every poll, `read` when the mtime moved | the request `refresh-state.sh` last served, one timestamp. Not this pane's ⇒ *refresh requested*; this pane's ⇒ *computing…* |
 | `.loopd/.metrics-run/failed` | pane (`operator`) | while the Metrics view shows no `METRICS.json` and no live lock: `stat` every poll, `read` when the mtime moved | the session hook's failure marker, `exit <n> close <tick>`: only `<n>`, up to three digits, is drawn. Absent or another shape ⇒ *not computed yet* |
+| `.loopd/.merged-read/served` | pane (`operator`) | after a Refresh in the Projects view, until it is served or failed: `stat` every poll, `read` when the mtime moved | the request `refresh-merged.sh --force` served, one timestamp, written once a newer `AWAITING.json` exists. This pane's ⇒ the request line goes and NEEDS YOU redraws from the new file; anything else ⇒ *refresh requested* |
+| `.loopd/.merged-read/failed` | pane (`operator`) | as `served` | `<at> <reason>`, the forced render that did not serve this pane's request: `tick` ⇒ *refresh: a tick holds the lock — the tick rebuilds the queue*, anything else ⇒ *refresh failed: <reason>*, kept until a newer `AWAITING.json` is read, and the last NEEDS YOU block with it |
 | `.loopd/seed-base/VERSION` | pane (`operator`) | `read` on open and Refresh, and on the Metrics view's first read of a bundle | the version `/loopd:init` last stamped (`$AB_DIR/seed-base/VERSION`), shown as the header's `v<version>` when counts.json carries no `plugin_version` — a mod cannot read the plugin's own `VERSION`, so that one arrives through counts.json. Absent or not `x.y.z` ⇒ left out |
 | `projects/*/project.md` | pane (`simple`) | `list`, `read` | `title`, `status`, `autonomy` and `timestamp` |
 | `projects/*/tasks/*.md` | pane (`simple`) | `list`, `read` | `title`, `status`, `timestamp`, `stall_count`, `open_questions` and the `### Q<n>` blocks. Listed every poll, read when an mtime moved. A list it cannot parse is drawn as *could not read*, never guessed |
@@ -329,7 +332,7 @@ Claude Code keeps one JSON file per plugin under
 (`<plugin name>_inline-<hash>.json` for a `--plugin-dir` load), a flat object of key → value;
 this plugin's file is `loopd_loopd-….json` once it has written, and `plugin/scripts/session-usage.sh`
 reads it by that glob. One `loopd.usage.*` record per session, one `loopd.pm.*` record per
-bundle, one `loopd.metrics.refresh.*` record per bundle and one `loopd.signal.*` record per role session, a few hundred bytes each; the 4 MiB
+bundle, one `loopd.metrics.refresh.*` and one `loopd.awaiting.refresh.*` record per bundle and one `loopd.signal.*` record per role session, a few hundred bytes each; the 4 MiB
 store limit is the vendor's and nothing here prunes.
 
 ## Tested with

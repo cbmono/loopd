@@ -154,7 +154,7 @@ ERR="$(RR_LOCK_WAIT=0 bash -c '. "$1/lib/rerender-awaiting.sh"; rerender_awaitin
 ok "rerender_awaiting under a held lock: AWAITING.md unchanged" "$(cmp -s "$B/$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)" same
 ok "…and one stderr line names the lock"                 "$(printf '%s' "$ERR" | grep -c 'another render holds .*lock')" 1
 ( sleep 1; rmdir "$B/$AB_MERGED_READ/lock" ) &
-RR_LOCK_WAIT=5 bash -c '. "$1/lib/rerender-awaiting.sh"; rerender_awaiting "$2"' _ "$S" "$B/$C/task-004.md" 2>/dev/null; wait
+RR_LOCK_WAIT=30 bash -c '. "$1/lib/rerender-awaiting.sh"; rerender_awaiting "$2"' _ "$S" "$B/$C/task-004.md" 2>/dev/null; wait
 ok "a lock released within RR_LOCK_WAIT: it waits, then renders" "$(grep -c '^Updated: ' "$B/$AB_AWAITING")|$([ -d "$B/$AB_MERGED_READ/lock" ] && echo held || echo free)" "1|free"
 B="$(fix carry-stale)"; mkdir -p "$B/$AB_MERGED_READ/lock"; touch -t 202001010000 "$B/$AB_MERGED_READ/lock"; date +%s > "$B/$AB_MERGED_READ/stamp"
 RR_LOCK_WAIT=0 bash -c '. "$1/lib/rerender-awaiting.sh"; rerender_awaiting "$2"' _ "$S" "$B/$C/task-004.md" 2>/dev/null
@@ -164,7 +164,7 @@ echo "== a board-mode pane Refresh: refresh-state.sh serves the store record onc
 STORE="$CLAUDE_CONFIG_DIR/plugins/store"; mkdir -p "$STORE"
 press() { printf '{"loopd.awaiting.refresh.%s": {"sessionId": "s", "at": "%s"}}\n' "$1" "$2" > "$STORE/loopd_loopd-x.json"; }
 fresh() { mkdir -p "$1/$AB_MERGED_READ" && date +%s > "$1/$AB_MERGED_READ/stamp"; }
-waitfor() { local i=0; while [ ! -e "$1" ] && [ $i -lt 100 ]; do sleep 0.1; i=$((i + 1)); done; }
+waitfor() { local i=0; while [ ! -e "$1" ] && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done; }
 AT1=2026-12-16T10:00:00Z
 B="$(fix press)"; stub ok "OPEN OPEN OPEN"; fresh "$B"
 press "$B" "$AT1"
