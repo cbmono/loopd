@@ -509,8 +509,10 @@ function readDispatch(text: unknown, m: number): Dispatch {
     if (i > 0) f[kv.slice(0, i)] = kv.slice(i + 1)
   }
   const g = /^(\d{1,4})([mh]?)$/.exec(f.gap ?? '')
+  const hours = g !== null && g[2] === 'h'
+  const gapMs = g ? parseInt(g[1]!, 10) * (hours ? 3600000 : 60000) : NaN
   const [lock = '', at = ''] = (f.lock ?? '').split('@')
-  return { mtimeMs: m, gap: g ? g[0] : '', gapMs: g ? parseInt(g[1]!, 10) * (g[2] === 'h' ? 3600000 : 60000) : NaN,
+  return { mtimeMs: m, gap: g ? g[0] : '', gapMs,
     last: isoMs(f.last ?? ''), stage: clean(f.stage ?? ''), lock: clean(lock), since: isoMs(at) }
 }
 async function refreshDispatch($: any, root: string): Promise<void> {
@@ -525,15 +527,14 @@ async function refreshDispatch($: any, root: string): Promise<void> {
   dispatch = m < 0 ? NO_DISPATCH : readDispatch(text, typeof text === 'string' ? m : -2)
 }
 const hhmm = (ms: number) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') }
-// Running is the last pass within twice the gap; a clock that cannot be read never calls the loop stopped.
-// Simple mode draws no tick suffix: it names no operator machinery.
 function footer(now: number): string {
   const d = dispatch
   if (!dispatchRoot) return ''
   if (d.mtimeMs === -1) return 'Dispatch: never started · ' + DISPATCH_CMD
   if (!isFinite(d.last) || !d.gap) return 'Dispatch: record unreadable · ' + DISPATCH_CMD
   const tick = MODE === 'simple' ? '' : d.lock === 'held' ? ' · tick running' + (isFinite(d.since) ? ' since ' + hhmm(d.since) : '') : d.lock === 'blocked' ? ' · tick blocked' : ''
-  if (d.stage === 'stopped' || now - d.last > 2 * d.gapMs) return 'Dispatch: stopped — no pass since ' + hhmm(d.last) + ' (gap ' + d.gap + ') · ' + DISPATCH_CMD + tick
+  const overdue = now - d.last > 2 * d.gapMs
+  if (d.stage === 'stopped' || overdue) return 'Dispatch: stopped — no pass since ' + hhmm(d.last) + ' (gap ' + d.gap + ') · ' + DISPATCH_CMD + tick
   return 'Dispatch: every ' + d.gap + ' · ' + (d.stage === 'started' ? 'started ' : 'last pass ') + hhmm(d.last) + ' · next ~' + hhmm(d.last + d.gapMs) + tick
 }
 

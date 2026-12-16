@@ -188,7 +188,6 @@ const cols = (s: string) => Array.from(s).length
 const AWAITING_MD = CWD + '/.loopd/AWAITING.md'
 const AWAITING_JSON = CWD + '/.loopd/AWAITING.json'
 const ROWS_HINT = '   /loopd:whats-up prints the rows'
-// The dispatch footer above the buttons when the bundle has no dispatch-state record.
 const NEVER = 'Dispatch: never started · /loopd:dispatch'
 // The banner's mark, the brand line cut to the width beside row 2, the rule to the edge beside row 3.
 const LOGO = ['   ▄▄▄▄', '◀━▐    ▌', '  ▝▄▄▄▄▘'] as const
@@ -3794,7 +3793,6 @@ test('GROUND: a light /theme puts the Metrics band on the muted tint under the t
 })
 
 // ---------------------------------------------------------------- the dispatch footer
-// dispatch-pass.sh's record, AB_TICK_COST/dispatch-state; HH:MM is the pane's local time.
 const DISPATCH_STATE = CWD + '/.loopd/.tick-cost/dispatch-state'
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, 'Z')
 const hm = (ms: number) => { const d = new Date(ms); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0') }

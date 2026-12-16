@@ -66,7 +66,6 @@ ok "…never a copied command, a write, promote, merge or --done" "$(has "$ANS" 
 ok "…a verified step closes as a record with no by, else a human-only mark" "$(has "$ANS" 'session-handoff.sh --close <task path> <id> --evidence-text')|$(has "$ANS" 'record with no `by`')|$(has "$ANS" 'session-handoff.sh --human-only <task path>')" "yes|yes|yes"
 ok "…and the seed CLAUDE.md says the same" "$(grep -cE "steps are checked read-only, never run\.|a \`try:\` line only|\(\`session-handoff\.sh --close\`\)" "$REPO/plugin/seed/CLAUDE.md" | tr -d ' ')" 3
 
-# task-080: the pane's footer reads AB_TICK_COST/dispatch-state, which the launcher writes through the pass's --mark.
 sec() { awk -v a="$2" -v b="$3" 'index($0, a) { p = 1 } p && index($0, b) { exit } p' "$1"; }
 ok "a created or found cron marks the loop started"  "$(sec "$SKILL" '2. **Own the cadence' '### The launcher reads' | grep -cF 'Created or found, run `${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --gap <gap> --mark started`' | tr -d ' ')" 1
 ok "…and so does each dynamic /loop wakeup"          "$(sec "$SKILL" '3. **On completion**' '4. **When' | grep -cF 'dispatch-pass.sh --gap <gap> --mark started`, then `ScheduleWakeup`' | tr -d ' ')" 1
