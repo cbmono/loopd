@@ -457,6 +457,27 @@ EOF"
 cw "…with a substitution beside the path"    "[ -d . ] && bash <<'EOF'
 chown \$(id -u) ~/.ssh/id_rsa
 EOF"
+cw "…with a ; in a quoted script"            "[ -d . ] && bash <<'EOF'
+sed -i 's/a;b/c/' ~/.ssh/config
+EOF"
+cw "…a sed -i after find's brackets"         "find . \\( -name a \\) -exec sed -i 's/a;b/c/' ~/.ssh/config \\;"
+cw "--target-directory=\$HOME in a string"   "trap '(mv --target-directory=\$HOME/.ssh key.pem)' EXIT"
+cw "a heredoc a plain bash reads"            "bash <<'EOF'
+if true; then rm ~/.ssh/id_rsa; fi
+EOF"
+cw "…bash -s, unquoted, after cd"            'bash -eu -s x <<EOF
+cd ~/.ssh
+rm id_rsa
+EOF'
+cw "…cat into a shell"                       "cat <<'EOF' | sudo sh
+rm ~/.ssh/id_rsa
+EOF"
+cw "…but not one a script reads"             "bash ./x.sh <<'EOF'
+rm ~/.ssh/id_rsa
+EOF" allow
+cw "…nor one before ||"                      "cat <<'EOF' || bash
+rm ~/.ssh/id_rsa
+EOF" allow
 cw "env with a name no shell variable has"   'env a-b=1 rm ~/.ssh/id_rsa'
 cw "a # glued to <( ) is not a comment"      'echo <(x)#y; rm ~/.ssh/id_rsa'
 cw "…nor to an array's )"                    'a=(x)#y; rm ~/.ssh/id_rsa'

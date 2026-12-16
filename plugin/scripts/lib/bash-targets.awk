@@ -100,7 +100,7 @@ function ticks(inq,   c, t) {
   I++; apart(t, 1)
 }
 # A body is data, but an unquoted delimiter joins `\`-newline and runs its substitutions, which
-# end with it. A body with no terminator is read as code.
+# end with it. A body a shell reads is code, and so is one with no terminator.
 function bodies(   k, b, last, p, e, line, t, found) {
   b = HB; last = HN; HB = HN
   for (k = b + 1; k <= last; k++) {
@@ -117,7 +117,8 @@ function bodies(   k, b, last, p, e, line, t, found) {
     }
     if (!found) break
     I = p
-    if (!HQ[k] && t ~ /[$`]/) apart(t, 0)
+    if (HS[k]) apart(t, 1)
+    else if (!HQ[k] && t ~ /[$`]/) apart(t, 0)
   }
   HN = HB = b
 }
@@ -138,6 +139,7 @@ function assign(w,   v, add) {
   v = substr(w, 1, RLENGTH - 1); w = substr(w, RLENGTH + 1); add = sub(/\+$/, "", v)
   if (!(FIXED && v in GIVEN)) V[v] = (add ? V[v] : "") w
 }
+# 1 when it is a shell that reads its commands from stdin.
 function cmd(W, n,   i, c, w, j, m, O, dest, inplace, script, only, base, runner, env) {
   for (j = 1; j <= n; j++) name(W[j])
   for (i = 1; i <= n; i++) {
@@ -150,7 +152,15 @@ function cmd(W, n,   i, c, w, j, m, O, dest, inplace, script, only, base, runner
   c = W[i]; sub(/.*\//, "", c)
   if (c == "for") { if (n >= i + 3) V[W[i + 1]] = W[i + 3]; return }
   if (c == "eval") { for (j = i + 1; j <= n; j++) w = w " " W[j]; nested(w); return }
-  if (c ~ /^(ba|z|da|k)?sh$/) { for (j = i + 1; j < n; j++) if (W[j] ~ /^-[a-z]*c$/) { nested(W[j + 1]); return }; return }
+  if (c ~ /^(ba|z|da|k)?sh$/) {
+    for (j = i + 1; j <= n; j++) {
+      if (W[j] ~ /^-[a-z]*c$/) { nested(W[j + 1]); return }
+      if (W[j] ~ /^-[a-z]*s$/) return 1
+      if (W[j] !~ /^[-+]/) return W[j] ~ /^\/dev\/(stdin|fd\/0)$/
+      if (W[j] ~ /^([-+][a-z]*[oO]|--(rcfile|init-file))$/) j++
+    }
+    return 1
+  }
   if (c !~ /^(cd|rm|rmdir|unlink|mv|cp|ln|install|rsync|tee|truncate|touch|mkdir|chmod|chown|dd|sed|perl)$/) return
   for (j = i + 1; j <= n; j++) {
     w = W[j]
@@ -191,14 +201,14 @@ function cmd(W, n,   i, c, w, j, m, O, dest, inplace, script, only, base, runner
   }
   for (j = 1; j <= m; j++) put("w", c, O[j])
 }
-function run(end,   c, W, n, w, has, red, was, old, list, j, quoted, glued) {
-  was = list = D; old = OLD; n = 0
+function run(end,   c, W, n, w, has, red, was, old, list, j, quoted, glued, first) {
+  was = list = D; old = OLD; n = 0; first = HN
   while (I <= N + 1) {
     c = I > N ? "\n" : substr(S, I, 1)
     if (c == end || index(" \t\n;&|<>()", c)) {
       glued = has && c == "(" && substr(S, I + 1, 1) != ")"
       if (has) {
-        if (red == "<<") { HD[++HN] = w; HT[HN] = HDASH; HQ[HN] = quoted }
+        if (red == "<<") { HD[++HN] = w; HT[HN] = HDASH; HQ[HN] = quoted; HS[HN] = 0 }
         else {
           if (quoted && ENVIRON["NEST"] && w ~ /[;|&<>\n]/) nested(w)
           if (red == ">") { put("w", ">", w); name(w) }
@@ -225,13 +235,16 @@ function run(end,   c, W, n, w, has, red, was, old, list, j, quoted, glued) {
       }
       if (c == "(" && red != "") { inner(); w = "$(_"; has = 1; red = ""; continue }
       if (c == "(" && substr(S, I, 1) == "(") { I--; if (arithmetic()) continue; I++ }
-      cmd(W, n); n = 0; red = ""
+      if (cmd(W, n)) for (j = first + 1; j <= HN; j++) HS[j] = 1
+      n = 0; red = ""
       if (c == end) { D = was; OLD = old; return }
       if (c == "&" && substr(S, I, 1) == "&") { I++; continue }
       if (c == "&") D = list
       if (index(";&\n", c)) list = D
+      if (c == "|" && substr(S, I, 1) == "&") I++
+      else if (c != "|" || substr(S, I, 1) == "|") first = HN
       if (c == "(") { run(")"); if (glued && substr(S, I, 1) == "#") has = 1 }
-      else if (c == "\n") bodies()
+      else if (c == "\n") { bodies(); first = HN }
       continue
     }
     if (c == "#" && !has) { while (I <= N && substr(S, I, 1) != "\n") I++; continue }
@@ -258,8 +271,18 @@ function scan() {
   S = TEXT; N = length(S); HN = HB = DEPTH = 0; I = 1
   while (I <= N) run("")
 }
-# Text, quotes ignored: every separator, parenthesis and substitution starts a command. It finds
-# one inside another language's string, a quoted script or a heredoc a shell reads.
+# Text: every separator, parenthesis and substitution starts a command, first with quotes ignored,
+# then with the separators inside them blanked. It finds one inside another language's string.
+function blanked(t,   i, n, c, q, o) {
+  n = length(t)
+  for (i = 1; i <= n; i++) {
+    c = substr(t, i, 1)
+    if (q != "") { if (c == q) q = ""; else if (index(";|& \t\n()<>`", c)) c = "_" }
+    else if (c == "\047" || c == "\"") q = c
+    o = o c
+  }
+  return o
+}
 function raw(t,   n, L, j, w) {
   gsub(/>\|/, ">", t); w = t; gsub(/\$\([^)]*\)|`[^`]*`/, "$_", w)
   t = w "\n" t; gsub(/&&|\$\(|[;|()`]/, "\n", t)
@@ -283,12 +306,13 @@ function stage(s,   rest, pre, op, w, n, i, W, X, c) {
   for (c = 0; i <= n; i++) if (W[i] != "") X[++c] = home(W[i])
   cmd(X, c)
 }
-function home(w) {
-  return match(w, /^(\$HOME|\$\{HOME\})/) ? ENVIRON["H"] substr(w, RLENGTH + 1) : w
+function home(w,   o) {
+  while (match(w, /\$HOME|\$\{HOME\}/)) { o = o substr(w, 1, RSTART - 1) ENVIRON["H"]; w = substr(w, RSTART + RLENGTH) }
+  return o w
 }
 BEGIN { RS = "\001"; GIVEN["PWD"]; GIVEN["HOME"]; GIVEN["CLAUDE_CONFIG_DIR"] }
 { TEXT = TEXT (NR > 1 ? "\001" : "") $0 }
 END {
-  if (ENVIRON["RAW"]) { D = ENVIRON["D"]; raw(TEXT); exit }
+  if (ENVIRON["RAW"]) { D = ENVIRON["D"]; raw(TEXT); if (TEXT ~ /["\047]/) raw(blanked(TEXT)); exit }
   scan(); FIXED = 1; scan()
 }

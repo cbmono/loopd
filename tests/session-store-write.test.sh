@@ -101,6 +101,7 @@ deny  "an option's value"                  Bash "jq --from-file=$TR/a.txt ."
 deny  "a multi-line \$( ) in an unquoted heredoc" Bash "$(printf 'cat <<EOF\n$(true\nsed -n 1p %s\n)\nEOF' "$TR/a.txt")"
 deny  "after a # inside backticks"         Bash "x=\`date # y\`; cat $TR/a.txt"
 deny  "after env with a name no shell variable has" Bash "env a-b=1 rm $S/sess.jsonl"
+deny  "in a heredoc a shell reads"         Bash "$(printf 'bash <<'"'EOF'"'\ncat %s\nEOF' "$TR/a.txt")"
 
 echo "== Bash reads and writes elsewhere"
 allow "cp of a transcript to tmp/"         Bash "cp \"$LOG\" tmp/a.txt"
