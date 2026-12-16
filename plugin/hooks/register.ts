@@ -744,7 +744,7 @@ function plain(s: string): string {
     code !== undefined ? code : label !== undefined ? plain(label) : esc !== undefined ? esc : '')
 }
 const NEED_HEADING = /^ℹ️ \*\*Needs you:\*\*$/
-const NEED_ROW = /^- #(\d+) (\S+) \*\*([a-z]+)\*\* — (?:\[((?:\\.|[^\]\\])*)\]\([^)\s]*\)|(.+?))(?: · (.*?))?(?: `([a-z]+ \d+)`)?$/u
+const NEED_ROW = /^- #(\d+) (\S+) \*\*([a-z]+)\*\* — (?:\[((?:\\.|[^\]\\])*)\]\([^)\s]*\)|(.+?))(?: · (.*?))?(?: `((?:prom|mrg|cls|ans|ok|go) \1)`)?$/u
 const NEED_ALL = /^All items at once, with the recommendations: `((?:prom|mrg|ok|ans)(?: \d+(?:-\d+)?)+(?:; (?:prom|mrg|ok|ans)(?: \d+(?:-\d+)?)+)*)`$/
 const NEED_URL = /https?:\/\/[^\s<>\x22]*[^\s<>\x22.,;:!?)\]]/g
 const NEED_DONE = /^(.*?)(?: · )?(then answer Q\d+ `done`)$/u
@@ -838,6 +838,11 @@ function needDraw(block: string, W: number): NeedDrawn[] {
   const out: NeedDrawn[] = []
   const put = (copy: string, ...segs: NeedSeg[]) => out.push({ segs, copy })
   const optional = parsed.filter(p => p.kind === 'row' && p.optional).length
+  const urls = (r: NeedRow) => ((r.title + ' ' + r.ask).match(NEED_URL) ?? []).filter(u => !u.endsWith('…'))
+  const putUrl = (url: string, look: 'text' | 'muted') => {
+    const at = dw(url) <= n ? inset : ''
+    for (const l of dwrap(url, W - at.length)) put('', [at + l, look])
+  }
   let shown = 0
   let folding = false
   for (const p of parsed) {
@@ -859,15 +864,22 @@ function needDraw(block: string, W: number): NeedDrawn[] {
       if (room(keep) < Math.min(NEED_TITLE_MIN, dw(p.row.title))) keep = p.row.warn
       const title = dcut(p.row.title, Math.max(NEED_TITLE_MIN, room(keep)))
       put(p.row.copy, ...lead(p.row), [title, 'title'], [keep ? ' · ' + keep : '', 'muted'])
-      for (const url of (p.row.title + ' ' + p.row.ask).match(NEED_URL) ?? []) {
-        if (url.endsWith('…') || title.includes(url)) continue
-        const at = dw(url) <= n ? inset : ''
-        for (const l of dwrap(url, W - at.length)) put(p.row.copy, [at + l, 'muted'])
-      }
+      for (const url of urls(p.row)) if (!title.includes(url)) putUrl(url, 'muted')
     } else if (p.kind === 'row') {
-      const r = spill(p.row)
-      put(r.copy, ...lead(r), [dcut(r.title, Math.max(1, W - leadW)), 'title'])
-      for (const l of detail(r)) {
+      const lay = (row: NeedRow) => {
+        const r = spill(row)
+        return { r, title: dcut(r.title, Math.max(1, W - leadW)), lines: detail(r) }
+      }
+      let drawn = lay(p.row)
+      const lost = p.row.linked ? [] : urls(p.row).filter(u => ![drawn.title, ...drawn.lines].some(l => l.includes(u)))
+      if (lost.length) {
+        const without = (s: string) => s.split(' ').filter(w => !lost.some(u => w.includes(u))).join(' ')
+        drawn = lay({ ...p.row, title: without(p.row.title), ask: without(p.row.ask) })
+      }
+      const { r, title, lines } = drawn
+      put(r.copy, ...lead(r), [title, 'title'])
+      for (const url of lost) putUrl(url, 'text')
+      for (const l of lines) {
         const at = r.reply ? l.lastIndexOf(r.reply) : -1
         if (at >= 0 && at + r.reply.length === l.length) put(r.copy, [inset + l.slice(0, at), 'text'], [r.reply, 'token'])
         else put(r.copy, [inset + l, 'text'])

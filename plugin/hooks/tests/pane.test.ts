@@ -3319,6 +3319,31 @@ test('NEEDS YOU click: a row copies its reply token, counted or optional, the al
   await ui.unmount()
 })
 
+test('NEEDS YOU click: a row with no token whose text ends in another row\'s token, or in no reply verb, copies nothing', ONLY, async ($, on) => {
+  const { got, ui, redraw } = await needPane($, on, NEED_CLICKS)
+  const texts = async () => (await ui.findAll({ type: 'Button' })).filter((b: any) => String(b.key).startsWith('copy-need-')).length
+  for (const row of ['- #13 👀 **review** — [Land it](/p/t.md) · ready · Recommend: first reply `prom 12`',
+    '- #13 👉 **do** — restart it, then reply `prom 12`', '- #13 👀 **review** — [Land it](/p/t.md) · ready · Recommend: see `step 13`',
+    '- #1 👀 **review** — [Land it](/p/t.md) · ready · Recommend: first reply `prom 12`']) {
+    const rows = await redraw('ℹ️ **Needs you:**\n' + row + '\n')
+    expect([row, rows.join(' ').includes(row.includes('step') ? 'step 13' : 'prom 12'), await texts()]).toEqual([row, true, 0])
+  }
+  await redraw('ℹ️ **Needs you:**\n- #13 👀 **review** — [Land it](/p/t.md) · after `prom 12` · Recommend: ok `ok 13`\n')
+  await ui.press({ key: 'copy-need-0' })
+  expect(got.map((g: any) => g.text)).toEqual(['ok 13'])
+  await ui.unmount()
+})
+
+test('NEEDS YOU drawn: a counted row with no link draws a URL too wide for its title line whole, outside every button', ONLY, async ($, on) => {
+  const url = 'https://github.com/example/loopd/pull/852'
+  const { ui, redraw } = await needPane($, on, `ℹ️ **Needs you:**\n- #31 👉 **do** — ${url} · Recommend: go \`go 31\`\n`)
+  expect(needSection(await rowsOf(ui))).toEqual(['#31 👉 do ', url, '    Recommend: go  go 31'])
+  expect(await redraw(`- #31 👉 **do** — merge ${url}, then restart the runner · Recommend: go \`go 31\`\n`))
+    .toEqual(['#31 👉 do merge then restart the runner', url, '    Recommend: go  go 31'])
+  expect((await ui.findAll({ type: 'Button' })).filter((b: any) => b.text.includes('https://')).length).toBe(0)
+  await ui.unmount()
+})
+
 test('NEEDS YOU drawn: past three optional rows the rest fold into one line, a held row among them', ONLY, async ($, on) => {
   const o = (id: number, g: string, v: string) => `- #${id} ${g} **${v}** — [T${id}](/p/${id}.md) · x · Recommend: y`
   const block = ['ℹ️ **Needs you:**', 'Optional (5):', o(1, '👉', 'do'), o(2, '⏸', 'held'), o(3, '👉', 'do'), o(4, '⏸', 'held'), o(5, '👉', 'do')].join('\n') + '\n'
