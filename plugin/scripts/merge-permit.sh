@@ -67,6 +67,28 @@ own="$("$OWNER" --bundle "$bundle" --repo "$repo" --pr "$pr" 2>/dev/null)" \
   || refuse "${own:-no owning project resolves for $repo#$pr}"
 mode="${own%%$'\t'*}"; owners="${own#*$'\t'}"
 
+# 2b. A slice PR (SCHEMA.md → "Slice PRs"): the committed task's mapping is complete, the PR is
+# bound to a slice, the mapping is the one recorded at the first binding, and the body was read
+# against it. A task with no `pr_criteria:` passes no hash, exactly as before.
+map=()
+SLICEMAP="$HERE/slice-map.sh"
+tasks="$("$OWNER" --bundle "$bundle" --repo "$repo" --pr "$pr" --tasks --committed 2>/dev/null)" || tasks=""
+while IFS= read -r t; do
+  [ -n "$t" ] || continue
+  committed_doc="$(git -C "$bundle" show "HEAD:./$t" 2>/dev/null)" || refuse "cannot read the committed $t"
+  printf '%s\n' "$committed_doc" | grep -q '^pr_criteria:' || continue
+  [ "$(printf '%s\n' "$tasks" | grep -c .)" -eq 1 ] || refuse "$repo#$pr is named by several tasks and $t splits its criteria across slices"
+  [ -x "$SLICEMAP" ] || refuse "slice-map.sh is missing, so the slice of $repo#$pr cannot be read"
+  tf="$(mktemp "${TMPDIR:-/tmp}/merge-permit.XXXXXX")" || refuse "cannot read the slice mapping of $t"
+  printf '%s\n' "$committed_doc" > "$tf"
+  why="$("$SLICEMAP" check "$tf" 2>&1)" || { rm -f "$tf"; refuse "$t: ${why:-its pr_criteria cannot be read}"; }
+  why="$("$SLICEMAP" slice "$tf" "$repo#$pr" 2>&1)" || { rm -f "$tf"; refuse "$t: $why"; }
+  h="$("$SLICEMAP" hash "$tf" 2>/dev/null)"; base="$("$SLICEMAP" baseline "$tf" 2>/dev/null)"; rm -f "$tf"
+  [ -n "$h" ] || refuse "$t: its pr_criteria cannot be hashed"
+  [ "$base" = "$h" ] || refuse "$t: pr_criteria is $h, and the hash recorded at the first slice binding is ${base:-absent}; the owner merges"
+  map=(--map "$h")
+done <<<"$tasks"
+
 # 3. Does that mode DELEGATE THE MERGE, per the capability file itself? Nothing in the
 # call, the environment or the PR can assert it.
 defines_merge=""
@@ -81,7 +103,7 @@ fi
 # the PR body's tally carries no ✗ (AUTONOMY.md precondition 3), and an older pass with no count holds.
 [ -x "$RECEIPT" ] || refuse "clearance-receipt.sh is missing, so no clearance record can be read"
 unrev=(); [ "$mode" = yolo ] && unrev=(--unreviewed)
-receipt_err="$("$RECEIPT" verify ${unrev[@]+"${unrev[@]}"} --criteria --bundle "$bundle" --repo "$repo" --pr "$pr" --head "$head" 2>&1)" \
+receipt_err="$("$RECEIPT" verify ${unrev[@]+"${unrev[@]}"} ${map[@]+"${map[@]}"} --criteria --bundle "$bundle" --repo "$repo" --pr "$pr" --head "$head" 2>&1)" \
   || refuse "${receipt_err:-no clearance record for $repo#$pr at $head}"
 
 # 4b. A receipt naming GATE_FILES paths is the gate-file merge (AUTONOMY.md, "A gate-file PR").

@@ -5,7 +5,9 @@
 #
 #   owning-project.sh --bundle DIR --repo O/R --pr N [--committed]
 #   owning-project.sh --bundle DIR --modes [--committed]
+#   owning-project.sh --bundle DIR --repo O/R --pr N --tasks [--committed]
 #
+# `--tasks` prints the bundle-relative path of each task document whose `pr:` names the PR.
 # Prints `<mode><TAB><owning project slugs>`; `--modes` prints `<mode><TAB><slug>` per project.
 # Only a task's frontmatter `pr:` owns a PR, and only project.md's frontmatter `autonomy:` sets
 # the mode (absent: `gated`). `--committed` lists and reads every task and project.md at the
@@ -15,11 +17,12 @@
 set -uo pipefail
 unset CDPATH
 
-bundle=""; repo=""; pr=""; committed=""; all=""
+bundle=""; repo=""; pr=""; committed=""; all=""; tasks=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --committed) committed=yes; shift ;;
     --modes) all=yes; shift ;;
+    --tasks) tasks=yes; shift ;;
     --bundle|--repo|--pr)
       [ $# -ge 2 ] || { echo "owning-project: $1 needs a value" >&2; exit 2; }
       case "$1" in --bundle) bundle="$2" ;; --repo) repo="$2" ;; --pr) pr="$2" ;; esac
@@ -76,6 +79,7 @@ fi
 modes=""; owners=""
 while IFS= read -r task; do
   names_pr "$task" || continue
+  [ -z "$tasks" ] || { printf '%s\n' "$task"; owners=yes; continue; }
   proj="${task%/tasks/*}"; slug="${proj##*/}"
   case " $owners " in *" $slug "*) continue ;; esac
   owners="${owners:+$owners }$slug"
@@ -83,6 +87,7 @@ while IFS= read -r task; do
   case " $modes " in *" $mode "*) ;; *) modes="${modes:+$modes }$mode" ;; esac
 done < <(docs task)
 
+[ -z "$tasks" ] || { [ -n "$owners" ]; exit $?; }
 [ -n "$owners" ] || {
   echo "no task document in this bundle names $repo#$pr, so no owning project resolves"; exit 1; }
 case "$modes" in

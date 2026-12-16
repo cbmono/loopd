@@ -7,7 +7,7 @@
 #   slice-map.sh owned    <task> <slice>   the slice's criterion numbers, ascending · 1 no such slice
 #   slice-map.sh others   <task> <slice>   `<n>\t<slice>\t<url or ->` per criterion another slice owns
 #   slice-map.sh slices   <task>           `<slice>\t<url ...>` per slice, the URLs bound to it
-#   slice-map.sh slice    <task> <url>     the slice <url> is bound to in pr: · 1 unbound
+#   slice-map.sh slice    <task> <url|O/R#N>  the slice the PR is bound to in pr: · 1 unbound
 #   slice-map.sh hash     <task>           the mapping's hash · 3 no pr_criteria
 #   slice-map.sh baseline <task>           `pr_criteria_hash:` · 1 none recorded
 #   slice-map.sh bind     <task> <url>     binds <url> to the lowest unbound slice, and on the
@@ -101,7 +101,7 @@ case "$op" in
     printf '%s\n' "$M" | LC_ALL=C awk -F'\t' -v n="$n" '
       { m = split($2, a, " "); for (i = 1; i <= m; i++) { k = a[i] + 0; own[k] = own[k] (own[k] == "" ? "" : ", ") "slice " $1; cnt[k]++ } }
       END {
-        for (k in own) if (k < 1 || k > n) { printf "criterion %d: no such criterion (the task has %d), claimed by %s\n", k, n, own[k]; bad = 1 }
+        for (k in own) if (k + 0 < 1 || k + 0 > n + 0) { printf "criterion %d: no such criterion (the task has %d), claimed by %s\n", k, n, own[k]; bad = 1 }
         for (k = 1; k <= n; k++) {
           if (cnt[k] == 0) { printf "criterion %d: no owner in pr_criteria\n", k; bad = 1 }
           else if (cnt[k] > 1) { printf "criterion %d: two owners, %s\n", k, own[k]; bad = 1 }
@@ -127,8 +127,9 @@ case "$op" in
       { print $1 "\t" u[$1] }' ;;
   slice)
     url="${3:-}"; [ -n "$url" ] || usage
-    want="$(printf '%s' "$url" | grep -oE 'https?://[^[:space:]]+/pull/[0-9]+')" || usage
-    got="$(bindings | awk -F'\t' -v u="$want" '$1 == u && $2 != "-" { print $2 }' | sort -u)"
+    want="$(printf '%s' "$url" | sed -nE 's#^https?://[^/]+/([^/]+/[^/]+/pull/[0-9]+)$#\1#p; s#^([^/#]+/[^/#]+)\#([0-9]+)$#\1/pull/\2#p')"
+    [ -n "$want" ] || usage
+    got="$(bindings | awk -F'\t' -v u="/$want" '$2 != "-" && substr($1, length($1) - length(u) + 1) == u { print $2 }' | sort -u)"
     case "$(printf '%s' "$got" | grep -c .)" in
       1) printf '%s\n' "$got" ;;
       0) echo "slice-map: $want is not bound to a slice in pr: (\`<url> · slice <n>\`)" >&2; exit 1 ;;

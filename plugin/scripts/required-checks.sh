@@ -11,8 +11,9 @@
 # (`AUTONOMY.md` → "Merge under `yolo`"); nothing else in the bundle may merge a PR
 # without it exiting 0.
 #
-#   Usage: required-checks.sh <pr> [--repo <owner>/<name>] [--head <sha>] [--checks-only]
+#   Usage: required-checks.sh <pr> [--repo <owner>/<name>] [--head <sha>] [--checks-only] [--task <doc>]
 #
+# `--task` hands the owning task to pr-body-clearance.sh, which reads a slice PR's rows from it.
 # `--checks-only` (review-next.sh --merge-row): the required set and its colours alone —
 # no gate-file refusal, no base refusal, no review, no body. 0 green · 1 not green · 2 unknown · 3 no set.
 #
@@ -95,6 +96,7 @@ DECLARED_PATH=".github/required-checks.txt"
 GATE_FILES="
 plugin/scripts/merge-permit.sh
 plugin/scripts/owning-project.sh
+plugin/scripts/slice-map.sh
 plugin/scripts/gate-file-grant.sh
 plugin/scripts/resolve-autonomy.sh
 plugin/scripts/plugin-name.sh
@@ -167,16 +169,17 @@ plugin/data/critical-classes.tsv
 "
 
 usage() {
-  echo "Usage: $(basename "$0") <pr> [--repo <owner>/<name>] [--head <sha>] [--checks-only]" >&2
+  echo "Usage: $(basename "$0") <pr> [--repo <owner>/<name>] [--head <sha>] [--checks-only] [--task <doc>]" >&2
   exit 2
 }
 
-pr=""; repo=""; want_head=""; checks_only=""
+pr=""; repo=""; want_head=""; checks_only=""; TASKARG=()
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --repo) repo="${2:-}"; [ -n "$repo" ] || usage; shift 2 ;;
     --head) want_head="${2:-}"; [ -n "$want_head" ] || usage; shift 2 ;;
     --checks-only) checks_only=yes; shift ;;
+    --task) [ -n "${2:-}" ] || usage; TASKARG=(--task "$2"); shift 2 ;;
     -h|--help) usage ;;
     -*) echo "error: unknown option '$1'" >&2; usage ;;
     *) [ -z "$pr" ] || { echo "error: unexpected argument '$1'" >&2; usage; }
@@ -638,7 +641,7 @@ fi
 
 body_err="$(mktemp)"
 trap 'rm -f "$probe_err" "$clearance_err" "$body_err"' EXIT
-if "$BODYGATE" "$pr" ${R[@]+"${R[@]}"} --head "$head_sha" >/dev/null 2>"$body_err"
+if "$BODYGATE" "$pr" ${R[@]+"${R[@]}"} ${TASKARG[@]+"${TASKARG[@]}"} --head "$head_sha" >/dev/null 2>"$body_err"
 then brc=0; else brc=$?; fi
 if [ "$brc" -ne 0 ]; then
   echo "refuse: the body of PR $pr does not carry the shape $AB_CONVENTIONS requires" >&2
