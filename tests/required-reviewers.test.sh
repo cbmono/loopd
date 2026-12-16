@@ -151,6 +151,9 @@ ok "its okf-verdict at the head is a fail"          "$(at 1)$(said 'is not a pas
 reviewed "$U" "$H" COMMENTED "$(verdict pass)" 2020-06-01T00:20:00Z
 ok "…its last one a pass: the gate exits 0"         "$(gate)" 0
 ok "…a trailer is internal: the checker table is owed" "$(receipt)$(said pr-verdict-clearance.sh)" 11
+fresh; reviewed "$U" "$H" APPROVED "$(verdict pass | sed 1,2d)"
+"$S/review-clearance.sh" 42 --repo acme/widgets --head "$H" >/dev/null 2>&1; c=$?
+ok "…and so is an approval that is only a trailer"  "$c$(receipt)$(said pr-verdict-clearance.sh)" 011
 fresh; reviewed "$U" "$H" CHANGES_REQUESTED; reviewed "$U" "$H" APPROVED "Good." 2020-06-01T00:30:00Z; thread example-user-008 false
 ok "approved since, another's thread open"          "$(at 1)$(said 'requested changes')" implementer-round0
 
