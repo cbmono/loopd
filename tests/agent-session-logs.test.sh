@@ -44,7 +44,7 @@ ok "the CLI gets the id's first field" "$(cat "$ARGS")" 0000aaaa
 ok "200 lines and the closing one" "$(count "$TMP/r")" 201
 ok "within 16 KB" "$([ "$(bytes "$TMP/r")" -le 16384 ] && echo yes || echo no)" yes
 ok "no control byte but the newline" "$(LC_ALL=C tr -d '\n' < "$TMP/r" | LC_ALL=C tr -cd '\000-\037\177' | wc -c | tr -d ' ')" 0
-ok "it is the tail" "$(tail -n 2 "$TMP/r" | head -n 1 | cut -d' ' -f1-2)" "line 59999"
+ok "it is the tail" "$(tail -n 2 "$TMP/r" | sed -n 1p | cut -d' ' -f1-2)" "line 59999"
 ok "the last line says how much was cut" "$(tail -n 1 "$TMP/r" | sed -E 's/, [0-9]+ of [0-9]+ bytes$/, B/')" \
    "-- agent-sessions logs: cut 59800 of 60000 lines, B"
 logs "$ID" --lines 5 > "$TMP/r"
