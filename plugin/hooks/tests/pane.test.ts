@@ -269,7 +269,7 @@ test('/pane draws the approved layout at 45 columns: header, PROJECTS, IN PROGRE
   expect(buttons.map((b: any) => [b.key, b.props.label, b.props.hotkey, b.props.plain, b.props.autoFocus])).toEqual([
     ['view-projects', 'Projects', undefined, true, undefined], ['view-metrics', 'Metrics', undefined, true, undefined],
     ...['alpha', 'beta', 'gamma', 'zeta', 'delta', 'epsilon'].map((s, i) => ['copy-project-' + i, s, undefined, true, undefined]),
-    ['copy-need-0', '#1 ❓ answer Colour', undefined, true, undefined], ['copy-need-1', '   Recommend: y  ans 1', undefined, true, undefined],
+    ['copy-need-1', 'ans 1', undefined, true, undefined],
     ['answer', '✎ Answer Questions', undefined, true, undefined], ['refresh', '↻ Refresh', undefined, true, undefined],
     ['close', '✕ Close Pane', undefined, true, undefined]])
   // No hotkey on any button, so the kit draws no `a:`/`r:`/`c:` hint.
@@ -2984,6 +2984,7 @@ const NEEDS_DRAWN = {
     '#30 🏁 close   Proj',
     '    all tasks terminal · Recommend: cls —',
     '    project finished  cls 30',
+    ' ',
     'All items at once, with the',
     'recommendations: ans 5 7 9; ok 8; prom 10',
     '12; mrg 20',
@@ -3039,6 +3040,7 @@ const NEEDS_DRAWN = {
     '    project finished  cls 30',
     '#31 👉 do      restart the stuck runner',
     '    Recommend: go — nobody else can go 31',
+    ' ',
     'All items at once, with the',
     'recommendations: ans 5 7; ok 8; prom 10',
     '12; mrg 20',
@@ -3296,16 +3298,90 @@ test('NEEDS YOU click: a row copies its reply token, counted or optional, the al
     return out
   }
   const all = 'ans 5; prom 10-12 14-16 18-20 22-24'
-  expect(await presses()).toEqual([
-    ['#5  ❓ answer Pick the format', 'ans 5'], ['Q1: see', 'ans 5'], ['first · Recommend: csv  ans 5', 'ans 5'],
-    ['#31 👉 do     restart the stuck runner on', 'go 31'], ['the build host · Recommend: go —', 'go 31'], ['nobody else can  go 31', 'go 31'],
-    ['All items at once, with the', all], ['recommendations: ans 5; prom 10-12 14-16', all], ['18-20 22-24', all],
-    ['#25 ⏸  held   Land the… · Recommend: wait', 'ok 25'],
-  ])
-  expect(await footer(ui)).toEqual(['copied: ok 25'])
+  // Only the token and the span are buttons: a title, an ask and the words before the span copy nothing.
+  expect(await presses()).toEqual([['ans 5', 'ans 5'], ['go 31', 'go 31'], ['ans 5; prom 10-12 14-16', all], ['18-20 22-24', all]])
+  expect((await footer(ui))[0]).toStartWith('copied: ans 5; prom')
   expect(w.submitted).toEqual([])
   expect((await redraw('All items at once, with the recommendations: `rm 1; prom 2`\n')).length).toBeGreaterThan(0)
   expect(await presses()).toEqual([])
+  await ui.unmount()
+})
+
+// AWAITING.json's `rows` beside the block: each row's `task`, which labels it on the pane and is what its label copies.
+const NEED_TASKS = {
+  renderer: 'bash',
+  rendered: ['ℹ️ **Needs you:**',
+    '- #764 ✅ **prom** — [Ship it](/projects/alpha/tasks/task-078-ship-it.md) · refined · Recommend: prom `prom 764`',
+    '- #765 🏁 **close** — [Alpha](/projects/alpha/project.md) · all tasks terminal · Recommend: cls `cls 765`',
+    '- #766 👉 **do** — restart the runner · Recommend: go `go 766`',
+    '- #768 ❓ **answer** — [Odd](/projects/alpha/tasks/odd.md) · Q1: y · Recommend: z `ans 768`',
+    'All items at once, with the recommendations: `prom 764`',
+    'Optional (1):',
+    '- #767 ⏸ **held** — [Land](/projects/beta/tasks/task-009-land.md) · merge held · Recommend: wait'].join('\n') + '\n',
+  rows: [
+    { id: 764, verb: 'prom', text: 'x', task: '/projects/alpha/tasks/task-078-ship-it.md', kind: 'task', reply: 'prom 764' },
+    { id: 765, verb: 'close', text: 'x', task: '/projects/alpha/project.md', kind: 'project', reply: 'cls 765' },
+    { id: 766, verb: 'do', text: 'x', reply: 'go 766' },
+    { id: 768, verb: 'answer', text: 'x', task: '/projects/../tasks/task-001-odd.md', kind: 'task', reply: 'ans 768' },
+    { id: 767, verb: 'held', text: 'x', task: '/projects/beta/tasks/task-009-land.md', kind: 'task', optional: true },
+  ],
+}
+const needTaskPane = async ($: any, on: any) => {
+  const w = world(SNAP, true, { ...FIXTURE_COUNTS, need_you: 4 })
+  w.files.set(AWAITING_JSON, { text: JSON.stringify(NEED_TASKS), mtimeMs: 2000 })
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  const got = copies(on)
+  await open($)
+  const ui = await $.ui.mount({ ...DRAW_W, surface: 'terminal' })
+  return { w, got, ui }
+}
+
+test('NEEDS YOU label: a row is labelled t<nnn> from its task file, counted or optional; a project row by its slug; no task or an unsafe path keeps #<id>', ONLY, async ($, on) => {
+  const { ui } = await needTaskPane($, on)
+  expect(needSection(await rowsOf(ui))).toEqual([
+    't078  ✅ prom   Ship it',
+    '      refined · Recommend: prom  prom 764',
+    'alpha 🏁 close  Alpha',
+    '      all tasks terminal · Recommend: cls',
+    '      cls 765',
+    '#766  👉 do     restart the runner',
+    '      Recommend: go  go 766',
+    '#768  ❓ answer Odd',
+    '      Q1: y · Recommend: z  ans 768',
+    ' ',
+    'All items at once, with the',
+    'recommendations: prom 764',
+    ' ',
+    'OPTIONAL (1)',
+    't009  ⏸  held   Land · Recommend: wait',
+  ])
+  await ui.unmount()
+})
+
+test('NEEDS YOU click: only a label and a command are buttons; t<nnn> copies <slug>/<task file stem>, a project label its slug, a token or the span itself', ONLY, async ($, on) => {
+  const { w, got, ui } = await needTaskPane($, on)
+  const out: [string, string][] = []
+  for (const b of (await ui.findAll({ type: 'Button' })).filter((b: any) => String(b.key).startsWith('copy-need-'))) {
+    got.length = 0
+    await ui.press({ key: b.key })
+    out.push([b.text, got[0].text])
+  }
+  expect(out).toEqual([
+    ['t078', 'alpha/task-078-ship-it'], ['prom 764', 'prom 764'], ['alpha', 'alpha'], ['cls 765', 'cls 765'],
+    ['go 766', 'go 766'], ['ans 768', 'ans 768'], ['prom 764', 'prom 764'], ['t009', 'beta/task-009-land'],
+  ])
+  expect(await footer(ui)).toEqual(['copied: beta/task-009-land'])
+  expect(w.submitted).toEqual([])
+  await ui.unmount()
+})
+
+test('NEEDS YOU colour: the all-at-once span takes a reply token\'s colour, the words before it the text colour', ONLY, async ($, on) => {
+  const { ui } = await needTaskPane($, on)
+  const texts = await ui.findAll({ type: 'Text' })
+  const colour = (t: string) => texts.filter((el: any) => el.text === t && el.props.color !== undefined).map((el: any) => el.props.color)
+  expect([colour('prom 764'), colour('go 766'), colour('All items at once, with the'), colour('recommendations: ')])
+    .toEqual([['#06969A', '#06969A'], ['#06969A'], ['text'], ['text']])
   await ui.unmount()
 })
 
@@ -3319,7 +3395,7 @@ test('NEEDS YOU click: a row with no token whose text ends in another row\'s tok
     expect([row, rows.join(' ').replace(/ +/g, ' ').includes(row.includes('step') ? 'step 13' : 'prom 12'), await texts()]).toEqual([row, true, 0])
   }
   await redraw('ℹ️ **Needs you:**\n- #13 👀 **review** — [Land it](/p/t.md) · after `prom 12` · Recommend: ok `ok 13`\n')
-  await ui.press({ key: 'copy-need-0' })
+  await ui.press({ key: 'copy-need-1' })
   expect(got.map((g: any) => g.text)).toEqual(['ok 13'])
   await ui.unmount()
 })
