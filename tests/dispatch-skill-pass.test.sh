@@ -4,7 +4,8 @@
 # one call per fire (an interval /loop of /loopd:dispatch runs the same call), keeps the tick-wanted,
 # deadline and Needs-you handling, acts on the pass's stage lines, states the spawn bound and the long
 # Bash timeout, and keeps `once` and `dry-run` on the launcher steps; the tick's step 0.9 calls the same
-# tick-idle.sh. Reasoning: dispatcher-in-code/task-001 (D1, D4, D5, D9); the mini-prompt: task-005 Q1.
+# tick-idle.sh; the launcher marks the loop started and stopped through the pass (loopd-core/task-080).
+# Reasoning: dispatcher-in-code/task-001 (D1, D4, D5, D9); the mini-prompt: task-005 Q1.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -64,6 +65,12 @@ ok "…which holds the triage, read-only" "$(has "$ANS" '## Try a hand-off — a
 ok "…never a copied command, a write, promote, merge or --done" "$(has "$ANS" 'never a command copied from it, never a write, promote, merge or `--done`.')" yes
 ok "…a verified step closes as a record with no by, else a human-only mark" "$(has "$ANS" 'session-handoff.sh --close <task path> <id> --evidence-text')|$(has "$ANS" 'record with no `by`')|$(has "$ANS" 'session-handoff.sh --human-only <task path>')" "yes|yes|yes"
 ok "…and the seed CLAUDE.md says the same" "$(grep -cE "steps are checked read-only, never run\.|a \`try:\` line only|\(\`session-handoff\.sh --close\`\)" "$REPO/plugin/seed/CLAUDE.md" | tr -d ' ')" 3
+
+sec() { awk -v a="$2" -v b="$3" 'index($0, a) { p = 1 } p && index($0, b) { exit } p' "$1"; }
+ok "a created or found cron marks the loop started"  "$(sec "$SKILL" '2. **Own the cadence' '### The launcher reads' | grep -cF 'Created or found, run `${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --gap <gap> --mark started`' | tr -d ' ')" 1
+ok "…and so does each dynamic /loop wakeup"          "$(sec "$SKILL" '3. **On completion**' '4. **When' | grep -cF 'dispatch-pass.sh --gap <gap> --mark started`, then `ScheduleWakeup`' | tr -d ' ')" 1
+ok "stop marks it stopped"                           "$(sec "$SKILL" '5. **Stop**' 'The tick' | grep -cF '`${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --mark stopped`' | tr -d ' ')" 1
+ok "…and once and dry-run mark nothing"              "$(grep -c -- '--mark' "$SKILL" | tr -d ' ')" 3
 
 echo
 echo "dispatch-skill-pass.test: $pass passed, $fail failed"

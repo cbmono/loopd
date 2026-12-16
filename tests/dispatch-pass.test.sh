@@ -5,7 +5,8 @@
 # test if called, the idle ticks.tsv row, the lock released on every exit before the spawn (SIGTERM
 # included), the `stage:` line per stage and exit, --extra, the conflict and push-rejected refusals, --brief's
 # stdout against the real tick-reap.sh --brief, and no write under .loopd/review-ledger/ (task-048); a quiet --brief pass
-# prints nothing and commits nothing, the shared-ledger heartbeat and AB_TICK_COST/last-pass (task-061).
+# prints nothing and commits nothing, the shared-ledger heartbeat and AB_TICK_COST/last-pass (task-061); AB_TICK_COST/dispatch-state
+# on every pass and under --mark (loopd-core/task-080).
 # Real dispatch-pass.sh, tick-idle.sh, bundle-paths.sh and lib/tick-cost.sh; a real git bundle and origin.
 # Reasoning: dispatcher-in-code/task-001.
 set -uo pipefail
@@ -39,6 +40,7 @@ case "$1" in
   acquire) [ "${ACQ_RC:-0}" -eq 0 ] || { echo "HELD: stub"; exit "$ACQ_RC"; }
            printf 'claimant: %s\n%s' "$ID" "${LOCK_EXTRA:-}" > "$inst/.loopd/.tick-lock" ;;
   release) rm -f "$inst/.loopd/.tick-lock" ;;
+  status) [ -z "${STATUS_RC:-}" ] || exit "$STATUS_RC"; [ ! -e "$inst/.loopd/.tick-lock" ] || exit 1 ;;
 esac
 EOF
 stub tick-delta.sh <<'EOF'
@@ -302,6 +304,40 @@ held="$(ls "$TMP/tmpdir" | grep -c '^dispatch-pass\.' | tr -d ' ')"
 kill -TERM "$pid"; touch "$TMP/go"; wait "$pid"; RC=$?
 ok "--brief, SIGTERM during the reap: exit 143, its temp file removed (held while it ran)" \
   "$RC|$held|$(ls "$TMP/tmpdir" | grep -c '^dispatch-pass\.' | tr -d ' ')" "143|1|0"
+
+echo "== AB_TICK_COST/dispatch-state: one line every pass, and --mark started|stopped (task-080) =="
+ds() { cat "$B/.loopd/.tick-cost/dispatch-state" 2>/dev/null; }
+shape() { ds | sed -E 's/last=[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z/last=ISO/'; }
+fresh; CHECK_RC=0 run
+ok "an idle pass writes gap, last, stage and a free lock" "$(shape)" "gap=10m last=ISO stage=idle rc=0 lock=free"
+ok "…as one line, gitignored" "$(ds | grep -c .)|$(git -C "$B" check-ignore -q .loopd/.tick-cost/dispatch-state && echo ignored)" "1|ignored"
+fresh; CHECK_RC=1 LOCK_EXTRA=$'timestamp: 2026-12-04T12:00:00Z\n' run
+ok "a spawn records the held lock and when it was taken" "$(shape)" "gap=10m last=ISO stage=spawn rc=0 lock=held@2026-12-04T12:00:00Z"
+fresh; REAP_RC=1 run
+ok "a tick still running at the reap is held" "$(shape)" "gap=10m last=ISO stage=reap rc=1 lock=held"
+for st in "acquire 2" "reap 4"; do
+  fresh; if [ "${st% *}" = acquire ]; then ACQ_RC=2 run; else REAP_RC=4 run; fi
+  ok "$st: the lock is blocked" "$(shape)" "gap=10m last=ISO stage=${st% *} rc=${st#* } lock=blocked"
+done
+fresh; run --mark started
+ok "--mark started: exit 0, silent, stage=started, only the lock read" "$RC|$OUT|$(shape)|$(calls)" "0||gap=10m last=ISO stage=started rc=0 lock=free|tick-lock.sh status"
+prev="$(ds)"; run --mark stopped
+ok "--mark stopped keeps the gap and the last pass" "$RC|$OUT|$(ds)" "0||${prev/stage=started/stage=stopped}"
+fresh; mkdir -p "$B/.loopd/.tick-cost"
+printf 'gap=30m last=2026-12-04T11:00:00Z stage=spawn rc=0 lock=held@2026-12-04T11:00:00Z\n' > "$B/.loopd/.tick-cost/dispatch-state"
+run --mark stopped
+ok "--mark stopped re-reads the lock: no .tick-lock is free" "$(ds)" "gap=30m last=2026-12-04T11:00:00Z stage=stopped rc=0 lock=free"
+printf 'gap=30m last=2026-12-04T11:00:00Z stage=spawn rc=0 lock=held@2026-12-04T11:00:00Z\n' > "$B/.loopd/.tick-cost/dispatch-state"
+run --mark started
+ok "--mark started re-reads it too: an old held is not carried" "$(shape)" "gap=10m last=ISO stage=started rc=0 lock=free"
+printf 'claimant: %s\ntimestamp: 2026-12-04T12:00:00Z\n' "$ID" > "$B/.loopd/.tick-lock"; run --mark started
+ok "…a held lock is held, with when it was taken" "$(shape)" "gap=10m last=ISO stage=started rc=0 lock=held@2026-12-04T12:00:00Z"
+STATUS_RC=2 run --mark stopped
+ok "…a lock tick-lock.sh calls stale or unreadable is blocked" "$(shape)" "gap=10m last=ISO stage=stopped rc=0 lock=blocked"
+fresh; run --mark stopped
+ok "--mark stopped with no record still records stopped" "$(shape)" "gap=10m last=ISO stage=stopped rc=0 lock=free"
+fresh; run --mark later
+ok "--mark takes only started or stopped" "$RC|$(ds)" "3|"
 
 echo "== a pass writes nothing under .loopd/review-ledger/ (D235) =="
 for c in 0 1; do
