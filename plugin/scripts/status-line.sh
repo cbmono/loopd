@@ -102,7 +102,16 @@ metrics_request_due() {
   done
   return 1
 }
-if ab_snapshot_stale "$root" || metrics_request_due; then
+# A board-mode Refresh likewise: AWAITING.md present and a store file newer than .merged-read/looked.
+queue_request_due() {
+  local f
+  [ -f "$root/$AB_SNAPSHOT" ] && [ -f "$root/$AB_AWAITING" ] || return 1
+  for f in "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/store/loopd_*.json; do
+    [ "$f" -nt "$root/$AB_MERGED_READ/looked" ] && return 0
+  done
+  return 1
+}
+if ab_snapshot_stale "$root" || metrics_request_due || queue_request_due; then
   nohup bash "$(dirname "${BASH_SOURCE[0]:-$0}")/refresh-state.sh" "$root" </dev/null >/dev/null 2>&1 &
 fi
 
