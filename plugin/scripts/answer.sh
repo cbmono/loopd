@@ -5,6 +5,7 @@
 #   Usage: answer.sh [--instance DIR] [--first | --grant | --note | --shown <hash>] <task-doc> [Q<n>] <n | more | later | --text <answer> | --text-file <path> | <answer>...>
 #          answer.sh [--instance DIR] --show <task-doc> Q<n>
 #          answer.sh [--instance DIR] --done <task-doc>
+#          answer.sh [--instance DIR] --not-before <task-doc> <YYYY-MM-DD | none>
 #          answer.sh [--instance DIR] [--claimant <id> | --queue] [--shown <hash>] <project.md> D<n> <ok | --text <overturn> | --text-file <path>>
 #          answer.sh [--instance DIR] <project.md> D<a>-D<b> ok | --batch-file <path>
 #
@@ -21,6 +22,7 @@
 #   D<n> ok, D<n> --text <overturn>           | recorded at once | queued with --queue, else refused | refused
 #   D<a>-D<b> ok, a batch holding a D<n>      | recorded at once | refused                        | refused
 #   --done, an unblock decision, a promotion  | recorded at once | recorded at once, never queued | recorded at once
+#   --not-before                              | recorded at once | recorded at once               | recorded at once
 #
 # A range acknowledges each unanswered D<n> in it; `--batch-file` takes `<doc>\t<Q<n>|D<n>>\t<answer>[\t<hash>]` lines.
 # A batch is checked whole, then written in one commit and one push. Reasoning: session-friction/task-001.
@@ -34,6 +36,8 @@
 # the same way, as a `note — ` line that is never a grant.
 # `--done` is the owner's close of a never-dispatched research task (D242): exit 3, nothing written, unless
 # research-deliverable.sh clears it; then unblock.sh --done writes `done`, `artifacts:` and `# Result`.
+# `--not-before` writes or replaces a research task's `not_before:` (SCHEMA.md), and `none` removes it; a
+# value lib/not-before.sh's NB_DATE refuses, or a task that is not research, is exit 1 with nothing written.
 # No Q<n> ⇒ the first unanswered entry. A bare integer is an option of its `### Q<n>` block.
 # `--text-file` reads the answer from a file, so no caller has to put free text in an argument.
 # `--no-publish`, before the answer in every mode: write only — no commit, push, `.tick-wanted` touch or rebuild (reply.sh publishes).
@@ -53,11 +57,12 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/lib/tick-running.sh" || exit 2
 . "$HERE/lib/rerender-awaiting.sh" || exit 2
-usage() { sed -n '5,9p' "$0" >&2; exit 2; }
+. "$HERE/lib/not-before.sh" || exit 2
+usage() { sed -n '5,10p' "$0" >&2; exit 2; }
 refuse() { echo "$*"; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "answer: python3 is required" >&2; exit 2; }
 
-inst="."; inst_set=0; claimant=""; doc=""; label=""; forced=0; first=0; grant=0; note=0; words=(); text_file=""; batch_file=""; nopub=0; show=0; shown=""; done_rc=0; close=0; queue=0; queued=0; qtmp=""
+inst="."; inst_set=0; claimant=""; doc=""; label=""; forced=0; first=0; grant=0; note=0; words=(); text_file=""; batch_file=""; nopub=0; show=0; shown=""; done_rc=0; close=0; nbset=0; queue=0; queued=0; qtmp=""
 HEX64='^[0-9a-f]{64}$'
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -68,6 +73,7 @@ while [ $# -gt 0 ]; do
     --no-publish) nopub=1; shift ;;
     --show)     show=1; shift ;;
     --done)     close=1; shift ;;
+    --not-before) nbset=1; shift ;;
     --queue)    queue=1; shift ;;
     --shown)    [ $# -ge 2 ] && [[ "$2" =~ $HEX64 ]] || usage; shown="$2"; shift 2 ;;
     --claimant) [ $# -ge 2 ] && [[ "$2" =~ ^[A-Za-z0-9._-]+$ ]] || usage; claimant="$2"; shift 2 ;;
@@ -87,6 +93,8 @@ done
   [ "$first$grant$note" = 000 ]; } || usage
 [ -z "$shown" ] || { [[ "$label" =~ ^[QD][0-9]+$ ]] && [ -z "$batch_file" ] && [ "$first$grant$note$show" = 0000 ] &&
   { [ "$forced" -eq 1 ] || ! [[ "${words[*]-}" =~ ^(more|later)$ ]]; }; } || usage
+[ "$nbset" -eq 0 ] || { [ "$close$show$queue$first$grant$note$forced" = 0000000 ] && [ -z "$shown$batch_file$label$claimant" ] &&
+  [ ${#words[@]} -eq 1 ]; } || usage
 if [ -n "$batch_file" ]; then
   [ -z "$doc" ] && [ ${#words[@]} -eq 0 ] && [ "$first$grant$note" = 000 ] || usage
   [ -r "$batch_file" ] || refuse "No batch file at $batch_file."
@@ -471,6 +479,38 @@ if [[ "$label" =~ ^D[0-9]+$ ]]; then
   verb=overturn; [ "$forced" -eq 1 ] || verb=acknowledge
   echo "${verb%e}ed $label on $slug: $reply"
   publish "docs: $verb $label on $slug" "$doc"
+fi
+
+if [ "$nbset" -eq 1 ]; then
+  [ "$reply" = none ] || [[ "$reply" =~ $NB_DATE ]] ||
+    refuse "$reply is not a YYYY-MM-DD date or none, so not_before was not set on $task."
+  fmk() { awk -v k="$2:" 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit }
+    fm && index($0, k) == 1 { sub(/^[a-z_]+:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, ""); gsub(/["\047[:space:]]/, ""); print; exit }' "$1" 2>/dev/null; }
+  kind="$(fmk "$doc" kind)"; [ -n "$kind" ] || kind="$(fmk "$(dirname "$(dirname "$doc")")/project.md" kind)"
+  [ "$kind" = research ] || refuse "$task is not a research task, so not_before was not set."
+  ! dirty "$doc" || { echo "$task has uncommitted changes, so not_before was not set."; exit 3; }
+  python3 - "$doc" "$reply" <<'PY'; rc=$?
+import sys
+doc, nb = sys.argv[1:3]
+lines = open(doc, encoding="utf-8").read().split("\n")
+if lines[0] != "---" or "---" not in lines[1:]:
+    sys.exit(1)
+end = lines.index("---", 1)
+keep = [l for l in lines[1:end] if not l.startswith("not_before:")]
+if nb != "none":
+    keep.append("not_before: " + nb)
+out = "\n".join([lines[0]] + keep + lines[end:])
+if out == "\n".join(lines):
+    sys.exit(4)
+open(doc, "w", encoding="utf-8").write(out)
+PY
+  case $rc in
+    0) ;;
+    4) echo "not_before on $task is already ${reply/none/unset}"; exit 0 ;;
+    *) refuse "$task has no frontmatter, so not_before was not set." ;;
+  esac
+  [ "$reply" != none ] || publish "docs: clear not_before on $task" "$doc"
+  publish "docs: set not_before $reply on $task" "$doc"
 fi
 
 if [ "$grant$note" != 00 ]; then

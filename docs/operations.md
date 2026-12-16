@@ -1013,6 +1013,7 @@ Under `--brief` a quiet pass (`reap rc=0|1`, `acquire rc=1` or `idle rc=0`, with
 any other prints only the reaper's `changed:` line (the close's `facts:` counts), its Needs-you block when it changed, its `unpushed:`,
 `autonomy downgraded:`, `deadline` and `… by name.` lines, a `tick-wanted … · cron` line at `reap rc=1`, the `spawned:` or `resolve-model:` line, then the last `stage:` line,
 exiting 0 unless that stage is a failure, which prints every line. Every pass writes `<ts> stage: …` and its lines to `.loopd/.tick-cost/last-pass`, whose stamp `status-line.sh`'s `last tick` also reads unless the stage failed.
+It also writes one line, `gap=<g> last=<ISO> stage=<s> rc=<n> lock=free|held[@<ISO>]|blocked`, to `.loopd/.tick-cost/dispatch-state`, which the pane's `Dispatch:` line reads; `/loopd:dispatch` writes it through `dispatch-pass.sh --mark started` when it creates or finds its cron (and at each dynamic `/loop` wakeup), and `stop` through `--mark stopped`.
 `once` and `dry-run` still spawn a tick every time. Under the cron the skill schedules no
 wakeup of its own (its step 3) and skips step 2's wait: the cron is the cadence, a wakeup as
 well would give the session two schedulers and double the passes, and the next fire's reaper
@@ -1762,7 +1763,7 @@ owner asked three times in one session, for three different instances.
 ```text
 
    ▄▄▄▄
-◀━▐    ▌ loopd v4.43.0 · _loopd-example · org: cbmono
+◀━▐    ▌ loopd v4.44.0 · _loopd-example · org: cbmono
   ▝▄▄▄▄▘ ────────────────────────────────────────────
 
 SETTING               VALUE                               FROM

@@ -33,7 +33,7 @@ the reasoning is `docs/pm-design.md#launcher-shape` and
    pass: if **no** listed recurring job's prompt names `/loopd:dispatch`, `CronCreate` one —
    `cron` = `*/<gap in minutes> * * * *`, `prompt` = `/loopd:dispatch-pass <gap>`, recurring —
    and print the next-run time it gives. A recurring job already naming `/loopd:dispatch` —
-   this skill's, or one a human's `/loop 10m /loopd:dispatch` created — means the cadence is owned: create nothing, say nothing. **Never two recurring jobs.** The extra fire (step 0's `tick-wanted` line) is a non-recurring job, gone once it fires.
+   this skill's, or one a human's `/loop 10m /loopd:dispatch` created — means the cadence is owned: create nothing, say nothing. Created or found, run `${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --gap <gap> --mark started` (the pane's footer). **Never two recurring jobs.** The extra fire (step 0's `tick-wanted` line) is a non-recurring job, gone once it fires.
 
 ### The launcher reads nothing else — an ALLOWLIST of four, and everything else is a tick
 
@@ -152,7 +152,7 @@ form, then step 5; `once` ⇒ a single tick (`--as launcher`); `dry-run` ⇒ the
    (`docs/pm-design.md#launcher-advisor`).
 
 3. **On completion**, end the pass; under a cron or interval `/loop` schedule **nothing**.
-   **Only under `/loop`'s dynamic mode**: `ScheduleWakeup`, `delaySeconds` = the gap,
+   **Only under `/loop`'s dynamic mode**: `${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --gap <gap> --mark started`, then `ScheduleWakeup`, `delaySeconds` = the gap,
    `prompt` = `/dispatch <gap>`, always `noop` and `reason` — `noop: true` when nothing was
    reaped or nothing changed; `reason` names what it waits on. A board refresh or a render is not a change (`docs/pm-design.md#launcher-noop`).
 
@@ -160,7 +160,7 @@ form, then step 5; `once` ⇒ a single tick (`--as launcher`); `dry-run` ⇒ the
 
 5. **Stop** on `/loopd:dispatch stop` or when asked: `CronList`, `CronDelete` every job
    whose prompt names `/loopd:dispatch` (a pending one-shot extra fire included), cancel any
-   pending wakeup. **Release nothing**: the next fire's step 0 reaps a live tick.
+   pending wakeup, then run `${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --mark stopped`. **Release nothing**: the next fire's step 0 reaps a live tick.
 
 The tick's guardrails (`skills/dispatch/tick-brief.md`), `AWAITING.md`, the board and
 `/loopd:board serve`: `docs/operations.md#what-a-pass-prints-and-what-each-tick-refreshes`;
