@@ -159,7 +159,7 @@ pr_part() { # <url> <state> -> ` · <url> <state> · checks <c>`
 
 write() { doc_py write "$@" || { echo "park-session: could not write $doc" >&2; exit 3; }; [ $# -lt 3 ] || bind "$3"; }
 bind() { # <url> — a task split across slice PRs binds it to its slice (slice-bind.sh)
-  grep -q '^pr_criteria:' "$doc" 2>/dev/null || return 0
+  bash "$HERE/slice-map.sh" hash "$doc" >/dev/null 2>&1; [ $? -ne 3 ] || return 0
   bash "$HERE/slice-bind.sh" "$doc" "$1" >&2 || echo "park-session: $1 is bound to no slice — the gate refuses it until it is" >&2
 }
 SESS=(bash "$HERE/agent-sessions.sh" --profile-of "$doc")

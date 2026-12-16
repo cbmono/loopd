@@ -33,6 +33,7 @@ case "$1 $2" in
     case "$*" in
       *isDraft*) u="${3##*/}"; f="$S/view.$u"; [ -f "$f" ] || f="$S/view"; [ -f "$f" ] || exit 1
                  read -r st dr hd < "$f"; [ -f "$S/readied" ] && dr=false; echo "$st $dr $hd" ;;
+      *"--json body -q .body"*) cat "$S/body.md" ;;
       *body*) read -r _ _ hd < "$S/view"
               python3 -c 'import json, sys; print(json.dumps({"url": sys.argv[1], "number": 7, "body": open(sys.argv[2]).read(), "headRefOid": sys.argv[3]}))' "$3" "$S/body.md" "$hd" ;;
       *) printf 'https://github.com/o/r/pull/7\tmain\tabc123\n' ;;
@@ -367,6 +368,21 @@ echo pass > "$S/bucket"; touch "$S/readyfail"
 ok "a failed gh pr ready: exit 2, nothing written" "$(bash "$PS" ready "$T/y3.md" >/dev/null 2>&1; echo "$?|$(same y3 "$before")")" "2|same"
 rm -f "$S/readyfail" "$S/readied"
 
+echo "== 11b. a sliced task: ready binds its PR to its slice (loopd-core/task-071) =="
+B2="$TMP/b2"; T2="$B2/projects/p/tasks"; mkdir -p "$T2"; cp "$B/instance.config.json" "$B2/"; cp "$B/projects/p/project.md" "$B2/projects/p/"
+cp "$S/body.md" "$S/body.ok"
+printf '## Description\n\nSlice 1, safe because it only backs off.\n\nVerified: `a.test.sh` 40/0 on [run 1](https://example.invalid/runs/1).\n\n### Criteria (1 ✓ / 0 ✗)\n\n| # | Criterion | ✓ | Verified by |\n|---|---|---|---|\n| 1 | the retry backs off on 429 | ✓ | `a.test.sh` 40/0 locally |\n\nOther criteria: 2 in slice 2.\n\n### Decided without asking\n\n- none — every choice was named by a criterion\n' > "$S/body.md"
+printf -- '---\ntype: Task\ntitle: "s1"\nstatus: in-progress\nassignee: software-engineer\ntarget_repo: o/r\nworktree: %s\nbranch: fix/s1\nacceptance_criteria: [a, b]\npr_criteria: ["1 · 1", "2 · 2"]\npr: ["%s · slice 2", %s]\nsession: %s\nopen_questions: []\n---\n\n# Notes\n\n%s\n' \
+  "$WT" "$U2" "$URL" "$SID" "$BASE" > "$T2/s1.md"
+echo "MERGED false $X" > "$S/view.8"; rm -f "$S/readied"
+out="$(CLAUDE_PROJECT_DIR="$B2" bash "$PS" ready "$T2/s1.md" 2>&1)"; rc=$?
+ok "ready reads past the bound slice-2 entry and binds the PR to the slice its rows own" \
+   "$rc|$(bash "$SC/slice-map.sh" slice "$T2/s1.md" "$URL")|$(bash "$SC/slice-map.sh" slice "$T2/s1.md" "$U2")|$(sed -n 's/^status: //p' "$T2/s1.md")" "0|1|2|in-review"
+before="$(cksum < "$T2/s1.md")"
+ok "…and a second ready finds it recorded through the bound entry" \
+   "$(CLAUDE_PROJECT_DIR="$B2" bash "$PS" ready "$T2/s1.md" >/dev/null 2>&1; echo "$?|$([ "$(cksum < "$T2/s1.md")" = "$before" ] && echo same)")" "0|same"
+cp "$S/body.ok" "$S/body.md"; rm -f "$S/readied"
+
 echo "== 12. recheck keeps a recorded pr: (D174) =="
 for l in "[$URL]" "[$U2, $URL]"; do
   task z ready "$l" "$P"$'\n'"$R"$'\n'; echo "$URL merged" > "$S/list.merged"; : > "$S/list.closed"; : > "$S/list.open"
@@ -376,6 +392,9 @@ done
 : > "$S/list.merged"; echo "$URL draft" > "$S/list.open"; listing bbbbbbbb-0000-0000-0000-000000000000 done
 task z ready "[$URL]" "$P"$'\n'"$R"$'\n'
 ok "ready with a recorded draft after the unblock: the round goes ahead, pr: kept" "$(bash "$PS" recheck "$T/z.md" >/dev/null; echo "$?|$(fm z status)|$(fm z pr)")" "0|ready|[$URL]"
+task z ready "[\"$U2 · slice 2\"]" "$P"$'\n'"$R"$'\n'; echo "$URL merged" > "$S/list.merged"; : > "$S/list.open"
+bash "$PS" recheck "$T/z.md" >/dev/null
+ok "a merged PR added beside a bound entry keeps that entry one quoted string" "$(fm z pr)" "[\"$U2 · slice 2\", $URL]"
 unset CLAUDE_PROJECT_DIR CLAUDE_CONFIG_DIR
 
 echo "== 6. the prose that calls it =="

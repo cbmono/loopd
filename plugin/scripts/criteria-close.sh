@@ -32,7 +32,8 @@ trap 'rm -rf "$WORK"' EXIT
 
 # A task split across slice PRs (`pr_criteria:`) stays in-review until every slice has a MERGED
 # PR, and when a state cannot be read — ahead of every fail-open branch below.
-if grep -q '^pr_criteria:' "$TASK"; then
+bash "$HERE/slice-map.sh" hash "$TASK" >/dev/null 2>&1
+if [ $? -ne 3 ]; then
   hold() { echo "criteria-close: $1" >&2; echo in-review; exit 0; }
   sl="$(bash "$HERE/slice-map.sh" slices "$TASK" 2>/dev/null)" || hold "pr_criteria cannot be read"
   while IFS=$'\t' read -r id urls; do

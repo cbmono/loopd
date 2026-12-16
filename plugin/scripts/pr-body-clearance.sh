@@ -1275,7 +1275,9 @@ decide() { # <raw-body> <rendered-body> <label> -> 0 clear, 1, 2, 3 a row, 4 too
       $1 == "num" { if ($2 == "-") nolead++; else got[$2 + 0]++ }
       END {
         n = split(own, o, " "); for (i = 1; i <= n; i++) { w[o[i] + 0] = 1; if (!((o[i] + 0) in got)) miss = miss " " o[i] }
-        for (k = 1; k <= 999; k++) if (k in got) { if (!(k in w)) extra = extra " " k; if (got[k] > 1) dup = dup " " k }
+        m = 0; for (k in got) ks[++m] = k + 0
+        for (i = 1; i <= m; i++) for (j = i + 1; j <= m; j++) if (ks[j] < ks[i]) { t = ks[i]; ks[i] = ks[j]; ks[j] = t }
+        for (i = 1; i <= m; i++) { k = ks[i]; if (!(k in w)) extra = extra " " k; if (got[k] > 1) dup = dup " " k }
         if (nolead) printf "        MISSING: the leading number cell on %d row(s); each row of a slice body opens with its criterion number.\n", nolead
         if (miss != "") printf "        MISSING: the row(s) for criteria%s, which slice %s owns.\n", miss, s
         if (extra != "") printf "        EXTRA: row(s) for criteria%s, which slice %s does not own.\n", extra, s
@@ -1692,7 +1694,7 @@ find_task() { # <owner/name> <number> -> the one task naming the PR in this bund
   n="$(printf '%s\n' "$found" | grep -c .)"
   if [ "$n" -gt 1 ]; then
     while IFS= read -r t; do
-      grep -q '^pr_criteria:' "$b/$t" 2>/dev/null || continue
+      "$SLICEMAP" hash "$b/$t" >/dev/null 2>&1; [ $? -ne 3 ] || continue
       echo "refuse: $1#$2 is named by $n task documents, and $t splits its criteria across slices." >&2; return 1
     done <<<"$found"
     return 0

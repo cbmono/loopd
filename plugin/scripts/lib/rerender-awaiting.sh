@@ -65,8 +65,8 @@ rr_read_merged() {
     k="${f#"$inst"/}"
     while IFS= read -r u; do
       [ -n "$u" ] || continue
-      if [[ "$u" =~ ^https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+$ ]]; then
-        urls+=("$u"); keys+=("$k")
+      if [[ "$u" =~ ^(https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+)([[:space:]]*·[[:space:]]*slice[[:space:]]+[0-9]+)?$ ]]; then
+        urls+=("${BASH_REMATCH[1]}"); keys+=("$k")
         case "$all" in *" $k "*) ;; *) all="$all$k " ;; esac
       else
         bad="$bad$k "

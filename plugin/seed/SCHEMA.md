@@ -927,7 +927,7 @@ is a list. It stays `in-progress`/`in-review` until **all** its PRs merge, then
 **Slice PRs.** A task split across PRs records which slice owns which criterion in
 `pr_criteria:`, written at split time by refine or the implementer: one entry `<slice id> ·
 <criterion numbers>` per slice, the id an integer, every criterion owned exactly once. The tick
-binds each PR to the lowest unbound slice as the quoted `pr:` entry `"<url> · slice <n>"`
+binds each PR to the slice its rows own as the quoted `pr:` entry `"<url> · slice <n>"`
 (`slice-bind.sh`), and the first binding writes `pr_criteria_hash:`, the mapping the yolo merge
 holds to. A slice PR's table holds only its owned rows, each led by its number cell, plus one
 line naming the other criteria and the slice or PR each lands in; `pr-body-clearance.sh` counts

@@ -294,6 +294,16 @@ ok "one 🔀 row per slice PR" "$(grep -c '^\* 🔀' "$M2/$AB_AWAITING" | tr -d 
 under() { awk -v pr="$1" '/^\* /{ on = index($0, "/pull/" pr ")") > 0; next } on && /^  > /' "$M2/$AB_AWAITING"; }
 ok "…slice 1's row carries its M ✗ criteria line" "$(under 7)" "  > 1 ✗ criteria: criterion 2 needs a live run"
 ok "…and slice 2's row only its own note" "$(under 8)" "  > dependent PRs: none"
+: > "$M2/$AB_AWAITING"
+bash "$SH" --instance "$M2" \
+  --merge "$ST=[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH" --note "$ST=0 ✗ criteria" \
+  --held "$ST=review-missing [ai-bridge#8](https://github.com/cbmono/ai-bridge/pull/8)" --note "$ST=waits for example-user-007" >/dev/null 2>&1
+ok "one slice ready and one held: the 🔀 row stays beside the ⏸ row" \
+   "$(grep -c '^\* 🔀' "$M2/$AB_AWAITING" | tr -d ' ')/$(grep -c '^\* ⏸.*pull/8.*merge held' "$M2/$AB_AWAITING" | tr -d ' ')" 1/1
+ok "…each with its own note" "$(under 7)|$(under 8)" "  > 0 ✗ criteria|  > waits for example-user-007"
+: > "$M2/$AB_AWAITING"
+bash "$SH" --instance "$M2" --merge "$ST=[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH" >/dev/null 2>&1
+ok "one PR alone keeps the single row" "$(grep -c '^\* ' "$M2/$AB_AWAITING" | tr -d ' ')" 1
 
 # =====================================================================================
 # A QA DISAGREEMENT IS A Q<n> ENTRY ON DISK (qa-disagreement.sh), so the render needs no

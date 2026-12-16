@@ -87,6 +87,14 @@ sliced "$URL/1 · slice 1" "$URL/3 · slice 2"; copy
 ok "gh cannot read slice 2's PR: in-review" "$out|$(grep -c 'gh cannot read' "$TMP/err")" "in-review|1"
 pr 2 MERGED $'Slice 2.\n'; sliced "$URL/1 · slice 1" "$URL/2 · slice 2"; copy
 ok "both slices merged: past the hold, flag off prints done" "$out|$rc" "done|0"
+plain() { # <pr_criteria line in the frontmatter> <body line>
+  { printf -- '---\ntype: Task\ntitle: "Route table"\nkind: build\nstatus: in-review\nopen_questions: []\n'
+    printf 'acceptance_criteria:\n  - "a"\n%s\npr: ["%s/1"]\ntimestamp: 2026-12-01T00:00:00Z\n---\n\n# Notes\n%s\n' "$1" "$URL" "$2"; } > "$P/task-034-route-table.md"
+}
+plain 'pr_criteria: [ ]' ''; copy
+ok "the SCHEMA template's empty pr_criteria: [ ] is no split: done, as today" "$out|$rc" "done|0"
+plain '' 'pr_criteria: a line in the body'; copy
+ok "a body line starting pr_criteria: is no split: done, as today" "$out|$rc" "done|0"
 
 echo "== 0. no interpreter, core.criteria-owners off, a verb exception =="
 bundle; pr 1 MERGED $'Just a description.\n'

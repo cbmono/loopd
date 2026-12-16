@@ -242,11 +242,12 @@ detail is read only when a rule's trigger fires.
 - **The PR body opens with the literal heading `## Description`**, then one
   sentence — the clearance gate greps for it. Then a `Verified:` line carrying a
   link a reader can open. **The PR body carries the task's `acceptance_criteria` as
-  a table, always** — one row per criterion, `✓` only for what you actually
+  a table, always** — one row per criterion (a slice PR: the rows its slice owns,
+  `conventions/pr-body.md`), `✓` only for what you actually
   verified, `✗` with what verifying would take (a `✗` routes the PR to a human;
   that is the point). **A row is a command and its result, not a narration** —
   Short is the goal; cryptic is a failure. The criteria heading carries its tally
-  (`### Criteria (10 ✓ / 8 ✗ — every ✗ is a later slice)`), and the gate refuses a
+  (`### Criteria (10 ✓ / 8 ✗ — every ✗ needs a live run)`), and the gate refuses a
   tally that disagrees. **Run the reader on your draft before you post**:
   `<scripts>/pr-body-clearance.sh --body-file <f>` / `<scripts>/pr-comment-clearance.sh --comment-file <f>`.
 - **Never parallel-write a shared clone or worktree** — each concurrent agent gets

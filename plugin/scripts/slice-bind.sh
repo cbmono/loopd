@@ -1,38 +1,58 @@
 #!/usr/bin/env bash
 #
-# slice-bind.sh — bind a PR already in a task's `pr:` to the lowest slice of its `pr_criteria:`
-# that has no PR yet, as the entry `"<url> · slice <n>"`; the first binding also records
-# `pr_criteria_hash:`, the baseline merge-permit.sh holds a later mapping change against.
+# slice-bind.sh — bind a PR already in a task's `pr:` to the slice of its `pr_criteria:` whose
+# owned criteria are exactly the numbers on the body's rows, as the entry `"<url> · slice <n>"`;
+# the first binding also records `pr_criteria_hash:`, the baseline merge-permit.sh holds a later
+# mapping change against.
 #
-#   slice-bind.sh <task> <url>
+#   slice-bind.sh <task> <url> [--body-file <file>]
 #
-# Exit: 0 bound, or already bound · 1 refused (not in pr:, or every slice has a PR) · 2 usage,
-# an unreadable mapping, or a write that did not land. Reads through slice-map.sh.
+# The body is the PR's (`gh pr view`), or the file. A slice that already has a PR takes a second
+# one, the replacement for a closed slice PR. Exit: 0 bound, or already bound · 1 refused (not in
+# pr:, a mapping slice-map.sh check refuses, or rows that match no slice) · 2 usage, an unreadable
+# mapping or body, or a write that did not land. Reads through slice-map.sh.
 set -uo pipefail
 unset CDPATH
 
 MAP="$(dirname "${BASH_SOURCE[0]:-$0}")/slice-map.sh"
-task="${1:-}"; url="${2:-}"
-[ $# -eq 2 ] && [ -f "$task" ] && [ -r "$task" ] || { sed -n '7p' "$0" | sed 's/^# *//' >&2; exit 2; }
+task="${1:-}"; url="${2:-}"; bf=""
+[ $# -eq 2 ] || { [ $# -eq 4 ] && [ "$3" = --body-file ] && bf="$4"; } || { sed -n '8p' "$0" | sed 's/^# *//' >&2; exit 2; }
+[ -f "$task" ] && [ -r "$task" ] || { sed -n '8p' "$0" | sed 's/^# *//' >&2; exit 2; }
 want="$(printf '%s' "$url" | grep -oE 'https?://[^[:space:]]+/pull/[0-9]+')" || exit 2
-"$MAP" check "$task" >/dev/null 2>&1; rc=$?
-case "$rc" in 0|1) ;; *) echo "slice-bind: the pr_criteria: of $task cannot be read" >&2; exit 2 ;; esac
+"$MAP" check "$task"; rc=$?
+case "$rc" in
+  0) ;;
+  1) echo "slice-bind: the pr_criteria: of $task is refused (above), so $want binds to no slice" >&2; exit 1 ;;
+  *) echo "slice-bind: the pr_criteria: of $task cannot be read" >&2; exit 2 ;;
+esac
 B="$("$MAP" entries "$task")" || exit 2
-S="$("$MAP" slices "$task")" || exit 2
 printf '%s\n' "$B" | awk -F'\t' -v u="$want" '$1 == u && $2 != "-" { f = 1 } END { exit !f }' && exit 0
 printf '%s\n' "$B" | awk -F'\t' -v u="$want" '$1 == u { f = 1 } END { exit !f }' \
   || { echo "slice-bind: $want is not in the pr: of $task" >&2; exit 1; }
-free="$(printf '%s\n' "$S" | awk -F'\t' '$2 == "" { print $1; exit }')"
-[ -n "$free" ] || { echo "slice-bind: every slice already has a PR, so $want binds to none" >&2; exit 1; }
+if [ -n "$bf" ]; then body="$(cat "$bf" 2>/dev/null)" || { echo "slice-bind: cannot read $bf" >&2; exit 2; }
+else body="$(gh pr view "$want" --json body -q .body </dev/null 2>/dev/null)" || { echo "slice-bind: gh cannot read the body of $want" >&2; exit 2; }
+fi
+rows="$(printf '%s\n' "$body" | LC_ALL=C awk '
+  !on && /^[[:space:]]*\|[[:space:]]*#[[:space:]]*\|/ { on = 1; next }
+  on && /^[[:space:]]*\|[-:[:space:]|]*$/ { next }
+  on && !/^[[:space:]]*\|/ { exit }
+  on { c = $0; sub(/^[[:space:]]*\|/, "", c); sub(/\|.*$/, "", c); gsub(/[*_`[:space:]]/, "", c); if (c ~ /^[0-9]+$/) print c + 0 }' \
+  | sort -n | tr '\n' ' ' | sed 's/ $//')"
+[ -n "$rows" ] || { echo "slice-bind: the body of $want has no numbered criteria rows, so it names no slice" >&2; exit 1; }
+free=""
+while IFS=$'\t' read -r id _; do
+  [ "$("$MAP" owned "$task" "$id")" = "$rows" ] && { free="$id"; break; }
+done < <("$MAP" slices "$task")
+[ -n "$free" ] || { echo "slice-bind: the rows of $want ($rows) are the owned set of no slice in $task" >&2; exit 1; }
 h="$("$MAP" hash "$task")" && [ -n "$h" ] || exit 2
 hashed=0; "$MAP" baseline "$task" >/dev/null && hashed=1
 entries="$(printf '%s\n' "$B" | awk -F'\t' -v u="$want" -v f="$free" '
   NF { if ($1 == u) { if (!d) print u " \302\267 slice " f; d = 1 } else print ($2 == "-") ? $1 : $1 " \302\267 slice " $2 }')"
 tmp="$(dirname "$task")/.slice-bind.$$.md"
 E="$entries" LC_ALL=C awk -v h="$h" -v hashed="$hashed" '
-  function out_pr(   n, i, L) {
+  function out_pr(   n, i, L, v) {
     print "pr:"; n = split(ENVIRON["E"], L, "\n")
-    for (i = 1; i <= n; i++) if (L[i] != "") print "  - \"" L[i] "\""
+    for (i = 1; i <= n; i++) if (L[i] != "") { v = L[i]; gsub(/\\/, "\\\\", v); gsub(/"/, "\\\"", v); print "  - \"" v "\"" }
     if (!hashed) print "pr_criteria_hash: " h
     done = 1
   }

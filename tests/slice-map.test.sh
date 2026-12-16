@@ -36,23 +36,34 @@ doc $'acceptance_criteria: [a]\npr: []'
 ok "no pr_criteria: exit 3, the whole-task answer" "$(rc "$MAP" check "$TMP/t.md")" 3
 
 echo "== the binding =="
-doc "$(printf 'acceptance_criteria: [a, b]\npr_criteria: ["1 · 1", "2 · 2"]\npr: [%s/5, "%s/6"]\nstatus: in-review' "$U" "$U")"
+body() { local f="$TMP/b$1.md" n; shift
+         printf '### Criteria\n\n| # | Criterion | ✓ | Verified by |\n|---|---|---|---|\n' > "$f"
+         for n in "$@"; do printf '| %s | c | ✓ | `t` 1/0 |\n' "$n"; done >> "$f"; }
+body 1 1; body 2 2; body 3 1 2
+doc "$(printf 'acceptance_criteria: [a, b]\npr_criteria: ["1 · 1", "2 · 2"]\npr: [%s/5, "%s/6", o/r#7]\nstatus: in-review' "$U" "$U")"
 H="$("$MAP" hash "$TMP/t.md")"
 ok "unbound: no slice" "$(rc "$MAP" slice "$TMP/t.md" "$U/6")" 1
-ok "bind takes the lowest free slice" "$("$BIND" "$TMP/t.md" "$U/6")" "bound $U/6 to slice 1"
+ok "rows matching no slice bind to none" "$(rc "$BIND" "$TMP/t.md" "$U/6" --body-file "$TMP/b3.md")|$(grep -c '^pr_criteria_hash:' "$TMP/t.md")" "1|0"
+ok "the slice is the one whose owned set the rows are, opened out of order" "$("$BIND" "$TMP/t.md" "$U/6" --body-file "$TMP/b2.md")" "bound $U/6 to slice 2"
 ok "…and records the baseline hash" "$("$MAP" baseline "$TMP/t.md")" "$H"
-ok "the next PR takes slice 2" "$("$BIND" "$TMP/t.md" "$U/5")" "bound $U/5 to slice 2"
+ok "the next PR takes slice 1" "$("$BIND" "$TMP/t.md" "$U/5" --body-file "$TMP/b1.md")" "bound $U/5 to slice 1"
 ok "…with the hash written once" "$(grep -c '^pr_criteria_hash:' "$TMP/t.md")" 1
+ok "…and an entry naming no URL kept" "$(grep -c '^  - "o/r#7"$' "$TMP/t.md")" 1
 before="$(cksum < "$TMP/t.md")"
-ok "re-binding is a no-op" "$(rc "$BIND" "$TMP/t.md" "$U/5")|$(cksum < "$TMP/t.md")" "0|$before"
+ok "re-binding is a no-op" "$(rc "$BIND" "$TMP/t.md" "$U/5" --body-file "$TMP/b2.md")|$(cksum < "$TMP/t.md")" "0|$before"
 ok "each entry is one quoted string" "$(grep -c "^  - \"$U/[56] · slice [12]\"$" "$TMP/t.md")" 2
-ok "slice looks up by URL and by <o>/<r>#<n>" "$("$MAP" slice "$TMP/t.md" "$U/6")/$("$MAP" slice "$TMP/t.md" example-user-007/app#5)" "1/2"
-ok "a PR not in pr: binds to nothing" "$(rc "$BIND" "$TMP/t.md" "$U/9")" 1
+ok "slice looks up by URL and by <o>/<r>#<n>" "$("$MAP" slice "$TMP/t.md" "$U/6")/$("$MAP" slice "$TMP/t.md" example-user-007/app#5)" "2/1"
+ok "a PR not in pr: binds to nothing" "$(rc "$BIND" "$TMP/t.md" "$U/9" --body-file "$TMP/b1.md")" 1
+sed -i.bak "s#o/r\#7#$U/8#" "$TMP/t.md"
+ok "a replacement for a closed slice PR takes the same slice" "$("$BIND" "$TMP/t.md" "$U/8" --body-file "$TMP/b1.md")" "bound $U/8 to slice 1"
+cp "$TMP/t.md" "$TMP/bound.md"
+doc "$(printf 'acceptance_criteria: [a, b]\npr_criteria: ["1 · 1"]\npr: [%s/5]' "$U")"
+ok "a mapping check refuses binds nothing and records no hash" "$(rc "$BIND" "$TMP/t.md" "$U/5" --body-file "$TMP/b1.md")|$(grep -c 'slice\|^pr_criteria_hash:' "$TMP/t.md")" "1|0"
 
 echo "== pr: readers accept a bound entry =="
 B="$TMP/b"; mkdir -p "$B/projects/p/tasks"; echo '{}' > "$B/instance.config.json"
 printf -- '---\ntype: Project\nautonomy: yolo\n---\n' > "$B/projects/p/project.md"
-cp "$TMP/t.md" "$B/projects/p/tasks/task-001.md"
+cp "$TMP/bound.md" "$B/projects/p/tasks/task-001.md"
 O="$REPO/plugin/scripts/owning-project.sh"
 ok "owning-project.sh resolves the bound PR" "$("$O" --bundle "$B" --repo example-user-007/app --pr 6)" "yolo	p"
 ok "…--tasks names its task" "$("$O" --bundle "$B" --repo example-user-007/app --pr 6 --tasks)" "projects/p/tasks/task-001.md"

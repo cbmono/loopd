@@ -10,7 +10,7 @@
 #   slice-map.sh slice    <task> <url|O/R#N>  the slice the PR is bound to in pr: · 1 unbound
 #   slice-map.sh hash     <task>           the mapping's hash · 3 no pr_criteria
 #   slice-map.sh baseline <task>           `pr_criteria_hash:` · 1 none recorded
-#   slice-map.sh entries  <task>           `<url>\t<slice or ->` per pr: entry
+#   slice-map.sh entries  <task>           `<url, or the entry when it names none>\t<slice or ->` per pr: entry
 #
 # Formats (SCHEMA.md → "Slice PRs"): a `pr_criteria:` entry is `<slice id> · <criterion
 # numbers>`, the id an integer; a bound `pr:` entry is the one quoted string `<url> · slice <n>`.
@@ -85,10 +85,10 @@ map() {
   return "${PIPESTATUS[1]}"
 }
 
-# `<url>\t<slice or ->` per pr: entry.
+# `<url>\t<slice or ->` per pr: entry; an entry naming no URL is itself, unbound.
 bindings() {
   items pr | LC_ALL=C awk '{
-    if (!match($0, /https?:\/\/[^[:space:]]+\/pull\/[0-9]+/)) next
+    if (!match($0, /https?:\/\/[^[:space:]]+\/pull\/[0-9]+/)) { print $0 "\t-"; next }
     u = substr($0, RSTART, RLENGTH); rest = substr($0, RSTART + RLENGTH); s = "-"
     if (match(rest, /^[[:space:]]*\302\267[[:space:]]*slice[[:space:]]+[0-9]+[[:space:]]*$/)) { s = rest; gsub(/[^0-9]/, "", s); s = s + 0 }
     print u "\t" s }'

@@ -1234,6 +1234,9 @@ expect "a slice task with no --slice -> refused" 1 --body-file "$S1" --task "$ST
 S1X="$(slice_body '1|✓|`retry.test.sh` 12/0' '2|✗|needs a live run')"
 expect "slice 1 carrying a row it does not own -> refused" 1 --body-file "$S1X" --task "$ST" --slice 1
 says   "  …naming it" "EXTRA: row(s) for criteria 2, which slice 1 does not own."
+S10="$(slice_body '1|✓|`retry.test.sh` 12/0' '0|✓|`none.test.sh` 1/0' '1000|✓|`far.test.sh` 1/0')"
+expect "rows numbered 0 and 1000 -> refused" 1 --body-file "$S10" --task "$ST" --slice 1
+says   "  …naming both" "EXTRA: row(s) for criteria 0 1000, which slice 1 does not own."
 slice_task "1 · 1" "2 · 2"
 expect "criterion 3 with no owner -> refused" 1 --body-file "$S1" --task "$ST" --slice 1
 says   "  …naming the criterion" "criterion 3: no owner in pr_criteria"

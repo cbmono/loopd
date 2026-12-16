@@ -101,7 +101,20 @@ ok "no frontmatter -> exit 3"           "$(bash "$GEN" "$TMP/bare.md" >/dev/null
 ok "a missing file -> exit 2"           "$(bash "$GEN" "$TMP/absent.md" >/dev/null 2>&1; echo $?)" 2
 ok "no argument -> exit 2"              "$(bash "$GEN" >/dev/null 2>&1; echo $?)" 2
 
+
 echo
-ok "exactly 37 assertions ran" "$((pass+fail))" 37
+echo "== --slice: the owned rows, numbered, and one line for the rest (loopd-core/task-071) =="
+task "$TMP/sl/tasks/t.md" $'  - "first holds"\n  - "second holds"\n  - "third holds"' $'pr_criteria: ["1 · 2", "2 · 1, 3"]\npr: ["https://github.com/acme/widgets/pull/9 · slice 2"]'
+bash "$GEN" "$TMP/sl/tasks/t.md" --slice 1 > "$TMP/sl.md"; ok "slice 1: exit 0" "$?" 0
+ok "…only its row, led by its number"  "$(grep -c '^| [0-9]' "$TMP/sl.md")/$(has "$TMP/sl.md" '| 2 | second holds | ✗ | not yet verified |')" 1/yes
+ok "…the # header and tally 1"         "$(has "$TMP/sl.md" '| # | Criterion | ✓ | Verified by |')/$(tally "$TMP/sl.md")" yes/1
+ok "…the others by number and slice, with slice 2's PR" "$(has "$TMP/sl.md" 'Other criteria: 1, 3 in slice 2 (https://github.com/acme/widgets/pull/9).')" yes
+ok "…clears as slice 1"                "$(bash "$CLEAR" --body-file "$TMP/sl.md" --task "$TMP/sl/tasks/t.md" --slice 1 >/dev/null 2>&1; echo $?)" 0
+ok "…and not as slice 2"               "$(bash "$CLEAR" --body-file "$TMP/sl.md" --task "$TMP/sl/tasks/t.md" --slice 2 >/dev/null 2>&1; echo $?)" 1
+ok "a slice it does not have -> exit 3" "$(bash "$GEN" "$TMP/sl/tasks/t.md" --slice 3 >/dev/null 2>&1; echo $?)" 3
+ok "--slice with no id -> exit 2"      "$(bash "$GEN" "$TMP/sl/tasks/t.md" --slice >/dev/null 2>&1; echo $?)" 2
+
+echo
+ok "exactly 45 assertions ran" "$((pass+fail))" 45
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

@@ -121,7 +121,7 @@ fail3() { echo "build-awaiting: $1" >&2; exit 3; }
 
 inst="$PWD"; out=""
 trailer_paths=(); trailer_texts=(); touched_in=(); merge_paths=(); merge_links=(); facts_paths=(); facts_verdicts=()
-hold_paths=(); hold_vals=(); note_paths=(); note_texts=(); note_owner=(); carry=0; touched=" "; dropped_in=(); dropped=" "
+hold_paths=(); hold_vals=(); note_paths=(); note_texts=(); note_owner=(); row_paths=(); row_vals=(); carry=0; touched=" "; dropped_in=(); dropped=" "
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || usage; inst="$2"; shift 2 ;;
@@ -131,13 +131,13 @@ while [ $# -gt 0 ]; do
                 trailer_paths+=("${2%%=*}"); trailer_texts+=("${2#*=}"); shift 2 ;;
     --merge)    [ $# -ge 2 ] || usage
                 case "$2" in *=*) ;; *) usage ;; esac
-                merge_paths+=("${2%%=*}");   merge_links+=("${2#*=}");   shift 2 ;;
+                merge_paths+=("${2%%=*}");   merge_links+=("${2#*=}");   row_paths+=("${2%%=*}"); row_vals+=("merge ${2#*=}"); shift 2 ;;
     --held)     [ $# -ge 2 ] || usage
                 case "${2#*=}" in session-live\ ?*|hand-off\ ?*|session-unknown\ ?*|review-unread\ ?*|review-missing\ ?*|base-open\ ?*|base-not-default\ ?*) ;; *) usage ;; esac
-                hold_paths+=("${2%%=*}");    hold_vals+=("${2#*=}");     shift 2 ;;
+                hold_paths+=("${2%%=*}");    hold_vals+=("${2#*=}");     row_paths+=("${2%%=*}"); row_vals+=("held ${2#*=}"); shift 2 ;;
     --note)     [ $# -ge 2 ] || usage
                 case "$2" in *=?*) ;; *) usage ;; esac
-                no=-1; for ((mi = ${#merge_paths[@]} - 1; mi >= 0; mi--)); do [ "${merge_paths[$mi]}" = "${2%%=*}" ] && { no=$mi; break; }; done
+                no=-1; for ((mi = ${#row_paths[@]} - 1; mi >= 0; mi--)); do [ "${row_paths[$mi]}" = "${2%%=*}" ] && { no=$mi; break; }; done
                 note_paths+=("${2%%=*}");    note_texts+=("$(printf '%s' "${2#*=}" | tr -d '\r\n')"); note_owner+=("$no"); shift 2 ;;
     --facts)    [ $# -ge 2 ] || usage
                 case "${2#*=}" in verified|missing|stale|unknown|research) ;; *) usage ;; esac
@@ -165,6 +165,7 @@ for ((_i = 0; _i < ${#merge_paths[@]};   _i++)); do merge_paths[$_i]="$(pkey "${
 for ((_i = 0; _i < ${#facts_paths[@]};   _i++)); do facts_paths[$_i]="$(pkey "${facts_paths[$_i]}")"; done
 for ((_i = 0; _i < ${#hold_paths[@]};    _i++)); do hold_paths[$_i]="$(pkey "${hold_paths[$_i]}")"; done
 for ((_i = 0; _i < ${#note_paths[@]};    _i++)); do note_paths[$_i]="$(pkey "${note_paths[$_i]}")"; done
+for ((_i = 0; _i < ${#row_paths[@]};     _i++)); do row_paths[$_i]="$(pkey "${row_paths[$_i]}")"; done
 for _t in ${touched_in[@]+"${touched_in[@]}"}; do
   case "$_t" in */project.md|project.md) _t="projects/$(basename "$(dirname "$(norm "$_t")")")/project.md" ;; *) _t="$(pkey "$_t")" ;; esac
   touched="$touched$_t "
@@ -463,10 +464,10 @@ lookup() { # <path> <"trailer"|"merge"|"held"|"facts">  -> prints the value, or 
 }
 
 # Every --note for a task, in the order given, one `  > ` line each under its merge or held row;
-# a merge-queue.sh `merge-row:` token (`##mq1`/`##mq2`) reads as its warning. With <merge index>,
-# only the notes given after that --merge (a slice PR's own row), plus any given before every
-# --merge when <first> is set.
-notes_of() { # <file> [<merge index> [<first>]]
+# a merge-queue.sh `merge-row:` token (`##mq1`/`##mq2`) reads as its warning. With <row index>,
+# only the notes given after that --merge or --held (a slice PR's own row), plus any given before
+# every one when <first> is set.
+notes_of() { # <file> [<row index> [<first>]]
   local i n w k
   k="$(pkey "$1")"
   for ((i = 0; i < ${#note_paths[@]}; i++)); do
@@ -484,24 +485,8 @@ notes_of() { # <file> [<merge index> [<first>]]
 WHY_LIVE="role session live — its round is still running; the row returns once it ends"
 WHY_HANDOFF="hand-off open — finish its do row first"
 WHY_UNKNOWN="session unknown — no fresh session listing (agent-sessions.sh save); the next tick reads it again"
-merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the ⏸ held row in its place (a base hold rides under a merge row as a note)
-  local m h why p i mi=() first=""
-  [ "${dropped#* "${2#/}" }" = "$dropped" ] || return 0
-  p="$(pkey "$1")"
-  for ((i = 0; i < ${#merge_paths[@]}; i++)); do [ "${merge_paths[$i]}" = "$p" ] && mi+=("$i"); done
-  if [ "${#mi[@]}" -gt 1 ]; then
-    first=yes
-    for i in "${mi[@]}"; do
-      cur_opt=0
-      add "🔀" merge "" "$3" "$2" "${merge_links[$i]}${4:+ · $4}$(notes_of "$1" "$i" $first)"
-      first=""
-    done
-    return 0
-  fi
-  m="$(lookup "$1" merge)"
-  h="$(lookup "$1" held)"
-  case "${h%% *}" in
-    '') ;;
+held_why() { # <held kind> -> sets why, and cur_opt for a session hold
+  case "$1" in
     session-live) why="$WHY_LIVE"; cur_opt=2 ;;
     hand-off) why="$WHY_HANDOFF"; cur_opt=1 ;;
     review-unread) why="review state unread twice in a row (step4-hold.sh bound) — read it, then re-run step 4" ;;
@@ -510,6 +495,34 @@ merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the �
     base-not-default) why="base is not the default branch — retarget and rebase first" ;;
     *) why="$WHY_UNKNOWN"; cur_opt=2 ;;
   esac
+}
+merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the ⏸ held row in its place (a base hold rides under a merge row as a note)
+  local m h why p i v l ri=() links=$'\n' nl=0 first=""
+  [ "${dropped#* "${2#/}" }" = "$dropped" ] || return 0
+  p="$(pkey "$1")"
+  for ((i = 0; i < ${#row_paths[@]}; i++)); do
+    [ "${row_paths[$i]}" = "$p" ] || continue
+    ri+=("$i"); v="${row_vals[$i]}"
+    case "$v" in merge\ *) l="${v#merge }"; l="${l%% · *}" ;; *) l="${v#held }"; l="${l#* }" ;; esac
+    case "$links" in *$'\n'"$l"$'\n'*) ;; *) links="$links$l"$'\n'; nl=$((nl + 1)) ;; esac
+  done
+  if [ "$nl" -gt 1 ]; then
+    first=yes
+    for i in "${ri[@]}"; do
+      v="${row_vals[$i]}"; cur_opt=0
+      case "$v" in
+        merge\ *) add "🔀" merge "" "$3" "$2" "${v#merge }${4:+ · $4}$(notes_of "$1" "$i" $first)" ;;
+        *) h="${v#held }"; held_why "${h%% *}"
+           add "⏸" held "" "$3" "$2" "${h#* } merge held: $why${4:+ · $4}$(notes_of "$1" "$i" $first)" ;;
+      esac
+      first=""
+    done
+    cur_opt=0
+    return 0
+  fi
+  m="$(lookup "$1" merge)"
+  h="$(lookup "$1" held)"
+  [ -z "$h" ] || held_why "${h%% *}"
   if [ -n "$m" ] && case "${h%% *}" in base-open|base-not-default) true ;; *) false ;; esac; then
     cur_opt=0
     add "🔀" merge "" "$3" "$2" "$m${4:+ · $4}$(printf '\n  > %s merge held: %s' "${h#* }" "$why")$(notes_of "$1")"

@@ -1021,5 +1021,14 @@ setup; checks "pass	Build"; declared "Build"; based_on release/1; echo '{"defaul
 expect "the default branch is whatever the repo names, never a literal main -> clear" 0
 
 echo
+echo "== --task hands a slice PR's task to the body gate (loopd-core/task-071) =="
+ST="$TMP/slice-task.md"
+printf -- '---\ntype: Task\nacceptance_criteria: [a, b]\npr_criteria: ["1 · 1", "2 · 2"]\npr: [ https://github.com/acme/widgets/pull/42 ]\n---\n' > "$ST"
+setup; checks "pass	Build"; declared "Build"
+expect "a PR its sliced --task binds to no slice -> refused" 1 --task "$ST"
+says   "  ...by the body gate" "does not carry the shape"
+expect "  ...the same PR with no --task, read whole-task -> clear" 0
+
+echo
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

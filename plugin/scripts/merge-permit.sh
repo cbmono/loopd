@@ -78,13 +78,15 @@ tasks="$( { "$OWNER" --bundle "$bundle" --repo "$repo" --pr "$pr" --tasks
 [ -n "$tasks" ] || refuse "no task document names $repo#$pr, so its slice cannot be read"
 while IFS= read -r t; do
   [ -n "$t" ] || continue
-  committed_doc="$(git -C "$bundle" show "HEAD:./$t" 2>/dev/null)" || committed_doc=""
-  grep -q '^pr_criteria:' "$bundle/$t" 2>/dev/null || printf '%s\n' "$committed_doc" | grep -q '^pr_criteria:' || continue
-  printf '%s\n' "$committed_doc" | grep -q '^pr_criteria:' || refuse "$t splits its criteria across slices, and its committed copy carries no pr_criteria"
-  [ "$(printf '%s\n' "$tasks" | grep -c .)" -eq 1 ] || refuse "$repo#$pr is named by several tasks and $t splits its criteria across slices"
   [ -x "$SLICEMAP" ] || refuse "slice-map.sh is missing, so the slice of $repo#$pr cannot be read"
+  committed_doc="$(git -C "$bundle" show "HEAD:./$t" 2>/dev/null)" || committed_doc=""
   tf="$(mktemp "${TMPDIR:-/tmp}/merge-permit.XXXXXX")" || refuse "cannot read the slice mapping of $t"
   printf '%s\n' "$committed_doc" > "$tf"
+  live=3; [ -f "$bundle/$t" ] && { "$SLICEMAP" hash "$bundle/$t" >/dev/null 2>&1; live=$?; }
+  "$SLICEMAP" hash "$tf" >/dev/null 2>&1; com=$?
+  [ "$live" -ne 3 ] || [ "$com" -ne 3 ] || { rm -f "$tf"; continue; }
+  [ "$com" -ne 3 ] || { rm -f "$tf"; refuse "$t splits its criteria across slices, and its committed copy carries no pr_criteria"; }
+  [ "$(printf '%s\n' "$tasks" | grep -c .)" -eq 1 ] || { rm -f "$tf"; refuse "$repo#$pr is named by several tasks and $t splits its criteria across slices"; }
   why="$("$SLICEMAP" check "$tf" 2>&1)" || { rm -f "$tf"; refuse "$t: ${why:-its pr_criteria cannot be read}"; }
   slice="$("$SLICEMAP" slice "$tf" "$repo#$pr" 2>&1)" || { rm -f "$tf"; refuse "$t: $slice"; }
   h="$("$SLICEMAP" hash "$tf" 2>/dev/null)"; base="$("$SLICEMAP" baseline "$tf" 2>/dev/null)"; rm -f "$tf"

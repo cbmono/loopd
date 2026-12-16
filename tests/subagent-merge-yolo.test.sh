@@ -459,15 +459,15 @@ SLT="$BUNDLE/projects/sl/tasks/task-001.md"
 { printf -- '---\ntype: Task\ntitle: "split"\nstatus: in-review\nacceptance_criteria:\n'
   for i in $(seq 1 12); do printf '  - "criterion %s holds"\n' "$i"; done
   printf 'pr_criteria:\n  - "1 · 2, 5, 9"\n  - "2 · 1, 3, 4, 6, 7, 8, 10, 11, 12"\npr: [ https://github.com/%s/pull/226 ]\n---\n' "$NWO"; } > "$SLT"
-"$REPO/plugin/scripts/slice-bind.sh" "$SLT" "https://github.com/$NWO/pull/226" >/dev/null
-SLH="$("$REPO/plugin/scripts/slice-map.sh" hash "$SLT")"
-commit_bundle() { git -C "$BUNDLE" add -A >/dev/null 2>&1; git -C "$BUNDLE" -c user.email=t@example.com -c user.name=t commit -qm fixture >/dev/null 2>&1; }
-git -C "$BUNDLE" init -q >/dev/null 2>&1; commit_bundle
 SLB="$TMP/slice-body.md"; SLC="$TMP/slice-checker.md"
 { printf '## Description\n\nSlice 1 of 2.\n\nVerified: `t.test.sh` 4/0 on [run 1](https://example.com/runs/1)\n\n'
   printf '### Criteria (3 ✓ / 0 ✗)\n\n| # | Criterion | ✓ | Verified by |\n|---|---|---|---|\n'
   for i in 2 5 9; do printf '| %s | criterion %s holds | ✓ | `c%s.test.sh` 4/0 |\n' "$i" "$i" "$i"; done
   printf '\nOther criteria: 1, 3, 4, 6, 7, 8, 10, 11, 12 in slice 2.\n\n### Decided without asking\n\nnone — every choice is named by a criterion.\n'; } > "$SLB"
+"$REPO/plugin/scripts/slice-bind.sh" "$SLT" "https://github.com/$NWO/pull/226" --body-file "$SLB" >/dev/null
+SLH="$("$REPO/plugin/scripts/slice-map.sh" hash "$SLT")"
+commit_bundle() { git -C "$BUNDLE" add -A >/dev/null 2>&1; git -C "$BUNDLE" -c user.email=t@example.com -c user.name=t commit -qm fixture >/dev/null 2>&1; }
+git -C "$BUNDLE" init -q >/dev/null 2>&1; commit_bundle
 { printf '| # | Criterion | Verdict | Evidence |\n|---|---|---|---|\n'
   for i in 9 2 5; do printf '| %s | criterion %s holds | PASS | `c%s.test.sh` 4/0 |\n' "$i" "$i" "$i"; done; } > "$SLC"
 slice_rec() { # <map token or ""> — the receipts the tick writes for slice 1 at $SHA
@@ -503,6 +503,9 @@ ok "…and with the edit undone: permitted" "$(verdict "$MERGE" "$PM")" allow
 "$RECEIPT" record dependent-prs.sh --dependents dependent --bundle "$BUNDLE" --repo "$NWO" --pr 226 --head "$SHA"
 ok "a live session building slice 2 on slice 1's branch ⇒ refused, an owner merge (task-073)" \
   "$(verdict "$MERGE" "$PM")/$(reason | grep -c 'live')" "deny:subagent_merge/1"
+printf -- '---\ntype: Task\ntitle: "whole"\nstatus: in-review\nacceptance_criteria: [a]\npr_criteria: [ ]\npr: [ https://github.com/%s/pull/226 ]\n---\n\npr_criteria: a body line\n' "$NWO" > "$SLT"; commit_bundle
+forget; record_all 226 "$SHA"
+ok "the template's empty pr_criteria: [ ] and a body line are no split: the whole-task read permits" "$(verdict "$MERGE" "$PM")" allow
 BUNDLE="$KEEP_BUNDLE"
 
 echo
