@@ -36,12 +36,12 @@ bash "$HERE/slice-map.sh" hash "$TASK" >/dev/null 2>&1
 if [ $? -ne 3 ]; then
   hold() { echo "criteria-close: $1" >&2; echo in-review; exit 0; }
   sl="$(bash "$HERE/slice-map.sh" slices "$TASK" 2>/dev/null)" || hold "pr_criteria cannot be read"
+  all="$(cut -f2 <<<"$sl" | tr ' ' '\n' | grep . | sort -u)"
+  states=""
+  [ -z "$all" ] || states="$(bash "$HERE/pr-states.sh" $all 2>/dev/null)" || hold "gh cannot read the PR states of the slices"
   while IFS=$'\t' read -r id urls; do
     merged=""
-    for u in $urls; do
-      st="$(gh pr view "$u" --json state -q .state </dev/null 2>/dev/null)" || hold "gh cannot read the state of $u"
-      [ "$st" = MERGED ] && merged=yes
-    done
+    for u in $urls; do grep -qxF "$u MERGED" <<<"$(cut -d' ' -f1,2 <<<"$states")" && merged=yes; done
     [ -n "$merged" ] || hold "slice $id has no merged PR"
   done <<<"$sl"
 fi

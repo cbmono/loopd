@@ -24,12 +24,11 @@ export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 XDG_CACHE_HOME="$TMP/xd
 GH="$TMP/gh"; mkdir -p "$TMP/bin" "$GH"
 cat > "$TMP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
-if [ "$1 $2" = "pr view" ]; then n="${3##*/}"; [ -f "$GH_FIX/$n.state" ] || exit 1; cat "$GH_FIX/$n.state"; exit 0; fi
 q="${@: -1}"; i=0; out='{}'
-for n in $(printf '%s' "$q" | grep -oE 'number:[0-9]+' | cut -d: -f2); do
+for n in $(printf '%s' "$q" | grep -oE 'number: ?[0-9]+' | tr -dc '0-9\n'); do
   if [ -f "$GH_FIX/$n.body" ]; then
     out="$(jq -c --arg k "p$i" --arg s "$(cat "$GH_FIX/$n.state")" --rawfile b "$GH_FIX/$n.body" \
-      '.[$k] = {pullRequest: {state: $s, body: $b}}' <<<"$out")"
+      '.[$k] = {pullRequest: {state: $s, body: $b, headRefOid: "0123456789abcdef0123456789abcdef01234567"}}' <<<"$out")"
   else out="$(jq -c --arg k "p$i" '.[$k] = {pullRequest: null}' <<<"$out")"; fi
   i=$((i+1))
 done

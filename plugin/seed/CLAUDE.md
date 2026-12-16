@@ -242,8 +242,7 @@ detail is read only when a rule's trigger fires.
 - **The PR body opens with the literal heading `## Description`**, then one
   sentence — the clearance gate greps for it. Then a `Verified:` line carrying a
   link a reader can open. **The PR body carries the task's `acceptance_criteria` as
-  a table, always** — one row per criterion (a slice PR: the rows its slice owns,
-  `conventions/pr-body.md`), `✓` only for what you actually
+  a table, always** — one row per criterion it owns, `✓` only for what you actually
   verified, `✗` with what verifying would take (a `✗` routes the PR to a human;
   that is the point). **A row is a command and its result, not a narration** —
   Short is the goal; cryptic is a failure. The criteria heading carries its tally
