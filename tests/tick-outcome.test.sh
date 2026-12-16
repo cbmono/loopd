@@ -172,6 +172,9 @@ set_status "$T/task-003-c.md" done; pm side; git -C "$B" checkout -q "$br" >/dev
 set_status "$T/task-001-a.md" in-progress; pm dispatch
 GIT_AUTHOR_NAME=project-manager git -C "$B" merge -q --no-ff -m merge side >/dev/null 2>&1; outcome
 ok "a merge commit's counted move cannot be attributed ⇒ that count unknown" "$OUT" " · facts: dispatched=1 [p/task-001] done=unknown cancelled=0 merged=unknown refined=0"
+bash "$SC/tick-delta.sh" record --instance "$B" --close "s" --tick "$TS" >/dev/null 2>&1
+ok "…record --close appends that mixed fragment: ledger-close.sh's grammar" \
+   "$(grep -c "^\* TICK $TS by me close: s · facts: dispatched=1 \[p/task-001\] done=unknown cancelled=0 merged=unknown refined=0" "$B/.loopd/log.md" | tr -d ' ')" 1
 
 echo "== criterion 7: tick-reap.sh relays the fragment; a dead close carries none =="
 cat > "$TMP/bin/claude" <<'STUB'
