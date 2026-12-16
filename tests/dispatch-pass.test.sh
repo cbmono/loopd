@@ -40,6 +40,7 @@ case "$1" in
   acquire) [ "${ACQ_RC:-0}" -eq 0 ] || { echo "HELD: stub"; exit "$ACQ_RC"; }
            printf 'claimant: %s\n%s' "$ID" "${LOCK_EXTRA:-}" > "$inst/.loopd/.tick-lock" ;;
   release) rm -f "$inst/.loopd/.tick-lock" ;;
+  status) [ -z "${STATUS_RC:-}" ] || exit "$STATUS_RC"; [ ! -e "$inst/.loopd/.tick-lock" ] || exit 1 ;;
 esac
 EOF
 stub tick-delta.sh <<'EOF'
@@ -319,9 +320,20 @@ for st in "acquire 2" "reap 4"; do
   ok "$st: the lock is blocked" "$(shape)" "gap=10m last=ISO stage=${st% *} rc=${st#* } lock=blocked"
 done
 fresh; run --mark started
-ok "--mark started: exit 0, silent, stage=started, no stage run" "$RC|$OUT|$(shape)|$(calls)" "0||gap=10m last=ISO stage=started rc=0 lock=free|"
+ok "--mark started: exit 0, silent, stage=started, only the lock read" "$RC|$OUT|$(shape)|$(calls)" "0||gap=10m last=ISO stage=started rc=0 lock=free|tick-lock.sh status"
 prev="$(ds)"; run --mark stopped
 ok "--mark stopped keeps the gap and the last pass" "$RC|$OUT|$(ds)" "0||${prev/stage=started/stage=stopped}"
+fresh; mkdir -p "$B/.loopd/.tick-cost"
+printf 'gap=30m last=2026-12-04T11:00:00Z stage=spawn rc=0 lock=held@2026-12-04T11:00:00Z\n' > "$B/.loopd/.tick-cost/dispatch-state"
+run --mark stopped
+ok "--mark stopped re-reads the lock: no .tick-lock is free" "$(ds)" "gap=30m last=2026-12-04T11:00:00Z stage=stopped rc=0 lock=free"
+printf 'gap=30m last=2026-12-04T11:00:00Z stage=spawn rc=0 lock=held@2026-12-04T11:00:00Z\n' > "$B/.loopd/.tick-cost/dispatch-state"
+run --mark started
+ok "--mark started re-reads it too: an old held is not carried" "$(shape)" "gap=10m last=ISO stage=started rc=0 lock=free"
+printf 'claimant: %s\ntimestamp: 2026-12-04T12:00:00Z\n' "$ID" > "$B/.loopd/.tick-lock"; run --mark started
+ok "…a held lock is held, with when it was taken" "$(shape)" "gap=10m last=ISO stage=started rc=0 lock=held@2026-12-04T12:00:00Z"
+STATUS_RC=2 run --mark stopped
+ok "…a lock tick-lock.sh calls stale or unreadable is blocked" "$(shape)" "gap=10m last=ISO stage=stopped rc=0 lock=blocked"
 fresh; run --mark stopped
 ok "--mark stopped with no record still records stopped" "$(shape)" "gap=10m last=ISO stage=stopped rc=0 lock=free"
 fresh; run --mark later

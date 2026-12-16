@@ -3884,3 +3884,28 @@ test('DISPATCH FOOTER IN SIMPLE MODE: running, stopped and never started above R
   expect(await everything(ui)).not.toMatch(/tick/i)
   await ui.unmount()
 })
+
+test('DISPATCH FOOTER: a malformed record is one unreadable line, never a guessed state, and a junk lock adds nothing', ONLY, async ($, on) => {
+  const w = world(SNAP)
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  const unreadable = 'Dispatch: record unreadable · /loopd:dispatch'
+  const bad = ['', 'garbage', 'gap=soon last=' + iso(LAST) + ' stage=idle rc=0 lock=free', 'gap=30m stage=idle rc=0 lock=free',
+    'gap=30m last=yesterday stage=idle rc=0 lock=free', 'gap=30s last=' + iso(LAST) + ' stage=idle rc=0 lock=free', 'gap=99999m last=' + iso(LAST)]
+  let m = 9000
+  for (const line of bad) {
+    record(w, line, m++)
+    await ui.press({ key: 'refresh' })
+    expect([line, await footerOf(ui)]).toEqual([line, [unreadable]])
+  }
+  const running = 'Dispatch: every 30m · last pass ' + hm(LAST) + ' · next ~' + hm(LAST + 30 * 60000)
+  for (const [lock, want] of [['\u001b[31mheld', running], ['held@yesterday', running + ' · tick running'], ['', running], ['busy', running]] as const) {
+    record(w, 'gap=30m last=' + iso(LAST) + ' stage=idle rc=0 lock=' + lock, m++)
+    await ui.press({ key: 'refresh' })
+    expect([lock, await footerOf(ui)]).toEqual([lock, [want]])
+  }
+  expect(await shown(ui)).not.toContain('\u001b')
+  await ui.unmount()
+})

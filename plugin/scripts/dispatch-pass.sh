@@ -10,7 +10,8 @@
 # `spawned:`/`resolve-model:`/`… by name.` lines, then the stage line, exit 0; nothing when that is only reap rc=0|1,
 # acquire rc=1 or idle rc=0; a failing stage prints it all and exits its rc. Every end writes `<ts> stage: …` and the lines
 # to AB_TICK_COST/last-pass, and `gap= last= stage= rc= lock=free|held[@<ISO>]|blocked` to AB_TICK_COST/dispatch-state, the pane's
-# footer (D407, D419); --mark writes only that line, as stage=started or stage=stopped, and exits 0. Idle: tick-idle.sh --pass.
+# footer (D407, D419); --mark writes only that line, as stage=started or stage=stopped with the lock re-read by tick-lock.sh status
+# (stopped keeps the record's gap and last), and exits 0. Idle: tick-idle.sh --pass.
 # A spawn first appends `check: rc=<n> · <check's first line>` to the lock.
 # A `reaped: … · bound` reap (closeLingerMinutes) runs `tick-end.sh record` after the acquire, so check can read IDLE.
 # Reasoning: dispatcher-in-code/task-001 (D1, D4-D6), loopd-orchestration-cost-and-consistency/task-004, loopd-core/task-061.
@@ -38,18 +39,25 @@ case "$gap" in ''|*[!A-Za-z0-9\ ]*) echo "dispatch-pass: --gap must be plain tex
 [ -d "$inst" ] || { echo "dispatch-pass: no such instance directory: $inst" >&2; exit 3; }
 case "$mark" in ''|started|stopped) ;; *) echo "dispatch-pass: --mark takes started or stopped" >&2; exit 3 ;; esac
 
+lock_held() {
+  local ts; ts="$(sed -n 's/^timestamp:[[:space:]]*//p' "$inst/$AB_LOCK" 2>/dev/null | head -n1)"
+  case "$ts" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) echo "held@$ts" ;; *) echo held ;; esac
+}
 record() {
-  local f="$inst/$AB_TICK_COST/dispatch-state" now lock=free ts prev
-  now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; prev="$(head -n1 "$f" 2>/dev/null)"
+  local f="$inst/$AB_TICK_COST/dispatch-state" now last lock=free g="$gap" prev
+  now="$(date -u +%Y-%m-%dT%H:%M:%SZ)"; last="$now"
   case "$1 $2" in
-    "reap 1"|"acquire 1"|"spawn 0") ts="$(sed -n 's/^timestamp:[[:space:]]*//p' "$inst/$AB_LOCK" 2>/dev/null | head -n1)"
-      case "$ts" in [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]Z) lock="held@$ts" ;; *) lock=held ;; esac ;;
+    "reap 1"|"acquire 1"|"spawn 0") lock="$(lock_held)" ;;
     "reap 4"|"acquire 2") lock=blocked ;;
-    "started 0") lock="$(sed -n 's/.* lock=\([^ ]*\).*/\1/p' <<<"$prev")"; lock="${lock:-free}" ;;
+    "started 0"|"stopped 0") bash "$HERE/tick-lock.sh" status --instance "$inst" >/dev/null 2>&1
+      case $? in 0|5) ;; 1) lock="$(lock_held)" ;; *) lock=blocked ;; esac ;;
   esac
+  if [ "$1" = stopped ] && prev="$(head -n1 "$f" 2>/dev/null)" && [ -n "$prev" ]; then
+    g="$(sed -n 's/^gap=\([^ ]*\) .*/\1/p' <<<"$prev")"; g="${g:-$gap}"
+    last="$(sed -n 's/.* last=\([^ ]*\) .*/\1/p' <<<"$prev")"; last="${last:-$now}"
+  fi
   tick_cost_dir "$inst" || return 1
-  if [ "$1" = stopped ] && [ -n "$prev" ]; then sed 's/ stage=[^ ]* rc=[^ ]*/ stage=stopped rc=0/' <<<"$prev" > "$f"
-  else printf 'gap=%s last=%s stage=%s rc=%s lock=%s\n' "$gap" "$now" "$1" "$2" "$lock" > "$f"; fi
+  printf 'gap=%s last=%s stage=%s rc=%s lock=%s\n' "$g" "$last" "$1" "$2" "$lock" > "$f"
 }
 [ -z "$mark" ] || { record "$mark" 0 2>/dev/null || { echo "dispatch-pass: cannot write $AB_TICK_COST/dispatch-state" >&2; exit 3; }; exit 0; }
 
