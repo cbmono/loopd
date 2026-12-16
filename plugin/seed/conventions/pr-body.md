@@ -91,9 +91,13 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
      labelled `(parent)`, and mark every CI-dependent criterion `✗` until the PR is
      rebased onto the default branch.
   3. **The task's `acceptance_criteria` as a table** — one row per criterion, its text
-     verbatim, a `✓`/`✗`, and the evidence. **Required, always** (next bullet).
+     verbatim, a `✓`/`✗`, and the evidence. **Required, always** (next bullet). **A slice
+     PR** (the task has `pr_criteria:`) carries only the rows its slice owns, each led by a
+     number cell, in number order, plus one line naming every other criterion and the slice
+     or PR it lands in — `pr-body-from-criteria.sh <task> --slice <n>` writes it; the gate
+     refuses a missing or extra row (`SCHEMA.md` → "Slice PRs").
      **Under a heading that carries the tally AND the reason for the `✗`s** —
-     `### Criteria (10 ✓ / 8 ✗ — every ✗ is a later slice or task-001)`. This is the single
+     `### Criteria (10 ✓ / 2 ✗ — both need a live run, task-001)`. This is the single
      most valuable line in the body. `SCHEMA.md` makes an unverified criterion block
      clearance, so a PR carrying eight `✗` looks alarming until the heading says that
      every one of them is deferred by design — and without it a reader reconstructs that

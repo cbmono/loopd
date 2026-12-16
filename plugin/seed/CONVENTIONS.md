@@ -199,7 +199,8 @@ refuses your draft at exit 1 or 4.
 
 ### The criteria table is the merge gate
 
-**The table is required, always** — one row per criterion, its text verbatim. **Mark `✓`
+**The table is required, always** — one row per criterion, its text verbatim; a slice PR
+carries only the rows its slice owns, numbered (`SCHEMA.md` → "Slice PRs"). **Mark `✓`
 only for a criterion you actually verified; mark the rest `✗`** with what verifying it
 would take. A `✗` **blocks the PR from being merge-eligible** and routes it to a human,
 which is the point; never mark `✓` because everything else passed. **A row is a command

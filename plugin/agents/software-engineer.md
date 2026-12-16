@@ -94,7 +94,9 @@ blocked session. This is for background sessions only: interactive ones keep the
    conventions. **Body first:** write
    `${CLAUDE_PLUGIN_ROOT}/scripts/pr-body-from-criteria.sh <task-doc>` to your scratch
    file — the full required body with every `acceptance_criteria` row
-   `✗ — not yet verified` — check it with `pr-body-clearance.sh --body-file`, and open it
+   `✗ — not yet verified` (a task with `pr_criteria:`: add `--slice <n>`, and the body holds
+   only that slice's rows) — check it with `pr-body-clearance.sh --body-file` (`--task
+   <task-doc> --slice <n>` for a slice), and open it
    with `gh pr create --draft`, so a round that stops early still leaves a PR whose body
    clears. **Sign every body with `pr-footer.sh` before its final check, and `--label`
    once after `gh pr create`** (shared conventions → "Run the shape reader on your draft"). **Leave the task's `pr:` unset while it is a draft**: `check-dispatch.sh` lists
@@ -112,8 +114,8 @@ blocked session. This is for background sessions only: interactive ones keep the
    the default; the full suite is CI's, so run `--all` only when the human asks.** **Self-review your diff and fix
    what it flags** (per the shared conventions) before `gh pr ready`. PR body: the required
    short shape — opening with the literal heading `## Description`, then a
-   one-sentence TL;DR, the task's `acceptance_criteria` as a `✓`/`✗` table with how each
-   was verified, and any threshold question as one `⚠️` line (per the shared conventions).
+   one-sentence TL;DR, the task's `acceptance_criteria` (a slice PR: its owned rows) as a
+   `✓`/`✗` table with how each was verified, and any threshold question as one `⚠️` line (per the shared conventions).
    **Each row carries a command and its result** — `` `foo.test.sh` 40/0 `` — not a
    narration of how you got there, and stays readable enough that a person can check the
    claim from it. The table is what the independent reviewer — the repo's resolved one, `resolve-reviewer.sh <org>/<repo>` — checks against; the reasoning

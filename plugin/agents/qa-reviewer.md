@@ -307,6 +307,11 @@ signature". Never on a PR body.
    exists to stop, so a table derived from theirs is worth nothing however carefully you
    check it. Read the criteria from the task document, then go and find out.
 
+   **A slice PR** (your brief names `slice <n>`; the task's `pr:` binds the PR as
+   `<url> · slice <n>`): re-derive only the criteria that slice owns in `pr_criteria:`, and
+   lead each row of your table with its criterion number, in number order —
+   `pr-verdict-clearance.sh` aligns the two tables by that number.
+
    Walk them one by one against real signals — run the command, open the artifact, load
    the URL — and write or extend a test where a criterion has none. Then emit **your own**
    table:

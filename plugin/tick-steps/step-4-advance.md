@@ -396,12 +396,12 @@ Skip another owner's project: core gate 3.
        `--progress` means, so passing it resets the counter every time and the escalation
        below can never be reached. Exit 1 means the cap: run `stall-counter.sh escalate <task-doc>`
        instead of dispatching again, and a second *unclassified* conflict goes to you.
-     * **Re-ask every tick, and never cache the answer.** Mergeability changes when the
-       default branch moves with no commit on the PR, so a 7 from last tick is not an
-       answer this tick and neither is a 0.
+     * **Re-ask every tick, never cache it.** Mergeability moves with the default branch,
+       commit or not: last tick's 7 or 0 is stale.
    - **What next on a PR — ONE SCRIPT DECIDES, and you never re-derive it.** Run
      `${CLAUDE_PLUGIN_ROOT}/scripts/review-next.sh <pr> --repo <org>/<repo> --head <sha> --record <task-doc>`
-     and act on the one word it prints. It runs `review-clearance.sh` (with that `--record`),
+     and act on the one word it prints; a task with `pr_criteria:` first runs
+     `${CLAUDE_PLUGIN_ROOT}/scripts/slice-bind.sh <task-doc> <pr-url>`. It runs `review-clearance.sh` (with that `--record`),
      both `review-rounds.sh` counts, the QA dispatch record and `resolve-reviewer.sh` — where
      the table says CodeRabbit, read the reviewer it names (`configured`: its login, cleared
      with `--reviewer <login>`) — and **the answer is the same
@@ -443,11 +443,11 @@ Skip another owner's project: core gate 3.
      diff unless `HEAD` is `<sha>`. Then record its session id
      (`qa-dispatch.sh session … --session <full id>`, same flags) and say why in the tick summary.
    - **Fallback when none is configured — a SETUP decision, made once, not this.** If the
-     repo runs **no** external reviewer at all, `qa-reviewer` is simply the independent
-     verifier (`SCHEMA.md`) and dispatching it needs no permission. That question is
-     answered from the repo's configuration, **never from exit 3**. Dispatch the
-     `qa-reviewer` (its own fresh context; mint and spawn it as above) — its brief carrying
-     `${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-brief.sh <task-path>`'s output unchanged, as
+     repo runs **no** external reviewer at all, `qa-reviewer` is the independent
+     verifier (`SCHEMA.md`), dispatched with no permission. The repo's configuration
+     answers that question, **never exit 3**. Dispatch the
+     `qa-reviewer` (fresh context, minted and spawned as above) — its brief carrying
+     `${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-brief.sh <task-path>`'s output unchanged (+ `slice <n>` for a slice PR), as
      step 3's does, so its `## Signature` names the bundle — to verify the PR against the task's
      `acceptance_criteria` and real CI/test results. Counts toward the concurrency
      cap. Its verdict is the `okf-verdict v1` trailer (`SCHEMA.md`) — evaluate it
