@@ -11,7 +11,8 @@
 # and writes it to AB_TICK_START/facts, which `tick-delta.sh record --close` appends itself, and its
 # body to AB_TICK_START/outcome.<the lock's claimant>, report-clearance.sh's --outcome-file reference.
 # Every count is `unknown` with no digest base from this tick or one HEAD does not descend from;
-# a merge commit's counted move makes that one count `unknown`.
+# a merge commit's counted move makes that one count `unknown`; the tick's own move back to a
+# counted move's old status (a rolled-back spawn) retracts that move.
 # Exit 0 written · 2 cannot write the fragment file · 3 usage.
 # Reasoning: facts-from-code/task-002, task-007; loopd-core/task-087. Verified by tests/tick-outcome.test.sh.
 set -uo pipefail
@@ -86,7 +87,14 @@ git -C "$inst" merge-base --is-ancestor "$was" "$now" 2>/dev/null || unknown
 changed="$(task_dirt "$inst")" || unknown
 
 hits=""; unk=" "; urls=""
-hit() { hits="$hits$1 $(id_of "$2")"$'\n'; }
+hit() { hits="$hits"$'\n'"$1 $(id_of "$2") ${3:--}"; }
+undo() { # <path> <old status> <new status>: a move back to where a counted move started retracts it; 1 when none did
+  local kept
+  kept="$(awk -v i="$(id_of "$1")" -v o="$2" -v n="${3:--}" \
+    '$2 == i && $3 == n && ($1 == o || ($1 == "dispatched" && o == "in-progress")) { r = 1; next } { print } END { exit !r }' <<<"$hits")" \
+    || return 1
+  hits="$kept"
+}
 move() { # <old status> <new status> -> dispatched|done|cancelled, or nothing
   [ "$1" != "$2" ] || return 0
   case "$2" in
@@ -104,13 +112,14 @@ count() { # <path> <old doc> <new doc> <own|other|merge>
   local os ns k
   os="$(status_of <<<"$2")"; ns="$(status_of <<<"$3")"; k="$(move "$os" "$ns")"
   case "$4" in
-    own) [ -z "$k" ] || hit "$k" "$1"
-        [ "$k" != done ] || urls="$urls$(prs_of <<<"$3")"$'\n'
+    own) [ "$os" = "$ns" ] || ! undo "$1" "$os" "$ns" || k=""
+        [ -z "$k" ] || hit "$k" "$1" "$os"
+        [ "$k" != done ] || urls="$urls$(prs_of <<<"$3" | awk -v i="$(id_of "$1")" '{ print i, $0 }')"$'\n'
         ! refined "$2" "$3" || hit refined "$1" ;;
     merge) [ -z "$k" ] || unk="$unk$k "
         [ "$k" != done ] || unk="${unk}merged "
         ! refined "$2" "$3" || unk="${unk}refined " ;;
-    *) case "$os" in in-review|in-progress) ;; *) ! dispatch_since "$2" "$3" || hit dispatched "$1" ;; esac ;;
+    *) case "$os" in in-review|in-progress) ;; *) ! dispatch_since "$2" "$3" || hit dispatched "$1" "$os" ;; esac ;;
   esac
 }
 
@@ -140,7 +149,7 @@ n_of() { # <kind> -> <n>[ ids], or unknown
   if [ -z "$l" ]; then printf 0; else printf '%s%s' "$(grep -c . <<<"$l" | tr -d ' ')" "${2:+ [$(paste -sd, - <<<"$l")]}"; fi
 }
 
-u=(); while IFS= read -r x; do [ -n "$x" ] && u+=("$x"); done < <(grep . <<<"$urls" | sort -u)
+u=(); while IFS= read -r x; do [ -n "$x" ] && u+=("$x"); done < <(awk 'NR == FNR { if ($1 == "done") d[$2] = 1; next } d[$1] { print $2 }' <(printf '%s\n' "$hits") <(printf '%s\n' "$urls") | sort -u)
 merged=0; case "$unk" in *" merged "*) merged=unknown ;; esac
 if [ "$merged" != unknown ] && [ "${#u[@]}" -gt 0 ]; then
   rows="$(bash "$HERE/pr-states.sh" "${u[@]}" 2>/dev/null)" \

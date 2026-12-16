@@ -159,6 +159,15 @@ printf '* 2026-12-01T10:05:00Z a later note\n' >> "$T/task-001-a.md"; outcome
 ok "a committed dispatch plus a later uncommitted note counts once" "$OUT" " · facts: dispatched=1 [p/task-001] done=0 cancelled=0 merged=0 refined=0"
 bundle; set_status "$T/task-001-a.md" in-progress; digest; pm dispatch; outcome
 ok "a dirty-at-open doc committed by the tick counts nothing" "$OUT" " · facts: dispatched=0 done=0 cancelled=0 merged=0 refined=0"
+bundle; digest; set_status "$T/task-001-a.md" in-progress; set_status "$T/task-003-c.md" done; pm dispatch
+set_status "$T/task-001-a.md" ready; set_status "$T/task-003-c.md" in-progress; pm rollback; : > "$TMP/gh.calls"; outcome
+ok "a committed move, then a committed rollback ⇒ counts nothing, no PR read" "$OUT:$(calls)" " · facts: dispatched=0 done=0 cancelled=0 merged=0 refined=0:0"
+bundle; digest; set_status "$T/task-001-a.md" in-progress; set_status "$T/task-004-d.md" in-progress; pm dispatch
+set_status "$T/task-001-a.md" ready; outcome
+ok "a committed dispatch, then an uncommitted rollback ⇒ only the kept one" "$OUT" " · facts: dispatched=1 [p/task-004] done=0 cancelled=0 merged=0 refined=0"
+bundle; digest; set_status "$T/task-004-d.md" in-progress; dline "$T/task-004-d.md" "$TS"
+GIT_AUTHOR_NAME=software-engineer commit round; set_status "$T/task-004-d.md" ready; pm rollback; outcome
+ok "another author's DISPATCH, then the tick's rollback ⇒ dispatched=0" "$OUT" " · facts: dispatched=0 done=0 cancelled=0 merged=0 refined=0"
 bundle; digest
 set_status "$T/task-004-d.md" in-progress; dline "$T/task-004-d.md" "$TS"
 set_status "$T/task-008-h.md" in-progress; dline "$T/task-008-h.md" 2026-11-30T09:00:00Z
