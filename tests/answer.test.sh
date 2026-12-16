@@ -752,5 +752,40 @@ ok "…Q<n>, --note and --grant go straight to answer.sh, only D<n> queues" "$(g
 ok "…and all four D<n> commands pass --queue" "$(grep -o 'answer\.sh [^`]*<project.md> D<n> [^`]*`' "$SKILL" | grep -c -- '--queue')|$(grep -o 'answer\.sh [^`]*<project.md> D<n> [^`]*`' "$SKILL" | grep -vc -- '--queue')" "4|0"
 
 echo
+echo "== --not-before: sets, replaces or clears a research task's not_before: (loopd-core task-078, D417) =="
+B="$(fixture nb)"
+python3 -c 'import sys; p = sys.argv[1]; s = open(p).read().replace("status: draft\n", "status: ready\nkind: research\n", 1); open(p, "w").write(s)' "$B/$TASK_REL"
+git -C "$B" commit -qam research && git -C "$B" push -q origin main
+nbof() { sed -n 's/^not_before: //p' "$B/$TASK_REL"; }
+ok "a date: exit 0, written, committed as the human and pushed" \
+   "$(run "$B" --not-before 2026-12-23 >/dev/null 2>&1; echo $?)|$(nbof)|$(git -C "$B.git" log -1 --format='%an|%s' main)" \
+   "0|2026-12-23|Example Human|docs: set not_before 2026-12-23 on task-001-x"
+ok "…a second date replaces it, one key" "$(run "$B" --not-before 2027-01-04 >/dev/null 2>&1; echo $?)|$(nbof)|$(grep -c '^not_before:' "$B/$TASK_REL")" "0|2027-01-04|1"
+ok "…the same date again: exit 0, no commit" "$(git -C "$B" rev-parse HEAD)|$(run "$B" --not-before 2027-01-04 >/dev/null 2>&1; echo $?)" "$(git -C "$B" rev-parse HEAD)|0"
+ok "…a past date is a date: written, so the row shows at once" "$(run "$B" --not-before 2020-01-01 >/dev/null 2>&1; echo $?)|$(nbof)" "0|2020-01-01"
+ok "…none clears it" "$(run "$B" --not-before none >/dev/null 2>&1; echo $?)|$(grep -c '^not_before:' "$B/$TASK_REL")|$(git -C "$B.git" log -1 --format=%s main)" "0|0|docs: clear not_before on task-001-x"
+run "$B" --not-before 2027-02-01 >/dev/null 2>&1; H="$(git -C "$B" rev-parse HEAD)"; cp "$B/$TASK_REL" "$TMP/nb.before"
+for bad in 2026-13-01 2026-02-30 26-12-23 tomorrow; do
+  ok "a malformed date ($bad): exit 1, nothing written or committed" \
+     "$(run "$B" --not-before "$bad" >/dev/null 2>&1; echo $?)|$(cmp -s "$TMP/nb.before" "$B/$TASK_REL" && echo same)|$(git -C "$B" rev-parse HEAD)" "1|same|$H"
+done
+python3 -c 'import sys; p = sys.argv[1]; s = open(p).read().replace("kind: research\n", "kind: build\n", 1); open(p, "w").write(s)' "$B/$TASK_REL"
+git -C "$B" commit -qam build; H="$(git -C "$B" rev-parse HEAD)"; cp "$B/$TASK_REL" "$TMP/nb.before"
+ok "a build task: exit 1, nothing written or committed" \
+   "$(run "$B" --not-before 2027-03-01 >/dev/null 2>&1; echo $?)|$(cmp -s "$TMP/nb.before" "$B/$TASK_REL" && echo same)|$(git -C "$B" rev-parse HEAD)" "1|same|$H"
+python3 -c 'import sys; p = sys.argv[1]; s = open(p).read().replace("kind: build\n", "", 1); open(p, "w").write(s)' "$B/$TASK_REL"
+printf -- '---\ntype: Project\ntitle: "P"\nkind: research\nstatus: active\n---\n' > "$B/projects/p/project.md"
+python3 -c 'import sys; p = sys.argv[1]; s = open(p).read().replace("status: ready\n", "status: in-progress\n", 1); open(p, "w").write(s)' "$B/$TASK_REL"
+git -C "$B" add -A && git -C "$B" commit -qm in-progress
+ok "research by its project's kind, in-progress: written" "$(run "$B" --not-before 2027-03-01 >/dev/null 2>&1; echo $?)|$(nbof)" "0|2027-03-01"
+mkdir -p "$B/$AB_DIR" && : > "$B/$AB_LOCK"
+ok "under a tick lock: recorded at once" "$(run "$B" --not-before 2027-03-02 >/dev/null 2>&1; echo $?)|$(nbof)" "0|2027-03-02"
+rm -f "$B/$AB_LOCK"
+printf 'x\n' >> "$B/$TASK_REL"; cp "$B/$TASK_REL" "$TMP/nb.before"
+ok "a dirty document: exit 3, nothing written" "$(run "$B" --not-before 2027-03-03 >/dev/null 2>&1; echo $?)|$(cmp -s "$TMP/nb.before" "$B/$TASK_REL" && echo same)" "3|same"
+ok "--help names --not-before" "$(bash "$SH" --help 2>&1 | grep -c -- '--not-before <task-doc> <YYYY-MM-DD | none>')" 1
+ok "two values, or a Q<n>, is usage" "$(run "$B" --not-before 2027-03-01 2027-03-02 >/dev/null 2>&1; echo $?)|$(run "$B" --not-before Q1 2027-03-01 >/dev/null 2>&1; echo $?)" "2|2"
+
+echo
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

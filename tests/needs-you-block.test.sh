@@ -407,6 +407,8 @@ else echo "  SKIP  the core parity case (no Python 3.15: plugin/scripts/loopd-py
 ( cd "$O" && bash "$SC/write-snapshot.sh" --quiet )
 ok "the snapshot's need_you and per-project items (the badges) leave them out" "$(python3 -c 'import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8")); print(d["counts"]["need_you"], sorted({i["slug"] for i in d["awaiting_items"]}), sum(1 for i in d["awaiting_items"] if i["task"] in ("r-incomplete", "h-live", "d-hand", "h-sunk", "r-hold")))' "$O/.loopd/SNAPSHOT.json")" "8 ['b', 'g'] 0"
+ok "…and the held task keeps its snapshot entry: ready, not_before its date, for the Waiting until cell" "$(python3 -c 'import json, sys
+d = json.load(open(sys.argv[1], encoding="utf-8")); print(*next([t.get("status"), t.get("not_before")] for p in d["projects"] for t in p.get("tasks", []) if t.get("id") == "r-hold"))' "$O/.loopd/SNAPSHOT.json")" "ready 2026-12-23"
 ok "…while the board still lists the hidden hand-off's task" "$(python3 -c 'import json, sys
 d = json.load(open(sys.argv[1], encoding="utf-8")); print(sum(1 for p in d["projects"] for t in p.get("tasks", []) if t.get("id") == "d-hand"))' "$O/.loopd/SNAPSHOT.json")" 1
 H1="$(bash "$R" --instance "$O" --rows-only | cksum)"; otask g r-more ready "$STUB"; orender
