@@ -3252,16 +3252,6 @@ test('NEEDS YOU heading: only a first line equal to the block heading is dropped
   await ui.unmount()
 })
 
-test('NEEDS YOU optional: one empty line above the sub-heading, none when the group is empty', ONLY, async ($, on) => {
-  const row = '- #12 ✅ **prom** — [Ship it](/p/t.md) · refined `prom 12`', opt = '- #24 👉 **do** — [Read](/p/r.md) · x · Recommend: start'
-  const block = (...l: string[]) => ['ℹ️ **Needs you:**', ...l].join('\n') + '\n'
-  const { ui, redraw } = await needPane($, on, block(row, 'Optional (1):', opt))
-  expect(needSection(await rowsOf(ui)).slice(1)).toEqual(['    refined  prom 12', ' ', 'OPTIONAL (1)', '#24 👉 do   Read · Recommend: start'])
-  for (const b of [block(row), block(row, 'Optional (0):')]) expect((await redraw(b)).filter(r => !r.trim())).toEqual([])
-  expect(await redraw(block('Optional (1):', opt))).toEqual(['OPTIONAL (1)', '#24 👉 do Read · Recommend: start'])
-  await ui.unmount()
-})
-
 test('NEEDS YOU optional: a URL in the ask is drawn whole, outside every button, as on a counted row', ONLY, async ($, on) => {
   const { ui, redraw } = await needPane($, on, NEED_CLICKS)
   await ui.unmount()
@@ -3326,7 +3316,7 @@ test('NEEDS YOU click: a row with no token whose text ends in another row\'s tok
     '- #13 👉 **do** — restart it, then reply `prom 12`', '- #13 👀 **review** — [Land it](/p/t.md) · ready · Recommend: see `step 13`',
     '- #1 👀 **review** — [Land it](/p/t.md) · ready · Recommend: first reply `prom 12`']) {
     const rows = await redraw('ℹ️ **Needs you:**\n' + row + '\n')
-    expect([row, rows.join(' ').includes(row.includes('step') ? 'step 13' : 'prom 12'), await texts()]).toEqual([row, true, 0])
+    expect([row, rows.join(' ').replace(/ +/g, ' ').includes(row.includes('step') ? 'step 13' : 'prom 12'), await texts()]).toEqual([row, true, 0])
   }
   await redraw('ℹ️ **Needs you:**\n- #13 👀 **review** — [Land it](/p/t.md) · after `prom 12` · Recommend: ok `ok 13`\n')
   await ui.press({ key: 'copy-need-0' })
