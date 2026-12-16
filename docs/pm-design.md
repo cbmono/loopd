@@ -1469,11 +1469,12 @@ reader who wants money converts it with today's prices rather than last quarter'
 dispatched work" is useless to the next tick; "dispatched task-004, task-007; reflected
 task-002 merged" is what a successor reads instead of its own memory (see
 `/loopd:dispatch` step 2). Since facts-from-code task-002 the ids and counts come from
-`tick-outcome.sh`, not the model: it diffs this tick's uncommitted task-doc `status:` edits
-against `HEAD`, skips what was dirty at tick open, reads the PRs of tasks moved to `done` in
-one `pr-states.sh` call, and leaves a ` · facts:` fragment that `record --close` appends
-itself — so a summary cannot forge a count, and a moved `HEAD` or a missing base prints
-`unknown`, never 0.
+`tick-outcome.sh`, not the model: it reads this tick's task-doc `status:` edits, uncommitted
+and in its own `project-manager` commits since the digest base, skips what was dirty at tick
+open, retracts a move the tick rolled back, reads the PRs of tasks moved to `done` in one
+`pr-states.sh` call, and leaves a ` · facts:` fragment that `record --close` appends itself —
+so a summary cannot forge a count, and a missing base, a base `HEAD` does not descend from or
+a move only a merge commit carries prints `unknown`, never 0.
 
 **Why the sync re-checks the tree instead of trusting the commit**: `commit-as.sh`
 commits only the paths named — the entire point of the explicit-path rule — so a
