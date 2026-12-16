@@ -7,7 +7,7 @@ Nothing to do. A `concurrency` group built from this subset no longer reads `con
 semantics, parentheses, `format('{0}-{1}', …)`, and `github.event.pull_request`, `issue`, `inputs`,
 `workflow_run` and `release` fields, which are empty on a push. Each run is evaluated in its own
 event. A group that comes out as `true` or `false`, and any other syntax (`fromJSON`, `!`, `<`,
-`[ ]`), is still unknown.
+`[ ]`), is still unknown, and so is `github.run_attempt`, which is `1` in nearly every run.
 
 ## 2026-12-16 — one required reviewer for the whole bundle: `requiredReviewers`
 

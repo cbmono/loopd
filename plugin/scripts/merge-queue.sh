@@ -172,7 +172,7 @@ ctx() {
     github.head_ref) v="$X_HEADREF" ;;       github.base_ref) v="$X_BASEREF" ;;
     github.repository) v="$repo" ;;          github.repository_owner) v="${repo%%/*}" ;;
     github.event.pull_request.number|github.event.number) v="$X_PRNUM" ;;
-    github.run_id|github.run_number|github.run_attempt|github.sha) v="$X_RUN" ;;
+    github.run_id|github.run_number|github.sha) v="$X_RUN" ;;
     github.event.pull_request.*|github.event.issue.*|github.event.inputs.*|github.event.workflow_run.*|github.event.release.*)
       [ "$X_EVENT" = push ] || return 1; v="" ;;
     *) return 1 ;;
@@ -329,7 +329,7 @@ exprs() { # <flat> <ref> <out> -> `<k><TAB><group>` lines, k 0 own, else inputs 
       && { CW="${CW:-a job calls $u, where a job is an anchor, alias or flow mapping}"; continue; }
     K=$((K + 1)); : > "$TMP/in.$K"
     while IFS= read -r e; do
-      for n in $(printf '%s\n' "$e" | grep -oE 'inputs\.[A-Za-z0-9_-]+' | cut -d. -f2 | tr '[:upper:]' '[:lower:]' | sort -u); do
+      for n in $(printf '%s\n' "$e" | grep -oE '(^|[^A-Za-z0-9_.])inputs\.[A-Za-z0-9_-]+' | sed 's/.*inputs\.//' | tr '[:upper:]' '[:lower:]' | sort -u); do
         v="$(input "$cf" "$job" "$c" "$n")" \
           || { CW="${CW:-job $job gives input $n of $u no plain-string literal, and a concurrency group reads it}"; continue 2; }
         printf '%s\t%s\n' "$n" "$v" >> "$TMP/in.$K"

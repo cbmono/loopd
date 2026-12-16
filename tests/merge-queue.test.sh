@@ -210,6 +210,10 @@ push/main/push~format('{0}/{1}/{0}', github.event_name, format('{0}', github.ref
 main~github.event.issue.number || github.event.inputs.env || github.ref_name
 main~github.event_name == 'release' && github.actor || github.ref_name
 EOS
+tern dispatch "c-\${{ github.event.inputs.env || github.ref_name }}"; run in_progress 131 push feat-d
+ok "a push run elsewhere reads the event payload as empty: clear" "$(rc)" 0
+run in_progress 132 workflow_dispatch feat-d
+ok "a dispatch run's github.event.inputs is unknown, never empty" "$(rc)" 2
 
 echo "== a result that is no string, or anything outside the subset: unknown, never a group =="
 for e in "github.event_name == 'pull_request' && github.head_ref" "github.event_name == 'push'" \
@@ -218,7 +222,7 @@ for e in "github.event_name == 'pull_request' && github.head_ref" "github.event_
   "format('{0}', github.ref" "(github.ref" "github.ref)" "github.ref github.ref" "github.ref ||" "" "'a' 'b'" \
   "github.event.head_commit.id || 'q'" "github.event.ref || 'q'" "github.actor && 'p' || 'q'" "github.actor == 'a' && 'p' || 'q'" \
   "github.event_name == true && 'p' || 'q'" "github.event.pull_request.number == '' && 'p' || 'q'" \
-  "format('{0}', github.run_attempt) == '1' && 'p' || 'q'" "github.ref < 'a'" "github['ref']"; do
+  "format('{0}', github.run_attempt) == '1' && 'p' || 'q'" "format('{0}-{1}', github.workflow, github.run_attempt)" "github.ref < 'a'" "github['ref']"; do
   tern out "c-\${{ $e }}"
   ok "unknown: ${e:0:56}"                                   "$(rc)$(mq | grep -c "^unknown: .* — bash cannot evaluate it")" 21
 done
@@ -323,6 +327,8 @@ reuse joblevel "$(job a $E prod)" "$NOCON"$'\n    concurrency: job-${{ inputs.en
 ok "a callee's job-level group is read the same way"        "$(rc)$(grp)" 1job-prod
 reuse otherlit "$(job a $E prod)"; reuse - "$(job a $E staging)" "" at.s1; run in_progress 202 push main "" "" s1
 ok "a run whose call passes another literal: clear"         "$(rc)" 0
+reuse evin "$(job a $E prod)" "$(group 'deploy-${{ github.event.inputs.target || inputs.env }}')"; run in_progress 217 push main
+ok "github.event.inputs in a callee is no with: input"      "$(rc)$(grp)" 1deploy-prod
 reuse dflt "$(job a $E)"; run in_progress 203 push main
 ok "no with: takes the callee's literal default"            "$(grp)" deploy-dev
 reuse upper "$(job a $E prod | sed 's/env:/ENV:/')"; run in_progress 204 push main
