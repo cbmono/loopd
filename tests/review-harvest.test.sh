@@ -132,6 +132,9 @@ ok "at most 50 PRs a run, oldest first" "$RC|$(grep -c 'pulls/[0-9]*/reviews' "$
 : > "$TMP/calls"; run --repo acme/big
 ok "…the rest next run" "$(grep -o 'pulls/[0-9]*/reviews' "$TMP/calls")|$(cut -f3 "$B/.loopd/review-ledger/cursor.tsv")" "pulls/51/reviews|51"
 
+bundle req; printf '{"org":"acme","requiredReviewers":["Example-User-007[bot]"]}\n' > "$B/instance.config.json"; run --repo acme/lib
+ok "a required reviewer is typed declared" "$RC|$(rows | jq -r 'select(.source == "review") | [.login, .type] | @tsv')" "0|example-user-007	declared"
+
 bundle 4; REVIEW_HARVEST_MAX_TEXTS=2 run --repo acme/app
 ok "texts over the cap: the oldest dropped" "$(ls "$B/.loopd/.review-text" | grep -c '\.txt$' | tr -d ' ')|$([ -e "$B/.loopd/.review-text/$(H "$LONG").txt" ] && echo newest-kept)" "2|newest-kept"
 ok "…and their rows marked unlabelled: dropped" "$(rows | jq -r 'select(.unlabelled == "dropped") | .pr' | sort | uniq -c | tr -s ' ')" " 5 $APP/1"

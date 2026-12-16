@@ -18,7 +18,7 @@
 # states of a `first` list, no config read: `clear|threads|unread|last-round|gone <login>…` or `ask|wait <login>`.
 # `requiredReviewers`, `coderabbitUntil`, a list, or an entry's `coderabbit`, `reviewers`, `mode`, `waitMinutes`, `rounds` or `slack:#<channel>` trigger (posted by slack-trigger.sh,
 # never commented): plugin/core answers, today from RESOLVE_REVIEWER_TODAY. Exit 0 · 1 none · 2 unknown · 4 usage.
-# No --instance: $CLAUDE_PROJECT_DIR, $PWD or a marked worktree's bundle. SCHEMA.md → "Per-machine config overrides".
+# No --instance: $CLAUDE_PROJECT_DIR, $PWD, a marked worktree's bundle or a parent of $PWD. SCHEMA.md → "Per-machine config overrides".
 set -uo pipefail
 unset CDPATH
 
@@ -60,6 +60,10 @@ if [ -z "$inst" ]; then
     b=""; [ -n "$cd_" ] && [ -f "$cd_/loopd-bundle" ] && { IFS= read -r b 2>/dev/null < "$cd_/loopd-bundle" || b=""; }
     [ -n "$b" ] && [ -f "$b/instance.config.json" ] && inst="$b"
   fi
+  d="$inst"
+  while [ ! -f "$inst/instance.config.json" ] && [ -n "$d" ] && [ "$d" != / ]; do
+    d="$(dirname "$d")"; [ ! -f "$d/instance.config.json" ] || inst="$d"
+  done
 fi
 
 self="${BASH_SOURCE[0]:-$0}"

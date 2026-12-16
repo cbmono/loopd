@@ -536,15 +536,9 @@ refuse_clearance() { # <the whole first clause> <exit code of the sibling>
   exit 1
 }
 
-IN=(); d="$PWD"
-if [ ! -f "${CLAUDE_PROJECT_DIR:-}/instance.config.json" ]; then
-  while [ -n "$d" ] && [ "$d" != / ]; do
-    [ ! -f "$d/instance.config.json" ] || { IN=(--instance "$d"); export CLAUDE_PROJECT_DIR="$d"; break; }
-    d="$(dirname "$d")"
-  done
-fi
-if needed="$("$(dirname "${BASH_SOURCE[0]:-$0}")/resolve-reviewer.sh" ${IN[@]+"${IN[@]}"} --required "$nwo" 2>"$clearance_err")"; then nrc=0; else nrc=$?; fi
-if [ "$nrc" -eq 127 ] && ! grep -qs '"requiredReviewers"' "${CLAUDE_PROJECT_DIR:-$PWD}/instance.config.json"; then nrc=1; fi
+cfg="${CLAUDE_PROJECT_DIR:-$PWD}/instance.config.json"
+if needed="$("$(dirname "${BASH_SOURCE[0]:-$0}")/resolve-reviewer.sh" --required "$nwo" 2>"$clearance_err")"; then nrc=0; else nrc=$?; fi
+if [ "$nrc" -eq 127 ] && [ -r "$cfg" ] && ! grep -q '"requiredReviewers"' "$cfg"; then nrc=1; fi
 case "$nrc" in 0|1) ;; *)
   echo "error: whether a required reviewer applies to $nwo is unreadable (resolve-reviewer.sh exit $nrc) — refusing:" >&2
   sed 's/^/        /' "$clearance_err" >&2
