@@ -743,10 +743,10 @@ function plain(s: string): string {
   return s.replace(MD_UNIT, (_m: string, code?: string, label?: string, esc?: string) =>
     code !== undefined ? code : label !== undefined ? plain(label) : esc !== undefined ? esc : '')
 }
-const NEED_HEADING = 'ℹ️ **Needs you:**'
+const NEED_HEADING = /^ℹ️ \*\*Needs you:\*\*$/
 const NEED_ROW = /^- #(\d+) (\S+) \*\*([a-z]+)\*\* — (?:\[((?:\\.|[^\]\\])*)\]\([^)\s]*\)|(.+?))(?: · (.*?))?(?: `([a-z]+ \d+)`)?$/u
 const NEED_ALL = /^All items at once, with the recommendations: `((?:prom|mrg|ok|ans)(?: \d+(?:-\d+)?)+(?:; (?:prom|mrg|ok|ans)(?: \d+(?:-\d+)?)+)*)`$/
-const NEED_URL = /https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]]/g
+const NEED_URL = /https?:\/\/[^\s<>\x22]*[^\s<>\x22.,;:!?)\]]/g
 const NEED_DONE = /^(.*?)(?: · )?(then answer Q\d+ `done`)$/u
 const NEED_WARN = /^(.*?)(?: · )?(⚠ \d+ warnings?)$/u
 const NEED_COMMAND = /^`[^`]+`$/
@@ -775,7 +775,7 @@ function needLines(block: string): NeedLine[] {
   let optional = false
   let prev: NeedLine | null = null
   for (const [i, raw] of block.replace(/\n$/, '').split('\n').entries()) {
-    if (i === 0 && raw === NEED_HEADING) continue
+    if (i === 0 && NEED_HEADING.test(raw)) continue
     const l = raw.replace(CAT_C, '')
     const o = NEED_OPTIONAL.exec(l)
     const row = o ? null : needRow(l)
