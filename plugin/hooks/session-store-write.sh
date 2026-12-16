@@ -53,6 +53,7 @@ case "$tool" in
     case "$file" in "") exit 0 ;; /*) ;; "~/"*) file="$HOME/${file#\~/}" ;; *) file="$cwd/$file" ;; esac
     targets="$(printf 'w\t%s\t%s' "$tool" "$file")" ;;
   Bash)
+    [ -r "$BASH_TARGETS" ] || { echo "session-store-write: $BASH_TARGETS not found — Bash commands are NOT checked in this session" >&2; exit 0; }
     targets="$(printf '%s\n' "$fields" | sed 1,3d \
       | LC_ALL=C D="$cwd" H="$HOME" C="$config" NAMES=1 awk -f "$BASH_TARGETS" 2>/dev/null | awk '!seen[$0]++')" ;;
   *) exit 0 ;;

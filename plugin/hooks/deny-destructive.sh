@@ -142,6 +142,8 @@ if ! command -v jq >/dev/null 2>&1; then
   echo "deny-destructive: jq not found — destructive-action baseline is NOT enforced in this session" >&2
   exit 0
 fi
+[ -r "$BASH_TARGETS" ] \
+  || echo "deny-destructive: $BASH_TARGETS not found — credential_write is NOT enforced in this session" >&2
 
 tool="$(printf '%s' "$payload" | jq -r '.tool_name // ""' 2>/dev/null || true)"
 [ "$tool" = "Bash" ] || exit 0
@@ -868,7 +870,8 @@ EOF
 # ~/.ssh/config are refused on purpose — the human runs them. BASH ONLY: the hook's matcher
 # is `Bash`, so a Write/Edit tool call on the same path is not seen here. The targets come from
 # scripts/lib/bash-targets.awk, shared with session-store-write.sh; NEST also judges quoted
-# text holding a separator as a command.
+# text holding a separator as a command, and RAW reads the text again with quotes ignored, so a
+# write in another language's string or a script a shell reads from a heredoc is refused too.
 _cred_norm() { # <operand> -> the lexical absolute path, or 1 when a variable hides it
   local t="$1"
   t="${t//\"/}"; t="${t//\'/}"
@@ -961,6 +964,7 @@ rule_credential_write() {
     if p="$(_cred_hit "$t")"; then _cred_refuse "\`$verb\`" "$p"; return 0; fi
   done <<EOF
 $(printf '%s' "$1" | LC_ALL=C D="$CWD" H="$HOME" C="${CLAUDE_CONFIG_DIR:-$HOME/.claude}" NEST=1 awk -f "$BASH_TARGETS")
+$(_cred_noheredoc "$1" | LC_ALL=C D="$CWD" H="$HOME" RAW=1 NEST=1 awk -f "$BASH_TARGETS")
 EOF
   return 1
 }

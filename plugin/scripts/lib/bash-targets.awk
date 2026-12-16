@@ -1,15 +1,20 @@
 # bash-targets.awk — the paths a Bash command writes, read by deny-destructive.sh's
 # credential_write rule and by session-store-write.sh. stdin: the command. ENVIRON: D the cwd,
 # H the home, C the Claude config directory, NAMES=1 also prints every word as a path, NEST=1
-# also reads quoted text holding a separator as a command. One line per path,
+# also reads quoted text holding a separator as a command and a path up to its first
+# substitution, RAW=1 reads only text (see raw). One line per path,
 # `<kind> TAB <verb> TAB <absolute path>`: `w` a target (`>` is a redirect), `f` an mv source,
 # `i` the name a cp or mv source takes if its destination is a directory, `n` a named word.
-# An unresolved expansion stays in the path as `$_`. Read twice, the second time with every `cd`
+# An unresolved expansion stays in the path as `$_`, a substitution as `$(_`. Read twice, the second time with every `cd`
 # and every change to HOME, PWD or CLAUDE_CONFIG_DIR ignored, since either may not run: a caller
 # refuses on both readings. Run under LC_ALL=C.
 # Tests: tests/deny-baseline.test.sh (rule 7b), tests/session-store-write.test.sh.
 function path(p) { if (p ~ /^~\//) p = ENVIRON["H"] substr(p, 2); return p ~ /^\// ? p : D "/" p }
-function put(kind, verb, p) { if (p != "" && p !~ /\n/) print kind "\t" verb "\t" path(p) }
+function put(kind, verb, p,   j) {
+  if (p == "" || p ~ /\n/) return
+  if (ENVIRON["NEST"] && (j = index(p, "$(")) > 1) print kind "\t" verb "\t" path(substr(p, 1, j - 1))
+  print kind "\t" verb "\t" path(p)
+}
 function name(w) {
   if (!ENVIRON["NAMES"] || length(w) > 4096) return
   put("n", "-", w)
@@ -21,7 +26,7 @@ function arithmetic(   at, d, c) {
   while (I <= N) {
     c = substr(S, I, 1)
     if (c == "$") { dollar(); continue }
-    if (c == "`") { I++; run("`"); continue }
+    if (c == "`") { ticks(); continue }
     I++
     if (c == "(") d++
     else if (c == ")" && --d == 1) {
@@ -57,14 +62,14 @@ function brace(inq,   at, c, t, v, quoting, j) {
     }
     else if (c == "\"") dquoted()
     else if (c == "$") dollar(inq)
-    else if (c == "`") { I++; run("`") }
+    else if (c == "`") ticks(inq)
     else I++
   }
   I = at + 2; return "$_"
 }
 function dollar(inq,   v) {
-  if (substr(S, I + 1, 2) == "((") { I++; if (arithmetic()) return "$_"; I-- }
-  if (substr(S, I + 1, 1) == "(") { I += 2; run(")"); return "$_" }
+  if (substr(S, I + 1, 2) == "((") { I++; if (arithmetic()) return "$(_"; I-- }
+  if (substr(S, I + 1, 1) == "(") { I += 2; inner(); return "$(_" }
   if (substr(S, I + 1, 1) == "{") return brace(inq)
   if (!match(substr(S, I + 1, 80), /^[A-Za-z_][A-Za-z0-9_]*/)) {
     I++; if (index("@*#?!$-0123456789", substr(S, I, 1)) && I <= N) { I++; return "$_" }
@@ -78,60 +83,67 @@ function dquoted(   c, o) {
     c = substr(S, I, 1)
     if (c == "\"") { I++; break }
     if (c == "$") { o = o dollar(1); continue }
-    if (c == "`") { I++; run("`"); o = o "$_"; continue }
+    if (c == "`") { ticks(1); o = o "$(_"; continue }
     if (c == "\\" && index("\"\\$`\n", substr(S, I + 1, 1))) { I++; c = substr(S, I, 1); if (c == "\n") c = "" }
     o = o c; I++
   }
   return o
 }
-# A body is data, but an unquoted delimiter runs its substitutions and joins `\`-newline
-# first. A body with no terminator is read as code.
-function bodies(   k, t, e, line, c) {
-  for (k = HB + 1; k <= HN; k++) {
-    t = substr(S, I)
-    if (!HQ[k]) {
-      gsub(/\\\\/, "\002", t); gsub(/\\\n/, "", t); gsub(/\002/, "\\\\", t)
-      S = substr(S, 1, I - 1) t; N = length(S)
-    }
-    if (!ends(t, HD[k], HT[k])) break
-    while (I <= N) {
-      e = index(substr(S, I), "\n"); if (!e) e = N - I + 2
-      line = substr(S, I, e - 1); if (HT[k]) sub(/^\t+/, "", line)
-      if (line == HD[k]) { I += e; break }
-      if (HQ[k] || line !~ /[$`]/) { I += e; continue }
-      while (I <= N && (c = substr(S, I, 1)) != "\n")
-        if (c == "\\") I += 2
-        else if (c == "$") dollar(1)
-        else if (c == "`") { I++; run("`") }
-        else I++
-      I++
-    }
+# Its newlines do not start the body of a heredoc opened outside it.
+function inner(   b) { b = HB; HB = HN; run(")"); HN = HB; HB = b }
+# The first unescaped backtick ends it, inside quotes and comments too.
+function ticks(inq,   c, t) {
+  for (I++; I <= N && (c = substr(S, I, 1)) != "`"; I++) {
+    if (c == "\\" && index(inq ? "\"\\$`" : "\\$`", substr(S, I + 1, 1))) c = substr(S, ++I, 1)
+    t = t c
   }
-  HN = HB
+  I++; apart(t, 1)
 }
-function ends(t, word, tabs,   n, L, j) {
-  n = split(t, L, "\n")
-  for (j = 1; j <= n; j++) { if (tabs) sub(/^\t+/, "", L[j]); if (L[j] == word) return 1 }
-  return 0
+# A body is data, but an unquoted delimiter joins `\`-newline and runs its substitutions, which
+# end with it. A body with no terminator is read as code.
+function bodies(   k, b, last, p, e, line, t, found) {
+  b = HB; last = HN; HB = HN
+  for (k = b + 1; k <= last; k++) {
+    t = ""; found = 0
+    for (p = I; p <= N && !found;) {
+      line = ""
+      do {
+        e = index(substr(S, p), "\n"); if (!e) e = N - p + 2
+        line = line substr(S, p, e - 1); p += e
+      } while (!HQ[k] && p <= N && match(line, /\\+$/) && RLENGTH % 2 && sub(/\\$/, "", line))
+      if (HT[k]) sub(/^\t+/, "", line)
+      if (line == HD[k]) found = 1
+      else t = t line "\n"
+    }
+    if (!found) break
+    I = p
+    if (!HQ[k] && t ~ /[$`]/) apart(t, 0)
+  }
+  HN = HB = b
 }
-function nested(t,   s, n, i, d, b) {
-  if (DEPTH > 4) return
-  s = S; n = N; i = I; d = D; b = HB
-  DEPTH++; HB = HN; S = t; N = length(t); I = 1
-  while (I <= N) run("")
-  DEPTH--; HN = HB; HB = b; S = s; N = n; I = i; D = d
+function apart(t, code,   s, n, i, d, o, b, c) {
+  s = S; n = N; i = I; d = D; o = OLD; b = HB
+  HB = HN; S = t; N = length(t); I = 1
+  while (I <= N)
+    if (code) run("")
+    else if ((c = substr(S, I, 1)) == "\\") I += 2
+    else if (c == "$") dollar(1)
+    else if (c == "`") ticks()
+    else I++
+  HN = HB; HB = b; S = s; N = n; I = i; D = d; OLD = o
 }
+function nested(t) { if (DEPTH > 4) return; DEPTH++; apart(t, 1); DEPTH-- }
 function assign(w,   v, add) {
   if (!match(w, /^[A-Za-z_][A-Za-z0-9_]*\+?=/)) return
   v = substr(w, 1, RLENGTH - 1); w = substr(w, RLENGTH + 1); add = sub(/\+$/, "", v)
   if (!(FIXED && v in GIVEN)) V[v] = (add ? V[v] : "") w
 }
-function cmd(W, n,   i, c, w, j, m, O, dest, inplace, script, only, base, runner) {
+function cmd(W, n,   i, c, w, j, m, O, dest, inplace, script, only, base, runner, env) {
   for (j = 1; j <= n; j++) name(W[j])
   for (i = 1; i <= n; i++) {
     if (W[i] == "timeout") i++
-    else if (W[i] ~ /^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=/) continue
-    else if (W[i] ~ /^(time|command|builtin|exec|env|sudo|nohup|nice|ionice|stdbuf|xargs)$/) runner = 1
+    else if (W[i] ~ /^[A-Za-z_][A-Za-z0-9_]*(\[[^]]*\])?\+?=/ || (env && W[i] ~ /=/)) continue
+    else if (W[i] ~ /^(time|command|builtin|exec|env|sudo|nohup|nice|ionice|stdbuf|xargs)$/) { runner = 1; if (W[i] ~ /^(env|sudo)$/) env = 1 }
     else if (W[i] !~ /^(-.*|if|then|elif|else|while|until|do|!|\{|export|local|declare|readonly)$/) break
   }
   if (i > n) { if (!runner) for (j = 1; j <= n; j++) assign(W[j]); return }
@@ -161,7 +173,10 @@ function cmd(W, n,   i, c, w, j, m, O, dest, inplace, script, only, base, runner
     if (c ~ /^(sed|perl)$/ && !script) { script = 1; continue }
     O[++m] = w
   }
-  if (c == "cd") { if (!FIXED) D = m ? path(O[1]) : ENVIRON["H"]; return }
+  if (c == "cd") {
+    if (FIXED) return
+    w = D; D = !m ? ENVIRON["H"] : O[1] == "-" ? OLD : path(O[1]); OLD = w; return
+  }
   if (c ~ /^(sed|perl)$/ && !inplace) return
   if (c ~ /^(mv|cp|ln|install|rsync)$/) {
     if (dest == "" && (m > 1 || c ~ /^(mv|cp)$/)) dest = O[m--]
@@ -176,11 +191,12 @@ function cmd(W, n,   i, c, w, j, m, O, dest, inplace, script, only, base, runner
   }
   for (j = 1; j <= m; j++) put("w", c, O[j])
 }
-function run(end,   c, W, n, w, has, red, was, j, quoted) {
-  was = D; n = 0
+function run(end,   c, W, n, w, has, red, was, old, list, j, quoted, glued) {
+  was = list = D; old = OLD; n = 0
   while (I <= N + 1) {
     c = I > N ? "\n" : substr(S, I, 1)
     if (c == end || index(" \t\n;&|<>()", c)) {
+      glued = has && c == "(" && substr(S, I + 1, 1) != ")"
       if (has) {
         if (red == "<<") { HD[++HN] = w; HT[HN] = HDASH; HQ[HN] = quoted }
         else {
@@ -207,11 +223,14 @@ function run(end,   c, W, n, w, has, red, was, j, quoted) {
         else if (substr(S, I, 1) == "&") I++
         continue
       }
-      if (c == "(" && red != "") { run(")"); W[++n] = "$_"; red = ""; continue }
+      if (c == "(" && red != "") { inner(); w = "$(_"; has = 1; red = ""; continue }
       if (c == "(" && substr(S, I, 1) == "(") { I--; if (arithmetic()) continue; I++ }
       cmd(W, n); n = 0; red = ""
-      if (c == end) { if (end == ")") D = was; return }
-      if (c == "(") run(")")
+      if (c == end) { D = was; OLD = old; return }
+      if (c == "&" && substr(S, I, 1) == "&") { I++; continue }
+      if (c == "&") D = list
+      if (index(";&\n", c)) list = D
+      if (c == "(") { run(")"); if (glued && substr(S, I, 1) == "#") has = 1 }
       else if (c == "\n") bodies()
       continue
     }
@@ -229,16 +248,47 @@ function run(end,   c, W, n, w, has, red, was, j, quoted) {
       I++; quoted = 1
     }
     else if (c == "$") w = w dollar()
-    else if (c == "`") { I++; run("`"); w = w "$_" }
+    else if (c == "`") { ticks(); w = w "$(_" }
     else if (c == "\\") { w = w substr(S, I + 1, 1); I += 2; quoted = 1 }
     else { w = w c; I++ }
   }
 }
 function scan() {
-  split("", V); V["PWD"] = D = ENVIRON["D"]; V["HOME"] = ENVIRON["H"]; V["CLAUDE_CONFIG_DIR"] = ENVIRON["C"]
+  split("", V); V["PWD"] = OLD = D = ENVIRON["D"]; V["HOME"] = ENVIRON["H"]; V["CLAUDE_CONFIG_DIR"] = ENVIRON["C"]
   S = TEXT; N = length(S); HN = HB = DEPTH = 0; I = 1
   while (I <= N) run("")
 }
+# Text, quotes ignored: every separator, parenthesis and substitution starts a command. It finds
+# one inside another language's string, a quoted script or a heredoc a shell reads.
+function raw(t,   n, L, j, w) {
+  gsub(/>\|/, ">", t); w = t; gsub(/\$\([^)]*\)|`[^`]*`/, "$_", w)
+  t = w "\n" t; gsub(/&&|\$\(|[;|()`]/, "\n", t)
+  n = split(t, L, "\n")
+  for (j = 1; j <= n; j++) stage(L[j])
+}
+function stage(s,   rest, pre, op, w, n, i, W, X, c) {
+  gsub(/["\047]/, "", s)
+  while (match(s, /&?[<>][<>&]*/)) {
+    pre = substr(s, 1, RSTART - 1); op = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH)
+    if (pre ~ /(^|[ \t])[0-9]+$/) sub(/[0-9]+$/, "", pre)
+    rest = rest pre " "
+    sub(/^[ \t]+/, "", s); match(s, /^[^ \t<>&]*/); w = substr(s, 1, RLENGTH); s = substr(s, RLENGTH + 1)
+    if (op ~ />/ && !(op ~ /&$/ && w ~ /^(-|[0-9]+)$/)) put("w", ">", home(w))
+  }
+  n = split(rest s, W, /[ \t]+/)
+  for (i = 1; i <= n; i++)
+    if (W[i] != "" && W[i] !~ /^([A-Za-z_].*=.*|-.*|env|sudo|nohup|time|command|exec|nice|ionice|stdbuf|xargs)$/) break
+  c = W[i]; sub(/.*\//, "", c)
+  if (i > n || c !~ /^(rm|truncate|chmod|chown|tee|cp|mv|sed)$/) return
+  for (c = 0; i <= n; i++) if (W[i] != "") X[++c] = home(W[i])
+  cmd(X, c)
+}
+function home(w) {
+  return match(w, /^(\$HOME|\$\{HOME\})/) ? ENVIRON["H"] substr(w, RLENGTH + 1) : w
+}
 BEGIN { RS = "\001"; GIVEN["PWD"]; GIVEN["HOME"]; GIVEN["CLAUDE_CONFIG_DIR"] }
 { TEXT = TEXT (NR > 1 ? "\001" : "") $0 }
-END { scan(); FIXED = 1; scan() }
+END {
+  if (ENVIRON["RAW"]) { D = ENVIRON["D"]; raw(TEXT); exit }
+  scan(); FIXED = 1; scan()
+}
