@@ -98,9 +98,7 @@ def dump(cfg: dict[str, object], src: dict[str, Source]) -> str:
                 if v[ek] is None:
                     continue
                 leaf = where[ek] if isinstance(where, dict) else where
-                out.append(
-                    f"{leaf}\t{k}\t{ek}\t{MASK if k in SECRET else flat(render(v[ek]))}"
-                )
+                out.append(f"{leaf}\t{k}\t{ek}\t{MASK if k in SECRET else flat(render(v[ek]))}")
         elif v is not None:
             out.append(f"{where}\t{k}\t\t{MASK if k in SECRET else flat(render(v))}")
     return "".join(line + "\n" for line in out)
@@ -117,9 +115,7 @@ def resolve(fx: Effects, instance: Path, args: Sequence[str]) -> tuple[int, str]
                 return (2, "")
             instance = Path(rest.pop(0))
         elif arg in ("--source", "--json", "--dump"):
-            mode = (
-                "source" if arg == "--source" else "json" if arg == "--json" else "dump"
-            )
+            mode = "source" if arg == "--source" else "json" if arg == "--json" else "dump"
         elif arg in ("-h", "--help"):
             return (0, HELP)
         elif arg.startswith("-") or len(words) == 2:
@@ -180,9 +176,7 @@ def entry_of(fx: Effects, instance: Path, repo: str) -> tuple[int, object]:
     if not isinstance(table, dict):
         return (2, None)
     want = repo.translate(LOWER)
-    found = [
-        v for k, v in table.items() if v is not None and k.translate(LOWER) == want
-    ]
+    found = [v for k, v in table.items() if v is not None and k.translate(LOWER) == want]
     if not found:
         return (1, None)
     if len(found) > 1:
@@ -230,9 +224,7 @@ def one(item: object) -> str:
     rounds = item.get("rounds")
     if not isinstance(login, str) or not LOGIN.fullmatch(login):
         return ""
-    if not isinstance(trigger, str) or not (
-        TRIGGER.fullmatch(trigger) or SLACK.fullmatch(trigger)
-    ):
+    if not isinstance(trigger, str) or not (TRIGGER.fullmatch(trigger) or SLACK.fullmatch(trigger)):
         return ""
     if not all(v is None or positive(v) for v in (wait, rounds)):
         return ""
@@ -250,9 +242,7 @@ def listed(items: object) -> tuple[int, str]:
     if not isinstance(items, list) or not items:
         return (2, "")
     rows = [
-        one(item)
-        if isinstance(item, dict) and not item.keys() & {"coderabbit", "mode"}
-        else ""
+        one(item) if isinstance(item, dict) and not item.keys() & {"coderabbit", "mode"} else ""
         for item in items
     ]
     logins = [row.split("\t")[1] for row in rows if row]
@@ -274,11 +264,7 @@ def required(fx: Effects, instance: Path, repo: str) -> tuple[int, str]:
         return (code, "")
     if not isinstance(value, list):
         return (2, "")
-    names = [
-        v.translate(LOWER)
-        for v in value
-        if isinstance(v, str) and REQUIRED.fullmatch(v)
-    ]
+    names = [v.translate(LOWER) for v in value if isinstance(v, str) and REQUIRED.fullmatch(v)]
     logins = [name.removesuffix("[bot]") for name in names]
     if len(logins) != len(value) or len(set(logins)) != len(logins):
         return (2, "")
@@ -287,9 +273,7 @@ def required(fx: Effects, instance: Path, repo: str) -> tuple[int, str]:
     kinds = ["app" if name.endswith("[bot]") else "user" for name in names]
     return (
         0,
-        "".join(
-            f"{login}\t{kind}\n" for login, kind in zip(logins, kinds, strict=True)
-        ),
+        "".join(f"{login}\t{kind}\n" for login, kind in zip(logins, kinds, strict=True)),
     )
 
 
@@ -324,14 +308,8 @@ def runnable(fx: Effects, instance: Path, repo: str) -> tuple[int, str]:
     code, out = configured(fx, instance, repo)
     if code:
         return (code, "")
-    rows = [
-        line.split("\t") for line in out.splitlines() if line.startswith("configured\t")
-    ]
-    ready = (
-        fx.slack_ready(instance)
-        if any(SLACK.fullmatch(row[2]) for row in rows)
-        else True
-    )
+    rows = [line.split("\t") for line in out.splitlines() if line.startswith("configured\t")]
+    ready = fx.slack_ready(instance) if any(SLACK.fullmatch(row[2]) for row in rows) else True
     return (
         0,
         "".join(
@@ -447,9 +425,7 @@ def reviewer(fx: Effects, instance: Path, args: Sequence[str]) -> tuple[int, str
         rows = [(repo, *configured(fx, instance, repo)) for repo in repos]
         return (
             0,
-            "".join(
-                f"{repo}\t{code}\t{out.rstrip('\n')}\n" for repo, code, out in rows
-            ),
+            "".join(f"{repo}\t{code}\t{out.rstrip('\n')}\n" for repo, code, out in rows),
         )
     if any(repos[:-1]):
         return (4, "")

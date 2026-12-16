@@ -153,9 +153,7 @@ def parse(text: str) -> Document:
     close = next((i for i in range(1, len(ls)) if ls[i] == FENCE), None)
     if close is None:
         return Document("unclosed", tuple(ls[1:]), (), fields(ls[1:]), eol)
-    return Document(
-        "ok", tuple(ls[1:close]), tuple(ls[close + 1 :]), fields(ls[1:close]), eol
-    )
+    return Document("ok", tuple(ls[1:close]), tuple(ls[close + 1 :]), fields(ls[1:close]), eol)
 
 
 def parse_head(text: str) -> Document:
@@ -212,16 +210,7 @@ def task_state(path: str, doc: Document) -> dict[str, object]:
 def export(fx: Effects, instance: Path) -> tuple[int, str]:
     head = git(fx, instance, "rev-parse", "HEAD")
     listed = git(fx, instance, "ls-files", "-co", "--exclude-standard", "--", TASKS)
-    dirty = git(
-        fx,
-        instance,
-        "status",
-        "--porcelain",
-        "-z",
-        "--untracked-files=all",
-        "--",
-        TASKS,
-    )
+    dirty = git(fx, instance, "status", "--porcelain", "-z", "--untracked-files=all", "--", TASKS)
     if head is None or listed is None or dirty is None:
         return 2, ""
     texts = {p: fx.read(instance / p) for p in sorted(set(listed.split("\n")) - {""})}
@@ -229,8 +218,7 @@ def export(fx: Effects, instance: Path) -> tuple[int, str]:
     key = {
         "head": head.strip(),
         "dirty": [
-            [p, hashlib.sha256((texts.get(p) or "").encode("utf-8")).hexdigest()]
-            for p in changed
+            [p, hashlib.sha256((texts.get(p) or "").encode("utf-8")).hexdigest()] for p in changed
         ],
     }
     target = instance / STATE
@@ -243,7 +231,5 @@ def export(fx: Effects, instance: Path) -> tuple[int, str]:
     tasks = [task_state(p, parse(t)) for p, t in texts.items() if t is not None]
     if fx.read(target.parent / ".gitignore") is None:
         fx.write(target.parent / ".gitignore", "*\n")
-    fx.write(
-        target, json.dumps({"version": 1, "key": key, "tasks": tasks}, indent=1) + "\n"
-    )
+    fx.write(target, json.dumps({"version": 1, "key": key, "tasks": tasks}, indent=1) + "\n")
     return 0, f"{target}\n"

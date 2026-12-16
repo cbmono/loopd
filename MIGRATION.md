@@ -1,5 +1,17 @@
 # Migrating
 
+## 2026-12-16 — one required reviewer for the whole bundle: `requiredReviewers`
+
+`requiredReviewers: ["<login>"]` in the tracked `instance.config.json` makes that login's review the
+only one a PR waits for, in every repo with no `reviewers` entry. Off until you set it. It needs
+Python 3.15 or newer on every machine that runs the loop.
+
+**A per-repo `reviewers` entry still wins**, so a bundle that has them changes nothing until they go.
+Set the key, then delete each `reviewers` entry the bundle-wide reviewer replaces (one holding only
+`coderabbit` can stay) and commit. `/loopd:welcome check` names every entry still overriding the key,
+and `--fetch` warns where the login cannot read a target repo. Make sure something requests the
+review — CODEOWNERS or the reviewer's own automation — because loopd does not.
+
 ## 2026-11-11 — drop the retired `auditor` role from your config
 
 The `auditor` agent was retired on 2026-11-10 (#516). A bundle stamped before that still

@@ -29,9 +29,7 @@ FIELDS = (
     " commits(last:1){nodes{commit{committedDate statusCheckRollup{contexts(first:100){%s}}}}}"
 )
 REQUIRED = "required"
-REVIEWED = (
-    " createdAt reviewed:reviews(last:100){nodes{state submittedAt body author{login}}}"
-)
+REVIEWED = " createdAt reviewed:reviews(last:100){nodes{state submittedAt body author{login}}}"
 CONNS = (
     (
         "contexts",
@@ -81,9 +79,7 @@ def query(urls: Sequence[str], required: Collection[str] = ()) -> str:
     for i, url in enumerate(urls):
         _, owner, name, num = parts(url)
         more = REVIEWED if url in required else ""
-        out.append(
-            f"p{i}:" + repo(owner, name, num, FIELDS % (THR, CTX % (num, num)) + more)
-        )
+        out.append(f"p{i}:" + repo(owner, name, num, FIELDS % (THR, CTX % (num, num)) + more))
     return "query{rateLimit{cost} " + " ".join(out) + "}"
 
 
@@ -131,9 +127,7 @@ def graphql(fx: Effects, host: str, body: str) -> tuple[dict[str, Any] | None, s
 def count(conn: Any, what: str) -> str:
     nodes = conn.get("nodes") if isinstance(conn, dict) else None
     total = conn.get("totalCount") if isinstance(conn, dict) else None
-    return (
-        f"{tojson(total)} {what}, {len(nodes) if isinstance(nodes, list) else 0} read"
-    )
+    return f"{tojson(total)} {what}, {len(nodes) if isinstance(nodes, list) else 0} read"
 
 
 def paged(url: str, reason: str) -> str:
@@ -179,14 +173,10 @@ def page_more(fx: Effects, host: str, read: Read, urls: Sequence[str]) -> None:
         got["pageInfo"] = more["pageInfo"]
         if more["pageInfo"]["hasNextPage"]:
             read.truncated.add(url)
-            read.causes[url] = paged(
-                url, f"{count(got, what)} (truncated at {PAGES} pages)"
-            )
+            read.causes[url] = paged(url, f"{count(got, what)} (truncated at {PAGES} pages)")
 
 
-def fetch(
-    fx: Effects, urls: Sequence[str], read: Read, required: Collection[str] = ()
-) -> None:
+def fetch(fx: Effects, urls: Sequence[str], read: Read, required: Collection[str] = ()) -> None:
     hosts: dict[str, list[str]] = {}
     for url in urls:
         hosts.setdefault(parts(url)[0], []).append(url)
@@ -251,9 +241,7 @@ def read_prs(fx: Effects, asks: Sequence[Ask], cache: Path | None) -> Read:
 
 
 def tojson(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace(
-        "\x7f", "\\u007f"
-    )
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace("\x7f", "\\u007f")
 
 
 def text(value: Any) -> str:
@@ -301,9 +289,7 @@ def login(value: Any) -> str:
 
 
 def is_type(value: Any, kind: type | tuple[type, ...]) -> bool:
-    return isinstance(value, kind) and not (
-        kind is not bool and isinstance(value, bool)
-    )
+    return isinstance(value, kind) and not (kind is not bool and isinstance(value, bool))
 
 
 def why(pr: Any) -> str:
@@ -323,9 +309,7 @@ def why(pr: Any) -> str:
         return "no review count"
     if not isinstance(dig(c, ("commit",)), dict):
         return "no head commit object"
-    if total > 0 and (
-        alt(dig(r, ("id",)), "") == "" or alt(dig(r, ("state",)), "") == ""
-    ):
+    if total > 0 and (alt(dig(r, ("id",)), "") == "" or alt(dig(r, ("state",)), "") == ""):
         return "a counted review with no id or state"
     if not isinstance(pr.get("mergeable"), str):
         return "no mergeable state"

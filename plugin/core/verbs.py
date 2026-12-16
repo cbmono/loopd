@@ -93,9 +93,7 @@ def version(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Res
     return Result(0, text.strip() + "\n")
 
 
-def resolve_config(
-    fx: Effects, instance: Path, args: Sequence[str], stdin: str
-) -> Result:
+def resolve_config(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Result:
     return Result(*config.resolve(fx, instance, args))
 
 
@@ -126,9 +124,7 @@ def export(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Resu
     return Result(*state.export(fx, instance))
 
 
-def criteria_owners(
-    fx: Effects, instance: Path, args: Sequence[str], stdin: str
-) -> Result:
+def criteria_owners(fx: Effects, instance: Path, args: Sequence[str], stdin: str) -> Result:
     return Result(*owners.run(fx, args))
 
 

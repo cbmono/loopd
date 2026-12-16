@@ -120,6 +120,8 @@ fresh
 ok "minute 1: hold, naming the login"               "$(at 1)$(said "$WAIT")" hold1
 ok "a week later: still hold, never dispatch-qa"    "$(at 10000)$(said "$WAIT")" hold1
 ok "the gate exits 1, naming it"                    "$(gate)$(said "$WAIT")" 11
+mkdir -p "$B/projects"
+ok "…from a subdirectory of the bundle too"         "$(cd "$B/projects" && unset CLAUDE_PROJECT_DIR && gate)$(said "$WAIT")" 11
 reviewed "coderabbitai[bot]" "$H"
 ok "CodeRabbit reviewed the head: still hold"       "$(at 10000)$(said "$WAIT")" hold1
 ok "…and the gate still exits 1"                    "$(gate)$(said "$WAIT")" 11

@@ -371,7 +371,8 @@ def test_a_malformed_required_is_two_everywhere(tmp_path: Path, value: object) -
 
 
 def test_required_absent_null_or_empty_is_one_and_a_broken_entry_two(tmp_path: Path) -> None:
-    for doc in ({}, {"requiredReviewers": None}, {"requiredReviewers": []}):
+    docs: list[dict[str, object]] = [{}, {"requiredReviewers": None}, {"requiredReviewers": []}]
+    for doc in docs:
         assert ask(bundle(tmp_path, doc), "--required", REPO) == (1, "")
     broken = {**NEED, "reviewers": {REPO: {"login": "x"}}}
     assert ask(bundle(tmp_path, broken), "--required", REPO) == (2, "")
