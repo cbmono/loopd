@@ -40,6 +40,7 @@ personal-data	plugin/scripts/wording-notes.sh
 secrets-auth-gates	plugin-yolo/scripts/yolo-promote.sh
 secrets-auth-gates	plugin/data/critical-classes.tsv
 secrets-auth-gates	plugin/hooks/deny-destructive.sh
+secrets-auth-gates	plugin/scripts/lib/bash-targets.awk
 secrets-auth-gates	plugin/scripts/clearance-receipt.sh
 secrets-auth-gates	plugin/scripts/commit-as.sh
 secrets-auth-gates	plugin/scripts/critical-class.sh

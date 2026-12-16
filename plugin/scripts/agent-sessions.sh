@@ -105,8 +105,13 @@
 #                                                `children=unread` shape), and no `fresh round for` it pending while
 #                                                a session listed here still runs in its `worktree:`); `leave
 #                                                <why>`; `unknown` (exit 2; 4 the recorded profile is unusable); any answer but exit 2 clears step4-hold.sh's `unknown` count
-#   agent-sessions.sh stop|logs <session-id>  (stop: [--instance <root>])
-#                                             -> `claude stop|logs <its first field>` under the profile; a
+#   agent-sessions.sh logs <session-id> [--lines <n>]
+#                                             -> `claude logs <its first field>` under the profile,
+#                                                rendered as the text its control sequences draw: the
+#                                                last n lines (200) within 16 KB, then one line saying
+#                                                what was cut; exits as `claude logs` does
+#   agent-sessions.sh stop <session-id> [--instance <root>]
+#                                             -> `claude stop <its first field>` under the profile; a
 #                                                `stop` that lands leaves its mark in the ignored
 #                                                .loopd/.sessions/stops/ of the bundle `--instance` is in (none if
 #                                                none), else of the one its cwd is in
@@ -125,12 +130,12 @@
 # never a zero, because "nothing is running" is what a broken read and an idle loop both
 # look like. Reasoning: docs/pm-design.md#step-3-background.
 # Verified by tests/background-dispatch.test.sh, tests/agent-view.test.sh,
-# tests/resume-full-id.test.sh, tests/blocked-recorded.test.sh, tests/dead-session-sweep.test.sh and
-# tests/session-profiles.test.sh.
+# tests/resume-full-id.test.sh, tests/blocked-recorded.test.sh, tests/dead-session-sweep.test.sh,
+# tests/session-profiles.test.sh and tests/agent-session-logs.test.sh.
 set -uo pipefail
 unset CDPATH
 
-usage() { sed -n '3,125p' "$0" >&2; exit 2; }
+usage() { sed -n '3,130p' "$0" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 
 here="$(dirname "${BASH_SOURCE[0]:-$0}")"
@@ -800,10 +805,62 @@ sys.exit(0 if live else 1)' "$lst" "${wt:-/nonexistent}" "$uuid" "$TERMINAL"
     exit 0
     ;;
 
-  stop|logs)
+  logs)
+    n=200
+    if [ $# -eq 4 ] && [ "$3" = --lines ]; then n="$4"; elif [ $# -ne 2 ]; then usage; fi
+    [[ "$n" =~ ^[1-9][0-9]{0,5}$ ]] || usage
+    command -v claude >/dev/null 2>&1 || exit 2
+    claude logs "${2%%-*}" </dev/null | python3 -c '
+import re, sys
+keep, cap = int(sys.argv[1]), 16384 - 160
+raw = sys.stdin.buffer.read().decode("utf-8", "replace")
+TOK = re.compile(r"\x1b\[([0-?]*)[ -/]*([@-~])|\x1b[\]PX^_][^\x07\x1b]*(?:\x07|\x1b\\)?|\x1b[ -/]*[0-~]"
+                 r"|([\x00-\x1f\x7f-\x9f])|([^\x00-\x1f\x7f-\x9f]{1,4096})")
+high = max([24] + [int(h) for h in re.findall(r"\x1b\[(\d{1,3})(?:;\d*)?[Hf]", raw)])
+lines, top, row, col = [""], 0, 0, 0
+for m in TOK.finditer(raw):
+    arg, csi, ctl, text = m.groups()
+    n = [min(int(x), 999) if re.fullmatch("[0-9]{1,9}", x) else 0 for x in (arg or "").split(";")] + [0]
+    k = max(n[0], 1)
+    if text:
+        if col + len(text) > 4096:
+            row, col = row + 1, 0
+            lines.extend([""] * (row + 1 - len(lines)))
+        old = lines[row].ljust(col)
+        lines[row] = old[:col] + text + old[col + len(text):]
+        col += len(text)
+    elif ctl == "\n": row, col = row + 1, 0
+    elif ctl == "\r": col = 0
+    elif ctl == "\b": col = max(0, col - 1)
+    elif ctl == "\t": col += 8 - col % 8
+    elif csi in ("H", "f"): row, col = top + k - 1, max(n[1], 1) - 1
+    elif csi == "d": row = top + k - 1
+    elif csi == "G": col = k - 1
+    elif csi == "C": col += k
+    elif csi == "D": col = max(0, col - k)
+    elif csi in ("B", "E"): row = min(row + k, top + high - 1)
+    elif csi in ("A", "F"): row = max(top, row - k)
+    elif csi == "K": lines[row] = [lines[row][:col], " " * col + lines[row][col:], ""][min(n[0], 2)]
+    elif csi == "J" and n[0] in (2, 3): lines[top:] = []
+    elif csi == "J" and n[0] == 0: lines[row:] = [lines[row][:col]]
+    if csi in ("E", "F"): col = 0
+    lines.extend([""] * (row + 1 - len(lines)))
+    top = max(top, row - high + 1)
+lines = [x.rstrip() for x in lines]
+while lines and not lines[-1]: lines.pop()
+full = "".join(x + "\n" for x in lines).encode()
+tail = "".join(x + "\n" for x in lines[-keep:]).encode()[-cap:].decode("utf-8", "ignore")
+size, shown = len(tail.encode()), tail.count("\n")
+sys.stdout.buffer.write((tail + "-- agent-sessions logs: cut %d of %d lines, %d of %d bytes\n"
+                         % (len(lines) - shown, len(lines), len(full) - size, len(full))).encode())
+' "$n"
+    rc=("${PIPESTATUS[@]}"); [ "${rc[0]}" -ne 0 ] || [ "${rc[1]}" -eq 0 ] || exit 2
+    exit "${rc[0]}" ;;
+
+  stop)
     [ $# -eq 2 ] || usage; command -v claude >/dev/null 2>&1 || exit 2
-    claude "$1" "${2%%-*}" </dev/null; rc=$?
-    if [ "$1" = stop ] && [ $rc -eq 0 ] && sid_ok "$2" && r="$(cmd_bundle)" && s="$(store_of "$r")"; then
+    claude stop "${2%%-*}" </dev/null; rc=$?
+    if [ $rc -eq 0 ] && sid_ok "$2" && r="$(cmd_bundle)" && s="$(store_of "$r")"; then
       mkdir -p "${s%/*}/stops" 2>/dev/null && { [ -f "${s%/*}/.gitignore" ] || printf '*\n' > "${s%/*}/.gitignore"; } \
         && : > "${s%/*}/stops/${2%%-*}"
     fi

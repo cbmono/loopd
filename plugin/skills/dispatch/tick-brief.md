@@ -23,6 +23,11 @@ Three rules this spawn adds, each because the launcher reads nothing but your le
 - **Your own usage is not yours to report.** The launcher prints it from your transcript
   once your session has ended; step 8's usage flags stay what they were. Release nothing.
 
+**Nobody answers a permission prompt here.** Never run a second command over a spilled
+tool-result file (a long output the harness saved under `projects/`): narrow the first
+command, or use the Read tool. `hooks/session-store-write.sh` refuses
+a write there, and any Bash command naming a `tool-results/` path, reads included.
+
 ## Standing guardrails for each tick dispatch
 
   never promote `draft → ready`, in any mode, and never merge. A project may delegate the merge **only**

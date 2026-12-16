@@ -828,7 +828,7 @@ launcher's release point are untouched.
 | `claude agents --json` `state` | `working` · `blocked` · `done`; `--all` keeps a finished session listed |
 | `sessionId` vs the printed id | the id is `sessionId`'s first field, so the readers match either; `session:` records the full one (below) |
 | plugin hooks under `--bg` | fire — four `Stop` hooks ran in the probe |
-| `claude logs <id>` | a raw **TUI screen dump**, ANSI and all: readable by a human, not by a script |
+| `claude logs <id>` | a raw **TUI screen dump**, ANSI and all, over 100 KB on one line: `agent-sessions.sh logs` draws it as text and prints a bounded tail |
 
 **Three prices, paid knowingly.**
 

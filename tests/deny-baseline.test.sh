@@ -409,6 +409,85 @@ EO\
 F
 rm ~/.ssh/id_rsa
 EOF'
+cw "code after a \$'…' string holding \\'"      "echo \$'a\\'b'; rm ~/.ssh/id_rsa; echo 'c'"
+cw "…inside { }"                             '{ cp a.txt ~/.ssh/id_rsa; }'
+cw "…a { inside \${ } does not nest"          'echo ${x#{}; rm ~/.ssh/id_rsa'
+cw "…nor inside quotes"                      'echo "${x#{}"; rm ~/.ssh/id_rsa'
+cw "…a quoted \" inside \${ }"                "echo \"\${x#'\"'}\"; rm ~/.ssh/id_rsa"
+cw "…an unclosed \${"                         'echo ${x; rm ~/.ssh/id_rsa'
+cw "…a \\001 byte does not end the command"   "echo a$(printf '\001'); rm ~/.ssh/id_rsa"
+cw "a HOME given to one command does not move the next" 'HOME=/tmp true; rm $HOME/.ssh/id_rsa'
+cw "…nor one given to env"                   'env HOME=/tmp; rm $HOME/.ssh/id_rsa'
+cw "…nor one set in a subshell"              '(HOME=/tmp); rm $HOME/.ssh/id_rsa'
+cw "…nor one that may not run"               'false && HOME=/tmp; rm $HOME/.ssh/id_rsa'
+cw "X+=1 before the verb"                    'X+=1 rm ~/.ssh/id_rsa'
+cw "…and a[0]=1"                             'a[0]=1 rm ~/.ssh/id_rsa'
+ok "a cd that may not run does not move the target" "$(verdict "$FIXHOME" 'false && cd /tmp; rm .ssh/id_rsa')" "$C"
+cw "a line of a multi-line \$( ) in an unquoted heredoc" 'cat <<EOF
+$(true
+rm ~/.ssh/id_rsa
+)
+EOF'
+cw "…and of one on the line that opens the heredoc" 'cat <<EOF $(true
+rm ~/.ssh/id_rsa
+)
+x
+EOF'
+cw "a quote left open in a heredoc body ends with it" "cat <<EOF
+\$(echo '
+EOF
+rm ~/.ssh/id_rsa"
+cw "a \\-newline in a comment after a heredoc does not join" 'cat <<EOF
+x
+EOF
+# y \
+rm ~/.ssh/id_rsa'
+cw "a # inside backticks ends with them"     'x=`date # y`; rm ~/.ssh/id_rsa'
+cw "…and so does a quote"                    "x=\`echo '\`; rm ~/.ssh/id_rsa"
+cw "a \$( ) inside the path: rm"             'rm ~/.ssh/$(echo id_rsa)'
+cw "…a redirect"                             'echo x > ~/.ssh/$(echo id_rsa)'
+cw "…backticks"                              'rm ~/.ssh/`echo id_rsa`'
+cw "…through a variable"                     'f=~/.ssh/$(echo id_rsa); rm $f'
+cw "find \\( … \\) -exec rm"                 'find . \( -name a -o -name b \) -exec rm ~/.ssh/id_rsa \;'
+cw "rm in a python string"                   "python3 -c \"import os; os.system('rm ~/.ssh/id_rsa')\""
+cw "rm in a trap's ( )"                      "trap '(rm ~/.ssh/id_rsa)' EXIT"
+cw "a heredoc bash reads, after a bracket"   "[ -d . ] && bash <<'EOF'
+rm ~/.ssh/id_rsa
+EOF"
+cw "…with a substitution beside the path"    "[ -d . ] && bash <<'EOF'
+chown \$(id -u) ~/.ssh/id_rsa
+EOF"
+cw "…with a ; in a quoted script"            "[ -d . ] && bash <<'EOF'
+sed -i 's/a;b/c/' ~/.ssh/config
+EOF"
+cw "…a sed -i after find's brackets"         "find . \\( -name a \\) -exec sed -i 's/a;b/c/' ~/.ssh/config \\;"
+cw "--target-directory=\$HOME in a string"   "trap '(mv --target-directory=\$HOME/.ssh key.pem)' EXIT"
+cw "a heredoc a plain bash reads"            "bash <<'EOF'
+if true; then rm ~/.ssh/id_rsa; fi
+EOF"
+cw "…bash -s, unquoted, after cd"            'bash -eu -s x <<EOF
+cd ~/.ssh
+rm id_rsa
+EOF'
+cw "…cat into a shell"                       "cat <<'EOF' | sudo sh
+rm ~/.ssh/id_rsa
+EOF"
+cw "…but not one a script reads"             "bash ./x.sh <<'EOF'
+rm ~/.ssh/id_rsa
+EOF" allow
+cw "…nor one before ||"                      "cat <<'EOF' || bash
+rm ~/.ssh/id_rsa
+EOF" allow
+cw "env with a name no shell variable has"   'env a-b=1 rm ~/.ssh/id_rsa'
+cw "a # glued to <( ) is not a comment"      'echo <(x)#y; rm ~/.ssh/id_rsa'
+cw "…nor to an array's )"                    'a=(x)#y; rm ~/.ssh/id_rsa'
+cw "cd - leaves the store"                   'cd ~/.aws && cat config; cd - && rm -f out.txt' allow
+cw "…a cd in backticks ends with them"       'x=`cd ~/.ssh && pwd`; rm -f out.txt' allow
+cw "…and one in the background with it"      'cd ~/.ssh & rm -f out.txt' allow
+cw "cd - back into it"                       'cd ~/.ssh; cd /tmp; cd -; rm id_rsa'
+NOLIB="$TMP/nolib"; mkdir -p "$NOLIB"; cp -R "$REPO/plugin/hooks" "$REPO/plugin/scripts" "$NOLIB/"; rm "$NOLIB/scripts/lib/bash-targets.awk"
+ok "a missing bash-targets.awk is said on stderr" "$(jq -cn --arg d "$GITREPO" '{tool_name: "Bash", cwd: $d, tool_input: {command: "rm ~/.ssh/id_rsa"}}' \
+  | HOME="$FIXHOME" CLAUDE_PLUGIN_ROOT="$NOLIB" CLAUDE_PROJECT_DIR="$INSTROOT" bash "$NOLIB/hooks/deny-destructive.sh" 2>&1 >/dev/null | grep -c 'credential_write is NOT enforced')" 1
 cw "bare name *.pem under \$HOME"            'rm ~/server.pem'
 cw "…id_rsa*"                                'cp a ~/id_rsa_backup'
 cw "…*credentials*"                          'rm -f ~/.git-credentials'
