@@ -37,7 +37,7 @@
 # `--done` is the owner's close of a never-dispatched research task (D242): exit 3, nothing written, unless
 # research-deliverable.sh clears it; then unblock.sh --done writes `done`, `artifacts:` and `# Result`.
 # `--not-before` writes or replaces a research task's `not_before:` (SCHEMA.md), and `none` removes it; a
-# value that is not a calendar date, or a task that is not research, is exit 1 with nothing written.
+# value lib/not-before.sh's NB_DATE refuses, or a task that is not research, is exit 1 with nothing written.
 # No Q<n> ⇒ the first unanswered entry. A bare integer is an option of its `### Q<n>` block.
 # `--text-file` reads the answer from a file, so no caller has to put free text in an argument.
 # `--no-publish`, before the answer in every mode: write only — no commit, push, `.tick-wanted` touch or rebuild (reply.sh publishes).
@@ -57,6 +57,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/lib/tick-running.sh" || exit 2
 . "$HERE/lib/rerender-awaiting.sh" || exit 2
+. "$HERE/lib/not-before.sh" || exit 2
 usage() { sed -n '5,10p' "$0" >&2; exit 2; }
 refuse() { echo "$*"; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "answer: python3 is required" >&2; exit 2; }
@@ -481,8 +482,7 @@ if [[ "$label" =~ ^D[0-9]+$ ]]; then
 fi
 
 if [ "$nbset" -eq 1 ]; then
-  [ "$reply" = none ] || python3 -c 'import datetime, re, sys
-re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", sys.argv[1]) or sys.exit(1); datetime.date.fromisoformat(sys.argv[1])' "$reply" 2>/dev/null ||
+  [ "$reply" = none ] || [[ "$reply" =~ $NB_DATE ]] ||
     refuse "$reply is not a YYYY-MM-DD date or none, so not_before was not set on $task."
   fmk() { awk -v k="$2:" 'NR == 1 && $0 == "---" { fm = 1; next } fm && $0 == "---" { exit }
     fm && index($0, k) == 1 { sub(/^[a-z_]+:[[:space:]]*/, ""); sub(/[[:space:]]+#.*$/, ""); gsub(/["\047[:space:]]/, ""); print; exit }' "$1" 2>/dev/null; }

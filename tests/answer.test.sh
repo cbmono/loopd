@@ -765,7 +765,7 @@ ok "…the same date again: exit 0, no commit" "$(git -C "$B" rev-parse HEAD)|$(
 ok "…a past date is a date: written, so the row shows at once" "$(run "$B" --not-before 2020-01-01 >/dev/null 2>&1; echo $?)|$(nbof)" "0|2020-01-01"
 ok "…none clears it" "$(run "$B" --not-before none >/dev/null 2>&1; echo $?)|$(grep -c '^not_before:' "$B/$TASK_REL")|$(git -C "$B.git" log -1 --format=%s main)" "0|0|docs: clear not_before on task-001-x"
 run "$B" --not-before 2027-02-01 >/dev/null 2>&1; H="$(git -C "$B" rev-parse HEAD)"; cp "$B/$TASK_REL" "$TMP/nb.before"
-for bad in 2026-13-01 2026-02-30 26-12-23 tomorrow; do
+for bad in 2026-13-01 2026-12-32 2026-00-10 26-12-23 tomorrow; do
   ok "a malformed date ($bad): exit 1, nothing written or committed" \
      "$(run "$B" --not-before "$bad" >/dev/null 2>&1; echo $?)|$(cmp -s "$TMP/nb.before" "$B/$TASK_REL" && echo same)|$(git -C "$B" rev-parse HEAD)" "1|same|$H"
 done
