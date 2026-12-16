@@ -12,6 +12,7 @@
       "Bash(tofu destroy:*)"
     ]
   },
+  "bashEditDiffEnabled": false,
   "worktree": {
     "bgIsolation": "none"
   },

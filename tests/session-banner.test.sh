@@ -1414,7 +1414,9 @@ sp_ctx() { # <plugin root> <field>
   | python3 -c 'import json,sys
 d = json.load(sys.stdin); sys.stdout.write(d["hookSpecificOutput"]["additionalContext"] if sys.argv[1] == "model" else d["systemMessage"])' "$2"; }
 assert "spaced root: the model's copy names the real root's scripts/" \
-  "$(has "Plugin scripts   call them through $(cd "$RCACHE" && pwd -P)/scripts/ " "$(sp_ctx "$SPROOT" model)")"
+  "$(has "Plugin scripts   call them, and print owner commands, through $(cd "$RCACHE" && pwd -P)/scripts/ " "$(sp_ctx "$SPROOT" model)")"
+assert "…and says the spaced path does not paste as one command" \
+  "$(has 'no allow rule matches and that does not paste as one command' "$(sp_ctx "$SPROOT" model)")"
 assert "…and the human's copy does not" "$(hasnt 'Plugin scripts   call them' "$(sp_ctx "$SPROOT" human)")"
 assert "a space-free root: no such line" "$(hasnt 'Plugin scripts   call them' "$(sp_ctx "$RCACHE" model)")"
 assert "…while that run still has a model copy" "$([ -n "$(sp_ctx "$RCACHE" model)" ] && echo 0 || echo 1)"
