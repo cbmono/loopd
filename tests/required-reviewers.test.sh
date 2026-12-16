@@ -141,6 +141,9 @@ ok "…and gate exit 1, never an unknown"             "$(gate)" 1
 fresh "{\"requiredReviewers\": [\"$U\", \"example-user-008\"]}"; reviewed "$U" "$H"
 ok "two logins, one reviewed: waits on the other"   "$(at 1)$(said "waiting on review from example-user-008")" hold1
 
+fresh
+ok "a task's own QA step can still mint a dispatch"  "$("$S/qa-dispatch.sh" mint --repo acme/widgets --pr 42 --head "$H" --instance "$B" | grep -cE '^[0-9a-f]{32}$')" 1
+
 echo "== reviewed: cleared with every other reviewer absent or refusing =="
 fresh; reviewed "Example-User-007[bot]" "$H" APPROVED ""
 ok "an App login matches, case and [bot] ignored: merge-path" "$(at 1)" merge-path
