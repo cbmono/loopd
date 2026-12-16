@@ -59,8 +59,15 @@ ok "re-binding is a no-op" "$(rc "$BIND" "$TMP/t.md" "$U/5" --body-file "$TMP/b2
 ok "each entry is one quoted string" "$(grep -c "^  - \"$U/[56] · slice [12]\"$" "$TMP/t.md")" 2
 ok "slice looks up by URL and by <o>/<r>#<n>" "$("$MAP" slice "$TMP/t.md" "$U/6")/$("$MAP" slice "$TMP/t.md" example-user-007/app#5)" "2/1"
 ok "a PR not in pr: binds to nothing" "$(rc "$BIND" "$TMP/t.md" "$U/9" --body-file "$TMP/b1.md")" 1
+before="$(cksum < "$TMP/t.md")"
+ok "--which names the slice of a PR not in pr: and writes nothing" "$("$BIND" "$TMP/t.md" "$U/9" --body-file "$TMP/b2.md" --which)|$(cksum < "$TMP/t.md")" "2|$before"
+ok "--which names a bound PR's slice" "$("$BIND" "$TMP/t.md" "$U/6" --body-file "$TMP/b1.md" --which)" 2
+ok "--which with rows matching no slice: exit 1" "$(rc "$BIND" "$TMP/t.md" "$U/9" --body-file "$TMP/b3.md" --which)" 1
 sed -i.bak "s#o/r\#7#$U/8#" "$TMP/t.md"
+chmod 640 "$TMP/t.md"
 ok "a replacement for a closed slice PR takes the same slice" "$("$BIND" "$TMP/t.md" "$U/8" --body-file "$TMP/b1.md")" "bound $U/8 to slice 1"
+ok "…written by rename, keeping the file's mode and leaving no temp file" \
+   "$(ls -l "$TMP/t.md" | cut -c1-10)|$(ls -a "$TMP" | grep -c '^\.slice-bind')" "-rw-r-----|0"
 cp "$TMP/t.md" "$TMP/bound.md"
 doc "$(printf 'acceptance_criteria: [a, b]\npr_criteria: ["1 · 1", "2 · 2"]\npr: [%s/5, %s]' "$U" "'o/r\"7'")"
 ok "a pr: entry holding a quote is never rewritten" "$(rc "$BIND" "$TMP/t.md" "$U/5" --body-file "$TMP/b1.md")|$(grep -c 'slice\|^pr_criteria_hash:' "$TMP/t.md")" "1|0"

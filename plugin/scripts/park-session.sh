@@ -181,7 +181,7 @@ view() { # <url> -> `<OPEN|MERGED|CLOSED> <true|false> <head sha>`; exit 2 unkno
   printf '%s' "$out"
 }
 
-the_pr() { # -> `<url> <draft|open> <head>`: an open PR in pr:, else (pr: empty) the newest open from branch:; empty none; 2 unknown
+the_pr() { # -> `<url> <draft|open> <head>`: an open PR in pr:, else (pr: empty, or a slice task's) the newest open from branch: not in it; empty none; 2 unknown
   local u v st dr hd list s
   if ! doc_py pr-empty; then
     while IFS= read -r u; do
@@ -190,9 +190,10 @@ the_pr() { # -> `<url> <draft|open> <head>`: an open PR in pr:, else (pr: empty)
       read -r st dr hd <<<"$v"
       if [ "$st" = OPEN ]; then [ "$dr" = true ] && s=draft || s=open; printf '%s %s %s' "$u" "$s" "$hd"; return 0; fi
     done <<<"$(doc_py pr-urls)"
-    return 0
+    bash "$HERE/slice-map.sh" hash "$doc" >/dev/null 2>&1; [ $? -ne 3 ] || return 0
   fi
   list="$(prs open)" || return 2
+  list="$(awk 'NR == FNR { if ($1 != "") r[$1] = 1; next } !($1 in r)' <(doc_py pr-urls) - <<<"$list")"
   [ -n "$list" ] || return 0
   read -r u s <<<"$(head -n1 <<<"$list")"
   v="$(view "$u")" || return 2
@@ -219,6 +220,20 @@ threads() { # <url> -> the count of unresolved review threads; 2 unknown
   echo "$open"
 }
 
+# A slice task's PR is gated against this task; one not yet in pr: (a draft) against the slice its
+# rows name, read once from the host, since the binding is written only once it is ready.
+body_gate() { # <url> <head> -> pr-body-clearance.sh's exit
+  local n f rc
+  bash "$HERE/slice-map.sh" hash "$doc" >/dev/null 2>&1
+  case $? in 3) bash "$HERE/pr-body-clearance.sh" "$1" --head "$2" >/dev/null 2>&1; return ;; 0) ;; *) return 2 ;; esac
+  [ -z "$(bash "$HERE/slice-map.sh" slice "$doc" "$1" 2>/dev/null)" ] \
+    || { bash "$HERE/pr-body-clearance.sh" "$1" --head "$2" --task "$doc" >/dev/null 2>&1; return; }
+  f="$(mktemp "${TMPDIR:-/tmp}/park-body.XXXXXX")" || return 2
+  gh pr view "$1" --json body -q .body </dev/null > "$f" 2>/dev/null || { rm -f "$f"; return 2; }
+  n="$(bash "$HERE/slice-bind.sh" "$doc" "$1" --body-file "$f" --which 2>/dev/null)" || { rc=$?; rm -f "$f"; return $rc; }
+  bash "$HERE/pr-body-clearance.sh" --body-file "$f" --task "$doc" --slice "$n" >/dev/null 2>&1; rc=$?
+  rm -f "$f"; return $rc
+}
 gate() { # <url> <head> -> `ok`, or `leave|round|unknown <why>`: the worktree, the body and the threads at that head
   local wt dirty h rc t
   wt="$(doc_py field worktree | sed 's/[[:space:]]*#.*$//' | tr -d "\"'")"
@@ -227,7 +242,7 @@ gate() { # <url> <head> -> `ok`, or `leave|round|unknown <why>`: the worktree, t
   [ -z "$dirty" ] || { echo "leave worktree dirty: $wt"; return; }
   h="$(git -C "$wt" rev-parse HEAD 2>/dev/null)"
   [ "$h" = "$2" ] || { echo "leave worktree HEAD ${h:-unknown} is not the PR head $2: unpushed"; return; }
-  bash "$HERE/pr-body-clearance.sh" "$1" --head "$2" >/dev/null 2>&1; rc=$?
+  body_gate "$1" "$2"; rc=$?
   case $rc in 0) ;; 2) echo "leave pr-body-clearance.sh unknown at $2"; return ;; *) echo "round pr-body-clearance.sh exit $rc at $2"; return ;; esac
   t="$(threads "$1")" || { echo "unknown review threads unreadable"; return; }
   [ "$t" -eq 0 ] || { echo "round $t open review thread(s)"; return; }

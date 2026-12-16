@@ -304,6 +304,23 @@ ok "…each with its own note" "$(under 7)|$(under 8)" "  > 0 ✗ criteria|  > w
 : > "$M2/$AB_AWAITING"
 bash "$SH" --instance "$M2" --merge "$ST=[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH" >/dev/null 2>&1
 ok "one PR alone keeps the single row" "$(grep -c '^\* ' "$M2/$AB_AWAITING" | tr -d ' ')" 1
+pid() { sed -nE "s/^\* [^ ]+ \*\*[a-z]+\*\* #([0-9]+) — .*\/pull\/$1\).*/\1/p" "$M2/$AB_AWAITING"; }
+sed -i.bak 's/^acceptance_criteria:.*/acceptance_criteria: [ a, b ]\npr_criteria: ["1 · 1", "2 · 2"]/' "$ST"
+: > "$M2/$AB_AWAITING"
+bash "$SH" --instance "$M2" \
+  --merge "$ST=[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH" \
+  --held "$ST=review-missing [ai-bridge#8](https://github.com/cbmono/ai-bridge/pull/8)" >/dev/null 2>&1
+id7="$(pid 7)"; id8="$(pid 8)"
+bash "$SH" --instance "$M2" --carry >/dev/null 2>&1
+ok "--carry keeps every slice row, each with its id" "$(grep -c '^\* ' "$M2/$AB_AWAITING" | tr -d ' ')|$(pid 7)|$(pid 8)" "2|$id7|$id8"
+bash "$SH" --instance "$M2" --carry --touched "$ST" >/dev/null 2>&1
+ok "--carry --touched too" "$(grep -c '^\* ' "$M2/$AB_AWAITING" | tr -d ' ')|$(pid 7)|$(pid 8)" "2|$id7|$id8"
+bash "$SH" --instance "$M2" \
+  --merge "$ST=[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH" \
+  --merge "$ST=[ai-bridge#8](https://github.com/cbmono/ai-bridge/pull/8) · head $MH" >/dev/null 2>&1
+id7="$(pid 7)"; id8="$(pid 8)"
+bash "$SH" --instance "$M2" --merge "$ST=[ai-bridge#8](https://github.com/cbmono/ai-bridge/pull/8) · head $MH" >/dev/null 2>&1
+ok "two merge rows, slice 1 merged: slice 2's row keeps its own id, never slice 1's" "$(pid 8)|$([ "$(pid 8)" != "$id7" ] && echo distinct)" "$id8|distinct"
 
 # =====================================================================================
 # A QA DISAGREEMENT IS A Q<n> ENTRY ON DISK (qa-disagreement.sh), so the render needs no

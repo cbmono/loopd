@@ -381,6 +381,16 @@ ok "ready reads past the bound slice-2 entry and binds the PR to the slice its r
 before="$(cksum < "$T2/s1.md")"
 ok "…and a second ready finds it recorded through the bound entry" \
    "$(CLAUDE_PROJECT_DIR="$B2" bash "$PS" ready "$T2/s1.md" >/dev/null 2>&1; echo "$?|$([ "$(cksum < "$T2/s1.md")" = "$before" ] && echo same)")" "0|same"
+printf -- '---\ntype: Task\ntitle: "s1"\nstatus: in-progress\nassignee: software-engineer\ntarget_repo: o/r\nworktree: %s\nbranch: fix/s1\nacceptance_criteria: [a, b]\npr_criteria: ["1 · 1", "2 · 2"]\npr: ["%s · slice 2"]\nsession: %s\nopen_questions: []\n---\n\n# Notes\n\n%s\n' \
+  "$WT" "$U2" "$SID" "$BASE" > "$T2/s3.md"
+B3="$TMP/b3"; T3="$B3/projects/p/tasks"; mkdir -p "$T3"; cp "$B2/instance.config.json" "$B3/"; cp "$B2/projects/p/project.md" "$B3/projects/p/"
+sed 's/^pr: .*/pr: []/' "$T2/s3.md" > "$T3/s4.md"; rm -f "$S/readied"
+out="$(CLAUDE_PROJECT_DIR="$B2" bash "$PS" ready "$T2/s3.md" 2>&1)"; rc=$?
+ok "a draft not yet in pr: is gated as the slice its rows own, then recorded bound to it" \
+   "$rc|$(bash "$SC/slice-map.sh" slice "$T2/s3.md" "$URL")|$(sed -n 's/^status: //p' "$T2/s3.md")" "0|1|in-review"
+cp "$S/body.ok" "$S/body.md"; before="$(cksum < "$T3/s4.md")"; rm -f "$S/readied"
+ok "…and with pr: empty, a whole-task body (no numbered rows) refuses: exit 1, nothing written" \
+   "$(CLAUDE_PROJECT_DIR="$B3" bash "$PS" ready "$T3/s4.md" >/dev/null 2>&1; echo "$?|$([ "$(cksum < "$T3/s4.md")" = "$before" ] && echo same)")" "1|same"
 cp "$S/body.ok" "$S/body.md"; rm -f "$S/readied"
 
 echo "== 12. recheck keeps a recorded pr: (D174) =="

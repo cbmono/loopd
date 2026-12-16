@@ -5,10 +5,12 @@
 # the first binding also records `pr_criteria_hash:`, the baseline merge-permit.sh holds a later
 # mapping change against.
 #
-#   slice-bind.sh <task> <url> [--body-file <file>]
+#   slice-bind.sh <task> <url> [--body-file <file>] [--which]
 #
-# The body is the PR's (`gh pr view`), or the file. A slice that already has a PR takes a second
-# one, the replacement for a closed slice PR. Exit: 0 bound, or already bound · 1 refused (not in
+# The body is the PR's (`gh pr view`), or the file. `--which` writes nothing: it prints the slice
+# the PR is bound to, else the one its rows name, for a PR not yet in pr: too. A slice that
+# already has a PR takes a second one, the replacement for a closed slice PR. The task document
+# is replaced by rename, never rewritten in place. Exit: 0 bound, or already bound · 1 refused (not in
 # pr:, a mapping slice-map.sh check refuses, rows that match no slice, or a pr: entry holding a
 # quote or a backslash, which it writes verbatim and so never re-escapes) · 2 usage, an unreadable
 # mapping or body, or a write that did not land. Reads through slice-map.sh.
@@ -16,9 +18,13 @@ set -uo pipefail
 unset CDPATH
 
 MAP="$(dirname "${BASH_SOURCE[0]:-$0}")/slice-map.sh"
-task="${1:-}"; url="${2:-}"; bf=""
-[ $# -eq 2 ] || { [ $# -eq 4 ] && [ "$3" = --body-file ] && bf="$4"; } || { sed -n '8p' "$0" | sed 's/^# *//' >&2; exit 2; }
-[ -f "$task" ] && [ -r "$task" ] || { sed -n '8p' "$0" | sed 's/^# *//' >&2; exit 2; }
+task="${1:-}"; url="${2:-}"; bf=""; which=""
+usage() { sed -n '8p' "$0" | sed 's/^# *//' >&2; exit 2; }
+[ $# -ge 2 ] || usage; shift 2
+while [ $# -gt 0 ]; do
+  case "$1" in --body-file) [ $# -ge 2 ] || usage; bf="$2"; shift 2 ;; --which) which=1; shift ;; *) usage ;; esac
+done
+[ -f "$task" ] && [ -r "$task" ] || usage
 want="$(printf '%s' "$url" | grep -oE 'https?://[^[:space:]]+/pull/[0-9]+')" || exit 2
 "$MAP" check "$task"; rc=$?
 case "$rc" in
@@ -27,8 +33,9 @@ case "$rc" in
   *) echo "slice-bind: the pr_criteria: of $task cannot be read" >&2; exit 2 ;;
 esac
 B="$("$MAP" entries "$task")" || exit 2
-printf '%s\n' "$B" | awk -F'\t' -v u="$want" '$1 == u && $2 != "-" { f = 1 } END { exit !f }' && exit 0
-printf '%s\n' "$B" | awk -F'\t' -v u="$want" '$1 == u { f = 1 } END { exit !f }' \
+bound="$(printf '%s\n' "$B" | awk -F'\t' -v u="$want" '$1 == u && $2 != "-" { print $2; exit }')"
+[ -z "$bound" ] || { [ -z "$which" ] || echo "$bound"; exit 0; }
+[ -n "$which" ] || printf '%s\n' "$B" | awk -F'\t' -v u="$want" '$1 == u { f = 1 } END { exit !f }' \
   || { echo "slice-bind: $want is not in the pr: of $task" >&2; exit 1; }
 if [ -n "$bf" ]; then body="$(cat "$bf" 2>/dev/null)" || { echo "slice-bind: cannot read $bf" >&2; exit 2; }
 else body="$(gh pr view "$want" --json body -q .body </dev/null 2>/dev/null)" || { echo "slice-bind: gh cannot read the body of $want" >&2; exit 2; }
@@ -45,6 +52,7 @@ while IFS=$'\t' read -r id _; do
   [ "$("$MAP" owned "$task" "$id")" = "$rows" ] && { free="$id"; break; }
 done < <("$MAP" slices "$task")
 [ -n "$free" ] || { echo "slice-bind: the rows of $want ($rows) are the owned set of no slice in $task" >&2; exit 1; }
+[ -z "$which" ] || { echo "$free"; exit 0; }
 h="$("$MAP" hash "$task")" && [ -n "$h" ] || exit 2
 hashed=0; "$MAP" baseline "$task" >/dev/null && hashed=1
 case "$B" in *'"'*|*'\'*) echo "slice-bind: a pr: entry of $task holds a quote or a backslash, so it is not rewritten" >&2; exit 1 ;; esac
@@ -63,7 +71,7 @@ E="$entries" LC_ALL=C awk -v h="$h" -v hashed="$hashed" '
   fm && /^[A-Za-z_][A-Za-z0-9_-]*:/ { inpr = 0; if (index($0, "pr:") == 1) { inpr = 1; out_pr(); next } }
   fm && inpr { next }
   { print }' "$task" > "$tmp" || { rm -f "$tmp"; exit 2; }
-cat "$tmp" > "$task" || { rm -f "$tmp"; exit 2; }
-rm -f "$tmp"
+chmod "$(stat -c %a "$task" 2>/dev/null || stat -f %Lp "$task")" "$tmp" || { rm -f "$tmp"; exit 2; }
+mv -f "$tmp" "$task" || { rm -f "$tmp"; exit 2; }
 [ "$("$MAP" slice "$task" "$want" 2>/dev/null)" = "$free" ] || { echo "slice-bind: the binding did not land in $task" >&2; exit 2; }
 echo "bound $want to slice $free"
