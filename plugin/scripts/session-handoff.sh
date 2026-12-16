@@ -60,7 +60,7 @@
 # ignored `$AB_HANDOFFS/<id>.txt` (line 1, which AWAITING.md renders; then one `filed pr <url>
 # <STATE> <head> <merge>` line per PR URL it names, read at filing, and one `filed job <line>`
 # per `needs` line, so --evidence sees where each job ends; a --busy or --prompt filing also
-# writes `<id>.by`, which shows the row to the owner untried) — and the task gets only fixed
+# writes `<id>.by`, which shows the row to the owner untried; a close keeps the agent's lines in `<id>.closed`) — and the task gets only fixed
 # text the tick wrote: ONE `Q<n>: do: …hand-off <id>…` entry in `open_questions`, its
 # `### Q<n>` block, and a `needs handed off <uuid> · hand-off <id> · Q<n>` `# Notes` line, in
 # one atomic write, ending `· heads <sha|merged|unknown>…` per `pr:` URL from tick-delta.sh's
@@ -315,7 +315,7 @@ info="$(read_needs "$row" "$rec" "$sid" "$busy")" || { echo "session-handoff: un
 read -r state hid uuid waiting live kind <<EOF
 $info
 EOF
-closed=""; closed_text=""
+closed=""; closed_text=""; asked=""
 needs="$(printf '%s\n' "$info" | sed -n 2p)"; jobs_of="$(printf '%s\n' "$info" | sed -n '3,$p')"
 
 stop_it() { # -> 0 the stop landed, 3 it did not
@@ -359,7 +359,7 @@ file_it() { # -> prints Q<n>
   mkdir -p "$store" && { [ -f "$store/.gitignore" ] || printf '*\n' > "$store/.gitignore"; } \
     && printf '%s\n' "$needs" > "$store/$hid.txt" && filed_prs >> "$store/$hid.txt" \
     && { [ -z "$jobs_of" ] || printf '%s\n' "$jobs_of" | sed 's/^/filed job /' >> "$store/$hid.txt"; } \
-    && { [ -z "$closed" ] || printf 'closed job %s\n' $closed >> "$store/$hid.txt"; } \
+    && { [ -z "$closed" ] || { printf 'closed job %s\n' $closed >> "$store/$hid.txt" && printf '%s\n' "$asked" > "$store/$hid.closed"; }; } \
     && { [ "$busy" = 0 ] || printf 'filed by --%s\n' "$([ "$busy" = prompt ] && echo prompt || echo busy)" > "$store/$hid.by"; } || return 2
   local qn n entry tmp="$(dirname "$task")/.session-handoff.$$.md"
   # The highest number in use ANYWHERE: an `advisor: Q1:` entry and a `### Q1` heading
@@ -542,7 +542,7 @@ if [ "$busy" != 1 ] && again="$(answered_again)"; then
 fi
 if [ "$busy" = 0 ] && [ "$kind" = - ] && ! grep -qF "· hand-off $hid ·" "$task" \
    && plan="$(python3 "$HERE/answered_jobs.py" "$task" "$uuid" "$hid" <<<"$jobs_of" 2>/dev/null)"; then
-  closed="$(sed -n 1p <<<"$plan")"; closed_text="$(sed -n 2p <<<"$plan")"
+  asked="$jobs_of"; closed="$(sed -n 1p <<<"$plan")"; closed_text="$(sed -n 2p <<<"$plan")"
   jobs_of="$(sed -n '3,$p' <<<"$plan")"; needs="$(tr '\n' ' ' <<<"$jobs_of" | sed 's/ *$//')"
 fi
 handoff || exit 2

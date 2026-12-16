@@ -159,7 +159,10 @@ def close_answered(h):
     if close(h, answered_jobs.text(h["answers"])):
         return 1
     path = os.path.join(h["root"], store_rel, h["hid"] + ".txt")
-    kept = [l for l in open(path, encoding="utf-8").read().split("\n") if l.startswith("closed job ")]
+    old = open(path, encoding="utf-8").read()
+    with open(path[:-len(".txt")] + ".closed", "a", encoding="utf-8") as fh:
+        fh.write(old)
+    kept = [l for l in old.split("\n") if l.startswith("closed job ")]
     with open(path, "w", encoding="utf-8") as fh:
         fh.write("\n".join([""] + kept + ["closed job " + q for q in h["answers"]]) + "\n")
     return 0

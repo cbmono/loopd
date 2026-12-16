@@ -1,6 +1,6 @@
 # answered_jobs.py — which `needs` lines of a role session only ask for a `Q<n>` its own task has
 # already answered (loopd-core task-068)? One line shape closes: `Q<n>: …` or `answer Q<n>…`, one
-# plain clause, an optional `then merge PR #<n>` of the task's own `pr:`. Anything else is an owner job.
+# plain clause in that entry's own words, an optional `then merge PR #<n>` of the task's `pr:`. Else an owner job.
 # Imported by session-handoff.sh (filing, --owed), handoff-evidence.py and tick-delta.sh.
 #   python3 answered_jobs.py <task-doc> <session uuid> <hand-off id>   the needs lines on stdin
 #     exit 0: the closed `Q<n>`s, then their answers, then each line still open · 1 none closes
@@ -15,6 +15,7 @@ MERGE = re.compile(r",? then merge PR #(\d+)\.?$")
 CLAUSE = re.compile(
     r"[,;:·—–|()&+`>→]|[.!?]\s|\s[-/]+\s"
     r"|\b(?:then|and|also|plus|but|so|next|before|after|once|when|while|until|unless|if|merge)\b", re.I)
+SMALL = set("a an the this that it its of in on at as for to with or is be".split())
 FILED = re.compile(r"needs handed off ([0-9a-f-]+) · hand-off ([0-9a-f]{8}-[0-9a-f]{8}) · (Q\d+)\b(.*)$")
 CLOSED = re.compile(r" · (all )?closed (Q\d+(?: Q\d+)*) · ")
 JOIN = " · "
@@ -24,6 +25,10 @@ def listed(task, key):
     r = subprocess.run(["bash", os.path.join(HERE, "fold-answers.sh"), "--list", task, key],
                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, check=True)
     return [STAMP.sub("", e, count=1) for e in r.stdout.splitlines()]
+
+
+def words(t):
+    return set(re.findall(r"[a-z0-9]+", t.lower())) - SMALL
 
 
 def answer_of(q, answered, open_q):
@@ -78,7 +83,7 @@ class Task:
         return seen
 
     def asks(self, line):
-        """The `Q<n>`s an answer-only line names, else []."""
+        """The `Q<n>`s an answer-only line names, else []: text no named entry holds is another job."""
         m = LINE.match(line)
         if not m:
             return []
@@ -94,7 +99,9 @@ class Task:
             rest = rest[w.end():]
         if not re.match(r"\.?$|: ", rest) or CLAUSE.search(rest[1:].rstrip(".?! ")):
             return []
-        return list(dict.fromkeys(re.findall(r"(?<![A-Za-z0-9])Q\d+", line)))
+        qs = list(dict.fromkeys(re.findall(r"(?<![A-Za-z0-9])Q\d+", line)))
+        held = {w for e in self.answered if e.split(":")[0] in qs for w in words(e)}
+        return qs if words(rest) <= held | {q.lower() for q in qs} else []
 
     def plan(self, lines, uuid, hid):
         """-> ({closed Q<n>: its answer}, the lines still open)."""

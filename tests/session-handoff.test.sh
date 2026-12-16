@@ -732,6 +732,7 @@ render
 ok "…no owner row" "$(grep -c 'task-100-asks' "$AWF")" 0
 ok "…and the session stopped" "$(cnt "$TMP/calls" "stop e9e9e9e9")" 1
 ok "…owed at once: resume, with the answer on one line" "$(owed)" "round: resume|answer: Q6: yolo default: D93"
+ok "…the agent's own line kept for an audit" "$(cat "$HO/$IDQ.closed")" 'Answer Q6 in task-100'
 ok "…and no merge hold from it" "$(bash "$REPO/plugin/scripts/merge-hold.sh" check "$QT" --head "$HH" --instance "$B" 2>/dev/null | grep -c 'hand-off open')" 0
 deliver
 ok "…once delivered, not owed again" "$(one --owed "$QT")" "not-owed already-resumed rc=1"
@@ -749,14 +750,14 @@ printf '[{"id":"f0f0f0f0","sessionId":"%s","kind":"background","state":"blocked"
 ok "a resume that forked is the same session: its repeat is filed" "$(verb)" handed-off
 
 echo "== …the observed line closes, and so do these shapes =="
-QA3='2026-12-15T21:20:06Z by cbmono · Q3: Accept the task doc? --- yes: accept the task doc'
+QA3='2026-12-15T21:20:06Z by cbmono · Q3: Criteria 4 and 6 ask for tables in the PR body, and they do not fit. Accept the task doc as their home? --- yes: accept the task doc'
 L846='Q3: accept the task doc as the home for the criteria-4/6 tables, then merge PR #846'
 asks "$L846" "\"$QA3\""; RC0="$(ls -A "$B/.loopd" | grep -c receipt)"
 ok "Q3 …, then merge PR #846 of this task: closed" "$(verb)" closed-jobs
 ok "…owed with Q3's answer" "$(owed)" "round: resume|answer: Q3: yes: accept the task doc"
 render
 ok "…no merge row and no receipt from this path" "$(grep -c 'task-100-asks' "$AWF"):$(ls -A "$B/.loopd" | grep -c receipt)" "0:$RC0"
-for l in 'Q6: which bound?' 'answer Q6.' 'answer Q6 in demo/task-100' 'Answer Q3 and Q6 in task-100-asks.md: the two bounds' 'answer Q6, then merge PR #846'; do
+for l in 'Q6: which bound?' 'answer Q6.' 'answer Q6 in demo/task-100' 'Answer Q3 and Q6 in task-100-asks.md: accept the bound' 'answer Q6, then merge PR #846'; do
   asks "$l" "\"$QA3\", \"$QA6\""; ok "closes: $l" "$(verb)" closed-jobs
 done
 asks $'answer Q6\nanswer Q3' "\"$QA3\", \"$QA6\""; one "$QT" >/dev/null
@@ -771,11 +772,11 @@ files "no colon after a leading Q6"         'Q6 needs a yes'
 files "a list bullet before it"             '- answer Q6'
 files "another task's Q6"                   'answer Q6 in task-020'
 files "another project's task of this number" 'answer Q6 in other/task-100'
-files "another task named later on the line" 'Q6: the bound task-020 uses'
-files "…or spelled as words"                'Q6: the bound task 20 uses'
+files "another task named later on the line" 'Q6: the bound in task-020'
+files "…or spelled as words"                'Q6: the bound in task 20'
 files "a Q<n> nobody asked"                 'answer Q9'
 files "one answered and one not"            'answer Q6 and Q9'
-files "a second Q<n> in the text, unanswered" 'Q6: the same bound as Q9'
+files "a second Q<n> in the text, unanswered" 'Q6: the bound as Q9'
 files "an answered do: entry"               'answer Q6' '"2026-12-15T11:00:00Z · Q6: do: rotate the key --- done"'
 files "a do: entry closed on evidence"      'answer Q6' '"2026-12-15T11:00:00Z · Q6: do: finish the agent'"'"'s hand-off e9e9e9e9-000000bb — x --- closed on evidence: https://github.com/octo/demo/pull/7"'
 files "Q6 answered before and asked again"  'answer Q6' "\"$QA6\", \"2026-12-15T11:30:00Z · Q6: which limit? --- 5\""
@@ -784,8 +785,11 @@ files "a merge with a condition"            'answer Q6, then merge PR #846 once 
 for c in ', rotate the key' '; rotate the key' ' and rotate the key' ', then rotate the key' '. Rotate the key' ' — rotate the key' ' (rotate the key)' ' by rotating the key'; do
   files "a trailing clause:$c"              "answer Q6$c"
 done
-files "…after the colon form too"           'Q6: 25 ms. Then rotate the key'
-files "…and one joined by a word or a slash" $'Q6: accept it while rotating the key\nQ6: accept it / rotate the key'
+files "…after the colon form too"           'Q6: which bound. Then rotate the key'
+files "…and one joined by a word or a slash" $'Q6: which bound while rotating\nQ6: which bound / rotate the key'
+files "…one clause that Q6 never held"       'Q6: rotate the key'
+files "…the same after answer Q6"          'answer Q6: rotate the key'
+files "…one word of it that Q6 never held"  'Q6: which bound for staging'
 files "…a merge hidden in the text"         'Q6: merge PR #999'
 files "no role to send the round to"        'answer Q6' '' '' '' none
 ok "…with today's entry, note and stored text" \
@@ -824,6 +828,7 @@ ok "…--evidence leaves it while Q8 is open" "$(evs "$QT"):$(one --owed "$QT")"
 ok "Q8 answered: the next --evidence closes it, no done from the owner" "$(evs "$QT"):$(opens)" "closed $IDO Q9 rc=0:0"
 ok "…with no by" "$(bash "$FOLD" --list "$QT" answered_questions | grep -cE "^[0-9T:-]+Z · Q9: do: .* --- Q8: eu-central-1\$")" 1
 ok "…and the round is owed" "$(owed)" "round: resume|answer: Q8: eu-central-1"
+ok "…the filed text kept for an audit" "$(paste -sd'|' - < "$HO/$IDO.closed")" 'answer Q8|filed job answer Q8'
 deliver; solo blocked 1791558500000
 ok "…the same job again: filed for the owner, and not closed again" "$(verb):$(evs "$QT"):$(opens)" "handed-off:open $(id_of "$QT") no-url rc=0:1"
 asks $'answer Q8\nrotate the key' '' '[ "Q8: which region?" ]'; one "$QT" >/dev/null
