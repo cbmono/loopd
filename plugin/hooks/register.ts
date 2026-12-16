@@ -759,8 +759,10 @@ const NEED_COMMAND = /^`[^`]+`$/
 const NEED_OPTIONAL = /^Optional \((\d+)\):$/
 const NEED_FOLD = 3
 const NEED_TITLE_MIN = 8
-// A label wider than this (a project's slug) is drawn whole on its own row, never widening the id column for the rest.
+// A label wider than this (a project's slug) widens only its own row, never the id column for the rest;
+// and it is cut at NEED_LABEL_MAX, or sooner where the title would fall under NEED_TITLE_MIN. Its copy stays whole.
 const NEED_ID_MAX = 6
+const NEED_LABEL_MAX = 16
 // A row's document, bundle-relative as `rows[].task` gives it: a task labels `t<nnn>` and copies `<slug>/<task file stem>`;
 // a project labels and copies its slug. Any other path, and a row with none, keeps `#<id>` and copies nothing.
 const NEED_TASK = /^\/?projects\/([^/]+)\/(?:tasks\/(task-(\d+)(?:-[^/]*)?)\.md|project\.md)$/
@@ -812,10 +814,11 @@ type NeedDrawn = { segs: NeedSeg[] }
 function needDraw(block: string, W: number, refs: Map<string, NeedRef> = new Map()): NeedDrawn[] {
   const parsed = needLines(block)
   const rows = parsed.flatMap(p => p.kind === 'row' ? [p.row] : [])
-  const label = (r: NeedRow) => refs.get(r.n)?.label ?? r.id
-  const idW = Math.max(0, ...rows.map(r => dw(label(r))).filter(w => w <= NEED_ID_MAX))
   const verbW = Math.max(0, ...rows.map(r => dw(r.verb)))
   const glyphW = Math.max(0, ...rows.map(r => dw(r.glyph)))
+  const labelW = Math.max(NEED_ID_MAX, Math.min(NEED_LABEL_MAX, W - glyphW - verbW - 3 - NEED_TITLE_MIN))
+  const label = (r: NeedRow) => dcut(refs.get(r.n)?.label ?? r.id, labelW)
+  const idW = Math.max(0, ...rows.map(r => dw(label(r))).filter(w => w <= NEED_ID_MAX))
   const lead = (r: NeedRow): NeedSeg[] => [[label(r), 'id', refs.get(r.n)?.ref ?? ''], [' '.repeat(Math.max(0, idW - dw(label(r))) + 1), 'id'],
     [dpad(r.glyph, glyphW) + ' ' + dpad(r.verb, verbW) + ' ', 'verb']]
   const leadOf = (r: NeedRow) => Math.max(idW, dw(label(r))) + glyphW + verbW + 3
@@ -851,8 +854,9 @@ function needDraw(block: string, W: number, refs: Map<string, NeedRef> = new Map
   }
   const spill = (r: NeedRow): NeedRow => {
     const words = r.title.split(' ')
+    const room = W - leadOf(r)
     let i = 1
-    for (let used = dw(words[0]!); i < words.length && used + 1 + dw(words[i]!) <= W - leadOf(r); i++) used += 1 + dw(words[i]!)
+    for (let used = dw(words[0]!); i < words.length && used + 1 + dw(words[i]!) <= room; i++) used += 1 + dw(words[i]!)
     return r.linked || i === words.length ? r : { ...r, title: words.slice(0, i).join(' '), ask: [words.slice(i).join(' '), r.ask].filter(Boolean).join(' · ') }
   }
   const out: NeedDrawn[] = []

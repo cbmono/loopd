@@ -3284,7 +3284,7 @@ test('NEEDS YOU drawn: a row with no link draws its id muted and its token last;
   await ui.unmount()
 })
 
-test('NEEDS YOU click: a row copies its reply token, counted or optional, the all-at-once line its whole span; a row with no token copies nothing', ONLY, async ($, on) => {
+test('NEEDS YOU click: a counted row copies its reply token, the all-at-once line its whole span; an optional row and a row with no token copy nothing', ONLY, async ($, on) => {
   const { w, got, ui, redraw } = await needPane($, on, NEED_CLICKS)
   const presses = async () => {
     const out: [string, string][] = []
@@ -3373,6 +3373,39 @@ test('NEEDS YOU click: only a label and a command are buttons; t<nnn> copies <sl
   ])
   expect(await footer(ui)).toEqual(['copied: beta/task-009-land'])
   expect(w.submitted).toEqual([])
+  await ui.unmount()
+})
+
+test('NEEDS YOU label: a slug wider than the id column is cut on its own row, which stays inside the width; the other rows keep their column; its copy stays whole', ONLY, async ($, on) => {
+  const slug = 'a-project-slug-far-too-long-for-the-pane'
+  const w = world(SNAP, true, { ...FIXTURE_COUNTS, need_you: 3 })
+  w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'bash',
+    rendered: ['ℹ️ **Needs you:**',
+      '- #764 ✅ **prom** — [Ship it](/projects/alpha/tasks/task-078-ship-it.md) · refined · Recommend: prom `prom 764`',
+      `- #765 🏁 **close** — [Long project title here](/projects/${slug}/project.md) · all tasks terminal · Recommend: cls \`cls 765\``,
+      '- #766 👉 **do** — restart the runner · Recommend: go `go 766`'].join('\n') + '\n',
+    rows: [{ id: 764, verb: 'prom', text: 'x', task: '/projects/alpha/tasks/task-078-ship-it.md' },
+      { id: 765, verb: 'close', text: 'x', task: `/projects/${slug}/project.md`, kind: 'project' }, { id: 766, verb: 'do', text: 'x' }] }), mtimeMs: 2000 })
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  const got = copies(on)
+  await open($)
+  const ui = await $.ui.mount({ ...DRAW_W, surface: 'terminal' })
+  const rows = needSection(await rowsOf(ui))
+  expect(rows).toEqual([
+    't078 ✅ prom  Ship it',
+    '     refined · Recommend: prom  prom 764',
+    'a-project-slug-… 🏁 close Long project t…',
+    '     all tasks terminal · Recommend: cls',
+    '     cls 765',
+    '#766 👉 do    restart the runner',
+    '     Recommend: go  go 766',
+  ])
+  for (const r of rows) expect(cols(r) + (r.match(/[✅🏁👉]/gu) ?? []).length).toBeLessThanOrEqual(41)
+  const keys = (await ui.findAll({ type: 'Button' })).filter((b: any) => b.text === 'a-project-slug-…').map((b: any) => String(b.key))
+  expect(keys.length).toBe(1)
+  await ui.press({ key: keys[0] ?? '' })
+  expect(got.map((g: any) => g.text)).toEqual([slug])
   await ui.unmount()
 })
 
