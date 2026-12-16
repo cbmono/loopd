@@ -199,12 +199,11 @@ Skip another owner's project: core gate 3.
    `ready`/`in-progress` task it is a draft opened at the first push, whose `pr:` the agent
    writes at `gh pr ready`: a `working` session is left alone, an ended one is resumed as on
    exit 1. A 3 or 4 lists such PRs too and keeps its code; `UNRECORDED: UNKNOWN` never means "none".
-   **2** — it
-   could not answer: unknown, not fine.
+   **2** — unknown, not fine.
    **A non-zero verdict is never a re-dispatch.** On exit 1, read the agent's worktree
-   and `agent-sessions.sh logs <the session>` first: the work is usually
-   committed, and one message asking it to open the PR on what it has recovers it — the
-   same task and same PR, the resume step 3 allows. **The resume is three calls:
+   and `agent-sessions.sh logs <the session>` first (never run a second command over a spilled
+   tool-result file: narrow the first or use the Read tool): the work is usually
+   committed, and one message asking for its PR recovers it: step 3's resume. **The resume is three calls:
    `${CLAUDE_PLUGIN_ROOT}/scripts/agent-sessions.sh full <the recorded session>`, then
    `${CLAUDE_PLUGIN_ROOT}/scripts/control.sh round <the UUID full printed>`, then
    `cd <worktree> && claude --bg --resume <the UUID full printed> '<the message>'`**, and nothing else.
