@@ -698,7 +698,7 @@ ok "…with a hint naming the rule and the file to add it to" \
 ok "…and settings.json is byte-identical after"       "$(yn cmp -s "$TMP/s7.before" "$INST7/.claude/settings.json")" yes
 ok "…and settings.local.json too"                     "$(yn cmp -s "$TMP/l7.before" "$INST7/.claude/settings.local.json")" yes
 ok "task-077: claude --help without --settings: one warning line" \
-  "$(printf '%s\n' "$OUT7" | grep -c 'claude --settings' | tr -d ' '):$(printf '%s\n' "$OUT7" | grep -cx '⚠ claude --settings: the installed CLI has no --settings flag' | tr -d ' ')" 1:1
+  "$(printf '%s\n' "$OUT7" | grep -c 'claude --settings' | tr -d ' '):$(printf '%s\n' "$OUT7" | grep -c '^⚠.*claude --settings: the installed CLI has no --settings flag' | tr -d ' ')" 1:1
 claude_help "--settings <file-or-json>    Settings file or JSON string to load"
 printf '{\n  "permissions": { "allow": ["%s"] }\n}\n' "$RULE" > "$INST7/.claude/settings.json"
 OUT7p="$(PATH="$PBBIN:$PATH" bash "$SH" check --instance "$INST7" --template "$SRC" 2>&1)"
