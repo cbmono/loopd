@@ -100,8 +100,12 @@ echo "== awaiting_refreshed_at: AWAITING.md's Last refreshed stamp, ISO or never
 refreshed() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("awaiting_refreshed_at", "<absent>"))' "$INST/$AB_SNAPSHOT"; }
 printf '# Awaiting you\n\nLast refreshed: 2026-01-02T03:04:05Z.\nUpdated: 2026-01-02T09:00:00Z.\n\n## 🔴 Awaiting you (0)\n_None._\n' > "$INST/$AB_AWAITING"; snap
 ok "the tick's stamp, not the Updated: line" "$(refreshed)" "2026-01-02T03:04:05Z"
+updated() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("awaiting_updated_at", "<absent>"))' "$INST/$AB_SNAPSHOT"; }
+ok "awaiting_updated_at: the Updated: line (loopd-core/task-067)" "$(updated)" "2026-01-02T09:00:00Z"
+ok "_carries names awaiting_updated_at" "$(grep -c 'awaiting_updated_at (AWAITING.md' "$INST/$AB_SNAPSHOT")" 1
 printf '# Awaiting you\n\nDerived.\nto turn the queue off. Last refreshed: never (no tick has run yet).\n\n## 🔴 Awaiting you (0)\n_None._\n' > "$INST/$AB_AWAITING"; snap
 ok "the seed's never" "$(refreshed)" never
+ok "…and no Updated: line leaves awaiting_updated_at out" "$(updated)" "<absent>"
 printf '# Awaiting you\n\nLast refreshed: <b>soon</b>.\n\n## 🔴 Awaiting you (0)\n_None._\n' > "$INST/$AB_AWAITING"; snap
 ok "any other shape is left out" "$(refreshed)" "<absent>"
 ok "_carries names the field" "$(grep -c 'awaiting_refreshed_at (AWAITING.md' "$INST/$AB_SNAPSHOT")" 1

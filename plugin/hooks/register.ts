@@ -166,6 +166,14 @@ const METRICS_FAILED = '.loopd/.metrics-run/failed'
 const METRICS_SERVED = '.loopd/.metrics-run/served'
 const REFRESH_KEY = 'loopd.metrics.refresh.'
 const REQUESTED = 'refresh requested — the next session turn computes it'
+// A Refresh in the Projects view: one store record per bundle; `refresh-merged.sh --force` leaves `served` (<at>) or `failed` (<at> <reason>)
+const QUEUE_KEY = 'loopd.awaiting.refresh.'
+const QUEUE_SERVED = '.loopd/.merged-read/served'
+const QUEUE_FAILED = '.loopd/.merged-read/failed'
+const QUEUE_ASKED = 'refresh requested — the next session turn rebuilds the queue'
+const QUEUE_TICK = 'refresh: a tick holds the lock — the tick rebuilds the queue'
+const QUEUE_OFF = 'refresh: the queue is off'
+const QUEUE_NO_BOARD = 'refresh: no board, so nothing serves it'
 const LOCK_MS = 600000
 const PANE_GROUPS = 16
 const PANE_ROWS = 40
@@ -252,6 +260,7 @@ type Board = {
   items: Need[] | null     // null: a snapshot written before awaiting_items, or with the queue off
   itemsUnknown: boolean    // awaiting_items is null: AWAITING.md could not be read (D7)
   refreshed: string        // awaiting_refreshed_at: the last tick's render of AWAITING.md, ISO or 'never'; '' when absent or unshaped
+  updated: string          // awaiting_updated_at: the last out-of-tick render, ISO; '' when absent or unshaped
 }
 type N = number | null     // null is drawn `?`
 type Counts = {
@@ -295,6 +304,8 @@ let counts: Counts = NO_COUNTS
 let view: 'projects' | 'metrics' = 'projects'
 let metrics: Metrics = NO_METRICS
 let asked = ''           // the `at` of this pane's last Refresh request; '' once a METRICS.json at least as new is read
+let queueAsked = ''      // the `at` of this pane's last Projects-view Refresh; '' once served or failed
+let queueLine = ''       // QUEUE_ASKED, QUEUE_TICK or `refresh failed: …`; '' once served or a newer AWAITING.json is read
 let reads = 0            // how many times the file was actually read (the poll skips an unchanged one)
 let timer: { cancel: () => void } | null = null
 let answerQueued = false
@@ -381,6 +392,7 @@ function shape(json: unknown): Board | null {
     projects: toint(counts.projects), tasks: toint(counts.tasks),
     rows, items, itemsUnknown: top.awaiting_items === null,
     refreshed: top.awaiting_refreshed_at === 'never' || (typeof top.awaiting_refreshed_at === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(top.awaiting_refreshed_at)) ? top.awaiting_refreshed_at : '',
+    updated: typeof top.awaiting_updated_at === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(top.awaiting_updated_at) ? top.awaiting_updated_at : '',
   }
 }
 
@@ -442,6 +454,7 @@ async function refreshRendered($: any, root: string): Promise<void> {
   }
   const m = await mtime(AWAITING_JSON)
   if (m < 0 || (await mtime(AWAITING_MD)) > m) {
+    if (rendered && queueLine) return
     if (rendered) reads += 1
     rendered = ''; renderedAt = -1; needTasks = new Map()
     return
@@ -451,6 +464,7 @@ async function refreshRendered($: any, root: string): Promise<void> {
   try { text = await $.fs.read(root + '/' + AWAITING_JSON) } catch { text = null }
   reads += 1
   renderedAt = m; rendered = ''; needTasks = new Map()
+  if (!queueAsked) queueLine = ''
   try {
     const o = JSON.parse(String(text))
     if (o && typeof o.shown === 'string' && o.shown) rendered = o.shown
@@ -546,6 +560,32 @@ async function requestMetrics($: any): Promise<void> {
   const at = new Date(now - now % 1000).toISOString().replace('.000Z', 'Z')
   try { await $.store.set(REFRESH_KEY + root, { sessionId: sid, at }); asked = at } catch (err) { note = 'metrics refresh not requested: ' + why(err); noteAt = now }
 }
+// Refresh in the Projects view: one record per bundle asking refresh-state.sh for a forced carry render of the queue.
+async function requestQueue($: any): Promise<void> {
+  const { root } = await paneRoot($)
+  const now = await nowMs($)
+  if (!root) return
+  if (kind !== 'ok') { queueAsked = ''; queueLine = ''; note = QUEUE_NO_BOARD; noteAt = now; return }
+  if (queueOff() || !(await exists($, root + '/' + AWAITING_MD))) { queueAsked = ''; queueLine = ''; note = QUEUE_OFF; noteAt = now; return }
+  const sid = await sessionId($)
+  if (!sid || !isFinite(now)) { note = 'queue refresh not requested — no ' + (sid ? 'clock' : 'session id'); noteAt = now; return }
+  const at = new Date(now - now % 1000).toISOString().replace('.000Z', 'Z')
+  try { await $.store.set(QUEUE_KEY + root, { sessionId: sid, at }); queueAsked = at; queueLine = QUEUE_ASKED } catch (err) { note = 'queue refresh not requested: ' + why(err); noteAt = now }
+}
+// The newest marker at or after this pane's press settles it (another pane's later press supersedes it): served
+// clears the line; failed draws its reason, `tick` the refusal, until a newer AWAITING.json is read.
+async function queueState($: any, root: string): Promise<void> {
+  if (!queueAsked) return
+  const before = queueLine
+  const ISO = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/
+  const served = (await readMoved($, root + '/' + QUEUE_SERVED)).trim()
+  const failed = /^(\S+) (.+)$/.exec((await readMoved($, root + '/' + QUEUE_FAILED)).trim())
+  const s = ISO.test(served) && served >= queueAsked ? served : ''
+  const f = failed && ISO.test(failed[1] ?? '') && (failed[1] ?? '') >= queueAsked ? failed : null
+  if (f && (!s || (f[1] ?? '') > s)) { queueAsked = ''; queueLine = f[2] === 'tick' ? QUEUE_TICK : 'refresh failed: ' + clean(f[2]) }
+  else if (s) { queueAsked = ''; queueLine = '' }
+  if (queueLine !== before) reads += 1
+}
 // The pending request: '' when none or a file at least as new is read, REQUESTED until the
 // hook's served marker holds it, then a failed run's exit code, or 'computing'.
 async function requestState($: any, root: string, generated: string): Promise<string> {
@@ -624,6 +664,7 @@ async function refresh($: any, force: boolean): Promise<void> {
   if (!at.root) { kind = 'not-bundle'; board = null; detail = 'not a loopd bundle — no ' + CONFIG + ' in ' + clean(at.cwd); mtimeMs = -1; metrics = NO_METRICS; return }
   const root = at.root
   await refreshCounts($, root, force)
+  await queueState($, root)
   await refreshRendered($, root)
   if (view === 'metrics' && brandAt !== root) await readBrand($, root)
   if (view === 'metrics') await refreshMetrics($, root, force)
@@ -947,8 +988,11 @@ function headAge(now: number, b: Board): string {
   const w = counts.written_at
   return age(now, counts.state === 'ok' && /^\d{4}-\d\d-\d\dT/.test(w) && isFinite(Date.parse(w)) ? w : b.generated_at)
 }
-// NEEDS YOU's own age: when a tick last rendered AWAITING.md, which an out-of-tick render keeps.
-const needAge = (now: number, b: Board) => b.refreshed === 'never' ? 'never' : b.refreshed ? age(now, b.refreshed) : ''
+// NEEDS YOU's own age: the newer of a tick's render of AWAITING.md and an out-of-tick render's `Updated:`.
+const needAge = (now: number, b: Board) => {
+  const at = b.updated && (b.refreshed === 'never' || !b.refreshed || b.updated > b.refreshed) ? b.updated : b.refreshed
+  return at === 'never' ? 'never' : at ? age(now, at) : ''
+}
 // A NaN on either side keeps the note: a clock that cannot be read never hides it.
 const noteLive = (now: number) => note !== '' && !(now - noteAt >= NOTE_MS)
 const countsGone = () => counts.state !== 'ok'
@@ -1284,7 +1328,7 @@ function draw($: any, e: any, now: number): any {
         key: 'refresh', ...label('↻ Refresh', RULE),
         onPress: async () => {
           await refresh($, true)
-          if (view === 'metrics') { await requestMetrics($); await refresh($, false) }
+          if (view === 'metrics') { await requestMetrics($); await refresh($, false) } else await requestQueue($)
           $.ui.invalidate('ui.render')
         },
       }),
@@ -1298,8 +1342,8 @@ function draw($: any, e: any, now: number): any {
   }))
   rows.push(line(' '))
   // Below the buttons, so they never move. A refused submit is said, not swallowed (convention 12).
-  const info = noteLive(now) ? note : answerQueued ? 'answer queued' : kind === 'ok' && countsGone() ? 'counts unavailable — run /loopd:init' : ''
-  if (info) rows.push(line(fit(info, W), MUTED))
+  const info = noteLive(now) ? note : answerQueued ? 'answer queued' : view === 'projects' && queueLine ? queueLine : kind === 'ok' && countsGone() ? 'counts unavailable — run /loopd:init' : ''
+  if (info) for (const l of info === queueLine ? wrap(info, W, ROW_LINES) : [fit(info, W)]) rows.push(line(l, MUTED))
   if (updateDue()) {
     const cmd = (s: string) => seg(s, chip({ ...HINT, bold: true }))
     const head = 'Update available! Run: ', one = '/' + UPDATE, two = '/reload-plugins'

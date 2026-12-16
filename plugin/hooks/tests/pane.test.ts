@@ -605,7 +605,7 @@ test('malformed JSON is one error line and no throw; wrong types draw as 0', ONL
   text = await shown(ui)
   expect(await rowsOf(ui)).toEqual([...header(96, 'loopd v4.11.0 · org: fixture-org'), ' '.repeat(85) + 'age unknown', ' ', 'PROJECTS', ' ', ' ',
     'IN PROGRESS (?)', ' ', '   ? working · ? idle · ? dead', ' ', '   nothing right now', ' ', ' ', 'IN REVIEW (?)', ' ', '   none', ' ', ' ',
-    'NEEDS YOU (?)', ' ', ROWS_HINT, ' ', '─'.repeat(96), ' ', ' ', 'counts unavailable — run /loopd:init'])
+    'NEEDS YOU (?)', ' ', ROWS_HINT, ' ', '─'.repeat(96), ' ', ' ', 'refresh: the queue is off'])
   await ui.unmount()
 })
 
@@ -738,7 +738,7 @@ test('UPDATE LINE: a newer latest_version draws one pink line last, the commands
     w.files.set(COUNTS, versions(plugin, latest, m++))
     await ui.press({ key: 'refresh' })
     rows = await rowsOf(ui)
-    expect(rows.at(-1)).toBe(' ')
+    expect(rows.at(-1)).toBe('refresh: the queue is off')
     expect(rows.join('\n')).not.toContain('Update available')
   }
   await ui.unmount()
@@ -1392,6 +1392,137 @@ for (const [name, met, want] of METRICS_LINES) {
   })
 }
 
+// ---------------------------------------------------------------- Refresh in the Projects view
+const QUEUE_SERVED = CWD + '/.loopd/.merged-read/served'
+const QUEUE_FAILED = CWD + '/.loopd/.merged-read/failed'
+const QUEUE_ASKED = 'refresh requested — the next session turn rebuilds the queue'
+const QUEUE_TICK = 'refresh: a tick holds the lock — the tick rebuilds the queue'
+const PRESSED = '2026-10-08T01:02:04Z'
+const block = (title: string) => JSON.stringify({ renderer: 'bash', rendered: 'ℹ️ **Needs you:**\n- #1 ❓ **answer** — ' + title + ' · Recommend: y `ans 1`\n' })
+function queueWorld(): World {
+  const w = world(SNAP)
+  w.files.set(AWAITING_MD, { text: '# Awaiting you\n', mtimeMs: 1900 })
+  w.files.set(AWAITING_JSON, { text: block('Colour'), mtimeMs: 2000 })
+  return w
+}
+async function pressQueue($: any, on: any, w: World) {
+  stubs(on, w)
+  const store = asking(on)
+  const clock = mock.clock(on, { now: GENERATED + 1500 })
+  await open($)
+  const ui = await $.ui.mount({ ...NARROW, surface: 'terminal' })
+  await ui.press({ key: 'refresh' })
+  return { store, clock, ui, text: async () => (await rowsOf(ui)).join(' ') }
+}
+
+test('QUEUE REFRESH: a press in the Projects view writes one store record and starts nothing; the Metrics view writes no queue record', ONLY, async ($, on) => {
+  const w = queueWorld()
+  const { store, clock, ui, text } = await pressQueue($, on, w)
+  expect([...store.entries()]).toEqual([['loopd.awaiting.refresh.' + CWD, { sessionId: SID, at: PRESSED }]])
+  expect(await text()).toContain(QUEUE_ASKED)
+  expect(w.submitted).toEqual([])
+  await clock.advance(61000)
+  await ui.press({ key: 'view-metrics' })
+  await ui.press({ key: 'refresh' })
+  expect(store.get('loopd.awaiting.refresh.' + CWD)).toEqual({ sessionId: SID, at: PRESSED })
+  expect([...store.keys()]).toEqual(['loopd.awaiting.refresh.' + CWD, 'loopd.metrics.refresh.' + CWD])
+  await ui.unmount()
+})
+
+test('QUEUE REFRESH: served, the line goes, the new block is drawn and NEEDS YOU reads refreshed just now off awaiting_updated_at', ONLY, async ($, on) => {
+  const w = queueWorld()
+  w.files.set(SNAPSHOT, { text: JSON.stringify({ ...SNAP, awaiting_refreshed_at: REFRESHED }), mtimeMs: 1000 })
+  const { clock, ui, text } = await pressQueue($, on, w)
+  expect((await rowsOf(ui)).find(r => r.startsWith('NEEDS YOU'))).toMatch(/· refreshed 22 min ago$/)
+  w.files.set(QUEUE_SERVED, { text: PRESSED + '\n', mtimeMs: 3000 })
+  w.files.set(AWAITING_MD, { text: '# Awaiting you\n', mtimeMs: 2900 })
+  w.files.set(AWAITING_JSON, { text: block('Size'), mtimeMs: 3000 })
+  w.files.set(SNAPSHOT, { text: JSON.stringify({ ...SNAP, awaiting_refreshed_at: REFRESHED, awaiting_updated_at: PRESSED }), mtimeMs: 3000 })
+  await clock.advance(5000)
+  const t = await text()
+  expect(t).not.toContain('refresh requested')
+  expect(t).toContain('Size')
+  expect((await rowsOf(ui)).find(r => r.startsWith('NEEDS YOU'))).toMatch(/· refreshed just now$/)
+  await ui.unmount()
+})
+
+test('QUEUE REFRESH: a tick holding the lock draws the one refusal line, and the block stays', ONLY, async ($, on) => {
+  const w = queueWorld()
+  const { clock, text } = await pressQueue($, on, w)
+  w.files.set(QUEUE_FAILED, { text: PRESSED + ' tick\n', mtimeMs: 3000 })
+  await clock.advance(5000)
+  const t = await text()
+  expect(t).toContain(QUEUE_TICK)
+  expect(t).not.toContain('refresh requested')
+  expect(t).not.toContain('refresh failed')
+  expect(t).toContain('Colour')
+})
+
+test('QUEUE REFRESH: a failed rebuild draws refresh failed and keeps the last block through the removed AWAITING.json, until a newer one lands', ONLY, async ($, on) => {
+  const w = queueWorld()
+  const { clock, text } = await pressQueue($, on, w)
+  w.files.delete(AWAITING_JSON)
+  w.files.set(AWAITING_MD, { text: '# Awaiting you\n', mtimeMs: 2500 })
+  await clock.advance(5000)
+  expect(await text()).toContain('Colour')
+  w.files.set(QUEUE_FAILED, { text: PRESSED + ' build-awaiting.sh exit 3\n', mtimeMs: 3000 })
+  await clock.advance(5000)
+  let t = await text()
+  expect(t).toContain('refresh failed: build-awaiting.sh exit 3')
+  expect(t).toContain('Colour')
+  expect(t).not.toContain(ROWS_HINT.trim())
+  w.files.set(AWAITING_JSON, { text: block('Size'), mtimeMs: 4000 })
+  await clock.advance(5000)
+  t = await text()
+  expect(t).not.toContain('refresh failed')
+  expect(t).toContain('Size')
+  expect(t).not.toContain('Colour')
+})
+
+test('QUEUE REFRESH: with the queue off or AWAITING.md absent a press says so and writes no record', ONLY, async ($, on) => {
+  const w = queueWorld()
+  w.files.delete(AWAITING_MD)
+  const { store, text } = await pressQueue($, on, w)
+  expect(store.size).toBe(0)
+  expect(await text()).toContain('refresh: the queue is off')
+})
+test('QUEUE REFRESH: with the board off (no SNAPSHOT.json) a press writes no record, since nothing would serve it', ONLY, async ($, on) => {
+  const w = queueWorld()
+  w.files.delete(SNAPSHOT)
+  const { store, text } = await pressQueue($, on, w)
+  expect(store.size).toBe(0)
+  expect(await text()).toContain('refresh: no board, so nothing serves it')
+  expect(await text()).not.toContain('refresh requested')
+})
+
+test('QUEUE REFRESH: a later press from another pane settles this one; an older marker does not', ONLY, async ($, on) => {
+  const w = queueWorld()
+  const { clock, text } = await pressQueue($, on, w)
+  w.files.set(QUEUE_SERVED, { text: '2026-10-08T01:02:03Z\n', mtimeMs: 3000 })
+  await clock.advance(5000)
+  expect(await text()).toContain(QUEUE_ASKED)
+  w.files.set(QUEUE_SERVED, { text: '2026-10-08T01:02:30Z\n', mtimeMs: 3100 })
+  await clock.advance(5000)
+  expect(await text()).not.toContain('refresh requested')
+})
+test('QUEUE REFRESH: another pane\'s later failure settles this one with its line', ONLY, async ($, on) => {
+  const w = queueWorld()
+  const { clock, text } = await pressQueue($, on, w)
+  w.files.set(QUEUE_FAILED, { text: '2026-10-08T01:02:30Z tick\n', mtimeMs: 3000 })
+  await clock.advance(5000)
+  const t = await text()
+  expect(t).toContain(QUEUE_TICK)
+  expect(t).not.toContain('refresh requested')
+})
+
+test('QUEUE REFRESH: counts.json queue off writes no record either', ONLY, async ($, on) => {
+  const w = queueWorld()
+  w.files.set(COUNTS, { text: JSON.stringify({ ...(countsOf(SNAP) as any), queue: 'off' }), mtimeMs: 500 })
+  const { store, text } = await pressQueue($, on, w)
+  expect(store.size).toBe(0)
+  expect(await text()).toContain('refresh: the queue is off')
+})
+
 test('METRICS VIEW: source none draws —, stale draws the figure marked stale, unknown and junk draw ?, never 0, and no value is cut', ONLY, async ($, on) => {
   const met = {
     ...MET,
@@ -1850,6 +1981,20 @@ test('the bar follows the task documents: the poll re-reads only a file whose mt
   expect(w.reads).toBe(first + 1)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   expect(await shown(ui)).toContain('████░░░░░░ 2/5 done · Alpha project')
+  expect(w.submitted).toEqual([])
+  await ui.unmount()
+})
+
+test('QUEUE REFRESH: simple mode\'s Refresh requests no rebuild', SIMPLE, async ($, on) => {
+  const w = bundle()
+  w.files.set(AWAITING_MD, { text: '# Awaiting you\n', mtimeMs: 1900 })
+  stubs(on, w)
+  const store = asking(on)
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+  await ui.press({ key: 'refresh' })
+  expect(store.size).toBe(0)
   expect(w.submitted).toEqual([])
   await ui.unmount()
 })

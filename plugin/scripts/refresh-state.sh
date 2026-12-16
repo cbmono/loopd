@@ -8,7 +8,8 @@
 # METRICS.json: one detached metrics.sh run, reading no PR, for a pending pane Refresh (served
 # once), or when the file is absent or older than the newest full tick (one attempt per tick);
 # killed after REFRESH_STATE_METRICS_MAX seconds (600 when unset). Rules: docs/metrics.md.
-# AWAITING.md: refresh-merged.sh, detached and separately locked, which may read GitHub once per 5 min.
+# AWAITING.md: refresh-merged.sh, detached and separately locked, which may read GitHub once per 5 min;
+# with --force for a pending board-mode Refresh (loopd.awaiting.refresh.<root>, served once).
 # Started detached by hooks/refresh-state.sh and status-line.sh. One run per root (a mkdir lock,
 # a dead run's taken over after 2 min); a burst coalesces in REFRESH_STATE_DEBOUNCE (2 s). Prints
 # nothing, exits 0; no model, no tracked file, and no network but refresh-merged.sh's.
@@ -18,6 +19,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || exit 0
 . "$here/bundle-paths.sh" 2>/dev/null || exit 0
 . "$here/counts.sh" 2>/dev/null || exit 0
 . "$here/lib/tick-ledger.sh" 2>/dev/null || exit 0
+. "$here/lib/rerender-awaiting.sh" 2>/dev/null || exit 0
 
 root="$(ab_board_root "${1:-}")" && cd "$root" 2>/dev/null || exit 0   # never a raw argv
 stamp="$(ab_refresh_stamp "$root")"
@@ -60,18 +62,31 @@ request_mine() { # <root>\t<at> lines in, the <at> of each whose root resolves t
     [[ "$r" == /* ]] && [ "$(cd -P -- "$r" 2>/dev/null && pwd -P)" = "$root" ] && printf '%s\n' "$a"
   done
 }
+store_request() { # <key prefix> — the newest whole-second `at` of a <prefix><root> store record for this root
+  local stores=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/store/loopd_*.json)
+  [ "${#stores[@]}" -gt 0 ] && [ -f "${stores[0]}" ] && command -v jq >/dev/null 2>&1 || return 0
+  jq -r --arg p "$1" 'to_entries[] | select(.key | startswith($p)) | select(.value | type == "object")
+         | [(.key | ltrimstr($p)), (.value.at | strings)] | @tsv' "${stores[@]}" 2>/dev/null \
+    | request_mine | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' | sort | tail -n 1
+}
+# A board-mode pane Refresh not yet in .merged-read/served or failed: prints its `at`. Each look touches
+# .merged-read/looked, so status-line.sh asks again only after a newer store write.
+queue_request() {
+  local at
+  rr_dir "$root" || return 0
+  touch "$AB_MERGED_READ/looked" 2>/dev/null
+  at="$(store_request loopd.awaiting.refresh.)"
+  [ -n "$at" ] && rr_pending "$root" "$at" || return 0
+  printf '%s\n' "$at"
+}
 # A pane Refresh: the newest loopd.metrics.refresh.<root> store record whose root resolves to
 # this one. Served once: its timestamp goes to .metrics-run/served before the run. Exit 0 = run started.
 # Each look touches served, so status-line.sh asks again only after a newer store write.
 metrics_request() {
   local run="$AB_METRICS_RUN" served="$AB_METRICS_RUN/served" at gen
-  local stores=("${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/plugins/store/loopd_*.json)
-  [ "${#stores[@]}" -gt 0 ] && [ -f "${stores[0]}" ] || return 1
   [ -d "$run" ] && [ ! -L "$run" ] && [ ! -d "$run/lock" ] && touch "$served" 2>/dev/null
   metrics_ready || return 1
-  at="$(jq -r 'to_entries[] | select(.key | startswith("loopd.metrics.refresh.")) | select(.value | type == "object")
-               | [(.key | ltrimstr("loopd.metrics.refresh.")), (.value.at | strings)] | @tsv' "${stores[@]}" 2>/dev/null \
-        | request_mine | grep -E '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' | sort | tail -n 1)"
+  at="$(store_request loopd.metrics.refresh.)"
   [ -n "$at" ] || return 1
   gen="$(metrics_gen)"
   [ -z "$gen" ] || [[ "$gen" < "$at" ]] || return 1
@@ -110,7 +125,8 @@ for i in 1 2 3; do
     pass=$((pass + 1))
   done
   [ "$i" -gt 1 ] || metrics_request || metrics_refresh
-  [ "$i" -gt 1 ] || ( trap '' HUP; exec bash "$here/refresh-merged.sh" "$root" ) </dev/null >/dev/null 2>&1 &
+  qat=""; [ "$i" -gt 1 ] || qat="$(queue_request)"
+  [ "$i" -gt 1 ] || ( trap '' HUP; exec bash "$here/refresh-merged.sh" "$root" ${qat:+--force "$qat"} ) </dev/null >/dev/null 2>&1 &
   rmdir "$lock" 2>/dev/null
   ab_snapshot_stale "$root" "$stamp" || { [ "$astamp" = "$stamp" ] || : > "$astamp" 2>/dev/null; exit 0; }
 done
