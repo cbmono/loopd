@@ -9,7 +9,8 @@
 #
 # The body is the PR's (`gh pr view`), or the file. A slice that already has a PR takes a second
 # one, the replacement for a closed slice PR. Exit: 0 bound, or already bound · 1 refused (not in
-# pr:, a mapping slice-map.sh check refuses, or rows that match no slice) · 2 usage, an unreadable
+# pr:, a mapping slice-map.sh check refuses, rows that match no slice, or a pr: entry holding a
+# quote or a backslash, which its reader does not unescape) · 2 usage, an unreadable
 # mapping or body, or a write that did not land. Reads through slice-map.sh.
 set -uo pipefail
 unset CDPATH
@@ -46,13 +47,14 @@ done < <("$MAP" slices "$task")
 [ -n "$free" ] || { echo "slice-bind: the rows of $want ($rows) are the owned set of no slice in $task" >&2; exit 1; }
 h="$("$MAP" hash "$task")" && [ -n "$h" ] || exit 2
 hashed=0; "$MAP" baseline "$task" >/dev/null && hashed=1
+case "$B" in *'"'*|*'\'*) echo "slice-bind: a pr: entry of $task holds a quote or a backslash, so it is not rewritten" >&2; exit 1 ;; esac
 entries="$(printf '%s\n' "$B" | awk -F'\t' -v u="$want" -v f="$free" '
   NF { if ($1 == u) { if (!d) print u " \302\267 slice " f; d = 1 } else print ($2 == "-") ? $1 : $1 " \302\267 slice " $2 }')"
 tmp="$(dirname "$task")/.slice-bind.$$.md"
 E="$entries" LC_ALL=C awk -v h="$h" -v hashed="$hashed" '
-  function out_pr(   n, i, L, v) {
+  function out_pr(   n, i, L) {
     print "pr:"; n = split(ENVIRON["E"], L, "\n")
-    for (i = 1; i <= n; i++) if (L[i] != "") { v = L[i]; gsub(/\\/, "\\\\", v); gsub(/"/, "\\\"", v); print "  - \"" v "\"" }
+    for (i = 1; i <= n; i++) if (L[i] != "") print "  - \"" L[i] "\""
     if (!hashed) print "pr_criteria_hash: " h
     done = 1
   }

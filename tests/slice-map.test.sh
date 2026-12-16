@@ -57,6 +57,8 @@ ok "a PR not in pr: binds to nothing" "$(rc "$BIND" "$TMP/t.md" "$U/9" --body-fi
 sed -i.bak "s#o/r\#7#$U/8#" "$TMP/t.md"
 ok "a replacement for a closed slice PR takes the same slice" "$("$BIND" "$TMP/t.md" "$U/8" --body-file "$TMP/b1.md")" "bound $U/8 to slice 1"
 cp "$TMP/t.md" "$TMP/bound.md"
+doc "$(printf 'acceptance_criteria: [a, b]\npr_criteria: ["1 · 1", "2 · 2"]\npr: [%s/5, %s]' "$U" "'o/r\"7'")"
+ok "a pr: entry holding a quote is never rewritten" "$(rc "$BIND" "$TMP/t.md" "$U/5" --body-file "$TMP/b1.md")|$(grep -c 'slice\|^pr_criteria_hash:' "$TMP/t.md")" "1|0"
 doc "$(printf 'acceptance_criteria: [a, b]\npr_criteria: ["1 · 1"]\npr: [%s/5]' "$U")"
 ok "a mapping check refuses binds nothing and records no hash" "$(rc "$BIND" "$TMP/t.md" "$U/5" --body-file "$TMP/b1.md")|$(grep -c 'slice\|^pr_criteria_hash:' "$TMP/t.md")" "1|0"
 

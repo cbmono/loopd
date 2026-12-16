@@ -496,17 +496,24 @@ held_why() { # <held kind> -> sets why, and cur_opt for a session hold
     *) why="$WHY_UNKNOWN"; cur_opt=2 ;;
   esac
 }
+# A task whose --merge and per-PR --held (review-*) name two or more PRs (slice PRs) gets one row per
+# PR, unless a session hold covers the whole task.
 merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the ⏸ held row in its place (a base hold rides under a merge row as a note)
-  local m h why p i v l ri=() links=$'\n' nl=0 first=""
+  local m h why p i v l ri=() links=$'\n' nl=0 first="" tw=""
   [ "${dropped#* "${2#/}" }" = "$dropped" ] || return 0
   p="$(pkey "$1")"
   for ((i = 0; i < ${#row_paths[@]}; i++)); do
     [ "${row_paths[$i]}" = "$p" ] || continue
     ri+=("$i"); v="${row_vals[$i]}"
-    case "$v" in merge\ *) l="${v#merge }"; l="${l%% · *}" ;; *) l="${v#held }"; l="${l#* }" ;; esac
+    case "$v" in
+      merge\ *) l="${v#merge }"; l="${l%% · *}" ;;
+      held\ review-*) l="${v#held }"; l="${l#* }" ;;
+      held\ base-*) continue ;;
+      *) tw=yes; continue ;;
+    esac
     case "$links" in *$'\n'"$l"$'\n'*) ;; *) links="$links$l"$'\n'; nl=$((nl + 1)) ;; esac
   done
-  if [ "$nl" -gt 1 ]; then
+  if [ "$nl" -gt 1 ] && [ -z "$tw" ]; then
     first=yes
     for i in "${ri[@]}"; do
       v="${row_vals[$i]}"; cur_opt=0
