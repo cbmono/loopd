@@ -409,6 +409,8 @@ EO\
 F
 rm ~/.ssh/id_rsa
 EOF'
+cw "code after a \$'…' string holding \\'"      "echo \$'a\\'b'; rm ~/.ssh/id_rsa; echo 'c'"
+cw "…inside { }"                             '{ cp a.txt ~/.ssh/id_rsa; }'
 cw "bare name *.pem under \$HOME"            'rm ~/server.pem'
 cw "…id_rsa*"                                'cp a ~/id_rsa_backup'
 cw "…*credentials*"                          'rm -f ~/.git-credentials'

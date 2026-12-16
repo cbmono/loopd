@@ -139,6 +139,7 @@ plugin/scripts/yolo-default.sh
 plugin/scripts/yolo-keep-guards.sh
 plugin/scripts/concern-class.sh
 plugin/hooks/deny-destructive.sh
+plugin/scripts/lib/bash-targets.awk
 plugin/data/verbs.tsv
 plugin-yolo/companion/AUTONOMY.md
 plugin-yolo/scripts/yolo-promote.sh
