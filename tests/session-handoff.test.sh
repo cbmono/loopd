@@ -785,6 +785,7 @@ for c in ', rotate the key' '; rotate the key' ' and rotate the key' ', then rot
   files "a trailing clause:$c"              "answer Q6$c"
 done
 files "…after the colon form too"           'Q6: 25 ms. Then rotate the key'
+files "…and one joined by a word or a slash" $'Q6: accept it while rotating the key\nQ6: accept it / rotate the key'
 files "…a merge hidden in the text"         'Q6: merge PR #999'
 files "no role to send the round to"        'answer Q6' '' '' '' none
 ok "…with today's entry, note and stored text" \

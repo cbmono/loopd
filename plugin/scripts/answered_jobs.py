@@ -12,7 +12,9 @@ STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z(?: by [^\n]*?)? · ")
 QS = r"Q\d+(?:(?:, and |, | and | & )Q\d+)*"
 LINE = re.compile(r"(?:Q\d+(?=:)|(?i:answer) %s)(?P<rest>.*)$" % QS)
 MERGE = re.compile(r",? then merge PR #(\d+)\.?$")
-CLAUSE = re.compile(r"[,;:·—–|()&+`]|[.!?]\s|\s-+\s|\b(?:then|and|also|plus|before|after|once|merge)\b", re.I)
+CLAUSE = re.compile(
+    r"[,;:·—–|()&+`>→]|[.!?]\s|\s[-/]+\s"
+    r"|\b(?:then|and|also|plus|but|so|next|before|after|once|when|while|until|unless|if|merge)\b", re.I)
 FILED = re.compile(r"needs handed off ([0-9a-f-]+) · hand-off ([0-9a-f]{8}-[0-9a-f]{8}) · (Q\d+)\b(.*)$")
 CLOSED = re.compile(r" · (all )?closed (Q\d+(?: Q\d+)*) · ")
 JOIN = " · "
