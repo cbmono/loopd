@@ -22,6 +22,7 @@
 #   tick-reap.sh [--instance DIR] [--wait] [--quiet] [--brief] [--extra]
 #   (--wait: poll until the tick is not live · --extra: this fire is the one-shot, counted only
 #    while the marker stands)
+# A release renders AWAITING.md --carry when an out-of-tick render left paths in .merged-read/owed (rr_owed).
 # A committed close is released at `closeLingerMinutes` (absent 10) after the close commit's committer
 # date whatever the session is doing: it writes a `not run` receipt for each critique AB_TICK_START/critiques
 # lists with no entry since the spawn, then stops the session and its children (verdict `bound`;
@@ -239,6 +240,7 @@ release() { # <verdict> <close line>
   esac
   [ "$v" = bound ] && at_bound
   bash "$HERE/tick-lock.sh" release --instance "$inst" || { echo "tick-reap: could not release $LOCK" >&2; exit 2; }
+  [ ! -s "$inst/$AB_MERGED_READ/owed" ] || ( . "$HERE/lib/rerender-awaiting.sh" && rr_owed "$inst" "$HERE" ) >/dev/null 2>&1
   [ "$stop" = no ] || "${SESS[@]}" stop "$short" --instance "$inst" >/dev/null 2>&1 </dev/null
   rm -f "$inst/$AB_TICK_START/critiques"
   rkind=full; tick_close_idle "$2" && rkind=idle

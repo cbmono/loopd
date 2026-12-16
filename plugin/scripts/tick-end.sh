@@ -3,7 +3,9 @@
 # paths through kb-sync.sh when it mounts one), the pull (a still-dirty tree through a stash), a push, one re-pull and retry.
 #   tick-end.sh close --tick ISO --summary TEXT [--message MSG] [--tokens N --tools N --duration-ms N] [--dry-run] [--instance DIR] [-- <path>...]
 #   tick-end.sh render [--instance DIR] [-- <build-awaiting.sh argument>...] | record [--dry-run] [--instance DIR]
-# init-bundle.sh's owed stamp paths (git-path loopd-stamp-owed) join the close. `record`, after the render: awaiting-core.sh, detached, then `tick-delta.sh record`. --dry-run closes and commits, never pulls, pushes or records.
+# init-bundle.sh's owed stamp paths (git-path loopd-stamp-owed) join the close. After the pull, close renders AWAITING.md
+# --carry (lib/rerender-awaiting.sh rr_owed: its task docs and .merged-read/owed --touched), so a skipped render half
+# still moves the page; a failed render is a `partial:` line. `record`, after the render: awaiting-core.sh, detached, then `tick-delta.sh record`. --dry-run closes and commits, never pulls, pushes or records.
 # `render`: build-awaiting.sh, write-snapshot.sh --quiet, metrics.sh, then unless `board` is false build-board.sh --standalone and its BOARD: lines.
 # close exit: 0 closed, committed, pushed or no remote · 1 record --close refused, nothing written · 2 no close line
 #   written · 3 the commit failed, close line written · 4 a pull conflict, rebase aborted, not pushed · 5 the push
@@ -115,7 +117,12 @@ out="$( cd "$inst" && bash "$HERE/commit-as.sh" project-manager "$msg" --stage -
 echo "committed: ${own[*]}"; committed=1
 [ -z "$owed" ] || [ "$dry" -eq 1 ] || rm -f "$owed"
 
-report() { flush; harvest; [ "${#partial[@]}" -eq 0 ] || exit 6; exit 0; }
+awaiting() {
+  local out rc
+  out="$( . "$HERE/lib/rerender-awaiting.sh" && cd "$inst" && rr_owed "$inst" "$HERE" ${paths[@]+"${paths[@]}"} 2>&1 )"; rc=$?
+  [ "$rc" -eq 0 ] || partial+=("awaiting: carry render exit $rc — $(printf '%s' "$out" | tail -n1)")
+}
+report() { awaiting; flush; harvest; [ "${#partial[@]}" -eq 0 ] || exit 6; exit 0; }
 if [ "$dry" -eq 1 ]; then echo "sync: skipped (dry run) — committed locally, nothing pushed"; report; fi
 git -C "$inst" remote get-url origin >/dev/null 2>&1 || report
 branch="$(git -C "$inst" symbolic-ref --short HEAD 2>/dev/null)" || { echo "tick-end: HEAD is detached — nothing pushed"; bail 5; }

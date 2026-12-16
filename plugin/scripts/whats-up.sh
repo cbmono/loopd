@@ -3,8 +3,9 @@
 # whats-up.sh — print needs-you-block.sh's Needs-you block unchanged, then AWAITING.md's
 # refresh age, the tick line, and end every output with one `working:` line. Reads that file's
 # `Last refreshed:`, `tick-lock.sh status` and `agent-sessions.sh working` (the owner's ask,
-# 2026-11-02: which agents are working, on which task), nothing else: no task document, no
-# `git`, so it never becomes a second status view (docs/conventions.md #3). --verbose passes to
+# 2026-11-02: which agents are working, on which task), and with no tick running the count of task
+# docs newer than AWAITING.md, nothing else: no task document's text, no `git`, so it never becomes
+# a second status view (docs/conventions.md #3). --verbose passes to
 # needs-you-block.sh: each 🔀 merge or ⏸ held row's folded `  > ` notes print under it.
 #
 # Exit: 0 printed (`awaiting: false` or an absent file is off; never created here) · 2 not an
@@ -37,59 +38,42 @@ case "$rc" in
 esac
 f="$AB_AWAITING"
 
-# The seed writes `Last refreshed: never (…)` mid-line; build-awaiting.sh writes an ISO line.
-stamp="$(sed -n 's/.*Last refreshed:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$f" | head -1)"
-stamp="${stamp%.}"
-case "$stamp" in
-  never)
-    fresh="Never refreshed: no dispatch tick has changed anything since this file was created." ;;
-  *)
-    age="age unknown"
-    e="$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$stamp" +%s 2>/dev/null || date -u -d "$stamp" +%s 2>/dev/null)"
-    case "$e" in
-      ''|*[!0-9]*) ;;
-      *) d=$(( $(date -u +%s) - e ))
-         if [ "$d" -lt 0 ]; then age="dated in the future — check the clock"; else age="$(( d / 60 )) min ago"; fi ;;
-    esac
-    fresh="Last refreshed ${stamp:-at an unknown time} ($age) — the last tick that changed something; an idle tick does not restamp it, so this age is not staleness." ;;
-esac
-
-if [ "$rc" -eq 1 ]; then
-  printf '%s\n%s\n' "$block" "$fresh"
-  exit 0
-fi
-
-
-# The seed writes `Last refreshed: never (…)` mid-line; build-awaiting.sh writes an ISO line.
-stamp="$(sed -n 's/.*Last refreshed:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$f" | head -1)"
-stamp="${stamp%.}"
-case "$stamp" in
-  never)
-    fresh="Never refreshed: no dispatch tick has changed anything since this file was created." ;;
-  *)
-    age="age unknown"
-    e="$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$stamp" +%s 2>/dev/null || date -u -d "$stamp" +%s 2>/dev/null)"
-    case "$e" in
-      ''|*[!0-9]*) ;;
-      *) d=$(( $(date -u +%s) - e ))
-         if [ "$d" -lt 0 ]; then age="dated in the future — check the clock"; else age="$(( d / 60 )) min ago"; fi ;;
-    esac
-    fresh="Last refreshed ${stamp:-at an unknown time} ($age) — the last tick that changed something; an idle tick does not restamp it, so this age is not staleness." ;;
-esac
-
-if [ "$rc" -eq 1 ]; then
-  printf '%s\n%s\n' "$block" "$fresh"
-  exit 0
-fi
-
-lock="$(bash "$here/tick-lock.sh" status --instance . 2>&1)"; rc=$?
-case "$rc" in
+lock="$(bash "$here/tick-lock.sh" status --instance . 2>&1)"; lrc=$?
+case "$lrc" in
   0) tick="No tick is in flight." ;;
   1) tick="A tick is in flight — this list may be about to change." ;;
   2) tick="No tick is known to be in flight; the lock needs a look: $(printf '%s\n' "$lock" | head -1)" ;;
   5) tick="No tick is in flight: the last one closed, and its lock waits for the reaper —$(printf '%s\n' "$lock" | sed -n 's/^ *Reap it with:/ run/p' | head -1)" ;;
-  *) tick="Whether a tick is in flight is unknown: tick-lock.sh status could not answer (exit $rc): $(printf '%s\n' "$lock" | head -1)" ;;
+  *) tick="Whether a tick is in flight is unknown: tick-lock.sh status could not answer (exit $lrc): $(printf '%s\n' "$lock" | head -1)" ;;
 esac
+
+# The seed writes `Last refreshed: never (…)` mid-line; build-awaiting.sh writes an ISO line.
+stamp="$(sed -n 's/.*Last refreshed:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$f" | head -1)"
+stamp="${stamp%.}"
+case "$stamp" in
+  never)
+    fresh="Never refreshed: no dispatch tick has changed anything since this file was created." ;;
+  *)
+    age="age unknown"
+    e="$(date -u -j -f '%Y-%m-%dT%H:%M:%SZ' "$stamp" +%s 2>/dev/null || date -u -d "$stamp" +%s 2>/dev/null)"
+    case "$e" in
+      ''|*[!0-9]*) ;;
+      *) d=$(( $(date -u +%s) - e ))
+         if [ "$d" -lt 0 ]; then age="dated in the future — check the clock"; else age="$(( d / 60 )) min ago"; fi ;;
+    esac
+    n=0
+    case "$lrc" in 0|5) n="$(find projects -path '*/tasks/*.md' -newer "$f" 2>/dev/null | grep -c .)" ;; esac
+    if [ "${n:-0}" -gt 0 ]; then
+      fresh="Last refreshed ${stamp:-at an unknown time} ($age) — the last tick that changed something; $n task doc(s) changed since, so this page may be stale until the next render."
+    else
+      fresh="Last refreshed ${stamp:-at an unknown time} ($age) — the last tick that changed something; an idle tick does not restamp it, so this age is not staleness."
+    fi ;;
+esac
+
+if [ "$rc" -eq 1 ]; then
+  printf '%s\n%s\n' "$block" "$fresh"
+  exit 0
+fi
 
 printf '%s\n' "$block"
 echo

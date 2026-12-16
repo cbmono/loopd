@@ -1,7 +1,9 @@
 # rerender-awaiting.sh — sourced. rerender_awaiting <doc>... rebuilds AWAITING.md out of tick (build-awaiting.sh --carry,
 # each doc --touched, the instance from the first doc's path), then rewrites SNAPSHOT.json; rerender_awaiting_instance <inst>
-# touches none and renders only when a merged PR drops a row, or always with --force (0 rendered · 1 tick refused · 2 lock
-# busy · 3 build failed, RR_REASON). All render on tick_running 0 or 5 (else one stderr line), checked again after the PR
+# touches none and renders only when a merged PR drops a row or a merge or held row's task is done or cancelled, or
+# always with --force (0 rendered · 1 tick refused · 2 lock
+# busy · 3 build failed, RR_REASON). All render on tick_running 0 or 5 (else one stderr line, and a doc render's paths
+# appended to $AB_MERGED_READ/owed, which rr_owed renders --touched at tick-end.sh close and tick-reap.sh), checked again after the PR
 # read, and hold $AB_MERGED_READ/lock (RR_LOCK_WAIT s, 10 unset; taken over from a dead pid or past 2 min; a busy lock
 # rewinds the stamp of a read whose drops it could not render). rr_dir/rr_pending: the folder and its served/failed marks.
 # The PR read: every in-review
@@ -23,8 +25,33 @@ rerender_awaiting() {
   esac
   [ -f "$inst/instance.config.json" ] || return 0
   for d in "$@"; do a+=(--touched "$d"); done
-  rr_free "$inst" && rr_read_merged "$inst" "$s" && rr_free "$inst" && rr_build "$inst" "$s" "${a[@]}"
+  rr_free "$inst" "$@" && rr_read_merged "$inst" "$s" && rr_free "$inst" "$@" && rr_build "$inst" "$s" "${a[@]}"
   ( cd "$inst" && bash "$s/write-snapshot.sh" --quiet >/dev/null ) || true
+}
+rr_owed() { # <inst> <scripts dir> [doc]... — a carry render touching the docs and every path in owed; 0 or rr_build's code
+  local inst="$1" s="$2" f="$1/$AB_MERGED_READ/owed" t a=() p rc
+  shift 2
+  [ -f "$inst/$AB_AWAITING" ] || return 0
+  t="$f.$$"; mv "$f" "$t" 2>/dev/null || t=""
+  while IFS= read -r p; do
+    p="${p#./}"
+    case "$p" in projects/*.md) [ -f "$inst/$p" ] && a+=(--touched "$p") ;; esac
+  done < <(printf '%s\n' "$@"; [ -z "$t" ] || cat "$t")
+  RR_DROP=()
+  rr_build "$inst" "$s" ${a[@]+"${a[@]}"}; rc=$?
+  if [ "$rc" = 0 ]; then rm -f "$t"; ( cd "$inst" && bash "$s/write-snapshot.sh" --quiet >/dev/null 2>&1 ) || true
+  elif [ -n "$t" ]; then cat "$t" >> "$f" 2>/dev/null && rm -f "$t"; fi
+  return "$rc"
+}
+rr_terminal_rows() {
+  local p
+  while IFS= read -r p; do
+    case "$(awk 'NR == 1 && $0 != "---" { exit } NR > 1 && $0 == "---" { exit }
+                 /^status:/ { sub(/^status:[[:space:]]*/, ""); gsub(/["'\'' \r]/, ""); print; exit }' "$1$p" 2>/dev/null)" in
+      done|cancelled) return 0 ;;
+    esac
+  done < <(sed -nE 's#^\* [^ ]+ \*\*(merge|held)\*\*.* — \[.*\]\((/projects/[A-Za-z0-9._/-]+\.md)\) · .*#\2#p' "$1/$AB_AWAITING" 2>/dev/null)
+  return 1
 }
 rerender_awaiting_instance() {
   local s inst
@@ -37,14 +64,22 @@ rerender_awaiting_instance() {
     ( cd "$inst" && bash "$s/write-snapshot.sh" --quiet >/dev/null ) || true
     return 0
   fi
-  rr_free "$inst" && rr_read_merged "$inst" "$s" && [ "${#RR_DROP[@]}" -gt 0 ] && rr_free "$inst" || return 0
+  rr_free "$inst" && rr_read_merged "$inst" "$s" && { [ "${#RR_DROP[@]}" -gt 0 ] || rr_terminal_rows "$inst"; } && rr_free "$inst" || return 0
   rr_build "$inst" "$s"
   ( cd "$inst" && bash "$s/write-snapshot.sh" --quiet >/dev/null && touch -r "$AB_MERGED_READ/stamp" "$AB_SNAPSHOT" ) 2>/dev/null || true
 }
 rr_free() {
+  local inst="$1" d
   tick_running "$1"
   case $? in 0|5) return 0 ;; esac
   printf 'awaiting: AWAITING.md not rebuilt: %s\n' "$(printf '%s' "$TICK_RUNNING_MSG" | tr -s '\n\t ' '   ')" >&2
+  shift
+  [ $# -gt 0 ] && rr_dir "$inst" || return 1
+  for d in "$@"; do
+    d="$(cd "$(dirname "$d")" 2>/dev/null && pwd -P)/$(basename "$d")"
+    case "${d#"$inst"/}" in projects/*.md) grep -qxF -- "${d#"$inst"/}" "$inst/$AB_MERGED_READ/owed" 2>/dev/null \
+      || printf '%s\n' "${d#"$inst"/}" >> "$inst/$AB_MERGED_READ/owed" ;; esac
+  done 2>/dev/null
   return 1
 }
 rr_dir() {

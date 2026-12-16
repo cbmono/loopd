@@ -424,5 +424,24 @@ ok "…28 decisions, 10 answers, 7 promotions"   "$(( $(dec "$B" p | grep -c ' -
 ok "…one commit, one push, one rebuild"        "$(( $(commits "$B") - c0 ))|$(( $(pushes "$B") - p0 ))|$(count render.log)" "1|1|1"
 ok "…inside 60 s (took ${took} s)"             "$([ "$took" -lt 60 ] && echo yes || echo no)" yes
 
+echo "== a render refused under a live tick is owed to its close; a close renders without step 8's call (task-079) =="
+B="$(fixture owed)"; a="$(idof "$B" prom p/task-001-a)"
+printf '/.loopd/*\n!/.loopd/log.md\n' > "$B/.gitignore"; git -C "$B" add .gitignore && git -C "$B" commit -qm ig && git -C "$B" push -q origin main
+OWED="$B/$AB_MERGED_READ/owed"; onpage() { grep -c "^\* [^ ]* \*\*prom\*\* .*($1)" "$B/$AB_AWAITING"; }
+ticklock; run "$B" "prom $a"
+ok "live tick: prom applies, its row stays, the doc is owed" "$RC|$(st "$B" p/task-001-a)|$(onpage /projects/p/tasks/task-001-a.md)|$(cat "$OWED" 2>/dev/null)" \
+   "0|ready|1|projects/p/tasks/task-001-a.md"
+tclose() { # <ts> [path]... — open a tick entry, close it with no render half
+  printf '* TICK %s by tester open: test\n' "$1" >> "$B/$AB_LEDGER"; local t="$1"; shift
+  ( cd "$B" && bash "$P/tick-end.sh" close --tick "$t" --summary "a test close" --dry-run --instance "$B" -- "$@" ) >"$TMP/close.out" 2>&1; echo $?
+}
+rc="$(tclose 2026-12-16T09:00:00Z)"
+ok "tick-end.sh close: exit 0, the owed row leaves AWAITING.md, owed cleared" "$rc|$(onpage /projects/p/tasks/task-001-a.md)|$([ -e "$OWED" ] && echo owed || echo none)" "0|0|none"
+sed -i.bak 's/^status: draft/status: cancelled/' "$B/$(tp p/task-002-b)"; rm -f "$B/$(tp p/task-002-b).bak"
+ok "fixture: the cancelled task's prom row is on the page" "$(onpage /projects/p/tasks/task-002-b.md)" 1
+rc="$(tclose 2026-12-16T09:10:00Z "$(tp p/task-002-b)")"
+ok "a tick that skips tick-end.sh render: its close drops the row" "$rc|$(onpage /projects/p/tasks/task-002-b.md)" "0|0"
+ok "…and keeps the rows nothing changed"         "$(grep -c '(/projects/p/tasks/task-003-q.md)' "$B/$AB_AWAITING")" 1
+
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]
