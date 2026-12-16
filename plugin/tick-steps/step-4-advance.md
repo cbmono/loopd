@@ -400,8 +400,8 @@ Skip another owner's project: core gate 3.
        commit or not: last tick's 7 or 0 is stale.
    - **What next on a PR — ONE SCRIPT DECIDES, and you never re-derive it.** Run
      `${CLAUDE_PLUGIN_ROOT}/scripts/review-next.sh <pr> --repo <org>/<repo> --head <sha> --record <task-doc>`
-     and act on the one word it prints; a task with `pr_criteria:` first runs
-     `${CLAUDE_PLUGIN_ROOT}/scripts/slice-bind.sh <task-doc> <pr-url>`. It runs `review-clearance.sh` (with that `--record`),
+     and act on the one word it prints; a `pr_criteria:` task first runs
+     `${CLAUDE_PLUGIN_ROOT}/scripts/slice-bind.sh <task-doc> <url>`. It runs `review-clearance.sh` (with that `--record`),
      both `review-rounds.sh` counts, the QA dispatch record and `resolve-reviewer.sh` — where
      the table says CodeRabbit, read the reviewer it names (`configured`: its login, cleared
      with `--reviewer <login>`) — and **the answer is the same
@@ -444,9 +444,9 @@ Skip another owner's project: core gate 3.
      (`qa-dispatch.sh session … --session <full id>`, same flags) and say why in the tick summary.
    - **Fallback when none is configured — a SETUP decision, made once, not this.** If the
      repo runs **no** external reviewer at all, `qa-reviewer` is the independent
-     verifier (`SCHEMA.md`), dispatched with no permission. The repo's configuration
-     answers that question, **never exit 3**. Dispatch the
-     `qa-reviewer` (fresh context, minted and spawned as above) — its brief carrying
+     verifier (`SCHEMA.md`), dispatched with no permission. That question is
+     answered from the repo's configuration, **never from exit 3**. Dispatch the
+     `qa-reviewer` (its fresh context; minted, spawned as above) — its brief carrying
      `${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-brief.sh <task-path>`'s output unchanged (+ `slice <n>` for a slice PR), as
      step 3's does, so its `## Signature` names the bundle — to verify the PR against the task's
      `acceptance_criteria` and real CI/test results. Counts toward the concurrency

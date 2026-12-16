@@ -17,6 +17,7 @@ open_questions: [ ]
 answered_questions:
   - "2026-12-01T10:00:00Z by example-user-007 · Q1: which one? --- the first, because `a, b`"
 pr: [ "https://github.com/example-org/example-repo/pull/12", "https://github.com/example-org/example-repo/pull/13" ]
+pr_criteria: [ "1 · 1, 2", "2 · 3, 4" ]
 branch: feat/quoting
 worktree: /tmp/example/_wt/task-quoting
 session: 0a1b2c3d-0000-4000-8000-00000000000a
