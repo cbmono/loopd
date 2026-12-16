@@ -233,6 +233,16 @@ printf '#!/usr/bin/env bash\nbash "%s/tick-lock.sh" acquire --instance "%s" >/de
 ERR="$(bash -c '. "$1/lib/rerender-awaiting.sh"; rerender_awaiting "$2"' _ "$S" "$B/$C/task-004.md" 2>&1 >/dev/null)"
 ok "a lock taken during the read: one gh call, AWAITING.md unchanged" "$(calls)|$(cmp -s "$B/$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)" "1|same"
 ok "…and one stderr line names the lock"                 "$(printf '%s\n' "$ERR" | grep -c .)|$(printf '%s' "$ERR" | grep -c '^awaiting: AWAITING.md not rebuilt: ')" "1|1"
+ok "…the refused doc is owed to the tick's end (task-079 b)" "$(cat "$B/$AB_MERGED_READ/owed" 2>/dev/null)" "$C/task-004.md"
+
+echo "== a done or cancelled task's merge row leaves with no PR read (task-079 d) =="
+B="$(fix done)"; ALL="$(merges "$B")"; cp "$B/$AB_AWAITING" "$TMP/aw.before"; stub ok "OPEN OPEN OPEN"
+AWAITING_GH_READ=off bash "$S/refresh-merged.sh" "$B"
+ok "no task done: no gh call, AWAITING.md unchanged"     "$(calls)|$(cmp -s "$B/$AB_AWAITING" "$TMP/aw.before" && echo same || echo changed)" "0|same"
+sed -i.bak 's/^status: in-review/status: done/' "$B/$C/task-004.md"
+sed -i.bak 's/^status: in-review/status: cancelled/' "$B/$C/task-005.md"
+AWAITING_GH_READ=off bash "$S/refresh-merged.sh" "$B"
+ok "task-004 done, task-005 cancelled: both rows gone, no gh call" "$(calls)|$(merges "$B")" "0|$(cut -d' ' -f1 <<<"$ALL")"
 
 echo
 echo "pass=$pass fail=$fail"

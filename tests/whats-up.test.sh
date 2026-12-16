@@ -185,8 +185,20 @@ ok "…with the exact reap command"            "$(has "$out" "run tick-reap.sh -
 fin_lock tick-20261113T220000Z-0000; out="$(runf)"
 ok "no close for the claimant: in flight"    "$(has "$out" 'A tick is in flight'):$(has "$out" 'tick-reap.sh')" "yes:no"
 
-echo "== local doc links open: bundle-relative targets become absolute, URLs stay =="
+echo "== task docs newer than the page: counted, no staleness claim, only with no tick running (task-079) =="
 rm -f "$B/.loopd/.tick-lock"
+out="$(run)"
+ok "no task doc newer: the age is not staleness" "$(has "$out" 'so this age is not staleness'):$(has "$out" 'changed since')" "yes:no"
+sleep 1; touch "$B/projects/p/tasks/task-001.md"; : > "$B/projects/p/tasks/task-009.md"
+out="$(run)"
+ok "two task docs newer, no tick: counted"     "$(has "$out" '2 task doc(s) changed since, so this page may be stale')" yes
+ok "…and the staleness claim is gone"          "$(has "$out" 'not staleness')" no
+printf 'timestamp: %s\nagent: project-manager\nepoch: %s\n' "$(iso "$NOW")" "$NOW" > "$B/.loopd/.tick-lock"
+out="$(run)"
+ok "a tick in flight: no count, the old line"  "$(has "$out" 'changed since'):$(has "$out" 'not staleness')" "no:yes"
+rm -f "$B/.loopd/.tick-lock" "$B/projects/p/tasks/task-009.md"
+
+echo "== local doc links open: bundle-relative targets become absolute, URLs stay =="
 mkdir -p "$B/projects/p/tasks"; : > "$B/projects/p/tasks/task-001-x.md"
 cat > "$B/.loopd/AWAITING.md" <<EOF
 # Needs you

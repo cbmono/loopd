@@ -351,6 +351,23 @@ ok "…after a close: line naming the id" "$(grep -c "close: $ID ended with no l
 spawned; reap
 ok "no entry yet, session working ⇒ held" "$RC:$(locked)" "1:yes"
 
+echo "== a dead tick's release renders the docs a live lock refused (task-079 b) =="
+. "$SC/bundle-paths.sh"
+T=projects/p/tasks/task-001-a.md
+spawned; mkdir -p "$B/projects/p/tasks"
+printf -- '---\ntype: Project\ntitle: "p"\nkind: research\nstatus: active\n---\n' > "$B/projects/p/project.md"
+printf -- '---\ntype: Task\ntitle: "a"\nkind: research\nstatus: draft\nacceptance_criteria: [ "c" ]\nopen_questions: [ ]\n---\n\n# Context\n\nbody\n' > "$B/$T"
+AWAITING_GH_READ=off bash "$SC/build-awaiting.sh" --instance "$B" >/dev/null 2>&1
+sed -i.bak 's/^status: draft/status: cancelled/' "$B/$T"; rm -f "$B/$T.bak"
+onpage() { grep -c "(/$T)" "$B/$AB_AWAITING" | tr -d ' '; }
+owed() { cat "$B/$AB_MERGED_READ/owed" 2>/dev/null || echo none; }
+AWAITING_GH_READ=off bash -c '. "$1/lib/rerender-awaiting.sh"; rerender_awaiting "$2"' _ "$SC" "$B/$T" >/dev/null 2>&1
+printf '* TICK %s by me open: %s · x\n' "$TS" "$ID" >> "$B/.loopd/log.md"; commit "$B"
+ok "live tick: the render is refused, the row stays, the doc is owed" "$(locked):$(onpage):$(owed)" "yes:1:$T"
+state stopped; AWAITING_GH_READ=off reap
+ok "session ended with no close ⇒ reaped dead" "$RC:$(locked):$(has "$OUT" "reaped: $ID · dead")" "0:no:yes"
+ok "…the owed row leaves AWAITING.md, owed cleared" "$(onpage):$(owed)" "0:none"
+
 echo "== a turn that ended with no ledger line for its id (the hand-typed root log.md) =="
 backdate() { sed -i.bak "s/^spawned: .*/spawned: $(( $(date +%s) - $1 ))/" "$B/.loopd/.tick-lock"; }
 spawned; printf '* TICK %s by me idle — fingerprint unchanged (tick-delta) · %s\n' "$TS" "$ID" > "$B/log.md"; commit "$B"

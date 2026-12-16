@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# refresh-merged.sh — drop a merged PR's merge row from AWAITING.md between ticks, through
+# refresh-merged.sh — drop a merged PR's merge row, or a done or cancelled task's, from AWAITING.md between ticks, through
 # lib/rerender-awaiting.sh's instance-only render, whose GitHub read runs at most once per 5
 # minutes per clone and never with AWAITING_GH_READ=off or `awaiting: false`.
 # Usage: refresh-merged.sh <root> [--force <at>]. Started detached by refresh-state.sh.
@@ -29,8 +29,6 @@ if [ "${2:-}" = --force ]; then
   esac
   exit 0
 fi
-[ "${AWAITING_GH_READ:-on}" != off ] || exit 0
 ab_awaiting_on "$root" || exit 0
-rr_gh_due "$root" || exit 0
 rerender_awaiting_instance "$root" 2>/dev/null
 exit 0

@@ -11,7 +11,9 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
    `answer.sh`, `unblock.sh` and a `commit-as.sh` commit that moves a task `draft → ready`
    already re-render it with `--carry` (`lib/rerender-awaiting.sh`), keeping the rows below
    that only you supply, while no tick runs (a closed tick awaiting the reaper does not
-   count), and keep your `Last refreshed:` under their `Updated:`. **You never format the page,
+   count), and keep your `Last refreshed:` under their `Updated:`. One refused under a live
+   tick is owed to it: `tick-end.sh close` already rendered `--carry` with those paths and
+   yours, so this call adds the rows only you supply. **You never format the page,
    and the whole render half is ONE call** from the bundle root — everything after `--` goes to
    `${CLAUDE_PLUGIN_ROOT}/scripts/build-awaiting.sh` unchanged:
 
