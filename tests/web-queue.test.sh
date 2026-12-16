@@ -226,6 +226,11 @@ dfix; q D1 --text "use two" >/dev/null; edit 's/D1: choice 1/D1: choice one/'
 ok "an overturn of a D<n> reworded since: mismatch, nothing written" "$(tick)|$(dec D1)" "mismatch|"
 dfix; q D1 --text "SECRET-CANARY" >/dev/null
 ok "consume never prints an overturn's text, nor does oks" "$(bash "$WQ" oks --instance "$D" | tr '\t' '|')|$(consume --claimant tick-T | grep -c CANARY)" "$PM|D1|pending|overturn|0"
+dfix; mkdir -p "$(dirname "$D/$AB_QUEUE_LEDGER")"
+printf '{"id":"old-entry-1","verdict":"mismatch","at":"2026-12-14T10:00:00Z","task":"%s","q":"D1"}\n' "$PM" > "$D/$AB_QUEUE_LEDGER"
+ok "a ledger line written before type existed reads as an ok" "$(bash "$WQ" oks --instance "$D" | tr '\t' '|')" "$PM|D1|mismatch|ok"
+bash "$REPO/plugin/scripts/build-awaiting.sh" --instance "$D" >/dev/null 2>&1
+ok "…and still marks its review row" "$(grep -c ' · D1: .* · queued ok mismatch: reply ok again$' "$D/$AB_AWAITING")" 1
 
 echo "== 12. an overturn needs the command line's flag, so no page can post one =="
 dfix; H="$(bash "$FOLD" --hash D1 "$D/$PM" | sed -n 1p)"
