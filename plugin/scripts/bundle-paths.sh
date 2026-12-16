@@ -113,6 +113,27 @@ export AB_KEYS
 # silence — so with SCHEMA.md moved, an un-migrated bundle would read as a switched-off one
 # and no reader would say why.
 ab_is_bundle() { [ -f "${1:-.}/instance.config.json" ]; }
+ab_find_bundle() { # <absolute dir> — the first bundle at or above it, or a linked worktree's `.git/loopd-bundle` one; exit 1 none
+  local d="$1" gd cd_ c b
+  case "$d" in /*) ;; *) return 1 ;; esac
+  while [ -n "$d" ]; do
+    if ab_is_bundle "$d"; then printf '%s\n' "$d"; return 0; fi
+    if [ -f "$d/.git" ]; then
+      gd=""; IFS= read -r gd 2>/dev/null < "$d/.git" || :
+      gd="${gd#gitdir:}"; gd="${gd# }"
+      case "$gd" in ""|/*) ;; *) gd="$d/$gd" ;; esac
+      cd_="$gd"
+      if [ -n "$gd" ] && [ -f "$gd/commondir" ]; then
+        c=""; IFS= read -r c 2>/dev/null < "$gd/commondir" || :
+        case "$c" in "") ;; /*) cd_="$c" ;; *) cd_="$gd/$c" ;; esac
+      fi
+      b=""; [ -n "$cd_" ] && [ -f "$cd_/loopd-bundle" ] && { IFS= read -r b 2>/dev/null < "$cd_/loopd-bundle" || :; }
+      if [ -n "$b" ] && ab_is_bundle "$b"; then printf '%s\n' "$b"; return 0; fi
+    fi
+    d="${d%/*}"
+  done
+  return 1
+}
 ab_rebased() { # <pr url> — its rebase record, bundle-relative
   printf '%s/%s' "$AB_REBASED" "$(printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '_')"
 }

@@ -43,6 +43,8 @@
     "qaRounds": {"type": ["integer"], "absent": 1, "file": "tracked"},
     "coderabbitUntil": {"type": ["string"], "absent": null, "file": "tracked",
       "doc": {"absent": "CodeRabbit is never turned off by date; a repo's `reviewers` entry `\"coderabbit\": false` still turns it off there", "note": "a merge policy every clone must agree on"}},
+    "requiredReviewers": {"type": ["array"], "absent": [], "file": "tracked",
+      "doc": {"absent": "no required reviewer: each repo's `reviewers` entry, else detection, decides. A list of GitHub logins (a user, or an App as `<name>[bot]`) is the only review a PR waits for, in every repo with no `reviewers` entry; loopd never requests it ([Required reviewers](#required-reviewers))", "note": "a merge policy every clone must agree on"}},
     "reviewers": {"type": ["object"], "absent": null, "file": "tracked", "seeded": false,
       "doc": {"absent": "detection: CodeRabbit on repo evidence, else `qa-reviewer`; a list of `{login, trigger, waitMinutes, rounds}` requires every one at the head, and `{\"mode\": \"first\", \"reviewers\": [...]}` asks one at a time in list order and clears on any listed review at the head (`mode` absent or `all` is every one); a trigger `slack:#<channel>` is posted to Slack once per PR, never commented, and its `login` takes the form `<GitHub login>-qa`, written literally", "note": "which reviewer a repo gets is a fact about the repo"}},
     "slackToken": {"type": ["string"], "absent": null, "file": "local", "seeded": false,

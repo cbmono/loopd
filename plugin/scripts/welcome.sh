@@ -961,7 +961,8 @@ EOF
 # CHECK 6b — review-config (ambiguous): a review-round key the resolver refuses, or a CodeRabbit
 # key (`coderabbitUntil`, an entry's `coderabbit`) that is malformed or has no plugin/core to read
 # it; per `reviewers` entry, a reviewer `resolve-reviewer.sh --runnable` says cannot run, an entry it
-# cannot read, or (`--fetch` only) CodeRabbit off where the default branch still requires a CodeRabbit check.
+# cannot read, or (`--fetch` only) CodeRabbit off where the default branch still requires a CodeRabbit check;
+# a malformed `requiredReviewers`, and (`--fetch` only) a login of it with no read access to a target repo.
 # Ambiguous for the `maxPrLoc` reason; `review-rounds.sh` and `review-next.sh` hold meanwhile.
 # =========================================================================================
 check_review_config() {
@@ -987,6 +988,7 @@ check_review_config() {
   else
     warn "CodeRabbit on or off is unresolved: ${out#resolve-reviewer: unknown: }"
   fi
+  check_required_reviewers
   local repo run rc rows login can why trig name
   while IFS= read -r repo; do
     [ -n "$repo" ] || continue
@@ -1028,6 +1030,51 @@ check_review_config() {
     done <<< "$(printf '%s\n' "$out" | awk -F '\t' 'NF == 2 && !seen[$2]++')"
   done < <(jq -r '.reviewers | objects | keys[]' "$ROOT/instance.config.json" 2>/dev/null)
   return "$_warned"
+}
+
+target_repos() {
+  { jq -r '.defaultRepo | strings' "$ROOT/instance.config.json" 2>/dev/null
+    awk 'FNR == 1 { fm = 0 } /^---[[:space:]]*$/ { fm++; next } fm == 1 && sub(/^target_repo:[[:space:]]*/, "") { sub(/[[:space:]]+#.*/, ""); gsub(/["\047[:space:]]/, ""); print }' \
+      "$ROOT"/projects/*/project.md "$ROOT"/projects/*/tasks/*.md 2>/dev/null
+  } | awk -v org="$(jq -r '.org | strings' "$ROOT/instance.config.json" 2>/dev/null)" \
+        'NF && $0 != "null" { if ($0 !~ /\//) { if (org == "") next; $0 = org "/" $0 } if (!s[$0]++) print }'
+}
+
+check_required_reviewers() { # sets _warned through warn
+  local rows rc repo login kind out
+  rows="$(bash "$BIN/resolve-reviewer.sh" --instance "$ROOT" --required 2>&1)"; rc=$?
+  case "$rc" in
+    0) ;;
+    1) return 0 ;;
+    *) warn "requiredReviewers is unresolved, so every PR holds: ${rows#resolve-reviewer: unknown: }"; return 0 ;;
+  esac
+  while IFS= read -r repo; do
+    [ -n "$repo" ] || continue
+    bash "$BIN/resolve-reviewer.sh" --instance "$ROOT" --required "$repo" >/dev/null 2>&1; rc=$?
+    [ "$rc" -ne 1 ] || note "$(printf '%s\n' "$repo" | clean_line): its reviewers entry overrides requiredReviewers"
+  done < <(jq -r '.reviewers | objects | keys[]' "$ROOT/instance.config.json" 2>/dev/null)
+  if [ "$FETCH" -ne 1 ]; then
+    note "required reviewers: $(printf '%s\n' "$rows" | cut -f1 | tr '\n' ' ')— check --fetch reads whether each can read the target repos"
+    return 0
+  fi
+  while IFS= read -r repo; do
+    safe_nwo "$repo" || continue
+    bash "$BIN/resolve-reviewer.sh" --instance "$ROOT" --required "$repo" >/dev/null 2>&1 || continue
+    while IFS=$'\t' read -r login kind; do
+      if [ "$kind" = app ]; then note "required reviewer $login[bot] on $repo: access UNKNOWN (a GitHub App)"; continue; fi
+      if out="$(gh api "repos/$repo/collaborators/$login/permission" 2>&1)"; then
+        case "$(printf '%s' "$out" | jq -r '.permission // empty' 2>/dev/null)" in
+          none) warn "required reviewer $login has no read access to $repo, so its PRs wait forever" ;;
+          '')   note "required reviewer $login on $repo: access UNKNOWN (gh gave no permission)" ;;
+        esac
+      else
+        case "$out" in
+          *"HTTP 404"*) warn "required reviewer $login has no read access to $repo, so its PRs wait forever" ;;
+          *)            note "required reviewer $login on $repo: access UNKNOWN (gh could not read it)" ;;
+        esac
+      fi
+    done <<< "$rows"
+  done < <(target_repos)
 }
 
 safe_nwo() {

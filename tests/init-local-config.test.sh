@@ -107,6 +107,13 @@ ok "nothing is reported missing"           "$(grep -c '  needs ' "$TMP/out" | tr
 
 # =========================================================================== #
 echo
+echo "-- 1b. a malformed requiredReviewers is reported and left as it is"
+I="$(newinst 1b)"; printf '{\n  "org": "acme",\n  "requiredReviewers": "x"\n}\n' > "$I/$TRACKED"; stamp "$I"
+ok "exits 0"                               "$?" 0
+ok "…one line names the key"               "$(grep -c 'needs instance.config.json requiredReviewers' "$TMP/out")" 1
+ok "…its value is unchanged"               "$(jget "$I/$TRACKED" requiredReviewers)" x
+
+echo
 echo "-- 2. absent file + no gh login: the key is NAMED, never guessed"
 gh_says ''
 I="$(newinst 2)"; stamp "$I"

@@ -1,8 +1,8 @@
 """resolve-config.sh's raw answer, no defaults applied, and the reviewer registry: the tracked
 `reviewers` entry as resolve-reviewer.sh --configured answers it, its order `mode`, whether each
-listed reviewer's trigger can run here, the next reviewer `first` mode asks, and whether
-CodeRabbit is off for a repo (`coderabbitUntil`, a `reviewers` entry's `coderabbit`). The key list
-is config.schema.json."""
+listed reviewer's trigger can run here, the next reviewer `first` mode asks, the bundle-wide
+`requiredReviewers`, and whether CodeRabbit is off for a repo (`coderabbitUntil`, a `reviewers`
+entry's `coderabbit`). The key list is config.schema.json."""
 
 import json
 import re
@@ -27,6 +27,7 @@ SCHEMA = Path(__file__).resolve().parent / "config.schema.json"
 FILES = {"tracked": LAYERS[:1], "local": LAYERS[1:], "either": LAYERS}
 REPO = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
 LOGIN = re.compile(r"[A-Za-z0-9\u017f\u212a-]+(\[[Bb][Oo][Tt]\])?")
+REQUIRED = re.compile(r"[A-Za-z0-9-]+(\[[Bb][Oo][Tt]\])?")
 TRIGGER = re.compile(r"@[A-Za-z0-9-]+(\[bot\])?( [^\x00-\x1f\x7f-\x9f]{1,200})?")
 SLACK = re.compile(r"slack:(#[a-z0-9][a-z0-9._-]{0,79})")
 SECRET = frozenset({"slackToken"})
@@ -61,7 +62,10 @@ def layered(fx: Effects, instance: Path) -> tuple[dict[str, object], dict[str, S
             if isinstance(v, dict) and isinstance(old, dict):
                 cfg[k] = {**old, **v}
                 was = src.get(k)
-                src[k] = {**(was if isinstance(was, dict) else {}), **dict.fromkeys(v, origin)}
+                src[k] = {
+                    **(was if isinstance(was, dict) else {}),
+                    **dict.fromkeys(v, origin),
+                }
             else:
                 cfg[k] = v
                 src[k] = dict.fromkeys(v, origin) if isinstance(v, dict) else origin
@@ -247,6 +251,41 @@ def listed(items: object) -> tuple[int, str]:
     return (0, "".join(rows))
 
 
+def required(fx: Effects, instance: Path, repo: str) -> tuple[int, str]:
+    if repo and not REPO.fullmatch(repo):
+        return (4, "")
+    doc = tracked(fx, instance, "requiredReviewers")
+    if doc is None:
+        return (2, "")
+    value = doc.get("requiredReviewers")
+    if value is None or value == []:
+        return (1, "")
+    if repo and (code := shadowed(fx, instance, repo)):
+        return (code, "")
+    if not isinstance(value, list):
+        return (2, "")
+    names = [v.translate(LOWER) for v in value if isinstance(v, str) and REQUIRED.fullmatch(v)]
+    logins = [name.removesuffix("[bot]") for name in names]
+    if len(logins) != len(value) or len(set(logins)) != len(logins):
+        return (2, "")
+    if repo:
+        return (0, "".join(f"{login}\n" for login in logins))
+    kinds = ["app" if name.endswith("[bot]") else "user" for name in names]
+    return (
+        0,
+        "".join(f"{login}\t{kind}\n" for login, kind in zip(logins, kinds, strict=True)),
+    )
+
+
+def shadowed(fx: Effects, instance: Path, repo: str) -> int:
+    code, entry = entry_of(fx, instance, repo)
+    if code:
+        return 0 if code == 1 else code
+    if configured(fx, instance, repo)[0] == 2:
+        return 2
+    return 0 if isinstance(entry, dict) and entry.keys() <= {"coderabbit"} else 1
+
+
 def channels(fx: Effects, instance: Path, repo: str) -> list[str]:
     code, out = configured(fx, instance, repo)
     rows = [line.split("\t") for line in out.splitlines()] if code == 0 else []
@@ -335,12 +374,15 @@ def coderabbit(fx: Effects, instance: Path, repo: str, today: date) -> tuple[int
     day = until(value)
     if day is None:
         return (0, "on\tcoderabbitUntil malformed\n")
-    return (0, f"{'off' if today >= day else 'on'}\tcoderabbitUntil {day.isoformat()}\n")
+    return (
+        0,
+        f"{'off' if today >= day else 'on'}\tcoderabbitUntil {day.isoformat()}\n",
+    )
 
 
 def reviewer(fx: Effects, instance: Path, args: Sequence[str]) -> tuple[int, str]:
     flags = {"--configured": False, "--each": False, "--coderabbit": False}
-    flags |= {"--mode": False, "--runnable": False}
+    flags |= {"--mode": False, "--runnable": False, "--required": False}
     repos: list[str] = []
     today = datetime.now(UTC).date()
     rest = list(args)
@@ -369,6 +411,10 @@ def reviewer(fx: Effects, instance: Path, args: Sequence[str]) -> tuple[int, str
         if len(repos) > 1 or sum(flags.values()) != 1:
             return (4, "")
         return coderabbit(fx, instance, repos[0] if repos else "", today)
+    if flags["--required"]:
+        if len(repos) > 1 or sum(flags.values()) != 1:
+            return (4, "")
+        return required(fx, instance, repos[0] if repos else "")
     if flags["--mode"] or flags["--runnable"]:
         if len(repos) != 1 or sum(flags.values()) != 1:
             return (4, "")
@@ -377,12 +423,24 @@ def reviewer(fx: Effects, instance: Path, args: Sequence[str]) -> tuple[int, str
         return (order if flags["--mode"] else runnable)(fx, instance, repos[0])
     if flags["--each"]:
         rows = [(repo, *configured(fx, instance, repo)) for repo in repos]
-        return (0, "".join(f"{repo}\t{code}\t{out.rstrip('\n')}\n" for repo, code, out in rows))
+        return (
+            0,
+            "".join(f"{repo}\t{code}\t{out.rstrip('\n')}\n" for repo, code, out in rows),
+        )
     if any(repos[:-1]):
         return (4, "")
     repo = repos[-1] if repos else ""
     code, out = configured(fx, instance, repo)
-    if code != 1 or flags["--configured"]:
+    if flags["--configured"]:
+        return (code, out)
+    if REPO.fullmatch(repo):
+        need, names = required(fx, instance, repo)
+        if need != 1:
+            return (
+                need,
+                "".join(f"required\t{name}\t-\n" for name in names.splitlines()),
+            )
+    if code != 1:
         return (code, out)
     code, out = coderabbit(fx, instance, repo, today)
     if code:

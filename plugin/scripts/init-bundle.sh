@@ -2605,6 +2605,10 @@ else
   id_needs reposRoot       "$id_repos" "--repos-root <absolute path>"
 fi
 
+rr_rc=0
+rr_out="$(bash "$BIN_DIR/resolve-reviewer.sh" --instance "$TARGET" --required 2>&1 >/dev/null)" || rr_rc=$?
+[ "$rr_rc" -le 1 ] || ! command -v jq >/dev/null 2>&1 || echo "  needs instance.config.json requiredReviewers: ${rr_out#resolve-reviewer: unknown: } (left as it is)" >&2
+
 # ===========================================================================
 # 4d. PER-MACHINE SPEND — seed `models`, `roleTiers` and `roleEffort` into the local file.
 # ===========================================================================

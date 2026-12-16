@@ -4,7 +4,7 @@ import calendar
 import json
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -27,6 +27,12 @@ FIELDS = (
     " reviewThreads(first:100){%s}"
     " comments(last:20){nodes{id databaseId author{login __typename} body createdAt}}"
     " commits(last:1){nodes{commit{committedDate statusCheckRollup{contexts(first:100){%s}}}}}"
+)
+REQUIRED = "required"
+REVIEWED = (
+    " createdAt reviewed:reviews(last:100){nodes{state submittedAt body author{login}}}"
+    " ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT])"
+    "{nodes{... on ReadyForReviewEvent{createdAt}}}"
 )
 CONNS = (
     (
@@ -72,11 +78,12 @@ def repo(owner: str, name: str, num: int, inner: str) -> str:
     )
 
 
-def query(urls: Sequence[str]) -> str:
+def query(urls: Sequence[str], required: Collection[str] = ()) -> str:
     out = []
     for i, url in enumerate(urls):
         _, owner, name, num = parts(url)
-        out.append(f"p{i}:" + repo(owner, name, num, FIELDS % (THR, CTX % (num, num))))
+        more = REVIEWED if url in required else ""
+        out.append(f"p{i}:" + repo(owner, name, num, FIELDS % (THR, CTX % (num, num)) + more))
     return "query{rateLimit{cost} " + " ".join(out) + "}"
 
 
@@ -173,12 +180,12 @@ def page_more(fx: Effects, host: str, read: Read, urls: Sequence[str]) -> None:
             read.causes[url] = paged(url, f"{count(got, what)} (truncated at {PAGES} pages)")
 
 
-def fetch(fx: Effects, urls: Sequence[str], read: Read) -> None:
+def fetch(fx: Effects, urls: Sequence[str], read: Read, required: Collection[str] = ()) -> None:
     hosts: dict[str, list[str]] = {}
     for url in urls:
         hosts.setdefault(parts(url)[0], []).append(url)
     for host, group in hosts.items():
-        data, err = graphql(fx, host, query(group))
+        data, err = graphql(fx, host, query(group, required))
         if data is None:
             read.causes[group[0]] = f"gh PR query failed for {group[0]}: {err}"
             continue
@@ -211,18 +218,21 @@ def cache_dir(fx: Effects, instance: Path, caller: str, tick: str) -> Path | Non
 def read_prs(fx: Effects, asks: Sequence[Ask], cache: Path | None) -> Read:
     read = Read()
     live: list[str] = []
+    required = {ask.url for ask in asks if ask.trigger == REQUIRED}
     for ask in asks:
         if ask.url in read.nodes or ask.url in live:
             continue
         text = fx.read(cache / f"{ask.key}.json") if cache else None
         if text is not None:
             try:
-                read.nodes[ask.url] = json.loads(text)
-                continue
+                node = json.loads(text)
             except ValueError:
-                pass
+                node = None
+            if node is not None and (ask.url not in required or "reviewed" in node):
+                read.nodes[ask.url] = node
+                continue
         live.append(ask.url)
-    fetch(fx, live, read)
+    fetch(fx, live, read, required)
     if cache is not None:
         ignore = cache.parent / ".gitignore"
         if live and fx.read(ignore) is None:
@@ -345,7 +355,7 @@ def line(pr: dict[str, Any], ask: Ask) -> str:
     r = (alt(dig(pr, ("reviews", "nodes")), []) or [None])[-1]
     c = (alt(dig(pr, ("commits", "nodes")), []) or [None])[-1]
     ks: list[Any] = dig(pr, ("comments", "nodes"))
-    trigger = trim(ask.trigger)
+    trigger = "" if ask.trigger == REQUIRED else trim(ask.trigger)
     reviewer = ask.reviewer or "-"
 
     def own(k: Any) -> bool:
@@ -410,7 +420,24 @@ def line(pr: dict[str, Any], ask: Ask) -> str:
         f"{text(alt(dig(last, ('id',)), '-'))} {epoch(dig(last, ('createdAt',)))}"
         f" {login(alt(dig(r, ('author', 'login')), '-'))} {epoch(dig(r, ('submittedAt',)))}"
     )
+    if ask.trigger == REQUIRED:
+        wait = required_wait(pr, reviewer)
     return f"{head}\t{commit} {pending}\t{wait}"
+
+
+def required_wait(pr: dict[str, Any], reviewer: str) -> str:
+    seen = [
+        n
+        for n in alt(dig(pr, ("reviewed", "nodes")), [])
+        if login(dig(n, ("author", "login"))) == reviewer
+        and not (n.get("state") == "COMMENTED" and trim(joined(n.get("body"))) == "")
+        and epoch(n.get("submittedAt")) != "-"
+    ]
+    at = f"{reviewer} {epoch(seen[-1]['submittedAt'])}" if seen else "- -"
+    ready = dig(pr, ("ready", "nodes"))
+    start = dig(ready, (-1, "createdAt")) if ready else pr.get("createdAt")
+    since = epoch(start) if isinstance(ready, list) else "-"
+    return f"required:{reviewer} {since} {at}"
 
 
 def rows(read: Read, asks: Sequence[Ask]) -> str:

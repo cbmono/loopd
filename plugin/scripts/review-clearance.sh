@@ -595,8 +595,8 @@ fold() {
 
 # A login as every comparison here wants it: case-folded, with the host's "[bot]" suffix
 # removed. `coderabbitai` and `coderabbitai[bot]` are one account, and the API returns
-# both spellings depending on which endpoint answered.
-norm() { fold "${1%\[bot\]}"; }
+# both spellings depending on which endpoint answered; `gh pr view` adds `app/<name>` for an App author.
+norm() { local l="${1%\[bot\]}"; fold "${l#app/}"; }
 
 # hits <table> <file> — the matching lines of <file>, at most three, or nothing.
 #
@@ -716,8 +716,8 @@ EOF
 }
 
 # Is <login> a known reviewer account at all? A REVIEWERS row, or a login the tracked
-# `reviewers` entry configures for the PR's own repo — read from the bundle, never a flag.
-reviewer_logins=""; reviewer_logins_read=""
+# `reviewers` entry or `requiredReviewers` names for the PR's own repo — read from the bundle, never a flag.
+reviewer_logins=""; reviewer_logins_read=""; required_logins=""
 match_reviewer() {
   local scope="${nwo:-$repo}" line
   [ -n "$reviewer_logins_read" ] || {
@@ -726,6 +726,10 @@ match_reviewer() {
       reviewer_logins="$reviewer_logins
 $(printf '%s\n' "$line" | awk -F '\t' '$1 == "configured" { print $2 }')"
     fi
+    if [ -n "$scope" ] && required_logins="$("$RC_DIR/resolve-reviewer.sh" --required "$scope" 2>/dev/null)"; then
+      reviewer_logins="$reviewer_logins
+$required_logins"
+    else required_logins=""; fi
     reviewer_logins_read=yes; }
   match_patterns "$1" "$reviewer_logins"
 }
@@ -1116,8 +1120,16 @@ nwo="$(printf '%s' "$url" | sed -E 's#^https?://[^/]+/([^/]+/[^/]+)/pull/[0-9]+.
 # The verdict trailer is honoured only for an explicitly named NON-VENDOR account. See
 # the tier-4 note: `--reviewer coderabbitai` used to re-arm the highest tier in the file
 # against that vendor's own machine-readable refusal.
+required_only() { # <login> — a requiredReviewers login that is no REVIEWERS vendor
+  match_reviewer "$1" && match_patterns "$1" "$required_logins" && ! match_patterns "$1" "$(rows "$REVIEWERS" | awk '{print $1}')"
+}
+artifact_kind() { # <login> — vendor_kind, but a required login's artifact carrying a trailer is internal
+  if required_only "$1" && verdict_trailer "$TMPD/strict" >/dev/null; then echo internal; else vendor_kind "$1"; fi
+}
 trailer_armed=""
-if [ -n "$want_reviewer" ] && ! match_reviewer "$want_reviewer"; then trailer_armed=yes; fi
+if [ -n "$want_reviewer" ]; then
+  if ! match_reviewer "$want_reviewer" || required_only "$want_reviewer"; then trailer_armed=yes; fi
+fi
 
 # The clearance record the PreToolUse hook reads offline (ai-bridge-v3/task-044) — exit 0
 # here is precondition 2's FIRST HALF, so this line is never a merge permit on its own.
@@ -1867,10 +1879,10 @@ reopen_line() { # <stripped-body-file> — when the reviewer published a reopen 
 n=0; considered=0; refusal_body=""; refusal_from=""; refusal_kind=""
 terminal_body=""; terminal_from=""
 stale_from=""; stale_at=""; unproven_from=""
-refusal_at_head=""; empty_from=""; empty_state=""; held_from=""; held_state=""
+refusal_at_head=""; empty_from=""; empty_state=""; held_from=""; held_state=""; held_kind=internal
 cleared_msg=""; cleared_kind=internal; ack_from=""; ack_at_head=""; incremental_from=""; marker_outranked=""
 skip_from=""; other_refusal=""; declined_seen=""; declined_any=""; unfinished_seen=""
-self_reviews=0; self_at_head=0; self_hits=0; self_msg=""
+self_reviews=0; self_at_head=0; self_hits=0; self_msg=""; last_at=""; last_verdict=""
 # THE FIELDS ARE UNIT-SEPARATED, NOT TAB-SEPARATED, and that is not decoration: a tab is
 # IFS WHITESPACE, so `read` collapses a run of them into one delimiter and every empty
 # field shifts the rest left. A comment's empty state and commit used to sit at the end of
@@ -2059,6 +2071,7 @@ while IFS=$'\037' read -r kind login state commit created updated; do
   #   C. the vendor's machine-emitted review marker, pinned by the head named in the
   #      strict rendering of the body
   if [ -n "$verdict" ]; then
+    [[ "$created" < "$last_at" ]] || { last_at="$created"; last_verdict="${tv%% *}"; }
     [ -n "$cleared_msg" ] || cleared_msg="ok: a validated okf-verdict trailer (verdict ${tv%% *}) from $login ($kind) names head $head_sha on PR $pr"
     continue
   fi
@@ -2084,14 +2097,14 @@ while IFS=$'\037' read -r kind login state commit created updated; do
       # safe direction. What counts as content is `renders_content` above.
       if renders_content "$TMPD/strict"; then
         [ -n "$cleared_msg" ] || { cleared_msg="ok: a submitted review ($state) from $login was made at head $head_sha on PR $pr"
-                                   cleared_kind="$(vendor_kind "$login")"; }
+                                   cleared_kind="$(artifact_kind "$login")"; }
         continue
       fi
       if [ "$state" = "COMMENTED" ]; then
         [ -n "$empty_from" ] || { empty_from="$login"; empty_state="$state"; }
         continue
       fi
-      [ -n "$held_from" ] || { held_from="$login"; held_state="$state"; }
+      [ -n "$held_from" ] || { held_from="$login"; held_state="$state"; held_kind="$(artifact_kind "$login")"; }
       continue
     fi
     # A review object that is not at this head is stale in the API's own terms — no text
@@ -2122,7 +2135,7 @@ while IFS=$'\037' read -r kind login state commit created updated; do
     fi
     if names_head "$TMPD/strict"; then
       [ -n "$cleared_msg" ] || { cleared_msg="ok: $login's own review marker in a comment names head $head_sha on PR $pr"
-                                 cleared_kind="$(vendor_kind "$login")"; }
+                                 cleared_kind="$(artifact_kind "$login")"; }
       continue
     fi
     [ -n "$stale_from" ] || { stale_from="$login ($kind)"; stale_at="no commit it names"; }
@@ -2190,6 +2203,7 @@ if [ -z "$refusal_at_head" ] || [ -n "$cleared_msg" ]; then
       echo "      evidence at the same commit outranks it, so this cleared. Look if unsure." >&2
     }
     printf '%s\n' "$cleared_msg"
+    [ -z "$last_verdict" ] || printf 'last-verdict: %s\n' "$last_verdict"
     mint_receipt "$cleared_kind"
     exit 0
   fi
@@ -2198,7 +2212,7 @@ if [ -z "$refusal_at_head" ] || [ -n "$cleared_msg" ]; then
     [ -z "$clause9_threads" ] && [ "$clause9_state" = "ok" ] || \
       refuse_clause9 "a submitted review ($held_state) from $held_from"
     echo "ok: a submitted review ($held_state) from $held_from was made at head $head_sha on PR $pr"
-    mint_receipt "$(vendor_kind "$held_from")"
+    mint_receipt "$held_kind"
     exit 0
   fi
 fi
