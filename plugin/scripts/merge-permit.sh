@@ -69,12 +69,13 @@ mode="${own%%$'\t'*}"; owners="${own#*$'\t'}"
 
 # 2b. A slice PR (SCHEMA.md → "Slice PRs"): the committed task's mapping is complete, the PR is
 # bound to a slice, the mapping is the one recorded at the first binding, and the body was read
-# as that slice against it. Either copy carrying `pr_criteria:` makes it a slice PR; a task
-# with none passes no hash, exactly as before.
+# as that slice against it. A task naming the PR in either copy counts, and either copy carrying
+# `pr_criteria:` makes it a slice PR; a task with none passes no hash, exactly as before.
 map=()
 SLICEMAP="$HERE/slice-map.sh"
-tasks="$("$OWNER" --bundle "$bundle" --repo "$repo" --pr "$pr" --tasks 2>/dev/null)" \
-  || refuse "no task document names $repo#$pr, so its slice cannot be read"
+tasks="$( { "$OWNER" --bundle "$bundle" --repo "$repo" --pr "$pr" --tasks
+             "$OWNER" --bundle "$bundle" --repo "$repo" --pr "$pr" --tasks --committed; } 2>/dev/null | LC_ALL=C sort -u)"
+[ -n "$tasks" ] || refuse "no task document names $repo#$pr, so its slice cannot be read"
 while IFS= read -r t; do
   [ -n "$t" ] || continue
   committed_doc="$(git -C "$bundle" show "HEAD:./$t" 2>/dev/null)" || committed_doc=""

@@ -54,6 +54,7 @@ secrets-auth-gates	plugin/scripts/owner-gate.sh
 secrets-auth-gates	plugin/scripts/owning-project.sh
 secrets-auth-gates	plugin/scripts/pr-verdict-clearance.sh
 secrets-auth-gates	plugin/scripts/promote-permit.sh
+secrets-auth-gates	plugin/scripts/slice-map.sh
 secrets-auth-gates	plugin/scripts/required-checks.sh
 secrets-auth-gates	plugin/scripts/resolve-autonomy.sh
 secrets-auth-gates	plugin/scripts/review-clearance.sh

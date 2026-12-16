@@ -459,7 +459,7 @@ SLT="$BUNDLE/projects/sl/tasks/task-001.md"
 { printf -- '---\ntype: Task\ntitle: "split"\nstatus: in-review\nacceptance_criteria:\n'
   for i in $(seq 1 12); do printf '  - "criterion %s holds"\n' "$i"; done
   printf 'pr_criteria:\n  - "1 · 2, 5, 9"\n  - "2 · 1, 3, 4, 6, 7, 8, 10, 11, 12"\npr: [ https://github.com/%s/pull/226 ]\n---\n' "$NWO"; } > "$SLT"
-"$REPO/plugin/scripts/slice-map.sh" bind "$SLT" "https://github.com/$NWO/pull/226" >/dev/null
+"$REPO/plugin/scripts/slice-bind.sh" "$SLT" "https://github.com/$NWO/pull/226" >/dev/null
 SLH="$("$REPO/plugin/scripts/slice-map.sh" hash "$SLT")"
 commit_bundle() { git -C "$BUNDLE" add -A >/dev/null 2>&1; git -C "$BUNDLE" -c user.email=t@example.com -c user.name=t commit -qm fixture >/dev/null 2>&1; }
 git -C "$BUNDLE" init -q >/dev/null 2>&1; commit_bundle
@@ -494,6 +494,11 @@ slice_rec "$SLH.1"
 ok "the PR unbound in the committed pr: ⇒ refused" "$(verdict "$MERGE" "$PM")/$(reason | grep -c 'not bound to a slice')" "deny:subagent_merge/1"
 mv "$SLT.bak" "$SLT"; commit_bundle
 slice_rec "$SLH.1"
+cp "$SLT" "$TMP/slt.keep"; sed -i.bak '/pull\/226/d' "$SLT"
+printf -- '---\ntype: Task\ntitle: "other"\nstatus: in-review\npr: [ https://github.com/%s/pull/226 ]\n---\n' "$NWO" > "$BUNDLE/projects/sl/tasks/task-002.md"
+ok "an uncommitted edit moving the PR to a task with no mapping ⇒ refused" "$(verdict "$MERGE" "$PM")/$(reason | grep -c 'several tasks')" "deny:subagent_merge/1"
+rm -f "$BUNDLE/projects/sl/tasks/task-002.md" "$SLT.bak"; cp "$TMP/slt.keep" "$SLT"
+ok "…and with the edit undone: permitted" "$(verdict "$MERGE" "$PM")" allow
 "$RECEIPT" record merge-hold.sh --hold live --mark sess --bundle "$BUNDLE" --repo "$NWO" --pr 226 --head "$SHA"
 "$RECEIPT" record dependent-prs.sh --dependents dependent --bundle "$BUNDLE" --repo "$NWO" --pr 226 --head "$SHA"
 ok "a live session building slice 2 on slice 1's branch ⇒ refused, an owner merge (task-073)" \

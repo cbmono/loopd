@@ -10,8 +10,7 @@
 #   slice-map.sh slice    <task> <url|O/R#N>  the slice the PR is bound to in pr: · 1 unbound
 #   slice-map.sh hash     <task>           the mapping's hash · 3 no pr_criteria
 #   slice-map.sh baseline <task>           `pr_criteria_hash:` · 1 none recorded
-#   slice-map.sh bind     <task> <url>     binds <url>, already in pr:, to the lowest unbound slice, and on the
-#                                          first binding records `pr_criteria_hash:` · 1 refused
+#   slice-map.sh entries  <task>           `<url>\t<slice or ->` per pr: entry
 #
 # Formats (SCHEMA.md → "Slice PRs"): a `pr_criteria:` entry is `<slice id> · <criterion
 # numbers>`, the id an integer; a bound `pr:` entry is the one quoted string `<url> · slice <n>`.
@@ -19,7 +18,7 @@
 set -uo pipefail
 unset CDPATH
 
-usage() { sed -n '6,15p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '6,14p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 op="${1:-}"; task="${2:-}"
 [ -n "$op" ] && [ -n "$task" ] || usage
 [ -f "$task" ] && [ -r "$task" ] || { echo "slice-map: cannot read $task" >&2; exit 2; }
@@ -151,34 +150,7 @@ case "$op" in
          /^pr_criteria_hash:/ { v = $0; sub(/^pr_criteria_hash:[[:space:]]*/, "", v); gsub(/["\047[:space:]]/, "", v); print v; exit }' "$task")"
     [ -n "$h" ] || exit 1
     printf '%s\n' "$h" ;;
-  bind)
-    url="${3:-}"; [ -n "$url" ] || usage
-    want="$(printf '%s' "$url" | grep -oE 'https?://[^[:space:]]+/pull/[0-9]+')" || usage
-    need_map
-    B="$(bindings)" || exit 2
-    printf '%s\n' "$B" | awk -F'\t' -v u="$want" '$1 == u && $2 != "-" { f = 1 } END { exit !f }' && exit 0
-    printf '%s\n' "$B" | awk -F'\t' -v u="$want" '$1 == u { f = 1 } END { exit !f }' \
-      || { echo "slice-map: $want is not in the pr: of $task" >&2; exit 1; }
-    free="$(printf '%s\n' "$M" | B="$B" awk -F'\t' '
-      BEGIN { n = split(ENVIRON["B"], L, "\n"); for (i = 1; i <= n; i++) { split(L[i], f, "\t"); if (f[2] != "-") t[f[2]] = 1 } }
-      !($1 in t) { print $1; exit }')"
-    [ -n "$free" ] || { echo "slice-map: every slice already has a PR, so $want binds to none" >&2; exit 1; }
-    h="$(printf '%s\n' "$M" | sha)"
-    tmp="$(dirname "$task")/.slice-map.$$.md"
-    entries="$(printf '%s\n' "$B" | awk -F'\t' -v u="$want" -v f="$free" '
-      NF { if ($1 == u) { if (!d) print u " \302\267 slice " f; d = 1 } else print ($2 == "-") ? $1 : $1 " \302\267 slice " $2 }')"
-    hashed=0; "$0" baseline "$task" >/dev/null && hashed=1
-    E="$entries" LC_ALL=C awk -v h="$h" -v hashed="$hashed" '
-      function out_pr(   n, i, L) { print "pr:"; n = split(ENVIRON["E"], L, "\n"); for (i = 1; i <= n; i++) if (L[i] != "") print "  - \"" L[i] "\""
-                                    if (!hashed) print "pr_criteria_hash: " h; done = 1 }
-      NR == 1 { print; fm = ($0 ~ /^---[[:space:]]*$/); next }
-      fm && /^---[[:space:]]*$/ { inpr = 0; if (!done) out_pr(); fm = 0; print; next }
-      fm && /^[A-Za-z_][A-Za-z0-9_-]*:/ { inpr = 0; if (index($0, "pr:") == 1) { inpr = 1; out_pr(); next } }
-      fm && inpr { next }
-      { print }' "$task" > "$tmp" || { rm -f "$tmp"; exit 2; }
-    cat "$tmp" > "$task" || { rm -f "$tmp"; exit 2; }
-    rm -f "$tmp"
-    [ "$("$0" slice "$task" "$want" 2>/dev/null)" = "$free" ] || { echo "slice-map: the binding did not land in $task" >&2; exit 2; }
-    echo "bound $want to slice $free" ;;
+  entries)
+    bindings ;;
   *) usage ;;
 esac
