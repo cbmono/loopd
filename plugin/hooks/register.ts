@@ -829,11 +829,10 @@ function needDraw(block: string, W: number): NeedDrawn[] {
     }
     return lines.map(l => l.replace(/\u00a0/g, ' '))
   }
-  // The words of a title with no document to open that pass its line lead the ask.
   const spill = (r: NeedRow): NeedRow => {
     const words = r.title.split(' ')
-    let i = words.length
-    while (i > 1 && dw(words.slice(0, i).join(' ')) > W - leadW) i--
+    let i = 1
+    for (let used = dw(words[0]!); i < words.length && used + 1 + dw(words[i]!) <= W - leadW; i++) used += 1 + dw(words[i]!)
     return r.linked || i === words.length ? r : { ...r, title: words.slice(0, i).join(' '), ask: [words.slice(i).join(' '), r.ask].filter(Boolean).join(' · ') }
   }
   const out: NeedDrawn[] = []
