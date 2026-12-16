@@ -265,9 +265,8 @@ not be able to talk the loop into a merge. Confirm all seven and **abort if any 
    is a **stale** review, not a refusal: surface it as "reviewed at `<sha>`, head has
    moved", and ask for a review at the current head. Reporting it as "the reviewer
    declined" sends someone looking for a quota that was never exhausted.
-3. **Every acceptance-criteria row in the PR body's table is `✓`** — for a slice PR, every
-   row its slice owns (`SCHEMA.md` → "Slice PRs"); the other slices' rows are not in its
-   table. A `✗` — the unchecked box — is a criterion nobody verified (`SCHEMA.md`), and green
+3. **Every acceptance-criteria row in the PR body's table is `✓`.** For a slice PR that
+   table holds only the rows its slice owns (`SCHEMA.md` → "Slice PRs"). A `✗` — the unchecked box — is a criterion nobody verified (`SCHEMA.md`), and green
    CI is not evidence for one no check covers. This is the condition that catches the class of bug deterministic checks
    cannot see. **The hook enforces it**: `pr-body-clearance.sh`'s pass line carries the
    heading tally's `✗` count (`criteria=M`), and `merge-permit.sh` refuses unless it reads

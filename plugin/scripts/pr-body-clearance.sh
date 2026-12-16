@@ -1654,9 +1654,11 @@ fi
 # --- a slice PR: which rows this body must carry, from the task document ------
 SLICEMAP="$(dirname "${BASH_SOURCE[0]:-$0}")/slice-map.sh"
 FAIL_REC=()
+receipt() { # <clearance-receipt.sh record arguments> — can only ever fail silently
+  "$(dirname "${BASH_SOURCE[0]:-$0}")/clearance-receipt.sh" record pr-body-clearance.sh "$@" >/dev/null 2>&1 || true
+}
 bail() { # <code> — a slice refusal; on route 2 it records the fail line first, as decide's answer does
-  [ "${#FAIL_REC[@]}" -eq 0 ] || "$(dirname "${BASH_SOURCE[0]:-$0}")/clearance-receipt.sh" record pr-body-clearance.sh \
-    --fail "${FAIL_REC[@]}" >/dev/null 2>&1 || true
+  [ "${#FAIL_REC[@]}" -eq 0 ] || receipt --fail "${FAIL_REC[@]}"
   exit "$1"
 }
 slice_setup() { # <task-doc> <slice id, or a PR URL to look up in pr:>
@@ -1796,7 +1798,7 @@ decide "$TMPD/body" "$TMPD/rendered" "the body of PR $pr ($url)"; drc=$?
 # fail line, so a body edited at the same head cannot leave an earlier pass standing.
 REC=(--fail); [ "$drc" -eq 0 ] && REC=(--criteria "$CRIT_CRS")
 [ "$drc" -eq 0 ] && [ -n "$SLICE_HASH" ] && REC+=(--map "$SLICE_HASH.$SLICE_ID")
-"$(dirname "${BASH_SOURCE[0]:-$0}")/clearance-receipt.sh" record pr-body-clearance.sh "${REC[@]}" \
+receipt "${REC[@]}" \
   --repo "$nwo" \
   --pr "$(printf '%s' "$raw" | jq -r '.number // ""' 2>/dev/null)" \
   --head "$head_sha" >/dev/null 2>&1 || true
