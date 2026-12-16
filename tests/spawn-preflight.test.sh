@@ -150,6 +150,8 @@ ok "…and matches the spawn WITH --effort"     "$([[ $eff_line == $pat ]] && ec
 ok "…and the spawn WITHOUT it"                "$([[ $bare_line == $pat ]] && echo yes || echo no)" yes
 # shellcheck disable=SC2053
 ok "…while --effort BEFORE --model matches nothing" "$([[ "claude --bg --agent loopd:software-engineer --permission-mode auto --add-dir /b --effort high --model opus 'b'" == $pat ]] && echo yes || echo no)" no
+# shellcheck disable=SC2053
+ok "task-077: …and the spawn with the settings literal" "$([[ "claude --bg --agent loopd:software-engineer --permission-mode auto --add-dir /b --model opus --effort high --settings '{\"worktree\":{\"bgIsolation\":\"none\"}}' 'brief'" == $pat ]] && echo yes || echo no)" yes
 ok "…before the first status write"          "$([ "${pre_at:-999}" -lt "${write_at:-0}" ] && echo yes || echo no)" yes
 ok "…and so before the first spawn"          "$([ "${pre_at:-999}" -lt "${spawn_at:-0}" ] && echo yes || echo no)" yes
 ok "…with a per-call token"                  "$(yn grep -qF 'spawn-preflight.sh --instance <bundle root> --token <token>' "$S3")" yes

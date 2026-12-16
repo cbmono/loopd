@@ -676,6 +676,8 @@ echo "== 9b. clean-copy-rule — a missing pbcopy allow rule is NAMED, and setti
 # =======================================================================================
 RULE='Bash(pbcopy < tmp/copy/copy-1.txt)'
 PBBIN="$TMP/pbbin"; mkdir -p "$PBBIN"; printf '#!/bin/sh\ncat >/dev/null\n' > "$PBBIN/pbcopy"; chmod +x "$PBBIN/pbcopy"
+claude_help() { printf '#!/bin/sh\n[ "$1" = --help ] && echo "  %s"\nexit 0\n' "$1" > "$PBBIN/claude"; chmod +x "$PBBIN/claude"; }
+claude_help "--model <model>    Model"
 NOPB="$TMP/nopb"; mkdir -p "$NOPB"
 IFS=: read -r -a pathdirs <<<"$PATH"
 for d in "${pathdirs[@]}"; do
@@ -695,10 +697,15 @@ ok "…with a hint naming the rule and the file to add it to" \
   "$(printf '%s\n' "$OUT7" | grep -cF "↳ add \"$RULE\" to permissions.allow in $INST7/.claude/settings.json" | tr -d ' ')" 1
 ok "…and settings.json is byte-identical after"       "$(yn cmp -s "$TMP/s7.before" "$INST7/.claude/settings.json")" yes
 ok "…and settings.local.json too"                     "$(yn cmp -s "$TMP/l7.before" "$INST7/.claude/settings.local.json")" yes
+ok "task-077: claude --help without --settings: one warning line" \
+  "$(printf '%s\n' "$OUT7" | grep -c 'claude --settings' | tr -d ' '):$(printf '%s\n' "$OUT7" | grep -cx '⚠ claude --settings: the installed CLI has no --settings flag' | tr -d ' ')" 1:1
+claude_help "--settings <file-or-json>    Settings file or JSON string to load"
 printf '{\n  "permissions": { "allow": ["%s"] }\n}\n' "$RULE" > "$INST7/.claude/settings.json"
 OUT7p="$(PATH="$PBBIN:$PATH" bash "$SH" check --instance "$INST7" --template "$SRC" 2>&1)"
 ok "the rule in settings.json: no warning"            "$(printf '%s\n' "$OUT7p" | grep -c '^⚠.*clean-copy rule' | tr -d ' ')" 0
 ok "…and a good line instead"                         "$(printf '%s\n' "$OUT7p" | grep -c '^✓ clean-copy rule' | tr -d ' ')" 1
+ok "task-077: claude --help listing --settings: a good line, no warning" \
+  "$(printf '%s\n' "$OUT7p" | grep -c '^✓ claude --settings: the installed CLI lists the flag' | tr -d ' '):$(printf '%s\n' "$OUT7p" | grep -c '^⚠ claude --settings' | tr -d ' ')" 1:0
 cp "$TMP/s7.before" "$INST7/.claude/settings.json"
 printf '{\n  "permissions": { "allow": ["%s"] }\n}\n' "$RULE" > "$INST7/.claude/settings.local.json"
 OUT7l="$(PATH="$PBBIN:$PATH" bash "$SH" check --instance "$INST7" --template "$SRC" 2>&1)"

@@ -117,7 +117,9 @@ ok "every guardrail line appears verbatim" "$missing" 0
 cp "$ST/brief" "$TMP/real-brief"
 bash -c "$(bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --print 2>/dev/null)" >/dev/null
 ok "the single-quoted --print form reaches claude byte for byte" "$(cmp -s "$ST/brief" "$TMP/real-brief" && echo yes || echo no)" yes
-bash -c "$(bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --print 2>/dev/null | sed "s/'\\\\''/'/g; s/ '/ \"/; s/' < \/dev\/null/\" < \/dev\/null/")" >/dev/null 2>&1
+rm -f "$ST/brief"
+bash -c "$(bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --print 2>/dev/null | sed "s/'\\\\''/'/g; s/}}' '/}}' \"/; s/' < \/dev\/null/\" < \/dev\/null/")" >/dev/null 2>&1
+ok "…the double-quoted form still reaches claude, so the check is not vacuous" "$([ -s "$ST/brief" ] && echo yes || echo no)" yes
 ok "…while a double-quoted form does not (non-vacuity)" "$(cmp -s "$ST/brief" "$TMP/real-brief" && echo same || echo differs)" differs
 bundle; bash "$SC/tick-spawn.sh" --instance "$B" --tick "$ID" --dry-run --print 2>/dev/null > "$TMP/dry"
 ok "--dry-run: the brief says DRY RUN" "$(has "$(cat "$TMP/dry")" 'Mode: DRY RUN — do steps 1–2')" yes
