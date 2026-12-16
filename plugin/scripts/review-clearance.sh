@@ -2068,6 +2068,7 @@ while IFS=$'\037' read -r kind login state commit created updated; do
   #      strict rendering of the body
   if [ -n "$verdict" ]; then
     [[ "$created" < "$last_at" ]] || { last_at="$created"; last_verdict="${tv%% *}"; }
+    [ -n "$cleared_msg" ] || ! match_patterns "$login" "$required_logins" || cleared_kind=external
     [ -n "$cleared_msg" ] || cleared_msg="ok: a validated okf-verdict trailer (verdict ${tv%% *}) from $login ($kind) names head $head_sha on PR $pr"
     continue
   fi

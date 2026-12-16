@@ -4,7 +4,7 @@ import calendar
 import json
 import re
 import time
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -27,6 +27,10 @@ FIELDS = (
     " reviewThreads(first:100){%s}"
     " comments(last:20){nodes{id databaseId author{login __typename} body createdAt}}"
     " commits(last:1){nodes{commit{committedDate statusCheckRollup{contexts(first:100){%s}}}}}"
+)
+REQUIRED = "required"
+REVIEWED = (
+    " createdAt reviewed:reviews(last:100){nodes{state submittedAt body author{login}}}"
 )
 CONNS = (
     (
@@ -72,11 +76,14 @@ def repo(owner: str, name: str, num: int, inner: str) -> str:
     )
 
 
-def query(urls: Sequence[str]) -> str:
+def query(urls: Sequence[str], required: Collection[str] = ()) -> str:
     out = []
     for i, url in enumerate(urls):
         _, owner, name, num = parts(url)
-        out.append(f"p{i}:" + repo(owner, name, num, FIELDS % (THR, CTX % (num, num))))
+        more = REVIEWED if url in required else ""
+        out.append(
+            f"p{i}:" + repo(owner, name, num, FIELDS % (THR, CTX % (num, num)) + more)
+        )
     return "query{rateLimit{cost} " + " ".join(out) + "}"
 
 
@@ -124,7 +131,9 @@ def graphql(fx: Effects, host: str, body: str) -> tuple[dict[str, Any] | None, s
 def count(conn: Any, what: str) -> str:
     nodes = conn.get("nodes") if isinstance(conn, dict) else None
     total = conn.get("totalCount") if isinstance(conn, dict) else None
-    return f"{tojson(total)} {what}, {len(nodes) if isinstance(nodes, list) else 0} read"
+    return (
+        f"{tojson(total)} {what}, {len(nodes) if isinstance(nodes, list) else 0} read"
+    )
 
 
 def paged(url: str, reason: str) -> str:
@@ -170,15 +179,19 @@ def page_more(fx: Effects, host: str, read: Read, urls: Sequence[str]) -> None:
         got["pageInfo"] = more["pageInfo"]
         if more["pageInfo"]["hasNextPage"]:
             read.truncated.add(url)
-            read.causes[url] = paged(url, f"{count(got, what)} (truncated at {PAGES} pages)")
+            read.causes[url] = paged(
+                url, f"{count(got, what)} (truncated at {PAGES} pages)"
+            )
 
 
-def fetch(fx: Effects, urls: Sequence[str], read: Read) -> None:
+def fetch(
+    fx: Effects, urls: Sequence[str], read: Read, required: Collection[str] = ()
+) -> None:
     hosts: dict[str, list[str]] = {}
     for url in urls:
         hosts.setdefault(parts(url)[0], []).append(url)
     for host, group in hosts.items():
-        data, err = graphql(fx, host, query(group))
+        data, err = graphql(fx, host, query(group, required))
         if data is None:
             read.causes[group[0]] = f"gh PR query failed for {group[0]}: {err}"
             continue
@@ -211,18 +224,21 @@ def cache_dir(fx: Effects, instance: Path, caller: str, tick: str) -> Path | Non
 def read_prs(fx: Effects, asks: Sequence[Ask], cache: Path | None) -> Read:
     read = Read()
     live: list[str] = []
+    required = {ask.url for ask in asks if ask.trigger == REQUIRED}
     for ask in asks:
         if ask.url in read.nodes or ask.url in live:
             continue
         text = fx.read(cache / f"{ask.key}.json") if cache else None
         if text is not None:
             try:
-                read.nodes[ask.url] = json.loads(text)
-                continue
+                node = json.loads(text)
             except ValueError:
-                pass
+                node = None
+            if node is not None and (ask.url not in required or "reviewed" in node):
+                read.nodes[ask.url] = node
+                continue
         live.append(ask.url)
-    fetch(fx, live, read)
+    fetch(fx, live, read, required)
     if cache is not None:
         ignore = cache.parent / ".gitignore"
         if live and fx.read(ignore) is None:
@@ -235,7 +251,9 @@ def read_prs(fx: Effects, asks: Sequence[Ask], cache: Path | None) -> Read:
 
 
 def tojson(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace("\x7f", "\\u007f")
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":")).replace(
+        "\x7f", "\\u007f"
+    )
 
 
 def text(value: Any) -> str:
@@ -275,11 +293,17 @@ def trim(value: str) -> str:
 
 def login(value: Any) -> str:
     name = alt(value, "")
-    return re.sub(r"\[bot\]$", "", "".join(c.lower() if "A" <= c <= "Z" else c for c in text(name)))
+    return re.sub(
+        r"\[bot\]$",
+        "",
+        "".join(c.lower() if "A" <= c <= "Z" else c for c in text(name)),
+    )
 
 
 def is_type(value: Any, kind: type | tuple[type, ...]) -> bool:
-    return isinstance(value, kind) and not (kind is not bool and isinstance(value, bool))
+    return isinstance(value, kind) and not (
+        kind is not bool and isinstance(value, bool)
+    )
 
 
 def why(pr: Any) -> str:
@@ -287,7 +311,10 @@ def why(pr: Any) -> str:
         return "no pullRequest object"
     r = (alt(dig(pr, ("reviews", "nodes")), []) or [None])[-1]
     c = (alt(dig(pr, ("commits", "nodes")), []) or [None])[-1]
-    x = alt(dig(c, ("commit", "statusCheckRollup", "contexts")), {"totalCount": 0, "nodes": []})
+    x = alt(
+        dig(c, ("commit", "statusCheckRollup", "contexts")),
+        {"totalCount": 0, "nodes": []},
+    )
     s = alt(dig(x, ("nodes",)), [])
     t = pr.get("reviewThreads")
     ks = dig(pr, ("comments", "nodes"))
@@ -296,7 +323,9 @@ def why(pr: Any) -> str:
         return "no review count"
     if not isinstance(dig(c, ("commit",)), dict):
         return "no head commit object"
-    if total > 0 and (alt(dig(r, ("id",)), "") == "" or alt(dig(r, ("state",)), "") == ""):
+    if total > 0 and (
+        alt(dig(r, ("id",)), "") == "" or alt(dig(r, ("state",)), "") == ""
+    ):
         return "a counted review with no id or state"
     if not isinstance(pr.get("mergeable"), str):
         return "no mergeable state"
@@ -345,7 +374,7 @@ def line(pr: dict[str, Any], ask: Ask) -> str:
     r = (alt(dig(pr, ("reviews", "nodes")), []) or [None])[-1]
     c = (alt(dig(pr, ("commits", "nodes")), []) or [None])[-1]
     ks: list[Any] = dig(pr, ("comments", "nodes"))
-    trigger = trim(ask.trigger)
+    trigger = "" if ask.trigger == REQUIRED else trim(ask.trigger)
     reviewer = ask.reviewer or "-"
 
     def own(k: Any) -> bool:
@@ -368,7 +397,10 @@ def line(pr: dict[str, Any], ask: Ask) -> str:
     last = lt if lt is not None else ln if ln is not None else first
     kn = next((k for k in reversed(ks) if not (own(k) or mine(k))), None)
     k = kn if kn is not None else first
-    x = alt(dig(c, ("commit", "statusCheckRollup", "contexts")), {"totalCount": 0, "nodes": []})
+    x = alt(
+        dig(c, ("commit", "statusCheckRollup", "contexts")),
+        {"totalCount": 0, "nodes": []},
+    )
     s: list[Any] = alt(dig(x, ("nodes",)), [])
     threads = dig(pr, ("reviewThreads", "nodes"))
     status = sorted(
@@ -410,7 +442,21 @@ def line(pr: dict[str, Any], ask: Ask) -> str:
         f"{text(alt(dig(last, ('id',)), '-'))} {epoch(dig(last, ('createdAt',)))}"
         f" {login(alt(dig(r, ('author', 'login')), '-'))} {epoch(dig(r, ('submittedAt',)))}"
     )
+    if ask.trigger == REQUIRED:
+        wait = required_wait(pr, reviewer)
     return f"{head}\t{commit} {pending}\t{wait}"
+
+
+def required_wait(pr: dict[str, Any], reviewer: str) -> str:
+    seen = [
+        n
+        for n in alt(dig(pr, ("reviewed", "nodes")), [])
+        if login(dig(n, ("author", "login"))) == reviewer
+        and not (n.get("state") == "COMMENTED" and trim(joined(n.get("body"))) == "")
+        and epoch(n.get("submittedAt")) != "-"
+    ]
+    at = f"{reviewer} {epoch(seen[-1]['submittedAt'])}" if seen else "- -"
+    return f"required:{reviewer} {epoch(pr.get('createdAt'))} {at}"
 
 
 def rows(read: Read, asks: Sequence[Ask]) -> str:

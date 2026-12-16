@@ -30,7 +30,9 @@ class Completed:
 
 
 class Effects(Protocol):
-    def run(self, tool: Tool, args: Sequence[str], cwd: Path | None = None) -> Completed: ...
+    def run(
+        self, tool: Tool, args: Sequence[str], cwd: Path | None = None
+    ) -> Completed: ...
 
     def read(self, path: Path) -> str | None: ...
 
@@ -46,14 +48,20 @@ class Effects(Protocol):
 
 
 class RealEffects:
-    def run(self, tool: Tool, args: Sequence[str], cwd: Path | None = None) -> Completed:
+    def run(
+        self, tool: Tool, args: Sequence[str], cwd: Path | None = None
+    ) -> Completed:
         if tool not in get_args(Tool):
-            raise ValueError(f"effects: the core runs only {', '.join(get_args(Tool))}, not {tool}")
+            raise ValueError(
+                f"effects: the core runs only {', '.join(get_args(Tool))}, not {tool}"
+            )
         if tool == "gh" and list(args[:2]) != ["api", "graphql"]:
             raise ValueError(
                 f"effects: the core runs gh only as gh api graphql, not gh {' '.join(args)}"
             )
-        done = subprocess.run([tool, *args], cwd=cwd, capture_output=True, text=True, check=False)
+        done = subprocess.run(
+            [tool, *args], cwd=cwd, capture_output=True, text=True, check=False
+        )
         return Completed(done.returncode, done.stdout, done.stderr)
 
     def read(self, path: Path) -> str | None:
@@ -99,7 +107,9 @@ class RealEffects:
             return Completed(0, "", "")
         why = doc.get("error") if isinstance(doc, dict) else None
         known = isinstance(why, str) and SLACK_ERROR.fullmatch(why) and token not in why
-        return Completed(1, "", f"Slack answered {why}" if known else "Slack answered not ok")
+        return Completed(
+            1, "", f"Slack answered {why}" if known else "Slack answered not ok"
+        )
 
     def slack_ready(self, instance: Path) -> bool:
         return bool(os.environ.get(SLACK_ENV) or self._slack_token(instance))
@@ -125,7 +135,9 @@ class Recording:
     inner: Effects
     tape: list[Call] = field(default_factory=list)
 
-    def run(self, tool: Tool, args: Sequence[str], cwd: Path | None = None) -> Completed:
+    def run(
+        self, tool: Tool, args: Sequence[str], cwd: Path | None = None
+    ) -> Completed:
         done = self.inner.run(tool, args, cwd)
         self.tape.append(Call("run", (tool, str(cwd or ""), *args), done))
         return done
@@ -160,7 +172,9 @@ class Recording:
 
     def slack_ready(self, instance: Path) -> bool:
         ready = self.inner.slack_ready(instance)
-        self.tape.append(Call("slack_ready", (str(instance),), "yes" if ready else "no"))
+        self.tape.append(
+            Call("slack_ready", (str(instance),), "yes" if ready else "no")
+        )
         return ready
 
 
@@ -178,7 +192,9 @@ class Replay:
             raise ReplayMismatch(f"no call left on the tape for {op} {args}")
         call = self.tape[self.at]
         if (call.op, call.args) != (op, args):
-            raise ReplayMismatch(f"call {self.at}: tape has {call.op} {call.args}, got {op} {args}")
+            raise ReplayMismatch(
+                f"call {self.at}: tape has {call.op} {call.args}, got {op} {args}"
+            )
         self.at += 1
         return call
 
@@ -186,16 +202,22 @@ class Replay:
     def done(self) -> bool:
         return self.at == len(self.tape)
 
-    def run(self, tool: Tool, args: Sequence[str], cwd: Path | None = None) -> Completed:
+    def run(
+        self, tool: Tool, args: Sequence[str], cwd: Path | None = None
+    ) -> Completed:
         result = self._next("run", (tool, str(cwd or ""), *args)).result
         if not isinstance(result, Completed):
-            raise ReplayMismatch(f"call {self.at - 1}: a run holds no completed process")
+            raise ReplayMismatch(
+                f"call {self.at - 1}: a run holds no completed process"
+            )
         return result
 
     def read(self, path: Path) -> str | None:
         result = self._next("read", (str(path),)).result
         if isinstance(result, Completed):
-            raise ReplayMismatch(f"call {self.at - 1}: a read holds a completed process")
+            raise ReplayMismatch(
+                f"call {self.at - 1}: a read holds a completed process"
+            )
         return result
 
     def append(self, path: Path, build: Callable[[str], str]) -> None:
@@ -218,7 +240,9 @@ class Replay:
     def slack(self, instance: Path, channel: str, text: str) -> Completed:
         result = self._next("slack", (str(instance), channel, text)).result
         if not isinstance(result, Completed):
-            raise ReplayMismatch(f"call {self.at - 1}: a Slack post holds no completed call")
+            raise ReplayMismatch(
+                f"call {self.at - 1}: a Slack post holds no completed call"
+            )
         return result
 
     def slack_ready(self, instance: Path) -> bool:

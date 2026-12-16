@@ -34,11 +34,15 @@ def main(argv: Sequence[str]) -> int:
         opts |= more
     now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     batched = shadowed and "batch" in opts
-    if batched and (not opts.keys() >= {"script", "log-dir"} or opts["batch"] not in VERBS):
+    if batched and (
+        not opts.keys() >= {"script", "log-dir"} or opts["batch"] not in VERBS
+    ):
         print(USAGE, file=sys.stderr)
         return 2
     if not batched and (
-        not rest or rest[0].startswith("-") or (shadowed and not opts.keys() >= SHADOW_OPTIONS)
+        not rest
+        or rest[0].startswith("-")
+        or (shadowed and not opts.keys() >= SHADOW_OPTIONS)
     ):
         print(USAGE, file=sys.stderr)
         return 2

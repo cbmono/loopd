@@ -35,7 +35,9 @@ def clip(text: str) -> str:
 
 def input_hash(args: Sequence[str], stdin: str, tape: Sequence[Call]) -> str:
     files = [[call.args[0], call.result] for call in tape if call.op == "read"]
-    payload = json.dumps({"argv": list(args), "stdin": stdin, "files": files}, sort_keys=True)
+    payload = json.dumps(
+        {"argv": list(args), "stdin": stdin, "files": files}, sort_keys=True
+    )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
@@ -62,7 +64,9 @@ class Outcome:
     core: Result
 
 
-def record(fx: Effects, log_dir: Path, verb: str, now: str, outcomes: Sequence[Outcome]) -> None:
+def record(
+    fx: Effects, log_dir: Path, verb: str, now: str, outcomes: Sequence[Outcome]
+) -> None:
     def lines(old: str) -> str:
         runs, div = counts(old, verb)
         out = [] if old.endswith("\n") or not old else [""]

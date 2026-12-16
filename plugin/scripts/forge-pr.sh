@@ -3,6 +3,7 @@
 # The bash twin of `plugin/core forge lines`: reads each PR with its own `gh api graphql` call,
 # paging status contexts and review threads 100 at a time (PR_PAGES at most), and prints one
 # `<url>\t<pr line>` per PR, or `<url>\tCAUSE\t<why>` and stops at the first it cannot read.
+# <trigger> `required` (a `requiredReviewers` login) times the wait from the PR's createdAt instead.
 # <reviewer>, <trigger> and <own ids> are tick-delta.sh's TICK_DELTA_REVIEWER, _TRIGGER and _OWN.
 # Exit 0 · 2 usage. Called by tick-delta.sh, through the core.forge shim. Tests: tests/forge.test.sh.
 set -uo pipefail
@@ -19,6 +20,7 @@ PR_QUERY='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pull
   reviewThreads(first:100){totalCount pageInfo{hasNextPage endCursor} nodes{isResolved}}
   comments(last:20){nodes{id databaseId author{login __typename} body createdAt}}
   commits(last:1){nodes{commit{committedDate statusCheckRollup{contexts(first:100){'"$CTX_NODES"'}}}}}}}}'
+REVIEWED='state createdAt reviewed:reviews(last:100){nodes{state submittedAt body author{login}}}'
 CTX_PAGE='query($o:String!,$r:String!,$n:Int!,$c:String!){repository(owner:$o,name:$r){pullRequest(number:$n){
   headRefOid commits(last:1){nodes{commit{statusCheckRollup{contexts(first:100,after:$c){'"$CTX_NODES"'}}}}}}}}'
 THR_PAGE='query($o:String!,$r:String!,$n:Int!,$c:String!){repository(owner:$o,name:$r){pullRequest(number:$n){
@@ -34,7 +36,8 @@ def own($tg; $rl): $tg != "" and type == "object" and (.body | type) == "string"
 | ($p.commits.nodes // [] | last) as $c
 | ($p.comments.nodes | if type == "array" then . else [] end) as $ks
 | ($ENV.TICK_DELTA_OWN // "" | split(" ") | map(select(. != ""))) as $ids
-| ($ENV.TICK_DELTA_TRIGGER // "" | trim) as $tg
+| ($ENV.TICK_DELTA_TRIGGER == "required") as $rq
+| (if $rq then "" else $ENV.TICK_DELTA_TRIGGER // "" | trim end) as $tg
 | ([$ks[] | select(own($tg; $ENV.TICK_DELTA_REVIEWER // "-"))] | last) as $lt
 | ([$ks[] | select(mine($ids) | not)] | last) as $ln
 | (if $lt != null then $lt elif $ln != null then $ln elif ($ks | length) >= 20 then $ks[0] else null end) as $l
@@ -76,7 +79,11 @@ def own($tg; $rl): $tg != "" and type == "object" and (.body | type) == "string"
                           else [.context, .state, .description] end] | sort | tojson)"] | join(" ")
        + "\t\($c.commit.committedDate // "-") \([$s[] | select(.isRequired == true and
            (if .__typename == "CheckRun" then .status != "COMPLETED" else .state == "PENDING" or .state == "EXPECTED" end))] | length)"
-       + "\t\($l.id // "-") \($l.createdAt | ep) \($r.author.login // "-" | ascii_downcase | sub("\\[bot\\]$"; "")) \($r.submittedAt | ep)"
+       + "\t" + (if $rq then $ENV.TICK_DELTA_REVIEWER as $rl
+           | ([$p.reviewed.nodes // [] | .[] | select((.author.login // "" | ascii_downcase | sub("\\[bot\\]$"; "")) == $rl
+                and (.state != "COMMENTED" or (.body // "" | trim) != "") and (.submittedAt | ep) != "-")] | last) as $v
+           | "required:\($rl) \($p.createdAt | ep) \(if $v then "\($rl) \($v.submittedAt | ep)" else "- -" end)"
+         else "\($l.id // "-") \($l.createdAt | ep) \($r.author.login // "-" | ascii_downcase | sub("\\[bot\\]$"; "")) \($r.submittedAt | ep)" end)
   end'
 
 pr_pages() { # <PAGED JSON> -> the PR_JQ line over every page, or why the read stopped (exit 1)
@@ -112,8 +119,9 @@ while [ $# -gt 0 ]; do
   case "$num" in ''|*[!0-9]*) stop "bad PR URL $u" ;; esac
   # GraphQL, not `gh pr view`: its statusCheckRollup drops a commit status's description,
   # the only field that tells a rate-limited reviewer's SUCCESS from a completed review.
+  q="$PR_QUERY"; [ "$TICK_DELTA_TRIGGER" != required ] || q="${PR_QUERY/state/$REVIEWED}"
   line="$(gh api graphql --hostname "$host" -f o="$owner" -f r="$repo" -F n="$num" \
-          -f query="$PR_QUERY" --jq "$PR_JQ" 2>"$PERR")" \
+          -f query="$q" --jq "$PR_JQ" 2>"$PERR")" \
     || stop "gh PR query failed for $u: $(head -n1 "$PERR")"
   case "$line" in *$'\n'*) stop "gh PR query for $u answered more than one line" ;; esac
   case "$line" in PAGED$'\t'*) line="$(pr_pages "${line#PAGED$'\t'}")" || stop "gh PR query for $u: $line" ;; esac

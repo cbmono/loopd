@@ -150,7 +150,9 @@ def heading(lines: Sequence[str], idx: int) -> str | None:
 
 
 def excerpt(text: str) -> str:
-    raw = bytes(b if 0x20 <= b <= 0x7E else 0x2E for b in text.encode("utf-8")).decode("ascii")
+    raw = bytes(b if 0x20 <= b <= 0x7E else 0x2E for b in text.encode("utf-8")).decode(
+        "ascii"
+    )
     return raw[:57] + "..." if len(raw) > 60 else raw
 
 
@@ -195,7 +197,14 @@ def tally(head: str | None, chk: int, crs: int, ambig: int) -> tuple[str, ...]:
         return ("nottallied", excerpt(head))
     claim_chk, claim_crs = int(hit.group(1)), int(hit.group(2))
     if (claim_chk, claim_crs) != (chk, crs):
-        return ("mismatch", str(claim_chk), str(claim_crs), str(chk), str(crs), str(ambig))
+        return (
+            "mismatch",
+            str(claim_chk),
+            str(claim_crs),
+            str(chk),
+            str(crs),
+            str(ambig),
+        )
     rest = head[hit.end() :]
     if claim_crs > 0 and not re.search(r"[0-9A-Za-z]", rest):
         return ("unexplained", str(claim_crs), excerpt(head))
@@ -222,7 +231,10 @@ def tally_line(body: str) -> tuple[int, str]:
             )
         case "noheading":
             return 1, "criteria: unknown (no heading over the criteria table)\n"
-    return 1, f"criteria: unknown (no N {CHK} / M {CRS} tally on the criteria heading)\n"
+    return (
+        1,
+        f"criteria: unknown (no N {CHK} / M {CRS} tally on the criteria heading)\n",
+    )
 
 
 def owners(text: str) -> list[str]:
@@ -237,7 +249,9 @@ def owners(text: str) -> list[str]:
             if max(len(hit.group("lo")), len(hit.group("hi") or "")) > 3:
                 raise Unreadable(f"{hit.group(0)} is not a slice number")
             if hi < lo or hi - lo >= MAX_RANGE:
-                raise Unreadable(f"{hit.group(0)} is reversed or spans {MAX_RANGE} or more")
+                raise Unreadable(
+                    f"{hit.group(0)} is reversed or spans {MAX_RANGE} or more"
+                )
             found = [f"slice {n}" for n in range(lo, hi + 1)]
         else:
             found = [f"#{int(hit.group('pr'))}"]
@@ -264,23 +278,31 @@ class Sibling:
 
 
 def siblings(fx: Effects, task: Path) -> list[Sibling] | None:
-    done = fx.run("git", ["-C", str(task.parent), "ls-files", "-co", "--exclude-standard", "-z"])
+    done = fx.run(
+        "git", ["-C", str(task.parent), "ls-files", "-co", "--exclude-standard", "-z"]
+    )
     if done.code != 0:
         return None
     out: list[Sibling] = []
-    for name in sorted(n for n in done.out.split("\0") if n.endswith(".md") and "/" not in n):
+    for name in sorted(
+        n for n in done.out.split("\0") if n.endswith(".md") and "/" not in n
+    ):
         if name == task.name:
             continue
         doc = state.parse(fx.read(task.parent / name) or "")
         got = {
-            k: doc.fields[k].raw for k in ("status", "title", "original_request") if k in doc.fields
+            k: doc.fields[k].raw
+            for k in ("status", "title", "original_request")
+            if k in doc.fields
         }
         status = (got.pop("status", "").split() or [""])[0].strip("\"'")
         out.append(Sibling(name, status, " ".join(got.values())))
     return out
 
 
-def verdict(owner: str, parent: str, tasks: Sequence[Sibling], merged: Sequence[int]) -> str:
+def verdict(
+    owner: str, parent: str, tasks: Sequence[Sibling], merged: Sequence[int]
+) -> str:
     if owner.startswith("#") and int(owner[1:]) in merged:
         return "found"
     for t in tasks:
@@ -310,7 +332,8 @@ def read_bodies(fx: Effects, urls: Sequence[str]) -> tuple[list[tuple[str, str]]
     bodies: list[tuple[str, str]] = []
     for host, group in hosts.items():
         query = " ".join(
-            f"p{i}:" + forge.repo(*forge.parts(u)[1:], QUERY) for i, u in enumerate(group)
+            f"p{i}:" + forge.repo(*forge.parts(u)[1:], QUERY)
+            for i, u in enumerate(group)
         )
         data, err = forge.graphql(fx, host, "query{" + query + "}")
         if data is None:
@@ -336,7 +359,9 @@ def run(fx: Effects, args: Sequence[str]) -> tuple[int, str]:
     if text is None or parent is None:
         return unknown(f"cannot read the task document {task}")
     pr = state.parse(text).fields.get("pr")
-    urls = list(dict.fromkeys(forge.URL.findall("\n".join((pr.raw, *pr.tail))) if pr else []))
+    urls = list(
+        dict.fromkeys(forge.URL.findall("\n".join((pr.raw, *pr.tail))) if pr else [])
+    )
     links = [f"https://{h}/{o}/{r}/pull/{n}" for h, o, r, n in urls]
     if not links:
         return unknown("no pull request URL in pr:")
@@ -361,7 +386,8 @@ def run(fx: Effects, args: Sequence[str]) -> tuple[int, str]:
             return unknown(f"{err} in {url}")
         for row in table.rows:
             key = (
-                " ".join(row.criterion.split()).casefold() or " ".join(row.rest.split()).casefold()
+                " ".join(row.criterion.split()).casefold()
+                or " ".join(row.rest.split()).casefold()
             )
             if row.mark == "chk":
                 done.add(key)

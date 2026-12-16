@@ -6,7 +6,7 @@
 #   Usage: build-awaiting.sh [--instance DIR] [--out FILE]
 #                            [--trailer <task-path>=<sentence>]...
 #                            [--merge   <task-path>=<pr markdown link>]...
-#                            [--held    <task-path>=<session-live|hand-off|session-unknown|review-unread|base-open|base-not-default> <pr markdown link>]...
+#                            [--held    <task-path>=<session-live|hand-off|session-unknown|review-unread|review-missing|base-open|base-not-default> <pr markdown link>]...
 #                            [--note    <task-path>=<one line under that task's merge or held row>]...
 #                            [--facts   <task-path>=<verified-facts.sh verdict>]...
 #                            [--carry [--touched <task-path or project.md>]... [--drop-merged <task-path>]...]
@@ -131,7 +131,7 @@ while [ $# -gt 0 ]; do
                 case "$2" in *=*) ;; *) usage ;; esac
                 merge_paths+=("${2%%=*}");   merge_links+=("${2#*=}");   shift 2 ;;
     --held)     [ $# -ge 2 ] || usage
-                case "${2#*=}" in session-live\ ?*|hand-off\ ?*|session-unknown\ ?*|review-unread\ ?*|base-open\ ?*|base-not-default\ ?*) ;; *) usage ;; esac
+                case "${2#*=}" in session-live\ ?*|hand-off\ ?*|session-unknown\ ?*|review-unread\ ?*|review-missing\ ?*|base-open\ ?*|base-not-default\ ?*) ;; *) usage ;; esac
                 hold_paths+=("${2%%=*}");    hold_vals+=("${2#*=}");     shift 2 ;;
     --note)     [ $# -ge 2 ] || usage
                 case "$2" in *=?*) ;; *) usage ;; esac
@@ -488,6 +488,7 @@ merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the �
     session-live) why="$WHY_LIVE"; cur_opt=2 ;;
     hand-off) why="$WHY_HANDOFF"; cur_opt=1 ;;
     review-unread) why="review state unread twice in a row (step4-hold.sh bound) — read it, then re-run step 4" ;;
+    review-missing) why="a required review is missing — the note names the reviewer" ;;
     base-open) why="stack in progress — waits for the lower PR" ;;
     base-not-default) why="base is not the default branch — retarget and rebase first" ;;
     *) why="$WHY_UNKNOWN"; cur_opt=2 ;;

@@ -68,19 +68,24 @@ def read(fx: Effects, instance: Path, repo: str, num: str, channel: str) -> Pull
         viewer = dig(data, ("viewer", "login"))
         nodes = dig(pr, ("comments", "nodes"))
         head = [dig(pr, (key,)) for key in ("id", "url", "title", "state")]
-        if not isinstance(nodes, list) or not all(isinstance(v, str) for v in [viewer, *head]):
+        if not isinstance(nodes, list) or not all(
+            isinstance(v, str) for v in [viewer, *head]
+        ):
             return None
         trusted = trusted or {*authors(fx, instance), viewer.translate(config.LOWER)}
         for node in nodes:
             body, at, who = (
-                dig(node, path) for path in (("body",), ("createdAt",), ("author", "login"))
+                dig(node, path)
+                for path in (("body",), ("createdAt",), ("author", "login"))
             )
             kind = kinds.get(body.strip()) if isinstance(body, str) else None
             known = isinstance(who, str) and who.translate(config.LOWER) in trusted
             if kind and known and isinstance(at, str) and STAMP.fullmatch(at):
                 marks.append((at, kind))
         if dig(pr, ("comments", "pageInfo", "hasNextPage")) is not True:
-            ready = "closed" if head[3] != "OPEN" else "draft" if pr.get("isDraft") else ""
+            ready = (
+                "closed" if head[3] != "OPEN" else "draft" if pr.get("isDraft") else ""
+            )
             return Pull(head[0], head[1], head[2], ready, tuple(marks))
         end = dig(pr, ("comments", "pageInfo", "endCursor"))
         if not isinstance(end, str):
@@ -132,7 +137,10 @@ def run(fx: Effects, instance: Path, args: Sequence[str]) -> tuple[int, str]:
     if kind == "asked":
         return (0, f"asked\t{epoch}\n" if mode == "state" else "already\n")
     if mode == "state":
-        return (0, "answered\n" if done else f"owed\t{epoch}\n" if epoch else f"{kind}\n")
+        return (
+            0,
+            "answered\n" if done else f"owed\t{epoch}\n" if epoch else f"{kind}\n",
+        )
     if done:
         url = add(fx, pull, ASKED.format(channel))
         return (0, f"answered\t{url}\n") if url else (2, "")

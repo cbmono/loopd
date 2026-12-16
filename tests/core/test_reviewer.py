@@ -327,3 +327,53 @@ def test_a_wrapper_carries_the_flag_and_the_list(tmp_path: Path) -> None:
 )
 def test_a_malformed_list_is_unknown(tmp_path: Path, value: object) -> None:
     assert entry(tmp_path, value) == (2, "")
+
+
+NEED = {"requiredReviewers": ["Example-User-008", "example-bot[BOT]"]}
+ROWS = "required\texample-user-008\t-\nrequired\texample-bot\t-\n"
+
+
+def test_required_is_tracked_only_and_prints_a_row_per_login(tmp_path: Path) -> None:
+    assert config.files(RealEffects(), "requiredReviewers") == (
+        ("tracked", "instance.config.json"),
+    )
+    bundle(tmp_path, NEED)
+    assert ask(tmp_path, REPO) == (0, ROWS)
+    assert ask(tmp_path, "--required", REPO) == (0, "example-user-008\nexample-bot\n")
+    assert ask(tmp_path, "--required") == (0, "example-user-008\tuser\nexample-bot\tapp\n")
+    assert ask(tmp_path, "--configured", REPO) == (1, "")
+    assert ask(bundle(tmp_path, {}, NEED), "--required", REPO) == (1, "")
+
+
+@pytest.mark.parametrize("value", [ENTRY, "qa", [ENTRY], {"reviewers": [ENTRY]}])
+def test_a_repo_entry_shadows_required(tmp_path: Path, value: object) -> None:
+    bundle(tmp_path, {**NEED, "reviewers": {REPO: value}})
+    assert ask(tmp_path, "--required", REPO) == (1, "")
+    assert ask(tmp_path, REPO) == ask(tmp_path, "--configured", REPO)
+
+
+@pytest.mark.parametrize("flag", [True, False])
+def test_a_flag_only_entry_and_the_until_date_do_not_shadow_required(
+    tmp_path: Path, flag: bool
+) -> None:
+    bundle(tmp_path, {**NEED, "reviewers": {REPO: {"coderabbit": flag}}})
+    assert ask(tmp_path, REPO) == (0, ROWS)
+    bundle(tmp_path, {**NEED, "coderabbitUntil": "2020-01-01"})
+    assert ask(tmp_path, REPO) == (0, ROWS)
+
+
+@pytest.mark.parametrize("value", ["x", {}, [1], [""], ["a b"], ["a", "A[bot]"], [["a"]]])
+def test_a_malformed_required_is_two_everywhere(tmp_path: Path, value: object) -> None:
+    bundle(tmp_path, {"requiredReviewers": value})
+    assert ask(tmp_path, "--required", REPO) == (2, "")
+    assert ask(tmp_path, "--required") == (2, "")
+    assert ask(tmp_path, REPO) == (2, "")
+
+
+def test_required_absent_null_or_empty_is_one_and_a_broken_entry_two(tmp_path: Path) -> None:
+    for doc in ({}, {"requiredReviewers": None}, {"requiredReviewers": []}):
+        assert ask(bundle(tmp_path, doc), "--required", REPO) == (1, "")
+    broken = {**NEED, "reviewers": {REPO: {"login": "x"}}}
+    assert ask(bundle(tmp_path, broken), "--required", REPO) == (2, "")
+    assert ask(tmp_path, "--required", REPO, REPO) == (4, "")
+    assert ask(tmp_path, "--required", "--configured", REPO) == (4, "")

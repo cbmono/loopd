@@ -125,6 +125,8 @@
 #                           (`own` ones too), else the newest not `own`; the id names it: a wait
 #                           ending with time alone is a DELTA once per crossing.
 #                           Read from the `pr` request; `record` keeps the first read's lines.
+#                           A `requiredReviewers` login waits from the PR's createdAt and prints
+#                           `required:<login>` as the id, with no review of it at any head.
 #                           TICK_DELTA_NOW (epoch) overrides the clock. Step 4's review-next.sh decides.
 #   web queue               not a line: an unconsumed web-board entry (web-queue.sh pending)
 #                           is an immediate DELTA, because the queue is gitignored and moves
@@ -817,13 +819,21 @@ own_ids() { # <pr url> -> the ids `own` recorded on it, space-separated; nothing
   printf '%s' "${ids# }"
 }
 WCACHE=$'\n'; WAITM=""; WMODES=$'\n'
-wait_login() { # <owner>/<repo> -> WROWS (`<login>\t<trigger>\t<waitMinutes>` per configured reviewer, `-\t\t` for none or `qa`; a `slack:#<channel>` trigger as slack-trigger.sh's marker comment), WLOGIN and WTRIG its first, WMODE all|first; 1 unreadable
+wait_login() { # <owner>/<repo> -> WROWS (`<login>\t<trigger>\t<waitMinutes>` per configured reviewer, `-\t\t` for none or `qa`; a `slack:#<channel>` trigger as slack-trigger.sh's marker comment), `<login>\trequired\t` per requiredReviewers login), WLOGIN and WTRIG its first, WMODE all|first; 1 unreadable
   local k l rc m
   k="$(printf '%s' "$1" | tr 'A-Z' 'a-z')"
   case "$WCACHE" in *$'\n'"$k"$'\t'*) l="${WCACHE#*$'\n'"$k"$'\t'}"; l="${l%%$'\n'*}" ;;
     *)
-      l=-$'\t'$'\t'
-      if grep -qs '"reviewers"' "$inst/instance.config.json"; then
+      l=-$'\t'$'\t'; rc=1
+      if grep -qs '"requiredReviewers"' "$inst/instance.config.json"; then
+        l="$(bash "$RESOLVE_REVIEWER" --instance "$inst" --required "$1" 2>"$PERR")"; rc=$?
+        case $rc in
+          0) l="$(printf '%s\n' "$l" | awk '{ printf "%s%s\trequired\t", (n++ ? "\036" : ""), $1 }')" ;;
+          1) l=-$'\t'$'\t' ;;
+          *) cause "resolve-reviewer.sh exit $rc for $1: $(head -n1 "$PERR")"; return 1 ;;
+        esac
+      fi
+      if [ "$rc" = 1 ] && grep -qs '"reviewers"' "$inst/instance.config.json"; then
         l="$(bash "$SHIM" --instance "$inst" --script scripts/tick-delta.sh reviewer --configured "$1" -- \
                bash "$RESOLVE_REVIEWER" --instance "$inst" --configured "$1" 2>"$PERR")"; rc=$?
         case $rc in
@@ -839,6 +849,7 @@ wait_login() { # <owner>/<repo> -> WROWS (`<login>\t<trigger>\t<waitMinutes>` pe
   WROWS="$(printf '%s' "$l" | tr '\036' '\n')"
   IFS=$'\t' read -r WLOGIN WTRIG _ <<<"$WROWS"
   WMODE=all
+  [ "$WTRIG" != required ] || return 0
   case "$l" in *$'\036'*)
     case "$WMODES" in *$'\n'"$k="*) m="${WMODES#*$'\n'"$k="}"; WMODE="${m%%$'\n'*}" ;;
       *) WMODE="$(bash "$RESOLVE_REVIEWER" --instance "$inst" --mode "$1" 2>"$PERR")" \
@@ -850,7 +861,10 @@ wait_login() { # <owner>/<repo> -> WROWS (`<login>\t<trigger>\t<waitMinutes>` pe
 wait_expired() { # <url> <login> "<comment id> <comment epoch> <review login> <review epoch>" [<wait minutes>] -> appends to $wout
   local cid cat rl rat now w="${4:-}"
   read -r cid cat rl rat <<<"$3"
-  case "$cat" in ''|*[!0-9]*) return 0 ;; esac
+  case "$cat" in ''|*[!0-9]*)
+    case "$cid" in required:*) cause "gh PR query for $1 answered no createdAt"; return 1 ;; esac
+    return 0 ;;
+  esac
   case "$rat" in ''|*[!0-9]*) ;; *) [ "$rl" = "$2" ] && [ "$rat" -gt "$cat" ] && return 0 ;; esac
   if [ -z "$w" ] && [ -z "$WAITM" ]; then
     WAITM="$(bash "$REVIEW_CONFIG" --instance "$inst" reviewerWaitMinutes 2>"$PERR")" \

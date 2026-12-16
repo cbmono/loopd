@@ -21,7 +21,9 @@ ABSENT = 4
 
 TYPES: dict[str, type] = {"object": dict, "array": list, "string": str, "integer": int}
 HEAD = re.compile(r"\S+ \*\*[a-z]+\*\* — \[(?:\\.|[^\]\\])*\]\([^)\s]*\) · ")
-WARNED = re.compile(r"^  > warning: |recommend(?:ed)?: (wait|don.?t|do not)", re.I | re.M)
+WARNED = re.compile(
+    r"^  > warning: |recommend(?:ed)?: (wait|don.?t|do not)", re.I | re.M
+)
 MARKED = re.compile(
     r"^(unverified|stale|no design yet) |(?<![^\W\d_])wait(?![^\W\d_])", re.I | re.M
 )
@@ -75,7 +77,8 @@ class Row:
 def check(value: object, schema: Mapping[str, object], where: str) -> list[str]:
     kind = schema.get("type")
     if isinstance(kind, str) and (
-        not isinstance(value, TYPES[kind]) or (kind == "integer" and isinstance(value, bool))
+        not isinstance(value, TYPES[kind])
+        or (kind == "integer" and isinstance(value, bool))
     ):
         return [f"{where} is not of type {kind}"]
     errors: list[str] = []
@@ -114,11 +117,17 @@ def text_of(raw: Mapping[str, object], key: str) -> str | None:
 
 def names(raw: Mapping[str, object], key: str) -> tuple[str, ...]:
     value = raw.get(key)
-    return tuple(v for v in value if isinstance(v, str)) if isinstance(value, list) else ()
+    return (
+        tuple(v for v in value if isinstance(v, str)) if isinstance(value, list) else ()
+    )
 
 
 def handoff_of(raw: object) -> Handoff | None:
-    if not isinstance(raw, dict) or not text_of(raw, "sentence") or not text_of(raw, "text"):
+    if (
+        not isinstance(raw, dict)
+        or not text_of(raw, "sentence")
+        or not text_of(raw, "text")
+    ):
         return None
     return Handoff(
         sentence=text_of(raw, "sentence") or "",
@@ -241,7 +250,9 @@ def linked(h: Handoff, text: str) -> str:
             urls = [u for u in h.prs if (p := PULL.fullmatch(u)) and p[2] == number]
             found = PULL.fullmatch(urls[0]) if len(urls) == 1 else None
             if found:
-                out.append(("PR " if m["pr"] else "") + f"[{found[1]}#{number}]({urls[0]})")
+                out.append(
+                    ("PR " if m["pr"] else "") + f"[{found[1]}#{number}]({urls[0]})"
+                )
             else:
                 out.append(escape(m[0]))
         elif m["run"]:
@@ -277,7 +288,9 @@ def body(row: Row, verbs: Collection[str]) -> str:
 def lines_of(row: Row, verbs: Collection[str]) -> list[str]:
     reply = f" `{row.reply}`" if row.reply and not row.optional else ""
     note = None if row.verb in FOLDED else row.note
-    return [f"- #{row.id} {body(row, verbs)}{reply}"] + [x for x in (row.command, note) if x]
+    return [f"- #{row.id} {body(row, verbs)}{reply}"] + [
+        x for x in (row.command, note) if x
+    ]
 
 
 def render(rows: Sequence[Row], verbs: Collection[str]) -> tuple[int, str]:

@@ -204,6 +204,26 @@ if "$S/loopd-python" --no-write >/dev/null 2>&1; then
   prk "$(cm TS owner 0 '<!-- loopd:slack-trigger #pr-reviews -->')" "$(cm TX owner 5 'slack:#pr-reviews')"
   at 9; ok "a slack: trigger waits from slack-trigger.sh's marker: not yet at minute 9" "$(waits)" ""
   at 11; ok "…expired at minute 11, from the marker and no other comment" "$(waits)" "wait-expired $URL TS;"
+
+  echo "== requiredReviewers: one clock from the PR's createdAt =="
+  rq() { printf '{ "requiredReviewers": ["%s"], "core": {"forge": "%s"} }\n' "$1" "$2" > "$B/instance.config.json"; }
+  opened() { # <created minutes> [review login] [review minutes] [body]
+    pr OPEN C1 200
+    jq -c --arg c "$(iso "$1")" --arg l "${2:-}" --arg t "$(iso "${3:-0}")" --arg b "${4-Looks fine.}" '.data.repository.pullRequest |= (.createdAt = $c
+      | .reviewed.nodes = (if $l == "" then [] else [{state: "COMMENTED", submittedAt: $t, body: $b, author: {login: $l}}] end))' "$GHDIR/pr" > "$GHDIR/pr.t" && mv "$GHDIR/pr.t" "$GHDIR/pr"
+  }
+  rq Dave-Bot off; opened 0
+  at 59; ok "inside reviewerWaitMinutes of createdAt: no line" "$(waits)" ""
+  at 60; ok "at the crossing: one line naming the login" "$(waits)" "wait-expired $URL required:dave-bot;"
+  at 30; fresh; run digest >/dev/null; run record >/dev/null; at 61; fresh; ok "…the crossing is a DELTA" "$(rc check)" 1
+  fresh; run digest >/dev/null; run record >/dev/null; at 500; fresh; ok "…once: IDLE after the record" "$(rc check)" 0
+  opened 0 coderabbitai 5; ok "another login's review does not stop it" "$(waits)" "wait-expired $URL required:dave-bot;"
+  opened 0 'dave-bot[bot]' 5 ""; ok "…nor an empty COMMENTED object of its own" "$(waits)" "wait-expired $URL required:dave-bot;"
+  opened 0 'dave-bot[bot]' 5; ok "its own review does" "$(waits)" ""
+  cp "$GHDIR/pr" "$TMP/reviewed"; opened 0
+  jq -c 'del(.data.repository.pullRequest.createdAt)' "$GHDIR/pr" > "$GHDIR/pr.t" && mv "$GHDIR/pr.t" "$GHDIR/pr"; fresh
+  ok "no createdAt is exit 2, never silence" "$(rc check)" 2
+  printf '{ "requiredReviewers": "x" }\n' > "$B/instance.config.json"; fresh; ok "a malformed key is exit 2" "$(rc check)" 2
   cfg '{ "login": "dave-bot", "trigger": "@dave-bot review" }'
 elif [ -n "${GITHUB_ACTIONS:-}" ]; then printf '  FAIL  a reviewers list: no Python 3.15 — required in CI\n'; fail=$((fail+1))
 else printf '  SKIP  a reviewers list: no Python 3.15 or newer\n'; fi

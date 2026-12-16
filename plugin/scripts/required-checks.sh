@@ -38,6 +38,8 @@
 # `review-next.sh --clear` may still clear the review half: after the last round, or with
 # qaRounds 0 (AUTONOMY.md -> "Merge after the last round"). No project mode is resolved here;
 # the hook's merge-permit.sh is what limits those merges to `yolo`.
+# Where `requiredReviewers` applies, `review-next.sh --clear` alone answers the review half: exit 1
+# while one is missing or blocking, and no other reviewer's clearance is asked, a vendor-owned check's included.
 #
 # TWO SOURCES, IN ORDER
 #
@@ -476,7 +478,8 @@ past_last() { # <exit code of the sibling> — 0 where review-next.sh --clear cl
   local path nrc
   case "$1" in 1|3|4|5|8) ;; *) return 1 ;; esac
   if path="$("$NEXT" "$pr_num" --repo "$nwo" --head "$head_sha" --clear 2>>"$clearance_err")"; then
-    echo "note: no review at head $head_sha, cleared by review-next.sh --clear ($path)" >&2
+    [ "$path" = required-head ] \
+      || echo "note: no review at head $head_sha, cleared by review-next.sh --clear ($path)" >&2
     return 0
   else nrc=$?; fi
   if [ "$nrc" -eq 2 ]; then
@@ -533,7 +536,20 @@ refuse_clearance() { # <the whole first clause> <exit code of the sibling>
   exit 1
 }
 
-if [ -n "$reviewer_checks" ]; then
+if needed="$("$(dirname "${BASH_SOURCE[0]:-$0}")/resolve-reviewer.sh" --required "$nwo" 2>"$clearance_err")"; then nrc=0; else nrc=$?; fi
+if [ "$nrc" -eq 127 ] && ! grep -qs '"requiredReviewers"' "${CLAUDE_PROJECT_DIR:-$PWD}/instance.config.json"; then nrc=1; fi
+case "$nrc" in 0|1) ;; *)
+  echo "error: whether a required reviewer applies to $nwo is unreadable (resolve-reviewer.sh exit $nrc) — refusing:" >&2
+  sed 's/^/        /' "$clearance_err" >&2
+  exit 2 ;;
+esac
+if [ "$nrc" -eq 0 ]; then
+  if past_last 3; then :; else
+    echo "refuse: PR $pr is not cleared by its required reviewers ($(printf '%s' "$needed" | tr '\n' ' ')):" >&2
+    sed 's/^/        /' "$clearance_err" >&2
+    exit 1
+  fi
+elif [ -n "$reviewer_checks" ]; then
   while IFS= read -r name; do
     [ -n "$name" ] || continue
     if clearance_for --for-check "$name"; then crc=0; else crc=$?; fi
