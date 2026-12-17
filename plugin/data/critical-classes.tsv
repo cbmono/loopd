@@ -48,6 +48,7 @@ secrets-auth-gates	plugin/scripts/critical-class.sh
 secrets-auth-gates	plugin/scripts/decision-stamp.sh
 secrets-auth-gates	plugin/scripts/fold-answers.sh
 secrets-auth-gates	plugin/scripts/gate-file-grant.sh
+secrets-auth-gates	plugin/scripts/lib/thread-mark.jq
 secrets-auth-gates	plugin/scripts/merge-hold.sh
 secrets-auth-gates	plugin/scripts/merge-permit.sh
 secrets-auth-gates	plugin/scripts/merge-queue.sh
