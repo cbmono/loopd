@@ -1635,8 +1635,7 @@ the old shape cannot come back by someone pasting a URL into the wrong file.
 
 **`board` and `awaiting` stay not overridable, and for their own reason** — `/loopd:init`
 reads each key from the tracked file at stamp time, and a per-machine override would give
-one switch two answers. (`board` is a leftover now: `SNAPSHOT.json` presence is the board
-switch, and a `board: false` is honoured as off until a stamp converts it.) It gates `boardArtifactUrl` too: `board: false` silences the published row like
+one switch two answers. It gates `boardArtifactUrl` too: `board: false` silences the published row like
 every other one.
 
 **Nothing about a shared bundle depends on the published page**, then or now. The
