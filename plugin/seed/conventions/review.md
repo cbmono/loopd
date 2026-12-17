@@ -42,9 +42,13 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
 - **Resolve or answer every reviewer-authored thread before you re-request** —
   `SCHEMA.md` clause 9, and it refuses a merge exactly as a stale review does. A thread you
   leave open is an unanswered finding whatever the review object says, so the sequence at
-  the end of a round is: **fix or answer each thread → resolve it (or say in it why you
-  are not taking it) → push → then, if a rewrite genuinely invalidated the review, request
-  once at the new final head.** Resolving your own thread is not the reviewer agreeing with
+  the end of a round is: **fix or answer each thread → push → resolve it through
+  `scripts/resolve-threads.sh` → then, if a rewrite genuinely invalidated the review, request
+  once at the new final head.** It is the one way to resolve, for every reviewer — a
+  configured one, CodeRabbit, a human: one stdin line per thread, `<url> fixed <sha>`
+  (resolved once `<sha>` is on the head), `<url> answered <reason>` (posted with a marker;
+  resolved for a bot outside `requiredReviewers` only, else held for its reviewer) or `<url> human Q<n>` after you file
+  `Q<n>` (left open, and the tick holds instead of re-dispatching). Resolving your own thread is not the reviewer agreeing with
   you; it records your answer so a human can see one. **The reader is
   `review-clearance.sh`, which exits 6 and NAMES the threads it found open** — so an
   unresolved thread is a line you can act on, not something a reviewer has to notice.

@@ -302,6 +302,12 @@ ok "one slice ready and one held: the 🔀 row stays beside the ⏸ row" \
    "$(grep -c '^\* 🔀' "$M2/$AB_AWAITING" | tr -d ' ')/$(grep -c '^\* ⏸.*pull/8.*merge held' "$M2/$AB_AWAITING" | tr -d ' ')" 1/1
 ok "…each with its own note" "$(under 7)|$(under 8)" "  > 0 ✗ criteria|  > waits for example-user-007"
 : > "$M2/$AB_AWAITING"
+bash "$SH" --instance "$M2" \
+  --merge "$ST=[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH" \
+  --held "$ST=threads-waiting [ai-bridge#8](https://github.com/cbmono/ai-bridge/pull/8)" --note "$ST=https://example.invalid/t waits on Q2, open in the task" >/dev/null 2>&1
+ok "one slice ready, one waiting on threads: the 🔀 row stays beside the ⏸ row" \
+   "$(grep -c '^\* 🔀' "$M2/$AB_AWAITING" | tr -d ' ')/$(grep -c '^\* ⏸.*pull/8.*merge held' "$M2/$AB_AWAITING" | tr -d ' ')" 1/1
+: > "$M2/$AB_AWAITING"
 bash "$SH" --instance "$M2" --merge "$ST=[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH" >/dev/null 2>&1
 ok "one PR alone keeps the single row" "$(grep -c '^\* ' "$M2/$AB_AWAITING" | tr -d ' ')" 1
 pid() { sed -nE "s/^\* [^ ]+ \*\*[a-z]+\*\* #([0-9]+) — .*\/pull\/$1\).*/\1/p" "$M2/$AB_AWAITING"; }
@@ -800,6 +806,10 @@ ok "--held base-open: one held row that waits for the lower PR, the branch names
 bash "$SH" --instance "$N" --held "$NT=base-not-default $NU" --note "$NT=$BN" >/dev/null 2>&1
 ok "--held base-not-default: one held row saying retarget and rebase first, the branch names under it" \
    "$(nrow "⏸ **held**")/$(nrow "$NU merge held: base is not the default branch — retarget and rebase first")/$(grep -cxF "  > $BN" "$N/$AB_AWAITING" | tr -d ' ')/$(nrow '🔀')" 1/1/1/0
+TW="https://example.invalid/t declined; waits on its reviewer to resolve it or reply"
+bash "$SH" --instance "$N" --held "$NT=threads-waiting $NU" --note "$NT=$TW" >/dev/null 2>&1
+ok "--held threads-waiting: one held row saying every open thread waits on a person, each thread under it" \
+   "$(nrow "⏸ **held**")/$(nrow "$NU merge held: every open review thread waits on a person")/$(grep -cxF "  > $TW" "$N/$AB_AWAITING" | tr -d ' ')/$(nrow '🔀')" 1/1/1/0
 bash "$SH" --instance "$N" --merge "$NT=$NL · head $NH" --held "$NT=base-open $NU" --note "$NT=$BO" >/dev/null 2>&1
 ok "one task, a mergeable lower PR and a stacked upper PR: the merge row wins" "$(nrow '🔀 **merge**')/$(nrow "· $NL · head $NH")/$(nrow "⏸ **held**")" 1/1/0
 ok "…the base hold rides under it as a note, above the branch names" \

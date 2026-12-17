@@ -113,6 +113,7 @@ plugin/data/banned-words.txt
 plugin/scripts/pr-verdict-clearance.sh
 plugin/scripts/review-rounds.sh
 plugin/scripts/review-next.sh
+plugin/scripts/lib/thread-mark.jq
 plugin/scripts/step4-hold.sh
 plugin/scripts/stall-counter.sh
 plugin/scripts/owner-gate.sh
@@ -525,7 +526,7 @@ refuse_clearance() { # <the whole first clause> <exit code of the sibling>
   # the advice differs.
   if [ "$2" -eq 6 ]; then
     echo "        A review EXISTS at this head — do NOT request another one. The threads" >&2
-    echo "        named above are unanswered: reply to or fix each, resolve it, and push." >&2
+    echo "        named above are unanswered: fix or answer each, push, then resolve it (resolve-threads.sh)." >&2
   fi
   # THE SIBLING'S EXIT 7 IS NOT ABOUT THE REVIEW AT ALL. The host says the PR cannot merge
   # — CONFLICTING / DIRTY — so no review, no check and no green run changes the answer.

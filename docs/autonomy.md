@@ -252,7 +252,7 @@ that cannot ask.
 **4 and 6 send you in opposite directions, which is why they are two codes.** Exit 4 means
 **ask for a review** — the one you have is stale or evidences nothing. Exit 6 means
 **do not**: a review completed at this exact head, and what is outstanding is your reply to
-it. Answer or fix each named thread, resolve it, and push. Requesting another review on a
+it. Fix or answer each named thread, push, then resolve it with `resolve-threads.sh`. Requesting another review on a
 6 buys a session to be told what the threads already say — and clause 9 was the one clause
 in the predicate with no reader at all until this, which is how the 2026-09-05 audit found
 **four of seven** PRs failing on clauses 3 and 9 with a reviewer that had answered. **1 and 5 refuse identically at this gate**
