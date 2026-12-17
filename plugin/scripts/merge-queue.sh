@@ -172,42 +172,83 @@ ctx() {
     github.head_ref) v="$X_HEADREF" ;;       github.base_ref) v="$X_BASEREF" ;;
     github.repository) v="$repo" ;;          github.repository_owner) v="${repo%%/*}" ;;
     github.event.pull_request.number|github.event.number) v="$X_PRNUM" ;;
-    github.run_id|github.run_number|github.run_attempt|github.sha) v="$X_RUN" ;;
+    github.run_id|github.run_number|github.sha) v="$X_RUN" ;;
+    github.event.pull_request.*|github.event.issue.*|github.event.inputs.*|github.event.workflow_run.*|github.event.release.*)
+      [ "$X_EVENT" = push ] || return 1; v="" ;;
     *) return 1 ;;
   esac
   [ "$v" = "$UNK" ] && return 1
   printf '%s' "$v"
 }
-opd() { # one operand: a quoted literal or a ctx() name
-  local o="$1"; o="${o#"${o%%[! ]*}"}"; o="${o%"${o##*[! ]}"}"
-  case "$o" in \'*\') o="${o#\'}"; o="${o%\'}"; [ "$o" = "${o#*\'}" ] && printf '%s' "$o" ;; *) ctx "$o" ;; esac
+# Group expression parser: S the rest, V the value, T its type (s string · n number · z null · b boolean · u unknown)
+blanks() { S="${S#"${S%%[! ]*}"}"; }
+truthy() { [ "$1" != u ] || return 2; [ -n "$2" ]; } # <type> <value>
+x_or() {
+  local t v
+  x_and || return 1
+  while blanks; [ "${S:0:2}" = '||' ]; do
+    S="${S:2}"; t="$T"; v="$V"; x_and || return 1
+    truthy "$t" "$v"; case $? in 0) T="$t"; V="$v" ;; 2) T=u ;; esac
+  done
 }
-seg() { # one ${{ }} body: `a || b || 'lit'` over ctx() names, optionally led by `<ctx> ==|!= 'lit' && x ||`
-  local s="$1" t n o l m v c re="^ *([A-Za-z0-9_.]+) *([=!]=) *'([^']*)' *&&(.*)$"
-  t="$s"
-  while [ "$t" != "${t#*\'}" ]; do
-    t="${t#*\'}"; [ "$t" != "${t#*\'}" ] || return 1
-    case "${t%%\'*}" in *'&&'*|*'||'*) return 1 ;; esac
-    t="${t#*\'}"
+x_and() {
+  local t v
+  x_eq || return 1
+  while blanks; [ "${S:0:2}" = '&&' ]; do
+    S="${S:2}"; t="$T"; v="$V"; x_eq || return 1
+    truthy "$t" "$v"; case $? in 1) T="$t"; V="$v" ;; 2) T=u ;; esac
   done
-  if [[ "$s" =~ $re ]]; then
-    n="${BASH_REMATCH[1]}"; o="${BASH_REMATCH[2]}"; l="${BASH_REMATCH[3]}"; s="${BASH_REMATCH[4]}"
-    case "$n" in github.run_*|github.sha|github.event.pull_request.number|github.event.number) return 1 ;; esac
-    case "$l$s" in *'&&'*|*'('*|*'='*|*'!'*|*'<'*|*'>'*|*'['*) return 1 ;; esac
-    [ "$s" != "${s#*||}" ] || return 1
-    v="$(ctx "$n")" && m="$(opd "${s%%||*}")" || return 1
-    shopt -s nocasematch; [[ "$v" == "$l" ]]; c=$?; shopt -u nocasematch
-    [ "$o" = '!=' ] && c=$((!c))
-    [ "$c" = 0 ] && [ -n "$m" ] && { printf '%s' "$m"; return 0; }
-    s="${s#*||}"
-  fi
-  case "$s" in *'&&'*|*'('*|*'='*|*'!'*|*'<'*|*'>'*|*'['*) return 1 ;; esac
-  while :; do
-    v="$(opd "${s%%||*}")" || return 1
-    [ -n "$v" ] && { printf '%s' "$v"; return 0; }
-    [ "$s" = "${s#*||}" ] && return 0
-    s="${s#*||}"
+}
+x_eq() { # two strings, caselessly; any other pair is u
+  local t v o c
+  x_atom || return 1
+  while blanks; o="${S:0:2}"; [ "$o" = '==' ] || [ "$o" = '!=' ]; do
+    S="${S:2}"; t="$T"; v="$V"; x_atom || return 1
+    case "$t$T$v$V" in *"$UNK"*) T=u; continue ;; ss*) ;; *) T=u; continue ;; esac
+    shopt -s nocasematch; [[ "$v" == "$V" ]]; c=$?; shopt -u nocasematch
+    T=b; V=""; case "$o$c" in '==0'|'!=1') V=true ;; esac
   done
+}
+x_atom() {
+  local n re='^[A-Za-z_][A-Za-z0-9_.-]*'
+  blanks
+  case "$S" in
+    '('*) S="${S:1}"; x_or || return 1; blanks; [ "${S:0:1}" = ')' ] || return 1; S="${S:1}"; return 0 ;;
+    \'*\'*) S="${S:1}"; n="${S%%\'*}"; S="${S#*\'}"
+      case "$n" in *'&&'*|*'||'*) return 1 ;; esac
+      [ "${S:0:1}" != "'" ] || return 1
+      T=s; V="$n"; return 0 ;;
+  esac
+  [[ "$S" =~ $re ]] || return 1
+  n="${BASH_REMATCH[0]}"; S="${S:${#n}}"; blanks
+  if [ "${S:0:1}" = '(' ]; then [ "$n" = format ] || return 1; S="${S:1}"; x_format; return; fi
+  V="$(ctx "$n")" || { T=u; return 0; }
+  case "$n" in github.run_*|github.sha) T=n ;; github.event.*) T=n; [ -n "$V" ] || T=z ;; *) T=s ;; esac
+}
+x_format() { # the arguments of format('…{0}…', a, …), after its `(`
+  local f o="" k=0 bad="" re='^([^{}]*)[{]([0-9])[}](.*)$'
+  local -a a
+  x_or || return 1
+  f="$V"; [ "$T" = s ] || bad=1
+  while blanks; [ "${S:0:1}" = , ]; do
+    S="${S:1}"; x_or || return 1
+    case "$T" in b|u) bad=1 ;; esac
+    a[k]="$V"; k=$((k + 1))
+  done
+  [ "${S:0:1}" = ')' ] || return 1
+  S="${S:1}"
+  while [ -z "$bad" ] && [[ "$f" =~ $re ]]; do
+    [ "${BASH_REMATCH[2]}" -lt "$k" ] || { bad=1; break; }
+    o="$o${BASH_REMATCH[1]}${a[${BASH_REMATCH[2]}]}"; f="${BASH_REMATCH[3]}"
+  done
+  case "$f" in *[{}]*) bad=1 ;; esac
+  T=s; V="$o$f"; [ -z "$bad" ] || T=u
+}
+seg() { # one ${{ }} body -> its string; 1 when it is outside the subset or no string
+  local S="$1" T="" V=""
+  x_or || return 1
+  blanks; [ -z "$S" ] || return 1
+  case "$T" in s|n|z) printf '%s' "$V" ;; *) return 1 ;; esac
 }
 evalg() { # <expr> -> the group string; 1 when bash cannot evaluate it
   local s="$1" out="" body v o='${{' c='}}'
@@ -288,7 +329,7 @@ exprs() { # <flat> <ref> <out> -> `<k><TAB><group>` lines, k 0 own, else inputs 
       && { CW="${CW:-a job calls $u, where a job is an anchor, alias or flow mapping}"; continue; }
     K=$((K + 1)); : > "$TMP/in.$K"
     while IFS= read -r e; do
-      for n in $(printf '%s\n' "$e" | grep -oE 'inputs\.[A-Za-z0-9_-]+' | cut -d. -f2 | tr '[:upper:]' '[:lower:]' | sort -u); do
+      for n in $(printf '%s\n' "$e" | grep -oE '(^|[^A-Za-z0-9_.])inputs\.[A-Za-z0-9_-]+' | sed 's/.*inputs\.//' | tr '[:upper:]' '[:lower:]' | sort -u); do
         v="$(input "$cf" "$job" "$c" "$n")" \
           || { CW="${CW:-job $job gives input $n of $u no plain-string literal, and a concurrency group reads it}"; continue 2; }
         printf '%s\t%s\n' "$n" "$v" >> "$TMP/in.$K"
@@ -344,7 +385,7 @@ while IFS="$US" read -r id path ev hb sha prn base st url hrepo created; do
   f="$F"
   exprs "$f" "$sha" "$TMP/g" || why="${why:-run $id ($rf, $st): $CW}"
   X_WF="$(sel "$f" name | head -n1)"; X_WF="${X_WF:-$rf}"
-  X_EVENT="$ev"; X_RUN="run.$id"; X_HEADREF=""; X_BASEREF=""; X_PRNUM=""
+  X_EVENT="$ev"; X_RUN="$UNK.run.$id"; X_HEADREF=""; X_BASEREF=""; X_PRNUM=""
   X_REF="refs/heads/$hb"; X_REFNAME="$hb"
   case "$ev" in pull_request*)
     X_HEADREF="$hb"; X_BASEREF="${base:-$UNK}"; X_PRNUM="${prn:-$UNK}"

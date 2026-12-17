@@ -62,6 +62,7 @@ run() { # <status> <id> <event> <branch> [pr] [file] [head_sha] [head repo] [cre
 }
 mq() { PATH="$BIN:$PATH" bash "$SH" example-org/example-repo main "$@" 2>&1; }
 rc() { mq "$@" >/dev/null; echo $?; }
+grp() { mq | sed -n "s/^hold: group '\([^']*\)'.*/\1/p"; }
 
 echo "== loopd's own tests.yml: group keyed by branch, cancel-in-progress: true =="
 fixture own
@@ -116,7 +117,8 @@ ok "a group expression bash cannot evaluate is exit 2"      "$(rc)" 2
 ok "…naming it"                                             "$(mq | grep -c "^unknown: .*github.actor }}' — bash cannot evaluate it")" 1
 fixture fnc
 sed "s/\${{ github.ref }}/\${{ format('{0}', github.ref) }}/" "$REPO/.github/workflows/tests.yml" > "$FIX/files/tests.yml"
-ok "a function call is unknown too"                         "$(rc)" 2
+run in_progress 52 push main
+ok "format('{0}', github.ref) is evaluated: hold"           "$(rc)$(grp)" 1tests-Tests-refs/heads/main
 fixture ghwf; : > "$FIX/workflows.fail"
 ok "gh failing to list the workflows is exit 2"             "$(rc)" 2
 ok "…with a merge-row token naming the reason"              "$(mq | grep -c '^merge-row: ##mq2 gh could not list the workflows')" 1
@@ -130,7 +132,6 @@ tern() { # <name> <group> -> a fixture whose only workflow sets that concurrency
   fixture "$1"
   printf 'name: CI\non:\n  push:\n    branches: [main]\n  pull_request:\n  pull_request_target:\nconcurrency:\n  group: %s\njobs:\n  b:\n    runs-on: x\n' "$2" > "$FIX/files/tests.yml"
 }
-grp() { mq | sed -n "s/^hold: group '\([^']*\)'.*/\1/p"; }
 IDIOM="grp-\${{ github.event_name == 'pull_request' && github.event.pull_request.number || github.ref }}"
 tern idiom "$IDIOM"; run in_progress 101 push main
 ok "the idiom under push is grp-refs/heads/main: hold"      "$(rc)$(grp)" 1grp-refs/heads/main
@@ -151,10 +152,82 @@ ok "a comparison on an unknown base_ref: unknown"           "$(rc)" 2
 tern prnum "c-\${{ github.event.pull_request.number == '5.0' && 'main' || github.ref_name }}"; run in_progress 109 pull_request feat-x 5
 ok "a comparison on a PR number (GitHub coerces it): unknown" "$(rc)" 2
 for e in "github.event_name == 'a&&b' && 'p' || 'q'" "github.event_name == 'a||b' && 'p' || 'q'" \
-  "github.event_name = 'push' && 'p' || 'q'" "(github.event_name == 'push') && 'p' || 'q'" \
+  "github.event_name = 'push' && 'p' || 'q'" \
   "github.event_name == 'push' && !github.head_ref || 'q'" "'it''s' || github.ref"; do
   tern odd "c-\${{ $e }}"
   ok "unknown: ${e:0:52}"                                   "$(mq | grep -c "^unknown: .* — bash cannot evaluate it")" 1
+done
+tern paren "c-\${{ (github.event_name == 'push') && 'p' || 'q' }}"; run in_progress 110 push main
+ok "a parenthesised comparison is evaluated"                "$(rc)$(grp)" 1c-p
+
+echo "== a multi-trigger ci.yml: each run is evaluated in its own event =="
+ci() { # <name> -> a fixture whose only workflow is that ci.yml
+  fixture "$1"; printf '{"workflows":[{"path":".github/workflows/ci.yml","state":"active"}]}\n' > "$FIX/workflows.json"
+  cat > "$FIX/files/ci.yml" <<'YML'
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+concurrency:
+  group: ${{ github.workflow }}-${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('{0}-{1}', github.event_name, github.ref) || github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+YML
+}
+ci ci; ok "no run: clear, one group"                        "$(rc)$(mq | grep -c '^clear: 1 group(s)')" 01
+run in_progress 120 pull_request feat-x 5 ci.yml; run in_progress 121 schedule main "" ci.yml
+run queued 122 workflow_dispatch main "" ci.yml
+ok "a pull_request, a schedule and a dispatch run: clear"   "$(rc)" 0
+run in_progress 123 push main "" ci.yml
+ok "…and a push run on main holds in CI-refs/heads/main"    "$(rc)$(grp)" 1CI-refs/heads/main
+ci cinopr; run in_progress 124 pull_request feat-z "" ci.yml
+ok "a pull_request run with no PR number: unknown"          "$(rc)" 2
+joins() { # <run group> <event> <branch> [<pr>] -> what a push that joins that literal group answers
+  ci "joins-$2"; mkdir -p "$FIX/at.main"; printf 'name: L\non: push\nconcurrency: %s\n' "$1" > "$FIX/at.main/ci.yml"
+  run in_progress 125 "$2" "$3" "${4:-}" ci.yml; grp
+}
+ok "the pull_request run's group is CI-5"                   "$(joins CI-5 pull_request feat-x 5)" CI-5
+ok "the schedule run's is CI-schedule-refs/heads/main"      "$(joins CI-schedule-refs/heads/main schedule main)" CI-schedule-refs/heads/main
+
+echo "== operators, format() and an absent event payload on a push =="
+n=0
+while IFS='~' read -r want e; do
+  n=$((n + 1)); tern "val$n" "c-\${{ $e }}"; run in_progress 130 push main
+  ok "c-$want: ${e:0:56}"                                   "$(rc)$(grp)" "1c-$want"
+done <<'EOS'
+q~github.event_name == 'a' && 'p' || github.event_name == 'b' && 'p' || 'q'
+x~'x' || github.head_ref && 'y'
+y~('x' || github.head_ref) && 'y'
+main~github.event_name != 'schedule' && github.event_name != 'release' && github.ref_name || 'q'
+push/main/push~format('{0}/{1}/{0}', github.event_name, format('{0}', github.ref_name)) || 'q'
+-main~format('{0}-{1}', github.event.pull_request.number, github.ref_name)
+main~github.event.issue.number || github.event.inputs.env || github.ref_name
+main~github.event_name == 'release' && github.actor || github.ref_name
+EOS
+tern dispatch "c-\${{ github.event.inputs.env || github.ref_name }}"; run in_progress 131 push feat-d
+ok "a push run elsewhere reads the event payload as empty: clear" "$(rc)" 0
+run in_progress 132 workflow_dispatch feat-d
+ok "a dispatch run's github.event.inputs is unknown, never empty" "$(rc)" 2
+tern runid "c-\${{ github.event_name == 'push' && 'p' || format('{0}', github.run_id) == '133' && 'p' || 'q' }}"
+run in_progress 133 pull_request feat-x 5
+ok "a run's formatted github.run_id compared is unknown, never false" "$(rc)" 2
+
+echo "== a result that is no string, or anything outside the subset: unknown, never a group =="
+for e in "github.event_name == 'pull_request' && github.head_ref" "github.event_name == 'push'" \
+  "github.event_name == 'push' || 'q'" "format('{0}', github.event_name == 'push')" "fromJSON('[\"a\"]')" \
+  "github.ref || fromJSON('1')" "format('{1}', github.ref)" "format('{0:x}', github.ref)" "format('{0', github.ref)" \
+  "format('{0}', github.ref" "(github.ref" "github.ref)" "github.ref github.ref" "github.ref ||" "" "'a' 'b'" \
+  "github.event.head_commit.id || 'q'" "github.event.ref || 'q'" "github.actor && 'p' || 'q'" "github.actor == 'a' && 'p' || 'q'" \
+  "github.event_name == true && 'p' || 'q'" "github.event.pull_request.number == '' && 'p' || 'q'" \
+  "format('{0}', github.run_attempt) == '1' && 'p' || 'q'" "format('{0}', github.run_id) == '1' && 'p' || 'q'" "format('{0}-{1}', github.workflow, github.run_attempt)" "github.ref < 'a'" "github['ref']"; do
+  tern out "c-\${{ $e }}"
+  ok "unknown: ${e:0:56}"                                   "$(rc)$(mq | grep -c "^unknown: .* — bash cannot evaluate it")" 21
 done
 
 echo "== a queued run with no jobs on a deleted branch is skipped; any doubt stays unknown =="
@@ -257,6 +330,8 @@ reuse joblevel "$(job a $E prod)" "$NOCON"$'\n    concurrency: job-${{ inputs.en
 ok "a callee's job-level group is read the same way"        "$(rc)$(grp)" 1job-prod
 reuse otherlit "$(job a $E prod)"; reuse - "$(job a $E staging)" "" at.s1; run in_progress 202 push main "" "" s1
 ok "a run whose call passes another literal: clear"         "$(rc)" 0
+reuse evin "$(job a $E prod)" "$(group 'deploy-${{ github.event.inputs.target || inputs.env }}')"; run in_progress 217 push main
+ok "github.event.inputs in a callee is no with: input"      "$(rc)$(grp)" 1deploy-prod
 reuse dflt "$(job a $E)"; run in_progress 203 push main
 ok "no with: takes the callee's literal default"            "$(grp)" deploy-dev
 reuse upper "$(job a $E prod | sed 's/env:/ENV:/')"; run in_progress 204 push main
