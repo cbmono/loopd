@@ -10,7 +10,8 @@ allowed-tools: Bash(pwd), Bash(ls:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-
 piping the printed lines into a shell.
 
 ## Preconditions
-`ls instance.config.json` in the cwd; if it fails, tell the user to `cd` into the instance and stop.
+Run from a control-panel instance root: `ls instance.config.json` in the cwd; if it fails,
+tell the user to `cd` into the instance and stop.
 
 ## Steps
 1. **Preview.** Run `${CLAUDE_PLUGIN_ROOT}/scripts/prune-wt.sh` and relay its output: the
