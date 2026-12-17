@@ -971,6 +971,7 @@ fingerprint() { # <probe|digest>
         if (index(" " t " ", ids)) found = 1
       }
       END { exit !found }' "$inst/projects/$slug/project.md" 2>/dev/null && return 0
+    paused_now && return 0
     printf 'chain %s %s\n' "$slug" "$c"; step2=1
   }
   for d in "$inst"/projects/*/; do
@@ -1014,7 +1015,7 @@ fingerprint() { # <probe|digest>
     fi
 
     ntask=0; nterm=0; redraw=0; mapped=""; held=""; nref=0; unref=0; prel="projects/$(basename "$d")/project.md"
-    if [ "$mode" = digest ] && [ "$pw" = 1 ] && [ "$inw" = ready ] && ! paused_now; then chain_line "$(basename "$d")" || return 1; fi
+    if [ "$mode" = digest ] && [ "$pw" = 1 ] && [ "$inw" = ready ]; then chain_line "$(basename "$d")" || return 1; fi
     [ -f "${d}design.md" ] && mapped=" $(fmlist "${d}design.md" tasks text | grep -oE 'task-[0-9]+' | tr '\n' ' ')"
     for f in "$d"tasks/*.md; do
       [ -f "$f" ] || continue
