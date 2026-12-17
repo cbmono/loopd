@@ -1,0 +1,131 @@
+#!/usr/bin/env bash
+#
+# prune-docker.test.sh — plugin/scripts/prune-docker.sh, the Docker half of /loopd:prune-wt.
+#
+# A stubbed docker (tests/fixtures/docker-stub) holds containers, volumes, networks and images
+# labelled for a worktree, a sibling-prefix worktree, a shared project, a running one and
+# another path. The worktree's own go; everything else stays. No docker, a daemon that is
+# down or hangs: no output, exit 0. Then one reclaim hint per daemon kind.
+set -uo pipefail
+
+TPL="$(cd "$(dirname "$0")/.." && pwd)"
+SCRIPT="${PRUNE_DOCKER:-$TPL/plugin/scripts/prune-docker.sh}"
+die() { printf 'prune-docker.test: %s\n' "$*" >&2; exit 2; }
+[ -f "$SCRIPT" ] || die "script not found at $SCRIPT"
+
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/prune-docker.XXXXXX")" || die "mktemp failed"
+trap 'rm -rf "$TMP"' EXIT
+BIN="$TMP/bin"; NOBIN="$TMP/nobin"; S="$TMP/state"; LOG="$TMP/docker.log"
+mkdir -p "$BIN" "$NOBIN" "$S"
+cp "$TPL/tests/fixtures/docker-stub/docker" "$BIN/docker"
+printf '#!/bin/sh\necho "${UNAME_S:-Linux}"\n' > "$BIN/uname"; chmod +x "$BIN/docker" "$BIN/uname"
+for t in perl mktemp rm awk sed sort grep wc tr xargs basename uname; do ln -s "$(command -v "$t")" "$NOBIN/$t"; done
+
+W=/fx/wt/task-01; W2=/fx/wt/task-012; RUN=/fx/wt/task-run; OTHER=/fx/wt/other
+reset() { # <info line>
+  printf '%s\n' "$1" > "$S/info"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    c1 exited proj01-web-1   proj01   "$W"       "hostvol"          20000 \
+    c2 exited proj01-db-1    proj01   "$W/sub"   "proj01_data"      5000 \
+    c3 exited proj012-web-1  proj012  "$W2"      ""                 1000 \
+    c4 exited shared-web-1   shared   "$W"       "shared_data"      1000 \
+    c5 exited shared-web-2   shared   "$OTHER"   "shared_data"      1000 \
+    c6 running projrun-web-1 projrun  "$RUN"     ""                 1000 \
+    c7 exited projrun-db-1   projrun  "$RUN"     ""                 1000 \
+    c8 exited otherp-web-1   otherp   "$OTHER"   ""                 1000 > "$S/containers"
+  printf '%s\t%s\n' proj01_data proj01 proj01_orphan proj01 hostvol "" shared_data shared otherp_data otherp > "$S/volumes"
+  printf '%s\t%s\t%s\n' n1 proj01_default proj01 n2 shared_default shared n3 projrun_default projrun n4 bridge "" > "$S/networks"
+  printf '%s\t%s\t%s\t%s\t%s\n' proj01 sha256:aaa111 proj01-web latest 600MB \
+    shared sha256:bbb222 shared-web latest 300MB projrun sha256:ccc333 projrun-web latest 100MB > "$S/images"
+  printf '%s\t%s\n' proj01_data 48MB proj01_orphan 1GB > "$S/df"
+  printf 'sha256:ddd444\tpostgres\t16\t400MB\n' > "$S/pulled"
+}
+
+pass=0; fail=0; OUT=""; RC=0
+ok() { if [ "$2" = "$3" ]; then printf '  PASS  %s\n' "$1"; pass=$((pass+1))
+       else printf '  FAIL  %s — got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi; }
+run() { : > "$LOG"; OUT="$(PATH="$BIN:$PATH" DOCKER_STATE="$S" DOCKER_LOG="$LOG" bash "$SCRIPT" "$@" 2>&1)"; RC=$?; }
+lines() { grep -c -- "$1" <<<"$OUT" | tr -d ' '; }
+has() { grep -q "^$2	" "$S/$1" && echo yes || echo no; }
+
+echo "== no docker, a daemon that is down, a daemon that hangs: silence, exit 0 =="
+reset 'colima|Ubuntu 24.04 LTS'
+OUT="$(PATH="$NOBIN" "$BASH" "$SCRIPT" "$W" 2>&1)"; RC=$?
+ok "no docker CLI: no output, exit 0" "$RC:${#OUT}" "0:0"
+rm -f "$S/info"; run "$W"
+ok "docker info fails: no output, exit 0" "$RC:${#OUT}" "0:0"
+reset 'colima|Ubuntu 24.04 LTS'; start=$(date +%s)
+OUT="$(PATH="$BIN:$PATH" DOCKER_STATE="$S" DOCKER_HANG=1 bash "$SCRIPT" --yes "$W" 2>&1)"; RC=$?
+ok "docker info hangs: no output, exit 0" "$RC:${#OUT}" "0:0"
+ok "…within the 5 s bound" "$([ $(( $(date +%s) - start )) -lt 9 ] && echo yes || echo no)" yes
+ok "…and nothing was removed" "$(has containers c1)" yes
+
+echo "== the preview lists what the worktree owns, with sizes, and touches nothing =="
+reset 'colima|Ubuntu 24.04 LTS'; run "$W" "$RUN"
+ok "preview exits 0" "$RC" 0
+for c in proj01-web-1 proj01-db-1 shared-web-1; do
+  ok "container $c (working_dir is $W or under it) would go" "$(lines "^docker: would remove: container $c  ([0-9.]* [kMG]B)  \[$W\]$")" 1; done
+ok "network proj01_default (an owned project name) would go" "$(lines "^docker: would remove: network proj01_default  \[$W\]$")" 1
+ok "image proj01-web:latest (built by the owned project) would go, sized" "$(lines "^docker: would remove: image proj01-web:latest  (600.0 MB)  \[$W\]$")" 1
+ok "volume proj01_data (mounted by an owned container, owned name) would go, sized" "$(lines "^docker: would remove: volume proj01_data  (48.0 MB)  \[$W\]$")" 1
+ok "an orphan volume with the owned name is listed kept" "$(lines "^docker: keep: volume proj01_orphan — no container from the worktree mounts it")" 1
+ok "a mounted volume with no project name is listed kept" "$(lines "^docker: keep: volume hostvol — it does not carry")" 1
+ok "a volume another path's container mounts is listed kept" "$(lines "^docker: keep: volume shared_data — a container from elsewhere")" 1
+ok "a shared project's network and image are not listed" "$(lines 'shared_default\|shared-web:latest')" 0
+ok "a sibling-prefix worktree's container is not listed" "$(lines 'proj012')" 0
+ok "another path's resources are not listed" "$(lines 'otherp')" 0
+ok "a pulled image is never listed" "$(lines 'postgres')" 0
+ok "a running container is reported" "$(lines "^docker: running: $RUN  \[projrun-web-1\]$")" 1
+ok "…and that worktree lists nothing else" "$(lines "would remove: .*\[$RUN\]")" 0
+ok "the preview has its own summary line" "$(lines '^prune-docker: preview — 6 resources, .* · kept: 3 volumes · 1 worktrees running\. Nothing was changed\.$')" 1
+ok "one docker info probe per call" "$(grep -c '^info ' "$LOG" | tr -d ' ')" 1
+ok "the preview removed nothing" "$(grep -cE '^(rm|rmi|network rm|volume rm) ' "$LOG" | tr -d ' ')" 0
+
+echo "== --yes removes exactly the owned set; the rest stays =="
+run --yes "$W"
+ok "--yes exits 0" "$RC" 0
+for r in "containers c1" "containers c2" "containers c4" "networks n1" "volumes proj01_data" "images proj01"; do
+  ok "${r#* } goes" "$(has $r)" no; done
+for r in "containers c3" "containers c5" "containers c6" "containers c7" "containers c8" "networks n2" "networks n3" \
+         "networks n4" "volumes proj01_orphan" "volumes hostvol" "volumes shared_data" "volumes otherp_data" "images shared"; do
+  ok "${r#* } stays" "$(has $r)" yes; done
+ok "the pulled image was never handed to docker" "$(grep -c 'postgres\|ddd444' "$LOG" | tr -d ' ')" 0
+ok "the build cache was never touched" "$(grep -c 'builder\|buildx\|system prune' "$LOG" | tr -d ' ')" 0
+ok "containers go before the network, volume and image" "$(grep -E '^(rm|network rm|volume rm|rmi) ' "$LOG" | cut -d' ' -f1 | uniq | tr '\n' ' ')" "rm network volume rmi "
+ok "no removal carries a force flag" "$(grep -cE -- ' (-f|--force)( |$)' "$LOG" | tr -d ' ')" 0
+ok "a removed line per resource and a summary" \
+   "$(lines '^docker: removed: ')$(lines '^prune-docker: 6 removed, .* 0 failed\.$')" 61
+
+echo "== a running container under --yes: nothing of that worktree goes, exit 1 =="
+run --yes "$RUN"
+ok "exit 1, the running container reported" "$RC:$(lines "^docker: running: $RUN ")" "1:1"
+ok "…its stopped container and network stay" "$(has containers c7)$(has networks n3)" yesyes
+ok "…and nothing was handed to docker rm" "$(grep -cE '^(rm|rmi|network rm|volume rm) ' "$LOG" | tr -d ' ')" 0
+
+echo "== a failed removal is reported, counted, and the rest of that worktree is left =="
+reset 'colima|Ubuntu 24.04 LTS'
+: > "$LOG"; OUT="$(PATH="$BIN:$PATH" DOCKER_STATE="$S" DOCKER_LOG="$LOG" DOCKER_FAIL=c1 bash "$SCRIPT" --yes "$W" 2>&1)"; RC=$?
+ok "exit 1 with a FAILED line naming the container" "$RC:$(lines '^FAILED: docker kept container proj01-web-1')" "1:1"
+ok "…and its network stays" "$(has networks n1)" yes
+
+echo "== the reclaim hint follows a removal, per daemon, and is never run =="
+reset 'colima|Ubuntu 24.04 LTS'; run --yes "$W"
+ok "Colima: the fstrim line" "$(lines '^docker: reclaim: .*run: colima ssh -- sudo fstrim -av$')" 1
+reset 'colima-work|Ubuntu 24.04 LTS'; run --yes "$W"
+ok "a Colima profile: its -p flag" "$(lines '^docker: reclaim: .*run: colima ssh -p work -- sudo fstrim -av$')" 1
+reset 'docker-desktop|Docker Desktop'; run --yes "$W"
+ok "Docker Desktop: one sentence, no command" "$(lines '^docker: reclaim: ')$(lines 'fstrim\|colima')" 10
+reset 'buildhost|Ubuntu 24.04 LTS'; run --yes "$W"
+ok "native Linux: no hint" "$RC:$(lines 'reclaim')" "0:0"
+reset 'colima|Ubuntu 24.04 LTS'; OUT="$(PATH="$BIN:$PATH" DOCKER_STATE="$S" DOCKER_LOG="$LOG" UNAME_S=Darwin bash "$SCRIPT" --yes "$OTHER/none" 2>&1)"
+ok "nothing removed: no hint, no output" "${#OUT}" 0
+ok "the hint is never run" "$(grep -c 'fstrim\|ssh' "$LOG" | tr -d ' ')" 0
+
+echo "== usage, and a forced removal is impossible by construction =="
+ok "a relative path is a usage error" "$(bash "$SCRIPT" wt/x >/dev/null 2>&1; echo $?)" 2
+ok "prune-docker.sh has no -f, --force or prune subcommand" \
+   "$(grep -cE -- '(^|[[:space:]])(-f|--force)([[:space:]]|$)|(^|[[:space:]])prune([[:space:]]|$)' "$SCRIPT" | tr -d ' ')" 0
+
+echo
+echo "pass=$pass fail=$fail"
+[ "$fail" -eq 0 ]

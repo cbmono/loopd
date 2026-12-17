@@ -97,10 +97,11 @@ project-paused.sh read-only
 promote.sh writing commits and pushes the named tasks as ready
 promote-permit.sh writing reaches well-specified.sh through yolo-clean.sh, which rewrites task docs
 prompt-cost.sh read-only
+prune-docker.sh writing --yes removes the Docker containers, networks, volumes and built images a worktree owns
 prune-scratch.sh writing --yes removes old files under the bundle's scratch directories
 prune-state.sh writing --apply removes aged per-machine files under .loopd
 prune-worktrees.sh read-only
-prune-wt.sh writing removes git worktrees
+prune-wt.sh writing removes git worktrees and, through prune-docker.sh, their Docker resources
 push-commit.sh writing rebases and pushes a branch
 qa-disagreement.sh writing writes a question on a task doc
 qa-dispatch.sh writing mint records the QA dispatch the merge gate checks

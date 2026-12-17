@@ -430,7 +430,15 @@ cannot list processes it spares every path and exits 1, as reclaim's G13 does; a
 `UNREGISTERED` worktree; a live process in the tree (from the report, or found at removal
 time); an ignored file that is not a known cache, such as a `.env`, which plain
 `git worktree remove` deletes with rc=0; uncommitted, untracked or unpushed work; a
-`git worktree lock`; a detached HEAD. Branches are never deleted. With the same yes it then
+`git worktree lock`; a detached HEAD; a running container from it (Docker runs in a VM the
+process check cannot see). Branches are never deleted. Each removed worktree's Docker
+resources go with it through `prune-docker.sh`: containers whose compose `working_dir` label
+is the worktree or under it, and that project's networks, built images and the volumes its
+containers mount — never a pulled image, the build cache, or a project name another path
+also uses. A Docker failure prints `FAILED:` with the command to re-run and exits 1. No
+docker CLI, or a daemon that does not answer in 5 s, is silence. Docker Desktop and Colima
+do not shrink their VM disk on their own, so a removal prints the reclaim hint (Colima:
+`colima ssh -- sudo fstrim -av`) for you to run. With the same yes it then
 runs `prune-scratch.sh`, which clears files over 24 h old (mtime and ctime) from `tmp/`,
 `.loopd/tmp/` and `.loopd/.tmp/`, printing counts and kB per directory, never a file name. It
 keeps a `.gitignore`, a symlink, a linked scratch directory, a tracked file or one a tracked

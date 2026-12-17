@@ -165,9 +165,10 @@
 5	tests/promote.test.sh
 2	tests/prompt-budget.test.sh
 1	tests/prompt-cost.test.sh
+6	tests/prune-docker.test.sh
 5	tests/prune-state.test.sh
 9	tests/prune-worktrees.test.sh
-16	tests/prune-wt.test.sh
+21	tests/prune-wt.test.sh
 2	tests/push-commit.test.sh
 2	tests/push-state.test.sh
 1	tests/qa-risk-tiers.test.sh
