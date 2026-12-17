@@ -5,7 +5,8 @@
 #    the reasons, one reason holding a comma, a quote, a task id and an `agents/*.md` path (D384);
 # 2. validate-bundle.sh warns, never errors, on a live task's entry with no reason; `--strict` fails;
 # 3. tick-delta.sh digest prints one `chain` line for a 5- and a 4-task chain of unfinished tasks,
-#    none for 3, and none while a `# Notes` bullet of project.md names it (D385).
+#    none for 3, none in a paused project, and none while a `# Notes` bullet of project.md holds it (D385);
+#    migrate-bundle.sh reads no reference out of a reason.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -26,8 +27,8 @@ doc() { # <bundle> <path> <status> <depends_on block, verbatim>
 }
 bundle() { # <dir> <1 with reasons | 0 without>
   local B="$1" r1="" r2="" r3="" r4="" r5="" r6=""
-  [ "$2" = 1 ] && { r1="$R1"; r2=' # imports the migration'; r3=' # its endpoint'; r4=' # imports the migration'
-                    r5=' # the "x, y" field of task-001, agents/a.md'; r6=' # see agents/b.md'; }
+  [ "$2" = 1 ] && { r1="$R1"; r2=' # imports the migration'; r3=' # its endpoint'; r4=' # imports the migration, agents/c.md'
+                    r5=' # the "x, y" field of task-001, agents/a.md'; r6=' # see plugin/agents/b.md'; }
   mkdir -p "$B/projects/p/tasks" "$B/projects/q/tasks" "$B/.loopd"
   printf '{ "defaultOwner": "example-user-007" }\n' > "$B/instance.config.json"
   printf '{ "ownerGithubUser": "example-user-007" }\n' > "$B/instance.config.local.json"
@@ -43,6 +44,7 @@ bundle() { # <dir> <1 with reasons | 0 without>
   - task-003$r2
   - /projects/q/tasks/task-009-other.md$r3"
   doc "$B" p/tasks/task-004-flow ready "depends_on: [ task-003 ]$r4"
+  doc "$B" p/tasks/task-007-dropped cancelled 'depends_on: [ task-001 ]'
   doc "$B" p/tasks/task-005-gone draft "depends_on:
   - task-404$r5
   - /projects/p/tasks/task-405.md$r6"
@@ -68,9 +70,16 @@ ok "…carries the three ids"                            "$(snap "$W")" task-001
 dig() { bash "$SC/tick-delta.sh" digest --instance "$1" 2>/dev/null | grep -E "^(task|held-dep|held unresolvable) $T2|^held.* $T2 " | tr '\n' '|'; }
 ok "tick-delta.sh digest"                              "$(dig "$W")" "$(dig "$N")"
 ok "…counts 3 and holds on the other owner's task"     "$(dig "$W" | grep -oE 'deps=3|held-dep [^ ]+ projects/q/tasks/task-009-other.md' | tr '\n' ' ')" "deps=3 held-dep $T2 projects/q/tasks/task-009-other.md "
-val() { ( cd "$1" && bash "$SC/validate-bundle.sh" projects/p/tasks/*.md 2>&1 ) | grep -E 'unresolvable|dangling' | sort | tr '\n' '|'; }
-ok "validate-bundle.sh list_entries and refs_for"      "$(val "$W")" "$(val "$N")"
-ok "…name the missing task and path, never the comment's" "$(val "$W" | tr -s ' ')" ' dangling reference: /projects/p/tasks/task-405.md| depends_on task-404 unresolvable: no task|'
+val() { ( cd "$1" && bash "$SC/validate-bundle.sh" projects/p/tasks/*.md 2>&1 ) \
+        | awk '$1 == "WARN" || $1 == "ERROR" { lv = $1; next } /unresolvable|dangling/ { sub(/^[[:space:]]+/, ""); print lv " " $0 }' | sort | tr '\n' '|'; }
+ok "validate-bundle.sh list_entries and refs_for, severity included" "$(val "$W")" "$(val "$N")"
+ok "…name the missing task and path, never the comment's" "$(val "$W")" 'ERROR dangling reference: /projects/p/tasks/task-405.md|WARN depends_on task-404 unresolvable: no task|'
+printf '  - task-403 # its new field\n' > "$TMP/add"; sed -i.bak "/^  - task-404/r $TMP/add" "$W/projects/p/tasks/task-005-gone.md"
+ok "…an unresolvable reasoned entry the change adds is an ERROR" "$(val "$W" | grep -o '[A-Z]* depends_on task-403[^|]*')" 'ERROR depends_on task-403 unresolvable: no task'
+( cd "$W" && GIT checkout -q -- projects/p/tasks/task-005-gone.md ); rm -f "$W/projects/p/tasks/task-005-gone.md.bak"
+mig() { ( cd "$1" && bash "$SC/migrate-bundle.sh" 2>&1 ) | grep -oE 'dangling reference /[^ ]+' | sort | tr '\n' '|'; }
+ok "migrate-bundle.sh: a reason's path is no reference"  "$(mig "$W")" "$(mig "$N")"
+ok "…and the dangling task path is still reported"      "$(mig "$W")" 'dangling reference /projects/p/tasks/task-405.md|'
 awaits() { bash "$SC/build-awaiting.sh" --instance "$1" >/dev/null 2>&1; grep -o 'waits on \[[^]]*\]' "$1/.loopd/AWAITING.md" | tr '\n' ' '; }
 ok "build-awaiting.sh entries"                         "$(awaits "$W")" "$(awaits "$N")"
 ok "…one waits row on the other owner's task"          "$(awaits "$W")" 'waits on [task-009-other] '
@@ -81,7 +90,7 @@ ok "…marks the merge a ready task waited on"           "$(wanted "$W" | tr '\n
 echo "== 2. validate-bundle.sh warns on an entry with no reason =="
 warns() { ( cd "$1" && bash "$SC/validate-bundle.sh" projects/p/tasks/*.md 2>&1 ) | grep -c 'has no reason' | tr -d ' '; }
 ok "every live entry with its reason: no warning"      "$(warns "$W")" 0
-ok "without: one per live entry (3 + 1 + 2), none on the done task" "$(warns "$N")" 6
+ok "without: one per live entry (3 + 1 + 2), none on the done or cancelled task" "$(warns "$N")" 6
 ok "…a warning, never an error: exit 0"                "$( ( cd "$N" && bash "$SC/validate-bundle.sh" $T2 >/dev/null 2>&1 ); echo $?)" 0
 ok "…--strict is the one way it fails"                 "$( ( cd "$N" && bash "$SC/validate-bundle.sh" --strict $T2 >/dev/null 2>&1 ); echo $?)" 1
 ok "…and --strict passes the reasoned task"            "$( ( cd "$W" && bash "$SC/validate-bundle.sh" --strict $T2 >/dev/null 2>&1 ); echo $?)" 0
@@ -107,10 +116,26 @@ chain_bundle "$TMP/c4" done in-review ready ready draft
 ok "4 unfinished behind a done task: one line"         "$(chains "$TMP/c4")" 'chain c 4 task-002 task-003 task-004 task-005'
 chain_bundle "$TMP/c3" done done in-review ready ready
 ok "3 unfinished: none"                                "$(chains "$TMP/c3" | wc -l | tr -d ' ')" 0
+doc "$TMP/c5" c/tasks/task-010 draft 'depends_on: [ "task-001'
+ok "an unparseable list on the last unfinished task: still one line" "$(chains "$TMP/c5")" 'chain c 5 task-001 task-002 task-003 task-004 task-005'
 printf '* 2026-12-17T00:00:00Z chain c 5 task-001 task-002 task-003 task-004 task-005 — kept\n' >> "$TMP/c5/projects/c/project.md"
 ok "a # Notes bullet naming it: not raised again"      "$(chains "$TMP/c5" | wc -l | tr -d ' ')" 0
+doc "$TMP/c5" c/tasks/task-001 done 'depends_on: [ ]'
+ok "…nor once its head is done"                        "$(chains "$TMP/c5" | wc -l | tr -d ' ')" 0
+doc "$TMP/c5" c/tasks/task-001 in-review 'depends_on: [ ]'
+cp "$TMP/c5/projects/c/project.md" "$TMP/c5.notes"
+sed -i.bak 's/task-005 — kept/task-005-a — kept/' "$TMP/c5/projects/c/project.md"
+ok "a bullet whose last id only starts with ours: raised" "$(chains "$TMP/c5" | wc -l | tr -d ' ')" 1
+printf -- '---\ntype: Project\ntitle: "C"\nkind: build\nstatus: active\n---\n\n* 2026-12-17T00:00:00Z chain c 5 task-001 task-002 task-003 task-004 task-005 — kept\n\n# Notes\n' > "$TMP/c5/projects/c/project.md"
+ok "a bullet outside # Notes: raised"                  "$(chains "$TMP/c5" | wc -l | tr -d ' ')" 1
+cp "$TMP/c5.notes" "$TMP/c5/projects/c/project.md"
 doc "$TMP/c5" c/tasks/task-006 draft 'depends_on: [ task-005 ]'
 ok "…a longer chain is a new one"                      "$(chains "$TMP/c5")" 'chain c 6 task-001 task-002 task-003 task-004 task-005 task-006'
+chain_bundle "$TMP/cp" in-review ready ready ready draft
+mkdir -p "$TMP/cp/.loopd"; : > "$TMP/cp/.loopd/SCHEMA.md"
+ok "an active project with a schema: one line"         "$(chains "$TMP/cp" | wc -l | tr -d ' ')" 1
+sed -i.bak 's/^status: active/status: paused/' "$TMP/cp/projects/c/project.md"
+ok "a paused project: none"                            "$(chains "$TMP/cp" | wc -l | tr -d ' ')" 0
 ok "step 2 owes the digest's chain line"               "$(grep -c 'A digest `chain <project>' "$REPO/plugin/tick-steps/step-2-refine-drafts.md" | tr -d ' ')" 1
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"

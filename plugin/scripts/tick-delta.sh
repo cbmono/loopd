@@ -74,7 +74,8 @@
 #                           its PR facts and no session fact: this machine cannot list that session.
 #   held-dep <task> <dep> <owner>  (digest) a ready task's `depends_on` names another owner's unfinished task.
 #   chain <project> <length> <ids>  (digest) its longest `depends_on` path holds more than 3 unfinished tasks, head
-#                           first; a `# Notes` bullet of project.md naming the same line silences it. Names step 2.
+#                           first, in a project neither paused nor waiting on inputs; a `# Notes` bullet of project.md
+#                           whose `chain <project>` ids hold these ids in order silences it. Names step 2.
 #   held unresolvable <task> <entry> <reason>
 #                           (digest) a ready task's `depends_on` entry dep-resolve.sh cannot resolve (`no task`,
 #                           `ambiguous: <files>`, `not a task path`): it is unmet, so the task is never dispatched.
@@ -939,10 +940,10 @@ fingerprint() { # <probe|digest>
       st="$(fmfirst "$f" status | grep -oE '^[A-Za-z-]+')"
       [ "$st" = done ] || [ "$st" = cancelled ] && continue
       printf 'N\t%s\n' "${f#"$inst"}"
-      bash "$FOLD" --list "$f" depends_on 2>/dev/null | awk -v n="${f#"$inst"}" 'NF { print "E\t" n "\t" $0 }'
+      { bash "$FOLD" --list "$f" depends_on 2>/dev/null || true; } | awk -v n="${f#"$inst"}" 'NF { print "E\t" n "\t" $0 }'
     done
   }
-  chain_line() { # <slug> -> `chain <slug> <length> <ids>` for a longest path of more than 3 unfinished tasks no `# Notes` bullet of project.md names
+  chain_line() { # <slug> -> `chain <slug> <length> <ids>` for a longest path of more than 3 unfinished tasks no `# Notes` chain bullet of project.md holds
     local slug="$1" c
     c="$(chain_input "$slug" | awk -F '\t' -v slug="$slug" "$(cat "$DEPAWK")"'
       function len(n,   i, m, d, l, best, bn) {
@@ -963,7 +964,13 @@ fingerprint() { # <probe|digest>
         print top " " ids
       }')" || { cause "the dependency chain of projects/$slug cannot be read"; return 1; }
     [ -n "$c" ] || return 0
-    grep -F -- "chain $slug $c" "$inst/projects/$slug/project.md" 2>/dev/null | grep -q '^\* ' && return 0
+    awk -v head="chain $slug " -v ids=" ${c#* } " '
+      /^# / { notes = ($0 ~ /^# Notes[[:space:]]*$/); next }
+      notes && /^\* / && (i = index($0, head)) {
+        t = substr($0, i + length(head)); sub(/ — .*/, "", t); sub(/^[0-9]+ /, "", t)
+        if (index(" " t " ", ids)) found = 1
+      }
+      END { exit !found }' "$inst/projects/$slug/project.md" 2>/dev/null && return 0
     printf 'chain %s %s\n' "$slug" "$c"; step2=1
   }
   for d in "$inst"/projects/*/; do
@@ -990,7 +997,6 @@ fingerprint() { # <probe|digest>
     [ "$pst" = "done" ] && continue
     whose "projects/$(basename "$d")/project.md" || return 1
     pw=1; poo="$oo"; case "$ov" in mine|covered) ;; *) pw=0 ;; esac
-    [ "$mode" = digest ] && [ "$pw" = 1 ] && { chain_line "$(basename "$d")" || return 1; }
     inw="$(inputs_state "$p")"
     [ "$mode" = digest ] && [ "$inw" != ready ] && printf 'inputs %s projects/%s/project.md\n' "$inw" "$(basename "$d")"
     [ "$inw" = arrived ] && [ "$pw" = 1 ] && step2=1
@@ -1008,6 +1014,7 @@ fingerprint() { # <probe|digest>
     fi
 
     ntask=0; nterm=0; redraw=0; mapped=""; held=""; nref=0; unref=0; prel="projects/$(basename "$d")/project.md"
+    if [ "$mode" = digest ] && [ "$pw" = 1 ] && [ "$inw" = ready ] && ! paused_now; then chain_line "$(basename "$d")" || return 1; fi
     [ -f "${d}design.md" ] && mapped=" $(fmlist "${d}design.md" tasks text | grep -oE 'task-[0-9]+' | tr '\n' ' ')"
     for f in "$d"tasks/*.md; do
       [ -f "$f" ] || continue

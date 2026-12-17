@@ -214,17 +214,7 @@ frontmatter() {
 # The line-based first version saw only the inline form, so a valid block sequence
 # was silently skipped and the validator could report success while a structural
 # reference dangled. No instance uses block style today; nothing forbids it.
-# A trailing ` # comment` outside quotes, removed: a `depends_on` reason names paths it is no reference to.
-UNCOMMENT_AWK='function uncomment(s,   i, n, ch, q) {
-  n = length(s); q = ""
-  for (i = 1; i <= n; i++) {
-    ch = substr(s, i, 1)
-    if (q != "") { if (ch == q) q = ""; continue }
-    if (ch == "\"" || ch == "\047") q = ch
-    else if (ch == "#" && (i == 1 || substr(s, i - 1, 1) ~ /[[:space:]]/)) { REASON = substr(s, i + 1); return substr(s, 1, i - 1) }
-  }
-  REASON = ""; return s
-}'
+UNCOMMENT_AWK="$(cat "$(dirname "$DEP_RESOLVE")/lib/yaml-uncomment.awk")" || exit 2
 refs_for() { # <frontmatter> <key-alternation> <path-regex>
   printf '%s\n' "$1" | awk -v keys="$2" "$UNCOMMENT_AWK"'
     $0 ~ "^(" keys "):" { inblock=1; rest=$0; sub(/^[^:]*:/, "", rest); print uncomment(rest); next }
@@ -448,7 +438,7 @@ head_labels() { # <file> -> labels of the open questions HEAD's copy lists; exit
 new_in_change() { # <text> [<key>]
   if [[ -z "$head_state" ]]; then head_state=1; head_text="$(head_fm "$file")" || head_state=unknown; fi
   [[ "$head_state" == 1 ]] || return 1
-  if [[ $# -gt 1 ]]; then ! grep -qxF -- "$1" <<<"$(list_entries "$head_text" "$2")"
+  if [[ $# -gt 1 ]]; then ! grep -qxF -- "$1" <<<"$(list_entries "$head_text" "$2" reasons | cut -f2-)"
   else ! grep -qF -- "$1" <<<"$head_text"; fi
 }
 
