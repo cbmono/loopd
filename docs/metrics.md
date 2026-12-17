@@ -86,8 +86,10 @@ page is the contract they code against.
   merged. Each lands in `.loopd/.pr-cache/<owner>__<repo>__<n>.json` (gitignored, ignores
   itself), keyed by repo plus PR number and **frozen** once the PR is merged or closed and a
   successful read has written `checks_read: true`, so a run whose named PRs are all closed
-  makes no `gh` call. An entry from before the marker is re-read once, after never-read and
-  open PRs. An open PR is re-read every run.
+  makes no `gh` call. A merged PR with a check still running is not marked until it ends, or
+  a day after the merge. An entry from before the marker is re-read once, after never-read
+  and open PRs: a 404 or a repo that no longer resolves marks it, any other failure counts
+  against it (`thaw_failed`) while another read in the run succeeds, and three mark it. An open PR is re-read every run.
   A PR the host answers with a 404 is cached as `MISSING` and never retried. An entry no
   task names is deleted. At most `METRICS_GH_MAX_PRS` (**20** when unset) PRs are read per
   run, least recently read first, so a deferred PR gets the next run's turn; until read it
@@ -193,8 +195,8 @@ tick counting as oversight. Its rows, each with its population:
 
   | Per task | From | To |
   |---|---|---|
-  | `wait_dependency_hours` | `promoted` | the earlier of the first `* DISPATCH` and the last `depends_on` entry's `* TOTAL`; 0 when every entry's TOTAL precedes `promoted` or none is listed. Entries resolve through `lib/dep-resolve.awk` over tree and history tasks; one unresolvable, cancelled or with no TOTAL makes it `null` |
-  | `wait_ci_hours` (`gh`) | the head commit's `committedDate` | green: the latest `completedAt` (a `StatusContext`'s `startedAt`) at or before `mergedAt`, over **all checks but a reviewer's** (each `review-clearance.sh --match-check` answers 0 for), required or not. A re-run moves the end. A check still running, no checks, or a failure with no later success makes this, review and merge `null` |
+  | `wait_dependency_hours` | `promoted` | the earlier of the first `* DISPATCH` and the last `depends_on` entry's `* TOTAL`; 0 when every entry's TOTAL precedes `promoted` or none is listed. Entries are read by `lib/dep-list.awk` and resolve through `lib/dep-resolve.awk` over tree and history tasks; one unresolvable, cancelled or with no TOTAL makes it `null` |
+  | `wait_ci_hours` (`gh`) | the head commit's `committedDate` | green: the latest `completedAt` (a `StatusContext`'s `startedAt`) at or before `mergedAt`, over **all checks but a reviewer's** (each `review-clearance.sh --match-check` answers 0 for), required or not; a check that ended after `mergedAt`, failed or not, is left out. A re-run moves the end. A check still running, no checks, or a failure with no later success makes this, review and merge `null` |
   | `wait_review_hours` (`gh`) | green | `reviewed_at`: the latest review by a login other than the PR author, or comment with an `okf-verdict` trailer, at or before `mergedAt`, at any head. Before the head commit: 0. None: `null` |
   | `wait_merge_hours` (`gh`) | the later of green and `reviewed_at` (green alone when review is 0 or `null`) | `mergedAt` |
   | `other_hours` (`gh`) | `createdAt` | `mergedAt`, minus the three waits: draft build plus fix rounds, as every PR opens as a draft |

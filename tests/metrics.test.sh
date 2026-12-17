@@ -21,7 +21,7 @@ command -v jq >/dev/null 2>&1 || { echo "metrics.test: jq is required" >&2; exit
 export CLAUDE_CONFIG_DIR="$TMP/config" METRICS_NOW=2026-11-01T00:00:00Z
 
 # The host: `pr view <n>` answers $GHFX/view-<n>.json (honouring --jq), else a 404 on stderr;
-# `api` answers $GHFX/<commits|reviews|rcomments|icomments>-<n>.json; GH_OFFLINE fails all.
+# `api` answers $GHFX/<commits|reviews|rcomments|icomments>-<n>.json; GH_OFFLINE fails all; $GHFX/err-<n> fails that view.
 GHFX="$TMP/ghfx"; mkdir -p "$TMP/bin" "$GHFX"
 cat > "$TMP/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -31,7 +31,7 @@ jqf=""; prev=""; for a in "$@"; do [ "$prev" = --jq ] && jqf="$a"; prev="$a"; do
 out() { [ -f "$1" ] || { echo "GraphQL: Could not resolve to a PullRequest" >&2; exit 1; }
         if [ -n "$jqf" ]; then jq -r "$jqf" "$1"; else cat "$1"; fi; exit 0; }
 case "$1 $2" in
-  "pr view") out "$GHFX/view-$3.json" ;;
+  "pr view") [ -f "$GHFX/err-$3" ] && { cat "$GHFX/err-$3" >&2; exit 1; }; out "$GHFX/view-$3.json" ;;
   "api graphql") echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}'; exit 0 ;;
 esac
 for a in "$@"; do case "$a" in
@@ -527,8 +527,38 @@ rw() { (cd "$A" && bash "$REPO/plugin/scripts/metrics-report.sh" "$@" 2>&1) | se
 ok "one table, one row per project, the highest mean named, never other" "$(rw | grep -c '^## Waiting by project$'):$(rw | grep '^| p |')" \
   "1:| p | 0.71h / 0h (17) | 0.48h / 0.25h (6) | 0.8h / 1h (5) | 2.29h / 2h (6) | 1.3h / 0.5h (5) | merge |"
 ok "…? where none is measured" "$(rw | grep '^| gone |')" "| gone | 0h / 0h (1) | ? | ? | ? | ? | none |"
-jq '.projects.p.waiting.other.mean_hours = 99 | .projects += ([range(0; 30) | {key: "x\(.)", value: {added: null, waiting: null}}] | from_entries)' "$AF" > "$TMP/e" && cp "$TMP/e" "$AF"
-ok "…25 rows at most, a larger other still not named" "$(rw | grep -cE '^\| (p|gone|x[0-9]+) \|'):$(rw | grep -c '7 more projects not shown'):$(rw --project p | grep -c '| merge |$')" "25:1:1"
+jq '.projects += ([range(0; 30) | {key: "x\(.)", value: {added: null, waiting: null}}] | from_entries)' "$AF" > "$TMP/e" && cp "$TMP/e" "$AF"
+ok "…25 rows at most" "$(rw | grep -cE '^\| (p|gone|x[0-9]+) \|'):$(rw | grep -c '7 more projects not shown'):$(rw --project p | grep -c '| merge |$')" "25:1:1"
+
+echo "== the waits: post-merge checks, a PR still settling or unread, a thawed entry that cannot be read =="
+A="$TMP/waits2"; AT="$A/projects/p/tasks"; mkdir -p "$A/.loopd" "$AT"; echo '{}' > "$A/instance.config.json"; echo '{}' > "$A/.loopd/SNAPSHOT.json"; : > "$A/.loopd/log.md"
+printf -- '---\ntype: Project\n---\n' > "$A/projects/p/project.md"; AF="$A/.loopd/METRICS.json"; AC="$A/.loopd/.pr-cache/example-user-007__widget__"
+wpr 53 MERGED 00:00 07:00 10:15 "$HUMAN" '' "$GREEN, run(\"post\"; \"11:00\"; \"FAILURE\")"
+wpr 54 MERGED 06:30 07:00 10:15 "$HUMAN" '' "$GREEN, busy(\"post\")"
+wpr 55 MERGED 00:00 07:00 10:15 "$HUMAN" '' "$GREEN"; wpr 56 MERGED 06:30 07:00 10:15 "$HUMAN" '' "$GREEN"
+wt task-040-postfail done 02:00 06:00 11:00 - "$U/53"
+wt task-041-settling done 02:00 06:00 11:00 - "$U/54"
+wt task-042-oneunread done 02:00 06:00 11:00 'depends_on: [ "task-043", \047task-040\047 ] # quoted, see [a, b]' "$U/22, $U/56"
+wt task-043-dep done 00:00 01:00 05:00 'depends_on:\n  - "task-040" # a block' "$U/55"
+SOON=2026-10-01T12:00:00Z
+calls; METRICS_NOW=$SOON METRICS_GH_MAX_PRS=4 bash "$M" "$A"
+ok "a check failing after the merge is ignored: the waits stand" "$(w task-040-postfail)" '[0,0.25,1,2,7]'
+ok "a check still running after the merge: null, and not frozen" "$(w task-041-settling):$(jq -c .checks_read "${AC}54.json")" '[0,null,null,null,null]:false'
+ok "one PR read and one deferred by the cap: null, never the partial sum" "$(w task-042-oneunread)" '[4,null,null,null,null]'
+ok "dependency: quoted entries and a comment with a list in it, then a block list" "$(jq -c '[.tasks["p/task-042-oneunread", "p/task-043-dep"].wait_dependency_hours]' "$AF")" '[4,1]'
+jq '.statusCheckRollup[1] |= (.status = "COMPLETED" | .conclusion = "SUCCESS" | .completedAt = "2026-10-01T10:30:00Z")' "$GHFX/view-54.json" > "$TMP/e" && cp "$TMP/e" "$GHFX/view-54.json"
+calls; METRICS_NOW=$SOON bash "$M" "$A"
+ok "…once it ends after the merge it is ignored, and the entry freezes" "$(w task-041-settling):$(jq -c .checks_read "${AC}54.json")" '[0,0.25,1,2,0.5]:true'
+ok "…and the deferred PR read: the sum over both" "$(w task-042-oneunread)" '[4,0.5,2,4,1]'
+ok "other above the four waits is still never the named one" "$(jq -c '.projects.p.waiting | [.other.mean_hours > .merge.mean_hours, .largest]' "$AF")" '[true,"merge"]'
+for n in 57 58; do jq 'del(.checks_read)' "${AC}55.json" > "${AC}$n.json"; done
+echo "GraphQL: Could not resolve to a Repository with the name 'example-user-007/widget'." > "$GHFX/err-57"; echo 'HTTP 502: Bad Gateway' > "$GHFX/err-58"
+wt task-044-thawed done 02:00 06:00 11:00 - "$U/57, $U/58"; wpr 59 OPEN 06:30 07:00 - '' '' "$GREEN"; wt task-045-open in-review 02:00 06:00 - - "$U/59"
+calls; bash "$M" "$A"
+ok "a thawed entry whose repo is gone freezes; another failure is counted; neither is stale" \
+  "$(jq -c '[.checks_read, .thaw_failed]' "${AC}57.json" "${AC}58.json" | tr -d '\n'):$(jq -c '.projects.p.waiting.stale' "$AF")" '[true,null][null,1]:false'
+bash "$M" "$A"; bash "$M" "$A"; calls; bash "$M" "$A"
+ok "…after three failed reads it freezes: no call for either" "$(jq -c .thaw_failed "${AC}58.json"):$(grep -c 'pr view 5[78] ' "$GHFX/calls")" "3:0"
 
 echo "== the board switch =="
 O="$TMP/off"; mkdir -p "$O/.loopd"; cp "$B/.loopd/log.md" "$O/.loopd/"; echo '{"board": false}' > "$O/instance.config.json"

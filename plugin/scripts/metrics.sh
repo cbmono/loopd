@@ -76,7 +76,7 @@ function val(s, k,   r) {
 function measured(s) { return val(s, "tokens") != "" && val(s, "tools") != "" && val(s, "ms") != "" }
 '
 
-DEP_RULE="$(cat "$HERE/lib/dep-resolve.awk")" || die 2 "cannot read lib/dep-resolve.awk"
+DEP_RULE="$(cat "$HERE/lib/dep-resolve.awk" "$HERE/lib/dep-list.awk")" || die 2 "cannot read lib/dep-resolve.awk or lib/dep-list.awk"
 
 hist="$work/closed"
 history="$(closed_tasks "$root" "$hist")" || die 2 "cannot copy closed projects' task docs from git history"
@@ -138,11 +138,7 @@ tasks=("$root"/projects/*/tasks/*.md "$hist"/*/tasks/*.md)
 if [ "${#tasks[@]}" -gt 0 ]; then
   awk -v hist="$hist/" "$AWK_LIB$DEP_RULE"'
     function bundlepath(f,   n, seg) { n = split(f, seg, "/"); return "/projects/" seg[n - 2] "/tasks/" seg[n] }
-    function adddeps(s,   i, n, e) {
-      sub(/(^|[[:space:]])#.*$/, "", s); gsub(/["\047]/, "", s)
-      if (dl == 1) { sub(/^[[:space:]]*\[/, "", s); if (sub(/\].*$/, "", s)) dl = 0 }
-      n = split(s, e, ","); for (i = 1; i <= n; i++) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", e[i]); if (e[i] != "") deps = deps "\t" e[i] }
-    }
+    function dl_add(v) { deps = deps "\t" v }
     function urls(s) {
       while (match(s, /https?:\/\/[^ ",\]]+\/pull\/[0-9]+/)) { prf[++npf] = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH) }
     }
@@ -158,19 +154,14 @@ if [ "${#tasks[@]}" -gt 0 ]; then
     }
     BEGIN { for (i = 1; i < ARGC; i++) known[bundlepath(ARGV[i])] = 1 }
     FNR == 1 {
-      flush(); file = FILENAME; deps = ""; dl = 0
+      flush(); file = FILENAME; deps = ""; dl_state = 0
       n = split(FILENAME, seg, "/"); key = seg[n - 2] "/" seg[n]; sub(/\.md$/, "", key); proj = seg[n - 2]
       fm = 0; list = ""; status = created = promoted = fd = tat = rounds = ttok = ""
       nd = ndm = dtok = dms = stall = oq = npr = npf = oqa = 0; aqa = ""
     }
     fm < 2 && /^---[[:space:]]*$/ { fm++; next }
-    fm == 1 && dl && /^[A-Za-z_]+:/ { dl = 0 }
-    fm == 1 && dl == 1 { adddeps($0); next }
-    fm == 1 && dl == 2 && /^[[:space:]]*-([[:space:]]|$)/ { v = $0; sub(/^[[:space:]]*-/, "", v); adddeps(v); next }
-    fm == 1 && /^depends_on:/ {
-      list = ""; v = $0; sub(/^depends_on:[[:space:]]*/, "", v)
-      dl = v ~ /^\[/ ? 1 : (v ~ /^(#.*)?$/ ? 2 : 0); adddeps(v); next
-    }
+    fm == 1 && dl_line($0) { next }
+    fm == 1 && /^depends_on:/ { list = ""; v = $0; sub(/^depends_on:[[:space:]]*/, "", v); dl_open(v); next }
     fm == 1 {
       if ($0 ~ /^[A-Za-z_]+:/) {
         list = ""; f = $1; sub(/:$/, "", f); v = $0; sub(/^[A-Za-z_]+:[[:space:]]*/, "", v); sub(/[[:space:]]+$/, "", v)
@@ -265,7 +256,7 @@ mkdir -p "$cache" && { [ -e "$cache/.gitignore" ] || printf '*\n' > "$cache/.git
   || die 2 "cannot write $AB_PR_CACHE — METRICS.json not written, previous file kept"
 jq -r 'select(.k == "t" and (.closed | not)) | (.prs + .pr_field)[]' "$rec" \
   | sed -nE 's#^https?://[^/]+/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([0-9]+)$#\1 \2 \3#p' | sort -u > "$work/named"
-FROZEN='.v == 1 and (.pr.state == "MISSING" or (.checks_read == true and (.pr.state == "CLOSED"
+FROZEN='.v == 1 and (.pr.state == "MISSING" or ((.checks_read == true or (.thaw_failed // 0) >= 3) and (.pr.state == "CLOSED"
   or (.pr.state == "MERGED" and (.quality | type) == "object" and (.rounds.coderabbit | type) == "number"))))'
 DUE='"\(if (.pr.state | IN("MERGED", "CLOSED")) and .checks_read != true then 1 else 0 end) \(.read_at // "-" | strings)"'
 PRJQ='
@@ -276,7 +267,8 @@ def norm: if . == null or . < "1970" then null else . end;
     | (.__typename == "StatusContext") as $sc
     | {k: [.workflowName // "", $n], r: (if $sc then .state else .conclusion end),
        done: (if $sc then (.state | IN("PENDING", "EXPECTED") | not) else .status == "COMPLETED" end),
-       t: (if $sc then .startedAt else .completedAt end | norm)}] as $c
+       t: (if $sc then .startedAt else .completedAt end | norm)}
+    | select((.done | not) or .t == null or (.t | before))] as $c
 | def green: if ($c | length) == 0 or any($c[]; (.done | not) or .t == null) then null
     elif any($c[] | select(.r | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not);
       . as $x | any($c[]; .k == $x.k and .r == "SUCCESS" and .t > $x.t and (.t | before)) | not) then null
@@ -285,7 +277,7 @@ def norm: if . == null or . < "1970" then null else . end;
    merged_by: .mergedBy.login, author: .author.login,
    ready_at: ([.createdAt, .commits[]?.committedDate, .reviews[]?.submittedAt] | map(select(before)) | max),
    committed_at: ([.commits[]? | select(.oid != null and .oid == $head) | .committedDate] | last),
-   green_at: green,
+   green_at: green, checks_pending: any($c[]; .done | not),
    reviewed_at: ([(.reviews[]? | (.author.login // "") as $l | select($me != "" and $l != "" and $l != $me) | .submittedAt),
      (.comments[]? | select(.body // "" | test("(^|\\n)[ \\t]*<!--[ \\t]*okf-verdict[ \\t]+v[0-9]+[ \\t\\r]*(\\n|$)")) | .createdAt)]
      | map(select(before)) | max)}'
@@ -306,23 +298,29 @@ repos=(); while read -r x; do repos+=("$x"); done < <(awk '{print $3 "/" $4}' "$
 : > "$work/reviewers"
 [ "${#repos[@]}" -eq 0 ] || bash "$HERE/core-shim.sh" --instance "$root" --script scripts/metrics.sh reviewer --each "${repos[@]}" -- \
   bash -c "$EACH" resolve-reviewer "$HERE/resolve-reviewer.sh" "$root" "${repos[@]}" > "$work/reviewers" 2>/dev/null
-: > "$work/seen"; : > "$work/rvchecks"
+: > "$work/seen"; : > "$work/rvchecks"; : > "$work/thawfail"; ghok=false
+SETTLED='.checks_read = ((.pr.checks_pending | not) or (.pr.merged_at // "9999") < ($t | fromdate - 86400 | todate))'
 while read -r _ _ o r n; do
   f="$cache/${o}__${r}__$n.json"
   put "$f" --arg t "$now" '.read_at = $t' || { ghfail=true; continue; }
   command -v gh >/dev/null 2>&1 || { ghfail=true; continue; }
   if ! v="$(gh pr view "$n" -R "$o/$r" --json state,createdAt,mergedAt,closedAt,mergedBy,author,commits,reviews,comments,headRefOid,statusCheckRollup 2>"$work/gherr")"; then
-    if grep -qE 'Could not resolve to a PullRequest|HTTP 404|Not Found' "$work/gherr"; then put "$f" '.pr = {state: "MISSING"}' || ghfail=true
+    thawed=false; jq -e '.pr.state | IN("MERGED", "CLOSED")' "$f" >/dev/null 2>&1 && thawed=true
+    if grep -qE 'Could not resolve to a (PullRequest|Repository)|HTTP 404|Not Found' "$work/gherr"; then
+      if $thawed; then put "$f" '.checks_read = true' || ghfail=true
+      else put "$f" '.pr = {state: "MISSING"}' || ghfail=true; fi
+    elif $thawed; then printf '%s\n' "$f" >> "$work/thawfail"
     else ghfail=true; fi
     continue
   fi
+  ghok=true
   while IFS= read -r x; do
     grep -qxF -- "$x" "$work/seen" && continue
     printf '%s\n' "$x" >> "$work/seen"
     bash "$HERE/review-clearance.sh" --match-check "$(jq -r . <<<"$x")" >/dev/null 2>&1 && printf '%s\n' "$x" >> "$work/rvchecks"
   done < <(jq -c '.statusCheckRollup[]? | .name // .context | strings' <<<"$v" 2>/dev/null)
   p="$(jq -c --slurpfile rv "$work/rvchecks" "$PRJQ" <<<"$v" 2>/dev/null)" \
-    && put "$f" --argjson p "$p" '.pr = $p | .checks_read = true' || { ghfail=true; continue; }
+    && put "$f" --argjson p "$p" --arg t "$now" ".pr = \$p | $SETTLED" || { ghfail=true; continue; }
   [ "$(jq -r .pr.state "$f")" = MERGED ] || continue
   RV=(); line="$(K="$o/$r" awk -F '\t' '$1 == ENVIRON["K"] && $2 == 0 && $3 == "configured" { print $4; exit }' "$work/reviewers")"
   [ -z "$line" ] || RV=(--reviewer "$line")
@@ -332,6 +330,8 @@ while read -r _ _ o r n; do
     || { bash "$HERE/review-rounds.sh" "$n" --for coderabbit --repo "$o/$r" --instance "$root" --cache "$cache" >/dev/null 2>&1
          [ "$?" -le 1 ] || ghfail=true; }
 done < "$work/due"
+if $ghok; then while IFS= read -r f; do put "$f" '.thaw_failed = ((.thaw_failed // 0) + 1)' || ghfail=true; done < "$work/thawfail"
+elif [ -s "$work/thawfail" ]; then ghfail=true; fi
 for f in "$cache"/*__*__*.json; do
   k="${f##*/}"; k="${k%.json}"; grep -qxF "${k//__/ }" "$work/named" || rm -f "$f"
 done
