@@ -791,8 +791,8 @@ for e in answered.splitlines() + open_q.splitlines():
         sys.exit(1)
     roles = [m.group(1) for m in (re.match(r"\* DISPATCH \S+ · ([^ ·]+) ·", l) for l in notes[:i]) if m]
     qa = roles and roles[-1] == "qa-reviewer"
-    done = ans.strip() in ("done", "accept") and resume_text(path, hid, ans.strip()) == ans.strip()
-    sys.exit(1 if not roles or (qa and (not assignee or done or ans.strip() == "closed: transport error, no owner job")) else 0)
+    done = ans.strip() in ("done", "accept", "closed: transport error, no owner job") and resume_text(path, hid, ans.strip()) == ans.strip()
+    sys.exit(1 if not roles or (qa and (not assignee or done)) else 0)
 sys.exit(1)
 PY
   [ $? != 1 ]

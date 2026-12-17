@@ -241,7 +241,7 @@ for e in answered.splitlines() + open_q.splitlines():
                     print("session-handoff: agent-sessions.sh resumable: %s" % (res or "unknown"), file=sys.stderr); sys.exit(2)
             elif ans.strip() in ("done", "accept") and resume_text(path, hid, ans.strip()) == ans.strip():
                 print("not-owed accepted"); sys.exit(1)
-            elif ans.strip() == "closed: transport error, no owner job":
+            elif ans.strip() == "closed: transport error, no owner job" and resume_text(path, hid, ans.strip()) == ans.strip():
                 print("not-owed transport"); sys.exit(1)
             else:
                 rnd, fresh = "dispatch " + assignee, ""
