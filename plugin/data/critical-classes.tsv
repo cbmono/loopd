@@ -1,4 +1,5 @@
 -	plugin/data/verbs.tsv
+-	plugin/scripts/answered_jobs.py
 -	plugin/scripts/concern-class.sh
 -	plugin/scripts/dependent-prs.sh
 -	plugin/scripts/design-inputs.sh

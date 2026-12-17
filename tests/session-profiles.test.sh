@@ -355,6 +355,11 @@ ok "…and owed again once it is answered" "$(owes task-017-o.md 2)" "round: dis
 sed -i.bak 's/^status: .*/status: blocked/' "$P17" && rm -f "$P17.bak"
 printf -- '- 2026-12-13T12:00:00Z fresh round not spawned for %s · recorded under profile 0000aaaa, this tick runs under 0000bbbb\n' "$SO" >> "$P17"
 ok "capped: not owed until the owner unblocks it" "$(owes task-017-o.md)" "not-owed fresh-round-capped"
+CJ="Q2: do: finish the agent's hand-off ${SDN%%-*}-deadbeef — its jobs are in AWAITING.md; answer done, or with what its next round should know --- Q1: eu-central-1"
+ftask task-025-cj.md "$SDN" "\"$CJ\""
+printf '* 2026-12-13T11:00:00Z needs handed off %s · hand-off %s-deadbeef · Q2 · all closed Q1 · session stopped by the tick · heads none\n' "$SDN" "${SDN%%-*}" >> "$T/task-025-cj.md"
+ok "a job the tick closed from an answered Q1 (task-068): a fresh round, with that answer" \
+   "$(owes task-025-cj.md 2):$(owes task-025-cj.md 3):$(owes task-025-cj.md 5)" "round: dispatch software-engineer:answer: Q1: eu-central-1:fresh: $SDN"
 
 echo "== a QA session that ended under another profile is read there, never held as unknown =="
 QH=0123456789abcdef0123456789abcdef01234567; QD="$B/.loopd/.qa-dispatch"

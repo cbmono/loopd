@@ -1159,6 +1159,22 @@ before this (its every `filed job` line transport) closes through `--evidence` a
 transport error, no owner job`, which `tick-delta.sh check` wakes step 4 for, reading the
 classifier only where a stored text exists (D238) — that is the cleanup for stuck rows; with no
 `filed job` line or no stored text it stays the owner's.
+**A job that only asks for an answered `Q<n>` is no owner job** (loopd-core task-068,
+2026-12-16). A round ended asking the owner to accept Q3, answered eleven minutes earlier, and
+the row's only reply was `done`. `answered_jobs.py` reads each `needs` line, and since a wrong
+close drops an owner job and lifts the merge hold, only one shape closes: it starts `Q<n>:` or
+`answer Q<n>`, is one plain clause (a comma, a semicolon, a bracket, a second sentence, `then`,
+`and` … files it) whose every content word is in that answered entry, so `Q6: rotate the key` is
+filed unless Q6 was about that key, names no other task, and every `Q<n>` it names has exactly one entry in this
+task's `answered_questions`, none reopened and none a `do:` (D339, D342). The one trailing clause
+allowed is `then merge PR #<n>` of the task's own `pr:`, because that merge is the gate's (D341).
+All lines closing: the entry is written already answered with no `by`, so `--owed` resumes the
+round in the same tick (`closed-jobs`, D338). Some closing: the rest is filed, the note says
+`closed Q<n>`, and `--owed` appends those answers to the owner's (D346). A `Q<n>` still open is
+filed, and `--evidence` closes it once that `Q<n>` is answered (`tick-delta.sh check` says
+`answered close owed`, D343). One close per session and `Q<n>`, a forked resume counting as the
+same session: a repeat is the owner's, the way back from a wrong close (D340). The agent's own lines stay in `<id>.closed` for an audit. With no `* DISPATCH`
+role above it `--owed` could name nobody, so it is filed too.
 **Moved from step 4 (task-047, D236), the reasons behind its resume rules:** a resume writes no
 `* DISPATCH` line because its transcript opens with a copy of the round it continues, so settling
 it would count that round twice; `control.sh round` exists because nothing in the hook payload

@@ -44,6 +44,7 @@ put "$L/.scratch/touched.txt" 20
 put "$L/.scratch/café.md" 20; put "$L/.scratch/naïve.md" 20; put "$L/.scratch/t"$'\t'"ab.txt" 20
 for s in "$LIVE" "$DEAD"; do put "$L/.scratch/run-12345678-$s.md" 20; put "$L/.scratch/$s/n.md" 20; done
 put "$L/.handoffs/aaaa1111-bbbb2222.txt" 20; put "$L/.handoffs/aaaa1111-eeee5555.txt" 20; put "$L/.handoffs/.gitignore" 20 '*'
+put "$L/.handoffs/aaaa1111-bbbb2222.by" 20; put "$L/.handoffs/aaaa1111-bbbb2222.closed" 20; put "$L/.handoffs/aaaa1111-eeee5555.by" 20
 mkdir -p "$B/projects/p/tasks"; echo '* needs handed off · hand-off aaaa1111-bbbb2222 · Q1' > "$B/projects/p/tasks/t.md"
 for n in 1 2 3; do put "$L/.tick-receipts/o-r__pr${n}__h" 20 "$(printf 'repo o/r\npr %s\nhead h' "$n")"; done
 put "$L/refresh/CLAUDE.md.100" 40; put "$L/refresh/CLAUDE.md.200" 40; put "$L/refresh/.claude/settings.json.300" 40
@@ -77,6 +78,8 @@ ok "tab: a file name carrying a tab is never listed" "$(grep -c "ab.txt" <<<"$DR
 ok ".gitignore: a writer-seeded .gitignore is never listed" "$(would .handoffs/.gitignore)" 0
 ok "hand-off: one a task doc names is kept at any age" "$(would .handoffs/aaaa1111-bbbb2222.txt)" 0
 ok "hand-off: one no task doc names is listed" "$(would .handoffs/aaaa1111-eeee5555.txt)" 1
+ok "…its .by and .closed are kept beside it" "$(would .handoffs/aaaa1111-bbbb2222.by):$(would .handoffs/aaaa1111-bbbb2222.closed)" 0:0
+ok "…and a .by no task doc names is listed" "$(would .handoffs/aaaa1111-eeee5555.by)" 1
 ok "session: a live session's file is kept" "$(would .scratch/$LIVE-notes.txt)" 0
 ok "session: a done session's file is listed" "$(would .scratch/$DEAD-notes.txt)" 1
 ok "session: a live id after the first token of a name is kept, a done one listed" \

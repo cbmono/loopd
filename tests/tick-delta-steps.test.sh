@@ -155,6 +155,12 @@ rm -rf "$G/$AB_TICK_START"
 gnd="$(PATH="$GNOCL:$NP" GHDIR="$GG" TICK_DELTA_NOW="$GNOW" "$SRC" digest --instance "$G" 2>/dev/null)"
 ok "with no claude on PATH the digest still owes it on disk" \
    "$(PATH="$GNOCL:$NP" command -v claude >/dev/null || echo absent):$(grep -c '^resume owed projects/g/tasks/t.md$' <<<"$gnd"):$(grep '^steps:' <<<"$gnd" | grep -c step-4)" absent:1:1
+for a in done 'closed: transport error, no owner job'; do
+  gtask t in-review "kind: build\nsession: $SH4\nassignee: software-engineer\nopen_questions: []\nanswered_questions: [\"2026-12-05T10:30:00Z · $HQ --- $a\", \"Q5: which region? --- eu\"]\n" "$GU" \
+    "\n# Notes\n\n* DISPATCH 2026-12-05T09:00:00Z · qa-reviewer · round 1\n* 2026-12-05T10:00:00Z needs handed off $SH4 · hand-off $HID · Q2 · closed Q5 · session stopped by the tick · heads none\n"
+  gc "hof-mixed-$RANDOM"; gtick
+  ok "a QA hand-off answered $a, its filing closed Q5: owes its round" "$(hck)" "$RO"
+done
 for c in "a chore hand-off|in-review|2026-12-05T10:30:00Z · Q2: do: chore hand-off $HID --- done|||" \
          "a QA hand-off answered done|in-review|2026-12-05T10:30:00Z · $HQ --- done|||qa-reviewer" \
          "a QA hand-off answered accept|in-review|2026-12-05T10:30:00Z · $HQ --- accept|||qa-reviewer" \
@@ -196,6 +202,17 @@ ok "…--evidence leaves it open"                              "$(tev)" "open $T
 ok "…and its do row stays until the owner answers"           "$(gaw)" 1
 txo "$ENF"; rm -f "$G/$AB_HANDOFFS/$TX.txt"
 ok "no stored text on this clone: check owes no close"       "$(gdig | grep -c '^transport close owed')" 0
+aqo() { # <answered_questions entry, or nothing> — an open hand-off whose only job is "answer Q5"
+  gtask t in-review "kind: build\nsession: $SH4\nassignee: software-engineer\nopen_questions: [ \"$TQ\" ]\nanswered_questions: [ ${1:+\"$1\"} ]\n" "$GU" \
+    "\n# Notes\n\n* DISPATCH 2026-12-05T09:00:00Z · software-engineer · round 1\n* 2026-12-05T10:00:00Z needs handed off $SH4 · hand-off $TX · Q1 · session stopped by the tick · heads merged\n"
+  printf 'answer Q5\nfiled job answer Q5\n' > "$G/$AB_HANDOFFS/$TX.txt"; gc "aqo-$RANDOM"; gtick
+}
+aqo ""
+ok "a hand-off asking for an unanswered Q5: check owes no close" "$(gdig | grep -c '^answered close owed')" 0
+aqo "2026-12-05T11:00:00Z by jane · Q5: which region? --- eu"
+ok "Q5 answered: check names the close and step 4" \
+   "$(hck):$(gs 4)" "DELTA: answered close owed projects/g/tasks/t.md — a hand-off that only asks for an answered question; step 4's --evidence closes it.:1"
+ok "…--evidence closes it, and then its round is owed"      "$(tev):$(gdig | grep -c '^answered close owed'):$(gdig | grep -c '^resume owed')" "closed $TX Q1:0:1"
 gtask t in-review "kind: build\n" "$GU"; rm -f "$G/$AB_HANDOFFS/$TX.txt" "$AWG"; gpr; gc txo-reset
 
 echo "== the tick's own comment: keyed by the id its POST returned, never by login =="

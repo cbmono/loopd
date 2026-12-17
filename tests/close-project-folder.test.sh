@@ -731,12 +731,15 @@ for retain in "" "retain: true"$'\n'; do
   printf '*\n' > "$ROOT/.loopd/.handoffs/.gitignore"
   echo mine > "$ROOT/.loopd/.handoffs/a8b4344d-1f2e3d4c.txt"
   echo theirs > "$ROOT/.loopd/.handoffs/b2b2b2b2-00000000.txt"
+  echo mine > "$ROOT/.loopd/.handoffs/a8b4344d-1f2e3d4c.closed"; echo mine > "$ROOT/.loopd/.handoffs/a8b4344d-1f2e3d4c.by"
   run "$ROOT" adoption
   assert "${retain:+retained: }report-only names the hand-off text" "$(has '.handoffs/a8b4344d-1f2e3d4c.txt' "$OUT")"
   assert "${retain:+retained: }…and keeps it" "$(exists "$ROOT/.loopd/.handoffs/a8b4344d-1f2e3d4c.txt")"
   run "$ROOT" adoption --apply
   assert "${retain:+retained: }--apply removes the project's hand-off text" "$(gone "$ROOT/.loopd/.handoffs/a8b4344d-1f2e3d4c.txt")"
   assert "${retain:+retained: }…never another project's" "$(exists "$ROOT/.loopd/.handoffs/b2b2b2b2-00000000.txt")"
+  assert "${retain:+retained: }…and its .closed and .by beside it" "$(gone "$ROOT/.loopd/.handoffs/a8b4344d-1f2e3d4c.closed")"
+  assert "${retain:+retained: }…the .by too" "$(gone "$ROOT/.loopd/.handoffs/a8b4344d-1f2e3d4c.by")"
 done
 
 printf '\nclose-project-folder.test: pass=%d fail=%d\n' "$pass" "$fail"

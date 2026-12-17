@@ -135,6 +135,7 @@ plugin/scripts/fold-answers.sh
 plugin/scripts/session-handoff.sh
 plugin/scripts/handoff-evidence.py
 plugin/scripts/transport_error.py
+plugin/scripts/answered_jobs.py
 plugin/scripts/pr-states.sh
 plugin/scripts/dependent-prs.sh
 plugin/scripts/yolo-default.sh

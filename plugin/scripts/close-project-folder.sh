@@ -42,7 +42,7 @@
 #   · `<project>/**/.DS_Store`
 #   · NON-MARKDOWN files under `<project>/sources/`  (`sources/**/*.md` are KEPT)
 #   · nothing else. Ever. (Outside the folder, in both outcomes: the per-clone, ignored
-#     hand-off texts `$AB_HANDOFFS/<id>.txt` that this project's task docs NAME — never others.)
+#     hand-off texts `$AB_HANDOFFS/<id>.{txt,by,closed}` that this project's task docs NAME — never others.)
 #
 # and what it must never touch:
 #
@@ -400,10 +400,11 @@ HANDOFFS="$(grep -ohE 'hand-off [0-9a-f]{8}-[0-9a-f]{8}' "$PROJ"/tasks/*.md 2>/d
 prune_handoffs() {
   local id f
   for id in $HANDOFFS; do
-    f="$AB_HANDOFFS/$id.txt"
-    [[ -f "$f" && ! -L "$f" ]] || continue
-    note "PRUNE" "$f (hand-off text — per clone, ignored)"
-    if [[ $APPLY -eq 1 ]]; then rm -f -- "$f"; fi
+    for f in "$AB_HANDOFFS/$id".{txt,by,closed}; do
+      [[ -f "$f" && ! -L "$f" ]] || continue
+      note "PRUNE" "$f (hand-off text — per clone, ignored)"
+      if [[ $APPLY -eq 1 ]]; then rm -f -- "$f"; fi
+    done
   done
   return 0
 }
