@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 #
 # prune-wt.sh — remove what prune-worktrees.sh reports REMOVABLE, behind /loopd:prune-wt.
-#
 #   prune-wt.sh          preview: each REMOVABLE path and whether it would go; touches nothing
 #   prune-wt.sh --yes    remove every one that still passes, then `git worktree prune` per repo
-#
+# Then prune-scratch.sh runs with the same --yes, unless a tick took the lock mid-run; its
+# non-zero exit counts as one failure.
 # Exit: 0 done (a skip is reported, not a failure) · 1 REFUSED (a tick holds the lock), a
-# removal failed or processes cannot be listed · 2 cannot answer. Each path is re-checked
-# here with reclaim-worktree.sh's guards; no forced removal, ever. Reasoning: docs/conventions.md invariant 7.
+# removal or the scratch clear failed, or processes cannot be listed · 2 cannot answer, and the
+# scratch clear does not run. Each path is re-checked with reclaim-worktree.sh's guards; no
+# forced removal, ever. Reasoning: docs/conventions.md invariant 7.
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -16,7 +17,6 @@ PRUNER="${PRUNE_WT_PRUNER:-$HERE/prune-worktrees.sh}"
 SELF="$(basename "$0")"
 
 fatal()  { printf 'error: %s\n' "$*" >&2; exit 2; }
-refuse() { printf 'refuse: %s\n' "$*" >&2; exit 1; }
 
 YES=0
 case "${1:-}" in
@@ -29,23 +29,8 @@ esac
 ab_is_bundle "." || fatal "run from a control-panel bundle root (no instance.config.json here)."
 ROOT="$(pwd -P)"
 
-lock_free() {
-  LOCK_MSG="$(bash "$HERE/tick-lock.sh" status --instance "$ROOT" 2>&1)"; LOCK_RC=$?
-  return "$LOCK_RC"
-}
-lock_free
-# FINISHED (5) still refuses, with the reap command: a committed close does not prove the
-# session's turn is over, and only tick-reap.sh can tell — it releases, or keeps the lock
-# while the tick is still ending. Removing worktrees here instead could race that tick.
-case "$LOCK_RC" in
-  0) ;;
-  5) refuse "the last tick closed its ledger entry, but its lock is not reaped yet.
-        Nothing was removed. Reap it with the command below, then run this again.
-        $LOCK_MSG" ;;
-  *) refuse "a tick holds the dispatch lock and may be dispatching into a worktree
-        right now. Nothing was removed. Run this again once the tick ends.
-        $LOCK_MSG" ;;
-esac
+. "$HERE/lib/prune-lock.sh" || exit 2
+refuse_if_locked
 
 report="$(bash "$PRUNER" 2>&1)" || fatal "prune-worktrees.sh failed:
 $report"
@@ -168,7 +153,7 @@ EOF
   [ -z "$live" ] || { WHY="a live process is running in it now"; return 1; }
 }
 
-removed=0; would=0; skipped=0; failed=0; PRUNE_REPOS=""
+removed=0; would=0; skipped=0; failed=0; lock_lost=0; PRUNE_REPOS=""
 while IFS= read -r wt; do
   [ -n "$wt" ] || continue
   if ! check "$wt"; then
@@ -177,7 +162,7 @@ while IFS= read -r wt; do
     continue
   fi
   if [ "$YES" -eq 0 ]; then printf 'would remove: %s  [%s]\n' "$wt" "$BRANCH"; would=$((would + 1)); continue; fi
-  lock_free || { printf 'refuse: a tick took the lock mid-run; stopping. %s\n' "$LOCK_MSG" >&2; failed=$((failed + 1)); break; }
+  lock_free || { printf 'refuse: a tick took the lock mid-run; stopping. %s\n' "$LOCK_MSG" >&2; failed=$((failed + 1)); lock_lost=1; break; }
   out="$(git -C "$REPO" worktree remove "$wt" 2>&1)"
   if [ -d "$wt" ] || git -C "$REPO" worktree list --porcelain | grep -qxF "worktree $wt"; then
     printf 'FAILED: %s is still there. %s\n' "$wt" "$out" >&2; failed=$((failed + 1)); continue
@@ -195,6 +180,10 @@ while IFS= read -r repo; do
 done <<EOF
 $PRUNE_REPOS
 EOF
+
+if [ "$lock_lost" -eq 1 ]; then :
+elif [ "$YES" -eq 1 ]; then bash "$HERE/prune-scratch.sh" --yes || failed=$((failed + 1))
+else bash "$HERE/prune-scratch.sh" || failed=$((failed + 1)); fi
 
 if [ "$YES" -eq 1 ]; then
   printf 'prune-wt: %d removed, %d skipped, %d failed.\n' "$removed" "$skipped" "$failed"

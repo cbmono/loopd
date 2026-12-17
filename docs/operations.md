@@ -430,7 +430,14 @@ cannot list processes it spares every path and exits 1, as reclaim's G13 does; a
 `UNREGISTERED` worktree; a live process in the tree (from the report, or found at removal
 time); an ignored file that is not a known cache, such as a `.env`, which plain
 `git worktree remove` deletes with rc=0; uncommitted, untracked or unpushed work; a
-`git worktree lock`; a detached HEAD. Branches are never deleted.
+`git worktree lock`; a detached HEAD. Branches are never deleted. With the same yes it then
+runs `prune-scratch.sh`, which clears files over 24 h old (mtime and ctime) from `tmp/`,
+`.loopd/tmp/` and `.loopd/.tmp/`, printing counts and kB per directory, never a file name. It
+keeps a `.gitignore`, a symlink, a linked scratch directory, a tracked file or one a tracked
+file cites, and everything under
+`tmp/closed-projects/` and `tmp/close-project/`; it refuses under the lock, re-checked just
+before the delete, and a failure there makes the run exit 1. When the worktree half cannot
+answer (exit 2), or a tick takes the lock mid-run, the scratch clear does not run.
 
 `worktreeRoot` is optional; absent it is **`<reposRoot>/_wt`**. Full reasoning, including all four
 classification guards:

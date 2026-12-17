@@ -227,6 +227,34 @@ ok "a-mono (only apps/x/node_modules/ ignored) is removed" "$(there a-mono)" no
 ok "a-mono-env (the same plus apps/x/.env) is spared" "$(there a-mono-env)" yes
 ok "…with the nested .env named as the reason" "$(grep -c "^skip: .*/a-mono-env .*apps/x/\.env" <<<"$OUT")" 1
 
+echo "== the scratch clear runs after the worktrees, with the same --yes =="
+export PRUNE_SCRATCH_MINUTES=0
+mkdir -p "$INSTANCE/tmp"; printf 'old\n' > "$INSTANCE/tmp/old.txt"; touch -t 202001010000 "$INSTANCE/tmp/old.txt"; sleep 1
+wt alpha a-lk MERGED; sleep 1
+cat > "$BIN/locking-pruner.sh" <<STRIP
+#!/usr/bin/env bash
+bash "$PRUNER" "\$@"
+bash "$TPL/plugin/scripts/tick-lock.sh" acquire --as launcher --instance "$INSTANCE" >/dev/null 2>&1
+STRIP
+run "$BIN/locking-pruner.sh" --yes
+( cd "$INSTANCE" && bash "$TPL/plugin/scripts/tick-lock.sh" release --instance "$INSTANCE" >/dev/null 2>&1 )
+ok "a lock taken mid-run stops the loop: a-lk is spared and the run exits 1" "$(there a-lk):$RC" "yes:1"
+ok "…and the scratch clear does not run, so the lock counts once" \
+   "$(grep -c '^prune-scratch:' <<<"$OUT" | tr -d ' '):$(grep -c '^prune-wt: .* 1 failed\.$' <<<"$OUT" | tr -d ' ')" "0:1"
+run "$PRUNER" --yes
+ok "a failing scratch clear (no git repo to read citations from) counts as a failure: exit 1" \
+   "$RC:$(grep -c '^prune-wt: .* 1 failed\.$' <<<"$OUT" | tr -d ' ')" "1:1"
+ok "…and the old scratch file is still there" "$([ -f "$INSTANCE/tmp/old.txt" ] && echo yes || echo no)" yes
+git -C "$INSTANCE" init -q
+run "$PRUNER"
+ok "the preview lists the scratch clear on its own line" "$(grep -c '^would clear: tmp/ — 1 files, 1 kB$' <<<"$OUT" | tr -d ' ')" 1
+ok "…leaves the old scratch file in place" "$([ -f "$INSTANCE/tmp/old.txt" ] && echo yes || echo no)" yes
+ok "…and keeps 'would go' worktrees-only" "$(grep -c '^prune-wt: preview — 0 would go' <<<"$OUT" | tr -d ' ')" 1
+run "$PRUNER" --yes
+ok "--yes clears it and exits 0" "$RC:$([ -f "$INSTANCE/tmp/old.txt" ] && echo yes || echo no)" "0:no"
+ok "…keeping tmp/ itself" "$([ -d "$INSTANCE/tmp" ] && echo yes || echo no)" yes
+unset PRUNE_SCRATCH_MINUTES
+
 echo "== the pruner stays report-only; the remover never forces =="
 ok "prune-worktrees.sh still refuses --reclaim with exit 2" \
    "$(cd "$INSTANCE" && bash "$PRUNER" --reclaim >/dev/null 2>&1; echo $?)" 2

@@ -70,7 +70,7 @@ setup and nothing on a machine needs a clone. A stale link an older `--config` l
 | `/answer` | Answer the PM's open questions; given a `blocked` task, take your one decision and return it to `ready`. |
 | `/board` | Serve the board on a local URL, or publish it as a private artifact. |
 | `/fanout <task>` | Parallel work across several repos. |
-| `/prune-wt` | Remove the worktrees `prune-worktrees.sh` reports `REMOVABLE`, after one yes. |
+| `/prune-wt` | Remove the worktrees `prune-worktrees.sh` reports `REMOVABLE` and clear scratch files over 24 h old, after one yes. |
 | `/report-upstream <fingerprint>` | Show one queued loopd-generic review cause as the exact issue or comment `report-upstream.sh` would post, and post it only on your yes (`--shown <hash>`). |
 | `/update` | Update the marketplace and every user-scope plugin installed from it, re-stamp the current bundle with the new version's init, then tell you to `/reload-plugins`. |
 
