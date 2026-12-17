@@ -6,7 +6,7 @@
 #   stacked.sh follow <pr> --repo O/R [--dir CLONE] [--task DOC] [--instance DIR]   a PR whose `## Description`
 #     says `Stacked on [..](<pr url>)`: base open and moved => rebase-pr.sh --onto it, a comment when a person
 #     reviewed; merged => rebase-pr.sh --onto the default past its head (retargets, CI runs at a new head);
-#     closed unmerged => the task back to `status: ready`, branch and PR named, nothing deleted.
+#     closed unmerged => the task back to `status: ready`, branch and PR named, nothing deleted. owner-gate.sh --write first.
 # Exit 0 answered · 1 a step failed or holds (stdout says) · 2 unknown · 3 usage. Reasoning: docs/pm-design.md#stacked-dispatch.
 set -uo pipefail
 unset CDPATH
@@ -77,6 +77,10 @@ unknown() { echo "stacked: unknown ($1)"; exit 2; }
 meta="$(gh pr view "$pr" --repo "$repo" --json state,baseRefName,headRefName,headRefOid,body,url 2>/dev/null)" || unknown "PR $pr is unreadable"
 IFS=$'\t' read -r state base href head url <<<"$(jq -r '[.state, .baseRefName, .headRefName, .headRefOid, .url] | @tsv' <<<"$meta")"
 [ "$state" = OPEN ] || { echo "stacked: PR $pr is $state, nothing to follow"; exit 0; }
+root="$(cd "$inst" 2>/dev/null && pwd -P)" && [ -f "$root/instance.config.json" ] || unknown "no bundle at $inst"
+bash "$HERE/owner-gate.sh" --instance "$root" --offline --write "$url" >/dev/null 2>&1 \
+  || { echo "stacked: PR $pr is another owner's task (owner-gate.sh --write): hold"; exit 1; }
+export CLAUDE_PROJECT_DIR="$root"
 blink="$(jq -r '.body // ""' <<<"$meta" | awk '/^## / && n++ { exit } { print }' \
   | grep -oE 'Stacked on \[[^]]*\]\(https://[^)]*/pull/[0-9]+\)' | head -n 1 | sed -E 's/.*\((.*)\)$/\1/')"
 [ -n "$blink" ] || { echo "stacked: PR $pr is not stacked"; exit 0; }

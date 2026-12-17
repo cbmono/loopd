@@ -1327,6 +1327,47 @@ were presented as "merge — verified, CLEAN" while GitHub reported them
 CONFLICTING/DIRTY: four sibling merges had moved the default branch underneath
 them, with no commit on any of the three.
 
+A script rebase is not counted as a stall round because counting it would let two clean
+script rebases, separated by two sibling merges, reach the cap and hand the owner a
+conflict nobody spent anything on (relocated from step 4 by task-073's byte cut).
+
+<a id="stacked-dispatch"></a>
+### Steps 3 and 4 — stacked dispatch, and why it is opt-in
+
+`stacked: true` on a task, else its project, lets step 3 dispatch a `ready` task whose one
+unmet dependency is `in-review` and green, on that PR's branch. **Off is the default because
+a stack trades waiting for rework the owner did not ask for**: every move of the base's head
+is a rebase of the stacked branch, a force-push over a branch a person may have reviewed, and
+a CI run spent on a diff that is partly the base's. A base that closes unmerged leaves work
+built on code that will not land. On a gated project the owner merges each PR anyway, so the
+wait a stack saves is often the owner's own review latency, which a stack does not shorten.
+An owner who wants the throughput opts in per project, or per task where one dependency is
+slow.
+
+**The green read is offline.** `dispatchable-ready.sh` is read by the session banner and
+`tick-delta.sh check`, which never reach the host, so step 4 records one `stackable <dep>
+<head> <epoch>` fact per wanted dependency (`stacked.sh record`: one open PR, mergeable,
+`required-checks.sh --checks-only` green at its head, newest review not CHANGES_REQUESTED, no
+unopened `pr_criteria:` slice) and `--stacked` reads only that file; absent, or over an hour
+old, is not dispatchable (D386). The banner passes no `--stacked`, so its ready count never
+counts a stack. With the key absent every output is byte-identical to before, which the
+unedited `tick-delta.test.sh` pins guard (D387).
+
+**Following the base** is `stacked.sh follow`, run before `review-next.sh`: a moved base head
+is a `rebase-pr.sh --onto` with an explicit lease, and a PR comment when a person reviewed
+it; a merged base retargets the PR to the default branch before the push, so CI runs there
+at a new head and no clearance earned on the old base counts; a base closed unmerged returns
+the task to `ready` with `branch:` and `pr:` kept, so a re-dispatch resumes that one PR
+through `rebase-pr.sh --onto <new base> --upstream <old base head>` (D387).
+
+**Merge order is unchanged.** `review-next.sh` answers `hold` while a PR's base is another
+open PR's branch, under `gated` and `yolo` alike, so a stacked PR never merges first. Under
+`yolo` the base of an open stacked PR stays an owner merge through `AUTONOMY.md` precondition
+7, unchanged (D382): `dependent-prs.sh` holds a PR while an open PR is based on its head and
+the repo deletes merged heads, where GitHub would retarget the stack and a squash would carry
+the merged commits again. Where merged heads are kept that precondition clears, no host
+retarget happens, and `follow` retargets and replays the stack on the next tick.
+
 <a id="step-5"></a>
 ### Step 5 — why ONE script deletes a worktree, and pruning is still report-only
 

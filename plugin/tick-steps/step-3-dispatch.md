@@ -78,7 +78,16 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
    It gates this step's wave only; a resume or a reviewer spawned at step 4 or 7 is not
    gated.
 
-   For each **build** `ready` task whose `depends_on` are all terminal (`done` or `cancelled`), that clears the
+   **A stacked candidate** is a `<task> stacked-on <dep>` line of
+   `${CLAUDE_PLUGIN_ROOT}/scripts/dispatchable-ready.sh --instance <bundle root> --stacked`
+   (`SCHEMA.md` → "Stacked dispatch"). Before its worktree, cut `branch:` from the dependency's:
+   `git -C <clone> branch <branch> origin/<the dependency's branch:>`. Its brief says: open the PR
+   with `--base <that branch>`, the TL;DR starting `Stacked on [<repo>#<n>](<the dependency's PR>)`.
+   A `ready` task that still records an open `pr:` (its base closed unmerged) resumes that branch
+   and PR, never a second: the brief has its agent run `rebase-pr.sh <n> --repo <org>/<repo>
+   --onto <new base> --upstream <the closed base PR's head>`.
+
+   For each **build** `ready` task whose `depends_on` are all terminal (`done` or `cancelled`), or a stacked candidate, that clears the
    ownership check, and that is not already in-progress: set `assignee` +
    `status: in-progress`, **and record `worktree:` (absolute) and `branch:` on the
    task — both, or neither** (`SCHEMA.md`: a recorded path with no recorded branch is a

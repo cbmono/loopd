@@ -4,6 +4,8 @@
 # over the facts `stacked.sh record` writes, and `stacked.sh follow`'s rebase, retarget-on-merge
 # and closed-unmerged paths over a bare-repo origin and a fixture `gh`. Setting off is guarded by
 # the unedited tick-delta.test.sh pins, not here (D387). Reasoning: docs/pm-design.md#stacked-dispatch.
+# Subjects: plugin/scripts/stacked.sh, plugin/scripts/dispatchable-ready.sh, plugin/scripts/rebase-pr.sh,
+# plugin/scripts/tick-wanted.sh (its --stacked read).
 set -uo pipefail
 unset CDPATH CLAUDE_PROJECT_DIR
 
@@ -153,6 +155,12 @@ ok "base closed unmerged: the stacked task back to ready" "$rc/$(grep -c '^statu
 ok "…its branch and PR named for the tick report" "$(grep -c "branch stk and https://github.com/acme/demo/pull/2 kept" <<<"$out")" 1
 ok "…nothing deleted, closed, retargeted or pushed" "$([ "$(git -C "$O" for-each-ref)" = "$BEFORE" ] && echo same)/$(grep -cE 'pr (close|edit)|delete' "$FIX/gh.log")" "same/0"
 ok "…its pr: and branch: kept for the resume" "$(grep -c '^branch: stk$' "$P/tasks/task-003.md")$(grep -c 'pull/2' "$P/tasks/task-003.md")" 11
+
+printf -- '---\ntype: Project\nstatus: active\nowner: example-user-008\n---\n' > "$P/project.md"
+task task-003 in-review "branch: stk\npr: [ https://github.com/acme/demo/pull/2 ]"; : > "$FIX/gh.log"
+out="$(fol --task "$P/tasks/task-003.md")"; rc=$?
+ok "another owner's stacked PR: held, the task untouched (owner-gate.sh --write)" "$rc/$(grep -c '^status: in-review$' "$P/tasks/task-003.md")/$(grep -c 'compare' "$FIX/gh.log")" "1/1/0"
+printf -- '---\ntype: Project\nstatus: active\n---\n' > "$P/project.md"
 
 jq '.body = "## Description\n\nA plain PR."' "$FIX/pr-2.json" > "$FIX/e" && mv "$FIX/e" "$FIX/pr-2.json"
 ok "a PR whose Description names no base is not stacked" "$(fol)" "stacked: PR 2 is not stacked"
