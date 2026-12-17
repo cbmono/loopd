@@ -5,7 +5,8 @@
 #    the reasons, one reason holding a comma, a quote, a task id and an `agents/*.md` path (D384);
 # 2. validate-bundle.sh warns, never errors, on a live task's entry with no reason; `--strict` fails;
 # 3. tick-delta.sh digest prints one `chain` line for a 5- and a 4-task chain of unfinished tasks,
-#    none for 3, none in a paused project, and none while a `# Notes` bullet of project.md holds it (D385);
+#    none for 3, none in a paused or inputs-waiting project, the longest unnoted one beside a noted
+#    one, and none while a `# Notes` bullet of project.md holds it (D385);
 #    migrate-bundle.sh reads no reference out of a reason.
 set -uo pipefail
 
@@ -129,6 +130,10 @@ ok "a bullet whose last id only starts with ours: raised" "$(chains "$TMP/c5" | 
 printf -- '---\ntype: Project\ntitle: "C"\nkind: build\nstatus: active\n---\n\n* 2026-12-17T00:00:00Z chain c 5 task-001 task-002 task-003 task-004 task-005 — kept\n\n# Notes\n' > "$TMP/c5/projects/c/project.md"
 ok "a bullet outside # Notes: raised"                  "$(chains "$TMP/c5" | wc -l | tr -d ' ')" 1
 cp "$TMP/c5.notes" "$TMP/c5/projects/c/project.md"
+doc "$TMP/c5" c/tasks/task-011 ready 'depends_on: [ ]'
+for i in 2 3 4; do doc "$TMP/c5" "c/tasks/task-01$i" draft "depends_on: [ task-01$((i - 1)) ]"; done
+ok "…while a separate 4-task chain is raised"          "$(chains "$TMP/c5")" 'chain c 4 task-011 task-012 task-013 task-014'
+rm -f "$TMP/c5/projects/c/tasks/task-01"[1-4].md
 doc "$TMP/c5" c/tasks/task-006 draft 'depends_on: [ task-005 ]'
 ok "…a longer chain is a new one"                      "$(chains "$TMP/c5")" 'chain c 6 task-001 task-002 task-003 task-004 task-005 task-006'
 chain_bundle "$TMP/cp" in-review ready ready ready draft
@@ -136,6 +141,12 @@ mkdir -p "$TMP/cp/.loopd"; : > "$TMP/cp/.loopd/SCHEMA.md"
 ok "an active project with a schema: one line"         "$(chains "$TMP/cp" | wc -l | tr -d ' ')" 1
 sed -i.bak 's/^status: active/status: paused/' "$TMP/cp/projects/c/project.md"
 ok "a paused project: none"                            "$(chains "$TMP/cp" | wc -l | tr -d ' ')" 0
+sed -i.bak 's/^status: paused/status: active\ninputs: later/' "$TMP/cp/projects/c/project.md"
+mkdir -p "$TMP/cp/projects/c/sources"; printf 'inputs\n' > "$TMP/cp/projects/c/sources/README.md"
+ok "a project waiting on inputs: none"                 "$(chains "$TMP/cp" | wc -l | tr -d ' ')" 0
+printf 'x\n' > "$TMP/cp/projects/c/sources/export.csv"
+sed -i.bak 's/^inputs: later/inputs: now/' "$TMP/cp/projects/c/project.md"
+ok "…and once its inputs are in: one line"             "$(chains "$TMP/cp" | wc -l | tr -d ' ')" 1
 ok "step 2 owes the digest's chain line"               "$(grep -c 'A digest `chain <project>' "$REPO/plugin/tick-steps/step-2-refine-drafts.md" | tr -d ' ')" 1
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
