@@ -54,7 +54,6 @@ BASELINE='577 plugin/hooks/agent-control.sh
 365 plugin/scripts/tick-delta.sh
 605 plugin/scripts/tick-lock.sh
 356 plugin/scripts/validate-bundle.sh
-466 plugin/scripts/watch-board.sh
 503 plugin/scripts/write-snapshot.sh'
 
 pass=0; fail=0
@@ -132,7 +131,7 @@ $BASELINE
 EOF
 ok "every baseline row resolves to a file"  "$stale" 0
 ok "no ratcheted file grew its share"       "$over" 0
-ok "the baseline is the 26 files over the cap" "$checked" 26
+ok "the baseline is the 25 files over the cap" "$checked" 25
 
 # Everything NOT in the table — including every new file — is held to the flat cap.
 newover=0

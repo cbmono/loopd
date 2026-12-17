@@ -140,7 +140,6 @@ render           kb-sync.sh       commit
 render           build-awaiting.sh
 render           build-board.sh
 render           write-snapshot.sh
-render           watch-board.sh
 render           metrics.sh
 render           report-clearance.sh
 render           merge-line.sh

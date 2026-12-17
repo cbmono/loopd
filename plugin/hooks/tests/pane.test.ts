@@ -622,7 +622,7 @@ test('a title carrying a newline, a tab, ESC and a bidi override is drawn withou
   await open($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   const text = await shown(ui)
-  // print-board.sh's rule, matched exactly: every category-C code point is dropped and
+  // The rule, matched exactly: every category-C code point is dropped and
   // the whitespace controls become one space \u2014 so the newline is a space, the tab is a
   // space, ESC and the bidi override are gone, and the `[2J` that followed ESC arrives as
   // inert text (its own docstring says so). A CSI stripper would be a blocklist of known

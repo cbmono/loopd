@@ -54,8 +54,8 @@ node_modules/
 # instances stamped before the cache existed.
 /.loopd/.board-others.json
 
-# The local live board page (scripts/watch-board.sh, scripts/board-serve.sh) — the page
-# regenerated on every task-document change by a watcher you keep running. Derived,
+# The local live board page (scripts/build-board.sh, scripts/board-serve.sh) — the page
+# each tick renders. Derived,
 # per-machine, and safe to delete. /loopd:init appends this line too, so it reaches
 # instances stamped before the directory existed.
 /.loopd/.board-live/

@@ -2,46 +2,14 @@
 # iced — the board is on hold (owner's decision, 2026-10-05). `run.sh --iced`, the nightly
 # workflow and any PR whose diff names this file's subject still run it. Thaw: delete these lines.
 #
-# board-renderers.test.sh — the two renderers added over the SAME snapshot the HTML
-# board already reads: scripts/print-board.sh (terminal) and scripts/watch-board.sh
-# (a local page kept fresh by a watcher). tests/snapshot.test.sh owns the writer and
-# the HTML renderer; this file owns everything that is new.
-#
-# The properties that matter are the negative ones, in this order:
-#   · THE OFF SWITCH IS INHERITED, NOT REIMPLEMENTED. No SNAPSHOT.json ⇒ that instance
-#     is absent from the terminal board and from the live page, and NEITHER renderer
-#     creates one. A renderer that resurrected the file would quietly undo
-#     "delete it to take this instance off the board", which is the one promise the
-#     whole feature rests on.
-#   · A DRIFTED INSTANCE CANNOT BLANK THE BOARD. Valid JSON with wrong TYPES
-#     (`"tasks": "many"`) is the case that already broke this once: a bare int() raised
-#     before any output was produced, so one drifted instance took every healthy one
-#     down with it. Each case asserts BOTH halves — this instance degrades AND the
-#     healthy instance beside it still renders. A fix that dropped every instance would
-#     pass the first half alone.
-#   · UNTRUSTED TEXT REACHES A TERMINAL, WHICH HAS ITS OWN METACHARACTERS AND THEY ARE
-#     WORSE THAN HTML'S. A title carrying ESC would clear the screen or repaint what
-#     the reader has already read; a title carrying a newline would forge a row, so the
-#     board would REPORT WORK THAT DOES NOT EXIST; a tab would forge a column; a bidi
-#     override would reorder the line. Titles are human prose, so all four are asserted
-#     as absent, and the payload is asserted present as inert text — stripped, not
-#     silently dropped.
-#   · COLOUR IS A TTY PROPERTY. Piped output must contain no escape byte at all, or
-#     every board redirected into a file, a PR body or a ticket is corrupted. The
-#     positive direction is asserted too (`--color always` DOES emit one), because
-#     "no escapes" alone would pass a script that printed nothing.
-#   · NUMBERS NEVER TRUNCATE. A clipped count is a WRONG number, which is worse than a
-#     missing one, so narrowing drops whole all-zero columns and clips NAMES.
-#   · THE WATCHER IS INTERRUPTIBLE AND LEAVES NOTHING BEHIND. Exit 0 on a signal, no
-#     stamp file, no orphaned child. A watcher you cannot stop cleanly is a watcher
-#     nobody starts.
-#   · THE LIVE PAGE IS GITIGNORED, checked against git's own answer rather than the
-#     pattern text — and on an instance whose .gitignore predates the line, which is
-#     every instance that exists today.
+# board-renderers.test.sh — build-board.sh's own output over the snapshot: explicit
+# instance discovery, the instance name in the masthead, the gitignored live directory,
+# and the page's palette, tabs, grid and escaping. tests/snapshot.test.sh owns the
+# writer; tests/artifact-board.test.sh owns the page's markup contracts.
 #
 # The fixture builds its own instances under mktemp, so these assertions describe this
-# test's content and not whatever the real bundles hold. The hostile snapshots are
-# HAND-WRITTEN on purpose: the writer cannot emit an ESC (it strips C0), and each
+# test's content and not whatever the real bundles hold. The hostile snapshot is
+# HAND-WRITTEN on purpose: the writer cannot emit an ESC (it strips C0), and the
 # renderer's defence has to hold independently of the writer's.
 #
 # assert() follows the convention of the other harnesses here: 0 is a PASS.
@@ -54,16 +22,12 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 TPL="$(cd "$HERE/.." && pwd)"
 WRITER="$TPL/plugin/scripts/write-snapshot.sh"
 BOARD="$TPL/plugin/scripts/build-board.sh"
-PRINT="$TPL/plugin/scripts/print-board.sh"
-WATCH="$TPL/plugin/scripts/watch-board.sh"
 BRIDGE_INSTALL="$TPL/plugin/scripts/init-bundle.sh"
-for f in "$WRITER" "$BOARD" "$PRINT" "$WATCH" "$BRIDGE_INSTALL"; do
+for f in "$WRITER" "$BOARD" "$BRIDGE_INSTALL"; do
   [[ -f "$f" ]] || { echo "board-renderers.test: missing $f" >&2; exit 2; }
 done
-# Both renderers reach the same python3 the HTML board already requires (see
-# build-board.sh's header for why JSON parsing and escaping are not awk's job). A
-# machine without it cannot run the board at all, so say so rather than reporting green
-# on half a feature.
+# The board needs python3 (see build-board.sh's header for why JSON parsing and escaping
+# are not awk's job), so say so rather than reporting green on nothing.
 command -v python3 >/dev/null 2>&1 || {
   echo "board-renderers.test: needs python3 (the board does too — see build-board.sh)." >&2; exit 2; }
 
@@ -129,16 +93,8 @@ hasnt()  { grep -qF <<<"$2" -- "$1" && echo 1 || echo 0; }
 fhas()   { grep -qF -- "$1" "$2" && echo 0 || echo 1; }
 fhasnt() { grep -qF -- "$1" "$2" && echo 1 || echo 0; }
 eq()     { [[ "$1" == "$2" ]] && echo 0 || echo 1; }
-# The longest line, in CHARACTERS. awk's length() counts BYTES on macOS and this output
-# is full of multibyte punctuation (·, ›, —, …), so an awk version of this check reports
-# a correctly-fitted table as overflowing.
-maxlen() { printf '%s\n' "$1" | python3 -c 'import sys; print(max((len(l) for l in sys.stdin.read().splitlines()), default=0))'; }
-fits()   { [[ "$(maxlen "$1")" -le "$2" ]] && echo 0 || echo 1; }
-
-ESC="$(printf '\033')"
-
 # ---------------------------------------------------------------- fixture
-new_instance() { # <dir> — the minimum both renderers require of an instance root
+new_instance() { # <dir> — the minimum the renderer requires of an instance root
   mkdir -p "$1" "$1/$AB_DIR"
   : > "$1/$AB_SCHEMA"
   cat > "$1/instance.config.json" <<CFG
@@ -147,10 +103,9 @@ CFG
 }
 
 ALPHA="$TMP/group/_ai-bridge-alpha"     # real content, written by the writer
-BETA="$TMP/group/_ai-bridge-beta"       # unparseable snapshot
 GAMMA="$TMP/group/_ai-bridge-gamma"     # no snapshot at all — off the board
 DELTA="$TMP/group/_ai-bridge-delta"     # hand-written hostile snapshot
-new_instance "$ALPHA"; new_instance "$BETA"; new_instance "$GAMMA"; new_instance "$DELTA"
+new_instance "$ALPHA"; new_instance "$GAMMA"; new_instance "$DELTA"
 
 mkdir -p "$ALPHA/projects/ci/tasks" "$ALPHA/projects/ci/phases"
 cat > "$ALPHA/projects/ci/project.md" <<'PRJ'
@@ -220,8 +175,6 @@ PRJ
 touch "$ALPHA/$AB_SNAPSHOT"
 ( cd "$ALPHA" && SNAPSHOT_NOW=2026-08-23T00:00:00Z bash "$WRITER" --quiet )
 
-printf '{ this is not json' > "$BETA/$AB_SNAPSHOT"
-
 # The hostile snapshot, written through json.dump so every escape is unambiguous. Each
 # attack gets its OWN project, so one table row per attack and a forged row is visible
 # as a row that does not begin with the instance name.
@@ -260,414 +213,20 @@ with open(sys.argv[1], "w", encoding="utf-8") as fh:
     json.dump(snap, fh)
 PY
 
-echo "== print-board: self-detecting, and silent where it does not apply =="
-mkdir -p "$TMP/stranger"
-S_OUT="$( cd "$TMP/stranger" && bash "$PRINT" 2>&1 )"; S_RC=$?
-assert "outside an instance root -> exits 0"        "$(eq "$S_RC" 0)"
-assert "…and prints absolutely nothing"             "$(eq "$S_OUT" "")"
-assert "…and creates no file there"                 "$(no_if test -e "$TMP/stranger/$AB_SNAPSHOT")"
-
 echo
-echo "== print-board: bad flags refuse rather than guess =="
-for bad in --nope --width=x --color=purple; do
-  RC=0; OUT="$( cd "$ALPHA" && bash "$PRINT" "$bad" 2>&1 >/dev/null )" || RC=$?
-  assert "'$bad' exits 2"           "$(eq "$RC" 2)"
-  assert "…and says so on stderr"   "$(no_if test -z "$OUT")"
-done
-
-echo
-echo "== print-board: the off switch, and a broken instance cannot blank the board =="
-OUT="$( cd "$ALPHA" && bash "$PRINT" --width 0 "$ALPHA" "$BETA" "$GAMMA" "$DELTA" 2>"$TMP/pb.err" )"; RC=$?
-ERR="$(cat "$TMP/pb.err")"
-assert "exits 0 with a malformed snapshot in the list" "$(eq "$RC" 0)"
-assert "the healthy instance renders"                  "$(has 'CI hardening' "$OUT")"
-assert "…and so does the hostile one beside it"        "$(has 'delta' "$OUT")"
-assert "gamma has no snapshot, so it is absent"        "$(hasnt 'gamma' "$OUT")"
-assert "…and the reason is on stderr, not on the board" "$(has 'off the board' "$ERR")"
-assert "beta is a VISIBLE note, not a silent absence"  "$(has "unreadable $AB_SNAPSHOT" "$OUT")"
-assert "…naming the instance by directory NAME"        "$(has '_ai-bridge-beta' "$OUT")"
-assert "…and not by its path"                          "$(hasnt '/_ai-bridge-beta' "$OUT")"
-assert "…telling the human what to re-run"             "$(has 'write-snapshot.sh' "$OUT")"
-assert "no filesystem path reaches the output"         "$(hasnt "$TMP" "$OUT")"
-assert "neither renderer created gamma's snapshot"     "$(no_if test -e "$GAMMA/$AB_SNAPSHOT")"
-assert "an out-of-enum status is counted under OTHER"  "$(has 'OTHER' "$OUT")"
-assert "…and named, so drift is visible"               "$(has 'made-up-status' "$OUT")"
-
-echo
-echo "== print-board: untrusted text at a TERMINAL sink =="
-assert "ZERO escape bytes in the output"        "$(hasnt "$ESC" "$OUT")"
-assert "an ESC title arrives as inert text"     "$(has 'ANSITITLE[2J[31mPAYLOAD' "$OUT")"
-# A forged row would be a line that does not start with the instance name. Asserting
-# the two halves land on the SAME line is what proves the newline could not split it.
-FORGED_LINE="$(printf '%s\n' "$OUT" | grep -F 'FORGEDROW' || true)"
-assert "a newline in a title cannot forge a row" "$(has 'ROWA FORGEDROW' "$FORGED_LINE")"
-assert "…and that row still starts with the instance" "$(yes_if grep -q '^delta ' <<<"$FORGED_LINE")"
-assert "a tab in a title cannot forge a column"  "$(has 'COLA COLB' "$OUT")"
-assert "…and no tab survives into the output"    "$(hasnt "$(printf '\t')" "$OUT")"
-assert "a bidi override is stripped"             "$(hasnt "$(printf '\342\200\256')" "$OUT")"
-assert "…and its text survives around it"        "$(has 'BIDIABIDIB' "$OUT")"
-# One row per project, counted off the instance column: a forged row would make six.
-assert "delta renders exactly 5 rows, one per project" \
-  "$(eq "$(printf '%s\n' "$OUT" | grep -c '^delta ' || true)" 5)"
-
-echo
-echo "== print-board: colour is a TTY property =="
-assert "piped output carries no escape byte" "$(hasnt "$ESC" "$( cd "$ALPHA" && bash "$PRINT" 2>/dev/null )")"
-# The positive direction, so the assertion above cannot pass on a script that prints
-# nothing: forced colour DOES emit one.
-assert "--color always does emit one"        "$(has "$ESC" "$( cd "$ALPHA" && bash "$PRINT" --color always 2>/dev/null )")"
-assert "--no-color suppresses it again"      "$(hasnt "$ESC" "$( cd "$ALPHA" && bash "$PRINT" --color always --no-color 2>/dev/null )")"
-# A truecolor escape is 19 bytes; counted as width, it wrapped the footnote ~15 columns early.
-for w in 100 40; do
-  assert "colour moves no line break: --color always, SGR stripped, is --color never (width $w)" \
-    "$(eq "$( cd "$ALPHA" && COLORTERM=truecolor bash "$PRINT" --color always --width "$w" 2>/dev/null \
-               | LC_ALL=C sed "s/${ESC}\[[0-9;]*m//g" )" \
-          "$( cd "$ALPHA" && bash "$PRINT" --color never --width "$w" 2>/dev/null )")"
-done
-# NO_COLOR can only be observed with a real TTY, since a pipe is already colourless.
-# The pty comes from python3's stdlib rather than script(1): script's arguments differ
-# between BSD and GNU, and whether it can allocate a terminal at all depends on how this
-# harness was launched — which made the assertion COUNT drift between runs. python3 is
-# already a hard requirement of the board, so this costs nothing and always runs.
-# Not pty.spawn: before Python 3.10 (bpo-26228, macOS's /usr/bin/python3 is 3.9) it
-# select()s on an empty fd list once the child and stdin reach EOF, and never returns.
-# This loop stops when the child has exited and the pty is drained, or kills it at the bound.
-TTY_OUT_BOUND="${TTY_OUT_BOUND:-30}"
-tty_out() { # <cmd...> -> the command's output on a real terminal; exit 124 at the bound
-  ( cd "$ALPHA" && python3 -c '
-import os, pty, select, signal, sys, time
-end = time.monotonic() + float(sys.argv[1])
-pid, fd = pty.fork()
-if pid == 0:
-    try:
-        os.execvp(sys.argv[2], sys.argv[2:])
-    finally:
-        os._exit(127)
-out, status, eof = bytearray(), None, False
-while not (eof and status is not None):
-    if status is None:
-        p, st = os.waitpid(pid, os.WNOHANG)
-        status = st if p else None
-    if time.monotonic() > end:
-        try:
-            os.killpg(pid, signal.SIGKILL)
-        except OSError:
-            if status is None:
-                os.kill(pid, signal.SIGKILL)  # killpg can land before setsid() in the child
-        if status is None:
-            os.waitpid(pid, 0)
-        sys.exit(124)
-    if eof:
-        time.sleep(0.05)
-    elif select.select([fd], [], [], 0.1)[0]:
-        try:
-            data = os.read(fd, 65536)
-        except OSError:
-            data = b""
-        out += data
-        eof = not data
-    elif status is not None:
-        break
-sys.stdout.buffer.write(out)
-' "$TTY_OUT_BOUND" "$@" 2>/dev/null )
-}
-tty_assert() { # <label> <has|hasnt> <cmd...> — a timeout FAILS, naming the bound
-  local label="$1" check="$2" out rc=0; shift 2
-  out="$(tty_out "$@")" || rc=$?
-  if [[ "$rc" == 124 ]]; then assert "$label — tty_out timed out after ${TTY_OUT_BOUND}s" 1
-  else assert "$label" "$("$check" "$ESC" "$out")"; fi
-}
-tty_assert "on a TTY, colour is on by default" has bash "$PRINT" --width 100
-NO_COLOR=1 tty_assert "…and NO_COLOR turns it off" hasnt bash "$PRINT" --width 100
-NO_COLOR= tty_assert "…while NO_COLOR= (empty) does not" has bash "$PRINT" --width 100
-NO_COLOR=1 tty_assert "…and --color always beats NO_COLOR, as documented" has bash "$PRINT" --color always --width 100
-BOUNDED="$( TTY_OUT_BOUND=1; s=$SECONDS; tty_assert "sleeper" has sleep 20; echo "took=$((SECONDS-s))" )"
-assert "a tty_out past its bound FAILS, naming the timeout" "$(has 'FAIL  sleeper — tty_out timed out after 1s' "$BOUNDED")"
-assert "…and returns at the bound, not when the command does" "$(yes_if grep -qE '^took=[0-3]$' <<<"$BOUNDED")"
-TTY_OUT_BOUND=1 tty_out bash -c 'trap "" HUP; sleep 20 & echo $! >"$1"; wait' _ "$TMP/tty-desc.pid" >/dev/null || true
-desc_gone() { local i; for i in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$1" 2>/dev/null || return 0; sleep 0.1; done; return 1; }
-assert "…and kills the command's descendants too, not only the command" \
-  "$(yes_if desc_gone "$(cat "$TMP/tty-desc.pid")")"
-
-echo
-echo "== print-board: a narrow terminal degrades, and no NUMBER is ever clipped =="
-WIDE="$( cd "$ALPHA" && bash "$PRINT" --width 0 "$ALPHA" 2>/dev/null )"
-assert "unlimited width prints the table"          "$(has 'INSTANCE  PROJECT' "$WIDE")"
-assert "…with every enum column"                   "$(yes_if grep -q 'DRAFT READY PROG REVIEW BLOCK DONE CANC' <<<"$WIDE")"
-assert "…and an unclipped long title (a pipe is not narrow)" "$(has 'LONGTITLE-a-deliberately-overlong-project-name-that-no-terminal-width-leaves-intact-END' "$WIDE")"
-N80="$( cd "$ALPHA" && bash "$PRINT" --width 80 "$ALPHA" 2>/dev/null )"
-assert "at 80 columns it is still a table"         "$(has 'INSTANCE' "$N80")"
-assert "…no line exceeds the width"                "$(fits "$N80" 80)"
-assert "…the long title is clipped with an ellipsis" "$(has '…' "$N80")"
-assert "…all-zero columns are dropped to make room" "$(has 'omitted to fit the width' "$N80")"
-assert "…a column that was dropped had a zero total" "$(hasnt 'CANC' "$N80")"
-assert "…AWAIT is never dropped"                    "$(has 'AWAIT' "$N80")"
-# The counts must be identical at every width: dropping a zero column hides nothing,
-# and a clipped number would be a wrong number.
-# Every non-zero number on a row must survive narrowing unchanged. Dropping a column
-# of zeros hides no work; clipping a count would report a WRONG number, and the two are
-# indistinguishable on the page unless something compares them.
-nonzero() { printf '%s\n' "$1" | grep -F 'CI hardening' | grep -oE '[0-9]+' | grep -v '^0$' | tr '\n' ' '; }
-assert "every non-zero count survives narrowing unchanged" "$(eq "$(nonzero "$N80")" "$(nonzero "$WIDE")")"
-assert "…and there was something to compare"               "$(no_if test -z "$(nonzero "$WIDE")")"
-NARROW="$( cd "$ALPHA" && bash "$PRINT" --width 34 "$ALPHA" 2>/dev/null )"
-assert "below the table's minimum it becomes a list" "$(hasnt 'INSTANCE' "$NARROW")"
-assert "…with a labelled block per project"          "$(has 'phases' "$NARROW")"
-# The property is the full enum name rather than the table's abbreviation ("REVIEW").
-# Not "in-review 1": the block wraps at the width, so the name and its count can
-# legitimately land on different lines, and asserting the pair makes the test fail for
-# a formatting reason that has nothing to do with the property.
-assert "…naming statuses in full, not as column headers" "$(has 'in-review' "$NARROW")"
-assert "…and not the abbreviation"                       "$(hasnt 'REVIEW' "$NARROW")"
-assert "…and no line exceeds the width"              "$(fits "$NARROW" 34)"
-
-echo
-echo "== print-board: a drifted snapshot cannot blank the board =="
-# THE MAJOR CASE. Valid JSON, wrong TYPES — the malformed path above never sees these,
-# and a bare int() would raise before a single line was printed, taking the healthy
-# instance down too. Both halves are asserted for every case.
-DRIFT="$TMP/group/_ai-bridge-drift"
-mkdir -p "$DRIFT" "$DRIFT/$AB_DIR"
-drift_case() { # <label> <snapshot json>
-  printf '%s\n' "$2" > "$DRIFT/$AB_SNAPSHOT"
-  local rc=0 out
-  out="$( cd "$ALPHA" && bash "$PRINT" --width 0 "$ALPHA" "$DRIFT" 2>&1 )" || rc=$?
-  assert "$1: exits 0"                            "$(eq "$rc" 0)"
-  assert "$1: no traceback"                        "$(hasnt 'Traceback' "$out")"
-  assert "$1: something was printed"               "$(has 'Bridge Board' "$out")"
-  assert "$1: the healthy instance still renders"  "$(has 'CI hardening' "$out")"
-}
-drift_case "a non-numeric task count" \
-  '{"group":"drift","counts":{"tasks":"many","projects":1,"awaiting":0},"projects":[]}'
-drift_case "a non-numeric phase total" \
-  '{"group":"drift","counts":{"tasks":1},"projects":[{"slug":"p","title":"Drifted","status":"active","phase_progress":{"total":"two","done":"one"},"phases":[],"tasks":[]}]}'
-drift_case "a non-string group" \
-  '{"group":5,"counts":{"tasks":1},"projects":[{"slug":"p","title":"Drifted","status":"active","tasks":[{"id":"t","title":"T","status":"blocked","awaiting":"unblock","open_questions":0,"prs":[]}]}]}'
-drift_case "projects is not a list" \
-  '{"group":"drift","counts":{"tasks":1},"projects":"lots"}'
-drift_case "tasks is not a list" \
-  '{"group":"drift","counts":{"tasks":1},"projects":[{"slug":"p","title":"Drifted","status":"active","tasks":"three"}]}'
-drift_case "a task is a string, not an object" \
-  '{"group":"drift","counts":{"tasks":1},"projects":[{"slug":"p","title":"Drifted","status":"active","tasks":["oops"]}]}'
-# ANCHORED to the instance column: a bare `has 5` would pass on any board, since the
-# counts alone print plenty of digits.
-printf '%s\n' '{"group":5,"counts":{"tasks":1},"projects":[{"slug":"p","title":"Drifted","status":"active","tasks":[]}]}' > "$DRIFT/$AB_SNAPSHOT"
-D5="$( cd "$ALPHA" && bash "$PRINT" --width 0 "$ALPHA" "$DRIFT" 2>/dev/null )"
-assert "a non-string group becomes the row's instance cell" \
-  "$(yes_if grep -q '^5  *Drifted' <<<"$D5")"
-rm -rf "$DRIFT"
-
-echo
-echo "== discovery is explicit, never a glob (both new scripts ask build-board) =="
-D1="$( cd "$ALPHA" && bash "$PRINT" 2>&1 )"
-assert "no args, no boardInstances -> just this instance" "$(has '1 instance(s)' "$D1")"
-assert "…and the output says where the list came from"    "$(has 'this instance' "$D1")"
-python3 - "$ALPHA/instance.config.json" "$DELTA" <<'PY'
+echo "== discovery is explicit, never a glob =="
+python3 - "$ALPHA/instance.config.json" "$DELTA" <<'PY2'
 import json, sys
 p = sys.argv[1]; d = json.load(open(p)); d["boardInstances"] = [".", sys.argv[2]]
 json.dump(d, open(p, "w"), indent=2)
-PY
-D2="$( cd "$ALPHA" && bash "$PRINT" 2>&1 )"
-assert "boardInstances is used when no dirs are named"    "$(has '2 instance(s)' "$D2")"
-assert "…and is named as the source"                      "$(has 'boardInstances' "$D2")"
-assert "named dirs override the config"                   "$(has '1 instance(s)' "$( cd "$ALPHA" && bash "$PRINT" "$DELTA" 2>&1 )")"
+PY2
 LIST="$( cd "$ALPHA" && bash "$BOARD" --list-instances 2>/dev/null )"
 assert "--list-instances resolves the same two"           "$(eq "$(printf '%s\n' "$LIST" | grep -c . )" 2)"
 assert "…as paths, one per line"                          "$(has "$DELTA" "$LIST")"
 assert "…and writes no board file"                        "$(no_if test -e "$ALPHA/board.html")"
 LIST2="$( cd "$ALPHA" && bash "$BOARD" --list-instances "$GAMMA" 2>/dev/null )"
 assert "…and named dirs still win there"                  "$(eq "$LIST2" "$GAMMA")"
-printf 'not json at all' > "$ALPHA/instance.config.json"
-D3="$( cd "$ALPHA" && bash "$PRINT" 2>&1 )"
-assert "an unreadable config falls back to this instance"  "$(has '1 instance(s)' "$D3")"
-assert "…and says so"                                      "$(has 'unreadable' "$D3")"
-assert "…with no traceback"                                "$(hasnt 'Traceback' "$D3")"
-for shape in '["a","b"]' '"just-a-string"' '5' 'null' 'true'; do
-  printf '%s\n' "$shape" > "$ALPHA/instance.config.json"
-  RC=0; OUT2="$( cd "$ALPHA" && bash "$PRINT" 2>&1 )" || RC=$?
-  assert "a config whose top level is $shape falls back, exit 0" "$(eq "$RC" 0)"
-  assert "…rendering just this instance"  "$(has '1 instance(s)' "$OUT2")"
-  assert "…with no traceback"             "$(hasnt 'Traceback' "$OUT2")"
-done
 new_instance "$ALPHA"   # restore a clean config
-
-echo
-echo "== watch-board: self-detecting, and silent where it does not apply =="
-W_OUT="$( cd "$TMP/stranger" && bash "$WATCH" --once 2>&1 )"; W_RC=$?
-assert "outside an instance root -> exits 0"  "$(eq "$W_RC" 0)"
-assert "…and prints absolutely nothing"       "$(eq "$W_OUT" "")"
-assert "…and creates no output directory"     "$(no_if test -e "$TMP/stranger/$AB_BOARD_DIR")"
-for bad in --nope --interval=0 --interval=x; do
-  RC=0; ( cd "$ALPHA" && bash "$WATCH" "$bad" >/dev/null 2>&1 ) || RC=$?
-  assert "'$bad' exits 2" "$(eq "$RC" 2)"
-done
-
-echo
-echo "== watch-board --once: one render, into a gitignored directory =="
-O_OUT="$( cd "$ALPHA" && bash "$WATCH" --once "$ALPHA" "$BETA" "$GAMMA" 2>&1 )"; O_RC=$?
-PAGE="$ALPHA/$AB_BOARD_DIR/board.html"
-assert "exits 0"                                  "$(eq "$O_RC" 0)"
-assert "…and says what it rendered"               "$(has 'rendered' "$O_OUT")"
-assert "the page is written"                      "$(yes_if test -s "$PAGE")"
-assert "…as a standalone document, openable directly" "$(yes_if grep -qF '<!doctype html>' <<<"$(head -1 "$PAGE")")"
-assert "…rendering the healthy instance"          "$(fhas 'CI hardening' "$PAGE")"
-assert "…and the malformed one as a visible note" "$(fhas 'Unreadable snapshot' "$PAGE")"
-assert "an instance with no snapshot is absent"   "$(fhasnt '_ai-bridge-gamma' "$PAGE")"
-assert "…and its snapshot was NOT created"        "$(no_if test -e "$GAMMA/$AB_SNAPSHOT")"
-assert "the mtime stamp is cleaned up"            "$(no_if test -e "$ALPHA/$AB_BOARD_DIR/.watch-stamp")"
-assert "nothing else is left in the output dir"   "$(eq "$(ls -A "$ALPHA/$AB_BOARD_DIR" | grep -c . )" 1)"
-# It refreshes the snapshot before rendering, so the page reflects the DOCUMENTS rather
-# than the last /pm-loop tick. A new task must appear without running the writer.
-cat > "$ALPHA/projects/ci/tasks/task-004.md" <<'TSK'
----
-type: Task
-title: NEWTASK-added-since-the-last-snapshot
-kind: build
-status: ready
----
-TSK
-( cd "$ALPHA" && bash "$WATCH" --once "$ALPHA" >/dev/null 2>&1 )
-assert "--once refreshes the snapshot first"      "$(fhas 'NEWTASK-added-since-the-last-snapshot' "$PAGE")"
-# The terminal board is project-level — task TITLES never appear on it, only counts —
-# so the refreshed snapshot shows up as a task total, and that is what to assert.
-assert "…and the terminal board counts it too"   "$(has '4 task(s)' "$( cd "$ALPHA" && bash "$PRINT" --width 0 "$ALPHA" 2>/dev/null )")"
-
-echo
-echo "== watch-board: the watch mechanism is probed, and degrades to a declared poll =="
-# No `timeout` here: it is GNU coreutils and absent from a stock macOS, which is the
-# machine this suite is run on. Start the watcher in the background, let it announce
-# itself, then signal it — which also exercises the interrupt path a second time.
-STUBDIR="$TMP/stub"; mkdir -p "$STUBDIR"
-cat > "$STUBDIR/fswatch" <<'STUB'
-#!/bin/sh
-# Stand-in for fswatch: block until killed. The watcher's fswatch branch is then
-# exercised on a machine that does not have the real binary — which is most of them,
-# and precisely why the fallback exists.
-while :; do sleep 1; done
-STUB
-chmod +x "$STUBDIR/fswatch"
-# Poll for a NEEDLE rather than sleeping a guessed duration — see `briefly` below for
-# why a fixed sleep here was the actual defect, not a machine-dependent one. Ceiling of
-# 200 * 0.05s = 10s so a genuinely broken watcher still fails in finite time instead of
-# hanging; a healthy one resolves in well under a second.
-wait_for() { # <file> <needle> [max-tries]
-  local file="$1" needle="$2" tries="${3:-200}" n=0
-  while (( n < tries )); do
-    grep -qF -- "$needle" "$file" 2>/dev/null && return 0
-    sleep 0.05
-    n=$((n+1))
-  done
-  return 1
-}
-wait_for_count() { # <file> <needle> <want> [max-tries] — the needle's Nth occurrence, not its first
-  local file="$1" needle="$2" want="$3" tries="${4:-200}" n=0 have
-  while (( n < tries )); do
-    have="$(grep -cF -- "$needle" "$file" 2>/dev/null || true)"
-    (( ${have:-0} >= want )) && return 0
-    sleep 0.05
-    n=$((n+1))
-  done
-  return 1
-}
-briefly() { # <env-prefix...> -- run the watcher until it announces itself, then stop it
-  local log="$TMP/briefly.log"; : > "$log"
-  # `exec`, so the background job IS the watcher and a TERM reaches it rather than the
-  # subshell that spawned it. Getting this wrong makes the signal assertions pass for
-  # the wrong reason — the subshell dies, the watcher is orphaned, and its exit status
-  # is never read.
-  ( cd "$ALPHA" && exec env "$@" bash "$WATCH" --interval 1 "$ALPHA" ) >"$log" 2>&1 &
-  local p=$!
-  # THE BOUND GOES ON THE CHILD, because this child never exits on its own: it is a watch
-  # loop, and the `kill -TERM` below only runs if THIS harness survives to reach it. A CI
-  # timeout, a spend limit or a plain SIGKILL leaves the watcher reparented to pid 1,
-  # re-rendering a board every second forever — the failure `CONVENTIONS.md` → "Anything you
-  # background must be reaped by something that outlives YOU" is written from. The watchdog
-  # is a SIBLING, so it fires whether or not we are here, and `sleep` bounds the watchdog
-  # itself. 120s is ~20x the measured announce-and-stop time, so it never fires in a healthy
-  # run; the kill after `wait` retires it the moment the watcher is actually gone.
-  # `>/dev/null` on the watchdog is load-bearing: killing it leaves its own `sleep` behind,
-  # and a `sleep` holding this harness's stdout blocks the `out=$(bash …)` the CI loop reads
-  # it through — a finished harness that looks like a 2-minute hang.
-  ( sleep 120; kill -TERM "$p" 2>/dev/null ) >/dev/null 2>&1 &
-  local wd=$!
-  # This used to be a fixed `sleep 2`, racing the initial render — a real subprocess
-  # chain (write-snapshot.sh, then build-board.sh) whose duration is host- and
-  # load-dependent, not a constant. Under load the message below hadn't been printed
-  # yet when the 2s elapsed, and every assertion reading $log came back empty. The
-  # announcement line is printed on EVERY branch (poll, fswatch, or the fswatch-asked-
-  # for-but-absent fallback) right after the mechanism is decided, so waiting for it
-  # is the actual event to wait for rather than a guess at how long it takes.
-  wait_for "$log" "in a browser and reload it" 200 || true
-  kill -TERM "$p" 2>/dev/null || true
-  wait "$p" 2>/dev/null || true
-  kill "$wd" 2>/dev/null || true
-  cat "$log"
-}
-POLL_MSG="$(briefly WATCH_BOARD_WATCHER=poll)"
-assert "forced polling says so, and how often"               "$(has 'polling 1 path(s) every 1s' "$POLL_MSG")"
-FS_MSG="$(briefly WATCH_BOARD_WATCHER=auto PATH="$STUBDIR:$PATH")"
-assert "with fswatch on PATH the probe picks it"             "$(has 'with fswatch' "$FS_MSG")"
-assert "…and does not claim to be polling"                   "$(hasnt 'polling' "$FS_MSG")"
-assert "…and it still stops cleanly"                         "$(has 'stopped. The page is still at' "$FS_MSG")"
-assert "…leaving no fswatch child behind"                    "$(no_if pgrep -f "$STUBDIR/fswatch")"
-FS_ASK="$(briefly WATCH_BOARD_WATCHER=fswatch PATH="/usr/bin:/bin")"
-assert "asking for an absent fswatch falls back, saying why" "$(has 'asked for but is not installed' "$FS_ASK")"
-# Forced absent via PATH, same as the FS_ASK case above — never asked of the host with a
-# bare `command -v fswatch`. This used to skip itself on any machine that happens to have
-# fswatch installed, which means the "auto, no fswatch" branch went completely untested
-# on exactly the runners most likely to have it (a dev laptop with it brewed in). Both
-# branches must run everywhere, or CI coverage depends on which machine picks up the job.
-assert "the bare probe on a machine without fswatch polls" \
-  "$(has 'fswatch not found' "$(briefly WATCH_BOARD_WATCHER=auto PATH="/usr/bin:/bin")")"
-RC=0; ( cd "$ALPHA" && WATCH_BOARD_WATCHER=nonsense bash "$WATCH" --once >/dev/null 2>&1 ) || RC=$?
-assert "an unknown WATCH_BOARD_WATCHER refuses rather than guessing" "$(eq "$RC" 2)"
-
-
-echo
-echo "== watch-board: it re-renders on a change, and stops cleanly =="
-rm -rf "$ALPHA/$AB_BOARD_DIR"
-# `exec` again: the background job must BE the watcher, or `wait` below reads the
-# subshell's status instead of the watcher's and the exit-0-on-TERM assertion is vacuous.
-( cd "$ALPHA" && exec bash "$WATCH" --interval 1 "$ALPHA" ) >"$TMP/watch.log" 2>&1 &
-WPID=$!
-# Same bound as `briefly` above, and for the same reason: this section drives the watcher
-# through a change and a TERM, and every one of those steps is reached only if this harness
-# is still alive. See the comment there.
-( sleep 300; kill -TERM "$WPID" 2>/dev/null ) >/dev/null 2>&1 &
-WATCHDOG=$!
-# Same defect as `briefly` above, same fix: wait for the render to actually land in the
-# log instead of a fixed sleep racing it. A `sleep 2` here is exactly the assertion below
-# it — "has rendered once already" — turned into a guess about how long that takes.
-wait_for "$TMP/watch.log" "rendered" 200 || true
-assert "the watcher is running"                 "$(yes_if kill -0 "$WPID")"
-assert "…and has rendered once already"         "$(fhas 'rendered' "$TMP/watch.log")"
-assert "…leaving its stamp file in place"       "$(yes_if test -e "$ALPHA/$AB_BOARD_DIR/.watch-stamp")"
-BEFORE="$(grep -c 'rendered' "$TMP/watch.log" || true)"
-cat > "$ALPHA/projects/ci/tasks/task-005.md" <<'TSK'
----
-type: Task
-title: WATCHED-CHANGE-appeared-while-watching
-kind: build
-status: ready
----
-TSK
-# The same defect the two waits above already fixed, in the one hunk that still had it:
-# `sleep 4` is the assertion below turned into a guess about how long a re-render takes,
-# and on a loaded runner it loses — this is the pair that went red in CI at 9fdd8db while
-# passing on every laptop. The watcher writes the page BEFORE it logs `rendered`, so
-# waiting on the count carries the page assertion too.
-wait_for_count "$TMP/watch.log" "rendered" $(( BEFORE + 1 )) 400 || true
-AFTER="$(grep -c 'rendered' "$TMP/watch.log" || true)"
-assert "a task-document write triggers a re-render" "$(yes_if test "$AFTER" -gt "$BEFORE")"
-assert "…and the change is on the page"             "$(fhas 'WATCHED-CHANGE-appeared-while-watching' "$PAGE")"
-kill -TERM "$WPID" 2>/dev/null || true
-WRC=0; wait "$WPID" 2>/dev/null || WRC=$?
-kill "$WATCHDOG" 2>/dev/null || true
-assert "a TERM exits 0 — stopping a watcher is not a failure" "$(eq "$WRC" 0)"
-assert "…saying the page is still there"            "$(fhas 'stopped. The page is still at' "$TMP/watch.log")"
-assert "…removing its stamp file"                   "$(no_if test -e "$ALPHA/$AB_BOARD_DIR/.watch-stamp")"
-assert "…leaving the page it produced"              "$(yes_if test -s "$PAGE")"
-assert "…and no child process behind it"            "$(no_if pgrep -P "$WPID" )"
 
 echo
 echo "== the live page is gitignored — git's own answer, not the pattern text =="
@@ -705,19 +264,15 @@ assert "…exactly once, not once per run"       "$(eq "$(grep -cF '.board-live'
 echo
 echo "== a fresh instance is named by its directory, not \".\" =="
 # install.sh seeds a snapshot with an EMPTY group, and the default discovery target is
-# Path("."), whose .name is empty too — so both renderers fell through and labelled the
-# instance ".". Asserted here for BOTH of them, even though tests/snapshot.test.sh owns
-# the HTML board otherwise: the fallback is shared, and it was fixed in one change.
-FRESH_TTY="$( cd "$INST" && bash "$PRINT" --width 0 2>/dev/null )"
-assert "the terminal board names the instance"     "$(yes_if grep -q '^stamped ' <<<"$FRESH_TTY")"
-assert "…and never labels a row \".\""              "$(yes_if grep -qv '^\. ' <<<"$FRESH_TTY")"
+# Path("."), whose .name is empty too — so the renderer fell through and labelled the
+# instance ".".
 ( cd "$INST" && bash "$BOARD" --out "$TMP/fresh.html" >/dev/null 2>&1 )
 # The HTML board puts the name in its masthead, title-cased ("stamped" -> "Stamped").
 # The "." bug shows there as a LEADING SPACE, not as a dot: the title is built from
 # `group.split(".")[0]`, so a group of "." would title the page " Bridge Board" — which
 # looks like a stray space and reads as no instance name at all. Both halves are
 # asserted, because either alone passes on the other's failure.
-assert "the HTML board names it too"                "$(fhas '<h1>Stamped Bridge Board</h1>' "$TMP/fresh.html")"
+assert "the HTML board names it"                "$(fhas '<h1>Stamped Bridge Board</h1>' "$TMP/fresh.html")"
 assert "…and never an empty name in the masthead"   "$(fhasnt '<h1> Bridge Board' "$TMP/fresh.html")"
 
 # ---------------------------------------------------------------------------
@@ -1219,14 +774,9 @@ assert "…and appears exactly as often as without the stanza" \
   "$(eq "$(grep -o 'ai-bridge-2x' "$DUPH" | wc -l)" "$(grep -o 'ai-bridge-2x' "$ONEH" | wc -l)")"
 assert "…which is not zero"                              "$(fhas 'ai-bridge-2x' "$DUPH")"
 
-# THE RENDERERS SHIP WITH THE PLUGIN, NOT INTO A BUNDLE (task-013). This used to assert
-# that a stamp LINKED them into `<bundle>/scripts/`; a bundle carries no machinery now, so
-# the property worth pinning is that the plugin ships both and that a stamp put no link
-# where the old ones were — the same question, asked of the design that replaced it.
-BR_TPL="$(cd "$(dirname "$BRIDGE_INSTALL")/../.." && pwd)"
-assert "the plugin ships print-board.sh"       "$(yes_if test -f "$BR_TPL/plugin/scripts/print-board.sh")"
-assert "…and watch-board.sh"                   "$(yes_if test -f "$BR_TPL/plugin/scripts/watch-board.sh")"
-assert "…and the stamped bundle links neither" "$(yes_if sh -c '! test -e "$1/scripts"' _ "$INST")"
+# THE RENDERER SHIPS WITH THE PLUGIN, NOT INTO A BUNDLE (task-013): a stamp puts no link
+# where the old `<bundle>/scripts/` ones were.
+assert "the stamped bundle links no scripts" "$(yes_if sh -c '! test -e "$1/scripts"' _ "$INST")"
 
 echo
 echo "pass=$pass fail=$fail skip=$skip"

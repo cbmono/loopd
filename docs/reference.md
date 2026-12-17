@@ -327,19 +327,15 @@ what you are doing, not by which is newest.
 
 | You want | Run | Costs |
 |---|---|---|
-| a look right now, in the terminal you are in | `scripts/print-board.sh` | nothing |
 | the board beside your Claude session | `/pane` | nothing — a mod |
 | **a live page in the browser, on a fixed local URL** | `/loopd:board` (it is `serve`) — usually already running | **a process**, which the sessions start and stop for you |
 | a page to open locally — the one each tick renders | `scripts/build-board.sh --standalone .` | a re-run, or a looping bundle |
 | a page on your phone, with no clone there | `/loopd:board publish` | a private artifact you refresh by hand |
-| a page that updates itself as you work, no server | `scripts/watch-board.sh` | **a process you keep running** |
 
 ```bash
-scripts/print-board.sh                      # columns: instance, project, phases, tasks, awaiting
 scripts/build-board.sh --standalone .       # .loopd/.board-live/board.html — THIS bundle only
 scripts/build-board.sh --standalone         # the same, but every bundle in boardInstances (see below)
 scripts/build-board.sh                      # the same page as a BODY — no <html> wrapper, for embedding
-scripts/watch-board.sh                      # .loopd/.board-live/board.html, re-rendered on every change
 scripts/board-serve.sh                      # http://localhost:<boardPort> — the same page, served and auto-reloading
 ```
 
@@ -349,7 +345,7 @@ scripts/board-serve.sh                      # http://localhost:<boardPort> — t
 `instance.config.json` turns that off; absent or `true` leaves it on, which is the seeded
 default ([operations.md § rendering it from each
 tick](operations.md#rendering-it-from-each-tick)). It is only as fresh as the last tick —
-the page's masthead says when that was, and `watch-board.sh` is the view that follows your
+the page's masthead says when that was, and the served page is the view that follows your
 work in between.
 
 **The local web app starts with the session**: with `boardServe` on (the default) every
@@ -395,15 +391,6 @@ than to any renderer:
    everything else still renders.
 3. **Every title is escaped for its output medium** — HTML for the page, control
    characters and ANSI sequences for the terminal. Task titles are human prose.
-
-`print-board.sh` colours only a terminal and honours `NO_COLOR`, so a board piped into a
-file, a ticket or a PR body carries no escape codes. On a narrow terminal it drops
-columns that are zero in every row (and says which), clips **names** with `…`, and never
-clips a **number** — a wrong count is worse than a missing column. Below the width where
-a table still fits, it prints one short block per project instead of wrapping.
-
-`watch-board.sh` uses `fswatch` when it is installed and a polling loop (default 2s) when
-it is not; either way it is stopped with Ctrl-C and leaves nothing behind.
 
 **Read the field list before you carry a rendered page off the machine** — nothing
 publishes it unless you run `publish`, but a rendered file is still a file
@@ -545,9 +532,8 @@ Every other key — `maxStallRounds`, `maxAgentMinutes`, `roleMinutes`, `minFree
 `instance.config.json`, each with a `$<key>` note beside it, and in `SCHEMA.md`.
 
 Environment knobs: `PUSH_STATE_MAX` (default **12**), `PRUNE_ACTIVE_MINUTES`,
-`CODEGRAPH_SKIP`, `CONTROL_PLANE_AUTHOR_EMAIL`, `NO_COLOR` (honoured by
-`print-board.sh`), `WATCH_BOARD_WATCHER` (`auto` when absent — `poll` or `fswatch`
-override the watcher's probe).
+`CODEGRAPH_SKIP`, `CONTROL_PLANE_AUTHOR_EMAIL`, `NO_COLOR` (honoured by the session
+banner and `welcome.sh`).
 
 ---
 
@@ -696,9 +682,7 @@ They ship in the plugin (`plugin/scripts/`) and are invoked as
 | `build-board.sh` | renders the HTML board (anywhere; needs `python3`) — pass `.` to render THIS instance only | yes, the output file |
 | `whats-up.sh` | `[--verbose]` — backs `/loopd:whats-up` — prints `needs-you-block.sh`'s block unchanged (`--verbose` passes through), plus `AWAITING.md`'s `Last refreshed:` age and the `tick-lock.sh status` verdict (FINISHED reads as no tick in flight, with the reap command); with no tick in flight, the count of task docs newer than `AWAITING.md` replaces the "not staleness" claim. Reads no task document's text, `gh` only through the renderer's `merge-line.sh`, and no `git` but that verdict's committed-ledger read; the renderer's off states print as they are, and the file is never created | no |
 | `row-ids.sh` | `resolve [--instance DIR] <id\|a-b>...` — what a stored Needs-you id names now, from `build-awaiting.sh`'s per-clone `.loopd/.row-ids/map`: `<id> TAB <verb> TAB <path> TAB <label>` per live id, `stale <id>` for an id typed singly that no live row holds, a range expanded over its live ids. 0 all live · 1 any stale · 2 unknown (queue off, no `AWAITING.md`, no map, a bad argument) | no |
-| `print-board.sh` | prints the board in the terminal | no |
 | `status-line.sh` | the bundle's Claude Code `statusLine`: one coloured line — `loopd · <n> in progress[ · <n> in review] · <n> working · <n> idle · <n> dead · <n> need you[ · lock held] · last tick <hh:mm>` — every number from `counts.sh`, the clock from `log.md`'s last `* TICK`, the lock from `.tick-lock`. No `jq`, no `gh`, no model; a number it cannot establish renders `?`; sessions count live processes, not work (plus in-session agents whose transcript moved in 120 s, display only), `in progress` and `in review` count this clone's tasks and name the rest `(+<n> by @<owner>)`, the pane's heading and dim line off the same `counts.sh` rule, `in review` shows only when either is non-zero, and a free lock is not shown; outside a bundle it prints nothing. The `need you` segment is three-state: `"awaiting": false` or a deleted `AWAITING.md` is the queue off, so the segment goes; an unreadable one says so and names its own `chmod +r` repair. Each run also writes `.loopd/counts.json` (gitignored) for the pane. It starts `refresh-state.sh` for a stale snapshot, or for a pending pane Refresh (a store file `-nt` `.loopd/.metrics-run/served`). `/loopd:init` installs it into the BUNDLE's `.claude/settings.json` and never the user's | yes — `.loopd/counts.json`, and the 10-second sessions cache under `${XDG_CACHE_HOME:-~/.cache}/loopd/` |
-| `watch-board.sh` | renders the board into `.board-live/` and re-renders on every change | yes, the page (gitignored) |
 | `board-serve.sh` | serves `.board-live/` on `127.0.0.1:<boardPort>` and re-renders it when `SNAPSHOT.json` changes — one process per bundle | yes, the page (gitignored) |
 | `link-repos.sh` | refreshes `<instance>/repos/`, and writes each linked repo's `.git/loopd-bundle` — the marker the plugin's safety hooks follow from a role agent's worktree back to this bundle | yes |
 | `index-kb.sh` | builds local CodeGraph indexes for the group's repos (code intelligence — **not** the knowledge base) | yes |
@@ -767,9 +751,7 @@ the table above accounts for **every** script in `plugin/scripts/`, which
 | Validator errors right after an update | the plugin updated, the bundle's data didn't | `/loopd:init` runs the stamp and the check-and-fix pass in the right order |
 | The banner's Needs-you block is empty | `.loopd/AWAITING.md` was deleted, `"awaiting": false` is set, or its layout was reshaped | `/loopd:init` recreates the file unless the key is `false`; `session-banner.sh` greps the heading and bullets **literally** |
 | A bundle is missing from the board | it has no `.loopd/SNAPSHOT.json`, or `boardInstances` doesn't name it | `/loopd:init` in it recreates the snapshot while `board` is on |
-| `print-board.sh` printed nothing at all | it was not run from a bundle root — that is silence by design, not an error | `cd` into the bundle |
-| The terminal board is missing a status column | every row was zero there, so it was dropped to fit the width; the footer names which | widen the terminal, or `--width 0` |
-| The live page never updates | the watcher or the server was stopped, or the change was outside `projects/` | `/loopd:board`, or restart `scripts/watch-board.sh`; it prints a line per render |
+| The live page never updates | the server was stopped, or the change was outside `projects/` | `/loopd:board` |
 | A `yolo` project never merges anything | preflight failed: one `gh` identity, no external reviewer, or no required checks | the loop says which; fix that, or merge by hand |
 | `required-checks.sh` exits 2 | the platform probe returned something it cannot classify | that is a refusal by design — read the message, don't loosen the script |
 | A PR is all-green but not merge-eligible | the reviewer published "Review limit reached" behind a green check — `review-clearance.sh` exit 1 | wait for the reopen time it quotes, then ask for a **first** review; nothing re-reviews a skipped PR by itself |

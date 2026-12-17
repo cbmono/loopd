@@ -42,7 +42,7 @@ done
 case "$INTERVAL" in ''|*[!0-9]*|0) echo "board-serve: --interval takes a positive integer" >&2; exit 2 ;; esac
 [[ -n "$OUT_DIR" ]] || { echo "board-serve: --out needs a path" >&2; exit 2; }
 
-# Self-detecting and silent when it does not apply, exactly as watch-board.sh is: this
+# Self-detecting and silent when it does not apply: this
 # ships into every bundle and will be run from the wrong directory.
 ab_is_bundle . || exit 0
 

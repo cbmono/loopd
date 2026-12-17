@@ -301,8 +301,8 @@ fi
 # ---------------------------------------------------------------------------------------
 # RESOLVED ONCE, HERE, AND THE ORDER OF THE TESTS IS THE WHOLE OF IT:
 #
-#   NO_COLOR set and non-empty  -> plain.    The template's one opt-out (print-board.sh,
-#                                            session-banner.sh state the same contract), and
+#   NO_COLOR set and non-empty  -> plain.    The template's one opt-out (session-banner.sh
+#                                            states the same contract), and
 #                                            it covers markdown too: bold is not "not colour"
 #                                            when the client renders it AS colour, and one
 #                                            switch a reader already knows beats a second one.
