@@ -1301,7 +1301,7 @@ $prs"
 
   if [ "$mode" = digest ]; then
     if [ "$nready" = 1 ]; then
-      r="$(bash "$DREADY" --instance "$inst" --first 2>"$PERR")" \
+      r="$(bash "$DREADY" --instance "$inst" --first --stacked 2>"$PERR")" \
         || { cause "dispatchable-ready.sh could not read the tasks: $(head -n1 "$PERR")"; return 1; }
       [ -n "$r" ] && step3=1
     fi
@@ -1405,8 +1405,8 @@ EOF
 $(printf '%s\n' "$FP" | sed -nE 's/^task (.*) (ready|in-progress|in-review)$/\1/p')
 EOF
   grep -q '^task .* ready$' <<<"$FP" || return 0
-  p="$(bash "$DREADY" --instance "$inst" --first 2>/dev/null)" || fail2 "dispatchable-ready.sh could not read the tasks"
-  [ -n "$p" ] || return 0
+  p="$(bash "$DREADY" --instance "$inst" --first --stacked 2>/dev/null)" || fail2 "dispatchable-ready.sh could not read the tasks"
+  p="${p%% *}"; [ -n "$p" ] || return 0
   crc=0; cap="$(bash "$MAXA" --instance "$inst" 2>/dev/null)" || crc=$?
   [ "$crc" = 1 ] && cap=4
   n="$(bash "$SESS" in-flight "$inst" 2>/dev/null)" || n=""

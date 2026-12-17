@@ -1,27 +1,31 @@
 #!/usr/bin/env bash
 # dispatchable-ready.sh — the ONE reader of "which `ready` tasks could step 3 dispatch?"
-#   Usage: dispatchable-ready.sh [--instance DIR] [--first]
+#   Usage: dispatchable-ready.sh [--instance DIR] [--first] [--stacked | --wanted]
 # Prints `/projects/<slug>/tasks/<id>.md` per task: `ready`, outside a done project, kind build
 # (task, else project, else build), no open_questions, every depends_on (a path, or a bare id: the
 # same project's `<id>.md`, else its one file named `<id>-…`, by lib/dep-resolve.awk) done or
 # cancelled — unresolvable is unmet — then project-paused.sh and task-owner.sh not 1.
 # Their exit 2 COUNTS: doubt never hides work. Cheapest gates first; `--first` stops at one.
-# Exit 0 answered (maybe empty) · 2 cannot read · 3 usage. The cap is the caller's.
-# Read by tick-delta.sh check and session-banner.sh; verified by tests/tick-delta.test.sh.
+# `--stacked` adds `<path> stacked-on <dep>` for a `stacked: true` task (else project) whose one unmet
+# dependency is in-review with a stacked.sh fact under an hour old; `--wanted` lists those, fact or not.
+# Exit 0 answered · 2 cannot read · 3 usage. Tests: tick-delta.test.sh, stacked-dispatch.test.sh.
 set -uo pipefail
 unset CDPATH
 
-inst="."; first=0
+inst="."; first=0; stk=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || exit 3; inst="$2"; shift 2 ;;
     --first) first=1; shift ;;
-    *) echo "Usage: $(basename "$0") [--instance DIR] [--first]" >&2; exit 3 ;;
+    --stacked) stk=1; shift ;;
+    --wanted) stk=2; shift ;;
+    *) echo "Usage: $(basename "$0") [--instance DIR] [--first] [--stacked | --wanted]" >&2; exit 3 ;;
   esac
 done
 root="$(cd "$inst" 2>/dev/null && pwd)" || exit 2
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 RULE="$(cat "$here/lib/dep-resolve.awk")" || exit 2
+facts=""; [ "$stk" -eq 1 ] && . "$here/bundle-paths.sh" 2>/dev/null && facts="$root/$AB_TICK_COST/stackable"
 
 files=()
 for f in "$root"/projects/*/project.md "$root"/projects/*/tasks/*.md; do
@@ -29,11 +33,11 @@ for f in "$root"/projects/*/project.md "$root"/projects/*/tasks/*.md; do
 done
 [ "${#files[@]}" -gt 0 ] || exit 0
 
-cands="$(awk -v rootlen="${#root}" "$RULE"'
+cands="$(awk -v rootlen="${#root}" -v stk="$stk" -v facts="$facts" -v now="$(date +%s)" -v fresh=3600 "$RULE"'
   function flush() {
     if (cur == "") return
-    if (isproj) { pkind[slug] = kd; pst[slug] = st; return }
-    status[cur] = st; kindof[cur] = kd; slugof[cur] = slug; nq[cur] = q; depsof[cur] = deps
+    if (isproj) { pkind[slug] = kd; pst[slug] = st; pstk[slug] = sk; return }
+    status[cur] = st; kindof[cur] = kd; slugof[cur] = slug; nq[cur] = q; depsof[cur] = deps; stkof[cur] = sk
   }
   function add(v,   k) {
     sub(/^[[:space:]]+/, "", v); sub(/[[:space:]]+$/, "", v)
@@ -57,7 +61,7 @@ cands="$(awk -v rootlen="${#root}" "$RULE"'
   FNR == 1 {
     flush(); cur = substr(FILENAME, rootlen + 1); isproj = (cur ~ /\/project\.md$/)
     slug = cur; sub(/^\/projects\//, "", slug); sub(/\/.*/, "", slug)
-    st = ""; kd = ""; q = 0; deps = ""; infm = 1; fmdone = 0; inlist = 0; inblock = 0
+    st = ""; kd = ""; sk = "-"; q = 0; deps = ""; infm = 1; fmdone = 0; inlist = 0; inblock = 0
     if ($0 == "---") next
     # A project.md is read as the fingerprint walk reads it, delimited or not.
     if (!isproj) infm = 0
@@ -70,11 +74,12 @@ cands="$(awk -v rootlen="${#root}" "$RULE"'
     if ($0 ~ /^[[:space:]]*(#.*)?$/) next
     inblock = 0
   }
-  /^(status|kind):/ {
+  /^(status|kind|stacked):/ {
     v = $0; sub(/^[a-z]+:[[:space:]]*/, "", v); sub(/[[:space:]]+#.*$/, "", v)
     gsub(/["\047]/, "", v); sub(/[[:space:]]+$/, "", v)
     if ($0 ~ /^status:/ && st == "") st = v
     if ($0 ~ /^kind:/ && kd == "") kd = v
+    if ($0 ~ /^stacked:/ && sk == "-") sk = v
     next
   }
   /^(open_questions|depends_on):/ {
@@ -87,29 +92,36 @@ cands="$(awk -v rootlen="${#root}" "$RULE"'
   END {
     flush()
     for (i = 1; i < ARGC; i++) { k = substr(ARGV[i], rootlen + 1); if (k ~ /\/tasks\//) known[k] = 1 }
+    while (facts != "" && (getline ln < facts) > 0) {
+      split(ln, f, " "); if (f[1] == "stackable" && f[4] ~ /^[0-9]+$/ && now - f[4] <= fresh) fact[f[2]] = 1
+    }
     for (p in status) {
       if (status[p] != "ready" || pst[slugof[p]] == "done") continue
       k = kindof[p]; if (k == "") k = pkind[slugof[p]]
       if (k != "" && k != "build") continue
       if (nq[p] > 0) continue
-      ok = 1; n = split(depsof[p], d, "\t")
+      ok = 1; um = 0; n = split(depsof[p], d, "\t")
       for (i = 2; i <= n; i++) {
         t = dep_resolve(d[i], slugof[p], known)
-        if (t ~ /^unresolvable / || (status[t] != "done" && status[t] != "cancelled")) { ok = 0; break }
+        if (t ~ /^unresolvable /) { ok = 0; um = 2; break }
+        if (status[t] != "done" && status[t] != "cancelled") { ok = 0; um++; u = t }
       }
-      if (ok) print p
+      if (ok) { if (stk < 2) print p; continue }
+      s = stkof[p]; if (s == "-") s = pstk[slugof[p]]
+      if (stk && um == 1 && s == "true" && status[u] == "in-review" && (stk == 2 || (u in fact))) print p " stacked-on " u
     }
   }
 ' "${files[@]}" | sort)" || exit 2
 
 [ -n "$cands" ] || exit 0
-while IFS= read -r p; do
+while IFS= read -r line; do
+  p="${line%% *}"
   for gate in project-paused.sh task-owner.sh; do
     rc=0
     ( cd "$root" && bash "$here/$gate" "$root$p" >/dev/null 2>&1 ) || rc=$?
     [ "$rc" -eq 1 ] && continue 2
   done
-  printf '%s\n' "$p"
+  printf '%s\n' "$line"
   [ "$first" -eq 1 ] && exit 0
 done <<EOF
 $cands
