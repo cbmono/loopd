@@ -51,7 +51,7 @@ skipped() { printf '  SKIP  %s\n' "$1"; skip=$((skip+1)); }
 bundle() { # <name> <tracked config json> -> prints the path
   local b="$TMP/$1"
   mkdir -p "$b/projects" "$b/$AB_DIR"
-  : > "$b/$AB_SCHEMA"
+  : > "$b/$AB_SCHEMA"; echo '{}' > "$b/$AB_SNAPSHOT"
   printf '%s\n' "$2" > "$b/instance.config.json"
   printf '%s' "$b"
 }
