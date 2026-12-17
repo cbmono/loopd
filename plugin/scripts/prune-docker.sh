@@ -2,8 +2,9 @@
 #
 # prune-docker.sh [--yes] <worktree>... — the Docker resources each worktree's compose project made, behind /loopd:prune-wt.
 # Owned: a container whose com.docker.compose.project.working_dir is <wt> or under <wt>/; a project name whose every
-# container is owned and that is compose's default for basename(<wt>); its networks and built images; a volume an owned
-# container mounts that carries the name and is called <name>_<key>. What else those containers touch is printed `keep:`.
+# container is owned and that is compose's default for basename(<wt>); its networks called <name>_<key> and built
+# images called <name>-<service>; a volume an owned container mounts that carries the name and is called <name>_<key>.
+# What else those containers touch is printed `keep:`.
 # Never a pulled image or the build cache; never a forced removal. A running container prints `docker: running: <wt>`
 # and skips that worktree whole. --yes removes, then prints the VM's reclaim hint and never runs it; a failed removal
 # prints `FAILED: left: docker <cmd> <ref>` for it and each later resource of that worktree, since a re-run finds none
@@ -100,9 +101,14 @@ awk -F'\t' -v out="$work" '
   FILENAME == out "/m"  { mo[$1] = $2; mx[$1] = $3; next }
   FILENAME == out "/c"  { if ($4 !~ /^(exited|created|dead)$/) { if (!($1 in run)) row($1, 0, "running", "", $3, "", 0); run[$1] = 1 }
                           row($1, 1, "container", $2, $3, human(csz[$2]), csz[$2]); next }
+  function named(p, sep) { return "its name is not " p sep "<key>, so compose was given it by name and another checkout may use it" }
   function shared(p) { return "project " p " is not the default name for this worktree, so another checkout may share it" }
   FILENAME == out "/n"  {
-    if ($3 != "" && ($3 in pc)) { if (pown[$3]) row(pc[$3], 2, "network", $1, $2, "", 0); else keep(pc[$3], "network " $2, shared($3)) }
+    if ($3 != "" && ($3 in pc)) {
+      if (!pown[$3]) keep(pc[$3], "network " $2, shared($3))
+      else if (index($2, $3 "_") != 1) keep(pc[$3], "network " $2, named($3, "_"))
+      else row(pc[$3], 2, "network", $1, $2, "", 0)
+    }
     next
   }
   FILENAME == out "/v"  {
@@ -110,7 +116,7 @@ awk -F'\t' -v out="$work" '
     if ($1 in mo) {
       if (mx[$1]) keep(mo[$1], "volume " $1, "a container from elsewhere mounts it")
       else if (mine && pc[$2] == mo[$1] && !pown[$2]) keep(mo[$1], "volume " $1, shared($2))
-      else if (mine && pc[$2] == mo[$1] && index($1, $2 "_") != 1) keep(mo[$1], "volume " $1, "its name is not " $2 "_<key>, so compose was given it by name and another checkout may use it")
+      else if (mine && pc[$2] == mo[$1] && index($1, $2 "_") != 1) keep(mo[$1], "volume " $1, named($2, "_"))
       else if (mine && pc[$2] == mo[$1]) row(mo[$1], 3, "volume", $1, $1, ($1 in vsz) ? human(bytes(vsz[$1])) : "?", bytes(vsz[$1]))
       else keep(mo[$1], "volume " $1, "it does not carry a project name only this worktree uses")
     } else if (mine) keep(pc[$2], "volume " $1, "no container from the worktree mounts it")
@@ -121,8 +127,9 @@ awk -F'\t' -v out="$work" '
     ref = untagged ? $2 : $3 ":" $4
     if (seen[ref]++) next
     shown = untagged ? substr($2, index($2, ":") + 1, 12) : ref
-    if (pown[$1]) row(pc[$1], 4, "image", ref, shown, human(bytes($5)), (img[$2]++) ? 0 : bytes($5))
-    else keep(pc[$1], "image " shown, shared($1))
+    if (!pown[$1]) keep(pc[$1], "image " shown, shared($1))
+    else if ($3 != "<none>" && index($3, $1 "-") != 1 && index($3, $1 "_") != 1) keep(pc[$1], "image " shown, named($1, "-"))
+    else row(pc[$1], 4, "image", ref, shown, human(bytes($5)), (img[$2]++) ? 0 : bytes($5))
   }
 ' "$work/p" "$work/cs" "$work/df" "$work/m" "$work/c" "$work/n" "$work/v" "$work/i" \
   | sort -t "$U" -k1,1 -k2,2n -s > "$work/plan"

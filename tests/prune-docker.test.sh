@@ -38,10 +38,10 @@ reset() { # <info line>
   printf '%s\t%s\n' task-01_data task-01 task-01_orphan task-01 hostvol "" shared_data shared otherp_data otherp \
     shared_extra shared fixed_data fixed pgdata task-01 > "$S/volumes"
   printf '%s\t%s\t%s\n' n1 task-01_default task-01 n2 shared_default shared n3 task-run_default task-run n4 bridge "" \
-    n5 fixed_default fixed > "$S/networks"
+    n5 fixed_default fixed n6 sharednet task-01 > "$S/networks"
   printf '%s\t%s\t%s\t%s\t%s\n' task-01 sha256:aaa111 task-01-web latest 600MB task-01 sha256:eee555 task-01-web '<none>' 50MB \
     shared sha256:bbb222 shared-web latest 300MB task-run sha256:ccc333 task-run-web latest 100MB \
-    fixed sha256:fff666 fixed-web latest 70MB > "$S/images"
+    fixed sha256:fff666 fixed-web latest 70MB task-01 sha256:abc777 org/api 1 90MB > "$S/images"
   printf '%s\t%s\n' task-01_data 48MB task-01_orphan 1GB > "$S/df"
   printf 'sha256:ddd444\tpostgres\t16\t400MB\n' > "$S/pulled"
 }
@@ -79,6 +79,8 @@ ok "volume task-01_data (mounted by an owned container, owned name) would go, si
 ok "an orphan volume with the owned name is listed kept" "$(lines "^docker: keep: volume task-01_orphan — no container from the worktree mounts it")" 1
 ok "a mounted volume with no project name is listed kept" "$(lines "^docker: keep: volume hostvol — it does not carry")" 1
 ok "a volume compose was given by name (not task-01_<key>) is listed kept" "$(lines "^docker: keep: volume pgdata — its name is not task-01_<key>")" 1
+ok "a network and an image compose was given by name are listed kept" \
+   "$(lines "^docker: keep: network sharednet — its name is not task-01_<key>")$(lines "^docker: keep: image org/api:1 — its name is not task-01-<key>")" 11
 ok "a volume another path's container mounts is listed kept" "$(lines "^docker: keep: volume shared_data — a container from elsewhere")" 1
 for r in "volume fixed_data" "network fixed_default" "image fixed-web:latest"; do
   ok "$r (project 'fixed' is not the worktree's default name) is listed kept" "$(lines "^docker: keep: $r — project fixed is not the default name")" 1; done
@@ -90,19 +92,20 @@ ok "another path's resources are not listed" "$(lines 'otherp')" 0
 ok "a pulled image is never listed" "$(lines 'postgres')" 0
 ok "a running container is reported" "$(lines "^docker: running: $RUN  \[task-run-web-1\]$")" 1
 ok "…and that worktree lists nothing else" "$(lines "would remove: .*\[$RUN\]")" 0
-ok "the preview has its own summary line" "$(lines '^prune-docker: preview — 8 resources, .* · kept: 7 · 1 worktrees running\. Nothing was changed\.$')" 1
+ok "the preview has its own summary line" "$(lines '^prune-docker: preview — 8 resources, .* · kept: 9 · 1 worktrees running\. Nothing was changed\.$')" 1
 ok "one docker info probe per call" "$(grep -c '^info ' "$LOG" | tr -d ' ')" 1
 ok "the preview removed nothing" "$(grep -cE '^(rm|rmi|network rm|volume rm) ' "$LOG" | tr -d ' ')" 0
 
 echo "== --yes removes exactly the owned set; the rest stays =="
 run --yes "$W"
 ok "--yes exits 0" "$RC" 0
-for r in "containers c1" "containers c2" "containers c4" "containers c9" "networks n1" "volumes task-01_data" "images task-01"; do
+for r in "containers c1" "containers c2" "containers c4" "containers c9" "networks n1" "volumes task-01_data"; do
   ok "${r#* } goes" "$(has $r)" no; done
 for r in "containers c3" "containers c5" "containers c6" "containers c7" "containers c8" "networks n2" "networks n3" \
          "networks n4" "networks n5" "volumes task-01_orphan" "volumes hostvol" "volumes shared_data" "volumes otherp_data" \
-         "volumes fixed_data" "volumes pgdata" "images shared" "images fixed"; do
+         "volumes fixed_data" "volumes pgdata" "networks n6" "images shared" "images fixed"; do
   ok "${r#* } stays" "$(has $r)" yes; done
+ok "task-01-web goes, org/api:1 stays" "$(grep -c 'task-01-web' "$S/images" | tr -d ' '):$(grep -c abc777 "$S/images" | tr -d ' ')" 0:1
 ok "the pulled image was never handed to docker" "$(grep -c 'postgres\|ddd444' "$LOG" | tr -d ' ')" 0
 ok "the build cache was never touched" "$(grep -c 'builder\|buildx\|system prune' "$LOG" | tr -d ' ')" 0
 ok "containers go before the network, volume and image" "$(grep -E '^(rm|network rm|volume rm|rmi) ' "$LOG" | cut -d' ' -f1 | uniq | tr '\n' ' ')" "rm network volume rmi "
@@ -130,7 +133,7 @@ LEFT="$(sed -n 's/^FAILED: left: \(docker .*\)  \[.*\]$/\1/p' <<<"$OUT")"
 run --yes "$W"
 ok "…which a re-run cannot find, since the containers are gone" "$RC:$(has volumes task-01_data)" "0:yes"
 while IFS= read -r c; do PATH="$BIN:$PATH" DOCKER_STATE="$S" DOCKER_LOG="$LOG" eval "$c" >/dev/null 2>&1; done <<<"$LEFT"
-ok "…so the named commands are what removes them" "$(has volumes task-01_data)$(has images task-01)" nono
+ok "…so the named commands are what removes them" "$(has volumes task-01_data)$(grep -c 'task-01-web' "$S/images" | tr -d ' ')" no0
 
 echo "== the reclaim hint follows a removal, per daemon, and is never run =="
 reset '29.0|colima|Ubuntu 24.04 LTS'; run --yes "$W"
