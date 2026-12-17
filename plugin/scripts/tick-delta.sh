@@ -73,6 +73,8 @@
 #                           design, critique, reclaim, close due, a decision) for it. A `covered` task keeps
 #                           its PR facts and no session fact: this machine cannot list that session.
 #   held-dep <task> <dep> <owner>  (digest) a ready task's `depends_on` names another owner's unfinished task.
+#   chain <project> <length> <ids>  (digest) its longest `depends_on` path holds more than 3 unfinished tasks, head
+#                           first; a `# Notes` bullet of project.md naming the same line silences it. Names step 2.
 #   held unresolvable <task> <entry> <reason>
 #                           (digest) a ready task's `depends_on` entry dep-resolve.sh cannot resolve (`no task`,
 #                           `ambiguous: <files>`, `not a task path`): it is unmet, so the task is never dispatched.
@@ -585,6 +587,7 @@ CKPT="$(dirname "${BASH_SOURCE[0]}")/continue-checkpoint.sh"
 CLOSE_DELAY="$(dirname "${BASH_SOURCE[0]}")/close-delay.sh"
 OGATE="$(dirname "${BASH_SOURCE[0]}")/owner-gate.sh"
 DEPRES="$(dirname "${BASH_SOURCE[0]}")/dep-resolve.sh"
+DEPAWK="$(dirname "${BASH_SOURCE[0]}")/lib/dep-resolve.awk"
 DEP_SHOWN='^[A-Za-z0-9._/-]{1,120}$'
 INPUTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/project-inputs.sh"   # absolute: it runs from the instance root
 # `inputs: later` (project-inputs.sh): 1 WAITING keeps the project's drafts from naming step 2
@@ -928,6 +931,41 @@ fingerprint() { # <probe|digest>
       case "$ov" in mine|covered) ;; *) printf 'held-dep %s %s %s\n' "${1#"$inst"/}" "$t" "$oo" ;; esac
     done <<<"$out"
   }
+  chain_input() { # <slug> -> `K <task>` per bundle task, `N <task>` per unfinished one of <slug>, `E <task> <entry>` per its dependency
+    local f st
+    for f in "$inst"/projects/*/tasks/*.md; do [ -f "$f" ] && printf 'K\t%s\n' "${f#"$inst"}"; done
+    for f in "$inst/projects/$1/tasks/"*.md; do
+      [ -f "$f" ] || continue
+      st="$(fmfirst "$f" status | grep -oE '^[A-Za-z-]+')"
+      [ "$st" = done ] || [ "$st" = cancelled ] && continue
+      printf 'N\t%s\n' "${f#"$inst"}"
+      bash "$FOLD" --list "$f" depends_on 2>/dev/null | awk -v n="${f#"$inst"}" 'NF { print "E\t" n "\t" $0 }'
+    done
+  }
+  chain_line() { # <slug> -> `chain <slug> <length> <ids>` for a longest path of more than 3 unfinished tasks no `# Notes` bullet of project.md names
+    local slug="$1" c
+    c="$(chain_input "$slug" | awk -F '\t' -v slug="$slug" "$(cat "$DEPAWK")"'
+      function len(n,   i, m, d, l, best, bn) {
+        if (n in memo) return memo[n]
+        if (n in busy) return 0
+        busy[n] = 1; best = 0; bn = ""
+        m = split(deps[n], d, "\t")
+        for (i = 2; i <= m; i++) if (d[i] in node) { l = len(d[i]); if (l > best || (l == best && d[i] < bn)) { best = l; bn = d[i] } }
+        delete busy[n]; nxt[n] = bn; memo[n] = best + 1; return memo[n]
+      }
+      $1 == "K" { known[$2] = 1; next }
+      $1 == "N" { node[$2] = 1; order[++nn] = $2; next }
+      $1 == "E" { r = dep_resolve($3, slug, known); if (r !~ /^unresolvable /) deps[$2] = deps[$2] "\t" r }
+      END {
+        for (i = 1; i <= nn; i++) { l = len(order[i]); if (l > top || (l == top && order[i] < tail)) { top = l; tail = order[i] } }
+        if (top <= 3) exit
+        for (n = tail; n != ""; n = nxt[n]) { x = n; sub(/.*\//, "", x); sub(/\.md$/, "", x); ids = (ids == "" ? x : x " " ids) }
+        print top " " ids
+      }')" || { cause "the dependency chain of projects/$slug cannot be read"; return 1; }
+    [ -n "$c" ] || return 0
+    grep -F -- "chain $slug $c" "$inst/projects/$slug/project.md" 2>/dev/null | grep -q '^\* ' && return 0
+    printf 'chain %s %s\n' "$slug" "$c"; step2=1
+  }
   for d in "$inst"/projects/*/; do
     [ -d "$d" ] || continue
     p="$d/project.md"
@@ -952,6 +990,7 @@ fingerprint() { # <probe|digest>
     [ "$pst" = "done" ] && continue
     whose "projects/$(basename "$d")/project.md" || return 1
     pw=1; poo="$oo"; case "$ov" in mine|covered) ;; *) pw=0 ;; esac
+    [ "$mode" = digest ] && [ "$pw" = 1 ] && { chain_line "$(basename "$d")" || return 1; }
     inw="$(inputs_state "$p")"
     [ "$mode" = digest ] && [ "$inw" != ready ] && printf 'inputs %s projects/%s/project.md\n' "$inw" "$(basename "$d")"
     [ "$inw" = arrived ] && [ "$pw" = 1 ] && step2=1

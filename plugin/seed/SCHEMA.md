@@ -290,8 +290,8 @@ model:                                # optional: override model routing — a t
 target_repo: <org>/<repo>             # BUILD only: inherits project default if omitted
 objective: /objectives/<slug>.md
 phase: /projects/<slug>/phases/<n>-<slug>.md          # optional, links task to its phase
-depends_on: # optional; <id> = <id>.md|ONE <id>-*
-  - "/projects/<slug>/tasks/<id>.md"
+depends_on: # optional; <id> = <id>.md|ONE <id>-*; each entry ends `# <the artifact it builds on>`: a migration, endpoint or field, a file it imports or extends, a ceiling-pinned prompt file or a shared test pin. None, or shared files only, is no edge (validate-bundle.sh warns)
+  - "/projects/<slug>/tasks/<id>.md" # <the artifact it builds on>
 acceptance_criteria:                  # PM fills/expands during refine
   - "<testable outcome>"
 worktree: /abs/path/to/worktree        # optional, BUILD only. MACHINE-READ by the WorktreeCreate hook.
@@ -369,11 +369,10 @@ session: <id>                          # optional, BUILD only. MACHINE-READ by s
 interfaces:                           # optional, BUILD-shaped. NOT machine-read.
   consumes: [ "<exact name/signature this task depends on>", ... ]
   produces: [ "<exact name/signature this task exposes>", ... ]
-# Why this exists: a dispatched agent sees ONLY its own task file, so `depends_on`
-# tells it the ORDER but never the NAMES. Two sibling tasks then invent two
-# spellings of the same function, route or column, and the mismatch surfaces at
-# review. Write exact identifiers, never prose. Omit the key entirely when a task
-# shares no surface with its siblings — an empty block is noise.
+# Why: a dispatched agent sees ONLY its own task file, and a `depends_on` reason names an
+# artifact, never its spelling, so two siblings invent two names for one function, route
+# or column. Write exact identifiers, never prose; omit the key when a task shares no
+# surface with its siblings — an empty block is noise.
 open_questions:                       # PM-managed; ONLY still-unanswered questions — including a stopped role session's HAND-OFF, `Q<n>: do: …hand-off <id>…`, which `session-handoff.sh` writes as fixed text (the agent's own words never enter this file; they render from the ignored `.loopd/.handoffs/<id>.txt` as one `👉 do` row in AWAITING.md, on a done task too), answered `done` or with what the resumed round should know; a CHORE, `Q<n>: do: chore hand-off <id> …` (every `needs` line `chore:`, a step before the merge), renders the same row and is answered `done` with no round. Number every entry (Q1, Q2, …), and give each its `### Q<n>` block under "Question details" below. The human answers an entry by appending ` --- <answer>` to it on the same line (e.g. "Q1: Which region should we default to? --- eu-central-1"); the PM treats any text after the ` --- ` delimiter as the answer, folds it into the task (Context / acceptance_criteria / Notes) and MOVES that entry to `answered_questions`, stamped `by <login>` with the human who answered ("Decisions name the human" below) — this list still EMPTIES. A fact-settled question may end with a ` check: <kind> <arg>` predicate the tick's sweep evaluates ("Evidence sweep" below); it never answers one, because that is the signal promotion keys on. (Answering in-session works too.)
   - "Q1: <blocking question for the human>"
   - "Q2: ..."
