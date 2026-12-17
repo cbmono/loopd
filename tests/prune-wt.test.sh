@@ -264,10 +264,10 @@ unset PRUNE_SCRATCH_MINUTES
 echo "== Docker: a running container keeps its worktree; --yes hands docker only removed ones =="
 wt alpha a-dk MERGED; wt alpha a-dkrun MERGED; wt alpha a-dkenv MERGED; wt alpha a-dkfail MERGED
 printf 'SECRET=1\n' > "$WTROOT/a-dkenv/.env"; sleep 1
-printf 'colima|Ubuntu 24.04 LTS\n' > "$DOCKER_STATE/info"
-printf '%s\t%s\t%s\t%s\t%s\t\t1000\n' k1 exited dk-web-1 dk "$WTROOT/a-dk" k2 running dkrun-web-1 dkrun "$WTROOT/a-dkrun" \
-  k3 exited dkenv-web-1 dkenv "$WTROOT/a-dkenv" k4 exited dkfail-web-1 dkfail "$WTROOT/a-dkfail" > "$DOCKER_STATE/containers"
-printf 'm1\tdk_default\tdk\n' > "$DOCKER_STATE/networks"
+printf '29.0|colima|Ubuntu 24.04 LTS\n' > "$DOCKER_STATE/info"
+printf '%s\t%s\t%s\t%s\t%s\t\t1000\n' k1 exited a-dk-web-1 a-dk "$WTROOT/a-dk" k2 running a-dkrun-web-1 a-dkrun "$WTROOT/a-dkrun" \
+  k3 exited a-dkenv-web-1 a-dkenv "$WTROOT/a-dkenv" k4 exited a-dkfail-web-1 a-dkfail "$WTROOT/a-dkfail" > "$DOCKER_STATE/containers"
+printf 'm1\ta-dk_default\ta-dk\n' > "$DOCKER_STATE/networks"
 : > "$DOCKER_LOG"; run "$PRUNER"
 ok "the preview lists a-dk's container and network beside it" \
    "$(grep -c "^docker: would remove: .*  \[$WTROOT/a-dk\]$" <<<"$OUT" | tr -d ' '):$(grep -c "^would remove: $WTROOT/a-dk  " <<<"$OUT" | tr -d ' ')" "2:1"
@@ -292,6 +292,18 @@ CMD="$(sed -n 's/^FAILED: the Docker cleanup did not finish; once the cause is f
 ok "…for a worktree already gone" "$(there a-dkfail)" no
 OUT="$(PATH="$BIN:$PATH" eval "$CMD" 2>&1)"; RC=$?
 ok "…and that command removes its container" "$RC:$(grep -c '^k4' "$DOCKER_STATE/containers" | tr -d ' ')" "0:0"
+
+echo "== Docker that cannot answer fails closed =="
+wt alpha a-dkps MERGED; wt alpha a-dkdown MERGED; sleep 1
+printf '%s\t%s\t%s\t%s\t%s\t\t1000\n' k5 exited a-dkps-web-1 a-dkps "$WTROOT/a-dkps" \
+  k6 exited a-dkdown-web-1 a-dkdown "$WTROOT/a-dkdown" >> "$DOCKER_STATE/containers"
+DOCKER_FAIL_PS=1 run "$PRUNER" --yes
+ok "a Docker listing that fails keeps every worktree, says why, and exits 1" \
+   "$(there a-dkps)$(there a-dkdown):$RC:$(grep -c "^skip: $WTROOT/a-dkps — Docker cannot list its resources" <<<"$OUT" | tr -d ' ')" "yesyes:1:1"
+DOCKER_DOWN_AFTER_PS=1 run "$PRUNER" --yes
+ok "a daemon gone after the listing: the worktree goes, FAILED names the command, exit 1" \
+   "$(there a-dkdown):$RC:$(grep -c "^FAILED: the Docker cleanup did not finish; .*prune-docker.sh --yes .*$WTROOT/a-dkdown" <<<"$OUT" | tr -d ' ')" "no:1:1"
+ok "…and its container is still there to re-run against" "$(grep -c '^k6' "$DOCKER_STATE/containers" | tr -d ' ')" 1
 rm -f "$DOCKER_STATE/info"
 
 echo "== the pruner stays report-only; the remover never forces =="

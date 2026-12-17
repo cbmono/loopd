@@ -203,8 +203,11 @@ EOF
 if [ "$YES" -eq 0 ]; then
   [ -z "$docker" ] || printf '%s\n' "$docker" | grep -v '^docker: running: '
 elif [ -n "$GONE" ]; then
-  if ! docker_on --yes "$GONE"; then
+  dout="$(docker_on --yes "$GONE")"; drc=$?
+  [ -z "$dout" ] || printf '%s\n' "$dout"
+  if [ "$drc" -ne 0 ] || ! grep -q '^prune-docker: ' <<<"$dout"; then
     failed=$((failed + 1))
+    [ -n "$dout" ] || printf 'FAILED: Docker did not answer the removal call, so the resources its listing found are still there.\n' >&2
     printf 'FAILED: the Docker cleanup did not finish; once the cause is fixed, run: %q --yes' "$HERE/prune-docker.sh" >&2
     while IFS= read -r wt; do [ -z "$wt" ] || printf ' %q' "$wt" >&2; done <<<"$GONE"
     printf '\n' >&2

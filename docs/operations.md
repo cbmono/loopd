@@ -433,9 +433,9 @@ time); an ignored file that is not a known cache, such as a `.env`, which plain
 `git worktree lock`; a detached HEAD; a running container from it (Docker runs in a VM the
 process check cannot see). Branches are never deleted. Each removed worktree's Docker
 resources go with it through `prune-docker.sh`: containers whose compose `working_dir` label
-is the worktree or under it, and that project's networks, built images and the volumes its
-containers mount — never a pulled image, the build cache, or a project name another path
-also uses. A Docker failure prints `FAILED:` with the command to re-run and exits 1. No
+is the worktree or under it, and, when the project carries compose's default name for the worktree, its networks, built
+images and the volumes its containers mount — never a pulled image, the build cache, or a
+project name another path may use. A Docker failure prints `FAILED:` with the command to re-run and exits 1. No
 docker CLI, or a daemon that does not answer in 5 s, is silence. Docker Desktop and Colima
 do not shrink their VM disk on their own, so a removal prints the reclaim hint (Colima:
 `colima ssh -- sudo fstrim -av`) for you to run. With the same yes it then

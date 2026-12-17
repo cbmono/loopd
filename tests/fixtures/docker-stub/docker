@@ -1,14 +1,18 @@
 #!/usr/bin/env bash
 # A docker stub for tests/prune-docker.test.sh and tests/prune-wt.test.sh. State is tab-separated files in
 # $DOCKER_STATE (info, containers, volumes, networks, images, df); every call is appended to $DOCKER_LOG.
+# DOCKER_HANG: info never answers and ignores SIGALRM and SIGTERM, as the Go CLI does. DOCKER_FAIL_PS: ps fails.
+# DOCKER_DOWN_AFTER_PS: the daemon is gone after the first listing. DOCKER_FAIL: ids that docker rm refuses.
 S=${DOCKER_STATE:?}
 printf '%s\n' "$*" >> "${DOCKER_LOG:-/dev/null}"
 keep() { awk -F'\t' -v k="$2" "$3" "$S/$1" > "$S/$1.new" && mv "$S/$1.new" "$S/$1"; }
 has() { awk -F'\t' -v k="$2" "$3"' { f = 1 } END { exit !f }' "$S/$1"; }
 case "$1 ${2:-}" in
-  "info "*) [ -n "${DOCKER_HANG:-}" ] && exec sleep 30
+  "info "*) [ -n "${DOCKER_HANG:-}" ] && { trap '' ALRM TERM; exec sleep 30; }
             [ -f "$S/info" ] || { echo "Cannot connect to the Docker daemon" >&2; exit 1; }; cat "$S/info" ;;
-  "ps "*) awk -F'\t' -v OFS='\t' '{ print $1, $2, $3, $4, $5, $6 }' "$S/containers" ;;
+  "ps "*) [ -z "${DOCKER_FAIL_PS:-}" ] || { echo "Error: the stub cannot list containers" >&2; exit 1; }
+    awk -F'\t' -v OFS='\t' '{ print $1, $2, $3, $4, $5, $6 }' "$S/containers"
+    [ -z "${DOCKER_DOWN_AFTER_PS:-}" ] || rm -f "$S/info" ;;
   "inspect "*) shift
     while [ $# -gt 0 ]; do
       case "$1" in --size) ;; --format) shift ;; *) awk -F'\t' -v k="$1" '$1 == k { print $1 "\t" $7 }' "$S/containers" ;; esac
