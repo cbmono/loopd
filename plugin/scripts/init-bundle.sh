@@ -286,6 +286,7 @@ quiet_report() {
     function fate_of(tag) {
       if (tag ~ /^(seed|wrote|link|mark|create|set|tidy|renamed|pushed|PORTED|RESOLVED)$/) { written++; return "drop" }
       if (tag ~ /^(removed|rmdir|drop|retire|prune|unlink|unmark)$/) { removed++; return "drop" }
+      if (tag == "remove") { removed++; return "keep" }
       if (tag ~ /^(keep|skip|absent|CONFIG)$/) return "drop"
       if (tag ~ /^(CONFLICT|UNKNOWN)$/) return "seed"
       return "keep"
@@ -619,23 +620,6 @@ convert_bundle
 
 # Is this the first stamp, or a refresh of an existing instance? Decided BEFORE
 # seeding, since seeding is what creates instance.config.json.
-# Read a boolean from instance.config.json without requiring jq. Absent key, absent
-# file, or an unreadable file all yield the DEFAULT — absence must never flip a
-# behaviour to the unsafe side, and here the default is the caller's business.
-cfg_bool() { # <key> <default> <config-path>
-  # No jq dependency, and NO BRE ALTERNATION. `\(true\|false\)` is a GNU sed extension:
-  # BSD sed matches nothing and this function silently returned the default forever, so
-  # `board: false` was ignored. Measured — it is the third time today that `\|` outside
-  # ERE has produced a silent wrong answer in this codebase. Two fixed-string greps
-  # instead; `false` is checked FIRST so a malformed file cannot turn an opt-out into an
-  # opt-in.
-  _k="$1"; _d="$2"; _f="$3"
-  [ -f "$_f" ] || { printf '%s' "$_d"; return 0; }
-  if grep -q "\"$_k\"[[:space:]]*:[[:space:]]*false" "$_f" 2>/dev/null; then printf 'false'
-  elif grep -q "\"$_k\"[[:space:]]*:[[:space:]]*true" "$_f" 2>/dev/null; then printf 'true'
-  else printf '%s' "$_d"; fi
-}
-
 FIRST_STAMP=no
 [ -e "$TARGET/instance.config.json" ] || FIRST_STAMP=yes
 
@@ -860,12 +844,12 @@ if board_key_off "$TARGET"; then
   if [ -e "$TARGET/$AB_SNAPSHOT" ] && rm -f "$TARGET/$AB_SNAPSHOT"; then
     echo "  remove  $AB_SNAPSHOT (board: false in instance.config.json; the board is off by this file's absence now — to undo, delete the key and touch $AB_SNAPSHOT)"
   else
-    echo "  skip  $AB_SNAPSHOT (board: false in instance.config.json)"
+    echo "  off  $AB_SNAPSHOT (board: false in instance.config.json; to turn it on, delete the key and touch $AB_SNAPSHOT)"
   fi
 elif [ -e "$TARGET/$AB_SNAPSHOT" ]; then
   :
 elif [ -e "$TARGET/$BOARD_STAMPED" ]; then
-  echo "  skip  $AB_SNAPSHOT (absent: the board is off on this clone; touch it to turn it on)"
+  echo "  off  $AB_SNAPSHOT (absent: the board is off on this clone; touch it to turn it on)"
 else
   cat > "$TARGET/$AB_SNAPSHOT" <<'SNAPSHOT'
 {

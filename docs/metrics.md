@@ -304,10 +304,9 @@ markdown. The script reads `METRICS.json`, `instance.config.json`, the ledger an
 session hook's `attempt` and `failed` files under `.loopd/.metrics-run/`. It calls no
 `gh` or `git`, writes nothing and recomputes nothing. It needs `jq`, never `python3`.
 
-* **Off.** `board: false` prints that metrics are off and names the `board` switch; so does
-  no `METRICS.json` with no `SNAPSHOT.json`. Exit 0. A `METRICS.json` left behind after the
-  snapshot was removed is still reported, as the pane still draws it: nothing rewrites it
-  until the snapshot is back.
+* **Off.** A leftover `board: false` prints that metrics are off and how to turn them on; so
+  does no `SNAPSHOT.json`. Exit 0. A `METRICS.json` left behind is not reported while the
+  switch is off, and the pane does not draw it either: nothing rewrites it until it is on.
 * **Not computed.** The board on and no `METRICS.json`. Before the hook has run for the
   newest full tick: the next session turn computes them. After it has: that run was already
   made, or failed with its exit code, and the next full tick computes them. Exit 0.

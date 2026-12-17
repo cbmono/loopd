@@ -1835,10 +1835,10 @@ assert "every stamp writes the per-clone marker" "$(yes_if test -f "$INST/.loopd
 assert "…and the marker is gitignored, so a clone never inherits it" \
   "$(yes_if git -C "$INST" check-ignore -q .loopd/.clone-stamped)"
 rm "$INST/$AB_SNAPSHOT"
-bash "$BRIDGE_INSTALL" --verbose "$INST" >"$TMP/i2.out" 2>&1
+bash "$BRIDGE_INSTALL" "$INST" >"$TMP/i2.out" 2>&1
 assert "a deleted snapshot stays deleted across a re-stamp (off by presence)" \
   "$(yes_if test ! -e "$INST/$AB_SNAPSHOT")"
-assert "…and the stamp says how to turn it back on" "$(fhas "skip  $AB_SNAPSHOT (absent: the board is off on this clone; touch it" "$TMP/i2.out")"
+assert "…and the default (quiet) stamp says how to turn it back on" "$(fhas "off  $AB_SNAPSHOT (absent: the board is off on this clone; touch it" "$TMP/i2.out")"
 bash "$BRIDGE_INSTALL" "$INST" >/dev/null 2>&1
 assert "…and across a second re-stamp" "$(yes_if test ! -e "$INST/$AB_SNAPSHOT")"
 touch "$INST/$AB_SNAPSHOT"; bash "$BRIDGE_INSTALL" "$INST" >/dev/null 2>&1
@@ -1851,11 +1851,12 @@ git -C "$INST" add -A >/dev/null 2>&1
 git -C "$INST" -c user.name=t -c user.email=t@example.com commit -qm stamp >/dev/null 2>&1
 git clone -q "$INST" "$TMP/group/_ai-bridge-clone2" 2>/dev/null
 C2="$TMP/group/_ai-bridge-clone2"
-assert "precondition: the clone carries neither the marker nor SNAPSHOT.json" \
-  "$(yes_if test ! -e "$C2/.loopd/.clone-stamped" -a ! -e "$C2/$AB_SNAPSHOT")"
+assert "precondition: the clone has the bundle's config, and neither the marker nor SNAPSHOT.json" \
+  "$(yes_if test -f "$C2/instance.config.json" -a ! -e "$C2/.loopd/.clone-stamped" -a ! -e "$C2/$AB_SNAPSHOT")"
 bash "$BRIDGE_INSTALL" "$C2" >"$TMP/c2.out" 2>&1
 assert "a fresh clone's first stamp creates SNAPSHOT.json" "$(yes_if test -f "$C2/$AB_SNAPSHOT")"
-assert "…while the switched-off clone stays off"           "$(yes_if test ! -e "$INST/$AB_SNAPSHOT")"
+bash "$BRIDGE_INSTALL" "$INST" >/dev/null 2>&1
+assert "…while the switched-off clone, stamped again, stays off" "$(yes_if test ! -e "$INST/$AB_SNAPSHOT")"
 
 # A LEFTOVER `board: false` IS HONOURED, THEN CONVERTED: the stamp deletes SNAPSHOT.json with one
 # line naming the deletion and the undo, and keeps the tracked key. Two clones: the precondition
@@ -1867,14 +1868,15 @@ p = sys.argv[1]
 d = json.load(open(p)); d["board"] = False
 json.dump(d, open(p, "w"), indent=2)
 PYCFG
-bash "$BRIDGE_INSTALL" --verbose "$INST" >"$TMP/i3.out" 2>&1
+bash "$BRIDGE_INSTALL" "$INST" >"$TMP/i3.out" 2>&1
 assert "board:false: the stamp deletes SNAPSHOT.json"  "$(yes_if test ! -e "$INST/$AB_SNAPSHOT")"
-assert "…in one line naming the deletion and the undo" \
+assert "…in one line, in the default (quiet) stamp, naming the deletion and the undo" \
   "$(yes_if grep -q "remove  $AB_SNAPSHOT (board: false in instance.config.json; .*to undo, delete the key and touch $AB_SNAPSHOT)" "$TMP/i3.out")"
+assert "…and the summary counts it as removed" "$(yes_if grep -qE '^init: [0-9]+ written, [1-9][0-9]* removed' "$TMP/i3.out")"
 assert "…and keeps the tracked key" "$(fhas '"board": false' "$INST/instance.config.json")"
-bash "$BRIDGE_INSTALL" --verbose "$INST" >"$TMP/i3b.out" 2>&1
+bash "$BRIDGE_INSTALL" "$INST" >"$TMP/i3b.out" 2>&1
 assert "board:false keeps it off across a second stamp" "$(yes_if test ! -e "$INST/$AB_SNAPSHOT")"
-assert "…and says which key did it"                   "$(fhas "skip  $AB_SNAPSHOT (board: false in instance.config.json)" "$TMP/i3b.out")"
+assert "…and the default stamp says which key did it" "$(fhas "off  $AB_SNAPSHOT (board: false in instance.config.json" "$TMP/i3b.out")"
 git -C "$INST" add -A >/dev/null 2>&1
 git -C "$INST" -c user.name=t -c user.email=t@example.com commit -qm off >/dev/null 2>&1
 git -C "$C2" pull -q --no-rebase >/dev/null 2>&1
@@ -1883,6 +1885,7 @@ assert "precondition: the second clone has the key and its own SNAPSHOT.json" \
 bash "$BRIDGE_INSTALL" "$C2" >/dev/null 2>&1
 assert "the second clone's stamp turns it off too" "$(yes_if test ! -e "$C2/$AB_SNAPSHOT")"
 git clone -q "$INST" "$TMP/group/_ai-bridge-clone3" 2>/dev/null
+assert "precondition: the third clone has the key" "$(fhas '"board": false' "$TMP/group/_ai-bridge-clone3/instance.config.json")"
 bash "$BRIDGE_INSTALL" "$TMP/group/_ai-bridge-clone3" >/dev/null 2>&1
 assert "…and a third, fresh clone never comes up on" "$(yes_if test ! -e "$TMP/group/_ai-bridge-clone3/$AB_SNAPSHOT")"
 python3 - "$INST/instance.config.json" <<'PYCFG'

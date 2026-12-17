@@ -105,9 +105,9 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
      figures marked stale and exits 0. A non-zero exit prints one `metrics: exit <n> — …` line,
      which goes in the tick report; it never stops the tick.
    - The board, which publishes nothing (that path is deleted — `docs/pm-design.md#step-8`).
-     It reads `board` from `instance.config.json` — the **tracked** file, the same key the
-     installer reads as `cfg_bool board true` at stamp time (not per-machine overridable).
-     `false` ⇒ it skips the rest of this step in silence; absent or `true` ⇒
+     It reads the board switch, `lib/board-switch.sh`, the one the installer reads at stamp
+     time: `SNAPSHOT.json` present and no leftover `board: false` in the **tracked** config
+     (not per-machine overridable). Off ⇒ it skips the rest of this step in silence; on ⇒
      `${CLAUDE_PLUGIN_ROOT}/scripts/build-board.sh --standalone`, from the bundle root, with
      no `--out`: the renderer resolves `AB_BOARD_DIR` itself — today
      `.loopd/.board-live/board.html`, the path `watch-board.sh` writes, `board-serve.sh`

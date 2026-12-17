@@ -45,7 +45,7 @@ metrics_run() { # <what failed: close <tick> | request <at>> <deadline, epoch se
 metrics_ready() {
   local run="$AB_METRICS_RUN"
   command -v jq >/dev/null 2>&1 || return 1
-  board_on . || return 1
+  board_on . && jq empty instance.config.json 2>/dev/null || return 1
   [ ! -L "$run" ] || return 1
   if [ -d "$run/lock" ]; then
     [ -n "$(find "$run/lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] || return 1

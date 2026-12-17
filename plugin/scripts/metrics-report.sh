@@ -41,6 +41,10 @@ if board_key_off .; then
   echo "Metrics are off: \"board\": false in instance.config.json. /loopd:update turns it into an absent $AB_SNAPSHOT; to turn them on, remove the key and touch $AB_SNAPSHOT."
   exit 0
 fi
+if ! board_on .; then
+  echo "Metrics are off: no $AB_SNAPSHOT. They follow the board switch: that file present turns them on."
+  exit 0
+fi
 last="$(tick_ledger_last_full .)"
 tried=""; failed=""
 if [ ! -L "$AB_METRICS_RUN" ] && [ "$(cat "$AB_METRICS_RUN/attempt" 2>/dev/null)" = "${last:-none}" ]; then
@@ -48,14 +52,12 @@ if [ ! -L "$AB_METRICS_RUN" ] && [ "$(cat "$AB_METRICS_RUN/attempt" 2>/dev/null)
   failed="$(sed -n 's/^exit \([0-9]\{1,3\}\) close .*/\1/p' "$AB_METRICS_RUN/failed" 2>/dev/null | head -n 1)"
 fi
 if [ ! -e "$F" ]; then
-  if [ -f "$AB_SNAPSHOT" ] && [ -n "$failed" ]; then
+  if [ -n "$failed" ]; then
     echo "Metrics are not computed: no $F, and the run for the newest full tick failed (exit $failed). It is not retried on a session turn; the next full tick computes them."
-  elif [ -f "$AB_SNAPSHOT" ] && [ -n "$tried" ]; then
+  elif [ -n "$tried" ]; then
     echo "Metrics are not computed: no $F, and the run for the newest full tick has already been made. The next full tick computes them."
-  elif [ -f "$AB_SNAPSHOT" ]; then
-    echo "Metrics are not computed yet: no $F. The next session turn on this bundle computes them, and so does the next tick that changes something."
   else
-    echo "Metrics are off: no $AB_SNAPSHOT. They follow the board switch: that file present turns them on."
+    echo "Metrics are not computed yet: no $F. The next session turn on this bundle computes them, and so does the next tick that changes something."
   fi
   exit 0
 fi
