@@ -66,14 +66,12 @@ prov,frozen	tests/artifact-board.test.sh
 prov	tests/awaiting-queue.test.sh
 prov	tests/awaiting-render.test.sh
 fname,frozen	tests/background-teardown.test.sh
-prov	tests/banner-board-line.test.sh
 prov,instdir,fname,frozen	tests/banner-colour-channel.test.sh
 instdir,fname,frozen	tests/banner-logo.test.sh
 prov,instdir,fname,frozen	tests/banner-user-channel.test.sh
 prov	tests/blocked-vs-own-tools.test.sh
 frozen	tests/board-in-repo.test.sh
 prov,instdir,frozen	tests/board-renderers.test.sh
-instdir,frozen	tests/board-serve.test.sh
 instdir	tests/build-board.test.sh
 instdir,fname	tests/bundle-group.test.sh
 prov	tests/bundle-paths.test.sh

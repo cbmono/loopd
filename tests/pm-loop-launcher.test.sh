@@ -289,7 +289,7 @@ ok "step 0: names the duplicate-PR failure" "$(in_step0 'duplicate PRs')" yes
 #     seeding since #10 — but it was read only at STAMP time, so `board: false` could not
 #     stop a tick rendering once that file existed. The tick's own read is pinned here, as
 #     is the fact that it does not replace the installer's. The behavioural half, on the
-#     hook that actually runs, is in tests/banner-board-line.test.sh.
+#     hook that actually runs, went with the banner's board rows.
 #   · THE RENDER IS THE ONE `build-board.sh` CALL THAT OPENS IN A BROWSER. `--standalone`
 #     was FORBIDDEN in the publish step (a host supplied the wrapper) and is REQUIRED now
 #     (nothing does), so the flag flipping is not cosmetic and is asserted as such.

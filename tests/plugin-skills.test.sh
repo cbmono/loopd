@@ -200,22 +200,23 @@ ok "…and stays human-gated" \
 # board — the properties that make publishing safe, one assertion each. Its markup
 # comes from the renderer, so the pins are about SCOPE and DESTINATION, not about prose.
 # THE DEFAULT IS THE ONE EXCEPTION, because it is prose and nothing else carries it: a
-# bare call serves, and the argument-hint is where a human reads that before typing.
-ok "a bare /${PN}:board serves, and the skill says so" \
-  "$(ge1 "$(grep -cF 'no argument means' "$SK/board/SKILL.md")")" yes
-ok "…and the argument-hint shows serve as the default, and --help" \
-  "$(ge1 "$(grep -cF 'argument-hint: "[serve] | publish | --help"' "$SK/board/SKILL.md")")" yes
+# bare call prints the forms (the server it used to start is retired), and the
+# argument-hint is where a human reads that before typing.
+ok "a bare /${PN}:board prints the forms, and the skill says so" \
+  "$(ge1 "$(grep -cF 'no argument means `--help`' "$SK/board/SKILL.md")")" yes
+ok "…and the argument-hint shows publish and --help, no serve" \
+  "$(ge1 "$(grep -cF 'argument-hint: "publish | --help"' "$SK/board/SKILL.md")")" yes
 # shellcheck disable=SC2016 # backticks are markdown, not expansion
 ok "…and the description names --help" \
   "$(ge1 "$(grep -c '^description: .*`--help`' "$SK/board/SKILL.md")")" yes
 # shellcheck disable=SC2016 # backticks are markdown, not expansion
 ok "--help and help both print the forms and stop" \
-  "$(ge1 "$(grep -cF '| `--help` or `help` | prints the three forms and stops. |' "$SK/board/SKILL.md")")" yes
-ok "…and the help text is the three forms, one line each" \
-  "$(awk '/^## `--help`/{f=1} f&&/^```text$/{b=1; next} b&&/^```$/{exit} b' "$SK/board/SKILL.md" | grep -cE "^/${PN}:board (\[serve\]|publish|--help) ")" 3
+  "$(ge1 "$(grep -cF '| empty, `--help` or `help` | prints the two forms and stops. |' "$SK/board/SKILL.md")")" yes
+ok "…and the help text is the two forms, one line each" \
+  "$(awk '/^## `--help`/{f=1} f&&/^```text$/{b=1; next} b&&/^```$/{exit} b' "$SK/board/SKILL.md" | grep -cE "^/${PN}:board (publish|--help) ")" 2
 # shellcheck disable=SC2016 # backticks are markdown, not expansion
-ok "…while any other argument is still a typo naming all three" \
-  "$(ge1 "$(grep -cF 'Anything else is a typo: say so, name the three forms (`serve`, `publish`,' "$SK/board/SKILL.md")")" yes
+ok "…while any other argument is still a typo naming both" \
+  "$(ge1 "$(grep -cF 'Anything else is a typo: say so, name the two forms (`publish`, `--help`)' "$SK/board/SKILL.md")")" yes
 ok "…while publish stays something the human typed" \
   "$(ge1 "$(grep -cF 'Only ever on an explicit `publish`' "$SK/board/SKILL.md")")" yes
 ok "…and the skill refuses outside an instance root in its own words" \

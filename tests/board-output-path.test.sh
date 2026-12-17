@@ -61,11 +61,9 @@ STALE="$(grep -rn -- '--out[= ]\.board-live' "$TPL/plugin" 2>/dev/null | grep -v
 ok "no --out .board-live in plugin/" "$(printf '%s' "$STALE" | grep -c . | tr -d ' ')" 0
 [ -n "$STALE" ] && printf '        %s\n' "$STALE"
 
-# watch-board and board-serve must keep resolving it rather than hardcoding one.
+# watch-board must keep resolving it rather than hardcoding one.
 ok "watch-board.sh uses AB_BOARD_DIR" \
    "$(grep -c 'OUT_DIR="\$AB_BOARD_DIR"' "$TPL/plugin/scripts/watch-board.sh" | tr -d ' ')" 1
-ok "board-serve.sh uses AB_BOARD_DIR" \
-   "$(grep -c 'OUT_DIR="\$AB_BOARD_DIR"' "$TPL/plugin/scripts/board-serve.sh" | tr -d ' ')" 1
 
 echo
 echo "== the board dir is spelled ONCE in what a stamped .gitignore inherits =="

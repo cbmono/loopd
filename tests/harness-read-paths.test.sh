@@ -61,8 +61,8 @@
 #   writing nothing at all does not write that key. The path resolves, so no
 #   path-resolution scanner can ever see it. That class needs the OTHER guard: assert the
 #   non-action against a run that provably WAS able to act, and assert that too — see
-#   tests/banner-board-line.test.sh's produced-config assertion and the planted-key
-#   non-vacuity scan beside it. The fixture below pins this limit as an assertion rather
+#   the produced-config assertion and the planted-key non-vacuity scan the deleted
+#   banner-board-line.test.sh carried. The fixture below pins this limit as an assertion rather
 #   than leaving it as prose, so nobody later reads the scanner as covering it.
 #
 #   NOT REACHED: a printf FORMAT string that looks like a path. `printf '... "$TPL/%s/x"'`

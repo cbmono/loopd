@@ -322,14 +322,14 @@ simple_ok "one is singular: '1 item needs you'" \
   "$(grep -qF '🔔 1 item needs you' <<<"$HUMAN_1" && echo 0 || echo 1)"
 simple_ok "six is plural and says six: '6 items need you'" \
   "$(grep -qF '🔔 6 items need you' <<<"$HUMAN_6" && echo 0 || echo 1)"
-# WHERE TO ACT, and only somewhere that exists. No rendered board ⇒ the line must not send
-# a human to one; a rendered board ⇒ it may, and does.
+# WHERE TO ACT, and only somewhere that exists: /dispatch, rendered board or not — the
+# banner's board rows are retired, so there is no board above to point at.
 simple_ok "…and with no board rendered it routes to /${PN}:dispatch only" \
   "$(grep -qF '🔔 6 items need you — run /'"${PN}:"'dispatch' <<<"$HUMAN_6" && echo 0 || echo 1)"
 mkdir -p "$TMP/inst/$AB_BOARD_DIR"; printf '<!doctype html>\n' > "$TMP/inst/$AB_BOARD_DIR/board.html"
 run_banner
-simple_ok "…and with one rendered it names the board as well" \
-  "$(grep -qF '🔔 6 items need you — see the board above, or run /'"${PN}:"'dispatch' <<<"$HUMAN" && echo 0 || echo 1)"
+simple_ok "…and with one rendered it still routes to /${PN}:dispatch only" \
+  "$(grep -qF '🔔 6 items need you — run /'"${PN}:"'dispatch' <<<"$HUMAN" && echo 0 || echo 1)"
 rm -rf "$TMP/inst/.board-live"
 
 # AWAITING.md ABSENT is the off switch, and it must leave the human's copy exactly as it is
