@@ -346,7 +346,7 @@ ok "the render half exists"              "$([ -f "$TICK_RENDER" ] && echo yes ||
 # the build and the BOARD: lines bind in that script, pinned by tests/tick-begin-end.test.sh.
 TICK_END="$REPO/plugin/scripts/tick-end.sh"
 ok "the tick renders through one call"   "$(has "$TICK_RENDER" 'scripts/tick-end.sh render -- ')" yes
-ok "tick re-reads board at tick time"    "$(has "$TICK_END" "'\"board\"[[:space:]]*:[[:space:]]*false' instance.config.json")" yes
+ok "tick re-reads the board switch at tick time" "$(has "$TICK_END" 'board_on . || exit 0')" yes
 ok "…false skips in silence"             "$(has "$TICK_RENDER" 'skips the rest of this step in silence')" yes
 ok "…absent or true renders"             "$(has "$TICK_RENDER" 'absent or `true`')" yes
 ok "…and it does NOT replace the stamp-time reader" "$(has "$TICK_RENDER" 'cfg_bool board true')" yes

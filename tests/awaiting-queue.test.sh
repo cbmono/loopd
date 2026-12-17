@@ -327,6 +327,7 @@ simple_ok "six is plural and says six: '6 items need you'" \
 simple_ok "…and with no board rendered it routes to /${PN}:dispatch only" \
   "$(grep -qF '🔔 6 items need you — run /'"${PN}:"'dispatch' <<<"$HUMAN_6" && echo 0 || echo 1)"
 mkdir -p "$TMP/inst/$AB_BOARD_DIR"; printf '<!doctype html>\n' > "$TMP/inst/$AB_BOARD_DIR/board.html"
+echo '{}' > "$TMP/inst/$AB_SNAPSHOT"
 run_banner
 simple_ok "…and with one rendered it names the board as well" \
   "$(grep -qF '🔔 6 items need you — see the board above, or run /'"${PN}:"'dispatch' <<<"$HUMAN" && echo 0 || echo 1)"

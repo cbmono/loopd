@@ -645,7 +645,7 @@ async function requestState($: any, root: string, generated: string): Promise<st
 // `"board": false` (matched as text, so a config that does not parse still says off).
 async function boardSwitch($: any, root: string): Promise<'on' | 'no-snapshot' | 'key-false'> {
   if (!(await exists($, root + '/' + SNAPSHOT))) return 'no-snapshot'
-  return /"board"\s*:\s*false/.test(await readMoved($, root + '/' + CONFIG)) ? 'key-false' : 'on'
+  return /"board"\s{0,}:\s{0,}false/.test(await readMoved($, root + '/' + CONFIG)) ? 'key-false' : 'on'
 }
 async function absentMetrics($: any, root: string): Promise<string> {
   const sw = await boardSwitch($, root)
