@@ -536,6 +536,7 @@ printf -- '---\ntype: Project\n---\n' > "$A/projects/p/project.md"; AF="$A/.loop
 wpr 53 MERGED 00:00 07:00 10:15 "$HUMAN" '' "$GREEN, run(\"post\"; \"11:00\"; \"FAILURE\")"
 wpr 54 MERGED 06:30 07:00 10:15 "$HUMAN" '' "$GREEN, busy(\"post\")"
 wpr 55 MERGED 00:00 07:00 10:15 "$HUMAN" '' "$GREEN"; wpr 56 MERGED 06:30 07:00 10:15 "$HUMAN" '' "$GREEN"
+wpr 60 CLOSED 06:30 07:00 - "$HUMAN" '' "$GREEN, busy(\"post\")"; wt task-046-closed cancelled 02:00 06:00 - - "$U/60"
 wt task-040-postfail done 02:00 06:00 11:00 - "$U/53"
 wt task-041-settling done 02:00 06:00 11:00 - "$U/54"
 wt task-042-oneunread done 02:00 06:00 11:00 'depends_on: [ "task-043", \047task-040\047 ] # quoted, see [a, b]' "$U/22, $U/56"
@@ -550,15 +551,36 @@ jq '.statusCheckRollup[1] |= (.status = "COMPLETED" | .conclusion = "SUCCESS" | 
 calls; METRICS_NOW=$SOON bash "$M" "$A"
 ok "…once it ends after the merge it is ignored, and the entry freezes" "$(w task-041-settling):$(jq -c .checks_read "${AC}54.json")" '[0,0.25,1,2,0.5]:true'
 ok "…and the deferred PR read: the sum over both" "$(w task-042-oneunread)" '[4,0.5,2,4,1]'
+ok "a closed PR with a check still running settles at once" "$(jq -c .checks_read "${AC}60.json")" true
 ok "other above the four waits is still never the named one" "$(jq -c '.projects.p.waiting | [.other.mean_hours > .merge.mean_hours, .largest]' "$AF")" '[true,"merge"]'
 for n in 57 58; do jq 'del(.checks_read)' "${AC}55.json" > "${AC}$n.json"; done
-echo "GraphQL: Could not resolve to a Repository with the name 'example-user-007/widget'." > "$GHFX/err-57"; echo 'HTTP 502: Bad Gateway' > "$GHFX/err-58"
+echo 'GraphQL: Could not resolve to a PullRequest with the number of 57.' > "$GHFX/err-57"
+echo "GraphQL: Could not resolve to a Repository with the name 'example-user-007/widget'." > "$GHFX/err-58"
 wt task-044-thawed done 02:00 06:00 11:00 - "$U/57, $U/58"; wpr 59 OPEN 06:30 07:00 - '' '' "$GREEN"; wt task-045-open in-review 02:00 06:00 - - "$U/59"
 calls; bash "$M" "$A"
-ok "a thawed entry whose repo is gone freezes; another failure is counted; neither is stale" \
+ok "a thawed entry whose PR is gone freezes; a repo that does not resolve is counted; neither is stale" \
   "$(jq -c '[.checks_read, .thaw_failed]' "${AC}57.json" "${AC}58.json" | tr -d '\n'):$(jq -c '.projects.p.waiting.stale' "$AF")" '[true,null][null,1]:false'
+GH_OFFLINE=1 bash "$M" "$A"
+ok "…a run with no read succeeding counts nothing and is stale" "$(jq -c .thaw_failed "${AC}58.json"):$(jq -c '.projects.p.waiting.stale' "$AF")" "1:true"
 bash "$M" "$A"; bash "$M" "$A"; calls; bash "$M" "$A"
 ok "…after three failed reads it freezes: no call for either" "$(jq -c .thaw_failed "${AC}58.json"):$(grep -c 'pr view 5[78] ' "$GHFX/calls")" "3:0"
+
+echo "== depends_on: lib/dep-list.awk and dispatchable-ready.sh read every form alike =="
+A="$TMP/parity"; AT="$A/projects/p/tasks"; mkdir -p "$A/.loopd" "$AT"; echo '{}' > "$A/instance.config.json"; echo '{}' > "$A/.loopd/SNAPSHOT.json"; : > "$A/.loopd/log.md"
+printf -- '---\ntype: Project\n---\n' > "$A/projects/p/project.md"; AF="$A/.loopd/METRICS.json"
+wt task-001-dep done 00:00 00:30 01:00 - ""; wt 'task-002-a,b' done 00:00 00:30 01:00 - ""
+wt task-f1 ready 02:00 04:00 - 'depends_on: [ "task-001", \047task-001-dep\047 ] # see [a, b]' ""
+wt task-f2 ready 02:00 04:00 - 'depends_on: [ "task-001, x" ]' ""
+wt task-f3 ready 02:00 04:00 - 'depends_on:\n  - task-001 # first\n\n  - "task-001-dep"' ""
+wt task-f4 ready 02:00 04:00 - 'depends_on: [ task-001 # c, d ]\n  , task-099 ]' ""
+wt task-f5 ready 02:00 04:00 - 'depends_on: [ "a]b" ]' ""
+wt task-f6 ready 02:00 04:00 - 'depends_on: [\n  task-001,\n  "task-001-dep" ]' ""
+wt task-f7 ready 02:00 04:00 - 'depends_on: task-001' ""
+wt task-f8 ready 02:00 04:00 - 'depends_on: [ "/projects/p/tasks/task-002-a,b.md" ]' ""
+bash "$M" "$A"; DR="$(bash "$REPO/plugin/scripts/dispatchable-ready.sh" --instance "$A")"
+PAR="f1:1 f2:0 f3:1 f4:0 f5:0 f6:1 f7:1 f8:1 "
+ok "dispatchable-ready.sh: met for the resolvable forms only" "$(for f in 1 2 3 4 5 6 7 8; do printf 'f%s:%s ' "$f" "$(printf '%s\n' "$DR" | grep -c "/task-f$f.md$")"; done)" "$PAR"
+ok "metrics.sh: a figure for the same forms, null for the rest" "$(for f in 1 2 3 4 5 6 7 8; do printf 'f%s:%s ' "$f" "$(jq -r --arg t "p/task-f$f" 'if .tasks[$t].wait_dependency_hours == null then 0 else 1 end' "$AF")"; done)" "$PAR"
 
 echo "== the board switch =="
 O="$TMP/off"; mkdir -p "$O/.loopd"; cp "$B/.loopd/log.md" "$O/.loopd/"; echo '{"board": false}' > "$O/instance.config.json"

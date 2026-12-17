@@ -299,14 +299,14 @@ repos=(); while read -r x; do repos+=("$x"); done < <(awk '{print $3 "/" $4}' "$
 [ "${#repos[@]}" -eq 0 ] || bash "$HERE/core-shim.sh" --instance "$root" --script scripts/metrics.sh reviewer --each "${repos[@]}" -- \
   bash -c "$EACH" resolve-reviewer "$HERE/resolve-reviewer.sh" "$root" "${repos[@]}" > "$work/reviewers" 2>/dev/null
 : > "$work/seen"; : > "$work/rvchecks"; : > "$work/thawfail"; ghok=false
-SETTLED='.checks_read = ((.pr.checks_pending | not) or (.pr.merged_at // "9999") < ($t | fromdate - 86400 | todate))'
+SETTLED='.checks_read = (.pr.state != "MERGED" or (.pr.checks_pending | not) or (.pr.merged_at // "9999") < ($t | fromdate - 86400 | todate))'
 while read -r _ _ o r n; do
   f="$cache/${o}__${r}__$n.json"
   put "$f" --arg t "$now" '.read_at = $t' || { ghfail=true; continue; }
   command -v gh >/dev/null 2>&1 || { ghfail=true; continue; }
   if ! v="$(gh pr view "$n" -R "$o/$r" --json state,createdAt,mergedAt,closedAt,mergedBy,author,commits,reviews,comments,headRefOid,statusCheckRollup 2>"$work/gherr")"; then
     thawed=false; jq -e '.pr.state | IN("MERGED", "CLOSED")' "$f" >/dev/null 2>&1 && thawed=true
-    if grep -qE 'Could not resolve to a (PullRequest|Repository)|HTTP 404|Not Found' "$work/gherr"; then
+    if grep -qE 'Could not resolve to a PullRequest|HTTP 404|Not Found' "$work/gherr"; then
       if $thawed; then put "$f" '.checks_read = true' || ghfail=true
       else put "$f" '.pr = {state: "MISSING"}' || ghfail=true; fi
     elif $thawed; then printf '%s\n' "$f" >> "$work/thawfail"

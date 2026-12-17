@@ -88,7 +88,7 @@ page is the contract they code against.
   successful read has written `checks_read: true`, so a run whose named PRs are all closed
   makes no `gh` call. A merged PR with a check still running is not marked until it ends, or
   a day after the merge. An entry from before the marker is re-read once, after never-read
-  and open PRs: a 404 or a repo that no longer resolves marks it, any other failure counts
+  and open PRs: a 404 marks it, any other failure counts
   against it (`thaw_failed`) while another read in the run succeeds, and three mark it. An open PR is re-read every run.
   A PR the host answers with a 404 is cached as `MISSING` and never retried. An entry no
   task names is deleted. At most `METRICS_GH_MAX_PRS` (**20** when unset) PRs are read per
