@@ -3,11 +3,12 @@
 # prune-docker.sh [--yes] <worktree>... — the Docker resources each worktree's compose project made, behind /loopd:prune-wt.
 # Owned: a container whose com.docker.compose.project.working_dir is <wt> or under <wt>/; a project name whose every
 # container is owned and that is compose's default for basename(<wt>); its networks and built images; a volume an owned
-# container mounts that carries the name. What else those containers touch is printed `keep:`. Never a pulled image
-# or the build cache; never a forced removal. A running container prints `docker: running: <wt>` and skips that
-# worktree whole. --yes removes, then prints the VM's reclaim hint and never runs it. No docker CLI, or no answer to
-# `docker info` within 5 s: no output, exit 0. Exit: 0 done · 1 a Docker read or removal failed, or --yes met a running
-# container · 2 usage. Reasoning: loopd-core/task-091.
+# container mounts that carries the name and is called <name>_<key>. What else those containers touch is printed `keep:`.
+# Never a pulled image or the build cache; never a forced removal. A running container prints `docker: running: <wt>`
+# and skips that worktree whole. --yes removes, then prints the VM's reclaim hint and never runs it; a failed removal
+# prints `FAILED: left: docker <cmd> <ref>` for it and each later resource of that worktree, since a re-run finds none
+# once its containers are gone. No docker CLI, or no answer to `docker info` within 5 s: no output, exit 0.
+# Exit: 0 done · 1 a Docker read or removal failed, or --yes met a running container · 2 usage. Reasoning: loopd-core/task-091.
 set -uo pipefail
 unset CDPATH
 
@@ -108,8 +109,9 @@ awk -F'\t' -v out="$work" '
     mine = ($2 != "" && ($2 in pc))
     if ($1 in mo) {
       if (mx[$1]) keep(mo[$1], "volume " $1, "a container from elsewhere mounts it")
-      else if (mine && pc[$2] == mo[$1] && pown[$2]) row(mo[$1], 3, "volume", $1, $1, ($1 in vsz) ? human(bytes(vsz[$1])) : "?", bytes(vsz[$1]))
-      else if (mine && pc[$2] == mo[$1]) keep(mo[$1], "volume " $1, shared($2))
+      else if (mine && pc[$2] == mo[$1] && !pown[$2]) keep(mo[$1], "volume " $1, shared($2))
+      else if (mine && pc[$2] == mo[$1] && index($1, $2 "_") != 1) keep(mo[$1], "volume " $1, "its name is not " $2 "_<key>, so compose was given it by name and another checkout may use it")
+      else if (mine && pc[$2] == mo[$1]) row(mo[$1], 3, "volume", $1, $1, ($1 in vsz) ? human(bytes(vsz[$1])) : "?", bytes(vsz[$1]))
       else keep(mo[$1], "volume " $1, "it does not carry a project name only this worktree uses")
     } else if (mine) keep(pc[$2], "volume " $1, "no container from the worktree mounts it")
     next
@@ -139,15 +141,11 @@ while IFS="$U" read -r wt rank kind ref shown sz by; do
   if [ "$YES" -eq 0 ]; then
     printf 'docker: would remove: %s  [%s]\n' "$(label "$kind" "$shown" "$sz")" "$wt"; n=$((n + 1)); b=$((b + by)); continue
   fi
-  [ "$wt" != "$bad" ] || continue
-  case "$kind" in
-    container) out="$(docker rm "$ref" 2>&1)" ;;
-    network)   out="$(docker network rm "$ref" 2>&1)" ;;
-    volume)    out="$(docker volume rm "$ref" 2>&1)" ;;
-    image)     out="$(docker rmi "$ref" 2>&1)" ;;
-  esac
-  if [ $? -ne 0 ]; then
+  case "$kind" in container) cmd=(rm) ;; network) cmd=(network rm) ;; volume) cmd=(volume rm) ;; image) cmd=(rmi) ;; esac
+  if [ "$wt" = "$bad" ]; then printf 'FAILED: left: docker %s %q  [%s]\n' "${cmd[*]}" "$ref" "$wt" >&2; continue; fi
+  if ! out="$(docker "${cmd[@]}" "$ref" 2>&1)"; then
     printf 'FAILED: docker kept %s; the rest of this worktree is left too. %s  [%s]\n' "$(label "$kind" "$shown")" "$out" "$wt" >&2
+    printf 'FAILED: left: docker %s %q  [%s]\n' "${cmd[*]}" "$ref" "$wt" >&2
     failed=$((failed + 1)); bad=$wt; continue
   fi
   printf 'docker: removed: %s  [%s]\n' "$(label "$kind" "$shown" "$sz")" "$wt"; n=$((n + 1)); b=$((b + by))

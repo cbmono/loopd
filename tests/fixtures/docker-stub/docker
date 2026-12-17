@@ -2,11 +2,12 @@
 # A docker stub for tests/prune-docker.test.sh and tests/prune-wt.test.sh. State is tab-separated files in
 # $DOCKER_STATE (info, containers, volumes, networks, images, df); every call is appended to $DOCKER_LOG.
 # DOCKER_HANG: info never answers and ignores SIGALRM and SIGTERM, as the Go CLI does. DOCKER_FAIL_PS: ps fails.
-# DOCKER_DOWN_AFTER_PS: the daemon is gone after the first listing. DOCKER_FAIL: ids that docker rm refuses.
+# DOCKER_DOWN_AFTER_PS: the daemon is gone after the first listing. DOCKER_FAIL: refs that any removal refuses.
 S=${DOCKER_STATE:?}
 printf '%s\n' "$*" >> "${DOCKER_LOG:-/dev/null}"
 keep() { awk -F'\t' -v k="$2" "$3" "$S/$1" > "$S/$1.new" && mv "$S/$1.new" "$S/$1"; }
 has() { awk -F'\t' -v k="$2" "$3"' { f = 1 } END { exit !f }' "$S/$1"; }
+refuse() { case " ${DOCKER_FAIL:-} " in *" $1 "*) echo "Error: the stub refuses $1" >&2; exit 1 ;; esac; }
 case "$1 ${2:-}" in
   "info "*) [ -n "${DOCKER_HANG:-}" ] && { trap '' ALRM TERM; exec sleep 30; }
             [ -f "$S/info" ] || { echo "Cannot connect to the Docker daemon" >&2; exit 1; }; cat "$S/info" ;;
@@ -24,12 +25,12 @@ case "$1 ${2:-}" in
     for a in "$@"; do case "$a" in label=com.docker.compose.project=*) p=${a#label=com.docker.compose.project=} ;; esac; done
     awk -F'\t' -v OFS='\t' -v p="$p" '$1 == p { print $2, $3, $4, $5 }' "$S/images" ;;
   "system df") awk -F'\t' '{ printf "%s %s ", $1, $2 }' "$S/df" ;;
-  "rm "*) case " ${DOCKER_FAIL:-} " in *" $2 "*) echo "Error: the stub refuses $2" >&2; exit 1 ;; esac
+  "rm "*) refuse "$2"
     has containers "$2" '$1 == k' || exit 1
     has containers "$2" '$1 == k && $2 == "running"' && { echo "Error: $2 is running" >&2; exit 1; }
     keep containers "$2" '$1 != k' ;;
-  "network rm") has networks "$3" '$1 == k' || exit 1; keep networks "$3" '$1 != k' ;;
-  "volume rm") has volumes "$3" '$1 == k' || exit 1; keep volumes "$3" '$1 != k' ;;
-  "rmi "*) has images "$2" '$2 == k || $3 ":" $4 == k' || exit 1; keep images "$2" '!($2 == k || $3 ":" $4 == k)' ;;
+  "network rm") refuse "$3"; has networks "$3" '$1 == k' || exit 1; keep networks "$3" '$1 != k' ;;
+  "volume rm") refuse "$3"; has volumes "$3" '$1 == k' || exit 1; keep volumes "$3" '$1 != k' ;;
+  "rmi "*) refuse "$2"; has images "$2" '$2 == k || $3 ":" $4 == k' || exit 1; keep images "$2" '!($2 == k || $3 ":" $4 == k)' ;;
   *) echo "docker-stub: unhandled: $*" >&2; exit 1 ;;
 esac

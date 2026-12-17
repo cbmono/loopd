@@ -288,7 +288,7 @@ ok "a-dkrun and a-dkenv stay, with their containers" \
 ok "the reclaim hint is relayed" "$(grep -c '^docker: reclaim: .*colima ssh -- sudo fstrim -av$' <<<"$OUT" | tr -d ' ')" 1
 ok "a Docker failure is FAILED, names the command, and exits 1" \
    "$RC:$(grep -c "^FAILED: the Docker cleanup did not finish; .*prune-docker.sh --yes .*$WTROOT/a-dkfail" <<<"$OUT" | tr -d ' ')" "1:1"
-CMD="$(sed -n 's/^FAILED: the Docker cleanup did not finish; once the cause is fixed, run: //p' <<<"$OUT")"
+CMD="$(sed -n 's/^FAILED: the Docker cleanup did not finish; once the cause is fixed, run any `FAILED: left:` command above, then: //p' <<<"$OUT")"
 ok "…for a worktree already gone" "$(there a-dkfail)" no
 OUT="$(PATH="$BIN:$PATH" eval "$CMD" 2>&1)"; RC=$?
 ok "…and that command removes its container" "$RC:$(grep -c '^k4' "$DOCKER_STATE/containers" | tr -d ' ')" "0:0"
