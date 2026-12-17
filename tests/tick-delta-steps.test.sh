@@ -155,6 +155,10 @@ rm -rf "$G/$AB_TICK_START"
 gnd="$(PATH="$GNOCL:$NP" GHDIR="$GG" TICK_DELTA_NOW="$GNOW" "$SRC" digest --instance "$G" 2>/dev/null)"
 ok "with no claude on PATH the digest still owes it on disk" \
    "$(PATH="$GNOCL:$NP" command -v claude >/dev/null || echo absent):$(grep -c '^resume owed projects/g/tasks/t.md$' <<<"$gnd"):$(grep '^steps:' <<<"$gnd" | grep -c step-4)" absent:1:1
+gtask t in-review "kind: build\nsession: $SH4\nassignee: software-engineer\nopen_questions: []\nanswered_questions: [\"2026-12-05T10:30:00Z · $HQ --- done\", \"Q5: which region? --- eu\"]\n" "$GU" \
+  "\n# Notes\n\n* DISPATCH 2026-12-05T09:00:00Z · qa-reviewer · round 1\n* 2026-12-05T10:00:00Z needs handed off $SH4 · hand-off $HID · Q2 · closed Q5 · session stopped by the tick · heads none\n"
+gc "hof-mixed-$RANDOM"; gtick
+ok "a QA hand-off answered done, its filing closed Q5: owes its round" "$(hck)" "$RO"
 for c in "a chore hand-off|in-review|2026-12-05T10:30:00Z · Q2: do: chore hand-off $HID --- done|||" \
          "a QA hand-off answered done|in-review|2026-12-05T10:30:00Z · $HQ --- done|||qa-reviewer" \
          "a QA hand-off answered accept|in-review|2026-12-05T10:30:00Z · $HQ --- accept|||qa-reviewer" \

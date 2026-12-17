@@ -751,8 +751,9 @@ handoff_owed() { # <task> -> 0 owed · 1 not; a list the parser cannot read is o
   sid="$(fmfirst "$1" session | sed 's/#.*$//' | tr -d "\"' \r")"; [ -n "$sid" ] || return 1
   open="$(bash "$FOLD" --list "$1" open_questions 2>/dev/null)" || return 0
   ans="$(bash "$FOLD" --list "$1" answered_questions 2>/dev/null)" || return 0
-  python3 - "$1" "$sid" "$open" "$ans" "$(fmfirst "$1" assignee | sed 's/#.*$//' | tr -d "\"' \r")" "$(fmfirst "$1" status | tr -d "\"' \r")" <<'PY'
+  PYTHONPATH="$(dirname "${BASH_SOURCE[0]}")" python3 - "$1" "$sid" "$open" "$ans" "$(fmfirst "$1" assignee | sed 's/#.*$//' | tr -d "\"' \r")" "$(fmfirst "$1" status | tr -d "\"' \r")" <<'PY'
 import re, sys
+from answered_jobs import resume_text
 path, sid, open_q, answered, assignee, status = sys.argv[1:7]
 notes, last = open(path, encoding="utf-8").read().split("\n"), None
 def fresh_held():  # the open refusal entry or the cap of a fresh round: nothing to deliver until the owner moves
@@ -790,7 +791,8 @@ for e in answered.splitlines() + open_q.splitlines():
         sys.exit(1)
     roles = [m.group(1) for m in (re.match(r"\* DISPATCH \S+ · ([^ ·]+) ·", l) for l in notes[:i]) if m]
     qa = roles and roles[-1] == "qa-reviewer"
-    sys.exit(1 if not roles or (qa and (not assignee or ans.strip() in ("done", "accept", "closed: transport error, no owner job"))) else 0)
+    done = ans.strip() in ("done", "accept") and resume_text(path, hid, ans.strip()) == ans.strip()
+    sys.exit(1 if not roles or (qa and (not assignee or done or ans.strip() == "closed: transport error, no owner job")) else 0)
 sys.exit(1)
 PY
   [ $? != 1 ]
