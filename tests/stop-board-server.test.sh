@@ -30,7 +30,10 @@ ok() { # <name> <actual> <expected>
 }
 
 started() { ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//'; }
-alive() { if kill -0 "$1" 2>/dev/null && ! ps -o stat= -p "$1" 2>/dev/null | grep -q Z; then echo alive; else echo gone; fi; }
+alive() {
+  kill -0 "$1" 2>/dev/null || { echo gone; return; }
+  case "$(ps -o stat= -p "$1" 2>/dev/null)" in *Z*) echo gone ;; *) echo alive ;; esac
+}
 bundle() { mkdir -p "$TMP/$1/$AB_DIR"; printf '{ "org": "x" }\n' > "$TMP/$1/instance.config.json"; echo "$TMP/$1"; }
 # A detached `python3 -` that exits on SIGTERM, as the server does; prints its pid.
 STUB='import signal, sys, time; signal.signal(signal.SIGTERM, lambda *_a: sys.exit(0)); time.sleep(120)'
