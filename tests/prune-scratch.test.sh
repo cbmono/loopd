@@ -120,6 +120,20 @@ ok "each linked directory is reported skipped" "$(grep -c '^skip: .* a symlink, 
 ok "…and every file behind them survives" \
    "$([ -f "$OUT/ext-tmp/old.txt" ] && [ -f "$OUT/ext-loopd/tmp/old.txt" ] && [ -f "$OUT/ext-loopd/.tmp/old.txt" ] && echo yes || echo no)" yes
 
+echo "== a directory swapped for a symlink after the scan is not deleted through =="
+S="$TMP/swap"; mkdir -p "$S" "$OUT/ext-sub"; cp "$B/instance.config.json" "$S/"; git -C "$S" init -q
+old "$S/tmp/sub/deep.txt"; old "$OUT/ext-sub/deep.txt"; sleep 1
+cat > "$BIN/git" <<SHIM
+#!/usr/bin/env bash
+[ "\$3" = grep ] && mv "$S/tmp/sub" "$S/tmp/sub.real" && ln -s "$OUT/ext-sub" "$S/tmp/sub"
+exec "$REAL_GIT" "\$@"
+SHIM
+chmod +x "$BIN/git"
+run "$S" 0 --yes
+rm -f "$BIN/git"
+ok "--yes exits 1, the old file it found no longer reachable inside the bundle" "$RC" 1
+ok "…and the file behind the new symlink survives" "$([ -f "$OUT/ext-sub/deep.txt" ] && echo yes || echo no)" yes
+
 echo "== tracked files that cannot be read refuse to guess what is cited =="
 N="$TMP/nogit"; mkdir -p "$N"; cp "$B/instance.config.json" "$N/"; old "$N/tmp/old.txt"; sleep 1
 run "$N" 0 --yes
