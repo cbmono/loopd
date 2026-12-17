@@ -9,7 +9,7 @@
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-METRICS_VERSION=7
+METRICS_VERSION=8
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/lib/tick-ledger.sh" || exit 2
 
@@ -85,6 +85,7 @@ def tok: if type == "number" then (if . >= 1000000 then "\(. / 100000 | round / 
 def pct: if type == "number" then "\(. * 100 | round)%" else fig end;
 def h: if type == "number" then "\(.)h" elif type == "object" and has("mean_hours") then (.mean_hours | h) + stale(.) else fig end;
 def d: if type == "number" then "\(.)d" else fig end;
+def wait: if type == "object" and (.mean_hours | type) == "number" then "\(.mean_hours)h / \(.median_hours)h (\(.tasks))" else "?" end;
 def row: "| " + (map(fig) | join(" | ")) + " |";
 def head: (row), ("|" + (map("---|") | join("")));
 def more(n; total; what): if total > n then ["", "… \(total - n) more \(what) not shown; narrow with --project or --since."] else [] end;
@@ -183,6 +184,16 @@ def more(n; total; what): if total > n then ["", "… \(total - n) more \(what) 
   (["Project", "State", "Added", "Closed", "Open", "Tasks", "Reflected", "Dispatches", "Tokens", "Merged PRs"] | head),
   ($projects | sort_by(.added // "", .key) | reverse | .[0:25][]
      | [(.key | cut(40)), .state, .added, (.closed // "—"), (.open_days | d), .tasks, .tasks_reflected, .dispatches, (.tokens | tok), .merged_prs] | row),
+  (if ($projects | length) == 0 then "| none in this selection |" else empty end),
+  (more(25; $projects | length; "projects")[]),
+  "",
+  "## Waiting by project\(if any($projects[]; .waiting.stale == true) then " (stale)" else "" end)",
+  "",
+  "Hours, mean / median (tasks measured). CI, review, merge and other come from `gh`: live projects only. Other is draft build plus fix rounds, never the longest wait.",
+  "",
+  (["Project", "Dependency", "CI", "Review", "Merge", "Other", "Longest wait"] | head),
+  ($projects | sort_by(.added // "", .key) | reverse | .[0:25][]
+     | [(.key | cut(40)), (.waiting | (.dependency, .ci, .review, .merge, .other) | wait), (.waiting.largest // "?")] | row),
   (if ($projects | length) == 0 then "| none in this selection |" else empty end),
   (more(25; $projects | length; "projects")[]),
   "",
