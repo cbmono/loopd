@@ -80,9 +80,9 @@ prompt still binds here — both authority gates, the ownership gate, the UNKNOW
 
    **A stacked candidate** is a `<task> stacked-on <dep>` line of
    `${CLAUDE_PLUGIN_ROOT}/scripts/dispatchable-ready.sh --instance <bundle root> --stacked`
-   (`SCHEMA.md` → "Stacked dispatch"); dispatch it only if `stacked.sh confirm <dep> --instance
-   <bundle root>` exits 0, at the head its fact names. Before its worktree, cut `branch:` from the dependency's:
-   `git -C <clone> branch <branch> origin/<the dependency's branch:>`. Its brief says: open the PR
+   (`SCHEMA.md` → "Stacked dispatch"). Before its worktree, `stacked.sh confirm <dep> --cut <branch:>
+   --dir <clone> --instance <bundle root>` fetches and cuts `branch:` at the head its fact names;
+   on any other exit, do not dispatch it. Its brief says: open the PR
    with `--base <that branch>`, the TL;DR starting `Stacked on [<repo>#<n>](<the dependency's PR>)`.
    A `ready` task that still records an open `pr:` (its base closed unmerged, the owner unblocked it)
    resumes that branch and PR, never a second: the brief has its agent run `rebase-pr.sh <n> --repo

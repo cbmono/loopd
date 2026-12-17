@@ -6,8 +6,8 @@
 # same project's `<id>.md`, else its one file named `<id>-…`, by lib/dep-resolve.awk) done or
 # cancelled — unresolvable is unmet — then project-paused.sh and task-owner.sh not 1.
 # Their exit 2 COUNTS: doubt never hides work. Cheapest gates first; `--first` stops at one.
-# `--stacked` adds `<path> stacked-on <dep>` for a `stacked: true` task (else project) whose one unmet
-# dependency, in its target_repo, is in-review with a stacked.sh fact under an hour old; `--wanted`: fact or not.
+# `--stacked` adds `<path> stacked-on <dep>` for a `stacked: true` task (else project) whose one unmet dependency, in its
+# target_repo, is in-review with a stacked.sh fact under an hour old; `--wanted`: each such dependency of a ready or draft one.
 # Exit 0 answered · 2 cannot read · 3 usage. Tests: tick-delta.test.sh, stacked-dispatch.test.sh.
 set -uo pipefail
 unset CDPATH
@@ -76,7 +76,7 @@ cands="$(awk -v rootlen="${#root}" -v stk="$stk" -v facts="$facts" -v now="$(dat
     inblock = 0
   }
   /^(status|kind|stacked|target_repo):/ {
-    v = $0; sub(/^[a-z]+:[[:space:]]*/, "", v); sub(/[[:space:]]+#.*$/, "", v)
+    v = $0; sub(/^[a-z_]+:[[:space:]]*/, "", v); sub(/[[:space:]]+#.*$/, "", v)
     gsub(/["\047]/, "", v); sub(/[[:space:]]+$/, "", v)
     if ($0 ~ /^status:/ && st == "") st = v
     if ($0 ~ /^kind:/ && kd == "") kd = v
@@ -98,19 +98,21 @@ cands="$(awk -v rootlen="${#root}" -v stk="$stk" -v facts="$facts" -v now="$(dat
       split(ln, f, " "); if (f[1] == "stackable" && f[4] ~ /^[0-9]+$/ && now - f[4] <= fresh) fact[f[2]] = 1
     }
     for (p in status) {
-      if (status[p] != "ready" || pst[slugof[p]] == "done") continue
+      if (pst[slugof[p]] == "done" || (status[p] != "ready" && !(stk == 2 && status[p] == "draft"))) continue
       k = kindof[p]; if (k == "") k = pkind[slugof[p]]
       if (k != "" && k != "build") continue
-      if (nq[p] > 0) continue
-      ok = 1; um = 0; n = split(depsof[p], d, "\t")
+      if (nq[p] > 0 && stk < 2) continue
+      ok = 1; um = 0; w = ""; n = split(depsof[p], d, "\t")
       for (i = 2; i <= n; i++) {
         t = dep_resolve(d[i], slugof[p], known)
-        if (t ~ /^unresolvable /) { ok = 0; um = 2; break }
-        if (status[t] != "done" && status[t] != "cancelled") { ok = 0; um++; u = t }
+        if (t ~ /^unresolvable /) { ok = 0; um = 2; w = ""; break }
+        if (status[t] != "done" && status[t] != "cancelled") { ok = 0; um++; u = t; if (status[t] == "in-review" && repo(p) == repo(t)) w = w " " t }
       }
       if (ok) { if (stk < 2) print p; continue }
       s = stkof[p]; if (s == "-") s = pstk[slugof[p]]
-      if (stk && um == 1 && s == "true" && status[u] == "in-review" && repo(p) == repo(u) && (stk == 2 || (u in fact))) print p " stacked-on " u
+      if (s != "true") continue
+      if (stk == 2) { m = split(w, x, " "); for (i = 1; i <= m; i++) print p " stacked-on " x[i]; continue }
+      if (stk && um == 1 && status[u] == "in-review" && repo(p) == repo(u) && (u in fact)) print p " stacked-on " u
     }
   }
 ' "${files[@]}" | sort)" || exit 2

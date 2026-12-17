@@ -88,15 +88,20 @@ task task-001 done ""
 ok "every dependency met: listed plain, as today" "$(dr --stacked)/$(dr)" "$T/$T"
 base "target_repo: acme/other" "stacked: true\ntarget_repo: acme/demo"; fact "$NOW"
 ok "a dependency in another target_repo: not stackable" "$(dr --stacked)/$(dr --wanted)" "/"
+printf -- '---\ntype: Project\nstatus: active\ntarget_repo: acme/demo\n---\n' > "$P/project.md"
+base "target_repo: \"Acme/Demo\"" "stacked: true\ntarget_repo:"
+ok "a blank target_repo falls back to the project's; quoting and case aside, the same repo" "$(dr --stacked)" "$T stacked-on $DEP"
+printf -- '---\ntype: Project\nstatus: active\n---\n' > "$P/project.md"
 
 echo "== stacked.sh record and confirm: one fact per green dependency, at its head =="
-rec() { bash "$SC/stacked.sh" record --instance "$B" >/dev/null 2>&1; echo "$?:$(cut -d' ' -f1-3 "$B/.loopd/.tick-cost/stackable" 2>/dev/null | tr '\n' ' ' | sed 's/ $//')"; }
+rec() { bash "$SC/stacked.sh" record --instance "$B" >/dev/null 2>&1; echo "$?:$(grep '^stackable ' "$B/.loopd/.tick-cost/stackable" 2>/dev/null | cut -d' ' -f1-3 | tr '\n' ' ' | sed 's/ $//')"; }
 base "" "stacked: true"; rm -rf "$B/.loopd"
 pr1 OPEN abc MERGEABLE; echo 0 > "$FIX/rc"; echo '[]' > "$FIX/reviews-1.json"; echo '[]' > "$FIX/comments-1.json"
 ok "one open PR, checks green, no review: a fact at its head" "$(rec)" "0:stackable $DEP abc"
 ok "…read with --checks-only at that head" "$(tail -n 1 "$FIX/rc.log")" "1 --repo acme/demo --head abc --checks-only"
 ok "…and the task is then dispatchable" "$(dr --stacked)" "$T stacked-on $DEP"
 echo 1 > "$FIX/rc"; ok "a red or pending check: no fact" "$(rec)" "0:"
+ok "…but a checked line, so the digest does not owe step 4 again within the hour" "$(grep -c "^checked $DEP [0-9]*$" "$B/.loopd/.tick-cost/stackable")" 1
 echo 2 > "$FIX/rc"; ok "an unread check: no fact" "$(rec)" "0:"
 echo 0 > "$FIX/rc"; pr1 OPEN abc CONFLICTING; ok "a conflicting PR: no fact" "$(rec)" "0:"
 pr1 OPEN abc MERGEABLE
@@ -120,7 +125,7 @@ task task-001 in-review "pr: [ $URL1, https://github.com/acme/demo/pull/9 ]\npr_
 ok "…and a closed PR does not open a slice" "$(rec)" "0:"
 task task-001 in-review "pr: [ ]"; ok "no PR at all: no fact" "$(rec)" "0:"
 base "" "stacked: true"; rec >/dev/null
-cf() { bash "$SC/stacked.sh" confirm "$DEP" --instance "$B" >/dev/null 2>&1; echo "$?:$(grep -c "$DEP" "$B/.loopd/.tick-cost/stackable")"; }
+cf() { bash "$SC/stacked.sh" confirm "$DEP" --instance "$B" >/dev/null 2>&1; echo "$?:$(grep -c "^stackable $DEP " "$B/.loopd/.tick-cost/stackable")"; }
 ok "confirm: green at the fact's head, exit 0, fact kept" "$(cf)" "0:1"
 pr1 OPEN def MERGEABLE
 ok "confirm: the head moved since the fact: exit 1, fact dropped" "$(cf)" "1:0"
@@ -129,10 +134,16 @@ ok "confirm: a check went red at the same head: exit 1, fact dropped" "$(cf)" "1
 echo 0 > "$FIX/rc"
 
 echo "== tick-wanted.sh merged: a merge that leaves one stackable dependency wakes the tick =="
-task task-002 done ""; task task-001 in-review "pr: [ $URL1 ]"; rm -f "$B/.loopd/.tick-cost/stackable"
+task task-002 in-review ""; task task-001 in-review "pr: [ $URL1 ]"; rm -f "$B/.loopd/.tick-cost/stackable"
+ok "--wanted names each in-review dependency, the other still unmet" "$(dr --wanted)" "$T stacked-on /projects/demo/tasks/task-001.md $T stacked-on /projects/demo/tasks/task-002.md"
+task task-003 draft "depends_on: [ task-001, task-002 ]\nstacked: true"
+ok "…and a draft's, so its fact exists before it is promoted" "$(dr --wanted | tr ' ' '\n' | grep -c task-001)" 1
+ok "…which --stacked never lists" "$(dr --stacked)" ""
+task task-003 ready "depends_on: [ task-001, task-002 ]\nstacked: true"
 tw() { bash "$SC/tick-wanted.sh" merged --instance "$B" "$P/tasks/task-002.md" >/dev/null 2>&1; echo $?; }
-ok "no fact for the in-review dependency: nothing to wake" "$(tw)" 1
-rec >/dev/null; ok "a fact for it: the merge wakes the tick (dispatchable-ready.sh --stacked)" "$(tw)" 0
+rec >/dev/null; task task-002 done ""
+ok "a fact step 4 recorded before step 5 marked the other dependency done: the merge wakes the tick" "$(tw)" 0
+rm -f "$B/.loopd/.tick-cost/stackable"; ok "no fact for the in-review dependency: nothing to wake" "$(tw)" 1
 
 echo "== stacked.sh follow: rebase, retarget on merge, closed unmerged, resume =="
 git init -q --bare -b main "$O"; git init -q -b main "$W"
@@ -212,6 +223,42 @@ out="$( cd "$TMP" && bash "$SC/rebase-pr.sh" 8 --repo acme/demo --dir "$W" --ont
 ok "resume: rebase-pr.sh --onto main --upstream <closed base head> keeps only our commit" "$rc/$(jq -r .baseRefName "$FIX/pr-8.json")/$(since main s8)" "0/main/1"
 prs 8 main "$(oref s8)" 7; sed -i.bak 's/^status: blocked$/status: in-review/' "$T8"
 ok "…and the next round leaves the resumed PR alone, though its body still links the closed base" "$(fol 8)/$(grep -c '^status: in-review$' "$T8")" "stacked: PR 8 is no longer on b7, nothing to follow/1"
+
+pair 9 10; put b9 b9.txt "b9 two"; B9b="$(oref b9)"; g checkout -q s10; g rebase -q b9; g push -q -f origin s10
+put s10 s10.txt "s10 two"; prs 10 b9 "$(oref s10)" 9; prb 9 OPEN "$B9b"; cmpj "$B9b" ahead; fol 10 >/dev/null
+g checkout -q b9; g reset -q --hard HEAD~1; g push -q -f origin b9; B9a="$(oref b9)"; prb 9 OPEN "$B9a"
+cmpj "$B9a" ahead; cmpj "$B9b" behind; S10="$(oref s10)"
+out="$(fol 10)"; rc=$?
+ok "base force-pushed back to drop a commit: not current, rebased past the dropped head" "$rc/$(git -C "$O" show refs/heads/s10:b9.txt)/$(since b9 s10)" "0/b9/2"
+
+g checkout -q main; g checkout -qb b11; put b11 b11.txt "b11"; B11="$(oref b11)"
+jq -n --arg h "$B11" '{state:"OPEN", headRefOid:$h, mergeable:"MERGEABLE", headRefName:"b11"}' > "$FIX/pr-11.json"
+echo '[]' > "$FIX/reviews-11.json"; echo '[]' > "$FIX/comments-11.json"; echo 0 > "$FIX/rc"
+task dep-11 in-review "pr: [ https://github.com/acme/demo/pull/11 ]"; D11=/projects/demo/tasks/dep-11.md
+printf 'stackable %s %s %s\n' "$D11" "$B11" "$(date +%s)" > "$B/.loopd/.tick-cost/stackable"
+git -C "$W" update-ref -d refs/remotes/origin/b11
+cutb() { bash "$SC/stacked.sh" confirm "$D11" --cut s12 --dir "$W" --instance "$B" 2>&1; }
+out="$(cutb)"; rc=$?
+ok "confirm --cut: fetches the dependency's branch this clone lacked and cuts there" "$rc/$(git -C "$W" rev-parse s12)" "0/$B11"
+ok "…recording that head as the stack's first base" "$(grep -c "^acme/demo:s12 base $B11$" "$B/.loopd/.tick-cost/stacked-base")" 1
+ok "…and a resume, the branch already there, is kept and not re-recorded" "$(cutb >/dev/null; echo $?)/$(grep -c "^acme/demo:s12 base" "$B/.loopd/.tick-cost/stacked-base")" "0/1"
+g checkout -q s12; put s12 s12.txt "s12"; g checkout -q b11; g commit -q --amend -m "b11 rewritten"; g push -q -f origin b11
+B11="$(oref b11)"; prb 11 OPEN "$B11"; prs 12 b11 "$(oref s12)" 11; echo '[]' > "$FIX/reviews-12.json"; cmpj "$B11" diverged
+task stk-12 in-review "stacked: true\nbranch: s12\npr: [ https://github.com/acme/demo/pull/12 ]"
+out="$(fol 12)"; rc=$?
+ok "base rewritten before any follow: the cut head is the upstream, the old base commit not replayed" "$rc/$(since b11 s12)" "0/1"
+
+pair 13 14; put b13 s14.txt "theirs"; B13="$(oref b13)"
+g checkout -q main; printf 'theirs\n' > "$W/s14.txt"; printf 'b13\n' > "$W/b13.txt"; g add -A; g commit -qm "b13 (#13)"; g push -q origin main
+prb 13 MERGED "$B13"; cmpj "$B13" diverged; S14="$(oref s14)"
+out="$(fol 14)"; rc=$?
+ok "merged base, a conflict: exit 4, nothing pushed, the round's command named" "$rc/$(oref s14)/$(grep -c "rebase-pr.sh 14 --onto main --upstream $B13" <<<"$out")" "4/$S14/1"
+ok "…and replayed recorded, so a later round never replays main's own commits" "$(fol 14 | tail -n 1)" "stacked: base https://github.com/acme/demo/pull/13 merged; PR 14 already replayed"
+
+pair 15 16; prb 15 CLOSED "$(oref b15)"; T16="$P/tasks/stk-16.md"
+printf -- '---\ntype: Task\nstatus: in-review\nstacked: true\nbranch: s16\npr: [ https://github.com/acme/demo/pull/16 ]\n---\n\n# Notes\n\n* first\n\n# Result\n\n- r\n' > "$T16"
+fol 16 >/dev/null
+ok "the closed-base note lands inside # Notes, before a later section" "$(awk '/^# /{h=$0} /stacked: stacked base/{print h}' "$T16")/$(awk 'p == "* first" && /^\* .* stacked: stacked base/ { print "next" } { p = $0 }' "$T16")" "# Notes/next"
 
 printf -- '---\ntype: Project\nstatus: active\nowner: example-user-008\n---\n' > "$P/project.md"
 task stk-2 in-review "stacked: true\nbranch: s2\npr: [ https://github.com/acme/demo/pull/2 ]"; : > "$FIX/gh.log"

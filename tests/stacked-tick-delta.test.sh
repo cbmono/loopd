@@ -2,7 +2,8 @@
 #
 # stacked-tick-delta.test.sh — plugin/scripts/tick-delta.sh check reads dispatchable-ready.sh
 # --stacked: a ready `stacked: true` task with one in-review dependency and a fresh stacked.sh fact
-# owes step 3, and without the fact it does not. Fixture: tests/tick-delta.lib.sh.
+# owes step 3, and without the fact it does not; the digest owes step 4 while a dependency
+# `--wanted` names has no stacked.sh line under an hour. Fixture: tests/tick-delta.lib.sh.
 set -uo pipefail
 
 # shellcheck source=tick-delta.lib.sh
@@ -24,6 +25,14 @@ ok "no fact: the stacked task owes nothing" "$(chk | grep -c 'd1.md is ready to 
 printf 'stackable /projects/proj-d/tasks/d0.md abc %s\n' "$(date +%s)" > "$FACTS"
 ok "a fresh fact: a DELTA naming the task alone, its stacked-on field trimmed" "$(chk)" \
    "rc:1 DELTA: projects/proj-d/tasks/d1.md is ready to dispatch (0 of 4 agents in flight) — step 3 owes it."
+
+st4() { CLW digest 2>/dev/null | grep '^steps:' | grep -c 'step-4-advance'; }
+printf 'checked /projects/proj-d/tasks/d0.md %s\n' "$(date +%s)" > "$FACTS"
+ok "digest: a fresh not-stackable check: step 4 not owed for it" "$(st4)" 0
+printf 'checked /projects/proj-d/tasks/d0.md %s\n' "$(( $(date +%s) - 7200 ))" > "$FACTS"
+ok "digest: no fact under an hour for a wanted dependency: step 4 owed (stacked.sh record)" "$(st4)" 1
+sed -i.bak 's/^status: ready$/status: draft/' "$INST/projects/proj-d/tasks/d1.md"
+ok "…for a draft stacked task too, so a promotion finds its fact" "$(st4)" 1
 
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

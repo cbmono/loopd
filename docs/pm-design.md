@@ -1350,25 +1350,33 @@ slow.
 `required-checks.sh --checks-only` green at its head, newest review not CHANGES_REQUESTED, no
 unopened `pr_criteria:` slice; per login, the latest APPROVED or CHANGES_REQUESTED review, and the
 newest `okf-verdict` comment, since `qa-reviewer` posts comments) and `--stacked` reads only that
-file; absent, or over an hour old, is not dispatchable (D386). The fact cannot see a push made
-after it, so step 3 runs `stacked.sh confirm` before it dispatches: the live judgement, at the
-head the fact names, or no dispatch. The banner passes no `--stacked`, so its ready count never
+file; absent, or over an hour old, is not dispatchable (D386). A wanted dependency is any
+in-review one of a `ready` or `draft` stacked task, other unmet dependencies aside, so the fact
+exists before a promotion or a merge in step 5 makes the task a candidate; one that is not
+stackable gets a `checked <dep> <epoch>` line, and the digest owes step 4 whenever a wanted
+dependency has neither line under an hour, since step 4 is otherwise named only when an
+in-flight PR changes. The fact cannot see a push made after it, so step 3 runs `stacked.sh
+confirm --cut`: the live judgement at the head the fact names, a fetch, and `branch:` cut at
+that head and recorded as the stack's first base, or no dispatch. The banner passes no `--stacked`, so its ready count never
 counts a stack. With the key absent every output is byte-identical to before, which the
 unedited `tick-delta.test.sh` pins guard (D387).
 
 **Following the base** is `stacked.sh follow`, run before `review-next.sh` on an opted-in task
 only. A moved base head is a `rebase-pr.sh --onto` with an explicit lease, past the last base
-head `follow` saw (`.loopd/.tick-cost/stacked-base`), so a rewritten base is not replayed; a
-PR comment says so when a person reviewed it. A merged base is replayed once, `--upstream` its
+head `follow` saw (`.loopd/.tick-cost/stacked-base`, keyed by branch), so a rewritten base is not
+replayed; a base head still inside ours is current only while the last head seen is inside it,
+so a base force-pushed back to drop a commit drops it here too. A PR comment says so when a
+person reviewed it. A merged base is replayed once, `--upstream` its
 head: the PR is retargeted to the default branch before the push, so CI runs there at a new
 head and no clearance earned on the old base counts, and a merge-commit base, whose head stays
 in history, is never re-rebased on a later tick. A conflict is exit 4, the rebase round step 4
-already spends on `rebase-pr.sh` exit 3. A base closed unmerged sets `status: blocked`, its
+already spends on `rebase-pr.sh` exit 3, with the base head recorded as seen, since that round
+replays past it. A base closed unmerged sets `status: blocked`, its
 `last_blocker` naming the branch, the PR and the base head, both kept: the loop cannot write
 `ready`, because the bundle's commit guard refuses an agent's added `status: ready` (the
 two-human-authority guard), so the owner's unblock returns it. The resume runs `rebase-pr.sh
 --onto <new base> --upstream <that head>` on the one PR and rewrites its `Stacked on` link (D387,
-as amended by task-073's Q5). `follow` acts on a closed base only while the PR is still based on it.
+as amended by task-073's Q6), noted under `# Notes`. `follow` acts on a closed base only while the PR is still based on it.
 
 **Merge order is unchanged.** `review-next.sh` answers `hold` while a PR's base is another
 open PR's branch, under `gated` and `yolo` alike, so a stacked PR never merges first. Under
