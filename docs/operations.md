@@ -771,9 +771,7 @@ once `GET /__queue` returns the verdict.
 **The token keeps other web pages out; it does not keep this machine's processes out.**
 Any local process can `GET /` and read it — and could edit the task document directly
 anyway, so the queue grants nothing a local process lacks. The published page carries no
-queue controls: it has no token. `tests/web-queue.test.sh`
-and `tests/web-queue-e2e.test.sh` (headless Chrome on a fixture bundle and a test port,
-SKIP without Chrome or node 22+) hold it.
+queue controls: it has no token. `tests/web-queue.test.sh` holds it.
 
 ---
 

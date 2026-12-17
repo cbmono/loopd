@@ -3,7 +3,7 @@
 # stop-board-server.test.sh — the stamp's stop of a retired board server, against stub
 # processes shaped like one (`python3 -`, never the deleted board-serve.sh): it stops this
 # bundle's, and leaves a stale record, a reused pid, another command line, another bundle's
-# record and a symlinked board dir alone. Each stub bounds itself at 120 s.
+# record and a symlinked board dir alone. Each stub exits at 120 s, and a watchdog kills it at 130.
 #
 # ok() follows this directory's convention: it compares actual to expected.
 set -uo pipefail
@@ -33,13 +33,11 @@ started() { ps -o lstart= -p "$1" 2>/dev/null | tr -s ' ' | sed 's/^ //; s/ $//'
 alive() { if kill -0 "$1" 2>/dev/null && ! ps -o stat= -p "$1" 2>/dev/null | grep -q Z; then echo alive; else echo gone; fi; }
 bundle() { mkdir -p "$TMP/$1/$AB_DIR"; printf '{ "org": "x" }\n' > "$TMP/$1/instance.config.json"; echo "$TMP/$1"; }
 # A detached `python3 -` that exits on SIGTERM, as the server does; prints its pid.
+STUB='import signal, sys, time; signal.signal(signal.SIGTERM, lambda *_a: sys.exit(0)); time.sleep(120)'
 stub() {
-  ( python3 - >/dev/null 2>&1 <<'PY' &
-import signal, sys, time
-signal.signal(signal.SIGTERM, lambda *_a: sys.exit(0))
-time.sleep(120)
-PY
-    echo $! )
+  ( python3 - <<<"$STUB" >/dev/null 2>&1 &
+    p=$!; ( sleep 130; kill -9 "$p" 2>/dev/null ) >/dev/null 2>&1 &
+    echo "$p" )
 }
 other() { ( sleep 120 >/dev/null 2>&1 & echo $! ); }
 record() { # <board dir> <pid> <root> [lstart]

@@ -252,7 +252,6 @@ COLOR=auto
 FORMAT=text
 LOGO=1
 FULL=0
-SESSION=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --color) shift; COLOR="${1:-auto}"; shift || true ;;
@@ -267,8 +266,6 @@ while [ $# -gt 0 ]; do
     # is capped at 12 lines and the tables are 17 of the 29 it used to spend; `welcome` asks
     # for them by name, because they are the surface its own SKILL.md documents it by.
     --full) FULL=1; shift ;;
-    # Only hooks.json passes it: stdin then carries the SessionStart payload.
-    --session) SESSION=1; shift ;;
     # An unknown argument is IGNORED rather than fatal. This is a SessionStart hook: if a
     # future settings.json passes it something it does not know, printing the banner is
     # still the better outcome than exiting 2 at every session start.
@@ -1052,8 +1049,9 @@ fi
 # stays silent about itself rather than erroring about its own absence.
 #
 # A TEMPLATE CHECKOUT ONLY, and that is what `$tmpl` gates. On a PLUGIN INSTALL the same
-# fact is §5's `Update` row, and printing it in both places would put two
-# spellings of one command five lines apart. The helper answers for both subjects; this section is the checkout's surface.
+# fact is §5's `Update` row, and printing it in both places would put two spellings of
+# one command five lines apart. The helper answers for both subjects; this section is the
+# checkout's surface.
 if [ -n "$tmpl" ] && [ -f "$bin/check-template-version.sh" ]; then
   drift="$(bash "$bin/check-template-version.sh" --instance "$root" --template "$tmpl" 2>/dev/null)"
   if [ -n "$drift" ]; then

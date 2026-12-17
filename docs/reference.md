@@ -489,8 +489,8 @@ runs `normalise-config.sh`, which reports a key in the wrong file.
 | `upstreamWeeklyCap` | **1** issue or comment per bundle per ISO week; over it `report-upstream.sh` posts nothing and the row waits | tracked |
 | `upstreamImport` | **off** — `upstream-import.sh` reads nothing; a project slug is where it imports the plugin repo's `learning-fp` issues as drafts | tracked — only the plugin owner's bundle sets it |
 | `awaiting` | **on** — `.loopd/AWAITING.md` is created on any stamp that finds it missing | tracked |
-| `board` | **on** — `SNAPSHOT.json` is seeded and each tick renders `.loopd/.board-live/board.html` | tracked — one bundle, one answer |
-| `boardServe` | read by nothing — the board server it started is retired | tracked |
+| `board` | **on** — `SNAPSHOT.json` is seeded and each tick renders `.loopd/.board-live/board.html`, which `/loopd:board serve` serves | tracked — one bundle, one answer |
+| `boardServe` | **on** — each session starts the local board server | tracked |
 | `boardInstances` | the board is just this bundle | **local only** — paths on this machine |
 | `boardPort` | derived from the bundle path, in the 4xxxx band | **local only** — a port belongs to a laptop |
 | `boardArtifactUrl` | nothing was published from this machine | **local only** — written by `/loopd:board publish` |

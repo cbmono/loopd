@@ -5,11 +5,11 @@ description: Publishes the board as a PRIVATE artifact at a stable URL (`publish
 argument-hint: "publish | --help"
 ---
 
-**Two forms, and `$ARGUMENTS` picks one. No argument means `--help`.** `serve` names the
-retired local board server: say it is retired, point at `/pane`, and stop. Anything else is
-a typo: say so, name the two forms (`publish`, `--help`), and stop. Never guess, and never
-read a typo as `publish` — publishing leaves the machine, so it is only ever what the human
-typed.
+**Two forms, and `$ARGUMENTS` picks one; no argument means `--help`.** `serve` names the
+retired local board server: say it is retired, point at `/pane`, and stop.
+Anything else is a typo: say so, name the two forms (`publish`, `--help`), and stop. Never
+guess, and never read a typo as `publish` — publishing leaves the machine, so it is only
+ever what the human typed.
 
 | `$ARGUMENTS` | What it does |
 |---|---|

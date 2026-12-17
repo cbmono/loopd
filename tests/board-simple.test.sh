@@ -78,7 +78,7 @@ echo "== FILTERS =="
 ok "four filters, Everything first"               "$(part chips)" "Everything | Needs you · 5 | Active · 4 | Finished · 1"
 ok "Everything is the default"                    "$(has '<section class="simple" data-filter="all"' "$PAGE")" yes
 # The one store is the answer queue's own Sent list, under one key, and only once a served
-# page's token is read; the published render carries no token (tests/web-queue-e2e.test.sh).
+# page's token is read; the published render carries no token.
 ok "localStorage holds one key, the queue's"     "$(grep -o "KEY='[^']*'" "$JS" | sort -u)" "KEY='loopd-queue'"
 ok "…and is read only on a page with the token"  "$(grep -c 'if(token){' "$JS")|$(has 'name="loopd-queue" content=' "$PAGE")" "2|no"
 for w in sessionStorage document.cookie pushState replaceState; do
