@@ -240,6 +240,9 @@ ok "an unpaired close alone starts none" "$(starts)" 1
 BO="$TMP/metricsoff"; mk "$BO"; printf '{ "org": "acme", "board": false }\n' > "$BO/instance.config.json"; fire "$BO"
 ok "board off starts none" "$(starts)" 1
 ok "…and writes no run directory" "$([ -e "$BO/$AB_METRICS_RUN" ] && echo written || echo none)" none
+BP="$TMP/presenceoff"; mk "$BP"; rm "$BP/$AB_SNAPSHOT"; fire "$BP"
+ok "no SNAPSHOT.json (the board switch off) starts none" "$(starts)" 1
+ok "…and writes no run directory" "$([ -e "$BP/$AB_METRICS_RUN" ] && echo written || echo none)" none
 LK="$TMP/linked"; mk "$LK"; mkdir -p "$TMP/outside/lock"; touch -t 202001010000 "$TMP/outside/lock"
 ln -s "$TMP/outside" "$LK/$AB_METRICS_RUN"; fire "$LK"
 ok "a symlinked run directory starts none and touches nothing behind it" "$(starts):$(ls -A "$TMP/outside" | tr '\n' ' ')" "1:lock "

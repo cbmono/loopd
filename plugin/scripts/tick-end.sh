@@ -52,7 +52,7 @@ if [ "$verb" = render ]; then
   step build-awaiting bash "$HERE/build-awaiting.sh" ${aw[@]+"${aw[@]}"}
   step snapshot bash "$HERE/write-snapshot.sh" --quiet
   out="$(bash "$HERE/metrics.sh" . 2>&1)" || echo "metrics: exit $? — $(printf '%s' "$out" | tail -n1)"
-  ! grep -q '"board"[[:space:]]*:[[:space:]]*false' instance.config.json 2>/dev/null || exit 0
+  . "$HERE/lib/board-switch.sh" && board_on . || exit 0
   out="$(bash "$HERE/build-board.sh" --standalone 2>&1)" || { echo "BOARD: not rendered — $(printf '%s' "$out" | tail -n1)"; exit 0; }
   grep -q '^build-board: wrote ' <<<"$out" || exit 0
   echo "BOARD: rendered $inst/$AB_BOARD_DIR/board.html"

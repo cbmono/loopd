@@ -1276,31 +1276,12 @@ fi
 # `file://` row, because it serves that same file, re-rendered, so the path would be a staler
 # copy of the row above it. When nothing serves, the `file://` row is back.
 #
-# THE `board` GATE IS READ FROM THE TRACKED FILE ONLY, and not through resolve-config.sh,
-# because `board` is deliberately NOT in the per-machine override set (SCHEMA.md →
-# "Per-machine config overrides"). `/<plugin>:init` reads the same key from the same tracked
-# file at stamp time; reading it from somewhere the stamp-time reader does not look is how
-# one key becomes two switches, and the half that disagreed would be the silent one.
-#
-# A FIXED GREP FOR `false`, NEVER A `\(true\|false\)` ALTERNATION. That alternation is a
-# GNU sed extension; BSD sed matches nothing with it and the reader then returns its
-# default forever — which is exactly how `install.sh`'s own `cfg_bool()` came to ignore
-# `board: false` once already. Only `false` is tested, because the default is on, and
-# testing the opt-OUT is the safer direction: a value this grep cannot make sense of
-# leaves the board switched on, never silently switched off.
-#
-# Not line-anchored, so a hand-written one-liner (`{ "board": false }` — the shape
-# SCHEMA.md tells a second human to write) reads the same as the pretty-printed tracked
-# file. The leading quote in `"board"` keeps the seeded `"$board"` doc string, whose prose
-# mentions both `true` and `false`, from ever being read AS the setting, and keeps
-# `"boardInstances"` out of it. NEWLINES ARE FLATTENED FIRST because grep reads one line at
-# a time and JSON does not have to put a key and its value on one; `{"board":\n false}` is
-# valid, and a line-wise reader answers "on" for it — failing OPEN by a second route.
-# Flattening cannot widen the match across members: the pattern requires `false`
-# immediately after the colon.
-board_on=1
-if tr '\n' ' ' < "$cfg" 2>/dev/null | grep -q '"board"[[:space:]]*:[[:space:]]*false'; then
-  board_on=0
+# THE BOARD SWITCH IS scripts/lib/board-switch.sh, the one reader the stamp and every tick use:
+# SNAPSHOT.json present, and no leftover `"board": false` in the TRACKED config (never a
+# per-machine override, so one switch cannot become two that disagree).
+board_on=0
+if [ -r "$bin/lib/board-switch.sh" ] && . "$bin/lib/board-switch.sh" && board_on "$root"; then
+  board_on=1
 fi
 page="$root/$AB_BOARD_DIR/board.html"
 # THE BOARD SECTION'S LABEL COLUMN, in characters, so its rows are a table rather than a

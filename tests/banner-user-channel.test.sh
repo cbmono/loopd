@@ -167,7 +167,7 @@ user_visible() { # <stdout> <needle> -> 0 when the needle is in the field a HUMA
 # install.sh stamps it, so the registered command below resolves the way it does live.
 INST="$TMP/_ai-bridge-fixture"
 mkdir -p "$INST/.claude/agents" "$INST/.claude/hooks" "$INST/$AB_DIR"
-printf 'stub\n' > "$INST/$AB_SCHEMA"
+printf 'stub\n' > "$INST/$AB_SCHEMA"; echo '{}' > "$INST/$AB_SNAPSHOT"
 ln -s "$HOOK" "$INST/.claude/hooks/session-banner.sh"
 cat > "$INST/instance.config.json" <<'EOF'
 {
@@ -407,7 +407,7 @@ for missing in AWAITING.md SNAPSHOT.json .board-live/board.html; do
   assert "$missing missing on its own: exit 0 and valid JSON" \
     "$([ "$RC" = 0 ] && [ "$(parses "$OUT")" = 0 ] && echo 0 || echo 1)"
 done
-rm -rf "$INST/$AB_BOARD_DIR" "$INST/$AB_AWAITING" "$INST/$AB_SNAPSHOT"
+rm -rf "$INST/$AB_BOARD_DIR" "$INST/$AB_AWAITING"; echo '{}' > "$INST/$AB_SNAPSHOT"
 
 # A config file that is present but says nothing. The instance test still passes, so the
 # banner runs — with almost every section empty.
