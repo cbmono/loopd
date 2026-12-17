@@ -25,23 +25,24 @@ for t in perl mktemp rm awk sed sort grep wc tr xargs basename uname; do ln -s "
 W=/fx/wt/task-01; W2=/fx/wt/task-012; RUN=/fx/wt/task-run; OTHER=/fx/wt/other
 reset() { # <info line>
   printf '%s\n' "$1" > "$S/info"
-  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
-    c1 exited task-01-web-1   task-01   "$W"       "hostvol"          20000 \
-    c2 exited task-01-db-1    task-01   "$W/sub"   "task-01_data,pgdata" 5000 \
-    c3 exited task-012-web-1  task-012  "$W2"      ""                 1000 \
-    c4 exited shared-web-1    shared    "$W"       "shared_data"      1000 \
-    c5 exited shared-web-2    shared    "$OTHER"   "shared_data"      1000 \
-    c6 running task-run-web-1 task-run  "$RUN"     ""                 1000 \
-    c7 exited task-run-db-1   task-run  "$RUN"     ""                 1000 \
-    c8 exited otherp-web-1    otherp    "$OTHER"   ""                 1000 \
-    c9 exited fixed-web-1     fixed     "$W"       "fixed_data"       1000 > "$S/containers"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+    c1 exited task-01-web-1   task-01   "$W"       "hostvol"          20000 sha256:aaa111 \
+    c2 exited task-01-db-1    task-01   "$W/sub"   "task-01_data,pgdata" 5000 sha256:ddd444 \
+    c3 exited task-012-web-1  task-012  "$W2"      ""                 1000 sha256:x3 \
+    c4 exited shared-web-1    shared    "$W"       "shared_data"      1000 sha256:bbb222 \
+    c5 exited shared-web-2    shared    "$OTHER"   "shared_data"      1000 sha256:bbb222 \
+    c6 running task-run-web-1 task-run  "$RUN"     ""                 1000 sha256:ccc333 \
+    c7 exited task-run-db-1   task-run  "$RUN"     ""                 1000 sha256:ddd444 \
+    c8 exited otherp-web-1    otherp    "$OTHER"   ""                 1000 sha256:ggg888 \
+    c9 exited fixed-web-1     fixed     "$W"       "fixed_data"       1000 sha256:fff666 > "$S/containers"
   printf '%s\t%s\n' task-01_data task-01 task-01_orphan task-01 hostvol "" shared_data shared otherp_data otherp \
     shared_extra shared fixed_data fixed pgdata task-01 > "$S/volumes"
   printf '%s\t%s\t%s\n' n1 task-01_default task-01 n2 shared_default shared n3 task-run_default task-run n4 bridge "" \
     n5 fixed_default fixed n6 sharednet task-01 > "$S/networks"
-  printf '%s\t%s\t%s\t%s\t%s\n' task-01 sha256:aaa111 task-01-web latest 600MB task-01 sha256:eee555 task-01-web '<none>' 50MB \
+  printf '%s\t%s\t%s\t%s\t%s\n' task-01 sha256:aaa111 task-01-web latest 600MB task-01 sha256:eee555 '<none>' '<none>' 50MB \
     shared sha256:bbb222 shared-web latest 300MB task-run sha256:ccc333 task-run-web latest 100MB \
-    fixed sha256:fff666 fixed-web latest 70MB task-01 sha256:abc777 org/api 1 90MB > "$S/images"
+    fixed sha256:fff666 fixed-web latest 70MB task-01 sha256:abc777 org/api 1 90MB \
+    task-01 sha256:ggg888 '<none>' '<none>' 80MB > "$S/images"
   printf '%s\t%s\n' task-01_data 48MB task-01_orphan 1GB > "$S/df"
   printf 'sha256:ddd444\tpostgres\t16\t400MB\n' > "$S/pulled"
 }
@@ -81,6 +82,7 @@ ok "a mounted volume with no project name is listed kept" "$(lines "^docker: kee
 ok "a volume compose was given by name (not task-01_<key>) is listed kept" "$(lines "^docker: keep: volume pgdata — its name is not task-01_<key>")" 1
 ok "a network and an image compose was given by name are listed kept" \
    "$(lines "^docker: keep: network sharednet — its name is not task-01_<key>")$(lines "^docker: keep: image org/api:1 — its name is not task-01-<key>")" 11
+ok "an untagged image a container from elsewhere uses is listed kept" "$(lines "^docker: keep: image ggg888 — a container from elsewhere uses it  \[$W\]$")" 1
 ok "a volume another path's container mounts is listed kept" "$(lines "^docker: keep: volume shared_data — a container from elsewhere")" 1
 for r in "volume fixed_data" "network fixed_default" "image fixed-web:latest"; do
   ok "$r (project 'fixed' is not the worktree's default name) is listed kept" "$(lines "^docker: keep: $r — project fixed is not the default name")" 1; done
@@ -92,7 +94,7 @@ ok "another path's resources are not listed" "$(lines 'otherp')" 0
 ok "a pulled image is never listed" "$(lines 'postgres')" 0
 ok "a running container is reported" "$(lines "^docker: running: $RUN  \[task-run-web-1\]$")" 1
 ok "…and that worktree lists nothing else" "$(lines "would remove: .*\[$RUN\]")" 0
-ok "the preview has its own summary line" "$(lines '^prune-docker: preview — 8 resources, .* · kept: 9 · 1 worktrees running\. Nothing was changed\.$')" 1
+ok "the preview has its own summary line" "$(lines '^prune-docker: preview — 8 resources, .* · kept: 10 · 1 worktrees running\. Nothing was changed\.$')" 1
 ok "one docker info probe per call" "$(grep -c '^info ' "$LOG" | tr -d ' ')" 1
 ok "the preview removed nothing" "$(grep -cE '^(rm|rmi|network rm|volume rm) ' "$LOG" | tr -d ' ')" 0
 
@@ -105,7 +107,8 @@ for r in "containers c3" "containers c5" "containers c6" "containers c7" "contai
          "networks n4" "networks n5" "volumes task-01_orphan" "volumes hostvol" "volumes shared_data" "volumes otherp_data" \
          "volumes fixed_data" "volumes pgdata" "networks n6" "images shared" "images fixed"; do
   ok "${r#* } stays" "$(has $r)" yes; done
-ok "task-01-web goes, org/api:1 stays" "$(grep -c 'task-01-web' "$S/images" | tr -d ' '):$(grep -c abc777 "$S/images" | tr -d ' ')" 0:1
+ok "task-01-web and the dangling eee555 go; org/api:1 and ggg888 (in use elsewhere) stay" \
+   "$(grep -c 'task-01-web\|eee555' "$S/images" | tr -d ' '):$(grep -c 'abc777\|ggg888' "$S/images" | tr -d ' ')" 0:2
 ok "the pulled image was never handed to docker" "$(grep -c 'postgres\|ddd444' "$LOG" | tr -d ' ')" 0
 ok "the build cache was never touched" "$(grep -c 'builder\|buildx\|system prune' "$LOG" | tr -d ' ')" 0
 ok "containers go before the network, volume and image" "$(grep -E '^(rm|network rm|volume rm|rmi) ' "$LOG" | cut -d' ' -f1 | uniq | tr '\n' ' ')" "rm network volume rmi "

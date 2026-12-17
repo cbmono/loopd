@@ -3,8 +3,8 @@
 # prune-docker.sh [--yes] <worktree>... — the Docker resources each worktree's compose project made, behind /loopd:prune-wt.
 # Owned: a container whose com.docker.compose.project.working_dir is <wt> or under <wt>/; a project name whose every
 # container is owned and that is compose's default for basename(<wt>); its networks called <name>_<key> and built
-# images called <name>-<service>; a volume an owned container mounts that carries the name and is called <name>_<key>.
-# What else those containers touch is printed `keep:`.
+# images called <name>-<service>, or untagged, that no container from elsewhere uses; a volume an owned container
+# mounts that carries the name and is called <name>_<key>. What else those containers touch is printed `keep:`.
 # Never a pulled image or the build cache; never a forced removal. A running container prints `docker: running: <wt>`
 # and skips that worktree whole. --yes removes, then prints the VM's reclaim hint and never runs it; a failed removal
 # prints `FAILED: left: docker <cmd> <ref>` for it and each later resource of that worktree, since a re-run finds none
@@ -54,7 +54,7 @@ PRUNE_DOCKER_WTS="$WTS" awk -F'\t' -v out="$work" '
     return best
   }
   { o = owner($5)
-    if (o != "") print o "\t" $1 "\t" $3 "\t" $2 > (out "/c")
+    if (o != "") print o "\t" $1 "\t" $3 "\t" $2 > (out "/c"); else print $1 > (out "/oc")
     if ($4 != "") { if (!($4 in po)) po[$4] = o; else if (po[$4] != o) po[$4] = "" }
     k = split($6, M, ",")
     for (i = 1; i <= k; i++) {
@@ -63,14 +63,15 @@ PRUNE_DOCKER_WTS="$WTS" awk -F'\t' -v out="$work" '
     }
   }
   END {
-    printf "" > (out "/p"); printf "" > (out "/m")
+    printf "" > (out "/p"); printf "" > (out "/m"); printf "" >> (out "/oc")
     for (p in po) if (po[p] != "") print po[p] "\t" p "\t" (p == default_name(po[p]) ? 1 : 0) > (out "/p")
     for (v in mo) print v "\t" mo[v] "\t" ((v in mx) ? 1 : 0) > (out "/m")
   }' "$work/ps"
 
-: > "$work/cs"; : > "$work/v"; : > "$work/n"; : > "$work/i"; : > "$work/df"
+: > "$work/cs"; : > "$work/v"; : > "$work/n"; : > "$work/i"; : > "$work/df"; : > "$work/u"
 if [ -s "$work/c" ]; then
   bounded 30 docker inspect --size --format "{{.Id}}$T{{.SizeRw}}" $(awk -F'\t' '{ print $2 }' "$work/c") > "$work/cs" || unreadable "container sizes"
+  [ -s "$work/oc" ] && { bounded 30 docker inspect --format '{{.Image}}' $(cat "$work/oc") > "$work/u" || unreadable "containers' images"; }
   bounded 30 docker volume ls --format "{{.Name}}$T$LBL" > "$work/v" || unreadable volumes
   bounded 30 docker network ls --no-trunc --format "{{.ID}}$T{{.Name}}$T$LBL" > "$work/n" || unreadable networks
   while IFS="$T" read -r _ p _; do
@@ -97,6 +98,7 @@ awk -F'\t' -v out="$work" '
   function keep(wt, what, why) { row(wt, 5, "keep", "", what " — " why, "", 0) }
   FILENAME == out "/p"  { pc[$2] = $1; pown[$2] = $3; next }
   FILENAME == out "/cs" { csz[$1] = $2; next }
+  FILENAME == out "/u"  { used[$1] = 1; next }
   FILENAME == out "/df" { vsz[$1] = $2; next }
   FILENAME == out "/m"  { mo[$1] = $2; mx[$1] = $3; next }
   FILENAME == out "/c"  { if ($4 !~ /^(exited|created|dead)$/) { if (!($1 in run)) row($1, 0, "running", "", $3, "", 0); run[$1] = 1 }
@@ -128,10 +130,11 @@ awk -F'\t' -v out="$work" '
     if (seen[ref]++) next
     shown = untagged ? substr($2, index($2, ":") + 1, 12) : ref
     if (!pown[$1]) keep(pc[$1], "image " shown, shared($1))
+    else if ($2 in used) keep(pc[$1], "image " shown, "a container from elsewhere uses it")
     else if ($3 != "<none>" && index($3, $1 "-") != 1 && index($3, $1 "_") != 1) keep(pc[$1], "image " shown, named($1, "-"))
     else row(pc[$1], 4, "image", ref, shown, human(bytes($5)), (img[$2]++) ? 0 : bytes($5))
   }
-' "$work/p" "$work/cs" "$work/df" "$work/m" "$work/c" "$work/n" "$work/v" "$work/i" \
+' "$work/p" "$work/cs" "$work/u" "$work/df" "$work/m" "$work/c" "$work/n" "$work/v" "$work/i" \
   | sort -t "$U" -k1,1 -k2,2n -s > "$work/plan"
 
 awk -F"$U" '$2 == 0 { print $1 }' "$work/plan" > "$work/running"

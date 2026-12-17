@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A docker stub for tests/prune-docker.test.sh and tests/prune-wt.test.sh. State is tab-separated files in
-# $DOCKER_STATE (info, containers, volumes, networks, images, df); every call is appended to $DOCKER_LOG.
+# $DOCKER_STATE (info, containers with an image id in column 8, volumes, networks, images, df); every call is appended to $DOCKER_LOG.
 # DOCKER_HANG: info never answers and ignores SIGALRM and SIGTERM, as the Go CLI does. DOCKER_FAIL_PS: ps fails.
 # DOCKER_DOWN_AFTER_PS: the daemon is gone after the first listing. DOCKER_FAIL: refs that any removal refuses.
 S=${DOCKER_STATE:?}
@@ -16,7 +16,11 @@ case "$1 ${2:-}" in
     [ -z "${DOCKER_DOWN_AFTER_PS:-}" ] || rm -f "$S/info" ;;
   "inspect "*) shift
     while [ $# -gt 0 ]; do
-      case "$1" in --size) ;; --format) shift ;; *) awk -F'\t' -v k="$1" '$1 == k { print $1 "\t" $7 }' "$S/containers" ;; esac
+      case "$1" in
+        --size) ;;
+        --format) shift; f=$1 ;;
+        *) awk -F'\t' -v k="$1" -v f="${f:-}" '$1 == k { if (f ~ /Image/) print $8; else print $1 "\t" $7 }' "$S/containers" ;;
+      esac
       shift
     done ;;
   "volume ls") cat "$S/volumes" ;;
