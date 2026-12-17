@@ -166,6 +166,16 @@ safe() { LC_ALL=C printf '%s' "$1" | tr -c 'A-Za-z0-9._[]-' '.' | cut -c1-40; }
 
 nlines() { [ -n "$1" ] && printf '%s' "$1" | grep -c '^' || echo 0; }
 
+# A slice body leads each row with its criterion number; the checker's table then does too.
+lead() { printf '%s' "$1" | cut -f4 | sed -nE 's/^[[:space:]]*\|?[[:space:]]*[*_`]*([0-9]+)[*_`]*[[:space:]]*\|.*/\1/p'; }
+numbered() { # <scan> -> 0 when every row carries a lead number, printing them one per line
+  local r n out=""
+  while IFS= read -r r; do n="$(lead "$r")"; [ -n "$n" ] || return 1; out="$out$n"$'\n'; done <<EOF
+$1
+EOF
+  printf '%s' "$out"
+}
+
 # --- the decision ------------------------------------------------------------
 # Order: unknown, the checker's own shape, the disagreement, then identity. Shape comes
 # before the comparison because a malformed checker row cannot be compared with
@@ -205,15 +215,30 @@ $cs
 EOF
   [ "$bad" -eq 0 ] || return 3
 
-  [ "$wn" -eq "$cn" ] || {
-    echo "unknown: the worker's table has $wn row(s) and the checker's has $cn — they" >&2
-    echo "         cannot be aligned criterion by criterion. Re-derive against the task." >&2
-    return 2; }
+  local wnum cnum
+  if wnum="$(numbered "$ws")" && cnum="$(numbered "$cs")"; then
+    [ "$(printf '%s' "$wnum" | sort -n | tr '\n' ' ')" = "$(printf '%s' "$cnum" | sort -n | tr '\n' ' ')" ] \
+      && [ "$(printf '%s' "$wnum" | sort -n | uniq -d)" = "" ] || {
+      echo "unknown: the worker's rows are criteria $(printf '%s' "$wnum" | tr '\n' ' ') and the checker's" >&2
+      echo "         are $(printf '%s' "$cnum" | tr '\n' ' ') — they cannot be aligned by number. Re-derive the owned rows." >&2
+      return 2; }
+  else
+    wnum=""
+    [ "$wn" -eq "$cn" ] || {
+      echo "unknown: the worker's table has $wn row(s) and the checker's has $cn — they" >&2
+      echo "         cannot be aligned criterion by criterion. Re-derive against the task." >&2
+      return 2; }
+  fi
 
   i=0; bad=0
   while IFS=$'\t' read -r cv cml cevi crow; do
     i=$((i+1))
-    wrow="$(printf '%s\n' "$ws" | sed -n "${i}p")"
+    if [ -n "$wnum" ]; then
+      i="$(lead "x"$'\t'"x"$'\t'"x"$'\t'"$crow")"
+      wrow="$(printf '%s\n' "$ws" | while IFS= read -r r; do [ "$(lead "$r")" = "$i" ] && { printf '%s\n' "$r"; break; }; done)"
+    else
+      wrow="$(printf '%s\n' "$ws" | sed -n "${i}p")"
+    fi
     wv="$(printf '%s' "$wrow" | cut -f1)"
     wrow="$(printf '%s' "$wrow" | cut -f4)"
     if [ "$wv" = "CHK" ] && [ "$cv" = "FAIL" ]; then

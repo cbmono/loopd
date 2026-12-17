@@ -101,6 +101,16 @@ ok "one call; task-003 (http) and task-004 (/files, git@) kept, task-005 dropped
 ok "the snapshot is backdated to the read's stamp" \
    "$([ "$B/$AB_SNAPSHOT" -nt "$B/$AB_MERGED_READ/stamp" ] || [ "$B/$AB_MERGED_READ/stamp" -nt "$B/$AB_SNAPSHOT" ] && echo differs || echo same)" same
 
+echo "== slice-bound entries \"<url> · slice <n>\" read as their URL (loopd-core/task-071) =="
+B="$(fix sliced)"
+sed -i.bak 's#^pr: .*#pr: [ "https://github.com/o/r/pull/5 · slice 1", "https://github.com/o/r/pull/6 · slice 2" ]#' "$B/$C/task-005.md"
+stub ok "OPEN OPEN MERGED MERGED"
+ok "both slice PRs MERGED: task-005 dropped" \
+   "$(bash -c '. "$1/lib/rerender-awaiting.sh"; rr_read_merged "$2" "$1"; printf "%s " "${RR_DROP[@]}"' _ "$S" "$B")" "--drop-merged $C/task-005.md "
+rm -f "$B/$AB_MERGED_READ/stamp"; stub ok "OPEN OPEN MERGED OPEN"
+ok "…and one still OPEN: kept" \
+   "$(bash -c '. "$1/lib/rerender-awaiting.sh"; rr_read_merged "$2" "$1"; echo "${#RR_DROP[@]}"' _ "$S" "$B")" 0
+
 echo "== any failure keeps every row =="
 for m in "ok:OPEN OPEN OPEN" "ok:CLOSED CLOSED CLOSED" "partial:MERGED MERGED MERGED" "fail:" "noauth:"; do
   B="$(fix "keep-${m%%:*}-${#m}")"; cp "$B/$AB_AWAITING" "$TMP/aw.before"; stub "${m%%:*}" "${m#*:}"; inst "$B"

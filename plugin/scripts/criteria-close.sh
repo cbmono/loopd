@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # criteria-close.sh <task-doc> [--instance <bundle>] — step 5's call before it writes `done`: the core's
 # read-only `criteria-owners` resolves the ✗ criteria of the task's merged PRs; prints the status to write.
-#   an open `criteria owners unknown` do entry → `in-review`, before the core · core.criteria-owners `off`
+#   `pr_criteria:` and a slice with no merged PR → `in-review` first (a slice with no PR files one
+#   `Q<n>: do:`, and files it again once that one is answered while the slice still has no PR)
+#   · an open `criteria owners unknown` do entry → `in-review`, before the core · core.criteria-owners `off`
 #   or no Python 3.15 → `done`, one stderr line (a loopd-python exit other than 3 is also recorded through
 #   core-shadow.sh resolver) · verb 0 → `done` · 1 → one draft per missing owner
 #   (add-task.sh --as project-manager --no-push), then `done`, or `in-review` if add-task.sh fails
@@ -30,6 +32,80 @@ pid="$(basename "$TASK" | grep -oE '^task-[0-9]+')" || usage
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/criteria-close.XXXXXX")" || exit 2
 trap 'rm -rf "$WORK"' EXIT
 
+next_q() {
+  local qn
+  qn="$( { bash "$HERE/fold-answers.sh" --list "$TASK" open_questions; bash "$HERE/fold-answers.sh" --list "$TASK" answered_questions
+           sed -n 's/^### \(Q[0-9][0-9]*\)[[:space:]]*$/\1:/p' "$TASK"; } 2>/dev/null \
+        | grep -oE '(^|[^A-Za-z0-9])Q[0-9]+:' | grep -oE '[0-9]+' | sort -n | tail -n 1)"
+  echo "Q$(( ${qn:-0} + 1 ))"
+}
+file_do() { # <Q<n>> <entry> <depth 1> <depth 2> <notes marker> — one `do` entry, its ### block, a Notes line
+  local tmp
+  command -v python3 >/dev/null 2>&1 || { echo "criteria-close: python3 is required" >&2; return 1; }
+  tmp="$(dirname "$TASK")/.criteria-close.$$.md"
+  cp -p "$TASK" "$tmp" || return 1
+  bash "$HERE/fold-answers.sh" --add "$tmp" "$2" >/dev/null || { rm -f "$tmp"; return 1; }
+  python3 - "$tmp" "$1" "$3" "$4" "$5" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" <<'PY' || { rm -f "$tmp"; return 1; }
+import re, sys
+path, q, d1, d2, mark, now = sys.argv[1:7]
+src = open(path, encoding="utf-8").read()
+end = src.find("\n---", 3) + 4
+head, lines = src[:end], src[end:].split("\n")
+def append_to(heading, add):
+    at = next((i for i, l in enumerate(lines) if re.match(re.escape(heading) + r"\s*$", l)), None)
+    if at is None:
+        while lines and not lines[-1].strip():
+            lines.pop()
+        lines.extend(["", heading, ""] + add + [""])
+        return
+    e = next((i for i in range(at + 1, len(lines)) if re.match(r"#{1,2}\s", lines[i])), len(lines))
+    while e > at + 1 and not lines[e - 1].strip():
+        e -= 1
+    lines[e:e] = add
+append_to("## Question details", ["", "### " + q, "Recommendation: done", "Options:", "1. done", "Context:",
+    "- Depth 1: " + d1, "- Depth 2: " + d2, "- Depth 3: `criteria-close.sh` runs before step 5 writes done."])
+append_to("# Notes", ["* %s · %s · %s" % (now, mark, q)])
+out = head + "\n".join(lines)
+open(path, "w", encoding="utf-8").write(out if out.endswith("\n") else out + "\n")
+PY
+  [ "$(bash "$HERE/fold-answers.sh" --list "$tmp" open_questions 2>/dev/null | grep -cF "$1: do:")" = 1 ] \
+    && [ "$(grep -cF "· $5 · $1" "$tmp")" = 1 ] && mv -f "$tmp" "$TASK" || { rm -f "$tmp"; return 1; }
+  echo "criteria-close: $1" >&2
+}
+
+# A task split across slice PRs (`pr_criteria:`) stays in-review until every slice has a MERGED
+# PR, and when a state cannot be read — ahead of every fail-open branch below. A slice with
+# no PR at all files one `do` entry, once per slice id: no tick dispatches an in-review task.
+bash "$HERE/slice-map.sh" hash "$TASK" >/dev/null 2>&1
+if [ $? -ne 3 ]; then
+  hold() { echo "criteria-close: $1" >&2; echo in-review; exit 0; }
+  sl="$(bash "$HERE/slice-map.sh" slices "$TASK" 2>/dev/null)" || hold "pr_criteria cannot be read"
+  all="$(cut -f2 <<<"$sl" | tr ' ' '\n' | grep . | sort -u)"
+  states=""
+  [ -z "$all" ] || states="$(bash "$HERE/pr-states.sh" $all 2>/dev/null)" || hold "gh cannot read the PR states of the slices"
+  nopr=""; open=""
+  while IFS=$'\t' read -r id urls; do
+    [ -n "$urls" ] || { nopr="$nopr $id"; continue; }
+    merged=""
+    for u in $urls; do grep -qxF "$u MERGED" <<<"$(cut -d' ' -f1,2 <<<"$states")" && merged=yes; done
+    [ -n "$merged" ] || open="${open:-$id}"
+  done <<<"$sl"
+  nopr="${nopr# }"
+  if [ -n "$nopr" ]; then
+    oq="$(bash "$HERE/fold-answers.sh" --list "$TASK" open_questions 2>/dev/null | grep -vF ' --- ' | grep -oE '^Q[0-9]+:')"
+    filed=" $(grep -oE '· slices without a PR · [0-9 ]+ · Q[0-9]+$' "$TASK" | while IFS= read -r m; do
+      grep -qxF "${m##* · }:" <<<"$oq" && { m="${m#· slices without a PR · }"; printf '%s ' "${m% · Q*}"; }; done)"
+    new=""; for id in $nopr; do case "$filed" in *" $id "*) ;; *) new=yes ;; esac; done
+    [ -n "$new" ] || hold "slice $nopr has no PR; its do entry is filed"
+    q="$(next_q)"
+    file_do "$q" "$q: do: slice $nopr of $pid has no PR, and no tick dispatches an in-review task; set status: ready to build it, or drop it from pr_criteria:, then answer done" \
+      "Slice $nopr of \`pr_criteria:\` has no PR in \`pr:\`, while every recorded PR has merged." \
+      "The task stays in-review until every slice has a merged PR, and step 3 dispatches only ready tasks." \
+      "slices without a PR · $nopr" || { echo "criteria-close: the do entry for slice $nopr could not be written" >&2; echo in-review; exit 2; }
+    hold "slice $nopr has no PR"
+  fi
+  [ -z "$open" ] || hold "slice $open has no merged PR"
+fi
 q="$(bash "$HERE/fold-answers.sh" --list "$TASK" open_questions 2>/dev/null |
      grep -E '^Q[0-9]+: do: check the ✗ criteria' | grep -vF ' --- ' | head -n 1 | grep -oE '^Q[0-9]+')"
 [ -n "$q" ] && { echo "criteria-close: $q is open" >&2; echo in-review; exit 0; }
@@ -80,46 +156,13 @@ why="$(awk -F'\t' '$1 == "unknown" { print $3; exit }' "$WORK/owners" | tr -d '\
 [ -n "$why" ] || why="criteria-owners exited $rc"
 q="$(grep -oE '· criteria owners unknown · .* · Q[0-9]+$' "$TASK" | head -n 1 | grep -oE 'Q[0-9]+$')"
 [ -n "$q" ] && { echo "criteria-close: still unknown after $q was answered ($why)" >&2; echo done; exit 0; }
-command -v python3 >/dev/null 2>&1 || { echo "criteria-close: python3 is required" >&2; echo in-review; exit 2; }
-
 fm="$(awk 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit } { print }' "$TASK")"
 prs="$(printf '%s\n' "$fm" | awk '/^pr:/ { on = 1 } on && /^[A-Za-z_]+:/ && !/^pr:/ { exit } on' |
        grep -oE 'https://[^]"[:space:],]+/pull/[0-9]+' | tr '\n' ' ' | sed 's/ $//')"
 [ -n "$prs" ] || prs="(no PR in pr:)"
-qn="$( { bash "$HERE/fold-answers.sh" --list "$TASK" open_questions; bash "$HERE/fold-answers.sh" --list "$TASK" answered_questions
-         sed -n 's/^### \(Q[0-9][0-9]*\)[[:space:]]*$/\1:/p' "$TASK"; } 2>/dev/null \
-      | grep -oE '(^|[^A-Za-z0-9])Q[0-9]+:' | grep -oE '[0-9]+' | sort -n | tail -n 1)"
-q="Q$(( ${qn:-0} + 1 ))"
-entry="$q: do: check the ✗ criteria of $prs, which criteria-owners could not read ($why); file each owner as a task or accept it, then answer done"
-tmp="$(dirname "$TASK")/.criteria-close.$$.md"
-cp -p "$TASK" "$tmp" || exit 2
-bash "$HERE/fold-answers.sh" --add "$tmp" "$entry" >/dev/null || { rm -f "$tmp"; echo in-review; exit 2; }
-python3 - "$tmp" "$q" "$prs" "$why" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" <<'PY' || { rm -f "$tmp"; echo in-review; exit 2; }
-import re, sys
-path, q, prs, why, now = sys.argv[1:6]
-src = open(path, encoding="utf-8").read()
-end = src.find("\n---", 3) + 4
-head, lines = src[:end], src[end:].split("\n")
-def append_to(heading, add):
-    at = next((i for i, l in enumerate(lines) if re.match(re.escape(heading) + r"\s*$", l)), None)
-    if at is None:
-        while lines and not lines[-1].strip():
-            lines.pop()
-        lines.extend(["", heading, ""] + add + [""])
-        return
-    e = next((i for i in range(at + 1, len(lines)) if re.match(r"#{1,2}\s", lines[i])), len(lines))
-    while e > at + 1 and not lines[e - 1].strip():
-        e -= 1
-    lines[e:e] = add
-append_to("## Question details", ["", "### " + q, "Recommendation: done", "Options:", "1. done", "Context:",
-    "- Depth 1: %s merged, and whether its ✗ criteria have owners could not be read: %s." % (prs, why),
-    "- Depth 2: The task stays in-review so no deferred criterion is lost; file each owner as a task or accept the row, then answer done.",
-    "- Depth 3: `criteria-close.sh` runs the core's `criteria-owners` before step 5 writes done."])
-append_to("# Notes", ["* %s · criteria owners unknown · %s · %s" % (now, prs, q)])
-out = head + "\n".join(lines)
-open(path, "w", encoding="utf-8").write(out if out.endswith("\n") else out + "\n")
-PY
-[ "$(bash "$HERE/fold-answers.sh" --list "$tmp" open_questions 2>/dev/null | grep -cF "$q: do: check the ✗ criteria")" = 1 ] \
-  && [ "$(grep -cF "· criteria owners unknown ·" "$tmp")" = 1 ] && mv -f "$tmp" "$TASK" || { rm -f "$tmp"; echo in-review; exit 2; }
-echo "criteria-close: $q" >&2
+q="$(next_q)"
+file_do "$q" "$q: do: check the ✗ criteria of $prs, which criteria-owners could not read ($why); file each owner as a task or accept it, then answer done" \
+  "$prs merged, and whether its ✗ criteria have owners could not be read: $why." \
+  "The task stays in-review so no deferred criterion is lost; file each owner as a task or accept the row, then answer done." \
+  "criteria owners unknown · $prs" || { echo in-review; exit 2; }
 echo in-review

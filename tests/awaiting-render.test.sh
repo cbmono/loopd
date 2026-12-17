@@ -283,6 +283,57 @@ bash "$SH" --instance "$M" --carry --touched "$M/projects/demo/tasks/task-004-d.
 ok "--carry --touched keeps the link and its stored head, drops the trailer" \
    "$(grep '^\* 🔀' "$M/$AB_AWAITING" | sed 's/^.* — \[Green\]([^)]*) · //')" "[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH"
 
+echo "== two slice PRs of one task: one merge row per PR, each note under its own PR (loopd-core/task-071) =="
+M2="$TMP/slices"; inst "$M2"; : > "$M2/$AB_AWAITING"
+task "$M2" task-004-d "Sliced" in-review '"x"' ''
+ST="$M2/projects/demo/tasks/task-004-d.md"
+bash "$SH" --instance "$M2" \
+  --merge "$ST=[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH" --note "$ST=1 ✗ criteria: criterion 2 needs a live run" \
+  --merge "$ST=[ai-bridge#8](https://github.com/cbmono/ai-bridge/pull/8) · head $MH" --note "$ST=dependent PRs: none" >/dev/null 2>&1
+ok "one 🔀 row per slice PR" "$(grep -c '^\* 🔀' "$M2/$AB_AWAITING" | tr -d ' ')" 2
+under() { awk -v pr="$1" '/^\* /{ on = index($0, "/pull/" pr ")") > 0; next } on && /^  > /' "$M2/$AB_AWAITING"; }
+ok "…slice 1's row carries its M ✗ criteria line" "$(under 7)" "  > 1 ✗ criteria: criterion 2 needs a live run"
+ok "…and slice 2's row only its own note" "$(under 8)" "  > dependent PRs: none"
+: > "$M2/$AB_AWAITING"
+bash "$SH" --instance "$M2" \
+  --merge "$ST=[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH" --note "$ST=0 ✗ criteria" \
+  --held "$ST=review-missing [ai-bridge#8](https://github.com/cbmono/ai-bridge/pull/8)" --note "$ST=waits for example-user-007" >/dev/null 2>&1
+ok "one slice ready and one held: the 🔀 row stays beside the ⏸ row" \
+   "$(grep -c '^\* 🔀' "$M2/$AB_AWAITING" | tr -d ' ')/$(grep -c '^\* ⏸.*pull/8.*merge held' "$M2/$AB_AWAITING" | tr -d ' ')" 1/1
+ok "…each with its own note" "$(under 7)|$(under 8)" "  > 0 ✗ criteria|  > waits for example-user-007"
+: > "$M2/$AB_AWAITING"
+bash "$SH" --instance "$M2" --merge "$ST=[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH" >/dev/null 2>&1
+ok "one PR alone keeps the single row" "$(grep -c '^\* ' "$M2/$AB_AWAITING" | tr -d ' ')" 1
+pid() { sed -nE "s/^\* [^ ]+ \*\*[a-z]+\*\* #([0-9]+) — .*\/pull\/$1\).*/\1/p" "$M2/$AB_AWAITING"; }
+sed -i.bak 's/^acceptance_criteria:.*/acceptance_criteria: [ a, b ]\npr_criteria: ["1 · 1", "2 · 2"]/' "$ST"
+: > "$M2/$AB_AWAITING"
+bash "$SH" --instance "$M2" \
+  --merge "$ST=[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH" \
+  --held "$ST=review-missing [ai-bridge#8](https://github.com/cbmono/ai-bridge/pull/8)" >/dev/null 2>&1
+id7="$(pid 7)"; id8="$(pid 8)"
+bash "$SH" --instance "$M2" --carry >/dev/null 2>&1
+ok "--carry keeps every slice row, each with its id" "$(grep -c '^\* ' "$M2/$AB_AWAITING" | tr -d ' ')|$(pid 7)|$(pid 8)" "2|$id7|$id8"
+bash "$SH" --instance "$M2" --carry --touched "$ST" >/dev/null 2>&1
+ok "--carry --touched too" "$(grep -c '^\* ' "$M2/$AB_AWAITING" | tr -d ' ')|$(pid 7)|$(pid 8)" "2|$id7|$id8"
+bash "$SH" --instance "$M2" \
+  --merge "$ST=[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH" \
+  --merge "$ST=[ai-bridge#8](https://github.com/cbmono/ai-bridge/pull/8) · head $MH" >/dev/null 2>&1
+id7="$(pid 7)"; id8="$(pid 8)"
+bash "$SH" --instance "$M2" --merge "$ST=[ai-bridge#8](https://github.com/cbmono/ai-bridge/pull/8) · head $MH" >/dev/null 2>&1
+ok "two merge rows, slice 1 merged: slice 2's row keeps its own id, never slice 1's" "$(pid 8)|$([ "$(pid 8)" != "$id7" ] && echo distinct)" "$id8|distinct"
+: > "$M2/$AB_AWAITING"
+bash "$SH" --instance "$M2" \
+  --held "$ST=base-open [ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7)" --note "$ST=waits for the lower PR" \
+  --held "$ST=review-missing [ai-bridge#8](https://github.com/cbmono/ai-bridge/pull/8)" --note "$ST=waits for example-user-007" >/dev/null 2>&1
+ok "a base-held slice beside a review-held one: one held row each, each note under its own PR" \
+   "$(grep -c '^\* ⏸' "$M2/$AB_AWAITING" | tr -d ' ')|$(under 7)|$(under 8)" "2|  > waits for the lower PR|  > waits for example-user-007"
+: > "$M2/$AB_AWAITING"
+bash "$SH" --instance "$M2" \
+  --merge "$ST=[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH" --held "$ST=base-open [ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7)" \
+  --merge "$ST=[ai-bridge#8](https://github.com/cbmono/ai-bridge/pull/8) · head $MH" >/dev/null 2>&1
+ok "…and a base hold on a merge-ready slice rides under its own merge row" \
+   "$(grep -c '^\* ' "$M2/$AB_AWAITING" | tr -d ' ')|$(under 7)|$(under 8)" "2|  > [ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) merge held: stack in progress — waits for the lower PR|"
+
 # =====================================================================================
 # A QA DISAGREEMENT IS A Q<n> ENTRY ON DISK (qa-disagreement.sh), so the render needs no
 # flag and no host: a `gh` that records every call must see none.

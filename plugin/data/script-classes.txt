@@ -82,7 +82,7 @@ papercuts.sh writing appends to knowledge/papercuts.md
 park-session.sh writing park and recheck write a task doc's status and one note
 plugin-name.sh read-only
 pr-body-clearance.sh writing records a clearance receipt for the PR it reads
-pr-body-from-criteria.sh read-only
+pr-body-from-criteria.sh writing reaches slice-map.sh, which reaches fold-answers.sh (it reads only)
 pr-comment-clearance.sh read-only
 pr-footer-line.sh read-only
 pr-footer.sh writing appends the prFooter line to a PR body file, and --label adds the loopd label to a PR on the host
@@ -146,6 +146,8 @@ session-sweep.sh writing runs claude stop
 session-usage.sh writing --settle fills a task doc's usage line
 slack-state.sh writing reaches loopd-python, which caches the interpreter path; the bundle and the PR are only read
 slack-trigger.sh writing posts a PR to Slack and a marker comment on it, and writes a do question into a task doc
+slice-bind.sh writing writes the slice binding and pr_criteria_hash into a task doc
+slice-map.sh writing reaches fold-answers.sh, which writes (it calls only --list, a read)
 spawn-preflight.sh read-only
 stall-counter.sh writing writes stall_count on a task doc
 status-line.sh writing writes counts.json through counts.sh

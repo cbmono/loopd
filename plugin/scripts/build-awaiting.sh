@@ -122,7 +122,7 @@ fail3() { echo "build-awaiting: $1" >&2; exit 3; }
 
 inst="$PWD"; out=""
 trailer_paths=(); trailer_texts=(); touched_in=(); merge_paths=(); merge_links=(); facts_paths=(); facts_verdicts=()
-hold_paths=(); hold_vals=(); note_paths=(); note_texts=(); carry=0; touched=" "; dropped_in=(); dropped=" "
+hold_paths=(); hold_vals=(); note_paths=(); note_texts=(); note_owner=(); row_paths=(); row_vals=(); carry=0; touched=" "; dropped_in=(); dropped=" "
 while [ $# -gt 0 ]; do
   case "$1" in
     --instance) [ $# -ge 2 ] || usage; inst="$2"; shift 2 ;;
@@ -132,13 +132,14 @@ while [ $# -gt 0 ]; do
                 trailer_paths+=("${2%%=*}"); trailer_texts+=("${2#*=}"); shift 2 ;;
     --merge)    [ $# -ge 2 ] || usage
                 case "$2" in *=*) ;; *) usage ;; esac
-                merge_paths+=("${2%%=*}");   merge_links+=("${2#*=}");   shift 2 ;;
+                merge_paths+=("${2%%=*}");   merge_links+=("${2#*=}");   row_paths+=("${2%%=*}"); row_vals+=("merge ${2#*=}"); shift 2 ;;
     --held)     [ $# -ge 2 ] || usage
                 case "${2#*=}" in session-live\ ?*|hand-off\ ?*|session-unknown\ ?*|review-unread\ ?*|review-missing\ ?*|base-open\ ?*|base-not-default\ ?*) ;; *) usage ;; esac
-                hold_paths+=("${2%%=*}");    hold_vals+=("${2#*=}");     shift 2 ;;
+                hold_paths+=("${2%%=*}");    hold_vals+=("${2#*=}");     row_paths+=("${2%%=*}"); row_vals+=("held ${2#*=}"); shift 2 ;;
     --note)     [ $# -ge 2 ] || usage
                 case "$2" in *=?*) ;; *) usage ;; esac
-                note_paths+=("${2%%=*}");    note_texts+=("$(printf '%s' "${2#*=}" | tr -d '\r\n')"); shift 2 ;;
+                no=-1; for ((mi = ${#row_paths[@]} - 1; mi >= 0; mi--)); do [ "${row_paths[$mi]}" = "${2%%=*}" ] && { no=$mi; break; }; done
+                note_paths+=("${2%%=*}");    note_texts+=("$(printf '%s' "${2#*=}" | tr -d '\r\n')"); note_owner+=("$no"); shift 2 ;;
     --facts)    [ $# -ge 2 ] || usage
                 case "${2#*=}" in verified|missing|stale|unknown|research) ;; *) usage ;; esac
                 facts_paths+=("${2%%=*}");   facts_verdicts+=("${2#*=}"); shift 2 ;;
@@ -165,6 +166,7 @@ for ((_i = 0; _i < ${#merge_paths[@]};   _i++)); do merge_paths[$_i]="$(pkey "${
 for ((_i = 0; _i < ${#facts_paths[@]};   _i++)); do facts_paths[$_i]="$(pkey "${facts_paths[$_i]}")"; done
 for ((_i = 0; _i < ${#hold_paths[@]};    _i++)); do hold_paths[$_i]="$(pkey "${hold_paths[$_i]}")"; done
 for ((_i = 0; _i < ${#note_paths[@]};    _i++)); do note_paths[$_i]="$(pkey "${note_paths[$_i]}")"; done
+for ((_i = 0; _i < ${#row_paths[@]};     _i++)); do row_paths[$_i]="$(pkey "${row_paths[$_i]}")"; done
 for _t in ${touched_in[@]+"${touched_in[@]}"}; do
   case "$_t" in */project.md|project.md) _t="projects/$(basename "$(dirname "$(norm "$_t")")")/project.md" ;; *) _t="$(pkey "$_t")" ;; esac
   touched="$touched$_t "
@@ -463,12 +465,15 @@ lookup() { # <path> <"trailer"|"merge"|"held"|"facts">  -> prints the value, or 
 }
 
 # Every --note for a task, in the order given, one `  > ` line each under its merge or held row;
-# a merge-queue.sh `merge-row:` token (`##mq1`/`##mq2`) reads as its warning.
-notes_of() { # <file>
+# a merge-queue.sh `merge-row:` token (`##mq1`/`##mq2`) reads as its warning. With <row index>,
+# only the notes given after that --merge or --held (a slice PR's own row), plus any given before
+# every one when <first> is set.
+notes_of() { # <file> [<row index> [<first>]]
   local i n w k
   k="$(pkey "$1")"
   for ((i = 0; i < ${#note_paths[@]}; i++)); do
     [ "${note_paths[$i]}" = "$k" ] || continue
+    [ -z "${2:-}" ] || [ "${note_owner[$i]}" = "$2" ] || { [ -n "${3:-}" ] && [ "${note_owner[$i]}" = -1 ]; } || continue
     n="${note_texts[$i]}"
     case "$n" in
       '##mq1 '*) w="${n#\#\#mq1 }"; n="warning: a ${w#* } run is in progress on ${w%% *}; merging now cancels it" ;;
@@ -481,13 +486,8 @@ notes_of() { # <file>
 WHY_LIVE="role session live — its round is still running; the row returns once it ends"
 WHY_HANDOFF="hand-off open — finish its do row first"
 WHY_UNKNOWN="session unknown — no fresh session listing (agent-sessions.sh save); the next tick reads it again"
-merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the ⏸ held row in its place (a base hold rides under a merge row as a note)
-  local m h why
-  [ "${dropped#* "${2#/}" }" = "$dropped" ] || return 0
-  m="$(lookup "$1" merge)"
-  h="$(lookup "$1" held)"
-  case "${h%% *}" in
-    '') ;;
+held_why() { # <held kind> -> sets why, and cur_opt for a session hold
+  case "$1" in
     session-live) why="$WHY_LIVE"; cur_opt=2 ;;
     hand-off) why="$WHY_HANDOFF"; cur_opt=1 ;;
     review-unread) why="review state unread twice in a row (step4-hold.sh bound) — read it, then re-run step 4" ;;
@@ -496,35 +496,97 @@ merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the �
     base-not-default) why="base is not the default branch — retarget and rebase first" ;;
     *) why="$WHY_UNKNOWN"; cur_opt=2 ;;
   esac
+}
+# A task whose --merge and per-PR --held (review-*) name two or more PRs (slice PRs) gets one row per
+# PR, unless a session hold covers the whole task. Each such row's id key carries its PR URL, and
+# so does a sliced task's one row, so a slice row never inherits another slice's id.
+sliced() { bash "$HERE/slice-map.sh" hash "$1" >/dev/null 2>&1; }
+pr_label() { # <row text> -> the PR URL of its leading `[x](url)` link
+  local l="${1%% · *}"; l="${l%% *}"
+  case "$l" in '['*'](http'*')'*) l="${l#*](}"; printf '%s' "${l%%)*}" ;; esac
+}
+merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the ⏸ held row in its place (a base hold rides under a merge row as a note)
+  local m h why p i j v l ri=() links=$'\n' merged=$'\n' nl=0 first="" tw="" bs="" bn
+  [ "${dropped#* "${2#/}" }" = "$dropped" ] || return 0
+  p="$(pkey "$1")"
+  for ((i = 0; i < ${#row_paths[@]}; i++)); do
+    [ "${row_paths[$i]}" = "$p" ] || continue
+    ri+=("$i"); v="${row_vals[$i]}"
+    case "$v" in
+      merge\ *) l="${v#merge }"; l="${l%% · *}"; merged="$merged$l"$'\n' ;;
+      held\ review-*) l="${v#held }"; l="${l#* }" ;;
+      held\ base-*) [ -n "$bs" ] || { bs=no; ! sliced "$1" || bs=yes; }
+                    [ "$bs" = yes ] || continue; l="${v#held }"; l="${l#* }" ;;
+      *) tw=yes; continue ;;
+    esac
+    case "$links" in *$'\n'"$l"$'\n'*) ;; *) links="$links$l"$'\n'; nl=$((nl + 1)) ;; esac
+  done
+  if [ "$nl" -gt 1 ] && [ -z "$tw" ]; then
+    first=yes
+    for i in "${ri[@]}"; do
+      v="${row_vals[$i]}"; cur_opt=0
+      case "$v" in
+        merge\ *) l="${v#merge }"; l="${l%% · *}"; bn=""
+           for j in "${ri[@]}"; do
+             h="${row_vals[$j]#held }"
+             case "${row_vals[$j]}" in "held base-"*) [ "${h#* }" = "$l" ] || continue
+               held_why "${h%% *}"; bn="$bn$(printf '\n  > %s merge held: %s' "$l" "$why")$(notes_of "$1" "$j")" ;; esac
+           done
+           add "🔀" merge "$(pr_label "${v#merge }")" "$3" "$2" "${v#merge }${4:+ · $4}$bn$(notes_of "$1" "$i" $first)" ;;
+        "held base-"*) h="${v#held }"; case "$merged" in *$'\n'"${h#* }"$'\n'*) continue ;; esac
+           held_why "${h%% *}"
+           add "⏸" held "$(pr_label "${h#* }")" "$3" "$2" "${h#* } merge held: $why${4:+ · $4}$(notes_of "$1" "$i" $first)" ;;
+        *) h="${v#held }"; held_why "${h%% *}"
+           add "⏸" held "$(pr_label "${h#* }")" "$3" "$2" "${h#* } merge held: $why${4:+ · $4}$(notes_of "$1" "$i" $first)" ;;
+      esac
+      first=""
+    done
+    cur_opt=0
+    return 0
+  fi
+  m="$(lookup "$1" merge)"
+  h="$(lookup "$1" held)"
+  [ -z "$h" ] || held_why "${h%% *}"
+  local lb="" sl=""
+  [ -z "$m$h" ] && [ "$carry" != 1 ] || ! sliced "$1" || sl=1
   if [ -n "$m" ] && case "${h%% *}" in base-open|base-not-default) true ;; *) false ;; esac; then
-    cur_opt=0
-    add "🔀" merge "" "$3" "$2" "$m${4:+ · $4}$(printf '\n  > %s merge held: %s' "${h#* }" "$why")$(notes_of "$1")"
+    cur_opt=0; [ -z "$sl" ] || lb="$(pr_label "$m")"
+    add "🔀" merge "$lb" "$3" "$2" "$m${4:+ · $4}$(printf '\n  > %s merge held: %s' "${h#* }" "$why")$(notes_of "$1")"
   elif [ -n "$h" ]; then
-    add "⏸" held "" "$3" "$2" "${h#* } merge held: $why${4:+ · $4}$(notes_of "$1")"
+    [ -z "$sl" ] || lb="$(pr_label "${h#* }")"
+    add "⏸" held "$lb" "$3" "$2" "${h#* } merge held: $why${4:+ · $4}$(notes_of "$1")"
   elif [ -n "$m" ]; then
-    cur_opt=0
-    add "🔀" merge "" "$3" "$2" "$m${4:+ · $4}$(notes_of "$1")"
+    cur_opt=0; [ -z "$sl" ] || lb="$(pr_label "$m")"
+    add "🔀" merge "$lb" "$3" "$2" "$m${4:+ · $4}$(notes_of "$1")"
   elif [ "$carry" = 1 ]; then
-    carried_merge "$2" "$3"
+    carried_merge "$2" "$3" "$sl"
   fi
   cur_opt=0
 }
 
-carried_merge() { # <link> <title>
-  local v g t first
+# Every old merge and held row of the task is carried, so slice PRs keep one row each, with the
+# PR URL in the id key where merge_rows gave it one.
+carried_merge() { # <link> <title> [<sliced>]
+  local v g t first lb="" i n=0
+  for ((i = 0; i < ${#o_verb[@]}; i++)); do
+    [ "${o_used[$i]}" = 0 ] && [ "${o_rel[$i]}" = "$1" ] && case "${o_verb[$i]}" in merge|held) n=$((n + 1)) ;; esac
+  done
   for v in merge held; do
-    old_row "$v" "$1"; [ "$OLD" -ge 0 ] || continue
-    g="🔀"; [ "$v" = merge ] || g="⏸"
+   while old_row "$v" "$1"; [ "$OLD" -ge 0 ]; do
+    g="🔀"; [ "$v" = merge ] || g="⏸"; cur_opt=0
+    [ "$n" -lt 2 ] && [ -z "${3:-}" ] || lb="$(pr_label "${o_text[$OLD]}")"
     case "$v|${o_text[$OLD]%%$'\n'*}" in "held|"*" merge held: $WHY_HANDOFF"*) cur_opt=1 ;; "held|"*" merge held: $WHY_LIVE"*|"held|"*" merge held: $WHY_UNKNOWN"*) cur_opt=2 ;; esac
-    if [ "${touched#* "${1#/}" }" = "$touched" ]; then add "$g" "$v" "" "$2" "$1" ""; return; fi
+    if [ "${touched#* "${1#/}" }" = "$touched" ]; then add "$g" "$v" "$lb" "$2" "$1" ""; continue; fi
     o_used[$OLD]=1; t="${o_text[$OLD]% · grant: *}"; t="${t%"$DEFER"}"; first="${t%%$'\n'*}"; t="${t#"$first"}"
     case "$v|$first" in
       merge\|*') · head '*) g="${first#*) · head }"; first="${first%%) · *}) · head ${g%% *}"; g="🔀" ;;
       merge\|*') · '*) first="${first%%) · *})" ;;
       held\|*' merge held: '*' · '*) g="${first#* merge held: }"; first="${first%% merge held: *} merge held: ${g%% · *}"; g="⏸" ;;
     esac
-    add "$g" "$v" "" "$2" "$1" "$first$t"; return
+    add "$g" "$v" "$lb" "$2" "$1" "$first$t"
+   done
   done
+  cur_opt=0
 }
 
 facts_mark() { # <file> <rel> -> "unverified · ", "stale · " or nothing

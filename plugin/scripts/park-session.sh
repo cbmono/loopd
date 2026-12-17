@@ -82,7 +82,7 @@ def pr_items():
 if op == "pr-empty":
     sys.exit(1 if pr_items() else 0)
 if op == "pr-urls":
-    print("\n".join(x for x in pr_items() if re.match(r"https?://\S+/pull/[0-9]+$", x))); sys.exit(0)
+    print("\n".join(m.group(1) for m in (re.match(r"(https?://\S+/pull/[0-9]+)(\s*·\s*slice\s+[0-9]+)?$", x) for x in pr_items()) if m)); sys.exit(0)
 if op == "returned":
     r = returned(); print(r or ""); sys.exit(0 if r else 1)
 STAMP = r"^[-*] (?:DISPATCH )?(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ) "
@@ -104,9 +104,9 @@ if op == "write":  # <status|-> <note> [<pr-url>]
     st = next((i for i in range(1, close) if re.match(r"status:", lines[i])), None)
     if st is None: sys.exit(1)
     if args[0] != "-": lines[st] = "status: " + args[0]
-    if len(args) > 2 and args[2] not in pr_items():
+    if len(args) > 2 and args[2] not in [x.split()[0] for x in pr_items()]:
         keep, p = pr_items(), pr_span()[0]
-        new = "pr: [%s]" % ", ".join(keep + [args[2]])
+        new = "pr: [%s]" % ", ".join(['"%s"' % x if " " in x else x for x in keep] + [args[2]])
         if p is None: lines.insert(close, new)
         else:
             end = pr_span()[1]
@@ -157,7 +157,11 @@ pr_part() { # <url> <state> -> ` · <url> <state> · checks <c>`
   printf ' · %s %s · checks %s' "$1" "$2" "$(checks_of "$1")"
 }
 
-write() { doc_py write "$@" || { echo "park-session: could not write $doc" >&2; exit 3; }; }
+write() { doc_py write "$@" || { echo "park-session: could not write $doc" >&2; exit 3; }; [ $# -lt 3 ] || bind "$3"; }
+bind() { # <url> — a task split across slice PRs binds it to its slice (slice-bind.sh)
+  bash "$HERE/slice-map.sh" hash "$doc" >/dev/null 2>&1; [ $? -ne 3 ] || return 0
+  bash "$HERE/slice-bind.sh" "$doc" "$1" >&2 || echo "park-session: $1 is bound to no slice — the gate refuses it until it is" >&2
+}
 SESS=(bash "$HERE/agent-sessions.sh" --profile-of "$doc")
 profile_known() {
   "${SESS[@]}" profile >/dev/null 2>&1 \
@@ -177,24 +181,28 @@ view() { # <url> -> `<OPEN|MERGED|CLOSED> <true|false> <head sha>`; exit 2 unkno
   printf '%s' "$out"
 }
 
-the_pr() { # -> `<url> <draft|open> <head>`: an open PR in pr:, else (pr: empty) the newest open from branch:; empty none; 2 unknown
-  local u v st dr hd list s
-  if ! doc_py pr-empty; then
-    while IFS= read -r u; do
-      [ -n "$u" ] || continue
-      v="$(view "$u")" || return 2
-      read -r st dr hd <<<"$v"
-      if [ "$st" = OPEN ]; then [ "$dr" = true ] && s=draft || s=open; printf '%s %s %s' "$u" "$s" "$hd"; return 0; fi
-    done <<<"$(doc_py pr-urls)"
-    return 0
+the_pr() { # -> `<url> <draft|open> <head>`: a slice task's newest open PR from branch:, one not in pr: first; else an open PR in pr:, or (pr: empty) the newest open from branch:; empty none; 2 unknown
+  local u v st dr hd list s sl=""
+  sliced_task && sl=1
+  if [ -n "$sl" ] || doc_py pr-empty; then
+    list="$(prs open)" || return 2
+    list="$(R="$(doc_py pr-urls)" awk 'BEGIN { n = split(ENVIRON["R"], a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") k[a[i]] = 1 }
+      { if ($1 in k) old = old $0 "\n"; else print } END { printf "%s", old }' <<<"$list")"
+    [ -n "$list" ] || return 0
+    read -r u s <<<"$(head -n1 <<<"$list")"
+    v="$(view "$u")" || return 2
+    read -r _ dr hd <<<"$v"
+    [ -z "$sl" ] || { [ "$dr" = true ] && s=draft || s=open; }
+    printf '%s %s %s' "$u" "$s" "$hd"; return 0
   fi
-  list="$(prs open)" || return 2
-  [ -n "$list" ] || return 0
-  read -r u s <<<"$(head -n1 <<<"$list")"
-  v="$(view "$u")" || return 2
-  read -r _ _ hd <<<"$v"
-  printf '%s %s %s' "$u" "$s" "$hd"
+  while IFS= read -r u; do
+    [ -n "$u" ] || continue
+    v="$(view "$u")" || return 2
+    read -r st dr hd <<<"$v"
+    if [ "$st" = OPEN ]; then [ "$dr" = true ] && s=draft || s=open; printf '%s %s %s' "$u" "$s" "$hd"; return 0; fi
+  done <<<"$(doc_py pr-urls)"
 }
+sliced_task() { bash "$HERE/slice-map.sh" hash "$doc" >/dev/null 2>&1; [ $? -ne 3 ]; }
 
 moved() { # <url> <head> -> 0 moved since the newest `head:` note for assignee:, past any tick rebase; 1 not; 2 no record
   local cur from to f b
@@ -215,6 +223,20 @@ threads() { # <url> -> the count of unresolved review threads; 2 unknown
   echo "$open"
 }
 
+# A slice task's PR is gated against this task; one not yet in pr: (a draft) against the slice its
+# rows name, read once from the host, since the binding is written only once it is ready.
+body_gate() { # <url> <head> -> pr-body-clearance.sh's exit
+  local n f rc
+  bash "$HERE/slice-map.sh" hash "$doc" >/dev/null 2>&1
+  case $? in 3) bash "$HERE/pr-body-clearance.sh" "$1" --head "$2" >/dev/null 2>&1; return ;; 0) ;; *) return 2 ;; esac
+  [ -z "$(bash "$HERE/slice-map.sh" slice "$doc" "$1" 2>/dev/null)" ] \
+    || { bash "$HERE/pr-body-clearance.sh" "$1" --head "$2" --task "$doc" >/dev/null 2>&1; return; }
+  f="$(mktemp "${TMPDIR:-/tmp}/park-body.XXXXXX")" || return 2
+  gh pr view "$1" --json body -q .body </dev/null > "$f" 2>/dev/null || { rm -f "$f"; return 2; }
+  n="$(bash "$HERE/slice-bind.sh" "$doc" "$1" --body-file "$f" --which 2>/dev/null)" || { rc=$?; rm -f "$f"; return $rc; }
+  bash "$HERE/pr-body-clearance.sh" --body-file "$f" --task "$doc" --slice "$n" >/dev/null 2>&1; rc=$?
+  rm -f "$f"; return $rc
+}
 gate() { # <url> <head> -> `ok`, or `leave|round|unknown <why>`: the worktree, the body and the threads at that head
   local wt dirty h rc t
   wt="$(doc_py field worktree | sed 's/[[:space:]]*#.*$//' | tr -d "\"'")"
@@ -223,7 +245,7 @@ gate() { # <url> <head> -> `ok`, or `leave|round|unknown <why>`: the worktree, t
   [ -z "$dirty" ] || { echo "leave worktree dirty: $wt"; return; }
   h="$(git -C "$wt" rev-parse HEAD 2>/dev/null)"
   [ "$h" = "$2" ] || { echo "leave worktree HEAD ${h:-unknown} is not the PR head $2: unpushed"; return; }
-  bash "$HERE/pr-body-clearance.sh" "$1" --head "$2" >/dev/null 2>&1; rc=$?
+  body_gate "$1" "$2"; rc=$?
   case $rc in 0) ;; 2) echo "leave pr-body-clearance.sh unknown at $2"; return ;; *) echo "round pr-body-clearance.sh exit $rc at $2"; return ;; esac
   t="$(threads "$1")" || { echo "unknown review threads unreadable"; return; }
   [ "$t" -eq 0 ] || { echo "round $t open review thread(s)"; return; }
@@ -387,6 +409,7 @@ case "$mode" in
     rec=1; doc_py pr-empty && rec=""
     p="$(the_pr)" || say unknown "the PR could not be read"
     u=""; s=""; hd=""; [ -z "$p" ] || read -r u s hd <<<"$p"
+    if [ -n "$rec" ] && sliced_task; then doc_py pr-urls | grep -qxF "${u:-none}" || rec=""; fi
     if [ "$s" != draft ]; then
       [ -z "$rec" ] || say leave "pr: names no open draft"
       [ -n "$u" ] && park_now "$fx" "$sess" "$u" "$s"
@@ -417,7 +440,7 @@ case "$mode" in
     [ "$st" = in-progress ] || refuse "status ${st:-none}, not in-progress"
     moved "$u" "$hd" || refuse "head $hd has not moved since the round's head: note"
     [ "$(checks_of "$u")" = pass ] || refuse "checks at $hd do not pass"
-    g="$(gate "$u" "$hd")"; [ "$g" = ok ] || refuse "$g"
+    bind "$u" 2>/dev/null; g="$(gate "$u" "$hd")"; [ "$g" = ok ] || refuse "$g"
     if [ "$s" = draft ]; then gh pr ready "$u" >/dev/null 2>&1 </dev/null || { echo "park-session: gh pr ready $u failed — nothing written" >&2; exit 2; }; fi
     out="$(bash "$HERE/pr-state-check.sh" "$doc" "$u")"; rc=$?
     [ $rc -eq 0 ] || { printf '%s\n' "$out"; exit "$rc"; }

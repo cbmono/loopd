@@ -102,6 +102,7 @@ dispatch-monitor interrupted-round.sh
 dispatch-monitor session-usage.sh
 dispatch-monitor stall-counter.sh
 dispatch-monitor park-session.sh
+dispatch-monitor slice-bind.sh
 dispatch-monitor worktree-create.sh
 dispatch-monitor pr-state-check.sh
 dispatch-monitor refactor-backlog.sh code-architect

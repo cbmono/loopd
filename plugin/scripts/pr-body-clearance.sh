@@ -13,6 +13,15 @@
 #          pr-body-clearance.sh --self-test          (prove this script RUNS)
 #          pr-body-clearance.sh <pr> [--repo …] [--head <sha>] --tally   (review-next.sh --merge-row)
 #          pr-body-clearance.sh --write-tally <body-file>   (the heading's tally, from the rows)
+#          … [--task <task-doc>] [--slice <id>]   (a slice PR: SCHEMA.md → "Slice PRs")
+#
+# A SLICE PR. When the owning task carries `pr_criteria:`, the table holds only the rows its
+# slice owns, each led by a number cell, and the set of numbers must equal the owned set; a
+# missing, extra or duplicate row is exit 1, and so is a criterion with no owner or two. The
+# mapping and the binding come from the task document, never from the body: `--task` names it,
+# or route 2 finds it through `owning-project.sh --tasks` in the bundle it runs in; route 1
+# takes the slice from `--slice`, route 2 from the PR's `<url> · slice <n>` entry in `pr:`, and
+# an unbound PR of such a task is exit 1. The pass line adds `map=<hash>.<slice>` (`slice-map.sh hash`).
 #
 # `--write-tally` rewrites the criteria heading's `N ✓ / M ✗` from the table's rows, keeping
 # its ✗ reason (dropped at 0 ✗): exit 0 written or already true, 1 a state it will not
@@ -270,6 +279,7 @@
 # path below is explicit.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
+SLICE_OWNED=""; SLICE_ID=""; SLICE_TASK=""; SLICE_HASH=""
 
 # --- table 1: what a TL;DR marker line looks like -----------------------------
 # One POSIX ERE per line, matched case-insensitively against the fence-stripped body.
@@ -1053,7 +1063,7 @@ table_scan() { # <rendered-body>
         if (index(head, "|") == 0) continue
         if (cellcount(head) < 2) continue
         if (cellcount(head) != cellcount(lines[i])) continue
-        rowcount = 0; rowmarked = 0; tcrit = ""; tnomark = 0
+        rowcount = 0; rowmarked = 0; tcrit = ""; tnum = ""; tnomark = 0
         for (j = i + 1; j <= NR; j++) {
           if (index(lines[j], "|") == 0) break
           if (lines[j] ~ /^[[:space:]]*$/) break
@@ -1077,6 +1087,8 @@ table_scan() { # <rendered-body>
           nth++
           if (!split_row(lines[j])) continue
           if (R_CRIT != "") tcrit = tcrit "criterion\t" R_CRIT "\n"
+          lc = lines[j]; sub(/^[[:space:]]*\|?/, "", lc); sub(/\|.*$/, "", lc); gsub(/[*_`[:space:]]/, "", lc)
+          tnum = tnum "num\t" (lc ~ /^[0-9]+$/ ? lc + 0 : "-") "\n"
           len = length(R_EVI)
           if (R_MARKLAST)
             offenders = offenders sprintf("row\tmark\t%d\t%d\t%s\n", nth, len, R_LABEL)
@@ -1093,7 +1105,7 @@ table_scan() { # <rendered-body>
           # one would let a second marked table further down the body move the tally onto
           # a heading the author did not write it under.
           if (crit_head_seen == 0) {
-            crit_head = heading_above(i - 2); crit_head_seen = 1; crit = tcrit; nomark = tnomark
+            crit_head = heading_above(i - 2); crit_head_seen = 1; crit = tcrit; nums = tnum; nomark = tnomark
           }
         }
       }
@@ -1105,7 +1117,7 @@ table_scan() { # <rendered-body>
       # Rows are only ever reported for the state the caller acts on. Under `unmarked` or
       # `none` there is no criteria table, so a length measured inside some other table
       # would be a refusal about a row nobody wrote as a criterion.
-      if (found && marked) printf "%s%s", offenders, crit
+      if (found && marked) printf "%s%s%s", offenders, crit, nums
       if (found && marked) printf "counts\t%d\t%d\t%d\t%d\t%d\n", actchk, actcrs, ambig, HEAD_IDX, nomark
       # ELEMENT 5, for the same reason and under the same condition.
       if (found && marked) {
@@ -1257,13 +1269,27 @@ decide() { # <raw-body> <rendered-body> <label> -> 0 clear, 1, 2, 3 a row, 4 too
   case "$dstate" in absent|rows|none|empty|both|many|bare|unshaped) : ;; *) return 2 ;; esac
   shot=0
   [ "$UI" -eq 1 ] && { has_screenshot "$rendered"; shot=$?; }
+  local slice_msg=""
+  [ -n "$SLICE_OWNED" ] && [ "$tstate" = ok ] && slice_msg="$(printf '%s\n' "$scan" \
+    | awk -F'\t' -v own="$SLICE_OWNED" -v s="$SLICE_ID" '
+      $1 == "num" { if ($2 == "-") nolead++; else got[$2 + 0]++ }
+      END {
+        n = split(own, o, " "); for (i = 1; i <= n; i++) { w[o[i] + 0] = 1; if (!((o[i] + 0) in got)) miss = miss " " o[i] }
+        m = 0; for (k in got) ks[++m] = k + 0
+        for (i = 1; i <= m; i++) for (j = i + 1; j <= m; j++) if (ks[j] < ks[i]) { t = ks[i]; ks[i] = ks[j]; ks[j] = t }
+        for (i = 1; i <= m; i++) { k = ks[i]; if (!(k in w)) extra = extra " " k; if (got[k] > 1) dup = dup " " k }
+        if (nolead) printf "        MISSING: the leading number cell on %d row(s); each row of a slice body opens with its criterion number.\n", nolead
+        if (miss != "") printf "        MISSING: the row(s) for criteria%s, which slice %s owns.\n", miss, s
+        if (extra != "") printf "        EXTRA: row(s) for criteria%s, which slice %s does not own.\n", extra, s
+        if (dup != "") printf "        DUPLICATE: criteria%s, each on more than one row.\n", dup
+      }')"
 
   # STRUCTURE IS DECIDED BEFORE THE ROW BOUND, AND THAT ORDER IS THE POINT. Exit 1 says a
   # required element is missing; exit 3 says every element is there and one row is out of
   # bounds. Reporting the second while the first is unresolved would tell an author to
   # trim rows of a table the gate has not agreed exists.
   if [ "$tldr" -eq 0 ] && [ "$verified" -eq 0 ] && [ "$tstate" = ok ] \
-     && [ "$tkind" = ok ] && [ "$nstate" != bare ] && [ "$shot" -eq 0 ] \
+     && [ "$tkind" = ok ] && [ "$nstate" != bare ] && [ "$shot" -eq 0 ] && [ -z "$slice_msg" ] \
      && case "$dstate" in rows|none) true ;; *) false ;; esac; then
     report_rows "$scan" "$label" || return $?
     report_concision "$raw" "$nscan" "$label" || return $?
@@ -1332,6 +1358,10 @@ decide() { # <raw-body> <rendered-body> <label> -> 0 clear, 1, 2, 3 a row, 4 too
       echo "        task-001)'. Whether the reason is a good one is the reviewer's call," >&2
       echo "        not this gate's; that it is there is this gate's." >&2 ;;
   esac
+  [ -z "$slice_msg" ] || {
+    echo "        WRONG ROWS for slice $SLICE_ID of $SLICE_TASK, which owns criteria $SLICE_OWNED:" >&2
+    printf '%s\n' "$slice_msg" >&2
+  }
   if [ "$nstate" = bare ]; then
     echo "        MISSING: the bold claim opening these Notes bullet(s):" >&2
     while IFS="$tab" read -r _ _ bare_n bare_txt; do
@@ -1583,7 +1613,7 @@ if [ "${1:-}" = "--self-test" ]; then
 fi
 
 # --- argument parsing ---------------------------------------------------------
-pr=""; repo=""; want_head=""; body_file=""; TALLY=0; write_file=""
+pr=""; repo=""; want_head=""; body_file=""; TALLY=0; write_file=""; task_doc=""; slice_arg=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --repo)      repo="${2:-}";      [ -n "$repo" ] || usage; shift 2 ;;
@@ -1592,6 +1622,8 @@ while [ "$#" -gt 0 ]; do
     --ui)        UI=1; shift ;;
     --tally)     TALLY=1; shift ;;
     --write-tally) write_file="${2:-}"; [ -n "$write_file" ] || usage; shift 2 ;;
+    --task)      task_doc="${2:-}";  [ -n "$task_doc" ] || usage; shift 2 ;;
+    --slice)     slice_arg="${2:-}"; case "$slice_arg" in ''|*[!0-9]*) usage ;; esac; shift 2 ;;
     -h|--help)   usage ;;
     -*) echo "error: unknown option '$1'" >&2; usage ;;
     *) [ -z "$pr" ] || { echo "error: unexpected argument '$1'" >&2; usage; }
@@ -1613,13 +1645,62 @@ TMPD="$(mktemp -d)" || {
 trap 'rm -rf "$TMPD"' EXIT
 
 if [ -n "$write_file" ]; then
-  [ -z "$pr$repo$want_head$body_file" ] && [ "$TALLY" -eq 0 ] && [ "$UI" -eq 0 ] || {
+  [ -z "$pr$repo$want_head$body_file$task_doc$slice_arg" ] && [ "$TALLY" -eq 0 ] && [ "$UI" -eq 0 ] || {
     echo "error: --write-tally takes one body file and no other option or PR." >&2
     usage
   }
   write_tally "$write_file"
   exit $?
 fi
+
+# --- a slice PR: which rows this body must carry, from the task document ------
+SLICEMAP="$(dirname "${BASH_SOURCE[0]:-$0}")/slice-map.sh"
+FAIL_REC=()
+receipt() { # <clearance-receipt.sh record arguments> — can only ever fail silently
+  "$(dirname "${BASH_SOURCE[0]:-$0}")/clearance-receipt.sh" record pr-body-clearance.sh "$@" >/dev/null 2>&1 || true
+}
+bail() { # <code> — a slice refusal; on route 2 it records the fail line first, as decide's answer does
+  [ "${#FAIL_REC[@]}" -eq 0 ] || receipt --fail "${FAIL_REC[@]}"
+  exit "$1"
+}
+slice_setup() { # <task-doc> <slice id, or a PR URL to look up in pr:>
+  local rc
+  "$SLICEMAP" check "$1"; rc=$?
+  case "$rc" in
+    3) [ -z "$slice_arg" ] || { echo "refuse: --slice $slice_arg, but $1 carries no pr_criteria:" >&2; bail 1; }
+       return 0 ;;
+    0) ;;
+    1) echo "refuse: the pr_criteria: of $1 leaves a criterion unowned or doubly owned (above)." >&2; bail 1 ;;
+    *) echo "error: the pr_criteria: of $1 cannot be read — refusing (fail closed)" >&2; bail 2 ;;
+  esac
+  case "$2" in
+    http*) SLICE_ID="$("$SLICEMAP" slice "$1" "$2")" || {
+             echo "refuse: $1 splits its criteria across slices, and this PR is bound to none." >&2; bail 1; } ;;
+    '') echo "refuse: $1 splits its criteria across slices: name the slice with --slice <id>." >&2; bail 1 ;;
+    *) SLICE_ID="$2" ;;
+  esac
+  SLICE_OWNED="$("$SLICEMAP" owned "$1" "$SLICE_ID" | tr '\n' ' ' | sed 's/ $//')"
+  [ -n "$SLICE_OWNED" ] || { echo "refuse: $1 has no slice $SLICE_ID in pr_criteria:" >&2; bail 1; }
+  SLICE_HASH="$("$SLICEMAP" hash "$1")" && [ -n "$SLICE_HASH" ] || {
+    echo "error: no hash for the pr_criteria: of $1 — refusing (fail closed)" >&2; bail 2; }
+  SLICE_TASK="$1"
+}
+find_task() { # <owner/name> <number> -> the one task naming the PR in this bundle, or nothing
+  local b="" d found n
+  if [ -n "${CLAUDE_PROJECT_DIR:-}" ] && [ -f "$CLAUDE_PROJECT_DIR/instance.config.json" ]; then b="$CLAUDE_PROJECT_DIR"
+  else d="$PWD"; while [ -n "$d" ] && [ "$d" != / ]; do [ -f "$d/instance.config.json" ] && { b="$d"; break; }; d="$(dirname "$d")"; done; fi
+  [ -n "$b" ] || return 0
+  found="$("$(dirname "${BASH_SOURCE[0]:-$0}")/owning-project.sh" --bundle "$b" --repo "$1" --pr "$2" --tasks 2>/dev/null)" || return 0
+  n="$(printf '%s\n' "$found" | grep -c .)"
+  if [ "$n" -gt 1 ]; then
+    while IFS= read -r t; do
+      "$SLICEMAP" hash "$b/$t" >/dev/null 2>&1; [ $? -ne 3 ] || continue
+      echo "refuse: $1#$2 is named by $n task documents, and $t splits its criteria across slices." >&2; return 1
+    done <<<"$found"
+    return 0
+  fi
+  printf '%s\n' "$b/$found"
+}
 
 # --- route 1: a local draft, so an author can check before opening the PR ------
 # It exists because the cheapest moment to catch a malformed body is before it is
@@ -1631,6 +1712,8 @@ if [ -n "$body_file" ]; then
     echo "error: --body-file decides on a local file; it takes no PR, repo or head." >&2
     usage
   }
+  [ -z "$slice_arg" ] || [ -n "$task_doc" ] || { echo "error: --slice needs --task" >&2; usage; }
+  [ -z "$task_doc" ] || slice_setup "$task_doc" "$slice_arg"
   [ -r "$body_file" ] || {
     echo "error: cannot read '$body_file' — a body this script cannot read is unknown" >&2
     echo "       state, and unknown is never clearance. Refusing." >&2
@@ -1647,6 +1730,7 @@ fi
 
 # --- route 2: the actual PR body, from the host -------------------------------
 [ -n "$pr" ] || usage
+[ -z "$slice_arg" ] || { echo "error: --slice is for a draft body; a PR's slice is its binding in pr:" >&2; usage; }
 
 command -v gh >/dev/null 2>&1 || {
   echo "error: gh not found — the PR body cannot be read, so this refuses" >&2
@@ -1701,6 +1785,10 @@ printf '%s' "$raw" | jq -j '.body // ""' > "$TMPD/body" 2>/dev/null || {
 
 render_body "$TMPD/body" "$TMPD/rendered"
 [ "$TALLY" -eq 0 ] || { tally_line "$TMPD/rendered"; exit $?; }
+nwo="$(printf '%s' "$url" | sed -E 's#^https?://[^/]+/([^/]+/[^/]+)/pull/[0-9]+.*#\1#')"
+FAIL_REC=(--repo "$nwo" --pr "$(printf '%s' "$raw" | jq -r '.number // ""' 2>/dev/null)" --head "$head_sha")
+[ -n "$task_doc" ] || task_doc="$(find_task "$nwo" "${FAIL_REC[3]}")" || bail 1
+[ -z "$task_doc" ] || slice_setup "$task_doc" "$url"
 report_length "$TMPD/body" "PR $pr body"
 "$(dirname "${BASH_SOURCE[0]:-$0}")/wording-notes.sh" "$TMPD/body" >&2 || true
 
@@ -1711,8 +1799,9 @@ decide "$TMPD/body" "$TMPD/rendered" "the body of PR $pr ($url)"; drc=$?
 # answer this script just gave. A pass carries the tally's ✗ count; any other answer is a
 # fail line, so a body edited at the same head cannot leave an earlier pass standing.
 REC=(--fail); [ "$drc" -eq 0 ] && REC=(--criteria "$CRIT_CRS")
-"$(dirname "${BASH_SOURCE[0]:-$0}")/clearance-receipt.sh" record pr-body-clearance.sh "${REC[@]}" \
-  --repo "$(printf '%s' "$url" | sed -E 's#^https?://[^/]+/([^/]+/[^/]+)/pull/[0-9]+.*#\1#')" \
+[ "$drc" -eq 0 ] && [ -n "$SLICE_HASH" ] && REC+=(--map "$SLICE_HASH.$SLICE_ID")
+receipt "${REC[@]}" \
+  --repo "$nwo" \
   --pr "$(printf '%s' "$raw" | jq -r '.number // ""' 2>/dev/null)" \
   --head "$head_sha" >/dev/null 2>&1 || true
 exit $drc

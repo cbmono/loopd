@@ -1590,7 +1590,7 @@ case "$cmd" in
       done
       [ -n "$shut" ] && [ "$live" = 0 ] || continue
       bash "$FOLD" --list "$inst/$t" open_questions 2>/dev/null \
-        | grep -E '^Q[0-9]+: do: check the ✗ criteria' | grep -qvF ' --- ' && continue
+        | grep -E '^Q[0-9]+: do: (check the ✗ criteria|slice [0-9 ]+ of task-[0-9]+ has no PR)' | grep -qvF ' --- ' && continue
       echo "DELTA: $t pr $shut unreflected — the full tick owes it."; exit 1
     done <<EOF
 $(printf '%s\n' "$FP" | grep '^task ')

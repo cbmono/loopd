@@ -3,8 +3,9 @@
 # bundle, `gh` stubbed: no interpreter or the flag off prints done, a resolver exit other than 3 is
 # recorded; a verb exception holds; the incident files four drafts once; an existing owner, an ownerless
 # ✗ and two bodies that tick each other print done; no criteria table writes one do entry, once, and its
-# answer releases it; a failing add-task.sh or nine missing owners print in-review. Section 0 runs
-# anywhere; the rest needs a Python 3.15 (loopd-python): a named skip locally, a failure in CI.
+# answer releases it; a failing add-task.sh or nine missing owners print in-review; a slice with no PR
+# files one do entry. Section 0 runs anywhere; the rest needs a Python 3.15 (loopd-python): a named skip
+# locally, a failure in CI.
 # Exit: 0 all pass · 1 one failed · 2 no fixture. Reasoning: loopd-core/task-034, task-037.
 set -uo pipefail
 
@@ -25,10 +26,10 @@ GH="$TMP/gh"; mkdir -p "$TMP/bin" "$GH"
 cat > "$TMP/bin/gh" <<'EOF'
 #!/usr/bin/env bash
 q="${@: -1}"; i=0; out='{}'
-for n in $(printf '%s' "$q" | grep -oE 'number:[0-9]+' | cut -d: -f2); do
+for n in $(printf '%s' "$q" | grep -oE 'number: ?[0-9]+' | tr -dc '0-9\n'); do
   if [ -f "$GH_FIX/$n.body" ]; then
     out="$(jq -c --arg k "p$i" --arg s "$(cat "$GH_FIX/$n.state")" --rawfile b "$GH_FIX/$n.body" \
-      '.[$k] = {pullRequest: {state: $s, body: $b}}' <<<"$out")"
+      '.[$k] = {pullRequest: {state: $s, body: $b, headRefOid: "0123456789abcdef0123456789abcdef01234567"}}' <<<"$out")"
   else out="$(jq -c --arg k "p$i" '.[$k] = {pullRequest: null}' <<<"$out")"; fi
   i=$((i+1))
 done
@@ -67,6 +68,39 @@ for f in "$S"/*; do case "${f##*/}" in loopd-python|criteria-close.sh) ;; *) ln 
 cp "$S/criteria-close.sh" "$C/"
 stub() { printf '#!/usr/bin/env bash\n%s\n' "$1" > "$C/loopd-python"; chmod +x "$C/loopd-python"; }
 copy() { out="$(bash "$C/criteria-close.sh" "$P/task-034-route-table.md" 2>"$TMP/err")"; rc=$?; }
+
+echo "== 0a. a task split across slice PRs holds until every slice has a merged PR (loopd-core/task-071) =="
+sliced() { # <pr: block lines...>
+  { printf -- '---\ntype: Task\ntitle: "Route table"\nkind: build\nstatus: in-review\nopen_questions: []\n'
+    printf 'acceptance_criteria:\n  - "a"\n  - "b"\npr_criteria:\n  - "1 · 1"\n  - "2 · 2"\npr:\n'
+    printf '  - "%s"\n' "$@"; printf 'timestamp: 2026-12-01T00:00:00Z\n---\n\n# Notes\n'; } > "$P/task-034-route-table.md"
+}
+bundle; pr 1 MERGED $'Just a description.\n'
+sliced "$URL/1 · slice 1"
+stub 'exit 3'; copy
+ok "no Python 3.15, slice 2 with no PR: in-review" "$out|$rc|$(grep -c 'slice 2 has no PR' "$TMP/err")" "in-review|0|1"
+ok "…and one do entry names slice 2, with its block and Notes line" \
+   "$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -c '^Q1: do: slice 2 of task-034 has no PR')|$(grep -cE '^### Q1$|· slices without a PR · 2 · Q1$' "$P/task-034-route-table.md")" "1|2"
+flag off; copy
+ok "core.criteria-owners off, slice 2 with no PR: in-review, no second entry" \
+   "$out|$rc|$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -c 'do: slice')" "in-review|0|1"
+answer; copy
+ok "Q1 answered done while slice 2 still has no PR: a new entry, Q2" \
+   "$out|$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -vF ' --- ' | grep -c '^Q2: do: slice 2 of task-034 has no PR')" "in-review|1"
+pr 2 OPEN $'Slice 2.\n'; sliced "$URL/1 · slice 1" "$URL/2 · slice 2"; copy
+ok "slice 2's PR open: in-review" "$out|$(grep -c 'slice 2 has no merged PR' "$TMP/err")" "in-review|1"
+sliced "$URL/1 · slice 1" "$URL/3 · slice 2"; copy
+ok "gh cannot read slice 2's PR: in-review" "$out|$(grep -c 'gh cannot read' "$TMP/err")" "in-review|1"
+pr 2 MERGED $'Slice 2.\n'; sliced "$URL/1 · slice 1" "$URL/2 · slice 2"; copy
+ok "both slices merged: past the hold, flag off prints done" "$out|$rc" "done|0"
+plain() { # <pr_criteria line in the frontmatter> <body line>
+  { printf -- '---\ntype: Task\ntitle: "Route table"\nkind: build\nstatus: in-review\nopen_questions: []\n'
+    printf 'acceptance_criteria:\n  - "a"\n%s\npr: ["%s/1"]\ntimestamp: 2026-12-01T00:00:00Z\n---\n\n# Notes\n%s\n' "$1" "$URL" "$2"; } > "$P/task-034-route-table.md"
+}
+plain 'pr_criteria: [ ]' ''; copy
+ok "the SCHEMA template's empty pr_criteria: [ ] is no split: done, as today" "$out|$rc" "done|0"
+plain '' 'pr_criteria: a line in the body'; copy
+ok "a body line starting pr_criteria: is no split: done, as today" "$out|$rc" "done|0"
 
 echo "== 0. no interpreter, core.criteria-owners off, a verb exception =="
 bundle; pr 1 MERGED $'Just a description.\n'

@@ -316,6 +316,9 @@ prj 9 MERGED aaa9999 NONE; held ""
 ok "an open criteria-owners do entry holds it out of the unreflected scan" "$(run check)" "rc:0 IDLE: finger"
 held " --- done"
 ok "…and its answer makes it unreflected again" "$(WITH check 2>&1 | grep -c 'pr MERGED unreflected')" 1
+printf -- '---\ntype: Task\nkind: build\nstatus: in-review\npr: ["%s · slice 1"]\npr_criteria: ["1 · 1", "2 · 2"]\nopen_questions:\n  - "Q1: do: slice 2 of task-071 has no PR, and no tick dispatches an in-review task; answer done"\n---\n' \
+  "$PR9" > "$T9"; GIT -C "$INST" add -A && GIT -C "$INST" commit -qm slice-held; WITH record
+ok "an open slice-without-a-PR do entry holds it out too" "$(run check)" "rc:0 IDLE: finger"
 printf -- '---\ntype: Task\nkind: build\nstatus: in-review\npr: ["%s"]\nopen_caveats: ["a caveat"]\n---\n' "$PR9" > "$T9"
 GIT -C "$INST" add -A && GIT -C "$INST" commit -qm caveat; WITH record
 ok "…and open_caveats alone never holds it (D125)" "$(WITH check 2>&1 | grep -c 'pr MERGED unreflected')" 1

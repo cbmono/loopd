@@ -67,6 +67,34 @@ own="$("$OWNER" --bundle "$bundle" --repo "$repo" --pr "$pr" 2>/dev/null)" \
   || refuse "${own:-no owning project resolves for $repo#$pr}"
 mode="${own%%$'\t'*}"; owners="${own#*$'\t'}"
 
+# 2b. A slice PR (SCHEMA.md → "Slice PRs"): the committed task's mapping is complete, the PR is
+# bound to a slice, the mapping is the one recorded at the first binding, and the body was read
+# as that slice against it. A task naming the PR in either copy counts, and either copy carrying
+# `pr_criteria:` makes it a slice PR; a task with none passes no hash, exactly as before.
+map=()
+SLICEMAP="$HERE/slice-map.sh"
+tasks="$( { "$OWNER" --bundle "$bundle" --repo "$repo" --pr "$pr" --tasks
+             "$OWNER" --bundle "$bundle" --repo "$repo" --pr "$pr" --tasks --committed; } 2>/dev/null | LC_ALL=C sort -u)"
+[ -n "$tasks" ] || refuse "no task document names $repo#$pr, so its slice cannot be read"
+while IFS= read -r t; do
+  [ -n "$t" ] || continue
+  [ -x "$SLICEMAP" ] || refuse "slice-map.sh is missing, so the slice of $repo#$pr cannot be read"
+  committed_doc="$(git -C "$bundle" show "HEAD:./$t" 2>/dev/null)" || committed_doc=""
+  tf="$(mktemp "${TMPDIR:-/tmp}/merge-permit.XXXXXX")" || refuse "cannot read the slice mapping of $t"
+  printf '%s\n' "$committed_doc" > "$tf"
+  live=3; [ -f "$bundle/$t" ] && { "$SLICEMAP" hash "$bundle/$t" >/dev/null 2>&1; live=$?; }
+  "$SLICEMAP" hash "$tf" >/dev/null 2>&1; com=$?
+  [ "$live" -ne 3 ] || [ "$com" -ne 3 ] || { rm -f "$tf"; continue; }
+  [ "$com" -ne 3 ] || { rm -f "$tf"; refuse "$t splits its criteria across slices, and its committed copy carries no pr_criteria"; }
+  [ "$(printf '%s\n' "$tasks" | grep -c .)" -eq 1 ] || { rm -f "$tf"; refuse "$repo#$pr is named by several tasks and $t splits its criteria across slices"; }
+  why="$("$SLICEMAP" check "$tf" 2>&1)" || { rm -f "$tf"; refuse "$t: ${why:-its pr_criteria cannot be read}"; }
+  slice="$("$SLICEMAP" slice "$tf" "$repo#$pr" 2>&1)" || { rm -f "$tf"; refuse "$t: $slice"; }
+  h="$("$SLICEMAP" hash "$tf" 2>/dev/null)"; base="$("$SLICEMAP" baseline "$tf" 2>/dev/null)"; rm -f "$tf"
+  [ -n "$h" ] || refuse "$t: its pr_criteria cannot be hashed"
+  [ "$base" = "$h" ] || refuse "$t: pr_criteria is $h, and the hash recorded at the first slice binding is ${base:-absent}; the owner merges"
+  map=(--map "$h.$slice")
+done <<<"$tasks"
+
 # 3. Does that mode DELEGATE THE MERGE, per the capability file itself? Nothing in the
 # call, the environment or the PR can assert it.
 defines_merge=""
@@ -81,7 +109,7 @@ fi
 # the PR body's tally carries no ✗ (AUTONOMY.md precondition 3), and an older pass with no count holds.
 [ -x "$RECEIPT" ] || refuse "clearance-receipt.sh is missing, so no clearance record can be read"
 unrev=(); [ "$mode" = yolo ] && unrev=(--unreviewed)
-receipt_err="$("$RECEIPT" verify ${unrev[@]+"${unrev[@]}"} --criteria --bundle "$bundle" --repo "$repo" --pr "$pr" --head "$head" 2>&1)" \
+receipt_err="$("$RECEIPT" verify ${unrev[@]+"${unrev[@]}"} ${map[@]+"${map[@]}"} --criteria --bundle "$bundle" --repo "$repo" --pr "$pr" --head "$head" 2>&1)" \
   || refuse "${receipt_err:-no clearance record for $repo#$pr at $head}"
 
 # 4b. A receipt naming GATE_FILES paths is the gate-file merge (AUTONOMY.md, "A gate-file PR").

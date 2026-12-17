@@ -394,7 +394,8 @@ open_caveats:                         # optional, TICK-WRITTEN. A caveat a tick 
 # because a non-empty `open_questions` already blocks `draft → ready`, so a caveat raised
 # on an in-progress task would block promotion as a side effect — conflating "a question
 # for the human" with "a warning that outranks you".
-pr: [ ]                               # BUILD only: PR URL(s) set by the role agent(s) — a task may fan out to several
+pr: [ ]                               # BUILD only: PR URL(s) set by the role agent(s) — a task may fan out to several; a slice PR's entry is "<url> · slice <n>"
+pr_criteria: [ ]                      # optional, BUILD only: "<slice id> · <criterion numbers>" per slice PR — "Slice PRs"
 ui: true                              # optional, BUILD only: the task changes a screen a human looks at. Set by the PM at refine; absent ⇒ false. The PR is UI when this is true OR its diff touches the target repo's `uiGlobs` (instance.config.json: `{ "<owner>/<repo>": ["<glob>", ...] }`, absent ⇒ no globs); a UI PR's body names a screenshot path and its author runs `pr-body-clearance.sh --ui` (`conventions/pr-body.md` → "UI evidence: a screenshot per changed screen").
 deploy: manual | auto                 # optional, BUILD only: overrides the Service doc's `deploy:` — see type: Service
 pr_mergeable: MERGEABLE               # PM-OWNED, NEVER HAND-EDITED. `MERGEABLE` | `CONFLICTING` | `UNKNOWN` — the tick's LAST `gh pr view --json mergeable,mergeStateStatus` read, written by `scripts/review-clearance.sh --record <task-doc>` in the same call that made it. Absent ⇒ `UNKNOWN`, which is NOT mergeable: `write-snapshot.sh` is offline by contract, so the board and `AWAITING.md` mint the 🔀 **merge** verb only for `MERGEABLE`, and a `CONFLICTING` in-review task renders as in flight (a rebase round) instead. Not a cache to consult INSTEAD of asking — mergeability changes when the default branch moves with no commit on the PR, so every tick overwrites it.
@@ -922,6 +923,19 @@ draft ──│ HUMAN promotes │──► ready ──► in-progress ⇄ in-r
 **Multi-PR tasks.** A task may fan out to several PRs (e.g. one per service); `pr:`
 is a list. It stays `in-progress`/`in-review` until **all** its PRs merge, then
 `done`. Keep per-PR detail in the `# Result` section.
+
+**Slice PRs.** A task split across PRs records which slice owns which criterion in
+`pr_criteria:`, written at split time by refine or the implementer: one entry `<slice id> ·
+<criterion numbers>` per slice, the id an integer, every criterion owned exactly once. The tick
+binds each PR to the slice its rows own as the quoted `pr:` entry `"<url> · slice <n>"`
+(`slice-bind.sh`), and the first binding writes `pr_criteria_hash:`, the mapping the yolo merge
+holds to. A slice PR's table holds only its owned rows, each led by its number cell, plus one
+line naming the other criteria and the slice or PR each lands in; `pr-body-clearance.sh` counts
+`criteria=M` from those rows and refuses a missing or extra row, an unbound PR, and a criterion
+with no owner or two. The task stays `in-review` while any slice has no merged PR
+(`criteria-close.sh`). A slice built on an earlier slice's branch is a stacked PR: while it is
+open, or its round's session is live, the earlier slice stays an owner merge (`AUTONOMY.md`
+preconditions 6 and 7). Without `pr_criteria:` a task is one whole table, as before.
 
 **Independent verification gate.** Before an `in-review` PR is eligible to merge it
 must pass an **independent** reviewer — fresh context, judged on real signals

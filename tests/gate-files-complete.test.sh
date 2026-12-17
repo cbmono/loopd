@@ -30,6 +30,7 @@ REPO="$(cd "$(dirname "$0")/.." && pwd)"
 ROOTS="plugin/hooks/deny-destructive.sh plugin/scripts/merge-permit.sh"
 ALLOW="plugin/scripts/merge-queue.sh|decides yolo merge order: holds a merge while a default-branch run is pending (AUTONOMY.md precondition 5, tick step 4)
 plugin/scripts/session-handoff.sh|writes the heads field on a hand-off note, which merge-hold.sh holds a merge on (AUTONOMY.md precondition 6)
+plugin/scripts/slice-bind.sh|writes a slice PR's binding and the pr_criteria_hash: baseline merge-permit.sh refuses a changed mapping against (loopd-core task-071)
 plugin/scripts/commit-as.sh|asks promote-permit.sh before an agent role commits an added ready, and refuses an agent role's autonomy: change (AUTONOMY.md, Promotion under yolo)
 plugin/scripts/well-specified.sh|decides through yolo-clean.sh which drafts the loop promotes (AUTONOMY.md, Promotion under yolo)
 plugin/scripts/yolo-default.sh|decides which open questions the loop clears without the human, emptying the list delegated promotion keys on (AUTONOMY.md, its Questions section)
