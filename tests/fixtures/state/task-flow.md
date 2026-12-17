@@ -24,6 +24,7 @@ inputs_hash: 0123abcd
 head_sha: 0123456789abcdef0123456789abcdef01234567
 pr_mergeable: "true"
 ui: false
+stacked: true
 model: sonnet
 reviewer: qa-reviewer
 verdict: pass
