@@ -165,14 +165,17 @@ job() { # <profile> <session> <state> [<inFlight tasks>]: CLI 2.1.345-2.1.346's 
   printf '{"sessionId":"%s","state":"%s","cliVersion":"2.1.346","children":null%s}\n' "$2" "$3" "$f" > "$1/jobs/${2%%-*}/state.json"
 }
 SDN="$(u 0000c1c1)"; SJW="$(u 0000c2c2)"; SJB="$(u 0000c3c3)"; SJX="$(u 0000c4c4)"; SUN="$(u 0000c5c5)"; SUR="$(u 0000c6c6)"
-printf '[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]\n' "$(row "$SA" working "$TMP/wt")" "$(row "$SP" done "$TMP/wt")" "$(row "$SQ" stopped "$TMP/wt")" \
+SHW="$(u 0000d1d1)"; SHJ="$(u 0000d2d2)"; SHP="$(u 0000d3d3)"; SHI="$(u 0000d4d4)"; SHR="$(u 0000d5d5)"; SHC="$(u 0000d6d6)"
+printf '[%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s]\n' "$(row "$SA" working "$TMP/wt")" "$(row "$SP" done "$TMP/wt")" "$(row "$SQ" stopped "$TMP/wt")" \
   "$(row "$SV" done "$TMP/wt")" "$(row "$SC2" done "$TMP/wt")" "$(row "$SU" done "$TMP/wt")" "$(row "$SO" done "$TMP/wt")" "$(row "$SM" blocked "$TMP/wt")" \
-  "$(row "$SDN" done "$TMP/wt")" "$(row "$SJW" stopped "$TMP/wt")" "$(row "$SJB" stopped "$TMP/wt")" "$(row "$SJX" stopped "$TMP/wt")" "$(row "$SUN" stopped "$TMP/wt")" "$(row "$SUR" stopped "$TMP/wt")" > "$A/rows.json"
-printf '[%s,%s,%s,%s]\n' "$(row "$SN" working "$TMP/wt/t3")" "$(row "$SH" done "$TMP/wt")" "$(row "$SO2" done "$TMP/wt")" "$(row "$SUR" stopped "$TMP/wt")" > "$Bp/rows.json"
+  "$(row "$SDN" done "$TMP/wt")" "$(row "$SJW" stopped "$TMP/wt")" "$(row "$SJB" stopped "$TMP/wt")" "$(row "$SJX" stopped "$TMP/wt")" "$(row "$SUN" stopped "$TMP/wt")" "$(row "$SUR" stopped "$TMP/wt")" \
+  "$(row "$SHW" stopped "$TMP/wt")" "$(row "$SHJ" stopped "$TMP/wt")" "$(row "$SHP" stopped "$TMP/wt")" "$(row "$SHI" stopped "$TMP/wt")" "$(row "$SHR" stopped "$TMP/wt")" > "$A/rows.json"
+printf '[%s,%s,%s,%s,%s]\n' "$(row "$SN" working "$TMP/wt/t3")" "$(row "$SH" done "$TMP/wt")" "$(row "$SO2" done "$TMP/wt")" "$(row "$SUR" stopped "$TMP/wt")" "$(row "$SHC" stopped "$TMP/wt")" > "$Bp/rows.json"
 printf '[%s]\n' "$(row "$SP3" done "$TMP/wt")" > "$UP/rows.json"
 for s in "$SP" "$SV" "$SO"; do job "$A" "$s" done 0; done; job "$A" "$SQ" stopped; job "$A" "$SM" blocked 0; job "$A" "$SC2" done 2; job "$UP" "$SP3" done 0
+for s in "$SHW" "$SHP" "$SHI" "$SHR"; do job "$A" "$s" stopped; done; job "$A" "$SHJ" working 0
 job "$A" "$SDN" done; job "$A" "$SJW" working 0; job "$A" "$SJB" blocked 0; mkdir -p "$A/jobs/${SJX%%-*}"; echo '{' > "$A/jobs/${SJX%%-*}/state.json"
-printf '{"workers":{"w":{"sessionId":"%s","pid":%d}}}\n' "$SV" "$LIVE" > "$A/daemon/roster.json"
+printf '{"workers":{"w":{"sessionId":"%s","pid":%d},"w2":{"sessionId":"%s","pid":%d}}}\n' "$SV" "$LIVE" "$SHW" "$LIVE" > "$A/daemon/roster.json"
 ftask() { # <file> <session> [<answered open question>]
   printf -- '---\ntype: Task\ntitle: "%s"\nstatus: in-progress\nassignee: software-engineer\ntarget_repo: o/r\nbranch: fix/%s\nworktree: %s\nsession: %s\npr: []\nopen_questions: [%s]\n---\n\n# Notes\n\n* DISPATCH 2026-12-13T10:00:00Z · software-engineer · sonnet · usage UNKNOWN\n' \
     "${1%.md}" "${1%.md}" "$TMP/wt" "$2" "${3:-}" > "$T/$1"
@@ -201,7 +204,7 @@ ok "a working one under A: leave, so it renders nothing" "$(res task-001-a.md)" 
 ok "no session: leave" "$(res task-018-none.md)" "leave no-session:0"
 ok "an unusable profile: unknown, exit 4" "$(res task-002-x.md)" "unknown:4"
 ok "done under A, no worker, no child: fresh and the old uuid" "$(res task-011-p.md)" "fresh $SP:0"
-ok "stopped under A by no tick stop: leave" "$(res task-012-q.md)" "leave stopped-by-no-tick-stop:0"
+ok "stopped by hand under A, no tick mark (task-088): fresh" "$(res task-012-q.md)" "fresh $SQ:0"
 printf '* 2026-12-13T11:00:00Z stalled stop %s · pr head still abc\n' "$SQ" >> "$T/task-012-q.md"
 ok "…and after the tick's own stop: fresh" "$(res task-012-q.md)" "fresh $SQ:0"
 ftask task-010-m.md "$SM"; rem "$A" "$SM"
@@ -215,6 +218,23 @@ ok "interrupted-round.sh hands the fresh answer back, counting and launching not
 ok "a live worker under A: leave" "$(res task-013-v.md)" "leave worker-live:0"
 ok "a child in flight under A: leave" "$(res task-014-c.md)" "leave children-in-flight:0"
 ok "no job record to count children from: unknown, exit 2" "$(res task-015-u.md)" "unknown:2"
+echo "== a session stopped by hand under another profile is fresh only once its worker and round are gone (task-088, D465) =="
+ftask task-030-hw.md "$SHW"; rem "$A" "$SHW"
+ok "hand-stopped under A, a roster worker live: leave" "$(res task-030-hw.md)" "leave worker-live:0"
+ftask task-031-hj.md "$SHJ"; rem "$A" "$SHJ"
+ok "hand-stopped under A, its job record still working: unknown" "$(res task-031-hj.md)" "unknown:2"
+ftask task-032-hp.md "$SHP"; rem "$A" "$SHP"
+ok "control: hand-stopped under A, nothing pending: fresh" "$(res task-032-hp.md)" "fresh $SHP:0"
+printf -- '- 2026-12-13T11:00:00Z fresh round for %s · recorded under profile 0000aaaa, this tick runs under 0000bbbb\n' "$SHP" >> "$T/task-032-hp.md"
+cp "$Bp/rows.json" "$TMP/rows.hp"
+printf '[%s,%s]\n' "$(row "$SN" working "$TMP/wt/t3")" "$(row "$(u 0000d7d7)" working "$TMP/wt")" > "$Bp/rows.json"
+ok "hand-stopped under A, a fresh round pending and a session live in its worktree: leave" "$(res task-032-hp.md)" "leave fresh-round-pending:0"
+cp "$TMP/rows.hp" "$Bp/rows.json"
+ftask task-033-hc.md "$SHC"; rem "$Bp" "$SHC"
+ok "stopped by hand under this profile: resume, unchanged" "$(res task-033-hc.md)" "resume:0"
+ftask task-034-hn.md "$SHC"
+ok "…and with no record: resume, unchanged" "$(res task-034-hn.md)" "resume:0"
+rm -f "$T/task-033-hc.md" "$T/task-034-hn.md"
 echo "== a stopped job record carries no inFlight key: resumable reads it as no child (task-057, D260) =="
 stopped_task() { ftask "$1" "$2"; rem "$A" "$2"; printf '* 2026-12-13T11:00:00Z stalled stop %s · pr head still abc\n' "$2" >> "$T/$1"; }
 ok "children still prints unread for that record" "$(bash "$SESS" --profile "$A" children "$SQ")" "waiting=no children=unread job=-"
@@ -281,6 +301,28 @@ echo '{' > "$Bp/rows.json"
 ok "the listing unreadable: unknown, never fresh" "$(res task-011-p.md)" "unknown:2"
 cp "$TMP/rows.keep" "$Bp/rows.json"
 ok "no session listed in its worktree: the spawn never ran, so the note is released" "$(res task-011-p.md)" "fresh $SP:0"
+
+echo "== a session stopped by hand under another profile gets one fresh round, never a resume (task-088) =="
+PHI="$T/task-035-hi.md"; ftask task-035-hi.md "$SHI"; rem "$A" "$SHI"
+PHR="$T/task-036-hr.md"; ftask task-036-hr.md "$SHR"; rem "$A" "$SHR"
+sed -i.bak 's/^status: .*/status: in-review/; s|^pr: .*|pr: ["https://github.com/o/r/pull/8"]|' "$PHR" && rm -f "$PHR.bak"
+hnote() { grep -E "^- [0-9TZ:-]+ fresh round for ${1%%-*}" "$2"; }
+for d in "$PHI|$SHI|in-progress, pr: empty|Pull request: https://github.com/o/r/pull/7 (draft). Push to branch fix/task-035-hi:" "$PHR|$SHR|in-review|Pull request: https://github.com/o/r/pull/8 "; do
+  IFS='|' read -r f s what want <<<"$d"
+  o="$(cd "$B" && bash "$PS" fresh "$f" 2>/dev/null)"
+  ok "$what: one round of assignee:" "$(head -n 1 <<<"$o"):$(grep -c 'fresh round for' "$f")" "round software-engineer:1"
+  ok "…its brief names the PR state" "$(grep -c "^brief: .*$want" <<<"$o")" 1
+  ok "…its note names the old session by short id and why it was not resumed" \
+     "$(hnote "$s" "$f" | grep -cE "recorded under profile [0-9a-f]{8}, this tick runs under [0-9a-f]{8}\$")" 1
+  ok "…and no profile path" "$(grep -cF "$TMP/profile" "$f")" 0
+  ok "…and files no owner hand-off" "$(bash "$SC/fold-answers.sh" --list "$f" open_questions | grep -c .)" 0
+done
+ok "a second fresh round is not spawned: the one-round cap (D465)" \
+   "$(fr "$PHI"):$(grep -c 'fresh round for' "$PHI"):$(grep -c "fresh round not spawned for $SHI" "$PHI")" "escalated:0:1:1"
+ftask task-037-hw.md "$SHW"; rem "$A" "$SHW"
+ok "a hand-stopped session with a live worker: leave, no note, no entry" \
+   "$(fr "$T/task-037-hw.md"):$(grep -c 'fresh round' "$T/task-037-hw.md"):$(bash "$SC/fold-answers.sh" --list "$T/task-037-hw.md" open_questions | grep -c .)" "leave worker-live:1:0:0"
+rm -f "$T"/task-03[0-7]-*.md
 
 echo "== a spawn the host refuses: step 3's entry, the status kept, no retry until answered =="
 S3="$REPO/plugin/tick-steps/step-3-dispatch.md"

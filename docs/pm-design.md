@@ -1047,8 +1047,8 @@ launcher rotated away from. So every resume in step 4 first asks
 | Answer | When |
 |---|---|
 | `resume` | `done` or `stopped`, under this profile or with no record |
-| `fresh <uuid>` | under another usable profile: `done`, or `stopped` by the tick (its `stop` left a mark in `.loopd/.sessions/stops/`, or a hand-off, interrupted-round or stalled-stop note names it); `worker` finds no live process; the job record counts no child in flight, or parses with its own `state` `stopped` or `done` and no `inFlight` key, the shape CLI 2.1.345-2.1.346 writes on every stopped job (D260); no `fresh round for` note is pending for it while a session listed under this profile still runs in its `worktree:` |
-| `leave <why>` | anything else that was read: `working`, `blocked` (the hand-off path), `gone`, a human's stop, a live worker, a child in flight, a pending fresh round still listed in its worktree |
+| `fresh <uuid>` | under another usable profile: `done`, or `stopped` by the tick or by hand (an owner who stops it under the old profile leaves no mark, so a mark is not asked for); `worker` finds no live process; the job record counts no child in flight, or parses with its own `state` `stopped` or `done` and no `inFlight` key, the shape CLI 2.1.345-2.1.346 writes on every stopped job (D260); no `fresh round for` note is pending for it while a session listed under this profile still runs in its `worktree:` |
+| `leave <why>` | anything else that was read: `working`, `blocked` (the hand-off path), `gone`, a live worker, a child in flight, a pending fresh round still listed in its worktree |
 | `unknown` | a read failed (exit 2), or the recorded profile is not usable here (exit 4, the `forget` row) |
 
 Step 4 hands every answer but `resume` to `park-session.sh fresh`, and `session-handoff.sh

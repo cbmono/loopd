@@ -98,8 +98,8 @@
 #   agent-sessions.sh profiles <bundle-root>  -> each usable recorded profile but this one
 #   agent-sessions.sh resumable <task-doc>   -> may step 4 resume its `session:` here: `resume` (`done` or
 #                                                `stopped` under this profile); `fresh <uuid>` (under
-#                                                another usable profile: `done`, or `stopped` by the tick
-#                                                (a `stop` mark, or `# Notes` name the stop), no live worker,
+#                                                another usable profile: `done` or `stopped`, by the tick or
+#                                                by hand, no live worker,
 #                                                no child in flight (a job record whose own `state` is `stopped`
 #                                                or `done`: `inFlight.tasks` 0, or no `inFlight` key at all, the
 #                                                `children=unread` shape), and no `fresh round for` it pending while
@@ -760,10 +760,6 @@ PY
     case "$st" in done|stopped) ;; *) echo "leave ${st//[^A-Za-z0-9_-]/}"; exit 0 ;; esac
     [ -n "$p" ] && [ "$p" != "$cur" ] || { echo resume; exit 0; }
     short="${uuid%%-*}"
-    r="$(bundle_of "$2")" && s="$(store_of "$r")" || s=""
-    [ "$st" = done ] || [ -f "${s%/*}/stops/$short" ] \
-      || grep -qE "(needs handed off|round interrupted|stalled stop|prompt stall stop|resume stalled:) $short" "$2" \
-      || { echo "leave stopped-by-no-tick-stop"; exit 0; }
     "${P[@]}" worker "$uuid" >/dev/null 2>&1; rc=$?
     case $rc in 1) ;; 0) echo "leave worker-live"; exit 0 ;; *) echo unknown; exit 2 ;; esac
     c="$("${P[@]}" children "$uuid" 2>/dev/null)" || { echo unknown; exit 2; }
