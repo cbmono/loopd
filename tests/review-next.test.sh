@@ -112,6 +112,12 @@ ok "a thread count that is not a number -> hold"     "$(d rc=0 $base thr=-1)" ho
 "$SCRIPT" --decide rc=0 $base thr=x >/dev/null 2>&1
 ok "…and exits 2"                                    "$?" 2
 ok "threads gate only merge-path: exit 4 stays request-review" "$(d rc=4 $base thr=unknown)" request-review
+ok "every open thread waits on an open Q<n> -> hold, no implementer round" "$(d rc=0 $base thr=2 thq=2)" hold
+ok "…one of two is question-backed -> implementer round" "$(d rc=0 $base thr=2 thq=1)" implementer-round
+ok "…exit 6 with every thread question-backed -> hold" "$(d rc=6 $base thr=1 thq=1)" hold
+ok "…a QA FAIL at the head is not a thread round -> implementer round" \
+   "$(d rc=1 class=declined crr=1 qar=2 crd=0 qad=1 qlast=fail qhead=yes thr=1 thq=1)" implementer-round
+ok "a thq that is not a number -> hold" "$(d rc=0 $base thr=1 thq=x)" hold
 
 echo "== unknown input holds =="
 ok "no rc -> hold"            "$(d crr=1 qar=1 crd=0 qad=0)" hold
@@ -532,6 +538,10 @@ threads; ok "guard: CodeRabbit reviewed the head, 0 threads -> merge path" "$(li
 mkdir -p "$B/projects/p/tasks"; printf -- '---\ntype: Task\nstatus: in-review\n---\n' > "$B/projects/p/tasks/task-001-x.md"
 ok "…--merge-row prints build-awaiting.sh's arguments, one per line" "$(mrow | tr '\n' ' ')" \
    "--merge projects/p/tasks/task-001-x.md=[widgets#42](https://github.com/acme/widgets/pull/42) · head $H rc=0 "
+threads "$("$REAL_JQ" -c '.marks = {nodes:[{body:"Out of scope.\n<!-- loopd-thread: declined -->"}]}' <<<"$(thread coderabbitai true)")"
+ok "…a thread resolved as declined rides it as a --note" "$(mrow | tr '\n' ' ')" \
+   "--merge projects/p/tasks/task-001-x.md=[widgets#42](https://github.com/acme/widgets/pull/42) · head $H --note projects/p/tasks/task-001-x.md=declined, resolved without a fix: https://example.invalid/t rc=0 "
+threads
 
 echo "== --head: a 7-39 hex prefix of the PR's head is that head; anything else not 40 hex is unknown =="
 full="$(staged --head "$H")"
@@ -601,12 +611,18 @@ ok "…review-clearance exit 2 (mergeability unknown) -> exit 2, never 1" "$(mro
 threads "$(thread coderabbitai true)" "$(thread example-user-007 false)" "$(thread example-user-007 false)"
 ok "green, 0 CodeRabbit threads, 2 open from another account -> no merge path" "$(live)" implementer-round
 ok "…and no merge row" "$(mrow)" rc=1
-ok "…--threads counts them (exit 6)" "$("$RCS" 42 --repo acme/widgets --threads 2>/dev/null; echo "rc=$?")" "threads: 2"$'\n'"rc=6"
+ok "…--threads counts them (exit 6)" "$("$RCS" 42 --repo acme/widgets --threads 2>/dev/null; echo "rc=$?")" "threads: 2"$'\n'"thread: https://example.invalid/t -"$'\n'"thread: https://example.invalid/t -"$'\n'"rc=6"
 threads "$(thread dev false)" "$(thread "" false)"
 ok "the PR author's own thread is not counted, a deleted account's is" \
-   "$("$RCS" 42 --repo acme/widgets --threads 2>/dev/null)" "threads: 1"
+   "$("$RCS" 42 --repo acme/widgets --threads 2>/dev/null)" "threads: 1"$'\n'"thread: https://example.invalid/t -"
 threads "$(thread dev false)"
 ok "only the author's own thread open -> merge path" "$(live)" merge-path
+threads "$("$REAL_JQ" -c '.marks = {nodes:[{body:"Left open.\n<!-- loopd-thread: Q1 -->"}]}' <<<"$(thread example-user-007 false)")"
+TQ="$TMP/tq.md"; printf -- '---\nopen_questions:\n  - "Q1: which way?"\n---\n' > "$TQ"
+ok "the one open thread waits on Q1, open in --record -> hold" "$("$SCRIPT" 42 --repo acme/widgets --record "$TQ" 2>/dev/null)" hold
+ok "…the thread record keeps its mark for --audit" "$(tail -n 1 "$B/.loopd/.pr-cache/threads_acme_widgets_42.txt")" "thread: https://example.invalid/t Q1"
+printf -- '---\nopen_questions:\n  - "Q1: which way? --- left"\n---\n' > "$TQ"
+ok "…Q1 answered -> implementer round" "$("$SCRIPT" 42 --repo acme/widgets --record "$TQ" 2>/dev/null)" implementer-round
 threads true "$(thread example-user-007 true)"
 ok "over 100 threads, none open on page 1 -> unknown, hold" "$(live)" hold
 ok "…--threads exits 2" "$("$RCS" 42 --repo acme/widgets --threads >/dev/null 2>&1; echo $?)" 2

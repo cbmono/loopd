@@ -921,6 +921,8 @@ R=()
 #     pages nobody read.
 clause9_threads=""      # one `path\tline\tlogin\turl\tfirst-line` record per open thread
 clause9_state=""        # ok | unreadable | truncated
+clause9_marks=""        # `url\tmark` per open thread: its last resolve-threads.sh marker (Q<n>, declined) or -
+clause9_declined=""     # the first-comment URL of each resolved thread whose last marker is `declined`
 clause9_cause=""        # why a truncated read stopped, e.g. `205 review threads, 100 read (page 2 unreadable)`
 CLAUSE9_PAGES=10
 
@@ -938,6 +940,7 @@ check_clause9() {
                path
                line
                comments(first:1){ nodes{ author{login} url body } }
+               marks:comments(last:20){ nodes{ body } }
              }
            }
          }
@@ -986,6 +989,19 @@ check_clause9() {
           ((.comments.nodes[0].url // "") | if . == "" then "-" else . end),
           ((.comments.nodes[0].body // "") | split("\n") | map(select(length>0))[0] // "")
         ] | @tsv' 2>/dev/null)" || { clause9_state="unreadable"; return; }
+
+  clause9_marks="$(printf '%s' "$json" | jq -r '
+      .data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false)
+      | [ ((.comments.nodes[0].url // "") | if . == "" then "-" else . end),
+          ([.marks.nodes[]?.body // "" | gsub("\r"; "") | split("\n")[]
+            | capture("^<!-- loopd-thread: (?<m>Q[0-9]+|declined) -->$").m] | last // "-") ] | @tsv' 2>/dev/null)" \
+    || { clause9_state="unreadable"; return; }
+
+  clause9_declined="$(printf '%s' "$json" | jq -r '
+      .data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == true)
+      | select([.marks.nodes[]?.body // "" | gsub("\r"; "") | split("\n")[]
+          | capture("^<!-- loopd-thread: (?<m>Q[0-9]+|declined) -->$").m] | last == "declined")
+      | .comments.nodes[0].url // empty' 2>/dev/null)" || { clause9_state="unreadable"; return; }
 
   total="$(printf '%s' "$json" | jq -r '
       .data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage' 2>/dev/null)" || total=""
@@ -1157,6 +1173,8 @@ vendor_kind() { if match_reviewer "$1"; then echo external; else echo internal; 
 }
 
 # --- --threads: clause 9's read, counting every account but the PR author ---------
+# Then one `thread: <url> <mark>` line per open thread, its mark resolve-threads.sh's last marker reply or `-`,
+# and one `declined: <url>` per resolved thread whose last marker is `declined` (review-next.sh --merge-row notes it).
 if [ -n "$threads_mode" ]; then
   self_qa=""
   if [ -n "$want_head" ] && [ "$want_head" != "$head_sha" ]; then clause9_state="moved"
@@ -1164,6 +1182,11 @@ if [ -n "$threads_mode" ]; then
   n="$(printf '%s' "$clause9_threads" | grep -c .)"
   if [ "$clause9_state" = ok ]; then
     echo "threads: $n"
+    printf '%s' "$clause9_threads" | while IFS="$(printf '\t')" read -r p_ l_ who url_ first_; do
+      [ -n "$p_" ] || continue
+      echo "thread: $url_ $(printf '%s\n' "$clause9_marks" | awk -F '\t' -v u="$url_" '$1 == u { print $2; exit }' | grep . || echo -)"
+    done
+    printf '%s\n' "$clause9_declined" | sed -n 's/^./declined: &/p'
     [ "$n" -eq 0 ] && exit 0
     echo "refuse: $n unresolved review thread(s) not by the PR author on PR $pr at $head_sha:" >&2
     list_clause9; exit 6
