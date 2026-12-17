@@ -921,8 +921,7 @@ R=()
 #     pages nobody read.
 clause9_threads=""      # one `path\tline\tlogin\turl\tfirst-line` record per open thread
 clause9_state=""        # ok | unreadable | truncated
-clause9_marks=""        # `url\tmark` per open thread: its last resolve-threads.sh marker (Q<n>, declined) by the PR author, or -
-clause9_declined=""     # the first-comment URL of each resolved thread whose last marker is `declined`
+clause9_marks=""        # `resolved\turl\tmark` per thread from its last 20 replies: lib/thread-mark.jq's thread_mark if resolved, else open_mark
 clause9_cause=""        # why a truncated read stopped, e.g. `205 review threads, 100 read (page 2 unreadable)`
 CLAUSE9_PAGES=10
 
@@ -990,20 +989,11 @@ check_clause9() {
           ((.comments.nodes[0].body // "") | split("\n") | map(select(length>0))[0] // "")
         ] | @tsv' 2>/dev/null)" || { clause9_state="unreadable"; return; }
 
-  clause9_marks="$(printf '%s' "$json" | jq -r --arg a "$(norm "$pr_author")" '
-      .data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false)
-      | [ ((.comments.nodes[0].url // "") | if . == "" then "-" else . end),
-          ([.marks.nodes[]? | select((.author.login // "" | ascii_downcase | sub("\\[bot\\]$"; "") | sub("^app/"; "")) == ($a | ascii_downcase))
-            | .body // "" | gsub("\r"; "") | split("\n")[]
-            | capture("^<!-- loopd-thread: (?<m>Q[0-9]+|declined) -->$").m] | last // "-") ] | @tsv' 2>/dev/null)" \
-    || { clause9_state="unreadable"; return; }
-
-  clause9_declined="$(printf '%s' "$json" | jq -r --arg a "$(norm "$pr_author")" '
-      .data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == true)
-      | select([.marks.nodes[]? | select((.author.login // "" | ascii_downcase | sub("\\[bot\\]$"; "") | sub("^app/"; "")) == ($a | ascii_downcase))
-            | .body // "" | gsub("\r"; "") | split("\n")[]
-          | capture("^<!-- loopd-thread: (?<m>Q[0-9]+|declined) -->$").m] | last == "declined")
-      | .comments.nodes[0].url // empty' 2>/dev/null)" || { clause9_state="unreadable"; return; }
+  local mjq; mjq="$(cat "$RC_DIR/lib/thread-mark.jq" 2>/dev/null)" && [ -n "$mjq" ] || { clause9_state="unreadable"; return; }
+  clause9_marks="$(printf '%s' "$json" | jq -r --arg a "$(norm "$pr_author")" "$mjq"'
+      .data.repository.pullRequest.reviewThreads.nodes[]
+      | [ (.isResolved | tostring), ((.comments.nodes[0].url // "") | if . == "" then "-" else . end),
+          (.isResolved as $r | .marks.nodes | if $r then thread_mark($a) else open_mark($a) end) ] | @tsv' 2>/dev/null)" || { clause9_state="unreadable"; return; }
 
   total="$(printf '%s' "$json" | jq -r '
       .data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage' 2>/dev/null)" || total=""
@@ -1063,7 +1053,7 @@ refuse_clause9() { # <the clearance message that is being withheld>
   echo "refuse: PR $pr WAS reviewed at head $head_sha (${1#ok: }) — but $AB_SCHEMA clause 9" >&2
   echo "        refuses it: the reviewer's own thread(s) below are still unresolved, so a" >&2
   echo "        finding it raised has not been answered. DO NOT REQUEST ANOTHER REVIEW;" >&2
-  echo "        you already have one. Answer or fix each thread, resolve it, and push." >&2
+  echo "        you already have one. Fix or answer each thread, push, then resolve it (resolve-threads.sh)." >&2
   list_clause9
   exit 6
 }
@@ -1186,9 +1176,9 @@ if [ -n "$threads_mode" ]; then
     echo "threads: $n"
     printf '%s' "$clause9_threads" | while IFS="$(printf '\t')" read -r p_ l_ who url_ first_; do
       [ -n "$p_" ] || continue
-      echo "thread: $url_ $(printf '%s\n' "$clause9_marks" | awk -F '\t' -v u="$url_" '$1 == u { print $2; exit }' | grep . || echo -)"
+      echo "thread: $url_ $(printf '%s\n' "$clause9_marks" | awk -F '\t' -v u="$url_" '$1 == "false" && $2 == u { print $3; exit }' | grep . || echo -)"
     done
-    printf '%s\n' "$clause9_declined" | sed -n 's/^./declined: &/p'
+    printf '%s\n' "$clause9_marks" | awk -F '\t' '$1 == "true" && $3 == "declined" && $2 != "-" { print "declined: " $2 }'
     [ "$n" -eq 0 ] && exit 0
     echo "refuse: $n unresolved review thread(s) not by the PR author on PR $pr at $head_sha:" >&2
     list_clause9; exit 6

@@ -800,6 +800,10 @@ ok "--held base-open: one held row that waits for the lower PR, the branch names
 bash "$SH" --instance "$N" --held "$NT=base-not-default $NU" --note "$NT=$BN" >/dev/null 2>&1
 ok "--held base-not-default: one held row saying retarget and rebase first, the branch names under it" \
    "$(nrow "⏸ **held**")/$(nrow "$NU merge held: base is not the default branch — retarget and rebase first")/$(grep -cxF "  > $BN" "$N/$AB_AWAITING" | tr -d ' ')/$(nrow '🔀')" 1/1/1/0
+TW="https://example.invalid/t declined; waits on its reviewer to resolve it or reply"
+bash "$SH" --instance "$N" --held "$NT=threads-waiting $NU" --note "$NT=$TW" >/dev/null 2>&1
+ok "--held threads-waiting: one held row saying every open thread waits on a person, each thread under it" \
+   "$(nrow "⏸ **held**")/$(nrow "$NU merge held: every open review thread waits on a person")/$(grep -cxF "  > $TW" "$N/$AB_AWAITING" | tr -d ' ')/$(nrow '🔀')" 1/1/1/0
 bash "$SH" --instance "$N" --merge "$NT=$NL · head $NH" --held "$NT=base-open $NU" --note "$NT=$BO" >/dev/null 2>&1
 ok "one task, a mergeable lower PR and a stacked upper PR: the merge row wins" "$(nrow '🔀 **merge**')/$(nrow "· $NL · head $NH")/$(nrow "⏸ **held**")" 1/1/0
 ok "…the base hold rides under it as a note, above the branch names" \

@@ -6,7 +6,7 @@
 #   Usage: build-awaiting.sh [--instance DIR] [--out FILE]
 #                            [--trailer <task-path>=<sentence>]...
 #                            [--merge   <task-path>=<pr markdown link>]...
-#                            [--held    <task-path>=<session-live|hand-off|session-unknown|review-unread|review-missing|base-open|base-not-default> <pr markdown link>]...
+#                            [--held    <task-path>=<session-live|hand-off|session-unknown|review-unread|review-missing|base-open|base-not-default|threads-waiting> <pr markdown link>]...
 #                            [--note    <task-path>=<one line under that task's merge or held row>]...
 #                            [--facts   <task-path>=<verified-facts.sh verdict>]...
 #                            [--carry [--touched <task-path or project.md>]... [--drop-merged <task-path>]...]
@@ -134,7 +134,7 @@ while [ $# -gt 0 ]; do
                 case "$2" in *=*) ;; *) usage ;; esac
                 merge_paths+=("${2%%=*}");   merge_links+=("${2#*=}");   row_paths+=("${2%%=*}"); row_vals+=("merge ${2#*=}"); shift 2 ;;
     --held)     [ $# -ge 2 ] || usage
-                case "${2#*=}" in session-live\ ?*|hand-off\ ?*|session-unknown\ ?*|review-unread\ ?*|review-missing\ ?*|base-open\ ?*|base-not-default\ ?*) ;; *) usage ;; esac
+                case "${2#*=}" in session-live\ ?*|hand-off\ ?*|session-unknown\ ?*|review-unread\ ?*|review-missing\ ?*|base-open\ ?*|base-not-default\ ?*|threads-waiting\ ?*) ;; *) usage ;; esac
                 hold_paths+=("${2%%=*}");    hold_vals+=("${2#*=}");     row_paths+=("${2%%=*}"); row_vals+=("held ${2#*=}"); shift 2 ;;
     --note)     [ $# -ge 2 ] || usage
                 case "$2" in *=?*) ;; *) usage ;; esac
@@ -494,6 +494,7 @@ held_why() { # <held kind> -> sets why, and cur_opt for a session hold
     review-missing) why="a required review is missing (class out-of-band) — the note names the reviewer" ;;
     base-open) why="stack in progress — waits for the lower PR" ;;
     base-not-default) why="base is not the default branch — retarget and rebase first" ;;
+    threads-waiting) why="every open review thread waits on a person — the notes name each: an open Q<n>, or a declined finding its reviewer resolves or answers" ;;
     *) why="$WHY_UNKNOWN"; cur_opt=2 ;;
   esac
 }

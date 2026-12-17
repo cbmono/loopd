@@ -16,9 +16,9 @@ ok() { # <name> <actual> <expected>
 }
 
 S="$TMP/scripts"; FIX="$TMP/fix"; B="$TMP/bundle"; mkdir -p "$S" "$FIX" "$TMP/bin" "$B"
-cp "$REPO/plugin/scripts/resolve-threads.sh" "$S/"
+cp "$REPO/plugin/scripts/resolve-threads.sh" "$S/"; mkdir -p "$S/lib"; cp "$REPO/plugin/scripts/lib/thread-mark.jq" "$S/lib/"
 printf '#!/usr/bin/env bash\necho "— example-user-007-dev"\n' > "$S/role-signature.sh"
-printf '#!/usr/bin/env bash\ncat "%s/reviewer" 2>/dev/null || printf "coderabbit\\tcoderabbitai\\t@coderabbitai review\\n"\n' "$FIX" > "$S/resolve-reviewer.sh"
+printf '#!/usr/bin/env bash\n[ "$3" = --required ] || exit 9\n[ ! -f "%s/required_fail" ] || exit 2\ncat "%s/required" 2>/dev/null || exit 1\n' "$FIX" "$FIX" > "$S/resolve-reviewer.sh"
 printf '{}\n' > "$B/instance.config.json"
 H=1111111111111111111111111111111111111111; F=2222222; G=3333333
 cat > "$TMP/bin/gh" <<EOF
@@ -35,20 +35,24 @@ case "\$2" in
       *resolveReviewThread*) echo "resolve \$t" >> "\$FIX/log"; [ ! -f "\$FIX/fail_\$t" ] || exit 1
         echo '{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}' | out ;;
       *addPullRequestReviewThreadReply*) echo "reply \$t" >> "\$FIX/log"
+        [ ! -f "\$FIX/failreply_\$t" ] || exit 1
         echo '{"data":{"addPullRequestReviewThreadReply":{"comment":{"id":"C1"}}}}' | out ;;
       *reviewThreads*) [ -f "\$FIX/threads" ] || exit 1; cat "\$FIX/threads" ;;
       *) exit 1 ;;
     esac ;;
-  */compare/*) b="\${2##*/compare/}"; f="\$FIX/compare_\${b%%...*}"; [ -f "\$f" ] || exit 1; jq -n --arg s "\$(cat "\$f")" '{status:\$s}' | out ;;
+  */compare/*) b="\${2##*/compare/}"; f="\$FIX/compare_\${b%%...*}"
+    [ -f "\$f" ] || { echo '{"message":"Not Found","status":"404"}'; exit 1; }
+    [ "\$(cat "\$f")" != unreadable ] || exit 1
+    jq -n --arg s "\$(cat "\$f")" '{status:\$s}' | out ;;
   *) exit 1 ;;
 esac
 EOF
 chmod +x "$S"/*.sh "$TMP/bin/gh"
 export PATH="$TMP/bin:$PATH"
 
-thread() { # <id> <resolved> <login> <typename> [marker reply body]
-  jq -cn --arg i "$1" --argjson r "$2" --arg l "$3" --arg k "$4" --arg m "${5:-}" '{id:$i, isResolved:$r,
-    comments:{totalCount:(if $m == "" then 1 else 2 end), nodes:([{url:("https://example.invalid/t/" + $i), body:"look",
+thread() { # <id> <resolved> <login> <typename> [marker reply body] [comment total]
+  jq -cn --arg i "$1" --argjson r "$2" --arg l "$3" --arg k "$4" --arg m "${5:-}" --arg c "${6:-}" '{id:$i, isResolved:$r,
+    comments:{totalCount:(if $c != "" then ($c | tonumber) elif $m == "" then 1 else 2 end), nodes:([{url:("https://example.invalid/t/" + $i), body:"look",
       author:{__typename:$k, login:$l}}] + (if $m == "" then [] else [{url:("https://example.invalid/r/" + $i), body:$m,
       author:{__typename:"User", login:"dev"}}] end))}}'
 }
@@ -85,9 +89,19 @@ echo "== declined: a bot's resolves, a human's or a required login's stays open 
 threads "$(thread T4 false coderabbitai Bot)" "$(thread T5 false example-user-008 User)" "$(thread T6 false klaus[bot] Bot)"
 ok "answered on a bot thread -> reply, resolve, resolved declined" "$(run "$U/T4 answered out of scope\n")/$(log)" "resolved $U/T4 declined"$'\n'"rc=0/reply T4 resolve T4"
 ok "answered on a human thread -> reply, left-open declined" "$(run "$U/T5 answered out of scope\n")/$(log)" "left-open $U/T5 declined"$'\n'"rc=0/reply T5"
-printf 'required\tklaus\t-\n' > "$FIX/reviewer"
+printf 'klaus\n' > "$FIX/required"
 ok "answered on a requiredReviewers bot's thread -> left-open declined" "$(run "$U/T6 answered no\n")/$(log)" "left-open $U/T6 declined"$'\n'"rc=0/reply T6"
-rm -f "$FIX/reviewer"
+rm -f "$FIX/required"
+
+echo "== a rerun, a pushback, a fix after a decline, an unpushed fix =="
+threads "$(thread T5 false example-user-008 User $'Out of scope.\n<!-- loopd-thread: declined -->')"
+ok "answered again, the decline still the newest reply -> no second reply" "$(run "$U/T5 answered out of scope\n")/$(log)" "left-open $U/T5 declined"$'\n'"rc=0/none"
+threads "$(thread T5 false example-user-008 User $'Out of scope.\n<!-- loopd-thread: declined -->' | jq -c '.comments.nodes += [{url:"https://example.invalid/r2/T5", body:"I disagree", author:{__typename:"User", login:"example-user-008"}}] | .comments.totalCount = 3')"
+ok "…the reviewer pushed back -> the new reason is posted" "$(run "$U/T5 answered still out of scope\n")/$(log)" "left-open $U/T5 declined"$'\n'"rc=0/reply T5"
+threads "$(thread T4 false coderabbitai Bot $'Out of scope.\n<!-- loopd-thread: declined -->')"
+ok "fixed after a decline -> a fixed marker reply, then resolved" "$(run "$U/T4 fixed $F\n")/$(log)" "resolved $U/T4"$'\n'"rc=0/reply T4 resolve T4"
+threads "$(thread T4 false coderabbitai Bot)"
+ok "a fix sha never pushed (compare 404) -> left-open fix-not-on-head" "$(run "$U/T4 fixed 4444444\n$U/T4 fixed $F\n")/$(log)" "left-open $U/T4 fix-not-on-head"$'\n'"resolved $U/T4"$'\n'"rc=1/resolve T4"
 
 echo "== unknown is never resolved =="
 threads "$(thread T1 false coderabbitai Bot)" "$(thread T7 false coderabbitai Bot)" "$(thread T8 false coderabbitai Bot)"
@@ -101,7 +115,17 @@ threads 101 "$(thread T1 false coderabbitai Bot)"
 ok "over 100 threads -> exit 2" "$(run "$U/T1 fixed $F\n")/$(log)" "rc=2/none"
 threads "$(thread T1 false coderabbitai Bot)"
 ok "a malformed line -> exit 2 before any write" "$(run "$U/T1 fixed $F\n$U/T1 maybe\n")/$(log)" "rc=2/none"
-ok "answered with no --role -> exit 2" "$(printf '%s\n' "$U/T1 answered x" | "$S/resolve-threads.sh" 42 --repo acme/widgets --head "$H" --instance "$B" >/dev/null 2>&1; echo $?)" 2
+ok "no --role -> exit 2" "$(printf '%s\n' "$U/T1 fixed $F" | "$S/resolve-threads.sh" 42 --repo acme/widgets --head "$H" --instance "$B" >/dev/null 2>&1; echo $?)" 2
+echo unreadable > "$FIX/compare_5555555"
+ok "an unreadable compare -> exit 2, no mutation" "$(run "$U/T1 fixed 5555555\n")/$(log)" "rc=2/none"
+touch "$FIX/failreply_T1"
+ok "a failed reply -> exit 2" "$(run "$U/T1 human Q4\n")/$(log)" "rc=2/reply T1"
+rm -f "$FIX/failreply_T1"
+threads "$(thread T1 false coderabbitai Bot "" 101)"
+ok "a thread with over 100 comments -> exit 2" "$(run "$U/T1 fixed $F\n")/$(log)" "rc=2/none"
+threads "$(thread T4 false coderabbitai Bot)"; touch "$FIX/required_fail"
+ok "requiredReviewers unreadable -> exit 2 before the decline reply" "$(run "$U/T4 answered no\n")/$(log)" "rc=2/none"
+rm -f "$FIX/required_fail"
 
 echo "== --audit reads review-next.sh's thread record =="
 R="$B/.loopd/.pr-cache"; mkdir -p "$R"

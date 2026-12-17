@@ -45,89 +45,86 @@ if [ -n "$audit" ]; then
   exit 0
 fi
 
-LINES=(); posts=""
+LINES=()
 while IFS= read -r l || [ -n "$l" ]; do
   [ -n "${l//[[:space:]]/}" ] || continue
   read -r u v a <<<"$l"
   case "$v" in
     fixed) [[ "$a" =~ ^[0-9a-f]{7,40}$ ]] || usage ;;
-    answered) [ -n "$a" ] || usage; posts=yes ;;
-    human) [[ "$a" =~ ^Q[0-9]+$ ]] || usage; posts=yes ;;
+    answered) [ -n "$a" ] || usage ;;
+    human) [[ "$a" =~ ^Q[0-9]+$ ]] || usage ;;
     *) usage ;;
   esac
   [[ "$u" =~ ^https://[^[:space:]]+$ ]] || usage
   LINES+=("$l")
 done
-[ "${#LINES[@]}" -gt 0 ] || usage
-sig=""
-if [ -n "$posts" ]; then
-  [ -n "$role" ] || usage
-  sig="$("$HERE/role-signature.sh" "$role" --instance "$inst" 2>/dev/null)" && [ -n "$sig" ] || unknown "role-signature.sh could not sign as $role"
-fi
+[ "${#LINES[@]}" -gt 0 ] && [ -n "$role" ] || usage
+sig="$("$HERE/role-signature.sh" "$role" --instance "$inst" 2>/dev/null)" && [ -n "$sig" ] || unknown "role-signature.sh could not sign as $role"
+mjq="$(cat "$HERE/lib/thread-mark.jq" 2>/dev/null)" && [ -n "$mjq" ] || unknown "lib/thread-mark.jq is unreadable"
 
 json="$(gh api graphql -F owner="${nwo%%/*}" -F name="${nwo##*/}" -F number="$pr" -f query='query($owner:String!,$name:String!,$number:Int!){
   repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid author{login}
     reviewThreads(first:100){totalCount nodes{id isResolved
       comments(first:100){totalCount nodes{url body author{__typename login}}}}}}}}' 2>/dev/null)" \
   || unknown "the review threads of $nwo#$pr are unreadable"
-T="$(printf '%s' "$json" | jq -r --arg h "$head" '.data.repository.pullRequest
+T="$(printf '%s' "$json" | jq -r --arg h "$head" "$mjq"'
+  .data.repository.pullRequest
   | if .headRefOid != $h then error("moved") elif .reviewThreads.totalCount > 100 then error("over") else . end
-  | (.author.login // "" | ascii_downcase) as $a | .reviewThreads.nodes[]
+  | thread_login as $a | .reviewThreads.nodes[]
   | [ .id, (.isResolved | tostring),
       (if .comments.totalCount > 100 then "unread"
        elif (.comments.nodes[0].author.__typename // "") == "Bot" or ((.comments.nodes[0].author.login // "") | test("\\[bot\\]$")) then "bot"
        else "user" end),
-      (.comments.nodes[0].author.login // "-" | ascii_downcase | sub("\\[bot\\]$"; "")),
-      ([.comments.nodes[] | select((.author.login // "" | ascii_downcase) == $a) | .body // "" | gsub("\r"; "") | split("\n")[]
-        | capture("^<!-- loopd-thread: (?<m>Q[0-9]+|declined) -->$").m] | join(",") | if . == "" then "-" else . end),
+      (.comments.nodes[0] | thread_login | if . == "" then "-" else . end),
+      (.comments.nodes | thread_mark($a)), (.comments.nodes | newest_mark($a)),
       ([.comments.nodes[].url] | join(" ")) ] | @tsv' 2>/dev/null)" \
   || unknown "the review threads of $nwo#$pr are over 100, unreadable, or its head moved from $head"
 
 REQ=""
 required() { # 0 when <login> is a requiredReviewers login of the repo
-  [ -n "$REQ" ] || REQ="$(bash "$HERE/resolve-reviewer.sh" --instance "$inst" "$nwo" 2>/dev/null | awk -F '\t' '$1 == "required" { print tolower($2) }')" \
-    || unknown "the requiredReviewers of $nwo are unreadable"
-  REQ="${REQ:-none}"; printf '%s\n' "$REQ" | grep -qx "$1"
+  if [ -z "$REQ" ]; then
+    REQ="$(bash "$HERE/resolve-reviewer.sh" --instance "$inst" --required "$nwo" 2>/dev/null)"
+    case $? in 0) REQ="$(printf '%s\n' $REQ | tr '[:upper:]' '[:lower:]')" ;; 1) REQ="-" ;; *) unknown "the requiredReviewers of $nwo are unreadable" ;; esac
+  fi
+  printf '%s\n' "$REQ" | grep -qx "$1"
 }
 reply() { # <thread id> <marker value> <text>
   local b; b="$(printf '%s\n%s\n%s' "$3" "$sig" "$(printf "$MARK" "$2")")"
   [ -n "$(gh api graphql -F t="$1" -f b="$b" -f query='mutation($t:ID!,$b:String!){
       addPullRequestReviewThreadReply(input:{pullRequestReviewThreadId:$t,body:$b}){comment{id}}}' \
-      --jq '.data.addPullRequestReviewThreadReply.comment.id // empty' 2>/dev/null)" ]
+      --jq '.data.addPullRequestReviewThreadReply.comment.id // empty' 2>/dev/null)" ] || unknown "the reply on $u could not be posted"
 }
 resolve() { # <thread id>
   [ "$(gh api graphql -F t="$1" -f query='mutation($t:ID!){resolveReviewThread(input:{threadId:$t}){thread{isResolved}}}' \
-      --jq '.data.resolveReviewThread.thread.isResolved' 2>/dev/null)" = true ]
+      --jq '.data.resolveReviewThread.thread.isResolved' 2>/dev/null)" = true ] || unknown "resolveReviewThread failed on $u"
+}
+on_head() { # <sha> — 0 on the head, 1 not (an unpushed sha is a 404), else unknown
+  local out st; out="$(gh api "/repos/$nwo/compare/$1...$head" 2>/dev/null)"
+  st="$(printf '%s' "$out" | jq -r 'if (.status | type) == "string" and (.message | not) then .status
+    elif .message == "Not Found" then "missing" else "" end' 2>/dev/null)"
+  case "$st" in ahead|identical) return 0 ;; behind|diverged|missing) return 1 ;; esac
+  unknown "compare $1...$head is unreadable"
 }
 
 rc=0
 for l in "${LINES[@]}"; do
   read -r u v a <<<"$l"
-  row="$(printf '%s\n' "$T" | awk -F '\t' -v u="$u" '{ n = split($6, w, " "); for (i = 1; i <= n; i++) if (w[i] == u) { print; exit } }')"
+  row="$(printf '%s\n' "$T" | awk -F '\t' -v u="$u" '{ n = split($7, w, " "); for (i = 1; i <= n; i++) if (w[i] == u) { print; exit } }')"
   [ -n "$row" ] || { echo "left-open $u not-found"; rc=1; continue; }
-  IFS=$'\t' read -r id done who login marks _ <<<"$row"
+  IFS=$'\t' read -r id done who login mark newest _ <<<"$row"
   [ "$who" != unread ] || unknown "thread $u has over 100 comments"
-  case "$v" in
-    fixed)
-      if [ "$done" != true ]; then
-        st="$(gh api "/repos/$nwo/compare/$a...$head" --jq '.status' 2>/dev/null)" || unknown "compare $a...$head is unreadable"
-        case "$st" in ahead|identical) ;; behind|diverged) echo "left-open $u fix-not-on-head"; rc=1; continue ;;
-          *) unknown "compare $a...$head answered '$st'" ;; esac
-        resolve "$id" || unknown "resolveReviewThread failed on $u"
-      fi
-      echo "resolved $u" ;;
-    answered)
-      case ",$marks," in *,declined,*) ;; *)
-        [ "$done" = true ] || reply "$id" declined "$a" || unknown "the reply on $u could not be posted" ;; esac
-      if [ "$done" = true ]; then echo "resolved $u declined"
-      elif [ "$who" = bot ] && ! required "$login"; then
-        resolve "$id" || unknown "resolveReviewThread failed on $u"; echo "resolved $u declined"
-      else echo "left-open $u declined"; fi ;;
-    human)
-      [ "$done" != true ] || { echo "resolved $u"; continue; }
-      case ",$marks," in *,"$a",*) ;; *)
-        reply "$id" "$a" "Left open for the owner: $a in the task's open questions." \
-          || unknown "the reply on $u could not be posted" ;; esac
+  case "$v:$done" in
+    *:true) case "$v" in answered) echo "resolved $u declined" ;; *) echo "resolved $u" ;; esac ;;
+    fixed:*)
+      on_head "$a" || { echo "left-open $u fix-not-on-head"; rc=1; continue; }
+      [ "$mark" = - ] || [ "$mark" = fixed ] || reply "$id" fixed "Fixed in $a."
+      resolve "$id"; echo "resolved $u" ;;
+    answered:*)
+      close=""; [ "$who" != bot ] || required "$login" || close=yes
+      [ "$newest" = declined ] || reply "$id" declined "$a"
+      if [ -n "$close" ]; then resolve "$id"; echo "resolved $u declined"; else echo "left-open $u declined"; fi ;;
+    human:*)
+      [ "$mark" = "$a" ] || reply "$id" "$a" "Left open for the owner: $a in the task's open questions."
       echo "left-open $u $a" ;;
   esac
 done

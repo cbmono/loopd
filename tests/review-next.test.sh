@@ -118,6 +118,9 @@ ok "…exit 6 with every thread question-backed -> hold" "$(d rc=6 $base thr=1 t
 ok "…a QA FAIL at the head is not a thread round -> implementer round" \
    "$(d rc=1 class=declined crr=1 qar=2 crd=0 qad=1 qlast=fail qhead=yes thr=1 thq=1)" implementer-round
 ok "a thq that is not a number -> hold" "$(d rc=0 $base thr=1 thq=x)" hold
+ok "…exit 6 with a QA FAIL at the head -> implementer round, the fix is not hidden" "$(d rc=6 crr=1 qar=2 crd=0 qad=1 qlast=fail qhead=yes thr=1 thq=1)" implementer-round
+ok "…a required login's changes at the head -> implementer round" "$(d rc=0 rk=required rq=example-user-008:changes $base thr=1 thq=1)" implementer-round
+ok "…a required login's open threads, all waiting -> hold" "$(d rc=0 rk=required rq=example-user-008:threads $base thr=1 thq=1)" hold
 
 echo "== unknown input holds =="
 ok "no rc -> hold"            "$(d crr=1 qar=1 crd=0 qad=0)" hold
@@ -541,6 +544,12 @@ ok "…--merge-row prints build-awaiting.sh's arguments, one per line" "$(mrow |
 threads "$("$REAL_JQ" -c '.marks = {nodes:[{body:"Out of scope.\n<!-- loopd-thread: declined -->", author:{login:"dev"}}]}' <<<"$(thread coderabbitai true)")"
 ok "…a thread resolved as declined rides it as a --note" "$(mrow | tr '\n' ' ')" \
    "--merge projects/p/tasks/task-001-x.md=[widgets#42](https://github.com/acme/widgets/pull/42) · head $H --note projects/p/tasks/task-001-x.md=declined, resolved without a fix: https://example.invalid/t rc=0 "
+threads "$("$REAL_JQ" -c '.marks = {nodes:[{body:"Out of scope.\n<!-- loopd-thread: declined -->", author:{login:"dev"}}]}' <<<"$(thread example-user-007 false)")"
+ok "…an open thread waiting after a decline -> a threads-waiting held row, the thread as its note" "$(mrow | tr '\n' ' ')" \
+   "--held projects/p/tasks/task-001-x.md=threads-waiting [widgets#42](https://github.com/acme/widgets/pull/42) --note projects/p/tasks/task-001-x.md=https://example.invalid/t declined; waits on its reviewer to resolve it or reply rc=1 "
+threads "$("$REAL_JQ" -c '.marks = {nodes:[{body:"Out of scope.\n<!-- loopd-thread: declined -->", author:{login:"dev"}}, {body:"Fixed in abc.\n<!-- loopd-thread: fixed -->", author:{login:"dev"}}]}' <<<"$(thread coderabbitai true)")"
+ok "…declined, then fixed -> no declined note" "$(mrow | tr '\n' ' ')" \
+   "--merge projects/p/tasks/task-001-x.md=[widgets#42](https://github.com/acme/widgets/pull/42) · head $H rc=0 "
 threads
 
 echo "== --head: a 7-39 hex prefix of the PR's head is that head; anything else not 40 hex is unknown =="
@@ -623,8 +632,16 @@ ok "the one open thread waits on Q1, open in --record -> hold" "$("$SCRIPT" 42 -
 ok "…the thread record keeps its mark for --audit" "$(tail -n 1 "$B/.loopd/.pr-cache/threads_acme_widgets_42.txt")" "thread: https://example.invalid/t Q1"
 threads "$("$REAL_JQ" -c '.marks = {nodes:[{body:"<!-- loopd-thread: Q1 -->", author:{login:"example-user-008"}}]}' <<<"$(thread example-user-007 false)")"
 ok "…a marker by anyone but the PR author counts for nothing" "$("$SCRIPT" 42 --repo acme/widgets --record "$TQ" 2>/dev/null)" implementer-round
+threads "$("$REAL_JQ" -c '.marks = {nodes:[{body:"Left open.\n<!-- loopd-thread: Q1 -->", author:{login:"dev"}}]}' <<<"$(thread example-user-007 false)")"
+printf -- '---\nopen_questions: ["Q1: which way?"]\n---\n' > "$TQ"
+ok "…a flow-list open_questions holds the same way" "$("$SCRIPT" 42 --repo acme/widgets --record "$TQ" 2>/dev/null)" hold
 printf -- '---\nopen_questions:\n  - "Q1: which way? --- left"\n---\n' > "$TQ"
 ok "…Q1 answered -> implementer round" "$("$SCRIPT" 42 --repo acme/widgets --record "$TQ" 2>/dev/null)" implementer-round
+threads "$("$REAL_JQ" -c '.marks = {nodes:[{body:"Out of scope.\n<!-- loopd-thread: declined -->", author:{login:"dev"}}]}' <<<"$(thread example-user-007 false)")"
+ok "a human thread left open as declined -> hold, no implementer round" "$(live)" hold
+ok "…the thread record marks it declined" "$(tail -n 1 "$B/.loopd/.pr-cache/threads_acme_widgets_42.txt")" "thread: https://example.invalid/t declined"
+threads "$("$REAL_JQ" -c '.marks = {nodes:[{body:"Out of scope.\n<!-- loopd-thread: declined -->", author:{login:"dev"}}, {body:"Please reconsider", author:{login:"example-user-007"}}]}' <<<"$(thread example-user-007 false)")"
+ok "…the reviewer replied after the decline -> implementer round" "$(live)" implementer-round
 threads true "$(thread example-user-007 true)"
 ok "over 100 threads, none open on page 1 -> unknown, hold" "$(live)" hold
 ok "…--threads exits 2" "$("$RCS" 42 --repo acme/widgets --threads >/dev/null 2>&1; echo $?)" 2
