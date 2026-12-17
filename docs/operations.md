@@ -488,7 +488,7 @@ same body and publishes it as a **private artifact** at a URL that does not chan
 runs ([below](#opening-the-board-laptop-phone-published-live)).
 
 Each `/loopd:dispatch` tick refreshes the snapshot at the end of the tick, so on a looping
-instance you never run the writer by hand — and unless `board` is `false`, the same tick
+instance you never run the writer by hand — and while the board is on, the same tick
 re-renders the local page and reports its path ([below](#rendering-it-from-each-tick)).
 
 ### The server starts with the session
@@ -1100,8 +1100,8 @@ and ends the pass on it.
   `boardInstances` absent or empty ⇒ just this instance.
 - **The board page is re-rendered by the tick to a local file** with
   `build-board.sh --standalone`, which resolves `AB_BOARD_DIR` itself (today
-  `.loopd/.board-live/board.html`), so never pass `--out`. `board: false` ⇒ no render and no
-  mention. **No tick commits a board page**: the tracked `/board.html` made the path
+  `.loopd/.board-live/board.html`), so never pass `--out`. The board off (no snapshot, or a leftover
+  `board: false`) ⇒ no render and no mention. **No tick commits a board page**: the tracked `/board.html` made the path
   contended on every tick. `/loopd:board serve` serves the local file.
 - **The `COST:` footer is one form, `agent-usage.sh fmt`**, which owns it; it carries no
   model name because the transcript's numbers carry none. `tokens` is fresh input + cache
@@ -2398,11 +2398,12 @@ Six properties, and the first is the one to remember:
    snapshot, or a leftover `board: false` in the tracked `instance.config.json`, ⇒ the tick
    renders nothing and says nothing; otherwise it renders and reports the path. Every
    reader asks `plugin/scripts/lib/board-switch.sh`, never the local override file.
-   (The off switch is a **config key**, not a deletable file under `plugin/` — which is
+   (The switch is a gitignored file in the bundle, never one under `plugin/` — which is
    the caveat
    [conventions.md invariant 4](conventions.md#4-a-capability-some-deployments-must-not-have-should-be-one-deletable-file)
-   ends on: machinery is re-linked unconditionally, so a file-shaped switch gets switched
-   back on by the next `/loopd:init`.)
+   ends on: machinery is re-linked unconditionally, so a switch there gets switched back on
+   by the next `/loopd:init`. A stamp recreates `SNAPSHOT.json` on a clone's first stamp
+   only, so deleting it stays off.)
 2. **The path is the one the watcher and the server already use.** `.loopd/.board-live/board.html`
    is `watch-board.sh`'s default output, what `board-serve.sh` serves, and gitignored by
    `/loopd:init`, so the tick, the watcher and the server keep **one** board rather than
@@ -2558,4 +2559,4 @@ share of the artifact — a list you granted by hand.
 
 **A bundle that still tracks `board.html`:** the next `/loopd:init` prints `drop  board.html —
 removed and STAGED; commit it`, and the page lives under `.loopd/.board-live/` from then on.
-`board: false` means it is never rendered at all.
+With the board off it is never rendered at all.

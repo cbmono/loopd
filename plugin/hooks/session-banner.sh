@@ -1279,9 +1279,9 @@ fi
 # THE BOARD SWITCH IS scripts/lib/board-switch.sh, the one reader the stamp and every tick use:
 # SNAPSHOT.json present, and no leftover `"board": false` in the TRACKED config (never a
 # per-machine override, so one switch cannot become two that disagree).
-board_on=0
+show_board=0
 if [ -r "$bin/lib/board-switch.sh" ] && . "$bin/lib/board-switch.sh" && board_on "$root"; then
-  board_on=1
+  show_board=1
 fi
 page="$root/$AB_BOARD_DIR/board.html"
 # THE BOARD SECTION'S LABEL COLUMN, in characters, so its rows are a table rather than a
@@ -1293,7 +1293,7 @@ BOARD_LW=8
 # direction: a banner may never send a human to a port nothing is listening on.
 bsess="${self%/*}/board-session.sh"
 _started=""
-if [ "$SESSION" -eq 1 ] && [ "$board_on" -eq 1 ]; then
+if [ "$SESSION" -eq 1 ] && [ "$show_board" -eq 1 ]; then
   _started="$(bash "$bsess" start 2>/dev/null 3>&-)"
 fi
 serve_url=""
@@ -1303,7 +1303,7 @@ if [ -f "$root/$AB_BOARD_DIR/.serve" ]; then
 fi
 # WHY NOTHING SERVES, so the Run row never advises a command that cannot work.
 run_row="/${PLUGIN_NAME}:board serve for a live URL"
-if [ -z "$serve_url" ] && [ "$board_on" -eq 1 ] && bash "$bsess" enabled </dev/null 2>/dev/null; then
+if [ -z "$serve_url" ] && [ "$show_board" -eq 1 ] && bash "$bsess" enabled </dev/null 2>/dev/null; then
   if ! command -v python3 >/dev/null 2>&1; then
     run_row="no live URL: python3 is not on PATH"
   else
@@ -1333,7 +1333,7 @@ help_row="/${PLUGIN_NAME}:board --help to see the options"
 # other direction, and `board: false` is not a state anybody needs reminding of. The switch
 # read above is the only thing that reaches this decision — the presence of a stale
 # `$AB_BOARD_DIR` on a disabled instance may not resurrect the section, which is what the
-# `board_on` test being FIRST and OUTERMOST says.
+# `show_board` test being FIRST and OUTERMOST says.
 #
 # WHETHER THE LINK ACTUALLY PRINTED, for §6 to point at: only the first row may be called
 # "the board above". The second row has no board to see, so the count line must route the
@@ -1362,7 +1362,7 @@ help_row="/${PLUGIN_NAME}:board --help to see the options"
 # interpreter error at every session start is worse than one that omits a row, and the
 # `file://` row below is unaffected — it reads the filesystem, not the config.
 art=""
-if [ "$board_on" -eq 1 ]; then
+if [ "$show_board" -eq 1 ]; then
   _art_leaf="$(leaf boardArtifactUrl)"
   if [ -n "$_art_leaf" ] && [ "$(leaf_source "$_art_leaf")" = "local" ]; then
     art="$(leaf_value "$_art_leaf")"
@@ -1373,7 +1373,7 @@ if [ "$board_on" -eq 1 ]; then
 fi
 
 board_shown=0
-if [ "$board_on" -eq 1 ]; then
+if [ "$show_board" -eq 1 ]; then
   echo
   if [ -n "$art" ]; then
     # THE PUBLISHED PAGE IS THE HEADLINE ROW when there is one: it is the only route that
