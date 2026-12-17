@@ -1364,14 +1364,15 @@ unedited `tick-delta.test.sh` pins guard (D387).
 **Following the base** is `stacked.sh follow`, run before `review-next.sh` on an opted-in task
 only. A moved base head is a `rebase-pr.sh --onto` with an explicit lease, past the last base
 head `follow` saw (`.loopd/.tick-cost/stacked-base`, keyed by branch), so a rewritten base is not
-replayed; a base head still inside ours is current only while the last head seen is inside it,
+replayed, and only while that head is still inside ours, so a stack someone else moved is never
+replayed twice; a base head inside ours is current only while the last head seen is inside it,
 so a base force-pushed back to drop a commit drops it here too. A PR comment says so when a
 person reviewed it. A merged base is replayed once, `--upstream` its
-head: the PR is retargeted to the default branch before the push, so CI runs there at a new
+head (the last head seen when a rewrite merged unseen), and is done once its merge commit is in ours: the PR is retargeted to the default branch before the push, so CI runs there at a new
 head and no clearance earned on the old base counts, and a merge-commit base, whose head stays
 in history, is never re-rebased on a later tick. A conflict is exit 4, the rebase round step 4
-already spends on `rebase-pr.sh` exit 3, with the base head recorded as seen, since that round
-replays past it. A base closed unmerged sets `status: blocked`, its
+already spends on `rebase-pr.sh` exit 3; nothing is recorded, so a round that never runs is
+retried, and the merge commit or base head inside ours is what marks it done. A base closed unmerged sets `status: blocked`, its
 `last_blocker` naming the branch, the PR and the base head, both kept: the loop cannot write
 `ready`, because the bundle's commit guard refuses an agent's added `status: ready` (the
 two-human-authority guard), so the owner's unblock returns it. The resume runs `rebase-pr.sh

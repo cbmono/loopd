@@ -702,7 +702,7 @@ owes4() { # <the walk's pr, wait-expired, session and due lines>; stdin `<status
 }
 stacked_owed() { # -> 0 when a dependency `dispatchable-ready.sh --wanted` names has no stacked.sh line under an hour
   local w; w="$(bash "$DREADY" --instance "$inst" --wanted 2>/dev/null)" && [ -n "$w" ] || return 1
-  { cat "$inst/$AB_TICK_COST/stackable" 2>/dev/null; echo "--"; printf '%s\n' "$w"; } | awk -v now="$(date +%s)" '
+  { cat "$inst/$AB_TICK_COST/stackable" 2>/dev/null; printf '\n--\n'; printf '%s\n' "$w"; } | awk -v now="$(date +%s)" '
     $0 == "--" { d = 1; next } !d { if (now - $NF <= 3600) seen[$2] = 1; next } NF == 3 && !($3 in seen) { o = 1 } END { exit !o }'
 }
 SESS="$(dirname "${BASH_SOURCE[0]}")/agent-sessions.sh"

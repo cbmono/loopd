@@ -38,7 +38,10 @@ case "$1 $2" in
     case "$p" in
       */reviews) n="${p%/reviews}"; emit "$FIX/reviews-${n##*/}.json" ;;
       */comments) n="${p%/comments}"; emit "$FIX/comments-${n##*/}.json" ;;
-      */compare/*) c="${p##*/compare/}"; emit "$FIX/compare-${c%%...*}.json" ;;
+      */compare/*) c="${p##*/compare/}"; a="${c%%...*}"; b="${c#*...}"
+        if [ "$a" = "$b" ]; then s=identical; elif git --git-dir="$O" merge-base --is-ancestor "$a" "$b" 2>/dev/null; then s=ahead
+        elif git --git-dir="$O" merge-base --is-ancestor "$b" "$a" 2>/dev/null; then s=behind; else s=diverged; fi
+        printf '{"status":"%s"}\n' "$s" > "$FIX/cmp"; emit "$FIX/cmp" ;;
       repos/*/*) emit "$FIX/repo.json" ;;
     esac ;;
   *) echo "stub gh: unexpected $*" >&2; exit 1 ;;
@@ -129,8 +132,9 @@ cf() { bash "$SC/stacked.sh" confirm "$DEP" --instance "$B" >/dev/null 2>&1; ech
 ok "confirm: green at the fact's head, exit 0, fact kept" "$(cf)" "0:1"
 pr1 OPEN def MERGEABLE
 ok "confirm: the head moved since the fact: exit 1, fact dropped" "$(cf)" "1:0"
-pr1 OPEN abc MERGEABLE; rec >/dev/null; echo 1 > "$FIX/rc"
+pr1 OPEN abc MERGEABLE; rec >/dev/null; echo 1 > "$FIX/rc"; printf 'checked /projects/demo/tasks/x.md 1\n' >> "$B/.loopd/.tick-cost/stackable"
 ok "confirm: a check went red at the same head: exit 1, fact dropped" "$(cf)" "1:0"
+ok "…the rest of the file kept, ending in a newline for the digest's reader" "$(tail -n 1 "$B/.loopd/.tick-cost/stackable")/$(tail -c 1 "$B/.loopd/.tick-cost/stackable" | od -An -c | tr -d ' ')" 'checked /projects/demo/tasks/x.md 1/\n'
 echo 0 > "$FIX/rc"
 
 echo "== tick-wanted.sh merged: a merge that leaves one stackable dependency wakes the tick =="
@@ -154,13 +158,15 @@ oref() { git -C "$O" rev-parse "refs/heads/$1"; }
 put() { # <branch> <file> <text> — commit on <branch> and push it
   g checkout -q "$1"; printf '%s\n' "$3" > "$W/$2"; g add -A; g commit -qm "$1: $2"; g push -q -f origin "$1"
 }
-prb() { jq -n --arg s "$2" --arg h "$3" --arg r "b$1" '{state:$s, headRefName:$r, headRefOid:$h}' > "$FIX/pr-$1.json"; }
+prb() { # <n> <state> <head> [<merge commit>]
+  jq -n --arg s "$2" --arg h "$3" --arg r "b$1" --arg m "${4:--}" '{state:$s, headRefName:$r, headRefOid:$h,
+    mergeCommit:(if $m == "-" then null else {oid:$m} end)}' > "$FIX/pr-$1.json"
+}
 prs() { # <n> <base ref> <head oid> <base pr n>
   jq -n --arg b "$2" --arg h "$3" --arg n "$1" --arg l "$4" '{state:"OPEN", baseRefName:$b, headRefName:("s" + $n), headRefOid:$h,
     isCrossRepository:false, mergeable:"MERGEABLE", mergeStateStatus:"CLEAN", url:("https://github.com/acme/demo/pull/" + $n),
     body:("## Description\n\nStacked on [demo#" + $l + "](https://github.com/acme/demo/pull/" + $l + "): mine.\n\n### Criteria\n")}' > "$FIX/pr-$1.json"
 }
-cmpj() { echo "{\"status\":\"$2\"}" > "$FIX/compare-$1.json"; }
 pair() { # <base n> <stacked n> — b<n> off main, s<n> off it, both pushed, both PRs open, the task opted in
   g checkout -q main; g checkout -qb "b$1"; put "b$1" "b$1.txt" "b$1"; g checkout -qb "s$2"; put "s$2" "s$2.txt" "s$2"
   prb "$1" OPEN "$(oref "b$1")"; prs "$2" "b$1" "$(oref "s$2")" "$1"; echo '[]' > "$FIX/reviews-$2.json"
@@ -170,13 +176,13 @@ fol() { local n="$1"; shift; ( cd "$TMP" && bash "$SC/stacked.sh" follow "$n" --
 since() { git -C "$O" rev-list --count "$1..$2"; }
 echo '{"default_branch":"main"}' > "$FIX/repo.json"; rm -f "$B/.loopd/.tick-cost/stacked-base"
 
-pair 1 2; cmpj "$(oref b1)" ahead
+pair 1 2
 task stk-2 in-review "branch: s2\npr: [ https://github.com/acme/demo/pull/2 ]"; : > "$FIX/gh.log"
 ok "a task that does not opt in is never followed" "$(fol 2)/$(grep -c . "$FIX/gh.log")" "stacked: $P/tasks/stk-2.md does not opt in/0"
 task stk-2 in-review "stacked: true\nbranch: s2\npr: [ https://github.com/acme/demo/pull/2 ]"; S2="$(oref s2)"
 ok "base open, its head inside ours: current, nothing pushed" "$(fol 2 | tail -n 1)/$(oref s2)" "stacked: PR 2 is current on b1/$S2"
 
-put b1 b1.txt "b1 again"; B1="$(oref b1)"; prb 1 OPEN "$B1"; cmpj "$B1" diverged
+put b1 b1.txt "b1 again"; B1="$(oref b1)"; prb 1 OPEN "$B1"
 echo '[{"user":{"login":"h","type":"User"},"state":"COMMENTED","id":7}]' > "$FIX/reviews-2.json"
 out="$(fol 2)"; rc=$?
 ok "base head moved: rebased onto it with a lease, exit 0" "$rc/$(git -C "$O" merge-base --is-ancestor "$B1" refs/heads/s2 && echo on)/$(grep -c 'pushed as' <<<"$out")" "0/on/1"
@@ -184,14 +190,14 @@ ok "…and one PR comment, since a person reviewed it" "$(grep -c 'pr comment 2 
 ok "…no retarget: the base stays b1" "$(jq -r .baseRefName "$FIX/pr-2.json")/$(grep -c 'pr edit' "$FIX/gh.log")" "b1/0"
 S2="$(oref s2)"; prs 2 b1 "$S2" 1; echo '[]' > "$FIX/reviews-2.json"; rm -f "$FIX/comments"
 
-g checkout -q b1; g commit -q --amend -m "b1 rewritten" --allow-empty; g push -q -f origin b1; B1="$(oref b1)"; prb 1 OPEN "$B1"; cmpj "$B1" diverged
+g checkout -q b1; g commit -q --amend -m "b1 rewritten" --allow-empty; g push -q -f origin b1; B1="$(oref b1)"; prb 1 OPEN "$B1"
 out="$(fol 2)"; rc=$?
 ok "base rewritten: rebased past the last base seen, its old commit not replayed" "$rc/$(since b1 s2)" "0/1"
-S2="$(oref s2)"; prs 2 b1 "$S2" 1; cmpj "$B1" ahead
+S2="$(oref s2)"; prs 2 b1 "$S2" 1
 
 put b1 b1.txt "b1 last"; B1="$(oref b1)"
 g checkout -q main; printf 'b1 last\n' > "$W/b1.txt"; g add -A; g commit -qm "b1 (#1)"; g push -q origin main
-prb 1 MERGED "$B1"; cmpj "$B1" diverged; : > "$FIX/gh.log"; rm -f "$FIX/edit-at"
+prb 1 MERGED "$B1" "$(oref main)"; : > "$FIX/gh.log"; rm -f "$FIX/edit-at"
 out="$(fol 2)"; rc=$?
 ok "base squash-merged after a last commit: exit 0, retargeted to main" "$rc/$(jq -r .baseRefName "$FIX/pr-2.json")" "0/main"
 ok "…retargeted BEFORE the push, so CI runs on main at a new head" "$(cat "$FIX/edit-at")/$([ "$(oref s2)" != "$S2" ] && echo new)" "$S2/new"
@@ -201,14 +207,14 @@ ok "a later round on the merged base does nothing, though main moved" "$(fol 2 |
    "stacked: base https://github.com/acme/demo/pull/1 merged; PR 2 already replayed/$S2/0"
 
 pair 3 4; B3="$(oref b3)"; g checkout -q main; g merge -q --no-ff b3 -m "Merge b3 (#3)"; g push -q origin main
-prb 3 MERGED "$B3"; cmpj "$B3" ahead
+prb 3 MERGED "$B3" "$(oref main)"
 echo '[{"user":{"login":"h","type":"User"},"state":"COMMENTED","id":8}]' > "$FIX/reviews-4.json"
 out="$(fol 4)"; rc=$?
 ok "base merged with a merge commit: exit 0, on main" "$rc/$(jq -r .baseRefName "$FIX/pr-4.json")/$(git -C "$O" merge-base --is-ancestor refs/heads/main refs/heads/s4 && echo on)" "0/main/on"
 S4="$(oref s4)"; prs 4 main "$S4" 3; put main a.txt "main moved again"; rm -f "$FIX/comments"
 ok "…and every later round neither pushes nor comments" "$(fol 4 >/dev/null; fol 4 >/dev/null; oref s4)/$([ -e "$FIX/comments" ] && echo posted || echo none)" "$S4/none"
 
-pair 5 6; put b5 s6.txt "theirs"; B5="$(oref b5)"; prb 5 OPEN "$B5"; cmpj "$B5" diverged; S6="$(oref s6)"
+pair 5 6; put b5 s6.txt "theirs"; B5="$(oref b5)"; prb 5 OPEN "$B5"; S6="$(oref s6)"
 out="$(fol 6)"; rc=$?
 ok "a conflict with the moved base: exit 4, an agent round, nothing pushed" "$rc/$(oref s6)" "4/$S6"
 
@@ -225,9 +231,9 @@ prs 8 main "$(oref s8)" 7; sed -i.bak 's/^status: blocked$/status: in-review/' "
 ok "…and the next round leaves the resumed PR alone, though its body still links the closed base" "$(fol 8)/$(grep -c '^status: in-review$' "$T8")" "stacked: PR 8 is no longer on b7, nothing to follow/1"
 
 pair 9 10; put b9 b9.txt "b9 two"; B9b="$(oref b9)"; g checkout -q s10; g rebase -q b9; g push -q -f origin s10
-put s10 s10.txt "s10 two"; prs 10 b9 "$(oref s10)" 9; prb 9 OPEN "$B9b"; cmpj "$B9b" ahead; fol 10 >/dev/null
+put s10 s10.txt "s10 two"; prs 10 b9 "$(oref s10)" 9; prb 9 OPEN "$B9b"; fol 10 >/dev/null
 g checkout -q b9; g reset -q --hard HEAD~1; g push -q -f origin b9; B9a="$(oref b9)"; prb 9 OPEN "$B9a"
-cmpj "$B9a" ahead; cmpj "$B9b" behind; S10="$(oref s10)"
+ S10="$(oref s10)"
 out="$(fol 10)"; rc=$?
 ok "base force-pushed back to drop a commit: not current, rebased past the dropped head" "$rc/$(git -C "$O" show refs/heads/s10:b9.txt)/$(since b9 s10)" "0/b9/2"
 
@@ -243,17 +249,32 @@ ok "confirm --cut: fetches the dependency's branch this clone lacked and cuts th
 ok "…recording that head as the stack's first base" "$(grep -c "^acme/demo:s12 base $B11$" "$B/.loopd/.tick-cost/stacked-base")" 1
 ok "…and a resume, the branch already there, is kept and not re-recorded" "$(cutb >/dev/null; echo $?)/$(grep -c "^acme/demo:s12 base" "$B/.loopd/.tick-cost/stacked-base")" "0/1"
 g checkout -q s12; put s12 s12.txt "s12"; g checkout -q b11; g commit -q --amend -m "b11 rewritten"; g push -q -f origin b11
-B11="$(oref b11)"; prb 11 OPEN "$B11"; prs 12 b11 "$(oref s12)" 11; echo '[]' > "$FIX/reviews-12.json"; cmpj "$B11" diverged
+B11="$(oref b11)"; prb 11 OPEN "$B11"; prs 12 b11 "$(oref s12)" 11; echo '[]' > "$FIX/reviews-12.json"
 task stk-12 in-review "stacked: true\nbranch: s12\npr: [ https://github.com/acme/demo/pull/12 ]"
 out="$(fol 12)"; rc=$?
 ok "base rewritten before any follow: the cut head is the upstream, the old base commit not replayed" "$rc/$(since b11 s12)" "0/1"
 
 pair 13 14; put b13 s14.txt "theirs"; B13="$(oref b13)"
 g checkout -q main; printf 'theirs\n' > "$W/s14.txt"; printf 'b13\n' > "$W/b13.txt"; g add -A; g commit -qm "b13 (#13)"; g push -q origin main
-prb 13 MERGED "$B13"; cmpj "$B13" diverged; S14="$(oref s14)"
+prb 13 MERGED "$B13" "$(oref main)"; S14="$(oref s14)"
 out="$(fol 14)"; rc=$?
 ok "merged base, a conflict: exit 4, nothing pushed, the round's command named" "$rc/$(oref s14)/$(grep -c "rebase-pr.sh 14 --onto main --upstream $B13" <<<"$out")" "4/$S14/1"
-ok "…and replayed recorded, so a later round never replays main's own commits" "$(fol 14 | tail -n 1)" "stacked: base https://github.com/acme/demo/pull/13 merged; PR 14 already replayed"
+ok "…nothing recorded, so a round before the agent's retries the same replay" "$(fol 14 >/dev/null; echo $?)/$(grep -c 'acme/demo:s14 replayed' "$B/.loopd/.tick-cost/stacked-base")" "4/0"
+g checkout -q s14; g rebase -q --onto main "$B13" -X theirs; g push -q -f origin s14; prs 14 main "$(oref s14)" 13; S14="$(oref s14)"
+put main a.txt "main after the round"
+ok "after the agent round put it on main: already replayed, main's later commits untouched" "$(fol 14 | tail -n 1)/$(oref s14)" "stacked: base https://github.com/acme/demo/pull/13 merged; PR 14 already replayed/$S14"
+
+pair 17 18; fol 18 >/dev/null; B17="$(oref b17)"
+g checkout -q b17; g commit -q --amend -m "b17 rewritten"; g push -q -f origin b17; prb 17 OPEN "$(oref b17)"
+g checkout -q s18; g rebase -q --onto b17 "$B17"; g push -q -f origin s18; prs 18 b17 "$(oref s18)" 17; S18="$(oref s18)"
+ok "a stack moved onto the rewritten base outside follow: current, the old base not replayed" "$(fol 18 | tail -n 1)/$(oref s18)" "stacked: PR 18 is current on b17/$S18"
+
+pair 19 20; fol 20 >/dev/null; git -C "$W" checkout -q --detach b19; printf 'b19 v2\n' > "$W/b19.txt"; g add -A
+g commit -q --amend -m "b19 rewritten"; B19r="$(git -C "$W" rev-parse HEAD)"; g push -q -f origin HEAD:b19
+g checkout -q main; git -C "$W" checkout -q "$B19r" -- b19.txt; g commit -qm "b19 (#19)"; g push -q origin main
+prb 19 MERGED "$B19r" "$(oref main)"
+out="$(fol 20)"; rc=$?
+ok "base rewritten, then merged before a follow saw it: replayed past the last base seen" "$rc/$(since main s20)/$(jq -r .baseRefName "$FIX/pr-20.json")" "0/1/main"
 
 pair 15 16; prb 15 CLOSED "$(oref b15)"; T16="$P/tasks/stk-16.md"
 printf -- '---\ntype: Task\nstatus: in-review\nstacked: true\nbranch: s16\npr: [ https://github.com/acme/demo/pull/16 ]\n---\n\n# Notes\n\n* first\n\n# Result\n\n- r\n' > "$T16"

@@ -60,7 +60,7 @@ judge() { # <dep path> — sets J_HEAD, J_REF, J_NWO and J_WHY (empty when stack
   v="$(tail -n 1 <<<"$v")"
   [ -z "$v" ] || [ "$v" = pass ] || J_WHY="its newest QA verdict is $v"
 }
-put_facts() { printf '%s' "$1" > "$facts.$$" && mv -f "$facts.$$" "$facts" || { rm -f "$facts.$$"; exit 2; }; }
+put_facts() { printf '%s\n' "$1" | grep . > "$facts.$$"; [ -f "$facts.$$" ] && mv -f "$facts.$$" "$facts" || { rm -f "$facts.$$"; exit 2; }; }
 
 case "$mode" in
   record)
@@ -115,9 +115,9 @@ blink="$(jq -r '.body // ""' <<<"$meta" | awk '/^## / && n++ { exit } { print }'
 lc() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
 case "$(lc "$blink")" in "https://github.com/$(lc "$repo")/pull/"*) ;; *) unknown "the base $blink is not in $repo" ;; esac
 bnum="${blink##*/pull/}"
-bm="$(gh pr view "$bnum" --repo "$repo" --json state,headRefName,headRefOid --jq '[.state, .headRefName, .headRefOid] | @tsv' 2>/dev/null)" \
-  || unknown "base PR $bnum is unreadable"
-IFS=$'\t' read -r bstate bref boid <<<"$bm"
+bm="$(gh pr view "$bnum" --repo "$repo" --json state,headRefName,headRefOid,mergeCommit \
+      --jq '[.state, .headRefName, .headRefOid, (.mergeCommit.oid // "-")] | @tsv' 2>/dev/null)" || unknown "base PR $bnum is unreadable"
+IFS=$'\t' read -r bstate bref boid moid <<<"$bm"
 key="$(lc "$repo"):$href"
 last() { awk -v k="$key" -v w="$1" '$1 == k && $2 == w { o = $3 } END { print o }' "$seen" 2>/dev/null; }
 note() { printf '%s %s %s\n' "$key" "$1" "$2" >> "$seen"; }
@@ -125,12 +125,12 @@ within() { # <sha> <ref> — 0 when <sha> is in <ref>
   local s; s="$(gh api "repos/$repo/compare/$1...$2" --jq .status 2>/dev/null)" || unknown "compare $1...$2 is unreadable"
   case "$s" in ahead|identical) return 0 ;; diverged|behind) return 1 ;; *) unknown "compare $1...$2 answered '$s'" ;; esac
 }
-rebase() { # <onto> <state> <sha> [<upstream>] — notes <state> <sha> once the rebase is pushed or handed to an agent round
+rebase() { # <onto> <state> <sha> [<upstream>] — notes <state> <sha> once the rebase is done; a conflict notes nothing
   local o rc=0 sig n
   o="$(bash "$HERE/rebase-pr.sh" "$pr" --repo "$repo" --dir "$dir" --onto "$1" ${4:+--upstream "$4"} 2>&1)" || rc=$?
   case "$rc" in
     0) note "$2" "$3" ;;
-    3) note "$2" "$3"; echo "stacked: PR $pr conflicts with $1 — an agent round runs rebase-pr.sh $pr --onto $1${4:+ --upstream $4}: ${o##*rebase-pr: }"; exit 4 ;;
+    3) echo "stacked: PR $pr conflicts with $1 — an agent round runs rebase-pr.sh $pr --onto $1${4:+ --upstream $4}: ${o##*rebase-pr: }"; exit 4 ;;
     *) echo "stacked: rebase of PR $pr onto $1 refused (rebase-pr.sh exit $rc) — ${o##*rebase-pr: }"; exit 1 ;;
   esac
   printf '%s\n' "$o"
@@ -145,15 +145,20 @@ rebase() { # <onto> <state> <sha> [<upstream>] — notes <state> <sha> once the 
 case "$bstate" in
   OPEN)
     [ "$base" = "$bref" ] || { echo "stacked: PR $pr is based on $base, not $bref: hold for the owner"; exit 1; }
-    lb="$(last base)"
-    if within "$boid" "$head" && { [ -z "$lb" ] || [ "$lb" = "$boid" ] || within "$lb" "$boid"; }; then
+    lb="$(last base)"; up=""; [ -n "$lb" ] && [ "$lb" != "$boid" ] && within "$lb" "$head" && up="$lb"
+    if within "$boid" "$head" && { [ -z "$up" ] || within "$lb" "$boid"; }; then
       note base "$boid"; echo "stacked: PR $pr is current on $bref"; exit 0
     fi
-    rebase "$bref" base "$boid" "$lb"; echo "stacked: PR $pr follows $bref at $boid" ;;
+    rebase "$bref" base "$boid" "$up"; echo "stacked: PR $pr follows $bref at $boid" ;;
   MERGED)
-    [ "$(last replayed)" != "$boid" ] || { echo "stacked: base $blink merged; PR $pr already replayed"; exit 0; }
+    [ "$moid" != - ] || unknown "base PR $bnum names no merge commit"
+    if [ "$(last replayed)" = "$boid" ] || within "$moid" "$head"; then
+      note replayed "$boid"; echo "stacked: base $blink merged; PR $pr already replayed"; exit 0
+    fi
+    lb="$(last base)"; up="$boid"
+    within "$boid" "$head" || { [ -n "$lb" ] && within "$lb" "$head" && up="$lb"; }
     def="$(gh api "repos/$repo" --jq .default_branch 2>/dev/null)" && [ -n "$def" ] || unknown "the default branch is unreadable"
-    rebase "$def" replayed "$boid" "$boid"; echo "stacked: base $blink merged; PR $pr is on $def" ;;
+    rebase "$def" replayed "$boid" "$up"; echo "stacked: base $blink merged; PR $pr is on $def" ;;
   CLOSED)
     [ "$base" = "$bref" ] || { echo "stacked: PR $pr is no longer on $bref, nothing to follow"; exit 0; }
     why="stacked base $blink closed unmerged at $boid; branch $href and $url kept"
