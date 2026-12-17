@@ -369,10 +369,8 @@ Skip another owner's project: core gate 3.
      ROUND and never a merge row.** The same call answers it first, because a
      conflicting PR cannot merge whatever the review says. What you do:
      * **TRY THE SCRIPT BEFORE YOU SPEND AN AGENT:**
-       `${CLAUDE_PLUGIN_ROOT}/scripts/rebase-pr.sh <pr> --repo <org>/<repo> --dir <clone>`.
-       It rebases in a throwaway worktree and resolves ONLY the known merge-magnet
-       shapes — a counter, a contested ratchet row, a comment history — then pushes with
-       an explicit lease and lets CI verify. **Exit 0 ⇒ you are done for this tick**: no
+       `${CLAUDE_PLUGIN_ROOT}/scripts/rebase-pr.sh <pr> --repo <org>/<repo> --dir <clone>`
+       (`docs/reference.md` says what it resolves). **Exit 0 ⇒ you are done for this tick**: no
        agent, no local suite. **Exit 3 is the only one that earns an agent round** — a
        conflict it could not classify, with the file named. **2, 4, 5 and 6 change
        nothing**: re-ask next tick, and never dispatch on them.
@@ -387,15 +385,17 @@ Skip another owner's project: core gate 3.
      * **Count only the round you SPENT**, with
        `${CLAUDE_PLUGIN_ROOT}/scripts/stall-counter.sh record <task-doc> --blocker conflict`
        — which belongs to the **exit 3** path, the one that dispatches an agent. **A
-       rebase the script resolved costs nobody a round, so it is not recorded at all**:
-       recording it would let two clean script rebases, separated by two sibling merges,
-       reach the cap and hand you a conflict nobody spent anything on.
+       rebase the script resolved costs nobody a round, so it is not recorded at all**.
        **Never pass `--progress` on this round** — the rebase push IS the PR activity
        `--progress` means, so passing it resets the counter every time and the escalation
        below can never be reached. Exit 1 means the cap: run `stall-counter.sh escalate <task-doc>`
        instead of dispatching again, and a second *unclassified* conflict goes to you.
      * **Re-ask every tick, never cache it.** Mergeability moves with the default branch,
        commit or not: last tick's 7 or 0 is stale.
+   - **A stacked PR follows its base first** (`SCHEMA.md` → "Stacked dispatch"): run
+     `${CLAUDE_PLUGIN_ROOT}/scripts/stacked.sh follow <pr> --repo <org>/<repo> --dir <clone> --task <task-doc> --instance <bundle root>`;
+     quote a `closed unmerged` line in the report; exit 1 or 2 holds it this tick, 4 is the EXIT 7
+     bullet's exit 3. Once per tick, after this sweep: `stacked.sh record --instance <bundle root>`.
    - **What next on a PR — ONE SCRIPT DECIDES, and you never re-derive it.** Run
      `${CLAUDE_PLUGIN_ROOT}/scripts/review-next.sh <pr> --repo <org>/<repo> --head <sha> --record <task-doc>`
      and act on the one word it prints; a `pr_criteria:` task first runs

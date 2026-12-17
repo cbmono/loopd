@@ -108,6 +108,7 @@ title: <project name>
 description: <one line>
 original_request: "<what the human asked for, verbatim, on one line>"   # optional (older bundles lack it, and `validate-bundle.sh` emits no diagnostic for its absence). WRITTEN ONCE AT CREATION, NEVER REWRITTEN — not by refine, not by any tick step, not by a role agent, not by closeout. `/loopd:new-project` writes it from the owner's one-line description, as a quoted single-line YAML string (a multi-line ask collapsed to one line). Why: `title`, `description` and `# Context` are DERIVED from the ask, and refine bakes answers into `# Context` in place, so the human's own wording otherwise survives nowhere — and on an instance shared by two humans the reviewer must be able to see what was actually asked, not what the loop made of it. Same rule as every other document field: **no customer PII** — it persists for the life of the repo.
 kind: build | research                # build = ships code via PRs (default); research = produces in-bundle deliverables
+stacked: true                         # optional: its tasks' `stacked:` default (Task below); absent ⇒ off
 objective: /objectives/<slug>.md      # optional: link up to the objective it serves, WHEN one exists. Omit it and this project's own `success_criteria` are its anchor — see "Where a project's success is measured" below
 success_criteria: [ "<measurable signal>", ... ]   # optional: this project's own measurable success. Same rule as an objective's — name the command and today's number. What the human reviewing progress grounds against when there is no `objective:`
 need: <who needs this, and what breaks for them if it never exists>   # THE VALUE GATE, all three keys: should this exist at all. Written on BOTH kinds, always — present is required, filled is not. See "The value gate" below
@@ -382,19 +383,11 @@ answered_questions:                   # PM-managed answer history: one FLAT LINE
   - "<ISO 8601> by <login> · Q1: Which region should we default to? --- eu-central-1"
 open_caveats:                         # optional, TICK-WRITTEN. A caveat a tick recorded against a CONCLUSION about this task — "the rollout has not fixed what this is about to be cancelled for". It outranks anything an actor was told (`project-manager.md`'s precedence ladder), and it is **cleared only by evidence**, never by the actor whose conclusion it contradicts wanting to proceed. NOT A PROMOTION GATE: unlike `open_questions` it does NOT block `draft → ready` and puts no row in `AWAITING.md` — a caveat raised on an in-progress task must not stop the human promoting a sibling. It is a **TERMINAL-WRITE** gate instead: `validate-bundle.sh` ERRORS on a task that is `done` or `cancelled` while this list is non-empty, and quotes the caveat text so the reader knows what is being held. Absent ⇒ nothing outstanding, which is the normal state. Clear it in its OWN edit, before the status write, so the record shows the evidence and the conclusion in that order. **No customer PII**, as in every document field.
   - "<ISO 8601> · <the conclusion this contradicts, and the evidence against it>"
-# `open_caveats` is deliberately read by `validate-bundle.sh` ONLY. `build-board.sh` and
-# `write-snapshot.sh` do NOT read it, and that is a scope decision rather than an oversight
-# — a fully wired task field reaches ~30 files (`open_questions` is read by 4 scripts, 3
-# agents, 5 skills, 4 spec docs and ~10 harnesses), so the gate ships first and the
-# surfacing follows if the field earns it.
-#
-# REJECTED, so it is not re-proposed: reusing `open_questions` with a `caveat:` prefix,
-# matching the existing `advisor:` convention, at zero new frontmatter surface. Declined
-# because a non-empty `open_questions` already blocks `draft → ready`, so a caveat raised
-# on an in-progress task would block promotion as a side effect — conflating "a question
-# for the human" with "a warning that outranks you".
+# Only `validate-bundle.sh` reads `open_caveats`, and a `caveat:` prefix on `open_questions`
+# was rejected: `docs/schema.md` → "Why `open_caveats` stands alone".
 pr: [ ]                               # BUILD only: PR URL(s) set by the role agent(s) — a task may fan out to several; a slice PR's entry is "<url> · slice <n>"
 pr_criteria: [ ]                      # optional, BUILD only: "<slice id> · <criterion numbers>" per slice PR — "Slice PRs"
+stacked: true                         # optional, BUILD only: `true` dispatches it on its one unmet dependency's in-review PR branch — "Slice PRs". Absent ⇒ the project's `stacked:`; absent there, or anything but `true` ⇒ off.
 ui: true                              # optional, BUILD only: the task changes a screen a human looks at. Set by the PM at refine; absent ⇒ false. The PR is UI when this is true OR its diff touches the target repo's `uiGlobs` (instance.config.json: `{ "<owner>/<repo>": ["<glob>", ...] }`, absent ⇒ no globs); a UI PR's body names a screenshot path and its author runs `pr-body-clearance.sh --ui` (`conventions/pr-body.md` → "UI evidence: a screenshot per changed screen").
 deploy: manual | auto                 # optional, BUILD only: overrides the Service doc's `deploy:` — see type: Service
 pr_mergeable: MERGEABLE               # PM-OWNED, NEVER HAND-EDITED. `MERGEABLE` | `CONFLICTING` | `UNKNOWN` — the tick's LAST `gh pr view --json mergeable,mergeStateStatus` read, written by `scripts/review-clearance.sh --record <task-doc>` in the same call that made it. Absent ⇒ `UNKNOWN`, which is NOT mergeable: `write-snapshot.sh` is offline by contract, so the board and `AWAITING.md` mint the 🔀 **merge** verb only for `MERGEABLE`, and a `CONFLICTING` in-review task renders as in flight (a rebase round) instead. Not a cache to consult INSTEAD of asking — mergeability changes when the default branch moves with no commit on the PR, so every tick overwrites it.
@@ -935,6 +928,14 @@ with no owner or two. The task stays `in-review` while any slice has no merged P
 (`criteria-close.sh`). A slice built on an earlier slice's branch is a stacked PR: while it is
 open, or its round's session is live, the earlier slice stays an owner merge (`AUTONOMY.md`
 preconditions 6 and 7). Without `pr_criteria:` a task is one whole table, as before.
+
+**Stacked dispatch** (`stacked: true`, opt-in, `docs/pm-design.md#stacked-dispatch`). A `ready`
+task whose one unmet dependency is `in-review` with a `stackable` fact under an hour old
+(`stacked.sh record`, step 4; `confirm` re-reads it at dispatch) dispatches on that PR's branch: its
+PR's base is that branch, and its `## Description` opens `Stacked on [<repo>#<n>](<url>)`. `stacked.sh
+follow` rebases it when the base moves and replays it onto the default branch once when the base
+merges. A base closed unmerged blocks it, `last_blocker` naming branch and PR, both kept: the owner's
+unblock returns it to `ready` (an agent never writes `ready`) for one resume through `rebase-pr.sh --onto`.
 
 **Independent verification gate.** Before an `in-review` PR is eligible to merge it
 must pass an **independent** reviewer — fresh context, judged on real signals

@@ -3,16 +3,16 @@
 # rebase-pr.sh — rebase a CONFLICTING pull request onto its base and resolve ONLY the
 # known merge-magnet shapes, then push and let CI verify. No local suite, no agent.
 #
-#   Usage: rebase-pr.sh <pr> [--repo <owner>/<name>] [--dir <clone>] [--dry-run]
+#   Usage: rebase-pr.sh <pr> [--repo <owner>/<name>] [--dir <clone>] [--dry-run] [--onto <branch> [--upstream <sha>]]
 #          rebase-pr.sh --self-test
 #
 #   0 rebased and pushed (or already current)   4 a resolution failed its own check
-#   1 usage                                     5 refused (fork, base, closed, not CONFLICTING,
+#   1 usage                                     5 refused (fork, base, closed, not CONFLICTING bar --onto,
 #                                                 another owner's task: `owner-gate.sh --write`)
 #   2 cannot answer (no gh, UNKNOWN state)      6 lease stale — the remote head moved
 #   3 UNCLASSIFIED CONFLICT — an agent round; names the file
 #
-# 3, 4, 5 and 6 all leave the branch and the remote exactly as they were. Reasoning,
+# `--onto` (stacked.sh): onto <branch>, past <sha> only, retargeting the PR there. 3-6 touch nothing. Reasoning,
 # measurements and the rejected designs: ai-bridge-v3/task-043.
 set -uo pipefail
 
@@ -23,7 +23,7 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
       GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_COMMON_DIR GIT_NAMESPACE \
       GIT_CONFIG GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG_COUNT
 
-PR=""; REPO_SLUG=""; DIR="$PWD"; DRY=0; SELFTEST=0
+PR=""; REPO_SLUG=""; DIR="$PWD"; DRY=0; SELFTEST=0; ONTO=""; UPSTREAM=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --repo) [ $# -ge 2 ] || { echo "rebase-pr: --repo requires a value" >&2; exit 1; }
@@ -31,6 +31,8 @@ while [ $# -gt 0 ]; do
     --dir)  [ $# -ge 2 ] || { echo "rebase-pr: --dir requires a value" >&2; exit 1; }
             DIR="$2"; shift 2 ;;
     --dry-run) DRY=1; shift ;;
+    --onto|--upstream) [ $# -ge 2 ] && [ -n "$2" ] || { echo "rebase-pr: $1 requires a value" >&2; exit 1; }
+            if [ "$1" = --onto ]; then ONTO="$2"; else UPSTREAM="$2"; fi; shift 2 ;;
     --self-test) SELFTEST=1; shift ;;
     -h|--help) sed -n '3,14p' "$0"; exit 0 ;;
     -*) echo "rebase-pr: unknown option $1" >&2; exit 1 ;;
@@ -158,6 +160,8 @@ if [ $SELFTEST -eq 1 ]; then
 fi
 
 case "$PR" in ''|*[!0-9]*) sed -n '3,14p' "$0" >&2; exit 1 ;; esac
+[ -z "$UPSTREAM" ] || { [ -n "$ONTO" ] && printf '%s' "$UPSTREAM" | grep -Eqx '[0-9a-f]{7,40}'; } || {
+  echo "rebase-pr: --upstream needs --onto and a commit sha" >&2; exit 1; }
 command -v gh >/dev/null 2>&1 || { echo "rebase-pr: gh not found — cannot answer" >&2; exit 2; }
 git -C "$DIR" rev-parse --git-dir >/dev/null 2>&1 || {
   echo "rebase-pr: $DIR is not a git repository — cannot answer" >&2; exit 2; }
@@ -191,11 +195,12 @@ fi
 # rewrites the head of a PR that merges fine — which spends its review and its green CI.
 # UNKNOWN is a hold, not a state: the host computes mergeability lazily and answers UNKNOWN
 # for seconds after the base moves. Same answer review-clearance.sh gives it, exit 2.
-case "$mergeable/$merge_state" in
+pr_base="$base"; [ -z "$ONTO" ] || base="$ONTO"
+[ -n "$ONTO" ] || case "$mergeable/$merge_state" in
   UNKNOWN/*|*/UNKNOWN) echo "rebase-pr: PR $PR mergeability is UNKNOWN — the host is still" >&2
     echo "        computing it. Nothing touched; re-ask next tick." >&2; exit 2 ;;
 esac
-[ "$mergeable" = "CONFLICTING" ] || [ "$merge_state" = "DIRTY" ] || {
+[ -n "$ONTO" ] || [ "$mergeable" = "CONFLICTING" ] || [ "$merge_state" = "DIRTY" ] || {
   echo "rebase-pr: refuse — PR $PR is $mergeable/$merge_state, not CONFLICTING/DIRTY." >&2
   echo "        A rebase here would rewrite the head of a PR that does not conflict." >&2
   exit 5; }
@@ -227,11 +232,22 @@ trap cleanup EXIT INT TERM
 git -C "$DIR" worktree add --quiet --detach "$WT" "$lease" >/dev/null 2>&1 || {
   echo "rebase-pr: could not create a worktree at $lease — cannot answer" >&2; exit 2; }
 
-if git -C "$WT" merge-base --is-ancestor "refs/remotes/origin/$base" HEAD 2>/dev/null; then
+if [ -n "$UPSTREAM" ]; then
+  git -C "$WT" cat-file -e "$UPSTREAM^{commit}" 2>/dev/null || git -C "$DIR" fetch --quiet origin "$UPSTREAM" 2>/dev/null
+  git -C "$WT" cat-file -e "$UPSTREAM^{commit}" 2>/dev/null || {
+    echo "rebase-pr: --upstream $UPSTREAM is not in this clone — cannot answer" >&2; exit 2; }
+  ! git -C "$WT" merge-base --is-ancestor "$UPSTREAM" "refs/remotes/origin/$base" 2>/dev/null || UPSTREAM=""
+fi
+if [ -z "$UPSTREAM" ] && git -C "$WT" merge-base --is-ancestor "refs/remotes/origin/$base" HEAD 2>/dev/null; then
+  if [ "$pr_base" != "$base" ] && [ $DRY -eq 0 ]; then
+    gh pr edit "$PR" ${REPO_SLUG:+--repo "$REPO_SLUG"} --base "$base" >/dev/null 2>&1 || {
+      echo "rebase-pr: retargeting PR $PR to $base failed — cannot answer" >&2; exit 2; }
+    echo "rebase-pr: PR $PR is already on top of $base — retargeted, head unchanged"; exit 0
+  fi
   echo "rebase-pr: PR $PR is already on top of $base — nothing to do"; exit 0
 fi
 
-git -C "$WT" -c rerere.enabled=false rebase "refs/remotes/origin/$base" >/dev/null 2>&1
+git -C "$WT" -c rerere.enabled=false rebase ${UPSTREAM:+--onto} "refs/remotes/origin/$base" ${UPSTREAM:+"$UPSTREAM"} >/dev/null 2>&1
 resolved=""; counters=""; ratchets=""; rounds=0
 while [ -n "$(git -C "$WT" ls-files --unmerged 2>/dev/null)" ]; do
   rounds=$((rounds + 1))
@@ -266,6 +282,13 @@ GA="$(git -C "$WT" rev-parse --git-path rebase-apply 2>/dev/null)"
 if [ -d "${GD:-/nonexistent}" ] || [ -d "${GA:-/nonexistent}" ]; then
   echo "rebase-pr: the rebase stopped for something that is not a conflict — an agent" >&2
   echo "        round. Nothing pushed." >&2; exit 3
+fi
+if [ "$(git -C "$WT" rev-parse HEAD 2>/dev/null)" = "$lease" ]; then
+  if [ "$pr_base" != "$base" ] && [ $DRY -eq 0 ]; then
+    gh pr edit "$PR" ${REPO_SLUG:+--repo "$REPO_SLUG"} --base "$base" >/dev/null 2>&1 || {
+      echo "rebase-pr: retargeting PR $PR to $base failed — cannot answer" >&2; exit 2; }
+  fi
+  echo "rebase-pr: PR $PR is already current on $base — nothing pushed"; exit 0
 fi
 
 # A row both sides lowered has no correct side: the merged file's share is neither. It is
@@ -319,8 +342,14 @@ if [ $DRY -eq 1 ]; then
   exit 0
 fi
 
+if [ "$pr_base" != "$base" ]; then
+  gh pr edit "$PR" ${REPO_SLUG:+--repo "$REPO_SLUG"} --base "$base" >/dev/null 2>&1 || {
+    echo "rebase-pr: retargeting PR $PR to $base failed — nothing pushed" >&2; exit 2; }
+fi
 git -C "$WT" push --force-with-lease="refs/heads/${head}:${lease}" \
   origin "HEAD:refs/heads/$head" >/dev/null 2>&1 || {
+  [ "$pr_base" = "$base" ] || gh pr edit "$PR" ${REPO_SLUG:+--repo "$REPO_SLUG"} --base "$pr_base" >/dev/null 2>&1 \
+    || echo "rebase-pr: the retarget of PR $PR to $base could NOT be undone — its base is $base now" >&2
   echo "rebase-pr: push refused — the lease on $head no longer holds. Nothing changed" >&2
   echo "        on the remote; re-ask next tick." >&2; exit 6; }
 [ -z "${url:-}" ] || bash "$(dirname "${BASH_SOURCE[0]}")/forge-cache.sh" drop "$url" 2>/dev/null

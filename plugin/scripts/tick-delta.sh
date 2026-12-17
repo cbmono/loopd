@@ -700,6 +700,11 @@ owes4() { # <the walk's pr, wait-expired, session and due lines>; stdin `<status
   done <<<"$lv"
   return 1
 }
+stacked_owed() { # -> 0 when a dependency `dispatchable-ready.sh --wanted` names has no stacked.sh line under an hour
+  local w; w="$(bash "$DREADY" --instance "$inst" --wanted 2>/dev/null)" && [ -n "$w" ] || return 1
+  { cat "$inst/$AB_TICK_COST/stackable" 2>/dev/null; printf '\n--\n'; printf '%s\n' "$w"; } | awk -v now="$(date +%s)" '
+    $0 == "--" { d = 1; next } !d { if (now - $NF <= 3600) seen[$2] = 1; next } NF == 3 && !($3 in seen) { o = 1 } END { exit !o }'
+}
 SESS="$(dirname "${BASH_SOURCE[0]}")/agent-sessions.sh"
 SHIM="$(dirname "${BASH_SOURCE[0]}")/core-shim.sh"
 FORGE_PR="$(dirname "${BASH_SOURCE[0]}")/forge-pr.sh"
@@ -1301,11 +1306,12 @@ $prs"
 
   if [ "$mode" = digest ]; then
     if [ "$nready" = 1 ]; then
-      r="$(bash "$DREADY" --instance "$inst" --first 2>"$PERR")" \
+      r="$(bash "$DREADY" --instance "$inst" --first --stacked 2>"$PERR")" \
         || { cause "dispatchable-ready.sh could not read the tasks: $(head -n1 "$PERR")"; return 1; }
       [ -n "$r" ] && step3=1
     fi
     owes4 "$prout$wout$sess"$'\n'"$qout"$'\n'"$dues" <<<"$live" && step4=1
+    [ "${step4:-0}" = 1 ] || { stacked_owed && step4=1; }
   fi
 
   # Emitted from INSIDE the walk: the caller reads this function through a command
@@ -1405,8 +1411,8 @@ EOF
 $(printf '%s\n' "$FP" | sed -nE 's/^task (.*) (ready|in-progress|in-review)$/\1/p')
 EOF
   grep -q '^task .* ready$' <<<"$FP" || return 0
-  p="$(bash "$DREADY" --instance "$inst" --first 2>/dev/null)" || fail2 "dispatchable-ready.sh could not read the tasks"
-  [ -n "$p" ] || return 0
+  p="$(bash "$DREADY" --instance "$inst" --first --stacked 2>/dev/null)" || fail2 "dispatchable-ready.sh could not read the tasks"
+  p="${p%% *}"; [ -n "$p" ] || return 0
   crc=0; cap="$(bash "$MAXA" --instance "$inst" 2>/dev/null)" || crc=$?
   [ "$crc" = 1 ] && cap=4
   n="$(bash "$SESS" in-flight "$inst" 2>/dev/null)" || n=""

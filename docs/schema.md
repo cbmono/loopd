@@ -119,3 +119,17 @@ cannot date, and a dangling reference. Each needs a decision, not a rewrite. See
 | Per-machine config overrides | **the one** authoritative list of overridable config keys |
 | Project & objective completion | when a project is closable |
 | Browser access | the agent-facing browser rules |
+
+## Why `open_caveats` stands alone
+
+Relocated from `SCHEMA.md` (task-073's byte cut). `open_caveats` is deliberately read by
+`validate-bundle.sh` ONLY. `build-board.sh` and `write-snapshot.sh` do NOT read it, and that is a
+scope decision rather than an oversight — a fully wired task field reaches ~30 files
+(`open_questions` is read by 4 scripts, 3 agents, 5 skills, 4 spec docs and ~10 harnesses), so the
+gate ships first and the surfacing follows if the field earns it.
+
+REJECTED, so it is not re-proposed: reusing `open_questions` with a `caveat:` prefix, matching the
+existing `advisor:` convention, at zero new frontmatter surface. Declined because a non-empty
+`open_questions` already blocks `draft → ready`, so a caveat raised on an in-progress task would
+block promotion as a side effect — conflating "a question for the human" with "a warning that
+outranks you".
