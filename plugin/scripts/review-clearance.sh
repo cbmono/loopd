@@ -921,7 +921,8 @@ R=()
 #     pages nobody read.
 clause9_threads=""      # one `path\tline\tlogin\turl\tfirst-line` record per open thread
 clause9_state=""        # ok | unreadable | truncated
-clause9_marks=""        # `resolved\turl\tmark` per thread from its last 20 replies: lib/thread-mark.jq's thread_mark if resolved, else open_mark
+clause9_marks=""        # `resolved\turl\tmark` per thread from its last 20 replies: lib/thread-mark.jq's thread_mark if resolved, else
+                        # open_mark, a bot's decline written `declined@<login>`
 clause9_cause=""        # why a truncated read stopped, e.g. `205 review threads, 100 read (page 2 unreadable)`
 CLAUSE9_PAGES=10
 
@@ -938,7 +939,7 @@ check_clause9() {
                isResolved
                path
                line
-               comments(first:1){ nodes{ author{login} url body } }
+               comments(first:1){ nodes{ author{__typename login} url body } }
                marks:comments(last:20){ nodes{ body author{login} } }
              }
            }
@@ -993,7 +994,10 @@ check_clause9() {
   clause9_marks="$(printf '%s' "$json" | jq -r --arg a "$(norm "$pr_author")" "$mjq"'
       .data.repository.pullRequest.reviewThreads.nodes[]
       | [ (.isResolved | tostring), ((.comments.nodes[0].url // "") | if . == "" then "-" else . end),
-          (.isResolved as $r | .marks.nodes | if $r then thread_mark($a) else open_mark($a) end) ] | @tsv' 2>/dev/null)" || { clause9_state="unreadable"; return; }
+          (.isResolved as $r | (.comments.nodes[0].author // {}) as $o | .marks.nodes
+           | if $r then thread_mark($a) else open_mark($a) end
+           | if . == "declined" and ($o.__typename == "Bot" or (($o.login // "") | test("\\[bot\\]$")))
+             then "declined@" + ({author: $o} | thread_login) else . end) ] | @tsv' 2>/dev/null)" || { clause9_state="unreadable"; return; }
 
   total="$(printf '%s' "$json" | jq -r '
       .data.repository.pullRequest.reviewThreads.pageInfo.hasNextPage' 2>/dev/null)" || total=""
@@ -1178,7 +1182,7 @@ if [ -n "$threads_mode" ]; then
       [ -n "$p_" ] || continue
       echo "thread: $url_ $(printf '%s\n' "$clause9_marks" | awk -F '\t' -v u="$url_" '$1 == "false" && $2 == u { print $3; exit }' | grep . || echo -)"
     done
-    printf '%s\n' "$clause9_marks" | awk -F '\t' '$1 == "true" && $3 == "declined" && $2 != "-" { print "declined: " $2 }'
+    printf '%s\n' "$clause9_marks" | awk -F '\t' '$1 == "true" && $3 ~ /^declined(@|$)/ && $2 != "-" { print "declined: " $2 }'
     [ "$n" -eq 0 ] && exit 0
     echo "refuse: $n unresolved review thread(s) not by the PR author on PR $pr at $head_sha:" >&2
     list_clause9; exit 6

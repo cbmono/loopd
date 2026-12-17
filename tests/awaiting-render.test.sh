@@ -302,6 +302,12 @@ ok "one slice ready and one held: the 🔀 row stays beside the ⏸ row" \
    "$(grep -c '^\* 🔀' "$M2/$AB_AWAITING" | tr -d ' ')/$(grep -c '^\* ⏸.*pull/8.*merge held' "$M2/$AB_AWAITING" | tr -d ' ')" 1/1
 ok "…each with its own note" "$(under 7)|$(under 8)" "  > 0 ✗ criteria|  > waits for example-user-007"
 : > "$M2/$AB_AWAITING"
+bash "$SH" --instance "$M2" \
+  --merge "$ST=[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH" \
+  --held "$ST=threads-waiting [ai-bridge#8](https://github.com/cbmono/ai-bridge/pull/8)" --note "$ST=https://example.invalid/t waits on Q2, open in the task" >/dev/null 2>&1
+ok "one slice ready, one waiting on threads: the 🔀 row stays beside the ⏸ row" \
+   "$(grep -c '^\* 🔀' "$M2/$AB_AWAITING" | tr -d ' ')/$(grep -c '^\* ⏸.*pull/8.*merge held' "$M2/$AB_AWAITING" | tr -d ' ')" 1/1
+: > "$M2/$AB_AWAITING"
 bash "$SH" --instance "$M2" --merge "$ST=[ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7) · head $MH" >/dev/null 2>&1
 ok "one PR alone keeps the single row" "$(grep -c '^\* ' "$M2/$AB_AWAITING" | tr -d ' ')" 1
 pid() { sed -nE "s/^\* [^ ]+ \*\*[a-z]+\*\* #([0-9]+) — .*\/pull\/$1\).*/\1/p" "$M2/$AB_AWAITING"; }

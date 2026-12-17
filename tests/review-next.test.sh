@@ -550,6 +550,14 @@ ok "…an open thread waiting after a decline -> a threads-waiting held row, the
 threads "$("$REAL_JQ" -c '.marks = {nodes:[{body:"Out of scope.\n<!-- loopd-thread: declined -->", author:{login:"dev"}}, {body:"Fixed in abc.\n<!-- loopd-thread: fixed -->", author:{login:"dev"}}]}' <<<"$(thread coderabbitai true)")"
 ok "…declined, then fixed -> no declined note" "$(mrow | tr '\n' ' ')" \
    "--merge projects/p/tasks/task-001-x.md=[widgets#42](https://github.com/acme/widgets/pull/42) · head $H rc=0 "
+printf -- '---\ntype: Task\nstatus: in-review\nopen_questions:\n  - "Q2: which way?"\n---\n' > "$B/projects/p/tasks/task-001-x.md"
+threads "$("$REAL_JQ" -c '.marks = {nodes:[{body:"<!-- loopd-thread: Q2 -->", author:{login:"dev"}}]}' <<<"$(thread example-user-007 false)")"
+ok "…a thread waiting on Q2 of the --merge-row task, no --record -> threads-waiting held row" "$(mrow | tr '\n' ' ')" \
+   "--held projects/p/tasks/task-001-x.md=threads-waiting [widgets#42](https://github.com/acme/widgets/pull/42) --note projects/p/tasks/task-001-x.md=https://example.invalid/t waits on Q2, open in the task rc=1 "
+printf -- '---\ntype: Task\nstatus: in-review\n---\n' > "$B/projects/p/tasks/task-001-x.md"
+threads "$("$REAL_JQ" -c '.comments.nodes[0].author.__typename = "Bot" | .marks = {nodes:[{body:"<!-- loopd-thread: declined -->", author:{login:"dev"}}]}' <<<"$(thread coderabbitai false)")"
+ok "…a bot's decline left open (its resolve failed) -> implementer round, never a wait" "$(live)" implementer-round
+threads
 threads
 
 echo "== --head: a 7-39 hex prefix of the PR's head is that head; anything else not 40 hex is unknown =="

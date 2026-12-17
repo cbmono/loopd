@@ -498,7 +498,7 @@ held_why() { # <held kind> -> sets why, and cur_opt for a session hold
     *) why="$WHY_UNKNOWN"; cur_opt=2 ;;
   esac
 }
-# A task whose --merge and per-PR --held (review-*) name two or more PRs (slice PRs) gets one row per
+# A task whose --merge and per-PR --held (review-*, threads-waiting) name two or more PRs (slice PRs) gets one row per
 # PR, unless a session hold covers the whole task. Each such row's id key carries its PR URL, and
 # so does a sliced task's one row, so a slice row never inherits another slice's id.
 sliced() { bash "$HERE/slice-map.sh" hash "$1" >/dev/null 2>&1; }
@@ -515,7 +515,7 @@ merge_rows() { # <file> <rel> <title> <trailer> — the 🔀 merge row, or the �
     ri+=("$i"); v="${row_vals[$i]}"
     case "$v" in
       merge\ *) l="${v#merge }"; l="${l%% · *}"; merged="$merged$l"$'\n' ;;
-      held\ review-*) l="${v#held }"; l="${l#* }" ;;
+      held\ review-*|held\ threads-waiting\ *) l="${v#held }"; l="${l#* }" ;;
       held\ base-*) [ -n "$bs" ] || { bs=no; ! sliced "$1" || bs=yes; }
                     [ "$bs" = yes ] || continue; l="${v#held }"; l="${l#* }" ;;
       *) tw=yes; continue ;;

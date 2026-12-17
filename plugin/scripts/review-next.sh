@@ -27,7 +27,8 @@
 # CodeRabbit, yet its review at the head clears and a PR it reviewed or is processing keeps its CodeRabbit state.
 # A --head of 7-39 hex is expanded to the PR's head it prefixes; anything else not 40 hex is unknown.
 # merge-path needs thr=0 (review-clearance.sh --threads; absent/unknown holds). A thread round (never one with a QA FAIL at the head)
-# holds while thq, the open threads whose resolve-threads.sh marker is `declined` or a Q<n> open in --record (fold-answers.sh --list),
+# holds while thq, the open threads whose resolve-threads.sh marker is `declined` (a bot's only for a requiredReviewers login) or a
+# Q<n> open in --record or the --merge-row task (fold-answers.sh --list),
 # equals thr; --merge-row then prints `--held <task-path>=threads-waiting <link>` and a `--note` per thread. The default mode keeps
 # the read for resolve-threads.sh --audit. --merge-row: build-awaiting.sh's
 # arguments, one per line — `--merge`, `--held` (merge-hold.sh: 1 live or hand-off, 2 unknown) and `--note` — or nothing (1, 2);
@@ -564,12 +565,14 @@ tout="$("$D/review-clearance.sh" "$num" --repo "$nwo" --head "$head" --threads 2
 case $? in 0|6) thr="$(printf '%s\n' "$tout" | sed -n 's/^threads: //p' | head -n 1)" ;; *) thr=unknown ;; esac
 case "$thr" in ''|*[!0-9]*) thr=unknown ;; esac
 thq=0; WAITN=""; trec="$inst/.loopd/.pr-cache/threads_${nwo%%/*}_${nwo##*/}_$num.txt"
-OQ=""; [ -n "$record" ] && { f="$record"; [ -f "$f" ] || f="$inst/$record"
+OQ=""; f="${record:-$mrow}"; [ -n "$f" ] && { [ -f "$f" ] || f="$inst/$f"
   OQ="$("$D/fold-answers.sh" --list "$f" open_questions 2>/dev/null | grep -v ' --- ')"; }
 if [ "$thr" != unknown ]; then
   while read -r _ u m; do
     case "$m" in Q[0-9]*) printf '%s\n' "$OQ" | grep -q "^$m:" || continue; w="waits on $m, open in the task" ;;
-      declined) w="declined; waits on its reviewer to resolve it or reply" ;; *) continue ;; esac
+      declined) w="declined; waits on its reviewer to resolve it or reply" ;;
+      declined@*) printf '%s\n' "$NEED" | grep -qixF "${m#declined@}" || continue
+        w="declined; waits on its required reviewer to resolve it or reply" ;; *) continue ;; esac
     thq=$((thq + 1)); WAITN="$WAITN$u $w"$'\n'
   done < <(printf '%s\n' "$tout" | grep '^thread: ')
   [ -n "$clear$mrow" ] || { mkdir -p "${trec%/*}" && { echo "head $head"; printf '%s\n' "$tout" | grep '^thread: '; } > "$trec"; } 2>/dev/null
