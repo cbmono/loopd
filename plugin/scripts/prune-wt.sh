@@ -168,7 +168,7 @@ EOF
   [ -z "$live" ] || { WHY="a live process is running in it now"; return 1; }
 }
 
-removed=0; skipped=0; failed=0; PRUNE_REPOS=""
+removed=0; would=0; skipped=0; failed=0; PRUNE_REPOS=""
 while IFS= read -r wt; do
   [ -n "$wt" ] || continue
   if ! check "$wt"; then
@@ -176,7 +176,7 @@ while IFS= read -r wt; do
     [ "$UNSURE" -eq 0 ] || failed=$((failed + 1))
     continue
   fi
-  if [ "$YES" -eq 0 ]; then printf 'would remove: %s  [%s]\n' "$wt" "$BRANCH"; continue; fi
+  if [ "$YES" -eq 0 ]; then printf 'would remove: %s  [%s]\n' "$wt" "$BRANCH"; would=$((would + 1)); continue; fi
   lock_free || { printf 'refuse: a tick took the lock mid-run; stopping. %s\n' "$LOCK_MSG" >&2; failed=$((failed + 1)); break; }
   out="$(git -C "$REPO" worktree remove "$wt" 2>&1)"
   if [ -d "$wt" ] || git -C "$REPO" worktree list --porcelain | grep -qxF "worktree $wt"; then
@@ -199,8 +199,7 @@ EOF
 if [ "$YES" -eq 1 ]; then
   printf 'prune-wt: %d removed, %d skipped, %d failed.\n' "$removed" "$skipped" "$failed"
 else
-  printf 'prune-wt: preview — %d would go, %d skipped. Nothing was changed.\n' \
-    "$(printf '%s\n' "$REMOVABLE" | grep -c .)" "$skipped"
+  printf 'prune-wt: preview — %d would go, %d skipped. Nothing was changed.\n' "$would" "$skipped"
 fi
 [ "$failed" -eq 0 ] || exit 1
 exit 0
