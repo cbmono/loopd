@@ -491,7 +491,7 @@ re-renders the local page and reports its path ([below](#rendering-it-from-each-
 The local board server and the session hook that started it are gone; `/pane` is the board
 view, and the banner prints no `Board` or `Run` row. A server an older plugin started keeps
 running until something stops it, so every stamp — the one `/loopd:update` runs included —
-calls `stop-board-server.sh`. It signals the pid in `.loopd/.board-live/.serve` only when
+calls `stop-retired-server.sh`. It signals the pid in `.loopd/.board-live/.serve` only when
 that record's root is this bundle's physical path and the pid's start time (`ps -o lstart=`)
 and command line (`python3 -`) still match, then waits up to 10 s; it never sends `SIGKILL`.
 A dead pid, a reused pid, another command line or another bundle's root is left alone, and

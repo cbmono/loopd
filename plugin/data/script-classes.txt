@@ -152,7 +152,7 @@ spawn-preflight.sh read-only
 stall-counter.sh writing writes stall_count on a task doc
 status-line.sh writing writes counts.json through counts.sh
 step4-hold.sh writing writes or removes a step-4 hold mark under .loopd/.step4-holds
-stop-board-server.sh writing signals the retired board server its bundle's .serve record names
+stop-retired-server.sh writing signals the retired board server its bundle's .serve record names
 task-owner.sh read-only
 tick-begin.sh writing pulls the bundle, takes the tick lock and appends the open ledger line
 tick-context.sh read-only

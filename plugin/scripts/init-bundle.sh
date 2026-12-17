@@ -888,7 +888,7 @@ SNAPSHOT
 fi
 
 # 1c2. The retired board server — stopped when its record names this bundle.
-bash "$BIN_DIR/stop-board-server.sh" "$TARGET" || true
+bash "$BIN_DIR/stop-retired-server.sh" "$TARGET" || true
 
 # 1d. THE STATUS LINE — into the BUNDLE's own .claude/settings.json, never the user's.
 #

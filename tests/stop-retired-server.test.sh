@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 #
-# stop-board-server.test.sh — the stamp's stop of a retired board server, against stub
+# stop-retired-server.test.sh — the stamp's stop of a retired board server, against stub
 # processes shaped like one (`python3 -`, never the deleted board-serve.sh): it stops this
 # bundle's, and leaves a stale record, a reused pid, another command line, another bundle's
 # record and a symlinked board dir alone. Each stub exits at 120 s, and a watchdog kills it at 130.
@@ -9,15 +9,15 @@
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
-STOP="$REPO/plugin/scripts/stop-board-server.sh"
+STOP="$REPO/plugin/scripts/stop-retired-server.sh"
 INIT="$REPO/plugin/scripts/init-bundle.sh"
-[ -f "$STOP" ] || { echo "stop-board-server.test: missing $STOP" >&2; exit 2; }
-command -v python3 >/dev/null 2>&1 || { echo "stop-board-server.test: needs python3" >&2; exit 2; }
+[ -f "$STOP" ] || { echo "stop-retired-server.test: missing $STOP" >&2; exit 2; }
+command -v python3 >/dev/null 2>&1 || { echo "stop-retired-server.test: needs python3" >&2; exit 2; }
 # shellcheck source=../plugin/scripts/bundle-paths.sh
 . "$REPO/plugin/scripts/bundle-paths.sh"
 
-TMP="$(mktemp -d "${TMPDIR:-/tmp}/stop-board-server.XXXXXX")" \
-  || { echo "stop-board-server.test: mktemp -d failed" >&2; exit 2; }
+TMP="$(mktemp -d "${TMPDIR:-/tmp}/stop-retired-server.XXXXXX")" \
+  || { echo "stop-retired-server.test: mktemp -d failed" >&2; exit 2; }
 TMP="$(cd "$TMP" && pwd -P)"
 PIDS=""
 cleanup() { local p; for p in $PIDS; do kill -9 "$p" 2>/dev/null; done; rm -rf "$TMP"; }

@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 #
-# stop-board-server.sh — stops a retired board server still running for this bundle.
+# stop-retired-server.sh — stops a retired board server still running for this bundle.
 #
-#   Usage: stop-board-server.sh [BUNDLE]    (default: the current directory)
+#   Usage: stop-retired-server.sh [BUNDLE]    (default: the current directory)
 #
 # Signals only the pid the board dir's .serve record names when its root is this bundle and
 # the pid's start time and command line (`python3 -`) still match; waits 10 s, never SIGKILL.
