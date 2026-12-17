@@ -352,7 +352,7 @@ ok "…absent or true renders"             "$(has "$TICK_RENDER" 'absent or `tru
 ok "…and it does NOT replace the stamp-time reader" "$(has "$TICK_RENDER" 'cfg_bool board true')" yes
 ok "…reading the same tracked file"      "$(has "$TICK_RENDER" '**tracked**')" yes
 ok "tick renders the board"              "$(has "$TICK_RENDER" 'build-board.sh --standalone')" yes
-ok "…to the path watch-board.sh uses"    "$(has "$TICK_RENDER" '.loopd/.board-live/board.html')" yes
+ok "…to the path board-serve.sh serves"   "$(has "$TICK_RENDER" '.loopd/.board-live/board.html')" yes
 # AND IT PASSES NO --out. The hardcoded one that stood here named the pre-3.0 root path
 # and overrode the resolver, so the tick rendered where nothing reads it.
 ok "…passing no --out, so the resolver decides" \

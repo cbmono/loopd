@@ -1506,8 +1506,8 @@ assert "an instance with no snapshot exits 0"        "$(eq "$rc2" 0)"
 assert "…and writes nothing"                         "$(fhasnt x "$TMP/none.html" 2>/dev/null || echo 0)"
 
 echo "== --out creates its directory, but only when there is something to write =="
-# THE TICK RENDERS TO `.board-live/board.html`, a directory that exists on a machine
-# which has run watch-board.sh and on no other. A renderer that raised FileNotFoundError
+# THE TICK RENDERS TO `.board-live/board.html`, a directory that exists only on a
+# machine that has rendered or served the board before. A renderer that raised FileNotFoundError
 # the first time each tick called it would be a board nobody ever sees — so the parent is
 # created here rather than in every caller.
 rcd=0; bash "$GEN" --standalone --out "$TMP/fresh/deeper/board.html" "$TMP/alpha" >/dev/null 2>&1 || rcd=$?
@@ -1617,8 +1617,8 @@ echo "== --layout is REMOVED, and is refused by name =="
 # WHY A REFUSAL AND NOT AN IGNORED FLAG. Every caller that passed `--layout` was written
 # when the flag chose between two DIFFERENT pages, so accepting-and-ignoring it would
 # hand that caller a page it did not ask for, silently — which is the exact failure the
-# deletion exists to close (the tick published `table` while watch-board.sh rendered
-# `columns`). Exit 2, and say the flag was REMOVED rather than "unknown", so the stderr
+# deletion exists to close (the tick published `table` while the local watcher
+# rendered `columns`). Exit 2, and say the flag was REMOVED rather than "unknown", so the stderr
 # line tells a human what happened instead of looking like a typo.
 for form in "--layout table" "--layout columns" "--layout=table" "--layout"; do
   assert "\`$form\` exits 2"                          "$(yes_if bash -c "bash '$GEN' $form --out '$TMP/x.html' '$TMP/alpha' 2>/dev/null; [ \$? -eq 2 ]")"

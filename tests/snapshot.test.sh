@@ -2041,7 +2041,7 @@ sed 's/^{/{"awaiting": false,/' "$AWI/instance.config.json" > "$AWI/c" && mv "$A
 ( cd "$AWI" && bash "$TPL/plugin/scripts/write-snapshot.sh" --quiet )
 assert "the queue off (\`awaiting: false\`) ⇒ no \`awaiting_items\` key"    "$([ "$(items)" = absent ] && echo 0 || echo 1)"
 
-echo "== a run of one project's decisions is one need-you row: counts.sh, the snapshot, the heading, the banner, print-board =="
+echo "== a run of one project's decisions is one need-you row: counts.sh (the pane's total), the snapshot, the heading, the banner =="
 echo '{ "org": "fixture-org" }' > "$AWI/instance.config.json"
 need() { bash -c '. "$1/plugin/scripts/bundle-paths.sh"; . "$1/plugin/scripts/counts.sh"; ab_need_you "$2"; ab_counts "$2" >/dev/null 2>&1; echo "$CNT_NEED_YOU"' _ "$TPL" "$AWI" | paste -sd/ -; }
 snapn() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["counts"].get("need_you", "absent"))' "$AWJ"; }
@@ -2055,8 +2055,6 @@ assert "…the snapshot carries counts.need_you 2 beside 11 items" "$([ "$(snapn
 assert "…held and inputs are verbs; nothing is written empty" "$(yes_if python3 -c '
 import json,sys; v=[i["verb"] for i in json.load(open(sys.argv[1]))["awaiting_items"]]
 sys.exit(0 if v == ["review"]*10 + ["held"] else 1)' "$AWJ")"
-PB="$(cd "$AWI" && bash "$TPL/plugin/scripts/print-board.sh" --no-color "$AWI" 2>/dev/null)"
-assert "print-board's total is that count (2 awaiting you)" "$(has '· 2 awaiting you' "$PB")"
 BN="$(CLAUDE_PROJECT_DIR="$AWI" CLAUDE_PLUGIN_ROOT="$TPL/plugin" bash "$TPL/plugin/hooks/session-banner.sh" </dev/null 2>/dev/null)"
 assert "the banner says 2 items need you, not 11" "$(has '2 items need you' "$BN")"
 printf -- '---\ntype: Project\ntitle: Alpha\nstatus: active\ndecisions:\n' > "$AWI/projects/alpha/project.md"

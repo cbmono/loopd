@@ -110,7 +110,7 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
      `false` ⇒ it skips the rest of this step in silence; absent or `true` ⇒
      `${CLAUDE_PLUGIN_ROOT}/scripts/build-board.sh --standalone`, from the bundle root, with
      no `--out`: the renderer resolves `AB_BOARD_DIR` itself — today
-     `.loopd/.board-live/board.html`, the path `watch-board.sh` writes, `board-serve.sh`
+     `.loopd/.board-live/board.html`, the path `board-serve.sh`
      serves and `/loopd:init` gitignores. No readable snapshot ⇒ nothing is written and no
      line is printed. Otherwise it prints `BOARD: rendered <path>`, the **absolute** path, and
      where `resolve-config.sh --source boardArtifactUrl` names a `local` value (the page this
@@ -131,7 +131,7 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
 
    **Say the path, never that it is live.** A rendered file is only as fresh as the
    tick that wrote it; the masthead timestamp says how stale. A human who wants a live
-   view runs `/loopd:board serve`, or `${CLAUDE_PLUGIN_ROOT}/scripts/watch-board.sh`.
+   view runs `/loopd:board serve`.
 
    **A render is not a state change.** A tick whose only act was refreshing the
    snapshot and the live page still reports `noop: true` (`/loopd:dispatch` step 3).

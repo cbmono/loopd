@@ -91,7 +91,6 @@ pr-state-check.sh read-only
 pr-states.sh read-only
 pr-size.sh read-only
 pr-verdict-clearance.sh writing records a clearance receipt for the PR it reads
-print-board.sh read-only
 project-inputs.sh writing --release rewrites a project's inputs field
 project-paused.sh read-only
 promote.sh writing commits and pushes the named tasks as ready
@@ -173,7 +172,6 @@ upstream-import.sh writing writes draft tasks through add-task.sh and commits th
 validate-baseline.sh read-only
 validate-bundle.sh writing reaches build-kb-index.sh, which regenerates knowledge/index.md; --write-baseline writes the baseline
 verified-facts.sh writing fetches into the product clone outside the bundle
-watch-board.sh writing renders the board into a caller-chosen --out
 web-queue.sh writing append and consume write the answer queue
 welcome.sh writing check --fetch fetches the marketplace clone, and fix stamps the bundle through init-bundle.sh
 well-specified.sh writing reaches design-inputs.sh and fold-answers.sh, which rewrite task docs

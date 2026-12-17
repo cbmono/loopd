@@ -324,10 +324,9 @@ echo "== 4. this repo's own machinery is clean, or allowlisted with a reason =="
 # EVERY ENTRY HERE IS A ONE-SHOT: the backgrounded command exits on its own and the `&` is
 # there to keep the PARENT responsive (a trap that fires at once, several acquires racing),
 # not to detach anything long-lived. The spawns whose child never ends on its own —
-# `watch-board.sh` driven by board-renderers, an installer blocked on a fifo, a whole harness
+# a board watcher driven by board-renderers, an installer blocked on a fifo, a whole harness
 # run in a fixture copy — were FIXED in this change rather than listed here.
 ALLOW=(
-  "plugin/scripts/watch-board.sh|1|run_wait backgrounds a one-shot render (write-snapshot, build-board) and waits on it immediately, so its own INT/TERM trap fires at once instead of after the child returns; the child exits on its own and nothing is detached."
   "plugin/hooks/refresh-state.sh|1|the hook detaches one refresh-state.sh run so the session never waits on a write; the run takes a lock, makes at most three bounded passes and exits on its own."
   "plugin/scripts/refresh-state.sh|1|the worker detaches one refresh-merged.sh run so the snapshot pass never waits on GitHub; that run holds its own lock, its one gh read is killed at 10 s by pr-states.sh, and it exits on its own."
   "plugin/scripts/core-shim.sh|1|detach starts one core-shadow.sh run so a cfg() caller never waits on the core; that run puts a 2 s kill on the core it starts, appends at most one line and exits on its own."
