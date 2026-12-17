@@ -85,7 +85,7 @@ for d in $DIRS; do
   while IFS="$(printf '\t')" read -r sz f; do
     [ -n "$f" ] || continue
     [ "$(cd "${f%/*}" 2>/dev/null && pwd -P)" = "$ROOT/${f%/*}" ] || { failed=$((failed + 1)); continue; }
-    hit="$(find -P "$f" -prune -type f -mmin "+$AGE" -cmin "+$AGE" -print -delete 2>/dev/null)"; rc=$?
+    hit="$(find -P "$f" -maxdepth 0 -type f -mmin "+$AGE" -cmin "+$AGE" -print -delete 2>/dev/null)"; rc=$?
     [ -n "$hit" ] || continue
     if [ "$rc" -eq 0 ] && [ ! -e "$f" ] && [ ! -L "$f" ]; then dn=$((dn + 1)); db=$((db + sz)); else failed=$((failed + 1)); fi
   done <<EOF
