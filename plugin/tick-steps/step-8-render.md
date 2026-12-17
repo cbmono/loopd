@@ -73,8 +73,8 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
 
    **No `AWAITING.md` ⇒ it writes nothing and exits 0.** **Presence means rewrite, never
    create — for `AWAITING.md` and `SNAPSHOT.json` alike:** `/loopd:init` is their one
-   creator, gated by `awaiting` and `board` in the tracked `instance.config.json`, and a
-   deleted file stays off until the next stamp. The idle fast path (step 0.9) never loads
+   creator — `AWAITING.md` gated by `awaiting` in the tracked config, `SNAPSHOT.json` on a
+   clone's first stamp only — and a deleted `SNAPSHOT.json` stays off for good. The idle fast path (step 0.9) never loads
    this file, so the queue is rewritten only on a tick that changed something or could not
    prove otherwise; that idle `noop: true` tick leaves `AWAITING.md` exactly as it is — its
    `IDLE` proves nothing moved since the last full tick's render, and a render there would

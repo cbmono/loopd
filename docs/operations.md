@@ -570,16 +570,24 @@ Details worth knowing before you pick one:
 7. **`--once` renders and exits**, which is the way to get a local standalone page
    without keeping anything running.
 
-**On by default, off by `board: false`.** (Changed 2026-08-23: it used to be opt-in by presence, with `rm` permanent. That inverted the common case — every instance stamped before the board existed silently stayed off it, and three of three real instances were in that state. The decision now lives in `board` in `instance.config.json`, where it is visible and survives a re-stamp. A `rm` still drops an instance off immediately, but the next stamp restores it unless config says otherwise. A snapshot is a LOCAL gitignored file — having one does not publish anything.)
+**On by default, off by deleting `SNAPSHOT.json`.** Its presence is the one switch, read
+through `plugin/scripts/lib/board-switch.sh` by the stamp, the tick, metrics, the session
+hook and the banner, and by its twin in the pane. A snapshot is a LOCAL gitignored file —
+having one does not publish anything.
 
-**Who creates the file, and who does not.** `/loopd:init` creates `SNAPSHOT.json` on
-**any** stamp where it is missing and `board` is not `false` — not the first stamp only,
-which is how `AWAITING.md` works and is the thing this paragraph used to say. The writer
-rewrites it just when it already exists and never creates it; `build-board.sh` leaves a
-snapshot-less instance off the page entirely, with no placeholder. So `rm SNAPSHOT.json`
-takes that instance off the board **until the next stamp**, and `board: false` is what
-keeps it off across stamps. An instance stamped **before** the board existed comes back on
-at its next stamp, with no `touch` needed.
+**Who creates the file, and who does not.** `/loopd:init` creates `SNAPSHOT.json` on a
+clone's **first** stamp only, keyed on the gitignored per-clone marker
+`.loopd/.clone-stamped` that every stamp writes — so a fresh clone comes up on, and a clone
+switched off stays off. The writer rewrites it just when it already exists and never
+creates it; `build-board.sh` leaves a snapshot-less instance off the page entirely, with no
+placeholder. So `rm SNAPSHOT.json` takes that instance off for good, and `touch` turns it
+back on. A clone stamped before the marker existed counts as fresh once.
+
+**A leftover `board: false`** is still honoured as off. The next stamp (`/loopd:update` or
+`/loopd:init`) converts it: it deletes `SNAPSHOT.json`, prints one line naming the deletion
+and the undo (delete the key, `touch` the file), and keeps the tracked key, so a second
+clone that pulls the config stays off too. Until then the pane draws its Projects view and
+only its metrics are off; after it, the whole pane is off.
 
 **Which instances appear is explicit, never a glob.**
 
@@ -2386,12 +2394,10 @@ that same file.
 
 Six properties, and the first is the one to remember:
 
-1. **`board` is the switch, and it is the same key the installer reads.** `board: false`
-   in the tracked `instance.config.json` ⇒ the tick renders nothing and says nothing;
-   absent or `true` ⇒ it renders and reports the path. `/loopd:init` reads that same key at
-   **stamp** time (`cfg_bool board true`) to decide whether `SNAPSHOT.json` is seeded at
-   all, so one key has two readers at the two ends of the lifecycle — deliberately not two
-   keys, and deliberately not the local override file, which the installer does not read.
+1. **`SNAPSHOT.json` present is the switch, and the installer reads the same one.** No
+   snapshot, or a leftover `board: false` in the tracked `instance.config.json`, ⇒ the tick
+   renders nothing and says nothing; otherwise it renders and reports the path. Every
+   reader asks `plugin/scripts/lib/board-switch.sh`, never the local override file.
    (The off switch is a **config key**, not a deletable file under `plugin/` — which is
    the caveat
    [conventions.md invariant 4](conventions.md#4-a-capability-some-deployments-must-not-have-should-be-one-deletable-file)

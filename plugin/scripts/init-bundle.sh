@@ -879,7 +879,7 @@ else
 SNAPSHOT
   echo "  seed  $AB_SNAPSHOT (on the board; delete it to opt out)"
 fi
-mkdir -p "$TARGET/$AB_DIR" && : > "$TARGET/$BOARD_STAMPED"
+[ -e "$TARGET/$BOARD_STAMPED" ] || [ -L "$TARGET/$BOARD_STAMPED" ] || { mkdir -p "$TARGET/$AB_DIR" && : > "$TARGET/$BOARD_STAMPED"; }
 
 # 1d. THE STATUS LINE — into the BUNDLE's own .claude/settings.json, never the user's.
 #

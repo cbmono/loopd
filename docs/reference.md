@@ -345,9 +345,9 @@ scripts/board-serve.sh                      # http://localhost:<boardPort> — t
 
 **The page keeps itself current, locally.** Every `/loopd:dispatch` tick re-renders it to
 `.loopd/.board-live/board.html` — gitignored, on this machine — and reports the path; the
-`SessionStart` banner prints the same path when a session starts. `board: false` in
-`instance.config.json` turns that off; absent or `true` leaves it on, which is the seeded
-default ([operations.md § rendering it from each
+`SessionStart` banner prints the same path when a session starts. No `SNAPSHOT.json`, or a
+leftover `board: false` in `instance.config.json`, turns that off; a clone's first stamp
+seeds the file ([operations.md § rendering it from each
 tick](operations.md#rendering-it-from-each-tick)). It is only as fresh as the last tick —
 the page's masthead says when that was, and `watch-board.sh` is the view that follows your
 work in between.
@@ -765,7 +765,7 @@ the table above accounts for **every** script in `plugin/scripts/`, which
 | A seed change from a plugin update never arrived | seed content is copied once, and refreshed only by a stamp | `/loopd:init` — it 3-way merges the change and reports any file you edited by hand, which you port yourself |
 | Validator errors right after an update | the plugin updated, the bundle's data didn't | `/loopd:init` runs the stamp and the check-and-fix pass in the right order |
 | The banner's Needs-you block is empty | `.loopd/AWAITING.md` was deleted, `"awaiting": false` is set, or its layout was reshaped | `/loopd:init` recreates the file unless the key is `false`; `session-banner.sh` greps the heading and bullets **literally** |
-| A bundle is missing from the board | it has no `.loopd/SNAPSHOT.json`, or `boardInstances` doesn't name it | `/loopd:init` in it recreates the snapshot while `board` is on |
+| A bundle is missing from the board | it has no `.loopd/SNAPSHOT.json`, or `boardInstances` doesn't name it | `touch .loopd/SNAPSHOT.json` in it — a stamp creates it on a clone's first stamp only |
 | `print-board.sh` printed nothing at all | it was not run from a bundle root — that is silence by design, not an error | `cd` into the bundle |
 | The terminal board is missing a status column | every row was zero there, so it was dropped to fit the width; the footer names which | widen the terminal, or `--width 0` |
 | The live page never updates | the watcher or the server was stopped, or the change was outside `projects/` | `/loopd:board`, or restart `scripts/watch-board.sh`; it prints a line per render |
