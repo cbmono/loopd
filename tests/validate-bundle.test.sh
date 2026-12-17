@@ -79,7 +79,7 @@ doc projects/live/tasks/task-010-block-dangling.md '---' 'type: Task' 'title: Bl
   'depends_on:' '  - /projects/closed/tasks/task-block-gone.md' "timestamp: $TS" '---' 'body'
 # A block sequence that resolves must stay silent.
 doc projects/live/tasks/task-011-block-ok.md '---' 'type: Task' 'title: BlockOk' 'status: draft' \
-  'depends_on:' '  - /projects/live/tasks/task-001-ok.md' "timestamp: $TS" '---' 'body'
+  'depends_on:' '  - /projects/live/tasks/task-001-ok.md # extends its phase' "timestamp: $TS" '---' 'body'
 # Frontmatter that opens and never closes used to return the whole file, so bogus
 # fields passed.
 doc projects/live/tasks/task-012-unterminated.md '---' 'type: Task' 'title: Unterminated' 'status: draft' \
@@ -99,7 +99,7 @@ doc projects/live/tasks/task-033-deploy-quoted-comment.md '---' 'type: Task' 'ti
 doc projects/live/tasks/task-034-deploy-quoted-ok.md '---' 'type: Task' 'title: D5' 'status: ready' "deploy: 'manual'  # by hand" "timestamp: $TS" '---' 'body'
 doc projects/live/tasks/task-031-deploy-ok.md '---' 'type: Task' 'title: D2' 'status: ready' 'deploy: auto  # opt-out' "timestamp: $TS" '---' 'body'
 # A bare depends_on id resolves by the one rule (lib/dep-resolve.awk); an unresolvable one is an error.
-doc projects/live/tasks/task-040-bare-ok.md '---' 'type: Task' 'title: B' 'status: ready' 'depends_on: [ task-001 ]' "timestamp: $TS" '---' 'body'
+doc projects/live/tasks/task-040-bare-ok.md '---' 'type: Task' 'title: B' 'status: ready' 'depends_on: [ task-001 ] # extends its phase' "timestamp: $TS" '---' 'body'
 doc projects/live/tasks/task-041-bare-missing.md '---' 'type: Task' 'title: B' 'status: ready' 'depends_on: [ task-099 ]' "timestamp: $TS" '---' 'body'
 doc projects/live/tasks/task-042-bare-ambiguous.md '---' 'type: Task' 'title: B' 'status: ready' 'depends_on:' '  - task-043' "timestamp: $TS" '---' 'body'
 doc projects/live/tasks/task-043-a.md '---' 'type: Task' 'title: B' 'status: done' "timestamp: $TS" '---' 'body'
