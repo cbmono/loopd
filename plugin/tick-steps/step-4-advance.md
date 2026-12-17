@@ -379,16 +379,14 @@ Skip another owner's project: core gate 3.
        `--force-with-lease="refs/heads/${BRANCH}:${SHA}"` — braced and quoted, because
        zsh reads `$BRANCH:h…` as a modifier and drops the colon — re-run the
        body gate, and record the new verified SHA. Never re-request a review for a 7.
-     * **Leave the task `in-progress`.** It is being worked, not waiting on you; that
-       is also what keeps it off `AWAITING.md`, whose merge verb only ever fires for
-       `in-review`.
+     * **Leave the task `in-progress`.** It is being worked, not waiting on you, which
+       keeps it off `AWAITING.md`: its merge verb fires only for `in-review`.
      * **Count only the round you SPENT**, with
        `${CLAUDE_PLUGIN_ROOT}/scripts/stall-counter.sh record <task-doc> --blocker conflict`
        — which belongs to the **exit 3** path, the one that dispatches an agent. **A
        rebase the script resolved costs nobody a round, so it is not recorded at all**.
-       **Never pass `--progress` on this round** — the rebase push IS the PR activity
-       `--progress` means, so passing it resets the counter every time and the escalation
-       below can never be reached. Exit 1 means the cap: run `stall-counter.sh escalate <task-doc>`
+       **Never pass `--progress` on this round** — it resets the counter on every rebase
+       push, so the escalation below is never reached. Exit 1 means the cap: run `stall-counter.sh escalate <task-doc>`
        instead of dispatching again, and a second *unclassified* conflict goes to you.
      * **Re-ask every tick, never cache it.** Mergeability moves with the default branch,
        commit or not: last tick's 7 or 0 is stale.
