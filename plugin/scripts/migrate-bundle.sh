@@ -658,11 +658,11 @@ while IFS= read -r file; do
   while IFS= read -r ref; do
     [[ -n "$ref" ]] || continue
     [[ -e ".$ref" ]] || hold "$rel" "dangling reference $ref — decide it in /close-project step 6, not here"
-  done < <(awk '
+  done < <(awk "$(cat "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/yaml-uncomment.awk")"'
       NR==1 && $0!="---" { exit }
       /^---$/ { n++; if (n==2) exit; next }
-      n==1 && /^(objective|project|phase|depends_on):/ { inblock=1; print; next }
-      n==1 && inblock && /^[[:space:]]+-[[:space:]]*/ { print; next }
+      n==1 && /^(objective|project|phase|depends_on):/ { inblock=1; print uncomment($0); next }
+      n==1 && inblock && /^[[:space:]]+-[[:space:]]*/ { print uncomment($0); next }
       n==1 && /^[^[:space:]]/ { inblock=0 }
     ' "$file" | grep -oE '/(objectives|projects|knowledge|agents)/[A-Za-z0-9._/-]+[.]md' | sort -u || true)
 done <<< "$FILE_LIST"

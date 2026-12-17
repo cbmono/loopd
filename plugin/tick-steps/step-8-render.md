@@ -56,7 +56,7 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
    merge row's place and count, saying which. It prints `--held` too, with the branch names as a
    `--note`, for a PR whose base is not the default branch (exit 1): `base-open` while an open PR
    has that base as its head, else `base-not-default`; where the same task path also has a
-   `--merge` value, the merge row renders and the base hold is one note under it. It prints `--merge` only on
+   `--merge` value, the merge row renders and the base hold is one note under it. It prints `--held … threads-waiting` (exit 1), a `--note` per thread, while every open review thread waits on an open `Q<n>` or on its reviewer after a decline. It prints `--merge` only on
    `merge-path`, which needs a live read showing 0 unresolved review threads not authored by
    the PR author, and only once `required-checks.sh --checks-only` finds every required
    check green at the head (or no required set at all); it appends the

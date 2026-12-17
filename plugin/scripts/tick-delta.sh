@@ -73,6 +73,9 @@
 #                           design, critique, reclaim, close due, a decision) for it. A `covered` task keeps
 #                           its PR facts and no session fact: this machine cannot list that session.
 #   held-dep <task> <dep> <owner>  (digest) a ready task's `depends_on` names another owner's unfinished task.
+#   chain <project> <length> <ids>  (digest) its longest `depends_on` path holds more than 3 unfinished tasks, head
+#                           first, in a project neither paused nor waiting on inputs: the longest such path holding an
+#                           edge no `chain <project>` bullet under project.md's `# Notes` names. Names step 2.
 #   held unresolvable <task> <entry> <reason>
 #                           (digest) a ready task's `depends_on` entry dep-resolve.sh cannot resolve (`no task`,
 #                           `ambiguous: <files>`, `not a task path`): it is unmet, so the task is never dispatched.
@@ -585,6 +588,7 @@ CKPT="$(dirname "${BASH_SOURCE[0]}")/continue-checkpoint.sh"
 CLOSE_DELAY="$(dirname "${BASH_SOURCE[0]}")/close-delay.sh"
 OGATE="$(dirname "${BASH_SOURCE[0]}")/owner-gate.sh"
 DEPRES="$(dirname "${BASH_SOURCE[0]}")/dep-resolve.sh"
+DEPAWK="$(dirname "${BASH_SOURCE[0]}")/lib/dep-resolve.awk"
 DEP_SHOWN='^[A-Za-z0-9._/-]{1,120}$'
 INPUTS="$(cd "$(dirname "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)/project-inputs.sh"   # absolute: it runs from the instance root
 # `inputs: later` (project-inputs.sh): 1 WAITING keeps the project's drafts from naming step 2
@@ -695,6 +699,11 @@ owes4() { # <the walk's pr, wait-expired, session and due lines>; stdin `<status
     done
   done <<<"$lv"
   return 1
+}
+stacked_owed() { # -> 0 when a dependency `dispatchable-ready.sh --wanted` names has no stacked.sh line under an hour
+  local w; w="$(bash "$DREADY" --instance "$inst" --wanted 2>/dev/null)" && [ -n "$w" ] || return 1
+  { cat "$inst/$AB_TICK_COST/stackable" 2>/dev/null; printf '\n--\n'; printf '%s\n' "$w"; } | awk -v now="$(date +%s)" '
+    $0 == "--" { d = 1; next } !d { if (now - $NF <= 3600) seen[$2] = 1; next } NF == 3 && !($3 in seen) { o = 1 } END { exit !o }'
 }
 SESS="$(dirname "${BASH_SOURCE[0]}")/agent-sessions.sh"
 SHIM="$(dirname "${BASH_SOURCE[0]}")/core-shim.sh"
@@ -928,6 +937,63 @@ fingerprint() { # <probe|digest>
       case "$ov" in mine|covered) ;; *) printf 'held-dep %s %s %s\n' "${1#"$inst"/}" "$t" "$oo" ;; esac
     done <<<"$out"
   }
+  chain_input() { # <slug> -> `K <task>` per bundle task, `N <task>` per unfinished one of <slug>, `E <task> <entry>` per its dependency, `C <ids>` per `# Notes` chain bullet
+    local f st
+    for f in "$inst"/projects/*/tasks/*.md; do [ -f "$f" ] && printf 'K\t%s\n' "${f#"$inst"}"; done
+    for f in "$inst/projects/$1/tasks/"*.md; do
+      [ -f "$f" ] || continue
+      st="$(fmfirst "$f" status | grep -oE '^[A-Za-z-]+')"
+      [ "$st" = done ] || [ "$st" = cancelled ] && continue
+      printf 'N\t%s\n' "${f#"$inst"}"
+      { bash "$FOLD" --list "$f" depends_on 2>/dev/null || true; } | awk -v n="${f#"$inst"}" 'NF { print "E\t" n "\t" $0 }'
+    done
+    awk -v head="chain $1 " '
+      /^# / { notes = ($0 ~ /^# Notes[[:space:]]*$/); next }
+      notes && /^\* / && (i = index($0, head)) {
+        t = substr($0, i + length(head)); sub(/ — .*/, "", t); sub(/^[0-9]+ /, "", t); print "C\t" t
+      }' "$inst/projects/$1/project.md" 2>/dev/null || true
+  }
+  chain_line() { # <slug> -> `chain <slug> <length> <ids>`: the longest path of more than 3 unfinished tasks holding an edge no `# Notes` chain bullet names
+    local slug="$1" c
+    c="$(chain_input "$slug" | awk -F '\t' -v slug="$slug" "$(cat "$DEPAWK")"'
+      function stem(n,   x) { x = n; sub(/.*\//, "", x); sub(/\.md$/, "", x); return x }
+      function all(n,   i, k, d, l, b, bn) {
+        if (n in m0) return m0[n]
+        if ((n, 0) in busy) return 0
+        busy[n, 0] = 1; b = 0; bn = ""
+        k = split(deps[n], d, "\t")
+        for (i = 2; i <= k; i++) if (d[i] in node) { l = all(d[i]); if (l > b || (l == b && d[i] < bn)) { b = l; bn = d[i] } }
+        delete busy[n, 0]; p0[n] = bn; m0[n] = b + 1; return m0[n]
+      }
+      function fresh(n,   i, k, d, l, s, b, bn, bs) {
+        if (n in m1) return m1[n]
+        if ((n, 1) in busy) return 0
+        busy[n, 1] = 1; b = 0; bn = ""; bs = 0
+        k = split(deps[n], d, "\t")
+        for (i = 2; i <= k; i++) {
+          if (!(d[i] in node)) continue
+          if ((stem(d[i]), stem(n)) in judged) { l = fresh(d[i]); s = 1 } else { l = all(d[i]); s = 0 }
+          if (l > 0 && (l > b || (l == b && d[i] < bn))) { b = l; bn = d[i]; bs = s }
+        }
+        delete busy[n, 1]; p1[n] = bn; s1[n] = bs; m1[n] = (b ? b + 1 : 0); return m1[n]
+      }
+      $1 == "K" { known[$2] = 1; next }
+      $1 == "N" { node[$2] = 1; order[++nn] = $2; next }
+      $1 == "E" { r = dep_resolve($3, slug, known); if (r !~ /^unresolvable /) deps[$2] = deps[$2] "\t" r; next }
+      $1 == "C" { k = split($2, t, " "); for (i = 1; i < k; i++) judged[t[i], t[i + 1]] = 1 }
+      END {
+        for (i = 1; i <= nn; i++) { l = fresh(order[i]); if (l > top || (l == top && order[i] < tail)) { top = l; tail = order[i] } }
+        if (top <= 3) exit
+        for (n = tail; n != ""; ) {
+          ids = (ids == "" ? stem(n) : stem(n) " " ids)
+          if (st) n = p0[n]; else { st = !s1[n]; n = p1[n] }
+        }
+        print top " " ids
+      }')" || { cause "the dependency chain of projects/$slug cannot be read"; return 1; }
+    [ -n "$c" ] || return 0
+    paused_now && return 0
+    printf 'chain %s %s\n' "$slug" "$c"; step2=1
+  }
   for d in "$inst"/projects/*/; do
     [ -d "$d" ] || continue
     p="$d/project.md"
@@ -969,6 +1035,7 @@ fingerprint() { # <probe|digest>
     fi
 
     ntask=0; nterm=0; redraw=0; mapped=""; held=""; nref=0; unref=0; prel="projects/$(basename "$d")/project.md"
+    if [ "$mode" = digest ] && [ "$pw" = 1 ] && [ "$inw" = ready ]; then chain_line "$(basename "$d")" || return 1; fi
     [ -f "${d}design.md" ] && mapped=" $(fmlist "${d}design.md" tasks text | grep -oE 'task-[0-9]+' | tr '\n' ' ')"
     for f in "$d"tasks/*.md; do
       [ -f "$f" ] || continue
@@ -1239,11 +1306,12 @@ $prs"
 
   if [ "$mode" = digest ]; then
     if [ "$nready" = 1 ]; then
-      r="$(bash "$DREADY" --instance "$inst" --first 2>"$PERR")" \
+      r="$(bash "$DREADY" --instance "$inst" --first --stacked 2>"$PERR")" \
         || { cause "dispatchable-ready.sh could not read the tasks: $(head -n1 "$PERR")"; return 1; }
       [ -n "$r" ] && step3=1
     fi
     owes4 "$prout$wout$sess"$'\n'"$qout"$'\n'"$dues" <<<"$live" && step4=1
+    [ "${step4:-0}" = 1 ] || { stacked_owed && step4=1; }
   fi
 
   # Emitted from INSIDE the walk: the caller reads this function through a command
@@ -1343,8 +1411,8 @@ EOF
 $(printf '%s\n' "$FP" | sed -nE 's/^task (.*) (ready|in-progress|in-review)$/\1/p')
 EOF
   grep -q '^task .* ready$' <<<"$FP" || return 0
-  p="$(bash "$DREADY" --instance "$inst" --first 2>/dev/null)" || fail2 "dispatchable-ready.sh could not read the tasks"
-  [ -n "$p" ] || return 0
+  p="$(bash "$DREADY" --instance "$inst" --first --stacked 2>/dev/null)" || fail2 "dispatchable-ready.sh could not read the tasks"
+  p="${p%% *}"; [ -n "$p" ] || return 0
   crc=0; cap="$(bash "$MAXA" --instance "$inst" 2>/dev/null)" || crc=$?
   [ "$crc" = 1 ] && cap=4
   n="$(bash "$SESS" in-flight "$inst" 2>/dev/null)" || n=""

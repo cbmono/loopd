@@ -5,7 +5,7 @@
 #
 #   Usage: review-next.sh <pr> [--repo <o>/<n>] [--head <sha>] [--record <task-doc>] [--instance <bundle>] [--clear | --merge-row <task-path>]
 #          review-next.sh --decide rc=<0-8> class=<placeholder|declined|-> crr=<n> qar=<n> \
-#                         crd=<n> qad=<n> qlast=<none|pass|fail|unknown> qhead=<yes|no> qrec=<yes|no|gone|spent> thr=<n|unknown> \
+#                         crd=<n> qad=<n> qlast=<none|pass|fail|unknown> qhead=<yes|no> qrec=<yes|no|gone|spent> thr=<n|unknown> [thq=<n>] \
 #                         rk=<coderabbit|configured|qa|list|required> rl=<login> req=<no|yes|expired> cr=<on|off> [mode=all|first rv=…] [rq=…]
 #
 # Exit 0 decided · 2 unknown input (stdout still `hold`). The same answer under gated and yolo.
@@ -26,10 +26,15 @@
 # cr (qa only): off where only the off rule made the repo qa — never an explicit "qa" entry. off never asks
 # CodeRabbit, yet its review at the head clears and a PR it reviewed or is processing keeps its CodeRabbit state.
 # A --head of 7-39 hex is expanded to the PR's head it prefixes; anything else not 40 hex is unknown.
-# merge-path needs thr=0 (review-clearance.sh --threads; absent/unknown holds). --merge-row: build-awaiting.sh's
+# merge-path needs thr=0 (review-clearance.sh --threads; absent/unknown holds). A thread round (never one with a QA FAIL at the head)
+# holds while thq, the open threads whose resolve-threads.sh marker is `declined` (a bot's only for a requiredReviewers login) or a
+# Q<n> open in --record or the --merge-row task (fold-answers.sh --list),
+# equals thr; --merge-row then prints `--held <task-path>=threads-waiting <link>` and a `--note` per thread. The default mode keeps
+# the read for resolve-threads.sh --audit. --merge-row: build-awaiting.sh's
 # arguments, one per line — `--merge`, `--held` (merge-hold.sh: 1 live or hand-off, 2 unknown) and `--note` — or nothing (1, 2);
 # a `--merge` value is `<link> · head <sha judged>` (merge-line.sh pins it) and carries `pr-body-clearance.sh --tally`'s criteria line as a `--note`, `criteria: unknown` when it prints none,
-# then each `dependent-prs.sh` line (`dependent PR <link> will be retargeted on merge`, `dependent PRs: unknown`).
+# then each `dependent-prs.sh` line (`dependent PR <link> will be retargeted on merge`, `dependent PRs: unknown`), then each
+# thread resolve-threads.sh resolved as declined (`declined, resolved without a fix: <url>`).
 # `--clear` (required-checks.sh): may this head merge with no review at it? 0 yes — prints and
 # records last-round|qa-head|qa-zero|zero-zero — · 1 hold, the reason on stderr · 2 unknown.
 # last-round measures the compare since the reviewed commit in the PR's own files only — its files at the head (pulls/<n>/files)
@@ -47,14 +52,14 @@ set -uo pipefail
 unset CDPATH
 
 decide() {
-  local rc="" class="-" crr="" qar="" crd="" qad="" qlast="none" qhead="no" qrec="no" thr="unknown" kv
+  local rc="" class="-" crr="" qar="" crd="" qad="" qlast="none" qhead="no" qrec="no" thr="unknown" thq=0 kv
   local rk="coderabbit" rl="" req="no" cr="on" noask="" rn rvs="" mode="all" rqs=""
   for kv in "$@"; do
     case "$kv" in
       rc=*) rc="${kv#*=}" ;; class=*) class="${kv#*=}" ;; crr=*) crr="${kv#*=}" ;;
       qar=*) qar="${kv#*=}" ;; crd=*) crd="${kv#*=}" ;; qad=*) qad="${kv#*=}" ;;
       qlast=*) qlast="${kv#*=}" ;; qhead=*) qhead="${kv#*=}" ;; qrec=*) qrec="${kv#*=}" ;;
-      thr=*) thr="${kv#*=}" ;; rk=*) rk="${kv#*=}" ;; rl=*) rl="${kv#*=}" ;; req=*) req="${kv#*=}" ;;
+      thr=*) thr="${kv#*=}" ;; thq=*) thq="${kv#*=}" ;; rk=*) rk="${kv#*=}" ;; rl=*) rl="${kv#*=}" ;; req=*) req="${kv#*=}" ;;
       cr=*) cr="${kv#*=}" ;; mode=*) mode="${kv#*=}" ;;
       rv=*) rvs="$rvs ${kv#rv=}" ;;
       rq=*) rqs="$rqs ${kv#rq=}" ;;
@@ -63,8 +68,8 @@ decide() {
   done
   case "$rc" in [0-8]) ;; *) echo "review-next: rc must be 0-8" >&2; echo hold; return 2 ;; esac
   local n
-  for n in "$crr" "$qar" "$crd" "$qad"; do
-    case "$n" in ''|*[!0-9]*) echo "review-next: crr, qar, crd and qad must be integers" >&2; echo hold; return 2 ;; esac
+  for n in "$crr" "$qar" "$crd" "$qad" "$thq"; do
+    case "$n" in ''|*[!0-9]*) echo "review-next: crr, qar, crd, qad and thq must be integers" >&2; echo hold; return 2 ;; esac
   done
   case "$thr" in unknown) ;; ''|*[!0-9]*) echo "review-next: thr must be an integer or unknown" >&2; echo hold; return 2 ;; esac
   case "$qrec" in yes|no|gone|spent) ;; *) echo "review-next: qrec must be yes|no|gone|spent" >&2; echo hold; return 2 ;; esac
@@ -94,13 +99,17 @@ decide() {
   # NEXT_KIND is the merge-path kind --clear acts on: review (at the head), qa-head (a QA pass at
   # the head), last-round-coderabbit, last-round-qa, qa-zero or zero-zero.
   say() {
-    local a="$1" why="$2" k="${3:-}" c="${4:-}"
+    local a="$1" why="$2" k="${3:-}" c="${4:-}" t="${5:-}"
     if [ "$a" = merge-path ]; then
       case "$thr" in
         0) ;;
         unknown) a=hold; k=""; c=threads-unread; why="$why, but the review threads are unread (unknown)" ;;
-        *) a=implementer-round; k=""; why="$why, but $thr unresolved review thread(s) not by the PR author are open: fix or answer, then resolve each" ;;
+        *) a=implementer-round; k=""; t=thread; why="$why, but $thr unresolved review thread(s) not by the PR author are open: fix or answer, then resolve each" ;;
       esac
+    fi
+    if [ "$a:$t" = implementer-round:thread ] && [ "$thr" != unknown ] && [ "$thr" -gt 0 ] && [ "$thq" -ge "$thr" ] \
+       && [ "$qhead:$qlast" != yes:fail ]; then
+      a=hold; k=""; THR_WAIT=yes; why="$why; every one of the $thr open thread(s) waits on an open Q<n> or its reviewer after a decline"
     fi
     echo "review-next: $why" >&2; [ -z "$c" ] || echo "review-next: cause: $c" >&2
     echo "$a"; NEXT_ANSWER="$a"; NEXT_KIND="$k"; NEXT_CAUSE="$c"
@@ -118,7 +127,7 @@ decide() {
         *) waiting="$waiting $l" ;;
       esac
     done
-    [ -z "$threads" ] || { say implementer-round "threads of$threads are open at the head (exit 6): address them, then merge"; return; }
+    [ -z "$threads" ] || { say implementer-round "threads of$threads are open at the head (exit 6): address them, then merge" "" "" thread; return; }
     [ -z "$unread" ] || { say hold "reviewer state of$unread is unreadable (exit 2)" "" reviewer-unread; return; }
     if [ -n "$need" ]; then
       for l in $need; do
@@ -146,13 +155,13 @@ decide() {
     return 1
   }
   needed() {
-    local v author="" missing="" unread="" block="" past=""
+    local v author="" missing="" unread="" block="" past="" t=thread
     for v in $rqs; do
       case "${v#*:}" in
         author) author="$author, ${v%%:*}" ;; missing) missing="$missing, ${v%%:*}" ;; unread) unread="$unread, ${v%%:*}" ;;
-        changes) block="$block, ${v%%:*} requested changes at the head" ;;
+        changes) block="$block, ${v%%:*} requested changes at the head"; t="" ;;
         threads) block="$block, ${v%%:*}'s threads are open" ;;
-        fail) block="$block, ${v%%:*}'s last verdict at the head is not a pass" ;;
+        fail) block="$block, ${v%%:*}'s last verdict at the head is not a pass"; t="" ;;
         past) past="$past, ${v%%:*}" ;;
       esac
     done
@@ -160,7 +169,7 @@ decide() {
       REQ_HELD="required reviewer ${author#, } is the PR's author, and an author never reviews its own PR"; say hold "$REQ_HELD: hold for the owner"
     elif [ -n "$missing" ]; then REQ_HELD="waiting on review from ${missing#, }"; say hold "$REQ_HELD"
     elif [ -n "$unread" ]; then say hold "reviewer state of ${unread#, } is unreadable" "" reviewer-unread
-    elif [ -n "$block" ]; then say implementer-round "${block#, }: address it and every other open thread, then push"
+    elif [ -n "$block" ]; then say implementer-round "${block#, }: address it and every other open thread, then push" "" "" "$t"
     elif [ -n "$past" ]; then say merge-path "past the review of ${past#, }" last-round-required
     else say merge-path "every required reviewer reviewed the head" required-head; fi
   }
@@ -171,7 +180,7 @@ decide() {
     who="${nx#*$'\t'}"
     case "$nx" in
       clear$'\t'*) say merge-path "$who reviewed the head" review ;;
-      threads$'\t'*) say implementer-round "threads of $who are open at the head (exit 6): address them, then merge" ;;
+      threads$'\t'*) say implementer-round "threads of $who are open at the head (exit 6): address them, then merge" "" "" thread ;;
       unread$'\t'*) say hold "reviewer state of $who is unreadable (exit 2)" "" reviewer-unread ;;
       last-round$'\t'*) say merge-path "past $who's last round" last-round-coderabbit ;;
       wait$'\t'*) say hold "asked and not reviewed yet: $who" ;;
@@ -185,7 +194,7 @@ decide() {
   [ "$rc" = 7 ] && { say rebase-round "the PR conflicts (exit 7)"; return 0; }
   [ "$rc" = 2 ] && { say hold "reviewer state unreadable (exit 2)" "" reviewer-unread; return 0; }
   [ "$rk" != required ] || { needed; return 0; }
-  [ "$rc" = 6 ] && { say implementer-round "$rn's threads are open at the head (exit 6): address them, then merge"; return 0; }
+  [ "$rc" = 6 ] && { say implementer-round "$rn's threads are open at the head (exit 6): address them, then merge" "" "" thread; return 0; }
   [ "$rk" != list ] || [ "$mode" != first ] || { firsted; return; }
   [ "$rk" != list ] || { listed; return 0; }
   if [ "$rk" = qa ]; then
@@ -289,7 +298,7 @@ based() { # <answer> <held reason> <why> — the answer in merge-path's place
 }
 judge() { # <facts>... — decide(), then the base of a merge-path (D239, D240)
   local r base def cross b d q list n st mg ref hrepo open="" merged=""
-  NEXT_ANSWER=""; NEXT_KIND=""; NEXT_CAUSE=""; REQ_HELD=""; BASE_HELD=""; BASE_NOTE=""
+  NEXT_ANSWER=""; NEXT_KIND=""; NEXT_CAUSE=""; REQ_HELD=""; BASE_HELD=""; BASE_NOTE=""; THR_WAIT=""
   decide "$@" >/dev/null; r=$?
   [ "$r" = 0 ] && [ "$NEXT_ANSWER" = merge-path ] || return "$r"
   base="$(printf '%s' "$meta" | cut -f6)"; cross="$(printf '%s' "$meta" | cut -f7)"
@@ -555,9 +564,22 @@ qa_state() {
 tout="$("$D/review-clearance.sh" "$num" --repo "$nwo" --head "$head" --threads 2>/dev/null)"
 case $? in 0|6) thr="$(printf '%s\n' "$tout" | sed -n 's/^threads: //p' | head -n 1)" ;; *) thr=unknown ;; esac
 case "$thr" in ''|*[!0-9]*) thr=unknown ;; esac
+thq=0; WAITN=""; trec="$inst/.loopd/.pr-cache/threads_${nwo%%/*}_${nwo##*/}_$num.txt"
+OQ=""; f="${record:-$mrow}"; [ -n "$f" ] && { [ -f "$f" ] || f="$inst/$f"
+  OQ="$("$D/fold-answers.sh" --list "$f" open_questions 2>/dev/null | grep -v ' --- ')"; }
+if [ "$thr" != unknown ]; then
+  while read -r _ u m; do
+    case "$m" in Q[0-9]*) printf '%s\n' "$OQ" | grep -q "^$m:" || continue; w="waits on $m, open in the task" ;;
+      declined) w="declined; waits on its reviewer to resolve it or reply" ;;
+      declined@*) printf '%s\n' "$NEED" | grep -qixF "${m#declined@}" || continue
+        w="declined; waits on its required reviewer to resolve it or reply" ;; *) continue ;; esac
+    thq=$((thq + 1)); WAITN="$WAITN$u $w"$'\n'
+  done < <(printf '%s\n' "$tout" | grep '^thread: ')
+  [ -n "$clear$mrow" ] || { mkdir -p "${trec%/*}" && { echo "head $head"; printf '%s\n' "$tout" | grep '^thread: '; } > "$trec"; } 2>/dev/null
+elif [ -z "$clear$mrow" ]; then rm -f "$trec"; fi
 
 facts=(rc="$rc" class="${class:--}" crr="$crr" qar="$qar" crd="$crd" qad="$qad" \
-       qlast="$qlast" qhead="$qhead" qrec="$qrec" thr="$thr" rk="$rk" rl="$rl" req="$req" cr="$cr" mode="$MODE" ${RVS[@]+"${RVS[@]}"} ${RQS[@]+"${RQS[@]}"})
+       qlast="$qlast" qhead="$qhead" qrec="$qrec" thr="$thr" thq="$thq" rk="$rk" rl="$rl" req="$req" cr="$cr" mode="$MODE" ${RVS[@]+"${RVS[@]}"} ${RQS[@]+"${RQS[@]}"})
 [ -n "$clear$mrow" ] || decided "${facts[@]}"
 
 # --- --merge-row: the 🔀 row's whole --merge value, or nothing --------------------------------
@@ -579,6 +601,11 @@ if [ -n "$mrow" ]; then
   judge "${facts[@]}" || unknown "the review state is unreadable"
   link="[${nwo##*/}#$num]($url)"
   [ -z "$BASE_HELD" ] || { printf -- '--held\n%s=%s %s\n--note\n%s=%s\n' "$mrow" "$BASE_HELD" "$link" "$mrow" "$BASE_NOTE"; exit 1; }
+  if [ -n "$THR_WAIT" ]; then
+    printf -- '--held\n%s=threads-waiting %s\n' "$mrow" "$link"
+    printf '%s' "$WAITN" | while IFS= read -r w; do [ -z "$w" ] || printf -- '--note\n%s=%s\n' "$mrow" "$w"; done
+    exit 1
+  fi
   [ "$NEXT_ANSWER" = merge-path ] || hold "no merge row ($NEXT_ANSWER)"
   "$D/required-checks.sh" "$num" --repo "$nwo" --head "$head" --checks-only >/dev/null 2>&1
   case $? in 0|3) ;; 1) hold "the required checks are not all green at $head" ;;
@@ -602,6 +629,8 @@ if [ -n "$mrow" ]; then
   deps="$("$D/dependent-prs.sh" check "$num" --repo "$nwo" --head "$head" 2>/dev/null)"; drc=$?
   case "$drc" in 0) deps="" ;; *) [ -n "$deps" ] || deps="dependent PRs: unknown (dependent-prs.sh exit $drc)" ;; esac
   while IFS= read -r d; do [ -z "$d" ] || printf -- '--note\n%s=%s\n' "$mrow" "$d"; done <<<"$deps"
+  printf '%s\n' "$tout" | sed -n 's/^declined: //p' | while IFS= read -r d; do
+    printf -- '--note\n%s=declined, resolved without a fix: %s\n' "$mrow" "$d"; done
   exit 0
 fi
 

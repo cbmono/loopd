@@ -318,10 +318,10 @@ final" — before you request a review. Check: `hooks/review-request.sh`.
 ### Resolve or answer every reviewer-authored thread before you re-request
 
 An open thread is an unanswered finding and refuses a merge (`SCHEMA.md` clause 9;
-`review-clearance.sh` exit 6 names it). Fix or answer each → resolve it → push → request
-again only if a rewrite invalidated the review. Detail: `conventions/review.md` → "Resolve
-or answer every reviewer-authored thread before you re-request" — when that exit 6
-names a thread.
+`review-clearance.sh` exit 6 names it), anyone's. **Fix or answer each → push → resolve**
+(`scripts/resolve-threads.sh` only) → re-request only if a rewrite invalidated it. Detail:
+`conventions/review.md` → "Resolve or answer every reviewer-authored thread before you
+re-request" — when that exit 6 names a thread.
 
 ### One review per PR — fix findings, don't re-trigger
 

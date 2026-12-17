@@ -36,6 +36,12 @@ Skip another owner's project: core gate 3.
    diagram below, then the project critique), or name it in the close line as
    `design: not written (<project>: <reason>)`.
 
+   **A `depends_on` entry ends `# <the artifact it builds on>`**: a migration, endpoint or
+   field, a file it imports or extends, a ceiling-pinned prompt file or a shared test pin.
+   None, or only shared files (rebase handles those), is no edge. **A digest `chain <project>
+   <length> <ids>` is owed**: drop its edges that name no artifact, note `* <ISO 8601> chain
+   <project> <length> <ids> — dropped <edges>` (or `— kept`) in `project.md`'s `# Notes`,
+   and print one FYI line naming the dropped edges and the commit.
    **After writing a task's `depends_on`, run
    `${CLAUDE_PLUGIN_ROOT}/scripts/validate-bundle.sh <task-doc>`** from the bundle root, as
    `add-task.sh` does: an entry it calls `unresolvable` never lets the task dispatch, so fix
@@ -86,8 +92,7 @@ Skip another owner's project: core gate 3.
    premise against the target clone at `origin/<default>` with **read-only** commands
    (`git fetch`, `git show`, `git grep`, `gh run list`, `gh api` reads — never a write, a
    checkout or a push), then write the section `SCHEMA.md` → "Verified facts" defines
-   (a bundle seeded before it has no such section; the shape is this) directly after
-   `# Context`: the heading `## Verified facts (as of <owner>/<repo>@<40-char sha>)`, the
+   directly after `# Context`: the heading `## Verified facts (as of <owner>/<repo>@<40-char sha>)`, the
    commit you checked, then one `- <repo-relative path> · <claim>` line per fact: the
    premise (file and symbol), the CI check that proves each criterion, the callers of each
    symbol it changes, the versions it relies on, and whether the access it needs works,
