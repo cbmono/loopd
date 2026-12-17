@@ -82,6 +82,7 @@ wt alpha a-open OPEN
 wt alpha a-dirty MERGED; printf 'edit\n' >> "$WTROOT/a-dirty/tracked.txt"
 wt alpha a-scaff MERGED; : > "$WTROOT/a-scaff/probe.txt"
 wt alpha a-live MERGED;  live a-live
+wt alpha a-unp MERGED;   printf 'more\n' >> "$WTROOT/a-unp/feature.txt"; git -C "$WTROOT/a-unp" commit -qam unpushed
 wt beta  b-rm MERGED
 wt gamma c-open OPEN
 sleep 1
@@ -96,7 +97,7 @@ run() { # <pruner> <args...> → OUT, RC
          PRUNE_WT_PRUNER="$p" bash "$SCRIPT" "$@" 2>&1)"; RC=$?
 }
 prunes() { grep -c -- "-C $REPOS/$1 worktree prune" "$GITLOG" | tr -d ' '; }
-ALL="a-rm1 a-cache a-env a-open a-dirty a-scaff a-live b-rm c-open"
+ALL="a-rm1 a-cache a-env a-open a-dirty a-scaff a-live a-unp b-rm c-open"
 all_there() { local n; for n in $ALL; do [ -d "$WTROOT/$n" ] || { echo no; return; }; done; echo yes; }
 
 echo "== the report this runs on =="
@@ -104,6 +105,7 @@ REPORT="$(cd "$INSTANCE" && PATH="$BIN:$PATH" GH_FIXTURES="$FIXTURES" PRUNE_ACTI
 ok "the pruner calls a-env REMOVABLE (it cannot see ignored files)" "$(grep -c "^REMOVABLE .*/a-env  " <<<"$REPORT")" 1
 ok "the pruner prints a-live BOTH REMOVABLE and LIVE PROCESS" \
    "$(grep -c "^REMOVABLE .*/a-live  " <<<"$REPORT")$(grep -c "^LIVE PROCESS .*/a-live  " <<<"$REPORT")" 11
+ok "the pruner calls a-unp REMOVABLE (it holds an unpushed commit)" "$(grep -c "^REMOVABLE .*/a-unp  " <<<"$REPORT")" 1
 ok "a-open is KEEP and a-scaff RECLAIMABLE" \
    "$(grep -c "^KEEP (pr open)  .*/a-open  " <<<"$REPORT")$(grep -c "^RECLAIMABLE .*/a-scaff  " <<<"$REPORT")" 11
 
@@ -144,10 +146,19 @@ run "$PRUNER"
 ok "preview exits 0" "$RC" 0
 ok "preview lists the three it would remove" "$(grep -c '^would remove: ' <<<"$OUT")" 3
 ok "preview removed nothing" "$(all_there)" yes
+WOULD_GO="$(sed -n 's/^prune-wt: preview — \([0-9]*\) would go, .*/\1/p' <<<"$OUT")"
+ok "preview's 'would go' counts its 'would remove:' lines, not the REMOVABLE set" \
+   "$WOULD_GO" "$(grep -c '^would remove: ' <<<"$OUT")"
+ok "…while the REMOVABLE set it skipped from is larger" \
+   "$(grep -c '^REMOVABLE ' <<<"$OUT")" 6
 
 echo "== one confirmation: exactly the safe set goes =="
 run "$PRUNER" --yes
 ok "--yes exits 0" "$RC" 0
+ok "--yes removed exactly the preview's 'would go' number" \
+   "$(sed -n 's/^prune-wt: \([0-9]*\) removed, .*/\1/p' <<<"$OUT")" "$WOULD_GO"
+ok "a-unp (REMOVABLE, an unpushed commit) is spared" "$(there a-unp)" yes
+ok "…with the unpushed commit named as the reason" "$(grep -c "^skip: .*/a-unp .*commits no remote holds" <<<"$OUT")" 1
 for n in a-rm1 a-cache b-rm; do ok "$n (REMOVABLE, passes every guard) is gone" "$(there "$n")" no; done
 ok "a-cache's ignored node_modules was a known cache, not a refusal" "$(grep -c "^removed: .*/a-cache" <<<"$OUT")" 1
 ok "a-env (REMOVABLE, only an ignored .env) is spared" "$(there a-env)" yes
