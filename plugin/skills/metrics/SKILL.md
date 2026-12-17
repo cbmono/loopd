@@ -1,6 +1,6 @@
 ---
 name: metrics
-description: How is loopd doing? Prints the full metrics report from .loopd/METRICS.json — headline, families, blocked time by cause, per-project and per-task breakdowns, monthly trends — and ends with up to three suggested changes. Filters: --project <slug>, --since <YYYY-MM[-DD]>. Read-only.
+description: How is loopd doing? Prints the full metrics report from .loopd/METRICS.json — headline, families, blocked time by cause, waiting by cause per project, per-project and per-task breakdowns, monthly trends — and ends with up to three suggested changes. Filters: --project <slug>, --since <YYYY-MM[-DD]>. Read-only.
 allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/metrics-report.sh:*)
 ---
 

@@ -21,7 +21,7 @@ command -v jq >/dev/null 2>&1 || { echo "metrics.test: jq is required" >&2; exit
 export CLAUDE_CONFIG_DIR="$TMP/config" METRICS_NOW=2026-11-01T00:00:00Z
 
 # The host: `pr view <n>` answers $GHFX/view-<n>.json (honouring --jq), else a 404 on stderr;
-# `api` answers $GHFX/<commits|reviews|rcomments|icomments>-<n>.json; GH_OFFLINE fails all.
+# `api` answers $GHFX/<commits|reviews|rcomments|icomments>-<n>.json; GH_OFFLINE fails all; $GHFX/err-<n> fails that view.
 GHFX="$TMP/ghfx"; mkdir -p "$TMP/bin" "$GHFX"
 cat > "$TMP/bin/gh" <<'STUB'
 #!/usr/bin/env bash
@@ -31,7 +31,7 @@ jqf=""; prev=""; for a in "$@"; do [ "$prev" = --jq ] && jqf="$a"; prev="$a"; do
 out() { [ -f "$1" ] || { echo "GraphQL: Could not resolve to a PullRequest" >&2; exit 1; }
         if [ -n "$jqf" ]; then jq -r "$jqf" "$1"; else cat "$1"; fi; exit 0; }
 case "$1 $2" in
-  "pr view") out "$GHFX/view-$3.json" ;;
+  "pr view") [ -f "$GHFX/err-$3" ] && { cat "$GHFX/err-$3" >&2; exit 1; }; out "$GHFX/view-$3.json" ;;
   "api graphql") echo '{"data":{"repository":{"pullRequest":{"reviewThreads":{"pageInfo":{"hasNextPage":false},"nodes":[]}}}}}'; exit 0 ;;
 esac
 for a in "$@"; do case "$a" in
@@ -147,7 +147,7 @@ q() { jq -c "$1" "$F" 2>/dev/null; }
 
 echo "== it writes the file =="
 calls; bash "$M" "$B"; ok "exit 0" "$?" 0
-ok "schema_version" "$(q .schema_version)" 7
+ok "schema_version" "$(q .schema_version)" 8
 ok "generated_at is UTC and pinned" "$(q .generated_at)" '"2026-11-01T00:00:00Z"'
 ok "one object per family" "$(q '[.delegation,.time,.tokens,.idle_tick_spend,.blocked_by_cause,.owner_response,.self_merge,.quality,.kb_efficiency] | map(type) | unique')" '["object"]'
 ok "headline holds five strings" "$(q '.headline | map_values(type) | [.delegation_share,.tokens_per_merged_pr,.idle_tick_spend,.top_block_cause,.self_merge_rate] | unique')" '["string"]'
@@ -292,7 +292,7 @@ cat > "$S/.loopd/log.md" <<'LOG'
 LOG
 bash "$M" "$S"; ok "exits 0 with a heading that parses to no slug" "$?" 0
 sq() { jq -c "$1" "$S/.loopd/METRICS.json"; }
-ok "…schema_version" "$(sq .schema_version)" 7
+ok "…schema_version" "$(sq .schema_version)" 8
 ok "…each slug, state and open_days" "$(sq '.projects | map_values([.state, .open_days])')" \
   '{"billing-sync":["closed",3],"flagged":["closed",8],"kept":["closed",5],"ledger-only":["closed",4],"plain":["closed",2],"plain-two":["closed",3],"ticked-one":["closed",4],"widget-export":["closed",5],"widget-refresh":["live",null]}'
 ok "…the slugless heading dropped and counted" "$(sq .dropped_records)" 1
@@ -324,6 +324,9 @@ ok "a schema-4 previous file is kept by the guard" "$(vq .self_merge.merged_prs)
 jq '.schema_version = 5 | .self_merge.merged_prs = 42' "$TMP/schema4.json" > "$V/.loopd/METRICS.json"
 GH_OFFLINE=1 bash "$M" "$V"
 ok "a schema-5 previous file is kept by the guard" "$(vq .self_merge.merged_prs)" 42
+jq '.schema_version = 7 | .self_merge.merged_prs = 43' "$TMP/schema4.json" > "$V/.loopd/METRICS.json"
+GH_OFFLINE=1 bash "$M" "$V"
+ok "a schema-7 previous file is kept by the guard" "$(vq .self_merge.merged_prs)" 43
 
 echo "== an idle ledger with no usage is unknown, never zero =="
 I="$TMP/idle"; mkdir -p "$I/.loopd"; echo '{}' > "$I/instance.config.json"; echo '{}' > "$I/.loopd/SNAPSHOT.json"
@@ -417,6 +420,168 @@ ok "a shallow clone: closed-project figures unknown" "$(jq -c '.closed_projects 
 ok "not a git work tree: unknown" "$(q '.closed_projects | [.tasks, .unknown]')" '[null,"not a git work tree"]'
 ok "agent-usage.sh series alone counts the closed dispatches" "$(bash "$REPO/plugin/scripts/agent-usage.sh" series --instance "$H" | grep -c 'dispatches 6 (6 measured)')" 1
 
+echo "== the four waits, per task =="
+A="$TMP/waits"; AT="$A/projects/p/tasks"; mkdir -p "$A/.loopd" "$AT" "$A/projects/gone/tasks"; echo '{}' > "$A/instance.config.json"; echo '{}' > "$A/.loopd/SNAPSHOT.json"; : > "$A/.loopd/log.md"
+printf '.loopd/\n' > "$A/.gitignore"; for p in p gone; do printf -- '---\ntype: Project\n---\n' > "$A/projects/$p/project.md"; done
+wpr() { # <n> <state> <created> <head commit> <merged|-> <reviews> <comments> <rollup> — times HH:MM on 2026-10-01, the rest jq
+  jq -n "def at(\$t): if \$t == \"-\" then null else \"2026-10-01T\(\$t):00Z\" end;
+    def rv(\$l; \$t): {author: {login: \$l}, submittedAt: at(\$t), state: \"APPROVED\"};
+    def cm(\$t; \$b): {author: {login: \"example-user-007\"}, createdAt: at(\$t), body: \$b};
+    def run(\$n; \$t; \$r): {__typename: \"CheckRun\", name: \$n, workflowName: \"Tests\", status: \"COMPLETED\", conclusion: \$r, startedAt: at(\"00:01\"), completedAt: at(\$t)};
+    def busy(\$n): {__typename: \"CheckRun\", name: \$n, workflowName: \"Tests\", status: \"IN_PROGRESS\", conclusion: \"\", startedAt: at(\"00:01\"), completedAt: \"0001-01-01T00:00:00Z\"};
+    def ctx(\$n; \$t; \$s): {__typename: \"StatusContext\", context: \$n, state: \$s, startedAt: at(\$t)};
+    {number: $1, url: \"$U/$1\", state: \"$2\", createdAt: at(\"$3\"), mergedAt: at(\"$5\"), closedAt: at(\"$5\"), mergedBy: {login: \"example-user-007\"},
+     author: {login: \"example-user-007\"}, headRefOid: \"head\", body: \"\",
+     commits: [{oid: \"first\", committedDate: at(\"00:30\")}, {oid: \"head\", committedDate: at(\"$4\")}],
+     reviews: [$6], comments: [$7], statusCheckRollup: [$8]}" > "$GHFX/view-$1.json"
+  printf '[]\n' > "$GHFX/icomments-$1.json"; cr_rounds "$1" 1 0
+}
+wt() { # <id> <status> <promoted|-> <dispatch|-> <total|-> <depends_on lines|-> <pr field> [PRs on the TOTAL line]
+  { printf -- '---\ntype: Task\nstatus: %s\ntimestamp: 2026-10-01T00:00:00Z\n' "$2"; [ "$6" = - ] || printf '%b\n' "$6"
+    printf 'pr: [ %s ]\nopen_questions: [ ]\n---\n# Notes\n\n' "$7"; [ "$3" = - ] || printf '* promoted 2026-10-01T%s:00Z by example-user-007\n' "$3"
+    [ "$4" = - ] || printf '* DISPATCH 2026-10-01T%s:00Z · software-engineer · model opus · usage UNKNOWN\n' "$4"
+    [ "$5" = - ] || printf '* TOTAL 2026-10-01T%s:00Z · rounds=1 · usage UNKNOWN · %s\n' "$5" "${8:-}"; } > "$AT/$1.md"
+}
+HUMAN='rv("example-user-008"; "08:15")'; GREEN='run("build"; "07:15"; "SUCCESS")'
+wpr 21 MERGED 06:30 07:00 10:15 "$HUMAN, rv(\"example-user-007\"; \"09:50\"), rv(\"example-user-008\"; \"11:00\")" '' \
+  "$GREEN, ctx(\"deploy\"; \"07:10\"; \"SUCCESS\"), run(\"CodeRabbit\"; \"09:00\"; \"SUCCESS\"), run(\"late\"; \"11:00\"; \"SUCCESS\")"
+wpr 22 MERGED 06:30 07:00 10:15 "$HUMAN" '' "$GREEN"
+wpr 23 CLOSED 06:30 07:00 - "$HUMAN" '' "$GREEN"
+wpr 24 MERGED 06:30 07:00 10:15 "$HUMAN" '' "$GREEN, run(\"lint\"; \"07:05\"; \"FAILURE\")"
+wpr 25 MERGED 06:30 07:00 10:15 '' 'cm("09:00"; "I will approve once green.")' "$GREEN"
+wpr 26 MERGED 06:30 07:00 10:15 "$HUMAN" '' "$GREEN, busy(\"lint\")"
+wpr 27 MERGED 06:30 07:00 10:15 "$HUMAN" '' ''
+wpr 28 MERGED 06:30 07:00 10:15 "$HUMAN" '' "run(\"build\"; \"07:15\"; \"FAILURE\"), run(\"build\"; \"08:30\"; \"SUCCESS\")"
+wpr 29 MERGED 06:30 07:00 10:15 '' 'cm("08:15"; "PASS\n<!-- okf-verdict v1\nverdict: pass\n-->")' "$GREEN, ctx(\"deploy\"; \"07:10\"; \"SUCCESS\")"
+sed -i.bak 's/okf-verdict v1\\nverdict: pass/okf-verdict v1\\nhead_sha: x/' "$GHFX/view-29.json"
+wpr 50 MERGED 00:45 04:44 05:53 'rv("example-user-008"; "04:31"), rv("example-user-007"; "04:45")' '' 'run("build"; "04:53"; "SUCCESS")'
+wpr 51 MERGED 06:30 07:00 10:15 "$HUMAN" '' "$GREEN, ctx(\"deploy\"; \"07:10\"; \"PENDING\")"
+wpr 52 OPEN 06:30 07:00 - '' '' "$GREEN"
+wt task-001-base done 00:00 01:00 05:00 - ""
+wt task-002-main done 02:00 06:00 11:00 'depends_on: [ task-001 ]' "" "$U/21"
+wt task-003-block ready 02:00 04:00 - 'depends_on:\n  - "/projects/p/tasks/task-001-base.md" # first' ""
+wt task-004-met ready 06:00 08:00 - 'depends_on: [ /projects/p/tasks/task-001-base ]' ""
+wt task-005-lost ready 02:00 04:00 - 'depends_on: [ task-001, task-099 ]' ""
+wt task-006-dropped cancelled 00:00 - 03:00 - ""
+wt task-007-cancelled ready 02:00 04:00 - 'depends_on: [ task-006 ]' ""
+wt task-008-unfinished ready 02:00 04:00 - 'depends_on: [\n  task-001,\n  task-003 ]' ""
+wt task-009-draft draft - - - 'depends_on: [ task-001 ]' ""
+wt task-010-history ready 02:00 - - 'depends_on: [ task-001, /projects/gone/tasks/task-001-old.md ]' ""
+cp "$AT/task-001-base.md" "$A/projects/gone/tasks/task-001-old.md"; sed -i.bak 's/TOTAL 2026-10-01T05/TOTAL 2026-10-01T09/' "$A/projects/gone/tasks/task-001-old.md"; rm "$A/projects/gone/tasks/"*.bak
+wt task-020-two done 02:00 06:00 11:00 - "$U/21, $U/22, $U/23" "$U/21 $U/22"
+wt task-021-onenull done 02:00 06:00 11:00 - "$U/22, $U/24"
+wt task-022-unreviewed done 02:00 06:00 11:00 - "$U/25"
+wt task-023-running done 02:00 06:00 11:00 - "$U/26"
+wt task-024-nochecks done 02:00 06:00 11:00 - "$U/27"
+wt task-025-rerun done 02:00 06:00 11:00 - "$U/28"
+wt task-026-verdict done 02:00 06:00 11:00 - "$U/29"
+wt task-027-pending done 02:00 06:00 11:00 - "$U/51"
+wt task-028-closed cancelled 02:00 06:00 - - "$U/23"
+wt task-029-earlyreview done 02:00 06:00 11:00 - "$U/50"
+wt task-030-open in-review 02:00 06:00 - - "$U/52"
+ag() { git -C "$A" -c user.name=t -c user.email=t@example.com -c commit.gpgsign=false "$@" >/dev/null 2>&1; }
+ag init; ag add -A; ag commit -m open; ag rm -r -q projects/gone; ag commit -m 'close gone'
+calls; bash "$M" "$A"; AF="$A/.loopd/METRICS.json"
+w() { jq -c --arg t "p/$1" '.tasks[$t] | [.wait_dependency_hours, .wait_ci_hours, .wait_review_hours, .wait_merge_hours, .other_hours]' "$AF"; }
+wd() { w "$1" | jq -c '.[0]'; }
+ok "four exact values: dependency 3, CI 0.25, review 1, merge 2; other 0.5" "$(w task-002-main)" '[3,0.25,1,2,0.5]'
+ok "dependency: a block list, ended by the earlier first dispatch" "$(wd task-003-block)" 2
+ok "dependency: done before the promotion is not open: 0" "$(wd task-004-met)" 0
+ok "dependency: none listed: 0" "$(wd task-001-base)" 0
+ok "dependency: an unresolvable one is null, never the queue time" "$(wd task-005-lost)" null
+ok "dependency: a cancelled one is null, its TOTAL line or not" "$(wd task-007-cancelled)" null
+ok "dependency: one with no TOTAL is null (a list over three lines)" "$(wd task-008-unfinished)" null
+ok "dependency: never promoted is null" "$(wd task-009-draft)" null
+ok "dependency: the last of two ends it, one from git history, undispatched" "$(wd task-010-history)" 7
+ok "no PR: null for CI, review, merge and other" "$(w task-001-base)" '[0,null,null,null,null]'
+ok "the loopd#850 shape: approved at an earlier head, review 0, merge from green" "$(w task-029-earlyreview)" '[0,0.15,0,1,3.98]'
+ok "two PRs summed, one named twice, the closed one skipped" "$(w task-020-two)" '[0,0.5,2,4,1]'
+ok "one merged PR unmeasured (a failed check) makes the task null" "$(w task-021-onenull)" '[0,null,null,null,null]'
+ok "no review: review null, merge from green" "$(w task-022-unreviewed)" '[0,0.25,null,3,null]'
+ok "a check still running: null" "$(w task-023-running)" '[0,null,null,null,null]'
+ok "an empty rollup: null" "$(w task-024-nochecks)" '[0,null,null,null,null]'
+ok "a pending status context: null" "$(w task-027-pending)" '[0,null,null,null,null]'
+ok "a failure with a later success: the re-run moves green, a review before it waits 0" "$(w task-025-rerun)" '[0,1.5,0,1.75,0.5]'
+ok "an okf-verdict comment by the PR's author is the review" "$(w task-026-verdict)" '[0,0.25,1,2,0.5]'
+ok "a closed, unmerged PR and an open one: null" "$(w task-028-closed)$(w task-030-open)" '[0,null,null,null,null][0,null,null,null,null]'
+
+echo "== the waits' cache: one pr view per PR, frozen on the marker =="
+ok "one gh pr view per PR with the waits' fields" "$(grep -c -- '--json .*comments,headRefOid,statusCheckRollup' "$GHFX/calls"):$(grep -- '--json .*statusCheckRollup' "$GHFX/calls" | sort | uniq -d | grep -c .)" "12:0"
+calls; bash "$M" "$A"; ok "a merged PR with no checks freezes too: only the open PR is read" "$(cat "$GHFX/calls" | cut -d' ' -f1-3)" "pr view 52"
+AC="$A/.loopd/.pr-cache/example-user-007__widget__"
+for n in 21 22; do jq 'del(.checks_read) | .read_at = "2026-01-01T00:00:00Z"' "${AC}$n.json" > "$TMP/e" && cp "$TMP/e" "${AC}$n.json"; done
+rm "${AC}23.json"; calls; METRICS_GH_MAX_PRS=2 bash "$M" "$A"
+ok "under the cap: the never-read and the open PR before the thawed ones" "$(grep -o 'pr view [0-9]* ' "$GHFX/calls" | sort | tr -d '\n')" "pr view 23 pr view 52 "
+calls; METRICS_GH_MAX_PRS=2 bash "$M" "$A"
+ok "…then a thawed one, for one call" "$(cut -d' ' -f1-3 "$GHFX/calls" | sort | tr '\n' ' ')" "pr view 21 pr view 52 "
+bash "$M" "$A"; cp "$AF" "$TMP/waits.json"; GH_OFFLINE=1 bash "$M" "$A"
+ok "offline: the previous waits, marked stale" "$(jq -c '[(.projects.p.waiting | .stale, (del(.stale) == $o[0])), (.tasks["p/task-002-main"].wait_merge_hours)]' --slurpfile o <(jq -c '.projects.p.waiting | del(.stale)' "$TMP/waits.json") "$AF")" '[true,true,2]'
+bash "$M" "$A"
+
+echo "== the waits per project, and their table =="
+ok "mean, median and count of each, over the measured tasks" "$(jq -c '.projects.p.waiting | [.dependency, .ci, .review, .merge, .other] | map([.mean_hours, .median_hours, .tasks])' "$AF")" \
+  "$(jq -c '[.tasks[] | select(.project == "p")] as $t | ["wait_dependency_hours", "wait_ci_hours", "wait_review_hours", "wait_merge_hours", "other_hours"] | map(. as $k | [$t[][$k] | numbers] | sort
+    | [(add / length * 100 | round / 100), (if length % 2 == 1 then .[length / 2 | floor] else (.[length / 2 - 1] + .[length / 2]) / 2 end * 100 | round / 100), length])' "$AF")"
+ok "a project with none measured: null, no longest wait" "$(q '.projects.gone.waiting | [.merge.tasks, .merge.mean_hours, .largest]')" '[0,null,null]'
+rw() { (cd "$A" && bash "$REPO/plugin/scripts/metrics-report.sh" "$@" 2>&1) | sed -n '/^## Waiting by project/,/^## Tasks/p'; }
+ok "one table, one row per project, the highest mean named, never other" "$(rw | grep -c '^## Waiting by project$'):$(rw | grep '^| p |')" \
+  "1:| p | 0.71h / 0h (17) | 0.48h / 0.25h (6) | 0.8h / 1h (5) | 2.29h / 2h (6) | 1.3h / 0.5h (5) | merge |"
+ok "…? where none is measured" "$(rw | grep '^| gone |')" "| gone | 0h / 0h (1) | ? | ? | ? | ? | none |"
+jq '.projects += ([range(0; 30) | {key: "x\(.)", value: {added: null, waiting: null}}] | from_entries)' "$AF" > "$TMP/e" && cp "$TMP/e" "$AF"
+ok "…25 rows at most" "$(rw | grep -cE '^\| (p|gone|x[0-9]+) \|'):$(rw | grep -c '7 more projects not shown'):$(rw --project p | grep -c '| merge |$')" "25:1:1"
+
+echo "== the waits: post-merge checks, a PR still settling or unread, a thawed entry that cannot be read =="
+A="$TMP/waits2"; AT="$A/projects/p/tasks"; mkdir -p "$A/.loopd" "$AT"; echo '{}' > "$A/instance.config.json"; echo '{}' > "$A/.loopd/SNAPSHOT.json"; : > "$A/.loopd/log.md"
+printf -- '---\ntype: Project\n---\n' > "$A/projects/p/project.md"; AF="$A/.loopd/METRICS.json"; AC="$A/.loopd/.pr-cache/example-user-007__widget__"
+wpr 53 MERGED 00:00 07:00 10:15 "$HUMAN" '' "$GREEN, run(\"post\"; \"11:00\"; \"FAILURE\")"
+wpr 54 MERGED 06:30 07:00 10:15 "$HUMAN" '' "$GREEN, busy(\"post\")"
+wpr 55 MERGED 00:00 07:00 10:15 "$HUMAN" '' "$GREEN"; wpr 56 MERGED 06:30 07:00 10:15 "$HUMAN" '' "$GREEN"
+wpr 60 CLOSED 06:30 07:00 - "$HUMAN" '' "$GREEN, busy(\"post\")"; wt task-046-closed cancelled 02:00 06:00 - - "$U/60"
+wt task-040-postfail done 02:00 06:00 11:00 - "$U/53"
+wt task-041-settling done 02:00 06:00 11:00 - "$U/54"
+wt task-042-oneunread done 02:00 06:00 11:00 'depends_on: [ "task-043", \047task-040\047 ] # quoted, see [a, b]' "$U/22, $U/56"
+wt task-043-dep done 00:00 01:00 05:00 'depends_on:\n  - "task-040" # a block' "$U/55"
+SOON=2026-10-01T12:00:00Z
+calls; METRICS_NOW=$SOON METRICS_GH_MAX_PRS=4 bash "$M" "$A"
+ok "a check failing after the merge is ignored: the waits stand" "$(w task-040-postfail)" '[0,0.25,1,2,7]'
+ok "a check still running after the merge: null, and not frozen" "$(w task-041-settling):$(jq -c .checks_read "${AC}54.json")" '[0,null,null,null,null]:false'
+ok "one PR read and one deferred by the cap: null, never the partial sum" "$(w task-042-oneunread)" '[4,null,null,null,null]'
+ok "dependency: quoted entries and a comment with a list in it, then a block list" "$(jq -c '[.tasks["p/task-042-oneunread", "p/task-043-dep"].wait_dependency_hours]' "$AF")" '[4,1]'
+jq '.statusCheckRollup[1] |= (.status = "COMPLETED" | .conclusion = "SUCCESS" | .completedAt = "2026-10-01T10:30:00Z")' "$GHFX/view-54.json" > "$TMP/e" && cp "$TMP/e" "$GHFX/view-54.json"
+calls; METRICS_NOW=$SOON bash "$M" "$A"
+ok "…once it ends after the merge it is ignored, and the entry freezes" "$(w task-041-settling):$(jq -c .checks_read "${AC}54.json")" '[0,0.25,1,2,0.5]:true'
+ok "…and the deferred PR read: the sum over both" "$(w task-042-oneunread)" '[4,0.5,2,4,1]'
+ok "a closed PR with a check still running settles at once" "$(jq -c .checks_read "${AC}60.json")" true
+ok "other above the four waits is still never the named one" "$(jq -c '.projects.p.waiting | [.other.mean_hours > .merge.mean_hours, .largest]' "$AF")" '[true,"merge"]'
+for n in 57 58; do jq 'del(.checks_read)' "${AC}55.json" > "${AC}$n.json"; done
+echo 'GraphQL: Could not resolve to a PullRequest with the number of 57.' > "$GHFX/err-57"
+echo "GraphQL: Could not resolve to a Repository with the name 'example-user-007/widget'." > "$GHFX/err-58"
+wt task-044-thawed done 02:00 06:00 11:00 - "$U/57, $U/58"; wpr 59 OPEN 06:30 07:00 - '' '' "$GREEN"; wt task-045-open in-review 02:00 06:00 - - "$U/59"
+calls; bash "$M" "$A"
+ok "a thawed entry whose PR is gone freezes; a repo that does not resolve is counted; neither is stale" \
+  "$(jq -c '[.checks_read, .thaw_failed]' "${AC}57.json" "${AC}58.json" | tr -d '\n'):$(jq -c '.projects.p.waiting.stale' "$AF")" '[true,null][null,1]:false'
+GH_OFFLINE=1 bash "$M" "$A"
+ok "…a run with no read succeeding counts nothing and is stale" "$(jq -c .thaw_failed "${AC}58.json"):$(jq -c '.projects.p.waiting.stale' "$AF")" "1:true"
+bash "$M" "$A"; bash "$M" "$A"; calls; bash "$M" "$A"
+ok "…after three failed reads it freezes: no call for either" "$(jq -c .thaw_failed "${AC}58.json"):$(grep -c 'pr view 5[78] ' "$GHFX/calls")" "3:0"
+
+echo "== depends_on: lib/dep-list.awk and dispatchable-ready.sh read every form alike =="
+A="$TMP/parity"; AT="$A/projects/p/tasks"; mkdir -p "$A/.loopd" "$AT"; echo '{}' > "$A/instance.config.json"; echo '{}' > "$A/.loopd/SNAPSHOT.json"; : > "$A/.loopd/log.md"
+printf -- '---\ntype: Project\n---\n' > "$A/projects/p/project.md"; AF="$A/.loopd/METRICS.json"
+wt task-001-dep done 00:00 00:30 01:00 - ""; wt 'task-002-a,b' done 00:00 00:30 01:00 - ""
+wt task-f1 ready 02:00 04:00 - 'depends_on: [ "task-001", \047task-001-dep\047 ] # see [a, b]' ""
+wt task-f2 ready 02:00 04:00 - 'depends_on: [ "task-001, x" ]' ""
+wt task-f3 ready 02:00 04:00 - 'depends_on:\n  - task-001 # first\n\n  - "task-001-dep"' ""
+wt task-f4 ready 02:00 04:00 - 'depends_on: [ task-001 # c, d ]\n  , task-099 ]' ""
+wt task-f5 ready 02:00 04:00 - 'depends_on: [ "a]b" ]' ""
+wt task-f6 ready 02:00 04:00 - 'depends_on: [\n  task-001,\n  "task-001-dep" ]' ""
+wt task-f7 ready 02:00 04:00 - 'depends_on: task-001' ""
+wt task-f8 ready 02:00 04:00 - 'depends_on: [ "/projects/p/tasks/task-002-a,b.md" ]' ""
+bash "$M" "$A"; DR="$(bash "$REPO/plugin/scripts/dispatchable-ready.sh" --instance "$A")"
+PAR="f1:1 f2:0 f3:1 f4:0 f5:0 f6:1 f7:1 f8:1 "
+ok "dispatchable-ready.sh: met for the resolvable forms only" "$(for f in 1 2 3 4 5 6 7 8; do printf 'f%s:%s ' "$f" "$(printf '%s\n' "$DR" | grep -c "/task-f$f.md$")"; done)" "$PAR"
+ok "metrics.sh: a figure for the same forms, null for the rest" "$(for f in 1 2 3 4 5 6 7 8; do printf 'f%s:%s ' "$f" "$(jq -r --arg t "p/task-f$f" 'if .tasks[$t].wait_dependency_hours == null then 0 else 1 end' "$AF")"; done)" "$PAR"
+
 echo "== the board switch =="
 O="$TMP/off"; mkdir -p "$O/.loopd"; cp "$B/.loopd/log.md" "$O/.loopd/"; echo '{"board": false}' > "$O/instance.config.json"
 echo '{}' > "$O/.loopd/SNAPSHOT.json"; bash "$M" "$O"
@@ -482,7 +647,8 @@ late_concern_tasks owner_response answers needs_you_to_action_hours ready_pr_to_
 kb_efficiency citation_files sources_citing pr_records cited not_cited mean_tokens mean_rounds
 tasks project status created promoted first_dispatch reflected dispatches_measured tokens_from draft_hours queued_hours in_flight_hours working_hours waiting_hours pr_opened pr_merged stall_count open_questions
 projects state added closed open_days tasks_reflected periods ticks_measured tick_tokens dispatch_tokens idle_measured citations
-pane rows value closed_projects closing_commits capped from'
+pane rows value closed_projects closing_commits capped from
+wait_dependency_hours wait_ci_hours wait_review_hours wait_merge_hours other_hours waiting dependency ci review merge other largest'
 extra() { # <json> — keys outside ALLOWED; the keys of a by-id map are data, not fields
   jq -r --arg a "$ALLOWED" '
     def ks(m): if type == "object" then to_entries[] | (if m then empty else .key end),
@@ -507,7 +673,7 @@ for i in $(seq 1 425); do printf 'recorded: 2026-10-01\nKEPT finding-%d\n' "$i" 
 mkdir -p "$G/.loopd/.pr-cache"
 for p in $(seq 1 12); do mkdir -p "$G/projects/p$p/tasks"; for t in 1 2 3 4 5 6; do n=$((p * 10 + t))
   sed "s#/pull/7\$#/pull/$n#" "$T/task-001-done.md" > "$G/projects/p$p/tasks/task-00$t.md"
-  jq -n --argjson n "$n" '{v: 1, pr: {state: "MERGED", created_at: "2026-10-01T00:00:00Z", ready_at: "2026-10-01T01:00:00Z",
+  jq -n --argjson n "$n" '{v: 1, checks_read: true, pr: {state: "MERGED", created_at: "2026-10-01T00:00:00Z", ready_at: "2026-10-01T01:00:00Z",
     merged_at: "2026-10-01T02:00:00Z"}, quality: {merged_at: "x", x_rows: "0", cr_findings: "\($n % 3)", qa_fail: "-"},
     rounds: {coderabbit: ($n % 2 + 1)}}' > "$G/.loopd/.pr-cache/example-user-007__widget__$n.json"; done; done
 calls; TIMEFORMAT=%R; secs="$( { time bash "$M" "$G" >/dev/null 2>&1; } 2>&1 )"
@@ -614,8 +780,8 @@ named() { # <label> <want-substring> — exit 4 with a named error
   out="$(rep "$V")"; ok "$1: exit 4" "$?" 4; ok "…named" "$(has "$out" "metrics-report: .loopd/METRICS.json $2")" 1; }
 : > "$V/.loopd/METRICS.json"; named "a zero-byte file" "is empty"
 head -c 300 "$TMP/report-before.json" > "$V/.loopd/METRICS.json"; named "a truncated file" "is truncated or not JSON"
-variant '.schema_version = 8'; named "an unknown schema" 'has an unknown schema_version 8'
-variant 'del(.periods)'; named "a missing section" "is missing a section of schema 7"
+variant '.schema_version = 9'; named "an unknown schema" 'has an unknown schema_version 9'
+variant 'del(.periods)'; named "a missing section" "is missing a section of schema 8"
 variant '.'; out="$(cd "$V" && PATH="$TMP/nojq" "$BASH" "$MR" 2>&1)"; rc=$?
 ok "without jq: exit 2 and a named error" "$rc $(has "$out" 'jq not found')" "2 1"
 ok "metrics-report.sh never uses python3" "$(grep -c python3 "$MR" | tr -d ' ')" 0

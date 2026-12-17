@@ -63,7 +63,7 @@ trap 'rm -rf "$work"; rmdir "$lock" 2>/dev/null' EXIT
 rec="$work/rec.ndjson"
 shopt -s nullglob
 export LC_ALL=C
-SCHEMA=7
+SCHEMA=8
 
 AWK_LIB='
 function san(s) { gsub(/[^A-Za-z0-9._\/:@+-]/, "_", s); return s }
@@ -75,6 +75,8 @@ function val(s, k,   r) {
 }
 function measured(s) { return val(s, "tokens") != "" && val(s, "tools") != "" && val(s, "ms") != "" }
 '
+
+DEP_RULE="$(cat "$HERE/lib/dep-resolve.awk" "$HERE/lib/dep-list.awk")" || die 2 "cannot read lib/dep-resolve.awk or lib/dep-list.awk"
 
 hist="$work/closed"
 history="$(closed_tasks "$root" "$hist")" || die 2 "cannot copy closed projects' task docs from git history"
@@ -134,12 +136,15 @@ tick_ledger_read "$root" --all | awk -v known="$work/known" "$AWK_LIB"'
 
 tasks=("$root"/projects/*/tasks/*.md "$hist"/*/tasks/*.md)
 if [ "${#tasks[@]}" -gt 0 ]; then
-  awk -v hist="$hist/" "$AWK_LIB"'
+  awk -v hist="$hist/" "$AWK_LIB$DEP_RULE"'
+    function bundlepath(f,   n, seg) { n = split(f, seg, "/"); return "/projects/" seg[n - 2] "/tasks/" seg[n] }
+    function dl_add(v) { deps = deps "\t" v }
     function urls(s) {
       while (match(s, /https?:\/\/[^ ",\]]+\/pull\/[0-9]+/)) { prf[++npf] = substr(s, RSTART, RLENGTH); s = substr(s, RSTART + RLENGTH) }
     }
     function flush(   i, prs, pf) {
       if (key == "") return
+      if (deps != "") { depsof[key] = deps; slugof[key] = proj }
       prs = ""; for (i = 1; i <= npr; i++) prs = prs (i > 1 ? "," : "") q(pr[i])
       pf = ""; for (i = 1; i <= npf; i++) pf = pf (i > 1 ? "," : "") q(prf[i])
       printf "{\"k\":\"t\",\"closed\":%s,\"key\":%s,\"project\":%s,\"status\":%s,\"created\":%s,\"promoted\":%s,\"first_dispatch\":%s,\"total_at\":%s,\"dispatches\":%d,\"dispatches_measured\":%d,\"dispatch_tokens\":%s,\"working_ms\":%s,\"rounds\":%s,\"total_tokens\":%s,\"prs\":[%s],\"pr_field\":[%s],\"stall_count\":%d,\"open_questions\":%d,\"late_concern\":%s}\n",
@@ -147,13 +152,16 @@ if [ "${#tasks[@]}" -gt 0 ]; then
         (ndm > 0 ? dtok : "null"), ((nd > 0 && ndm == nd) ? dms : "null"),
         nz(rounds), nz(ttok), prs, pf, stall, oq, ((fd != "" && (oqa || (aqa != "" && aqa > fd))) ? "true" : "false")
     }
+    BEGIN { for (i = 1; i < ARGC; i++) known[bundlepath(ARGV[i])] = 1 }
     FNR == 1 {
-      flush(); file = FILENAME
+      flush(); file = FILENAME; deps = ""; dl_state = 0
       n = split(FILENAME, seg, "/"); key = seg[n - 2] "/" seg[n]; sub(/\.md$/, "", key); proj = seg[n - 2]
       fm = 0; list = ""; status = created = promoted = fd = tat = rounds = ttok = ""
       nd = ndm = dtok = dms = stall = oq = npr = npf = oqa = 0; aqa = ""
     }
     fm < 2 && /^---[[:space:]]*$/ { fm++; next }
+    fm == 1 && dl_line($0) { next }
+    fm == 1 && /^depends_on:/ { list = ""; v = $0; sub(/^depends_on:[[:space:]]*/, "", v); dl_open(v); next }
     fm == 1 {
       if ($0 ~ /^[A-Za-z_]+:/) {
         list = ""; f = $1; sub(/:$/, "", f); v = $0; sub(/^[A-Za-z_]+:[[:space:]]*/, "", v); sub(/[[:space:]]+$/, "", v)
@@ -195,7 +203,18 @@ if [ "${#tasks[@]}" -gt 0 ]; then
       if (measured($0)) ttok = val($0, "tokens")
       for (i = 1; i <= NF; i++) if ($i ~ /^https?:\/\/[^ ]+\/pull\/[0-9]+$/) pr[++npr] = $i
     }
-    END { flush() }' "${tasks[@]}" >> "$rec" || die 2 "cannot read the task documents"
+    END {
+      flush()
+      for (k in depsof) {
+        n = split(depsof[k], e, "\t"); s = ""
+        for (i = 2; i <= n; i++) {
+          r = dep_resolve(e[i], slugof[k], known)
+          if (r ~ /^unresolvable /) r = ""; else { split(r, seg, "/"); r = seg[3] "/" seg[5]; sub(/\.md$/, "", r) }
+          s = s (i > 2 ? "," : "") q(r)
+        }
+        printf "{\"k\":\"dep\",\"key\":%s,\"deps\":[%s]}\n", q(k), s
+      }
+    }' "${tasks[@]}" >> "$rec" || die 2 "cannot read the task documents"
 fi
 
 cites=("$root/$AB_DIR"/citations/*.txt)
@@ -237,7 +256,31 @@ mkdir -p "$cache" && { [ -e "$cache/.gitignore" ] || printf '*\n' > "$cache/.git
   || die 2 "cannot write $AB_PR_CACHE — METRICS.json not written, previous file kept"
 jq -r 'select(.k == "t" and (.closed | not)) | (.prs + .pr_field)[]' "$rec" \
   | sed -nE 's#^https?://[^/]+/([A-Za-z0-9._-]+)/([A-Za-z0-9._-]+)/pull/([0-9]+)$#\1 \2 \3#p' | sort -u > "$work/named"
-FROZEN='.v == 1 and ((.pr.state | IN("CLOSED", "MISSING")) or (.pr.state == "MERGED" and (.quality | type) == "object" and (.rounds.coderabbit | type) == "number"))'
+FROZEN='.v == 1 and (.pr.state == "MISSING" or ((.checks_read == true or (.thaw_failed // 0) >= 3) and (.pr.state == "CLOSED"
+  or (.pr.state == "MERGED" and (.quality | type) == "object" and (.rounds.coderabbit | type) == "number"))))'
+DUE='"\(if (.pr.state | IN("MERGED", "CLOSED")) and .checks_read != true then 1 else 0 end) \(.read_at // "-" | strings)"'
+PRJQ='
+def norm: if . == null or . < "1970" then null else . end;
+.mergedAt as $m | .headRefOid as $head | (.author.login // "") as $me
+| def before: . != null and ($m == null or . <= $m);
+  [.statusCheckRollup[]? | (.name // .context) as $n | select($rv | index([$n]) | not)
+    | (.__typename == "StatusContext") as $sc
+    | {k: [.workflowName // "", $n], r: (if $sc then .state else .conclusion end),
+       done: (if $sc then (.state | IN("PENDING", "EXPECTED") | not) else .status == "COMPLETED" end),
+       t: (if $sc then .startedAt else .completedAt end | norm)}
+    | select((.done | not) or .t == null or (.t | before))] as $c
+| def green: if ($c | length) == 0 or any($c[]; (.done | not) or .t == null) then null
+    elif any($c[] | select(.r | IN("SUCCESS", "NEUTRAL", "SKIPPED") | not);
+      . as $x | any($c[]; .k == $x.k and .r == "SUCCESS" and .t > $x.t and (.t | before)) | not) then null
+    else [$c[].t | select(before)] | max end;
+  {state, created_at: .createdAt, merged_at: .mergedAt, closed_at: .closedAt,
+   merged_by: .mergedBy.login, author: .author.login,
+   ready_at: ([.createdAt, .commits[]?.committedDate, .reviews[]?.submittedAt] | map(select(before)) | max),
+   committed_at: ([.commits[]? | select(.oid != null and .oid == $head) | .committedDate] | last),
+   green_at: green, checks_pending: any($c[]; .done | not),
+   reviewed_at: ([(.reviews[]? | (.author.login // "") as $l | select($me != "" and $l != "" and $l != $me) | .submittedAt),
+     (.comments[]? | select(.body // "" | test("(^|\\n)[ \\t]*<!--[ \\t]*okf-verdict[ \\t]+v[0-9]+[ \\t\\r]*(\\n|$)")) | .createdAt)]
+     | map(select(before)) | max)}'
 put() { # <cache file> <jq filter> [jq args] — merged into the entry, atomically
   local f="$1" t; shift
   t="$(mktemp "$f.XXXXXX")" || return 1
@@ -246,29 +289,38 @@ put() { # <cache file> <jq filter> [jq args] — merged into the entry, atomical
 while read -r o r n; do
   f="$cache/${o}__${r}__$n.json"
   jq -e "$FROZEN" "$f" >/dev/null 2>&1 && continue
-  printf '%s %s %s %s\n' "$(jq -r '.read_at // "-" | strings' "$f" 2>/dev/null || echo -)" "$o" "$r" "$n"
+  printf '%s %s %s %s\n' "$(jq -r "$DUE" "$f" 2>/dev/null || echo "0 -")" "$o" "$r" "$n"
 done < "$work/named" | sort > "$work/unread"
 awk -v n="${METRICS_GH_MAX_PRS:-20}" 'NR <= n + 0' "$work/unread" > "$work/due"
 [ -s "$work/due" ] || [ ! -s "$work/unread" ] || ghfail=true
 EACH='rr="$1"; root="$2"; shift 2; for x; do l="$(bash "$rr" --instance "$root" --configured "$x" 2>/dev/null)"; printf "%s\t%s\t%s\n" "$x" "$?" "$l"; done'
-repos=(); while read -r x; do repos+=("$x"); done < <(awk '{print $2 "/" $3}' "$work/due" | sort -u)
+repos=(); while read -r x; do repos+=("$x"); done < <(awk '{print $3 "/" $4}' "$work/due" | sort -u)
 : > "$work/reviewers"
 [ "${#repos[@]}" -eq 0 ] || bash "$HERE/core-shim.sh" --instance "$root" --script scripts/metrics.sh reviewer --each "${repos[@]}" -- \
   bash -c "$EACH" resolve-reviewer "$HERE/resolve-reviewer.sh" "$root" "${repos[@]}" > "$work/reviewers" 2>/dev/null
-while read -r _ o r n; do
+: > "$work/seen"; : > "$work/rvchecks"; : > "$work/thawfail"; ghok=false
+SETTLED='.checks_read = (.pr.state != "MERGED" or (.pr.checks_pending | not) or (.pr.merged_at // "9999") < ($t | fromdate - 86400 | todate))'
+while read -r _ _ o r n; do
   f="$cache/${o}__${r}__$n.json"
   put "$f" --arg t "$now" '.read_at = $t' || { ghfail=true; continue; }
   command -v gh >/dev/null 2>&1 || { ghfail=true; continue; }
-  if ! v="$(gh pr view "$n" -R "$o/$r" --json state,createdAt,mergedAt,closedAt,mergedBy,author,commits,reviews 2>"$work/gherr")"; then
-    if grep -qE 'Could not resolve to a PullRequest|HTTP 404|Not Found' "$work/gherr"; then put "$f" '.pr = {state: "MISSING"}' || ghfail=true
+  if ! v="$(gh pr view "$n" -R "$o/$r" --json state,createdAt,mergedAt,closedAt,mergedBy,author,commits,reviews,comments,headRefOid,statusCheckRollup 2>"$work/gherr")"; then
+    thawed=false; jq -e '.pr.state | IN("MERGED", "CLOSED")' "$f" >/dev/null 2>&1 && thawed=true
+    if grep -qE 'Could not resolve to a PullRequest|HTTP 404|Not Found' "$work/gherr"; then
+      if $thawed; then put "$f" '.checks_read = true' || ghfail=true
+      else put "$f" '.pr = {state: "MISSING"}' || ghfail=true; fi
+    elif $thawed; then printf '%s\n' "$f" >> "$work/thawfail"
     else ghfail=true; fi
     continue
   fi
-  p="$(printf '%s' "$v" | jq -c '{state, created_at: .createdAt, merged_at: .mergedAt, closed_at: .closedAt,
-      merged_by: .mergedBy.login, author: .author.login,
-      ready_at: (.mergedAt as $m | [.createdAt, .commits[]?.committedDate, .reviews[]?.submittedAt]
-        | map(select(. != null and ($m == null or . <= $m))) | max)}' 2>/dev/null)" \
-    && put "$f" --argjson p "$p" '.pr = $p' || { ghfail=true; continue; }
+  ghok=true
+  while IFS= read -r x; do
+    grep -qxF -- "$x" "$work/seen" && continue
+    printf '%s\n' "$x" >> "$work/seen"
+    bash "$HERE/review-clearance.sh" --match-check "$(jq -r . <<<"$x")" >/dev/null 2>&1 && printf '%s\n' "$x" >> "$work/rvchecks"
+  done < <(jq -c '.statusCheckRollup[]? | .name // .context | strings' <<<"$v" 2>/dev/null)
+  p="$(jq -c --slurpfile rv "$work/rvchecks" "$PRJQ" <<<"$v" 2>/dev/null)" \
+    && put "$f" --argjson p "$p" --arg t "$now" ".pr = \$p | $SETTLED" || { ghfail=true; continue; }
   [ "$(jq -r .pr.state "$f")" = MERGED ] || continue
   RV=(); line="$(K="$o/$r" awk -F '\t' '$1 == ENVIRON["K"] && $2 == 0 && $3 == "configured" { print $4; exit }' "$work/reviewers")"
   [ -z "$line" ] || RV=(--reviewer "$line")
@@ -278,6 +330,8 @@ while read -r _ o r n; do
     || { bash "$HERE/review-rounds.sh" "$n" --for coderabbit --repo "$o/$r" --instance "$root" --cache "$cache" >/dev/null 2>&1
          [ "$?" -le 1 ] || ghfail=true; }
 done < "$work/due"
+if $ghok; then while IFS= read -r f; do put "$f" '.thaw_failed = ((.thaw_failed // 0) + 1)' || ghfail=true; done < "$work/thawfail"
+elif [ -s "$work/thawfail" ]; then ghfail=true; fi
 for f in "$cache"/*__*__*.json; do
   k="${f##*/}"; k="${k%.json}"; grep -qxF "${k//__/ }" "$work/named" || rm -f "$f"
 done
@@ -289,7 +343,7 @@ printf '{"k":"named","n":%d}\n' "$(grep -c . "$work/named")" >> "$rec"
 self="$(jq -r '.ownerGithubUser // empty | strings' "$root/instance.config.local.json" 2>/dev/null)"
 [ -n "$self" ] || self="$(jq -r '.ownerGithubUser // empty | strings' "$root/instance.config.json" 2>/dev/null)"
 prev="$work/prev.json"
-jq -e --argjson v "$SCHEMA" 'objects | select(.schema_version | IN(2, 3, 4, 5, 6, $v))' "$out" > "$prev" 2>/dev/null || : > "$prev"
+jq -e --argjson v "$SCHEMA" 'objects | select(.schema_version | IN(2, 3, 4, 5, 6, 7, $v))' "$out" > "$prev" 2>/dev/null || : > "$prev"
 
 { printf '{"k":"holds","names":['
   sep=""; for h in "$root/$AB_MERGE_HOLDS"/*; do printf '%s"%s"' "$sep" "$(basename "$h" | tr -cd 'A-Za-z0-9._-')"; sep=,; done
@@ -303,9 +357,21 @@ def hours(a; b): if a == null or b == null then null else ((b - a) / 3600 | r1) 
 def total: if length == 0 then null else add end;
 def prs: map(.merged_prs // empty);
 def ratio(a; b): if a == null or b == null or b == 0 then null else (a / b * 1000 | round / 1000) end;
+def r2: . * 100 | round / 100;
 def mean: if length == 0 then null else (add / length | r1) end;
-def median: if length == 0 then null else sort | (length / 2 | floor) as $i
-  | (if length % 2 == 1 then .[$i] else (.[$i - 1] + .[$i]) / 2 end) | r1 end;
+def med(r): if length == 0 then null else sort | (length / 2 | floor) as $i
+  | (if length % 2 == 1 then .[$i] else (.[$i - 1] + .[$i]) / 2 end) | r end;
+def median: med(r1);
+def gap(a; b): if a == null or b == null then null else [b - a, 0] | max end;
+def prwaits: (.created_at | epoch) as $o | (.committed_at | epoch) as $s | (.green_at | epoch) as $g
+  | (.reviewed_at | epoch) as $v | (.merged_at | epoch) as $m
+  | if $s == null or $g == null or $m == null then null else
+      {ci: gap($s; $g), review: (if $v == null then null elif $v < $s then 0 else gap($g; $v) end),
+       merge: gap(if $v == null or $v < $s then $g else [$g, $v] | max end; $m)}
+      | .other = (if .review == null or $o == null then null else [$m - $o - .ci - .review - .merge, 0] | max end) end;
+def waits($all; $k): (map(select(.pr.state != "CLOSED" and .pr.state != "OPEN")) | map(.pr | prwaits | .[$k]?)) as $w
+  | if $all != length or ($w | length) == 0 or any($w[]; . == null) then null else $w | add / 3600 | r2 end;
+def spread($k): map(.[$k] // empty) | {tasks: length, mean_hours: (if length == 0 then null else add / length | r2 end), median_hours: med(r2)};
 def tok: if . == null then "?" elif . >= 1000000 then "\(. / 100000 | round / 10)M" elif . >= 1000 then "\(. / 1000 | round)k" else tostring end;
 def pct: if . == null then "?" else "\(. * 100 | round)%" end;
 def none: {source: "none"};
@@ -333,7 +399,13 @@ recs("s") as $s | recs("tick") as $lticks | recs("t") as $tasks | recs("d") as $
 | ($ym | map(select(.owner == null) | "\(.repo)#\(.n)") | unique) as $YMB
 | ($PR | keys | map(split("/")[1]) | group_by(.) | map({key: .[0], value: length}) | keyed) as $BN
 | ($tasks | map(.project as $p | (.prs + .pr_field)[] | {key: prref, value: $p}) | keyed) as $PP
-| def tickcost($l): ($l | map(select(.id != null and (.id as $i | $CT | has($i))))) as $j
+| (recs("dep") | map({key, value: .deps}) | keyed) as $DEP
+| ($tasks | map({key, value: (if .status == "cancelled" then null else .total_at | epoch end)}) | keyed) as $ENDED
+| def depwait($k; $p; $f): [$DEP[$k] // [] | .[] | if . == null then null else $ENDED[.] end] as $d
+    | if $p == null or any($d[]; . == null) then null
+      elif all($d[]; . < $p) then 0 else gap($p; [$f // empty, ($d | max)] | min) / 3600 | r2 end;
+  def kept($k; $f; v): if $ghfail then $prev[0].tasks[$k][$f] // v else v end;
+  def tickcost($l): ($l | map(select(.id != null and (.id as $i | $CT | has($i))))) as $j
     | {ticks: ($j | length), measured: ($j | map(select($CT[.id] != null)) | length),
        unknown: ($j | map(select($CT[.id] == null)) | length), tokens: ($j | map($CT[.id] // empty) | total)};
   ($opens + ($lticks | map(select(.idle and .id != null)))) as $ltk
@@ -345,6 +417,7 @@ recs("s") as $s | recs("tick") as $lticks | recs("t") as $tasks | recs("d") as $
     (.created | epoch) as $c | (.promoted | epoch) as $p | (.first_dispatch | epoch) as $f | (.total_at | epoch) as $z
     | (if .working_ms == null then null else (.working_ms / 3600000 | r1) end) as $w
     | ([(.key | split("/")[1]) + ".result"] + (.prs | map(prsource)) | map($C[.] // empty)) as $kept
+    | .key as $k | ((.prs + .pr_field) | map(prref) | unique) as $refs | ($refs | map($PR[.] // empty | select(.pr != null))) as $read
     | {key: .key, value: {project, from: (if .closed then "history" else "tree" end), status, created, promoted, first_dispatch, reflected: .total_at,
         dispatches, dispatches_measured,
         tokens: (.total_tokens // .dispatch_tokens),
@@ -354,6 +427,11 @@ recs("s") as $s | recs("tick") as $lticks | recs("t") as $tasks | recs("d") as $
         draft_hours: hours($c; $p), queued_hours: hours($p; $f), in_flight_hours: hours($f; $z),
         working_hours: $w,
         waiting_hours: (if $c == null or $z == null or $w == null then null else ([hours($c; $z) - $w, 0] | max | r1) end),
+        wait_dependency_hours: depwait($k; $p; $f),
+        wait_ci_hours: kept($k; "wait_ci_hours"; $read | waits($refs | length; "ci")),
+        wait_review_hours: kept($k; "wait_review_hours"; $read | waits($refs | length; "review")),
+        wait_merge_hours: kept($k; "wait_merge_hours"; $read | waits($refs | length; "merge")),
+        other_hours: kept($k; "other_hours"; $read | waits($refs | length; "other")),
         pr_opened: ((.prs + .pr_field) | map(prref | $PR[.].pr.created_at // empty) | min),
         pr_merged: ((.prs + .pr_field) | map(prref | $PR[.].pr.merged_at // empty) | max),
         stall_count, open_questions,
@@ -372,7 +450,12 @@ recs("s") as $s | recs("tick") as $lticks | recs("t") as $tasks | recs("d") as $
         tasks: ($pt | length), tasks_reflected: ($pt | map(select(.reflected != null)) | length),
         dispatches: ($pt | map(.dispatches) | add // 0),
         tokens: ($pt | map(.tokens // empty) | total),
-        merged_prs: ($pt | prs | total)}}) | keyed) as $P
+        merged_prs: ($pt | prs | total),
+        waiting: ({dependency: ($pt | spread("wait_dependency_hours")), ci: ($pt | spread("wait_ci_hours")),
+            review: ($pt | spread("wait_review_hours")), merge: ($pt | spread("wait_merge_hours"))}
+          | .largest = (to_entries | map(select(.value.mean_hours != null)) | sort_by(-.value.mean_hours)
+              | if length == 0 then null elif .[0].value.mean_hours == 0 then "none" else .[0].key end)
+          | .other = ($pt | spread("other_hours")) | .stale = $ghfail)}}) | keyed) as $P
 | ($ticks | map(select(.idle) | if .id != null and $CT[.id] != null then .tokens = $CT[.id] else . end)) as $idle
 | ($PR | to_entries | map(.value) | map(select(.pr.state == "MERGED"))
    | map(. + {loop: (.ref as $r | ($r | split("/")[1]) as $b

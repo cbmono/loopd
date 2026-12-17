@@ -81,10 +81,15 @@ page is the contract they code against.
   `owner_response.ready_pr_to_merge_hours` — cover live projects' PRs only. Outside a git work tree or in a
   shallow clone, the closed-project figures are unknown and the tree alone is read.
 * **`gh`, cached:** only the PRs task documents name (`pr:` and `* TOTAL` lines) are read, one
-  `gh pr view` each plus `pr-quality.sh --pr` and `review-rounds.sh --for coderabbit` once
+  `gh pr view` each (its `statusCheckRollup`, `comments` and `headRefOid` feed the waits
+  below) plus `pr-quality.sh --pr` and `review-rounds.sh --for coderabbit` once
   merged. Each lands in `.loopd/.pr-cache/<owner>__<repo>__<n>.json` (gitignored, ignores
-  itself), keyed by repo plus PR number and **frozen** once the PR is merged or closed, so
-  a run whose named PRs are all closed makes no `gh` call. An open PR is re-read every run.
+  itself), keyed by repo plus PR number and **frozen** once the PR is merged or closed and a
+  successful read has written `checks_read: true`, so a run whose named PRs are all closed
+  makes no `gh` call. A merged PR with a check still running is not marked until it ends, or
+  a day after the merge. An entry from before the marker is re-read once, after never-read
+  and open PRs: a 404 marks it, any other failure counts
+  against it (`thaw_failed`) while another read in the run succeeds, and three mark it. An open PR is re-read every run.
   A PR the host answers with a 404 is cached as `MISSING` and never retried. An entry no
   task names is deleted. At most `METRICS_GH_MAX_PRS` (**20** when unset) PRs are read per
   run, least recently read first, so a deferred PR gets the next run's turn; until read it
@@ -110,13 +115,14 @@ page is the contract they code against.
 A `null` is never a zero, and a zero is never a guess. Every family carries `"stale"`. Only
 the `gh` figures ever set it `true`: `self_merge`, `quality`,
 `time.pr_open_to_merge_hours` and `owner_response.ready_pr_to_merge_hours`, each carrying
-its own. A stale `headline.self_merge_rate` ends in ` (stale)`.
+its own, and the per-task `wait_ci_hours`, `wait_review_hours`, `wait_merge_hours` and
+`other_hours`, kept from the previous file with the project's `waiting.stale` set. A stale `headline.self_merge_rate` ends in ` (stale)`.
 
 ## Top level
 
 | Key | Value |
 |---|---|
-| `schema_version` | `7` (task-006 added `pane`, task-011 the medians and `closed_projects`, task-013 `tokens.merged_prs.reflected_prs` and the per reflected PR rows, 6 `dropped_records`, 7 `late_concern_tasks`). Bumped only when a key is added, in `metrics.sh`, the pane's `METRICS_VERSION` and `metrics-report.sh`'s together (`tests/metrics-version.test.sh`) |
+| `schema_version` | `8` (task-006 added `pane`, task-011 the medians and `closed_projects`, task-013 `tokens.merged_prs.reflected_prs` and the per reflected PR rows, 6 `dropped_records`, 7 `late_concern_tasks`, 8 the waits by cause). Bumped only when a key is added, in `metrics.sh`, the pane's `METRICS_VERSION` and `metrics-report.sh`'s together (`tests/metrics-version.test.sh`) |
 | `generated_at` | UTC, `YYYY-MM-DDTHH:MM:SSZ` (`METRICS_NOW` pins it for tests) |
 | `dropped_records` | an integer: input records with no key (a ledger `Project added`/`closed` heading that names no slug) left out of every keyed map rather than aborting the run. JSON only; the pane and `/loopd:metrics` do not show it |
 | `late_concern_tasks` | an integer: tasks, live and from history, with an open `advisor:` entry after a `* DISPATCH` line, or an answered one stamped after their first — a build paused or redone by a critique concern that landed after dispatch. JSON only |
@@ -183,6 +189,22 @@ tick counting as oversight. Its rows, each with its population:
   the first word and a backticked token in a note that names a project folder, live or in git
   history; failing that, a leading backticked token, else the first word, else the path, else
   the `(slug)`. A heading with none is counted in `dropped_records`.
+
+  **Waiting by cause**, in hours to two decimals, every interval floored at 0, `null` when
+  its start or end was not recorded, never 0:
+
+  | Per task | From | To |
+  |---|---|---|
+  | `wait_dependency_hours` | `promoted` | the earlier of the first `* DISPATCH` and the last `depends_on` entry's `* TOTAL`; 0 when every entry's TOTAL precedes `promoted` or none is listed. Entries are read by `lib/dep-list.awk` and resolve through `lib/dep-resolve.awk` over tree and history tasks; one unresolvable, cancelled or with no TOTAL makes it `null` |
+  | `wait_ci_hours` (`gh`) | the head commit's `committedDate` | green: the latest `completedAt` (a `StatusContext`'s `startedAt`) at or before `mergedAt`, over **all checks but a reviewer's** (each `review-clearance.sh --match-check` answers 0 for), required or not; a check that ended after `mergedAt`, failed or not, is left out. A re-run moves the end. A check still running, no checks, or a failure with no later success makes this, review and merge `null` |
+  | `wait_review_hours` (`gh`) | green | `reviewed_at`: the latest review by a login other than the PR author, or comment with an `okf-verdict` trailer, at or before `mergedAt`, at any head. Before the head commit: 0. None: `null` |
+  | `wait_merge_hours` (`gh`) | the later of green and `reviewed_at` (green alone when review is 0 or `null`) | `mergedAt` |
+  | `other_hours` (`gh`) | `createdAt` | `mergedAt`, minus the three waits: draft build plus fix rounds, as every PR opens as a draft |
+
+  A task with several PRs sums each `gh` wait over its unique merged PRs by
+  `<owner>/<repo>#<n>`, skips closed-unmerged ones, and is `null` when any merged PR's is
+  `null` or a named PR is unread. The `gh` waits are **live only**, as
+  `pr_open_to_merge_hours` is.
 * **`tokens`.** `supervision` is the ledger ticks' usage and `role_agents` is the dispatches'
   usage, both from `series`. `merged_prs` comes from the `* TOTAL` lines alone: `per_pr` is
   the measured TOTAL tokens divided by the PRs those lines name (`prs`); `reflected_prs` counts
@@ -242,12 +264,15 @@ tick counting as oversight. Its rows, each with its population:
   * dispatches and usage: `dispatches`, `dispatches_measured`, `tokens`, `tokens_from`
     (`total` or `dispatch`);
   * rounds and PRs: `rounds`, `fix_rounds`, `merged_prs`;
-  * the time figures above, plus `pr_opened` and `pr_merged`: the earliest `createdAt`
+  * the time figures above, the four waits and `other_hours`, plus `pr_opened` and `pr_merged`: the earliest `createdAt`
     and latest `mergedAt` of its PRs read through `gh` (`null` when none);
   * `stall_count`, `open_questions` and `cited` (`null` when no citation record names the
     task).
 * `projects.<slug>` holds `state` (`live` or `closed`), `added`, `closed`, `open_days`,
-  `tasks`, `tasks_reflected`, `dispatches`, `tokens` and `merged_prs`. A closed project
+  `tasks`, `tasks_reflected`, `dispatches`, `tokens`, `merged_prs` and `waiting`:
+  `dependency`, `ci`, `review`, `merge` and `other`, each `{tasks, mean_hours,
+  median_hours}` over its measured tasks; `largest`, the wait with the highest mean (`none`
+  when it is 0, `null` with none measured, never `other`); and `stale`. A closed project
   whose folder was removed keeps its ledger dates, and its task figures come from git history
   (above); one known only from history is `closed`.
 * `periods.<YYYY-MM>` holds:
@@ -301,6 +326,8 @@ session hook's `attempt` and `failed` files under `.loopd/.metrics-run/`. It cal
   * `--since <YYYY-MM|YYYY-MM-DD>` (UTC) keeps the months from that one on, and the tasks
     created in them. A day selects its month. A future month prints empty tables.
   * The families and the suggestions are bundle-wide, all time, and ignore both flags.
+* **Waiting by project.** One `## Waiting by project` table, one row per project, cells
+  `mean / median (n)`, `?` where none is measured, and the longest wait named.
 * **Size.** At most 25 projects, 25 tasks (newest first), 24 months and 10 roles. Each
   table names what it cut. Data strings are stripped of control characters and `|`, then
   cut at 40–60 characters.
