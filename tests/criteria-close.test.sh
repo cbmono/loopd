@@ -84,6 +84,9 @@ ok "…and one do entry names slice 2, with its block and Notes line" \
 flag off; copy
 ok "core.criteria-owners off, slice 2 with no PR: in-review, no second entry" \
    "$out|$rc|$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -c 'do: slice')" "in-review|0|1"
+answer; copy
+ok "Q1 answered done while slice 2 still has no PR: a new entry, Q2" \
+   "$out|$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -vF ' --- ' | grep -c '^Q2: do: slice 2 of task-034 has no PR')" "in-review|1"
 pr 2 OPEN $'Slice 2.\n'; sliced "$URL/1 · slice 1" "$URL/2 · slice 2"; copy
 ok "slice 2's PR open: in-review" "$out|$(grep -c 'slice 2 has no merged PR' "$TMP/err")" "in-review|1"
 sliced "$URL/1 · slice 1" "$URL/3 · slice 2"; copy

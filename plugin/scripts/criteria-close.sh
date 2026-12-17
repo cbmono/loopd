@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # criteria-close.sh <task-doc> [--instance <bundle>] — step 5's call before it writes `done`: the core's
 # read-only `criteria-owners` resolves the ✗ criteria of the task's merged PRs; prints the status to write.
-#   `pr_criteria:` and a slice with no merged PR → `in-review` first (a slice with no PR files one `Q<n>: do:`)
+#   `pr_criteria:` and a slice with no merged PR → `in-review` first (a slice with no PR files one
+#   `Q<n>: do:`, and files it again once that one is answered while the slice still has no PR)
 #   · an open `criteria owners unknown` do entry → `in-review`, before the core · core.criteria-owners `off`
 #   or no Python 3.15 → `done`, one stderr line (a loopd-python exit other than 3 is also recorded through
 #   core-shadow.sh resolver) · verb 0 → `done` · 1 → one draft per missing owner
@@ -91,7 +92,9 @@ if [ $? -ne 3 ]; then
   done <<<"$sl"
   nopr="${nopr# }"
   if [ -n "$nopr" ]; then
-    filed=" $(grep -oE '· slices without a PR · [0-9 ]+ · Q[0-9]+$' "$TASK" | sed -E 's/^· slices without a PR · //; s/ · Q[0-9]+$//' | tr '\n' ' ')"
+    oq="$(bash "$HERE/fold-answers.sh" --list "$TASK" open_questions 2>/dev/null | grep -vF ' --- ' | grep -oE '^Q[0-9]+:')"
+    filed=" $(grep -oE '· slices without a PR · [0-9 ]+ · Q[0-9]+$' "$TASK" | while IFS= read -r m; do
+      grep -qxF "${m##* · }:" <<<"$oq" && { m="${m#· slices without a PR · }"; printf '%s ' "${m% · Q*}"; }; done)"
     new=""; for id in $nopr; do case "$filed" in *" $id "*) ;; *) new=yes ;; esac; done
     [ -n "$new" ] || hold "slice $nopr has no PR; its do entry is filed"
     q="$(next_q)"

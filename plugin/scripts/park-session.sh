@@ -181,18 +181,19 @@ view() { # <url> -> `<OPEN|MERGED|CLOSED> <true|false> <head sha>`; exit 2 unkno
   printf '%s' "$out"
 }
 
-the_pr() { # -> `<url> <draft|open> <head>`: (pr: empty, or a slice task's) the newest open from branch: not in pr:, else an open PR in pr:; empty none; 2 unknown
-  local u v st dr hd list s sliced=""
-  bash "$HERE/slice-map.sh" hash "$doc" >/dev/null 2>&1; [ $? -eq 3 ] || sliced=1
-  if [ -n "$sliced" ] || doc_py pr-empty; then
+the_pr() { # -> `<url> <draft|open> <head>`: a slice task's newest open PR from branch:, one not in pr: first; else an open PR in pr:, or (pr: empty) the newest open from branch:; empty none; 2 unknown
+  local u v st dr hd list s sl=""
+  sliced_task && sl=1
+  if [ -n "$sl" ] || doc_py pr-empty; then
     list="$(prs open)" || return 2
-    list="$(awk 'NR == FNR { if ($1 != "") r[$1] = 1; next } !($1 in r)' <(doc_py pr-urls) - <<<"$list")"
-    if [ -n "$list" ]; then
-      read -r u s <<<"$(head -n1 <<<"$list")"
-      v="$(view "$u")" || return 2
-      read -r _ _ hd <<<"$v"
-      printf '%s %s %s' "$u" "$s" "$hd"; return 0
-    fi
+    list="$(R="$(doc_py pr-urls)" awk 'BEGIN { n = split(ENVIRON["R"], a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") k[a[i]] = 1 }
+      { if ($1 in k) old = old $0 "\n"; else print } END { printf "%s", old }' <<<"$list")"
+    [ -n "$list" ] || return 0
+    read -r u s <<<"$(head -n1 <<<"$list")"
+    v="$(view "$u")" || return 2
+    read -r _ dr hd <<<"$v"
+    [ -z "$sl" ] || { [ "$dr" = true ] && s=draft || s=open; }
+    printf '%s %s %s' "$u" "$s" "$hd"; return 0
   fi
   while IFS= read -r u; do
     [ -n "$u" ] || continue
@@ -201,6 +202,7 @@ the_pr() { # -> `<url> <draft|open> <head>`: (pr: empty, or a slice task's) the 
     if [ "$st" = OPEN ]; then [ "$dr" = true ] && s=draft || s=open; printf '%s %s %s' "$u" "$s" "$hd"; return 0; fi
   done <<<"$(doc_py pr-urls)"
 }
+sliced_task() { bash "$HERE/slice-map.sh" hash "$doc" >/dev/null 2>&1; [ $? -ne 3 ]; }
 
 moved() { # <url> <head> -> 0 moved since the newest `head:` note for assignee:, past any tick rebase; 1 not; 2 no record
   local cur from to f b
@@ -407,6 +409,7 @@ case "$mode" in
     rec=1; doc_py pr-empty && rec=""
     p="$(the_pr)" || say unknown "the PR could not be read"
     u=""; s=""; hd=""; [ -z "$p" ] || read -r u s hd <<<"$p"
+    if [ -n "$rec" ] && sliced_task; then doc_py pr-urls | grep -qxF "${u:-none}" || rec=""; fi
     if [ "$s" != draft ]; then
       [ -z "$rec" ] || say leave "pr: names no open draft"
       [ -n "$u" ] && park_now "$fx" "$sess" "$u" "$s"

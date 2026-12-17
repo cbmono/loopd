@@ -374,7 +374,7 @@ cp "$S/body.md" "$S/body.ok"
 printf '## Description\n\nSlice 1, safe because it only backs off.\n\nVerified: `a.test.sh` 40/0 on [run 1](https://example.invalid/runs/1).\n\n### Criteria (1 ✓ / 0 ✗)\n\n| # | Criterion | ✓ | Verified by |\n|---|---|---|---|\n| 1 | the retry backs off on 429 | ✓ | `a.test.sh` 40/0 locally |\n\nOther criteria: 2 in slice 2.\n\n### Decided without asking\n\n- none — every choice was named by a criterion\n' > "$S/body.md"
 printf -- '---\ntype: Task\ntitle: "s1"\nstatus: in-progress\nassignee: software-engineer\ntarget_repo: o/r\nworktree: %s\nbranch: fix/s1\nacceptance_criteria: [a, b]\npr_criteria: ["1 · 1", "2 · 2"]\npr: ["%s · slice 2", %s]\nsession: %s\nopen_questions: []\n---\n\n# Notes\n\n%s\n' \
   "$WT" "$U2" "$URL" "$SID" "$BASE" > "$T2/s1.md"
-echo "MERGED false $X" > "$S/view.8"; rm -f "$S/readied"
+echo "MERGED false $X" > "$S/view.8"; echo "$URL draft" > "$S/list.open"; rm -f "$S/readied"
 out="$(CLAUDE_PROJECT_DIR="$B2" bash "$PS" ready "$T2/s1.md" 2>&1)"; rc=$?
 ok "ready reads past the bound slice-2 entry and binds the PR to the slice its rows own" \
    "$rc|$(bash "$SC/slice-map.sh" slice "$T2/s1.md" "$URL")|$(bash "$SC/slice-map.sh" slice "$T2/s1.md" "$U2")|$(sed -n 's/^status: //p' "$T2/s1.md")" "0|1|2|in-review"
@@ -396,6 +396,10 @@ printf -- '---\ntype: Task\ntitle: "s5"\nstatus: in-progress\nassignee: software
   "$WT" "$U2" "$SID" "$BASE" > "$T/s5.md"
 echo "OPEN false $X" > "$S/view.8"; echo "$URL draft" > "$S/list.open"; echo "OPEN true $H" > "$S/view"; rm -f "$S/readied"
 row "slice 1 open in pr:, a dead session's slice-2 draft from branch: is found: ready" s5 ready
+sed 's/^title: "s5"/title: "s6"/' "$T/s5.md" > "$T/s6.md"; : > "$S/list.open"
+out="$(bash "$PS" advance "$T/s6.md" 2>/dev/null)"
+ok "slice 1 open in pr:, no slice-2 PR from branch: the dead session parks, never falls back to slice 1" \
+   "$(head -n1 <<<"$out")|$(fm s6 status)|$(grep -c " parked: .* on $SID$" "$T/s6.md")" "park|blocked|1"
 cp "$S/body.ok" "$S/body.md"; rm -f "$S/readied"
 
 echo "== 12. recheck keeps a recorded pr: (D174) =="
