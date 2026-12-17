@@ -2,10 +2,10 @@
 #
 # tick-outcome.test.sh — the tick's outcome counts come from facts, never model text.
 # tick-outcome.sh over a dirty fixture bundle and a stub `gh`: the status mapping, refined
-# lines, the merged set through one pr-states.sh call, dirty-at-open skipped, a moved HEAD
-# printing unknown; record --close appending the fragment itself and refusing a forged one;
-# tick-reap.sh relaying it and a dead close carrying none; old close lines still parsing.
-# Reasoning: facts-from-code/task-002.
+# lines, the merged set through one pr-states.sh call, dirty-at-open skipped, the tick's own
+# commits counted and an unattributable move unknown; record --close appending the fragment
+# itself and refusing a forged one; tick-reap.sh relaying it and a dead close carrying none; old close lines still parsing.
+# Reasoning: facts-from-code/task-002, loopd-core/task-087.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -119,7 +119,7 @@ echo "== criterion 4: a committed status change is out of scope =="
 bundle; set_status "$T/task-001-a.md" in-progress; commit prom; digest; set_status "$T/task-004-d.md" in-progress; outcome
 ok "committed before tick open: not counted" "$OUT" " · facts: dispatched=1 [p/task-004] done=0 cancelled=0 merged=0 refined=0"
 bundle; digest; set_status "$T/task-001-a.md" in-progress; commit prom; outcome
-ok "committed during the tick: unknown, never counted" "$OUT" "$ALLU"
+ok "committed during the tick by another author: not counted" "$OUT" " · facts: dispatched=0 done=0 cancelled=0 merged=0 refined=0"
 
 echo "== criterion 5: dirty at tick open is skipped =="
 bundle; set_status "$T/task-001-a.md" in-progress; digest
@@ -131,11 +131,59 @@ echo "== criterion 6: a moved HEAD prints unknown =="
 bundle; digest; set_status "$T/task-001-a.md" in-progress
 printf 'x\n' > "$B/notes.txt"; { git -C "$B" add notes.txt && git -C "$B" commit -qm other; } >/dev/null 2>&1; outcome
 ok "HEAD moved, no task doc in the range ⇒ counts as usual" "$(has "$OUT" 'dispatched=1 [p/task-001]')" yes
-set_status "$T/task-005-e.md" ready; commit task; outcome
-ok "HEAD moved past a task doc ⇒ every count unknown" "$OUT" "$ALLU"
+set_status "$T/task-005-e.md" ready; { git -C "$B" add "$T/task-005-e.md" && git -C "$B" commit -qm task; } >/dev/null 2>&1; outcome
+ok "HEAD moved past another author's task doc ⇒ the tick's own counts" "$OUT" " · facts: dispatched=1 [p/task-001] done=0 cancelled=0 merged=0 refined=0"
 bundle; outcome; ok "no digest base this tick ⇒ unknown" "$OUT" "$ALLU"
 digest; touch -t 202611010000 "$B/$AB_TICK_START/outcome-base"; outcome
 ok "a base older than the tick's open line ⇒ unknown" "$OUT" "$ALLU"
+bundle; digest; set_status "$T/task-001-a.md" in-progress
+git -C "$B" commit -q --amend --allow-empty -m amended >/dev/null 2>&1; outcome
+ok "a base that is not an ancestor of HEAD ⇒ unknown" "$OUT" "$ALLU"
+
+echo "== task-087: the tick's own commits between digest and close are counted =="
+pm() { GIT_AUTHOR_NAME=project-manager commit "$@"; }
+dline() { printf '* DISPATCH %s · software-engineer · model opus\n' "$2" >> "$1"; }
+bundle; digest
+set_status "$T/task-001-a.md" in-progress; dline "$T/task-001-a.md" 2026-12-01T10:01:00Z
+set_status "$T/task-003-c.md" done
+printf '* 2026-12-01T10:01:00Z refine: criteria\n' >> "$T/task-005-e.md"
+pm tick; : > "$TMP/gh.calls"; outcome
+ok "a project-manager commit: dispatch, done with its merged PR, refine" "$OUT" \
+   " · facts: dispatched=1 [p/task-001] done=1 [p/task-003] cancelled=0 merged=1 (tick 0, attribution unknown 1) refined=1 [p/task-005]"
+ok "…the merged set still read in ONE gh call" "$(calls)" 1
+bundle; digest; set_status "$T/task-005-e.md" ready; commit promote
+set_status "$T/task-005-e.md" in-progress; pm dispatch; outcome
+ok "a human promotion, then a tick dispatch on one doc ⇒ dispatched=1" "$OUT" " · facts: dispatched=1 [p/task-005] done=0 cancelled=0 merged=0 refined=0"
+bundle; digest; set_status "$T/task-001-a.md" in-progress; pm dispatch
+printf '* 2026-12-01T10:05:00Z a later note\n' >> "$T/task-001-a.md"; outcome
+ok "a committed dispatch plus a later uncommitted note counts once" "$OUT" " · facts: dispatched=1 [p/task-001] done=0 cancelled=0 merged=0 refined=0"
+bundle; set_status "$T/task-001-a.md" in-progress; digest; pm dispatch; outcome
+ok "a dirty-at-open doc committed by the tick counts nothing" "$OUT" " · facts: dispatched=0 done=0 cancelled=0 merged=0 refined=0"
+bundle; digest; set_status "$T/task-001-a.md" in-progress; set_status "$T/task-003-c.md" done; pm dispatch
+set_status "$T/task-001-a.md" ready; set_status "$T/task-003-c.md" in-progress; pm rollback; : > "$TMP/gh.calls"; outcome
+ok "a committed move, then a committed rollback ⇒ counts nothing, no PR read" "$OUT:$(calls)" " · facts: dispatched=0 done=0 cancelled=0 merged=0 refined=0:0"
+bundle; digest; set_status "$T/task-001-a.md" in-progress; set_status "$T/task-004-d.md" in-progress; pm dispatch
+set_status "$T/task-001-a.md" ready; outcome
+ok "a committed dispatch, then an uncommitted rollback ⇒ only the kept one" "$OUT" " · facts: dispatched=1 [p/task-004] done=0 cancelled=0 merged=0 refined=0"
+bundle; digest; set_status "$T/task-004-d.md" in-progress; dline "$T/task-004-d.md" "$TS"
+GIT_AUTHOR_NAME=software-engineer commit round; set_status "$T/task-004-d.md" ready; pm rollback; outcome
+ok "another author's DISPATCH, then the tick's rollback ⇒ dispatched=0" "$OUT" " · facts: dispatched=0 done=0 cancelled=0 merged=0 refined=0"
+bundle; digest
+set_status "$T/task-004-d.md" in-progress; dline "$T/task-004-d.md" "$TS"
+set_status "$T/task-008-h.md" in-progress; dline "$T/task-008-h.md" 2026-11-30T09:00:00Z
+GIT_AUTHOR_NAME=software-engineer commit round; outcome
+ok "another author's commit carrying this tick's DISPATCH line ⇒ dispatched" "$OUT" " · facts: dispatched=1 [p/task-004] done=0 cancelled=0 merged=0 refined=0"
+bundle; digest; set_status "$T/task-004-d.md" cancelled; set_status "$T/task-007-g.md" done
+printf '* 2026-12-01T10:01:00Z refine: by hand\n' >> "$T/task-005-e.md"; commit owner; : > "$TMP/gh.calls"; outcome
+ok "any other change by another author adds nothing" "$OUT:$(calls)" " · facts: dispatched=0 done=0 cancelled=0 merged=0 refined=0:0"
+bundle; digest; br="$(git -C "$B" symbolic-ref --short HEAD)"; git -C "$B" checkout -qb side >/dev/null 2>&1
+set_status "$T/task-003-c.md" done; pm side; git -C "$B" checkout -q "$br" >/dev/null 2>&1
+set_status "$T/task-001-a.md" in-progress; pm dispatch
+GIT_AUTHOR_NAME=project-manager git -C "$B" merge -q --no-ff -m merge side >/dev/null 2>&1; outcome
+ok "a merge commit's counted move cannot be attributed ⇒ that count unknown" "$OUT" " · facts: dispatched=1 [p/task-001] done=unknown cancelled=0 merged=unknown refined=0"
+bash "$SC/tick-delta.sh" record --instance "$B" --close "s" --tick "$TS" >/dev/null 2>&1
+ok "…record --close appends that mixed fragment: ledger-close.sh's grammar" \
+   "$(grep -c "^\* TICK $TS by me close: s · facts: dispatched=1 \[p/task-001\] done=unknown cancelled=0 merged=unknown refined=0" "$B/.loopd/log.md" | tr -d ' ')" 1
 
 echo "== criterion 7: tick-reap.sh relays the fragment; a dead close carries none =="
 cat > "$TMP/bin/claude" <<'STUB'

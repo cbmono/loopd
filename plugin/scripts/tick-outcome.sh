@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
-# tick-outcome.sh — the tick's outcome counts from facts: this tick's uncommitted task-doc edits
-# (working tree vs HEAD, minus the paths `tick-delta.sh digest` saw dirty at tick open) and, for
+# tick-outcome.sh — the tick's outcome counts from facts: this tick's task-doc edits, uncommitted
+# (working tree vs HEAD) or in a `project-manager` commit since the digest base (parent to commit,
+# first parent; another author's counts only a `* DISPATCH` line dated since the open), by task
+# id, minus the paths `tick-delta.sh digest` saw dirty at tick open, and, for
 # the tasks moved to `done`, their PRs' states in ONE pr-states.sh call (none when that set is empty)
 # and, for the MERGED ones, ONE merge-marker.sh read: a marker naming this tick's claimant counts as its own.
 #   tick-outcome.sh --tick <ISO of the open line> [--instance DIR]
@@ -8,9 +10,11 @@
 # a merged=<n> above 0 adding ` (tick <n>, attribution unknown <n>)` (no marker is never human),
 # and writes it to AB_TICK_START/facts, which `tick-delta.sh record --close` appends itself, and its
 # body to AB_TICK_START/outcome.<the lock's claimant>, report-clearance.sh's --outcome-file reference.
-# Every count is `unknown` with no digest base from this tick, or when HEAD moved past a task doc.
+# Every count is `unknown` with no digest base from this tick or one HEAD does not descend from;
+# a merge commit's counted move makes that one count `unknown`; the tick's own move back to a
+# counted move's old status (a rolled-back spawn) retracts that move.
 # Exit 0 written · 2 cannot write the fragment file · 3 usage.
-# Reasoning: facts-from-code/task-002, task-007. Verified by tests/tick-outcome.test.sh.
+# Reasoning: facts-from-code/task-002, task-007; loopd-core/task-087. Verified by tests/tick-outcome.test.sh.
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -61,10 +65,10 @@ refines() { # stdin: a task doc -> its `# Notes` refine lines
   awk '/^# /{ n = ($0 ~ /^# Notes[[:space:]]*$/); next }
        n && /^\* [0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[^ ]* refine:/'
 }
-prs_of() { # <task doc> -> every URL in its frontmatter `pr:`
+prs_of() { # stdin: a task doc -> every URL in its frontmatter `pr:`
   awk 'NR == 1 { next } /^---[[:space:]]*$/ { exit }
        index($0, "pr:") == 1 { on = 1; print substr($0, 4); next }
-       on && /^[[:space:]]/ { print; next } on { exit }' "$1" \
+       on && /^[[:space:]]/ { print; next } on { exit }' \
     | grep -oE "https?://[^]\"'[:space:],]+" || true
 }
 id_of() { # projects/<slug>/tasks/<file>.md -> <slug>/task-NNN
@@ -72,7 +76,6 @@ id_of() { # projects/<slug>/tasks/<file>.md -> <slug>/task-NNN
   [[ "$f" =~ ^(task-[0-9]+) ]] && f="${BASH_REMATCH[1]}"
   printf '%s/%s' "$s" "$f"
 }
-ids() { [ $# -gt 0 ] && { local IFS=,; printf ' [%s]' "$*"; }; return 0; }
 
 command -v git >/dev/null 2>&1 || unknown
 now="$(git -C "$inst" rev-parse -q --verify HEAD 2>/dev/null)" || unknown
@@ -80,36 +83,77 @@ now="$(git -C "$inst" rev-parse -q --verify HEAD 2>/dev/null)" || unknown
 fresh "$BASE" || unknown
 was="$(sed -n 's/^head //p' "$BASE" | head -n1)"
 [ -n "$was" ] || unknown
-if [ "$was" != "$now" ]; then
-  moved="$(git -C "$inst" diff --name-only "$was" "$now" -- "$TASK_DOCS" 2>/dev/null)" || unknown
-  [ -z "$moved" ] || unknown
-fi
+git -C "$inst" merge-base --is-ancestor "$was" "$now" 2>/dev/null || unknown
 changed="$(task_dirt "$inst")" || unknown
 
-disp=(); done_=(); dpaths=(); refd=(); canc=0
+hits=""; unk=" "; urls=""
+hit() { hits="$hits"$'\n'"$1 $(id_of "$2") ${3:--}"; }
+undo() { # <path> <old status> <new status>: a move back to where a counted move started retracts it; 1 when none did
+  local kept
+  kept="$(awk -v i="$(id_of "$1")" -v o="$2" -v n="${3:--}" \
+    '$2 == i && $3 == n && ($1 == o || ($1 == "dispatched" && o == "in-progress")) { r = 1; next } { print } END { exit !r }' <<<"$hits")" \
+    || return 1
+  hits="$kept"
+}
+move() { # <old status> <new status> -> dispatched|done|cancelled, or nothing
+  [ "$1" != "$2" ] || return 0
+  case "$2" in
+    in-progress) [ "$1" = in-review ] || echo dispatched ;;
+    done) echo done ;;
+    cancelled) echo cancelled ;;
+  esac
+}
+refined() { comm -13 <(refines <<<"$1" | sort) <(refines <<<"$2" | sort) | grep -q .; }
+dispatch_since() { # <old doc> <new doc>: a `* DISPATCH` line dated at or after the tick's open was added
+  comm -13 <(grep -E '^\* DISPATCH ' <<<"$1" | sort) <(grep -E '^\* DISPATCH ' <<<"$2" | sort) \
+    | awk -v t="$tick" '$3 >= t { f = 1 } END { exit !f }'
+}
+count() { # <path> <old doc> <new doc> <own|other|merge>
+  local os ns k
+  os="$(status_of <<<"$2")"; ns="$(status_of <<<"$3")"; k="$(move "$os" "$ns")"
+  case "$4" in
+    own) [ "$os" = "$ns" ] || ! undo "$1" "$os" "$ns" || k=""
+        [ -z "$k" ] || hit "$k" "$1" "$os"
+        [ "$k" != done ] || urls="$urls$(prs_of <<<"$3" | awk -v i="$(id_of "$1")" '{ print i, $0 }')"$'\n'
+        ! refined "$2" "$3" || hit refined "$1" ;;
+    merge) [ -z "$k" ] || unk="$unk$k "
+        [ "$k" != done ] || unk="${unk}merged "
+        ! refined "$2" "$3" || unk="${unk}refined " ;;
+    *) case "$os" in in-review|in-progress) ;; *) ! dispatch_since "$2" "$3" || hit dispatched "$1" "$os" ;; esac ;;
+  esac
+}
+
+commits="$(git -C "$inst" rev-list --reverse --first-parent "$was..$now" 2>/dev/null)" || unknown
+while IFS= read -r c; do
+  [ -n "$c" ] || continue
+  read -r -a par <<<"$(git -C "$inst" rev-list --parents -n1 "$c" 2>/dev/null)"
+  an="$(git -C "$inst" log -1 --format=%an "$c" 2>/dev/null)" || unknown
+  if [ "${#par[@]}" -gt 2 ]; then who=merge; elif [ "$an" = project-manager ]; then who=own; else who=other; fi
+  paths="$(git -C "$inst" -c core.quotePath=false diff --name-only "$c^1" "$c" -- "$TASK_DOCS" 2>/dev/null)" || unknown
+  while IFS= read -r p; do
+    [ -n "$p" ] || continue
+    grep -qxF -- "dirty $p" "$BASE" && continue
+    count "$p" "$(git -C "$inst" show "$c^1:./$p" 2>/dev/null)" "$(git -C "$inst" show "$c:./$p" 2>/dev/null)" "$who"
+  done <<<"$paths"
+done <<<"$commits"
+
 while IFS= read -r p; do
   [ -n "$p" ] && [ -f "$inst/$p" ] || continue
   grep -qxF -- "dirty $p" "$BASE" && continue
-  ns="$(status_of < "$inst/$p")"
-  if head="$(git -C "$inst" show "HEAD:./$p" 2>/dev/null)"; then
-    os="$(status_of <<<"$head")"
-    if [ "$os" != "$ns" ]; then
-      case "$ns" in
-        in-progress) [ "$os" = in-review ] || disp+=("$(id_of "$p")") ;;
-        done) done_+=("$(id_of "$p")"); dpaths+=("$p") ;;
-        cancelled) canc=$((canc + 1)) ;;
-      esac
-    fi
-  else head=""; fi
-  comm -13 <(refines <<<"$head" | sort) <(refines < "$inst/$p" | sort) | grep -q . && refd+=("$(id_of "$p")")
+  count "$p" "$(git -C "$inst" show "HEAD:./$p" 2>/dev/null)" "$(cat "$inst/$p")" own
 done <<<"$changed"
 
-urls=()
-while IFS= read -r u; do [ -n "$u" ] && urls+=("$u"); done < <(for p in ${dpaths[@]+"${dpaths[@]}"}; do prs_of "$inst/$p"; done | sort -u)
-merged=0
-if [ "${#urls[@]}" -gt 0 ]; then
-  rows="$(bash "$HERE/pr-states.sh" "${urls[@]}" 2>/dev/null)" \
-    && [ "$(grep -c . <<<"$rows")" = "${#urls[@]}" ] \
+n_of() { # <kind> -> <n>[ ids], or unknown
+  case "$unk" in *" $1 "*) printf unknown; return ;; esac
+  local l; l="$(awk -v k="$1" '$1 == k { print $2 }' <<<"$hits" | sort -u)"
+  if [ -z "$l" ]; then printf 0; else printf '%s%s' "$(grep -c . <<<"$l" | tr -d ' ')" "${2:+ [$(paste -sd, - <<<"$l")]}"; fi
+}
+
+u=(); while IFS= read -r x; do [ -n "$x" ] && u+=("$x"); done < <(awk 'NR == FNR { if ($1 == "done") d[$2] = 1; next } d[$1] { print $2 }' <(printf '%s\n' "$hits") <(printf '%s\n' "$urls") | sort -u)
+merged=0; case "$unk" in *" merged "*) merged=unknown ;; esac
+if [ "$merged" != unknown ] && [ "${#u[@]}" -gt 0 ]; then
+  rows="$(bash "$HERE/pr-states.sh" "${u[@]}" 2>/dev/null)" \
+    && [ "$(grep -c . <<<"$rows")" = "${#u[@]}" ] \
     && merged="$(awk '$2 == "MERGED"' <<<"$rows" | grep -c . || true)" || merged=unknown
 fi
 attr=""
@@ -121,4 +165,4 @@ if [ "$merged" != unknown ] && [ "$merged" -gt 0 ]; then
   attr=" (tick $mine, attribution unknown $((merged - mine)))"
 fi
 
-emit "dispatched=${#disp[@]}$(ids ${disp[@]+"${disp[@]}"}) done=${#done_[@]}$(ids ${done_[@]+"${done_[@]}"}) cancelled=$canc merged=$merged$attr refined=${#refd[@]}$(ids ${refd[@]+"${refd[@]}"})"
+emit "dispatched=$(n_of dispatched ids) done=$(n_of done ids) cancelled=$(n_of cancelled) merged=$merged$attr refined=$(n_of refined ids)"
