@@ -214,24 +214,33 @@ frontmatter() {
 # The line-based first version saw only the inline form, so a valid block sequence
 # was silently skipped and the validator could report success while a structural
 # reference dangled. No instance uses block style today; nothing forbids it.
+UNCOMMENT_AWK="$(cat "$(dirname "$DEP_RESOLVE")/lib/yaml-uncomment.awk")" || exit 2
 refs_for() { # <frontmatter> <key-alternation> <path-regex>
-  printf '%s\n' "$1" | awk -v keys="$2" '
-    $0 ~ "^(" keys "):" { inblock=1; rest=$0; sub(/^[^:]*:/, "", rest); print rest; next }
-    inblock && /^[[:space:]]+-[[:space:]]*/ { print; next }
+  printf '%s\n' "$1" | awk -v keys="$2" "$UNCOMMENT_AWK"'
+    $0 ~ "^(" keys "):" { inblock=1; rest=$0; sub(/^[^:]*:/, "", rest); print uncomment(rest); next }
+    inblock && /^[[:space:]]+-[[:space:]]*/ { print uncomment($0); next }
     inblock && /^[[:space:]]*$/ { next }
     /^[^[:space:]]/ { inblock=0 }
   ' | grep -oE "$3" | sort -u || true
 }
 # Entries of a list-valued key, one per line, in BOTH YAML forms — flow
-# (`k: [ a, "b, c" ]`) and block (`k:` then `  - a`), quoted or bare.
-list_entries() { # <frontmatter> <key>
-  printf '%s\n' "$1" | awk -v key="$2" '
+# (`k: [ a, "b, c" ]`) and block (`k:` then `  - a`), quoted or bare. With `reasons`, a
+# trailing comment is dropped and each entry prints as `<0|1><TAB><entry>`: 1 when its line
+# carries a non-empty comment and holds no other entry.
+list_entries() { # <frontmatter> <key> [reasons]
+  printf '%s\n' "$1" | awk -v key="$2" -v reasons="${3:-}" "$UNCOMMENT_AWK"'
     function trim(s) { gsub(/^[[:space:]]+|[[:space:]]+$/, "", s); return s }
     function emit(s,   q) {
       s = trim(s); q = substr(s, 1, 1)
       if (length(s) > 1 && (q == "\"" || q == SQ) && substr(s, length(s)) == q)
         s = substr(s, 2, length(s) - 2)
-      if (s != "") print s
+      if (s == "") return
+      if (reasons == "") print s
+      else { out[++no] = s }
+    }
+    function flush(why,   i) {
+      for (i = 1; i <= no; i++) print ((no == 1 && trim(why) != "") ? 1 : 0) "\t" out[i]
+      no = 0
     }
     function flow(t,   i, n, ch, inq, q, cur) {
       n = length(t); cur = ""; inq = 0
@@ -250,14 +259,20 @@ list_entries() { # <frontmatter> <key>
     }
     BEGIN { SQ = sprintf("%c", 39) }
     $0 ~ "^" key ":" {
-      rest = trim(substr($0, length(key) + 2))
+      rest = trim(substr($0, length(key) + 2)); why = ""
+      if (reasons != "") { rest = trim(uncomment(rest)); why = REASON }
       # From the LAST `]`, so a trailing `# comment` is not read as an entry.
       if (rest ~ /^\[/) { sub(/^\[/, "", rest); sub(/\][^]]*$/, "", rest); flow(rest); inblock = 0 }
       else if (rest == "" || rest ~ /^#/) inblock = 1
       else { emit(rest); inblock = 0 }
+      flush(why)
       next
     }
-    inblock && /^[[:space:]]+-[[:space:]]*/ { line = $0; sub(/^[[:space:]]+-[[:space:]]*/, "", line); emit(line); next }
+    inblock && /^[[:space:]]+-[[:space:]]*/ {
+      line = $0; sub(/^[[:space:]]+-[[:space:]]*/, "", line); why = ""
+      if (reasons != "") { line = uncomment(line); why = REASON }
+      emit(line); flush(why); next
+    }
     inblock && /^[[:space:]]*$/ { next }
     /^[^[:space:]]/ { inblock = 0 }
   '
@@ -423,7 +438,7 @@ head_labels() { # <file> -> labels of the open questions HEAD's copy lists; exit
 new_in_change() { # <text> [<key>]
   if [[ -z "$head_state" ]]; then head_state=1; head_text="$(head_fm "$file")" || head_state=unknown; fi
   [[ "$head_state" == 1 ]] || return 1
-  if [[ $# -gt 1 ]]; then ! grep -qxF -- "$1" <<<"$(list_entries "$head_text" "$2")"
+  if [[ $# -gt 1 ]]; then ! grep -qxF -- "$1" <<<"$(list_entries "$head_text" "$2" reasons | cut -f2-)"
   else ! grep -qF -- "$1" <<<"$head_text"; fi
 }
 
@@ -690,14 +705,16 @@ while IFS= read -r file; do
   done <<< "$structural"
 
   if [[ "$type" == Task && "$rel" == projects/*/tasks/*.md ]]; then
-    while IFS= read -r dep; do
+    while IFS=$'\t' read -r why dep; do
       [[ -n "$dep" ]] || continue
+      [[ "$why" == 1 || "$status" == done || "$status" == cancelled ]] \
+        || warn "$rel" "depends_on $dep has no reason: end its line with \`# <the artifact it builds on>\` ($AB_SCHEMA, 'type: Task')"
       rc=0; got="$(bash "$DEP_RESOLVE" "$file" "$dep")" || rc=$?
       [[ $rc -eq 1 ]] || continue
       [[ "$dep" == */*.md && "$got" == "unresolvable no task" ]] && continue
       if new_in_change "$dep" depends_on; then fail "$rel" "depends_on $dep unresolvable: ${got#unresolvable }"
       else warn "$rel" "depends_on $dep unresolvable: ${got#unresolvable }"; fi
-    done <<< "$(list_entries "$fm" depends_on)"
+    done <<< "$(list_entries "$fm" depends_on reasons)"
   fi
 
   declared="$(refs_for "$fm" 'artifacts' '/projects/[A-Za-z0-9._/-]+[.]md')"

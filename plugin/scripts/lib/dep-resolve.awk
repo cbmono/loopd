@@ -7,7 +7,7 @@
 # Reasons: `no task` · `ambiguous: <files>` · `not a task path` (`..`, another project's bare id,
 # a path outside tasks/).
 function dep_resolve(e, slug, known,   dir, k, n, i, j, x, hit, f) {
-  sub(/^[ \t]+/, "", e); sub(/[ \t]+$/, "", e)
+  sub(/[ \t]+#.*$/, "", e); sub(/^[ \t]+/, "", e); sub(/[ \t]+$/, "", e)
   if (e == "" || index(e, "..")) return "unresolvable not a task path"
   if (index(e, "/")) {
     if (e !~ /^\/?projects\/[^\/]+\/tasks\/[^\/]+$/) return "unresolvable not a task path"

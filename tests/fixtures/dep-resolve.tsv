@@ -28,3 +28,5 @@ case	p	../task-007	unresolvable not a task path	1	a .. entry: not a task path
 case	p	/projects/p/project.md	unresolvable not a task path	1	a path outside tasks/: not a task path
 case	p	task-00.	unresolvable no task	1	a regex character is literal, never a pattern
 case	p	a b	unresolvable not a task path	1	a character outside [A-Za-z0-9._-]: not a task path
+case	p	task-060 # builds on its "x, y" field, per task-006 and agents/a.md	/projects/p/tasks/task-060-on-a-slug.md	0	a trailing # <reason> is dropped before the entry is resolved
+case	p	/projects/q/tasks/task-003-z.md # its endpoint	/projects/q/tasks/task-003-z.md	0	…after a full path too
