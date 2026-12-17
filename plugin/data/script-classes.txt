@@ -5,7 +5,6 @@ agent-usage.sh writing appends usage lines to a task doc
 answer.sh writing answers a task's question and commits through unblock.sh
 autonomy-downgrades.sh read-only
 awaiting-core.sh writing runs core-shadow.sh, which writes, and rewrites AWAITING.json when core.render is on
-board-serve.sh writing binds a local port and renders into a caller-chosen --out
 build-awaiting.sh writing writes AWAITING.md or a caller-chosen --out
 build-board.sh writing writes the board page to a caller-chosen --out
 build-kb-index.sh writing regenerates knowledge/index.md
@@ -153,6 +152,7 @@ spawn-preflight.sh read-only
 stall-counter.sh writing writes stall_count on a task doc
 status-line.sh writing writes counts.json through counts.sh
 step4-hold.sh writing writes or removes a step-4 hold mark under .loopd/.step4-holds
+stop-board-server.sh writing signals the retired board server its bundle's .serve record names
 task-owner.sh read-only
 tick-begin.sh writing pulls the bundle, takes the tick lock and appends the open ledger line
 tick-context.sh read-only

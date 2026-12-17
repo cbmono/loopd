@@ -162,6 +162,5 @@ form, then step 5; `once` ⇒ a single tick (`--as launcher`); `dry-run` ⇒ the
    whose prompt names `/loopd:dispatch` (a pending one-shot extra fire included), cancel any
    pending wakeup, then run `${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --mark stopped`. **Release nothing**: the next fire's step 0 reaps a live tick.
 
-The tick's guardrails (`skills/dispatch/tick-brief.md`), `AWAITING.md`, the board and
-`/loopd:board serve`: `docs/operations.md#what-a-pass-prints-and-what-each-tick-refreshes`;
+The tick's guardrails (`skills/dispatch/tick-brief.md`), `AWAITING.md` and the board: `docs/operations.md#what-a-pass-prints-and-what-each-tick-refreshes`;
 the lock: `docs/operations.md#one-tick-at-a-time-the-dispatch-lock`.

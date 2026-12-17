@@ -215,7 +215,7 @@ MENTION_RE="\`($VOCAB)\`"
 # event too and `plugin/README.md` names it.
 # `PostToolUse` joined them in facts-from-code/task-007: `tick-merge-mark.sh` is registered on
 # it and `plugin/README.md` names it.
-NOT_A_TOOL='SessionStart|SessionEnd|PreToolUse|PostToolUse|PostToolUseFailure|UserPromptSubmit|SubagentStart|SubagentStop|WorktreeCreate|WorktreeRemove|Makefile|Explore'
+NOT_A_TOOL='SessionStart|PreToolUse|PostToolUse|PostToolUseFailure|UserPromptSubmit|SubagentStart|SubagentStop|WorktreeCreate|WorktreeRemove|Makefile|Explore'
 
 # Rule 2, DERIVED: OKF's document types, from the schema that defines them. `seed/SCHEMA.md`
 # writes each as a `## type: <Name>` heading, so the registry is machine-readable and a new
@@ -997,8 +997,8 @@ ok "a declared non-tool stays quiet"         "$v" 0
 # NOT_A_TOOL above), so it would now classify and could no longer prove anything. It is
 # replaced by `SessionEnd` — still un-earned — rather than dropped, because the strength
 # of this group is the number of distinct shapes it reproduces, not the names it uses.
-# `SessionEnd` earned its entry when `hooks/board-session.sh` registered it; the
-# still-unregistered `PermissionRequest` takes its place.
+# `SessionEnd` earned its entry when `hooks/board-session.sh` registered it, and lost it
+# when that hook was retired; the still-unregistered `PermissionRequest` took its place.
 # `SubagentStop` was the fourth name here until ai-bridge-v3/task-003 earned its entry, the
 # same way `PreToolUse` did before it. `SubagentStart` replaced it and earned its own entry
 # in ai-bridge-v3/task-039; `PostToolUse` replaced that one and earned its own entry in

@@ -1,69 +1,37 @@
 ---
 name: board
 disable-model-invocation: true
-description: The board, two ways. Bare or `serve` runs the local board server on a fixed localhost port — a script, no tokens. `publish` publishes the board as a PRIVATE artifact at a stable URL. `--help` lists the forms. Run from the instance root.
-argument-hint: "[serve] | publish | --help"
+description: Publishes the board as a PRIVATE artifact at a stable URL (`publish`). `--help` lists the forms. The local board server is retired; `/pane` is the board view. Run from the instance root.
+argument-hint: "publish | --help"
 ---
 
-**Three forms, and `$ARGUMENTS` picks one. `serve` is the default: no argument means
-`serve`.** Anything else is a typo: say so, name the three forms (`serve`, `publish`,
-`--help`), and stop. Never guess, and never read a typo as `publish` — publishing leaves the
-machine, so it is only ever what the human typed.
+**Two forms, and `$ARGUMENTS` picks one. No argument means `--help`.** `serve` names the
+retired local board server: say it is retired, point at `/pane`, and stop. Anything else is
+a typo: say so, name the two forms (`publish`, `--help`), and stop. Never guess, and never
+read a typo as `publish` — publishing leaves the machine, so it is only ever what the human
+typed.
 
 | `$ARGUMENTS` | What it does |
 |---|---|
-| empty or `serve` | the **local** board server, on this machine only. One command, no tokens. **The default.** |
 | `publish` | the **private artifact**, at a stable URL. Interactive only, and it leaves the machine. |
-| `--help` or `help` | prints the three forms and stops. |
+| empty, `--help` or `help` | prints the two forms and stops. |
 
 ## `--help` — the forms, and nothing else
 
-Print exactly these three lines, run nothing, and stop:
+Print exactly these two lines, run nothing, and stop:
 
 ```text
-/loopd:board [serve]   serve the board on http://localhost:<port>/loopd/board (the default)
 /loopd:board publish   publish it as a private artifact at a stable URL
 /loopd:board --help    show these options
 ```
-
-**The server usually needs no command.** With `boardServe` on (the default) every session on
-the bundle starts it and the banner's `Board` row is its URL; `boardServe: false` in the
-tracked `instance.config.json` turns that off, and `serve` still starts it by hand.
-
-## `serve` — the local board server, and what a bare `/loopd:board` does
-
-**Confirm you are at an instance root first** — `instance.config.json` in the cwd and
-`SCHEMA.md` at the resolved schema path (`AB_SCHEMA`; the root on a legacy layout), with exactly
-`ls instance.config.json "$(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh AB_SCHEMA)" 2>/dev/null || ls instance.config.json SCHEMA.md`. If it fails, say which directory this is, say that an instance root
-carries those two files, and stop. Do not run the script: it exits 0 and prints nothing
-when the check fails, so a session that delegated the refusal would leave the human
-looking at a blank line.
-
-Then run it from the instance root and relay what it prints:
-
-```bash
-${CLAUDE_PLUGIN_ROOT}/scripts/board-serve.sh
-```
-
-That is the whole form. The script binds `127.0.0.1` on `boardPort`
-(`instance.config.local.json`; absent, a port derived from the bundle path in the 4xxxx
-band), renders `.loopd/.board-live/board.html` from `SNAPSHOT.json`, re-renders in two seconds
-of that file changing, and serves nothing outside `$AB_BOARD_DIR`. Each open question (text,
-options, depths) and each project's need and success criteria are filled in from their
-documents as the page is served — never into the file, so
-`publish` below never carries it. **No model is in that
-path** — do not render, summarise or reformat the board yourself, and do not read the page
-back into the session. It runs until the human stops it; a second start on the same bundle
-says the port is already served and exits 0. The next session's banner prints the URL as its
-`Board` row.
 
 ## `publish` — the private artifact
 
 Publish this instance's board as a **private artifact**, at **one URL that never
 changes**. Run it from the instance root.
 
-**Only ever on an explicit `publish`.** A bare `/loopd:board` serves, and no default,
-typo or empty argument reaches this section.
+**Only ever on an explicit `publish`.** A bare `/loopd:board` prints the forms, and no
+default, typo or empty argument reaches this section.
 
 The page is the same page the tick already renders — `${CLAUDE_PLUGIN_ROOT}/scripts/build-board.sh`, from
 `SNAPSHOT.json` and nothing else. This skill adds no markup, no heading and no note of
@@ -130,7 +98,7 @@ its own; what it publishes is the bytes the renderer wrote.
    given artifact, and a shared value produces one working board and one silently dead
    publish step on the other clone (`SCHEMA.md` → "Per-machine config overrides").
 7. **Report one line, and only after the URL is recorded** — `BOARD: published <url>` —
-   and nothing else. The next session's banner prints the same URL.
+   and nothing else.
 
    **Step 6 did not complete? The report is a failure, and it quotes the URL:**
 

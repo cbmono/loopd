@@ -140,8 +140,8 @@ this instance alone.
 
 **No board artifact is shared any more, and that is the point.** The tracked `/board.html`
 was the one file two clones contended for — both rendered it from their own snapshot and
-pushed it every tick — and it is gone. Each clone now runs `/loopd:board serve` against
-its own `.board-live/`, on its own port, and nothing about the board is pushed. Neither
+pushed it every tick — and it is gone. Each clone now renders its own `.board-live/`,
+and nothing about the board is pushed. Neither
 clone loses anything: the cross-owner half of the page was always read from the tracked
 task documents at `HEAD`, never from the other clone's page.
 
