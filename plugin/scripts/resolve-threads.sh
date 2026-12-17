@@ -66,19 +66,19 @@ if [ -n "$posts" ]; then
 fi
 
 json="$(gh api graphql -F owner="${nwo%%/*}" -F name="${nwo##*/}" -F number="$pr" -f query='query($owner:String!,$name:String!,$number:Int!){
-  repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid
+  repository(owner:$owner,name:$name){pullRequest(number:$number){headRefOid author{login}
     reviewThreads(first:100){totalCount nodes{id isResolved
       comments(first:100){totalCount nodes{url body author{__typename login}}}}}}}}' 2>/dev/null)" \
   || unknown "the review threads of $nwo#$pr are unreadable"
 T="$(printf '%s' "$json" | jq -r --arg h "$head" '.data.repository.pullRequest
   | if .headRefOid != $h then error("moved") elif .reviewThreads.totalCount > 100 then error("over") else . end
-  | .reviewThreads.nodes[]
+  | (.author.login // "" | ascii_downcase) as $a | .reviewThreads.nodes[]
   | [ .id, (.isResolved | tostring),
       (if .comments.totalCount > 100 then "unread"
        elif (.comments.nodes[0].author.__typename // "") == "Bot" or ((.comments.nodes[0].author.login // "") | test("\\[bot\\]$")) then "bot"
        else "user" end),
       (.comments.nodes[0].author.login // "-" | ascii_downcase | sub("\\[bot\\]$"; "")),
-      ([.comments.nodes[].body // "" | gsub("\r"; "") | split("\n")[]
+      ([.comments.nodes[] | select((.author.login // "" | ascii_downcase) == $a) | .body // "" | gsub("\r"; "") | split("\n")[]
         | capture("^<!-- loopd-thread: (?<m>Q[0-9]+|declined) -->$").m] | join(",") | if . == "" then "-" else . end),
       ([.comments.nodes[].url] | join(" ")) ] | @tsv' 2>/dev/null)" \
   || unknown "the review threads of $nwo#$pr are over 100, unreadable, or its head moved from $head"

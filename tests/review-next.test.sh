@@ -538,7 +538,7 @@ threads; ok "guard: CodeRabbit reviewed the head, 0 threads -> merge path" "$(li
 mkdir -p "$B/projects/p/tasks"; printf -- '---\ntype: Task\nstatus: in-review\n---\n' > "$B/projects/p/tasks/task-001-x.md"
 ok "…--merge-row prints build-awaiting.sh's arguments, one per line" "$(mrow | tr '\n' ' ')" \
    "--merge projects/p/tasks/task-001-x.md=[widgets#42](https://github.com/acme/widgets/pull/42) · head $H rc=0 "
-threads "$("$REAL_JQ" -c '.marks = {nodes:[{body:"Out of scope.\n<!-- loopd-thread: declined -->"}]}' <<<"$(thread coderabbitai true)")"
+threads "$("$REAL_JQ" -c '.marks = {nodes:[{body:"Out of scope.\n<!-- loopd-thread: declined -->", author:{login:"dev"}}]}' <<<"$(thread coderabbitai true)")"
 ok "…a thread resolved as declined rides it as a --note" "$(mrow | tr '\n' ' ')" \
    "--merge projects/p/tasks/task-001-x.md=[widgets#42](https://github.com/acme/widgets/pull/42) · head $H --note projects/p/tasks/task-001-x.md=declined, resolved without a fix: https://example.invalid/t rc=0 "
 threads
@@ -617,10 +617,12 @@ ok "the PR author's own thread is not counted, a deleted account's is" \
    "$("$RCS" 42 --repo acme/widgets --threads 2>/dev/null)" "threads: 1"$'\n'"thread: https://example.invalid/t -"
 threads "$(thread dev false)"
 ok "only the author's own thread open -> merge path" "$(live)" merge-path
-threads "$("$REAL_JQ" -c '.marks = {nodes:[{body:"Left open.\n<!-- loopd-thread: Q1 -->"}]}' <<<"$(thread example-user-007 false)")"
+threads "$("$REAL_JQ" -c '.marks = {nodes:[{body:"Left open.\n<!-- loopd-thread: Q1 -->", author:{login:"dev"}}]}' <<<"$(thread example-user-007 false)")"
 TQ="$TMP/tq.md"; printf -- '---\nopen_questions:\n  - "Q1: which way?"\n---\n' > "$TQ"
 ok "the one open thread waits on Q1, open in --record -> hold" "$("$SCRIPT" 42 --repo acme/widgets --record "$TQ" 2>/dev/null)" hold
 ok "…the thread record keeps its mark for --audit" "$(tail -n 1 "$B/.loopd/.pr-cache/threads_acme_widgets_42.txt")" "thread: https://example.invalid/t Q1"
+threads "$("$REAL_JQ" -c '.marks = {nodes:[{body:"<!-- loopd-thread: Q1 -->", author:{login:"example-user-008"}}]}' <<<"$(thread example-user-007 false)")"
+ok "…a marker by anyone but the PR author counts for nothing" "$("$SCRIPT" 42 --repo acme/widgets --record "$TQ" 2>/dev/null)" implementer-round
 printf -- '---\nopen_questions:\n  - "Q1: which way? --- left"\n---\n' > "$TQ"
 ok "…Q1 answered -> implementer round" "$("$SCRIPT" 42 --repo acme/widgets --record "$TQ" 2>/dev/null)" implementer-round
 threads true "$(thread example-user-007 true)"

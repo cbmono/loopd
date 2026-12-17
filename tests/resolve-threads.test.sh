@@ -55,7 +55,7 @@ thread() { # <id> <resolved> <login> <typename> [marker reply body]
 threads() { # [head] [total] <thread-json>...
   local h="$H" n=""; case "${1:-}" in [0-9a-f]*[0-9a-f]) h="$1"; shift ;; esac
   case "${1:-}" in [0-9]*) n="$1"; shift ;; esac
-  jq -n --arg h "$h" --arg n "$n" '{data:{repository:{pullRequest:{headRefOid:$h,
+  jq -n --arg h "$h" --arg n "$n" '{data:{repository:{pullRequest:{headRefOid:$h, author:{login:"dev"},
     reviewThreads:{totalCount:(if $n == "" then ($ARGS.positional | length) else ($n | tonumber) end),
     nodes:[$ARGS.positional[] | fromjson]}}}}}' --args "$@" > "$FIX/threads"
 }
@@ -70,6 +70,9 @@ ok "fixed, sha on the head -> resolveReviewThread" "$(run "$U/T1 fixed $F\n")/$(
 ok "human -> one marker reply, no mutation, left open with its Q" "$(run "$U/T2 human Q2\n")/$(log)" "left-open $U/T2 Q2"$'\n'"rc=0/reply T2"
 threads "$(thread T2 false example-user-008 User $'Left open.\n<!-- loopd-thread: Q2 -->')"
 ok "…a rerun posts no second marker reply" "$(run "$U/T2 human Q2\n")/$(log)" "left-open $U/T2 Q2"$'\n'"rc=0/none"
+threads "$(thread T2 false example-user-008 User $'<!-- loopd-thread: Q2 -->' | jq -c '.comments.nodes[1].author.login = "example-user-008"')"
+ok "…a marker by anyone but the PR author is not one" "$(run "$U/T2 human Q2\n")/$(log)" "left-open $U/T2 Q2"$'\n'"rc=0/reply T2"
+threads "$(thread T2 false example-user-008 User $'Left open.\n<!-- loopd-thread: Q2 -->')"
 ok "…the marker reply's own URL names the thread too" "$(run "https://example.invalid/r/T2 human Q2\n")" "left-open https://example.invalid/r/T2 Q2"$'\n'"rc=0"
 
 echo "== already resolved, off the head, not found =="

@@ -921,7 +921,7 @@ R=()
 #     pages nobody read.
 clause9_threads=""      # one `path\tline\tlogin\turl\tfirst-line` record per open thread
 clause9_state=""        # ok | unreadable | truncated
-clause9_marks=""        # `url\tmark` per open thread: its last resolve-threads.sh marker (Q<n>, declined) or -
+clause9_marks=""        # `url\tmark` per open thread: its last resolve-threads.sh marker (Q<n>, declined) by the PR author, or -
 clause9_declined=""     # the first-comment URL of each resolved thread whose last marker is `declined`
 clause9_cause=""        # why a truncated read stopped, e.g. `205 review threads, 100 read (page 2 unreadable)`
 CLAUSE9_PAGES=10
@@ -940,7 +940,7 @@ check_clause9() {
                path
                line
                comments(first:1){ nodes{ author{login} url body } }
-               marks:comments(last:20){ nodes{ body } }
+               marks:comments(last:20){ nodes{ body author{login} } }
              }
            }
          }
@@ -990,16 +990,18 @@ check_clause9() {
           ((.comments.nodes[0].body // "") | split("\n") | map(select(length>0))[0] // "")
         ] | @tsv' 2>/dev/null)" || { clause9_state="unreadable"; return; }
 
-  clause9_marks="$(printf '%s' "$json" | jq -r '
+  clause9_marks="$(printf '%s' "$json" | jq -r --arg a "$(norm "$pr_author")" '
       .data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == false)
       | [ ((.comments.nodes[0].url // "") | if . == "" then "-" else . end),
-          ([.marks.nodes[]?.body // "" | gsub("\r"; "") | split("\n")[]
+          ([.marks.nodes[]? | select((.author.login // "" | ascii_downcase | sub("\\[bot\\]$"; "") | sub("^app/"; "")) == ($a | ascii_downcase))
+            | .body // "" | gsub("\r"; "") | split("\n")[]
             | capture("^<!-- loopd-thread: (?<m>Q[0-9]+|declined) -->$").m] | last // "-") ] | @tsv' 2>/dev/null)" \
     || { clause9_state="unreadable"; return; }
 
-  clause9_declined="$(printf '%s' "$json" | jq -r '
+  clause9_declined="$(printf '%s' "$json" | jq -r --arg a "$(norm "$pr_author")" '
       .data.repository.pullRequest.reviewThreads.nodes[] | select(.isResolved == true)
-      | select([.marks.nodes[]?.body // "" | gsub("\r"; "") | split("\n")[]
+      | select([.marks.nodes[]? | select((.author.login // "" | ascii_downcase | sub("\\[bot\\]$"; "") | sub("^app/"; "")) == ($a | ascii_downcase))
+            | .body // "" | gsub("\r"; "") | split("\n")[]
           | capture("^<!-- loopd-thread: (?<m>Q[0-9]+|declined) -->$").m] | last == "declined")
       | .comments.nodes[0].url // empty' 2>/dev/null)" || { clause9_state="unreadable"; return; }
 
