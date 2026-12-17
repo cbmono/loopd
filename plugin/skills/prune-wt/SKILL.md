@@ -18,9 +18,9 @@ Run from a control-panel instance root — confirm `instance.config.json` in the
 ## Steps
 1. **Preview.** Run `${CLAUDE_PLUGIN_ROOT}/scripts/prune-wt.sh` and relay its output: the
    pruner's report, a `would remove:` or `skip:` line per REMOVABLE path, a `would clear:`
-   line per scratch directory. It touches nothing. Exit 1: a tick holds the lock — relay that
-   and stop. When it says the last tick closed, relay its `Reap it with:` line for the
-   human; never run it here. No `would remove:` or `would clear:` line ⇒ say so and stop.
+   line per scratch directory. It touches nothing. A `refuse:` line: a tick holds the lock —
+   relay it and stop. When it says the last tick closed, relay its `Reap it with:` line;
+   never run it here. No `would remove:` or `would clear:` line ⇒ say so and stop.
 2. **Ask once.** "Remove these N worktrees and clear M scratch files?" No clear yes ⇒ stop.
 3. **Remove.** `${CLAUDE_PLUGIN_ROOT}/scripts/prune-wt.sh --yes`. It re-runs the pruner
    and every check, removes what still passes, runs `git worktree prune` per repo it removed

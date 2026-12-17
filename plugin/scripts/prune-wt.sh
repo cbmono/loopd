@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
 # prune-wt.sh — remove what prune-worktrees.sh reports REMOVABLE, behind /loopd:prune-wt.
-#
 #   prune-wt.sh          preview: each REMOVABLE path and whether it would go; touches nothing
 #   prune-wt.sh --yes    remove every one that still passes, then `git worktree prune` per repo
-# Then prune-scratch.sh runs with the same --yes; its non-zero exit counts as one failure.
+# Then prune-scratch.sh runs with the same --yes, unless a tick took the lock mid-run; its
+# non-zero exit counts as one failure.
 # Exit: 0 done (a skip is reported, not a failure) · 1 REFUSED (a tick holds the lock), a
 # removal or the scratch clear failed, or processes cannot be listed · 2 cannot answer, and the
 # scratch clear does not run. Each path is re-checked with reclaim-worktree.sh's guards; no
@@ -153,7 +153,7 @@ EOF
   [ -z "$live" ] || { WHY="a live process is running in it now"; return 1; }
 }
 
-removed=0; would=0; skipped=0; failed=0; PRUNE_REPOS=""
+removed=0; would=0; skipped=0; failed=0; lock_lost=0; PRUNE_REPOS=""
 while IFS= read -r wt; do
   [ -n "$wt" ] || continue
   if ! check "$wt"; then
@@ -162,7 +162,7 @@ while IFS= read -r wt; do
     continue
   fi
   if [ "$YES" -eq 0 ]; then printf 'would remove: %s  [%s]\n' "$wt" "$BRANCH"; would=$((would + 1)); continue; fi
-  lock_free || { printf 'refuse: a tick took the lock mid-run; stopping. %s\n' "$LOCK_MSG" >&2; failed=$((failed + 1)); break; }
+  lock_free || { printf 'refuse: a tick took the lock mid-run; stopping. %s\n' "$LOCK_MSG" >&2; failed=$((failed + 1)); lock_lost=1; break; }
   out="$(git -C "$REPO" worktree remove "$wt" 2>&1)"
   if [ -d "$wt" ] || git -C "$REPO" worktree list --porcelain | grep -qxF "worktree $wt"; then
     printf 'FAILED: %s is still there. %s\n' "$wt" "$out" >&2; failed=$((failed + 1)); continue
@@ -181,8 +181,9 @@ done <<EOF
 $PRUNE_REPOS
 EOF
 
-if [ "$YES" -eq 1 ]; then bash "$HERE/prune-scratch.sh" --yes; else bash "$HERE/prune-scratch.sh"; fi \
-  || failed=$((failed + 1))
+if [ "$lock_lost" -eq 1 ]; then :
+elif [ "$YES" -eq 1 ]; then bash "$HERE/prune-scratch.sh" --yes || failed=$((failed + 1))
+else bash "$HERE/prune-scratch.sh" || failed=$((failed + 1)); fi
 
 if [ "$YES" -eq 1 ]; then
   printf 'prune-wt: %d removed, %d skipped, %d failed.\n' "$removed" "$skipped" "$failed"

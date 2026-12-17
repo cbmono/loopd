@@ -2,9 +2,10 @@
 #
 # prune-scratch.sh [--yes] — clear old files from tmp/, .loopd/tmp/ and .loopd/.tmp/, behind /loopd:prune-wt.
 # Old: -mmin and -cmin both past PRUNE_SCRATCH_MINUTES (1440 when unset). Never touched: tmp/closed-projects/,
-# tmp/close-project/, a symlink, a linked scratch directory, a file whose bundle-relative path a tracked
-# file names (`kept: N cited`). Prints counts and kB per directory, never a file name. --yes removes them,
-# keeps the directories (an empty .loopd/.tmp/ goes) and re-checks the tick lock just before.
+# tmp/close-project/, a .gitignore, a symlink, a linked scratch directory, a tracked file, a file whose
+# bundle-relative path a tracked file names (`kept: N cited, M tracked`). Prints counts and kB per
+# directory, never a file name. --yes removes them, keeps the directories (an empty .loopd/.tmp/ goes)
+# and re-checks the tick lock just before.
 # Exit: 0 done · 1 REFUSED (a tick holds the lock) or a removal failed · 2 cannot answer.
 # Reasoning: loopd-core/task-090.
 set -uo pipefail
@@ -31,12 +32,12 @@ NL=$'\n'
 work="$(mktemp -d "${TMPDIR:-/tmp}/prune-scratch.XXXXXX")" && [ -d "$work" ] || fatal "mktemp failed."
 trap 'rm -rf "$work"' EXIT
 
-inside() { # <rel> — a real directory whose canonical path is <ROOT>/<rel>
+inside() {
   [ -d "$1" ] && [ ! -L "$1" ] && [ ! -L "${1%/*}" ] && [ "$(cd "$1" 2>/dev/null && pwd -P)" = "$ROOT/$1" ]
 }
-old_files() { # <rel>
+old_files() {
   find -P "$1" \( -path tmp/closed-projects -o -path tmp/close-project \) -prune -o \
-    -type f ! -path "*$NL*" -mmin "+$AGE" -cmin "+$AGE" -print 2>/dev/null
+    -type f ! -name .gitignore ! -path "*$NL*" -mmin "+$AGE" -cmin "+$AGE" -print 2>/dev/null
 }
 
 : > "$work/cand"
@@ -46,19 +47,23 @@ for d in $DIRS; do
   old_files "$d" >> "$work/cand"
 done
 
-: > "$work/cites"
+: > "$work/cites"; : > "$work/tracked"
 if [ -s "$work/cand" ]; then
   unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
-  git -C "$ROOT" grep -h -I -F -e 'tmp/' > "$work/cites" 2>/dev/null
+  git -C "$ROOT" grep --no-color -h -I -F -e 'tmp/' > "$work/cites" 2>/dev/null
   [ $? -le 1 ] || fatal "cannot read the tracked files, so a cited file cannot be told apart. Nothing was removed."
+  git -C "$ROOT" ls-files -z -- $DIRS 2>/dev/null | tr '\0' '\n' > "$work/tracked" \
+    || fatal "cannot list the tracked files, so a tracked one cannot be told apart. Nothing was removed."
 fi
 
-cited=0
+cited=0; tracked=0
 : > "$work/go"
 while IFS= read -r f; do
   [ -n "$f" ] || continue
+  if grep -qxF -- "$f" "$work/tracked"; then tracked=$((tracked + 1)); continue; fi
   if grep -qF -- "$f" "$work/cites"; then cited=$((cited + 1)); continue; fi
-  printf '%s\t%s\n' "$({ wc -c < "$f"; } 2>/dev/null | tr -d ' ')" "$f" >> "$work/go"
+  sz="$({ wc -c < "$f"; } 2>/dev/null | tr -d ' ')"
+  printf '%s\t%s\n' "${sz:-0}" "$f" >> "$work/go"
 done < "$work/cand"
 
 kb() { echo $(( ($1 + 1023) / 1024 )); }
@@ -73,8 +78,8 @@ EOF
     [ "$dn" -gt 0 ] && printf 'would clear: %s/ — %d files, %d kB\n' "$d" "$dn" "$(kb "$db")"
     n=$((n + dn)); b=$((b + db))
   done
-  printf 'prune-scratch: preview — %d files, %d kB would go · kept: %d cited. Nothing was changed.\n' \
-    "$n" "$(kb "$b")" "$cited"
+  printf 'prune-scratch: preview — %d files, %d kB would go · kept: %d cited, %d tracked. Nothing was changed.\n' \
+    "$n" "$(kb "$b")" "$cited" "$tracked"
   exit 0
 fi
 
@@ -96,6 +101,6 @@ EOF
   n=$((n + dn)); b=$((b + db))
 done
 if inside .loopd/.tmp && rmdir .loopd/.tmp 2>/dev/null; then printf 'cleared: .loopd/.tmp/ — the empty directory\n'; fi
-printf 'prune-scratch: %d files cleared, %d kB, %d failed · kept: %d cited.\n' "$n" "$(kb "$b")" "$failed" "$cited"
+printf 'prune-scratch: %d files cleared, %d kB, %d failed · kept: %d cited, %d tracked.\n' "$n" "$(kb "$b")" "$failed" "$cited" "$tracked"
 [ "$failed" -eq 0 ] || { printf 'FAILED: %d old scratch files are still there.\n' "$failed" >&2; exit 1; }
 exit 0

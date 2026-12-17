@@ -230,6 +230,17 @@ ok "…with the nested .env named as the reason" "$(grep -c "^skip: .*/a-mono-en
 echo "== the scratch clear runs after the worktrees, with the same --yes =="
 export PRUNE_SCRATCH_MINUTES=0
 mkdir -p "$INSTANCE/tmp"; printf 'old\n' > "$INSTANCE/tmp/old.txt"; touch -t 202001010000 "$INSTANCE/tmp/old.txt"; sleep 1
+wt alpha a-lk MERGED; sleep 1
+cat > "$BIN/locking-pruner.sh" <<STRIP
+#!/usr/bin/env bash
+bash "$PRUNER" "\$@"
+bash "$TPL/plugin/scripts/tick-lock.sh" acquire --as launcher --instance "$INSTANCE" >/dev/null 2>&1
+STRIP
+run "$BIN/locking-pruner.sh" --yes
+( cd "$INSTANCE" && bash "$TPL/plugin/scripts/tick-lock.sh" release --instance "$INSTANCE" >/dev/null 2>&1 )
+ok "a lock taken mid-run stops the loop: a-lk is spared and the run exits 1" "$(there a-lk):$RC" "yes:1"
+ok "…and the scratch clear does not run, so the lock counts once" \
+   "$(grep -c '^prune-scratch:' <<<"$OUT" | tr -d ' '):$(grep -c '^prune-wt: .* 1 failed\.$' <<<"$OUT" | tr -d ' ')" "0:1"
 run "$PRUNER" --yes
 ok "a failing scratch clear (no git repo to read citations from) counts as a failure: exit 1" \
    "$RC:$(grep -c '^prune-wt: .* 1 failed\.$' <<<"$OUT" | tr -d ' ')" "1:1"
