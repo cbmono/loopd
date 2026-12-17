@@ -6,9 +6,10 @@
 # images called <name>-<service>, or untagged, that no container from elsewhere uses; a volume an owned container
 # mounts that carries the name and is called <name>_<key>. What else those containers touch is printed `keep:`.
 # Never a pulled image or the build cache; never a forced removal. A running container prints `docker: running: <wt>`
-# and skips that worktree whole. --yes removes, then prints the VM's reclaim hint and never runs it; a failed removal
-# prints `FAILED: left: docker <cmd> <ref>` for it and each later resource of that worktree, since a re-run finds none
-# once its containers are gone. No docker CLI, or no answer to `docker info` within 5 s: no output, exit 0.
+# and skips that worktree whole. --yes removes every worktree's containers first, then networks, volumes and images,
+# and prints the VM's reclaim hint, never running it. A failed removal prints `FAILED: left: docker <cmd> <ref>` for it
+# and each later resource of that worktree, since a re-run finds none once its containers are gone. No docker CLI, or
+# no answer to `docker info` within 5 s: no output, exit 0.
 # Exit: 0 done · 1 a Docker read or removal failed, or --yes met a running container · 2 usage. Reasoning: loopd-core/task-091.
 set -uo pipefail
 unset CDPATH
@@ -152,14 +153,14 @@ while IFS="$U" read -r wt rank kind ref shown sz by; do
     printf 'docker: would remove: %s  [%s]\n' "$(label "$kind" "$shown" "$sz")" "$wt"; n=$((n + 1)); b=$((b + by)); continue
   fi
   case "$kind" in container) cmd=(rm) ;; network) cmd=(network rm) ;; volume) cmd=(volume rm) ;; image) cmd=(rmi) ;; esac
-  if [ "$wt" = "$bad" ]; then printf 'FAILED: left: docker %s %q  [%s]\n' "${cmd[*]}" "$ref" "$wt" >&2; continue; fi
+  if grep -qxF -- "$wt" <<<"$bad"; then printf 'FAILED: left: docker %s %q  [%s]\n' "${cmd[*]}" "$ref" "$wt" >&2; continue; fi
   if ! out="$(docker "${cmd[@]}" "$ref" 2>&1)"; then
     printf 'FAILED: docker kept %s; the rest of this worktree is left too. %s  [%s]\n' "$(label "$kind" "$shown")" "$out" "$wt" >&2
     printf 'FAILED: left: docker %s %q  [%s]\n' "${cmd[*]}" "$ref" "$wt" >&2
-    failed=$((failed + 1)); bad=$wt; continue
+    failed=$((failed + 1)); bad="$bad$wt"$'\n'; continue
   fi
   printf 'docker: removed: %s  [%s]\n' "$(label "$kind" "$shown" "$sz")" "$wt"; n=$((n + 1)); b=$((b + by))
-done < "$work/plan"
+done < <(if [ "$YES" -eq 1 ]; then sort -t "$U" -k2,2n -s "$work/plan"; else cat "$work/plan"; fi)
 
 [ -s "$work/plan" ] || exit 0
 if [ "$YES" -eq 0 ]; then

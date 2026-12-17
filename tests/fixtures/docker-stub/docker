@@ -3,6 +3,7 @@
 # $DOCKER_STATE (info, containers with an image id in column 8, volumes, networks, images, df); every call is appended to $DOCKER_LOG.
 # DOCKER_HANG: info never answers and ignores SIGALRM and SIGTERM, as the Go CLI does. DOCKER_FAIL_PS: ps fails.
 # DOCKER_DOWN_AFTER_PS: the daemon is gone after the first listing. DOCKER_FAIL: refs that any removal refuses.
+# rmi refuses an image a container still uses, as docker does.
 S=${DOCKER_STATE:?}
 printf '%s\n' "$*" >> "${DOCKER_LOG:-/dev/null}"
 keep() { awk -F'\t' -v k="$2" "$3" "$S/$1" > "$S/$1.new" && mv "$S/$1.new" "$S/$1"; }
@@ -35,6 +36,9 @@ case "$1 ${2:-}" in
     keep containers "$2" '$1 != k' ;;
   "network rm") refuse "$3"; has networks "$3" '$1 == k' || exit 1; keep networks "$3" '$1 != k' ;;
   "volume rm") refuse "$3"; has volumes "$3" '$1 == k' || exit 1; keep volumes "$3" '$1 != k' ;;
-  "rmi "*) refuse "$2"; has images "$2" '$2 == k || $3 ":" $4 == k' || exit 1; keep images "$2" '!($2 == k || $3 ":" $4 == k)' ;;
+  "rmi "*) refuse "$2"
+    id=$(awk -F'\t' -v k="$2" '$2 == k || $3 ":" $4 == k { print $2; exit }' "$S/images")
+    has containers "$id" '$8 == k' && { echo "Error: image $2 is being used by a container" >&2; exit 1; }
+    has images "$2" '$2 == k || $3 ":" $4 == k' || exit 1; keep images "$2" '!($2 == k || $3 ":" $4 == k)' ;;
   *) echo "docker-stub: unhandled: $*" >&2; exit 1 ;;
 esac

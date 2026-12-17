@@ -138,6 +138,12 @@ ok "…which a re-run cannot find, since the containers are gone" "$RC:$(has vol
 while IFS= read -r c; do PATH="$BIN:$PATH" DOCKER_STATE="$S" DOCKER_LOG="$LOG" eval "$c" >/dev/null 2>&1; done <<<"$LEFT"
 ok "…so the named commands are what removes them" "$(has volumes task-01_data)$(grep -c 'task-01-web' "$S/images" | tr -d ' ')" no0
 
+echo "== two worktrees at once: every container goes before any image =="
+reset '29.0|colima|Ubuntu 24.04 LTS'; W3=/fx/wt/task-03
+printf 'c10\texited\ttask-03-web-1\ttask-03\t%s\t\t1000\tsha256:eee555\n' "$W3" >> "$S/containers"
+run --yes "$W" "$W3"
+ok "task-03's container uses task-01's dangling image: both go, exit 0" "$RC:$(has containers c10):$(grep -c eee555 "$S/images" | tr -d ' ')" "0:no:0"
+
 echo "== the reclaim hint follows a removal, per daemon, and is never run =="
 reset '29.0|colima|Ubuntu 24.04 LTS'; run --yes "$W"
 ok "Colima: the fstrim line" "$(lines '^docker: reclaim: .*run: colima ssh -- sudo fstrim -av$')" 1
