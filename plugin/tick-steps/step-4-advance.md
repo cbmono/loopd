@@ -394,8 +394,8 @@ Skip another owner's project: core gate 3.
        commit or not: last tick's 7 or 0 is stale.
    - **A stacked PR follows its base first** (`SCHEMA.md` → "Stacked dispatch"): run
      `${CLAUDE_PLUGIN_ROOT}/scripts/stacked.sh follow <pr> --repo <org>/<repo> --dir <clone> --task <task-doc> --instance <bundle root>`;
-     quote a `closed unmerged` line in the report, and exit 1 or 2 holds the PR this tick. Once
-     per tick, after this sweep: `stacked.sh record --instance <bundle root>`.
+     quote a `closed unmerged` line in the report; exit 1 or 2 holds it this tick, 4 is the EXIT 7
+     bullet's exit 3. Once per tick, after this sweep: `stacked.sh record --instance <bundle root>`.
    - **What next on a PR — ONE SCRIPT DECIDES, and you never re-derive it.** Run
      `${CLAUDE_PLUGIN_ROOT}/scripts/review-next.sh <pr> --repo <org>/<repo> --head <sha> --record <task-doc>`
      and act on the one word it prints; a `pr_criteria:` task first runs

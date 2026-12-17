@@ -931,10 +931,11 @@ preconditions 6 and 7). Without `pr_criteria:` a task is one whole table, as bef
 
 **Stacked dispatch** (`stacked: true`, opt-in, `docs/pm-design.md#stacked-dispatch`). A `ready`
 task whose one unmet dependency is `in-review` with a `stackable` fact under an hour old
-(`stacked.sh record`, step 4) dispatches on that PR's branch: its PR's base is that branch, and
-its `## Description` opens `Stacked on [<repo>#<n>](<url>)`. `stacked.sh follow` rebases it when
-the base moves, retargets it when the base merges, and returns it to `ready` when the base closes
-unmerged, keeping `branch:` and `pr:` for one resume through `rebase-pr.sh --onto`.
+(`stacked.sh record`, step 4; `confirm` re-reads it at dispatch) dispatches on that PR's branch: its
+PR's base is that branch, and its `## Description` opens `Stacked on [<repo>#<n>](<url>)`. `stacked.sh
+follow` rebases it when the base moves and replays it onto the default branch once when the base
+merges. A base closed unmerged blocks it, `last_blocker` naming branch and PR, both kept: the owner's
+unblock returns it to `ready` (an agent never writes `ready`) for one resume through `rebase-pr.sh --onto`.
 
 **Independent verification gate.** Before an `in-review` PR is eligible to merge it
 must pass an **independent** reviewer — fresh context, judged on real signals

@@ -232,7 +232,12 @@ trap cleanup EXIT INT TERM
 git -C "$DIR" worktree add --quiet --detach "$WT" "$lease" >/dev/null 2>&1 || {
   echo "rebase-pr: could not create a worktree at $lease — cannot answer" >&2; exit 2; }
 
-[ -z "$UPSTREAM" ] || git -C "$WT" merge-base --is-ancestor "$UPSTREAM" HEAD 2>/dev/null || UPSTREAM=""
+if [ -n "$UPSTREAM" ]; then
+  git -C "$WT" cat-file -e "$UPSTREAM^{commit}" 2>/dev/null || git -C "$DIR" fetch --quiet origin "$UPSTREAM" 2>/dev/null
+  git -C "$WT" cat-file -e "$UPSTREAM^{commit}" 2>/dev/null || {
+    echo "rebase-pr: --upstream $UPSTREAM is not in this clone — cannot answer" >&2; exit 2; }
+  ! git -C "$WT" merge-base --is-ancestor "$UPSTREAM" "refs/remotes/origin/$base" 2>/dev/null || UPSTREAM=""
+fi
 if [ -z "$UPSTREAM" ] && git -C "$WT" merge-base --is-ancestor "refs/remotes/origin/$base" HEAD 2>/dev/null; then
   if [ "$pr_base" != "$base" ] && [ $DRY -eq 0 ]; then
     gh pr edit "$PR" ${REPO_SLUG:+--repo "$REPO_SLUG"} --base "$base" >/dev/null 2>&1 || {
@@ -277,6 +282,13 @@ GA="$(git -C "$WT" rev-parse --git-path rebase-apply 2>/dev/null)"
 if [ -d "${GD:-/nonexistent}" ] || [ -d "${GA:-/nonexistent}" ]; then
   echo "rebase-pr: the rebase stopped for something that is not a conflict — an agent" >&2
   echo "        round. Nothing pushed." >&2; exit 3
+fi
+if [ "$(git -C "$WT" rev-parse HEAD 2>/dev/null)" = "$lease" ]; then
+  if [ "$pr_base" != "$base" ] && [ $DRY -eq 0 ]; then
+    gh pr edit "$PR" ${REPO_SLUG:+--repo "$REPO_SLUG"} --base "$base" >/dev/null 2>&1 || {
+      echo "rebase-pr: retargeting PR $PR to $base failed — cannot answer" >&2; exit 2; }
+  fi
+  echo "rebase-pr: PR $PR is already current on $base — nothing pushed"; exit 0
 fi
 
 # A row both sides lowered has no correct side: the merged file's share is neither. It is
@@ -336,7 +348,8 @@ if [ "$pr_base" != "$base" ]; then
 fi
 git -C "$WT" push --force-with-lease="refs/heads/${head}:${lease}" \
   origin "HEAD:refs/heads/$head" >/dev/null 2>&1 || {
-  [ "$pr_base" = "$base" ] || gh pr edit "$PR" ${REPO_SLUG:+--repo "$REPO_SLUG"} --base "$pr_base" >/dev/null 2>&1
+  [ "$pr_base" = "$base" ] || gh pr edit "$PR" ${REPO_SLUG:+--repo "$REPO_SLUG"} --base "$pr_base" >/dev/null 2>&1 \
+    || echo "rebase-pr: the retarget of PR $PR to $base could NOT be undone — its base is $base now" >&2
   echo "rebase-pr: push refused — the lease on $head no longer holds. Nothing changed" >&2
   echo "        on the remote; re-ask next tick." >&2; exit 6; }
 [ -z "${url:-}" ] || bash "$(dirname "${BASH_SOURCE[0]}")/forge-cache.sh" drop "$url" 2>/dev/null

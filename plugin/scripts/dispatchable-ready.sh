@@ -7,7 +7,7 @@
 # cancelled — unresolvable is unmet — then project-paused.sh and task-owner.sh not 1.
 # Their exit 2 COUNTS: doubt never hides work. Cheapest gates first; `--first` stops at one.
 # `--stacked` adds `<path> stacked-on <dep>` for a `stacked: true` task (else project) whose one unmet
-# dependency is in-review with a stacked.sh fact under an hour old; `--wanted` lists those, fact or not.
+# dependency, in its target_repo, is in-review with a stacked.sh fact under an hour old; `--wanted`: fact or not.
 # Exit 0 answered · 2 cannot read · 3 usage. Tests: tick-delta.test.sh, stacked-dispatch.test.sh.
 set -uo pipefail
 unset CDPATH
@@ -36,9 +36,10 @@ done
 cands="$(awk -v rootlen="${#root}" -v stk="$stk" -v facts="$facts" -v now="$(date +%s)" -v fresh=3600 "$RULE"'
   function flush() {
     if (cur == "") return
-    if (isproj) { pkind[slug] = kd; pst[slug] = st; pstk[slug] = sk; return }
-    status[cur] = st; kindof[cur] = kd; slugof[cur] = slug; nq[cur] = q; depsof[cur] = deps; stkof[cur] = sk
+    if (isproj) { pkind[slug] = kd; pst[slug] = st; pstk[slug] = sk; prepo[slug] = tr; return }
+    status[cur] = st; kindof[cur] = kd; slugof[cur] = slug; nq[cur] = q; depsof[cur] = deps; stkof[cur] = sk; repoof[cur] = tr
   }
+  function repo(t) { return repoof[t] != "" ? repoof[t] : prepo[slugof[t]] }
   function add(v,   k) {
     sub(/^[[:space:]]+/, "", v); sub(/[[:space:]]+$/, "", v)
     if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) v = substr(v, 2, length(v) - 2)
@@ -61,7 +62,7 @@ cands="$(awk -v rootlen="${#root}" -v stk="$stk" -v facts="$facts" -v now="$(dat
   FNR == 1 {
     flush(); cur = substr(FILENAME, rootlen + 1); isproj = (cur ~ /\/project\.md$/)
     slug = cur; sub(/^\/projects\//, "", slug); sub(/\/.*/, "", slug)
-    st = ""; kd = ""; sk = "-"; q = 0; deps = ""; infm = 1; fmdone = 0; inlist = 0; inblock = 0
+    st = ""; kd = ""; sk = "-"; tr = ""; q = 0; deps = ""; infm = 1; fmdone = 0; inlist = 0; inblock = 0
     if ($0 == "---") next
     # A project.md is read as the fingerprint walk reads it, delimited or not.
     if (!isproj) infm = 0
@@ -74,12 +75,13 @@ cands="$(awk -v rootlen="${#root}" -v stk="$stk" -v facts="$facts" -v now="$(dat
     if ($0 ~ /^[[:space:]]*(#.*)?$/) next
     inblock = 0
   }
-  /^(status|kind|stacked):/ {
+  /^(status|kind|stacked|target_repo):/ {
     v = $0; sub(/^[a-z]+:[[:space:]]*/, "", v); sub(/[[:space:]]+#.*$/, "", v)
     gsub(/["\047]/, "", v); sub(/[[:space:]]+$/, "", v)
     if ($0 ~ /^status:/ && st == "") st = v
     if ($0 ~ /^kind:/ && kd == "") kd = v
     if ($0 ~ /^stacked:/ && sk == "-") sk = v
+    if ($0 ~ /^target_repo:/ && tr == "") tr = tolower(v)
     next
   }
   /^(open_questions|depends_on):/ {
@@ -108,7 +110,7 @@ cands="$(awk -v rootlen="${#root}" -v stk="$stk" -v facts="$facts" -v now="$(dat
       }
       if (ok) { if (stk < 2) print p; continue }
       s = stkof[p]; if (s == "-") s = pstk[slugof[p]]
-      if (stk && um == 1 && s == "true" && status[u] == "in-review" && (stk == 2 || (u in fact))) print p " stacked-on " u
+      if (stk && um == 1 && s == "true" && status[u] == "in-review" && repo(p) == repo(u) && (stk == 2 || (u in fact))) print p " stacked-on " u
     }
   }
 ' "${files[@]}" | sort)" || exit 2
