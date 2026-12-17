@@ -74,8 +74,8 @@
 #                           its PR facts and no session fact: this machine cannot list that session.
 #   held-dep <task> <dep> <owner>  (digest) a ready task's `depends_on` names another owner's unfinished task.
 #   chain <project> <length> <ids>  (digest) its longest `depends_on` path holds more than 3 unfinished tasks, head
-#                           first, in a project neither paused nor waiting on inputs: the longest such path no `# Notes`
-#                           bullet of project.md holds in order under its `chain <project>`. Names step 2.
+#                           first, in a project neither paused nor waiting on inputs: the longest such path holding an
+#                           edge no `chain <project>` bullet under project.md's `# Notes` names. Names step 2.
 #   held unresolvable <task> <entry> <reason>
 #                           (digest) a ready task's `depends_on` entry dep-resolve.sh cannot resolve (`no task`,
 #                           `ambiguous: <files>`, `not a task path`): it is unmet, so the task is never dispatched.
@@ -932,7 +932,7 @@ fingerprint() { # <probe|digest>
       case "$ov" in mine|covered) ;; *) printf 'held-dep %s %s %s\n' "${1#"$inst"/}" "$t" "$oo" ;; esac
     done <<<"$out"
   }
-  chain_input() { # <slug> -> `K <task>` per bundle task, `N <task>` per unfinished one of <slug>, `E <task> <entry>` per its dependency
+  chain_input() { # <slug> -> `K <task>` per bundle task, `N <task>` per unfinished one of <slug>, `E <task> <entry>` per its dependency, `C <ids>` per `# Notes` chain bullet
     local f st
     for f in "$inst"/projects/*/tasks/*.md; do [ -f "$f" ] && printf 'K\t%s\n' "${f#"$inst"}"; done
     for f in "$inst/projects/$1/tasks/"*.md; do
@@ -942,43 +942,52 @@ fingerprint() { # <probe|digest>
       printf 'N\t%s\n' "${f#"$inst"}"
       { bash "$FOLD" --list "$f" depends_on 2>/dev/null || true; } | awk -v n="${f#"$inst"}" 'NF { print "E\t" n "\t" $0 }'
     done
+    awk -v head="chain $1 " '
+      /^# / { notes = ($0 ~ /^# Notes[[:space:]]*$/); next }
+      notes && /^\* / && (i = index($0, head)) {
+        t = substr($0, i + length(head)); sub(/ — .*/, "", t); sub(/^[0-9]+ /, "", t); print "C\t" t
+      }' "$inst/projects/$1/project.md" 2>/dev/null || true
   }
-  chain_line() { # <slug> -> `chain <slug> <length> <ids>` for the longest path of more than 3 unfinished tasks no `# Notes` chain bullet of project.md holds
-    local slug="$1" c cs
-    cs="$(chain_input "$slug" | awk -F '\t' -v slug="$slug" "$(cat "$DEPAWK")"'
-      function len(n,   i, m, d, l, best, bn) {
-        if (n in memo) return memo[n]
-        if (n in busy) return 0
-        busy[n] = 1; best = 0; bn = ""
-        m = split(deps[n], d, "\t")
-        for (i = 2; i <= m; i++) if (d[i] in node) { l = len(d[i]); if (l > best || (l == best && d[i] < bn)) { best = l; bn = d[i] } }
-        delete busy[n]; nxt[n] = bn; memo[n] = best + 1; return memo[n]
+  chain_line() { # <slug> -> `chain <slug> <length> <ids>`: the longest path of more than 3 unfinished tasks holding an edge no `# Notes` chain bullet names
+    local slug="$1" c
+    c="$(chain_input "$slug" | awk -F '\t' -v slug="$slug" "$(cat "$DEPAWK")"'
+      function stem(n,   x) { x = n; sub(/.*\//, "", x); sub(/\.md$/, "", x); return x }
+      function all(n,   i, k, d, l, b, bn) {
+        if (n in m0) return m0[n]
+        if ((n, 0) in busy) return 0
+        busy[n, 0] = 1; b = 0; bn = ""
+        k = split(deps[n], d, "\t")
+        for (i = 2; i <= k; i++) if (d[i] in node) { l = all(d[i]); if (l > b || (l == b && d[i] < bn)) { b = l; bn = d[i] } }
+        delete busy[n, 0]; p0[n] = bn; m0[n] = b + 1; return m0[n]
+      }
+      function fresh(n,   i, k, d, l, s, b, bn, bs) {
+        if (n in m1) return m1[n]
+        if ((n, 1) in busy) return 0
+        busy[n, 1] = 1; b = 0; bn = ""; bs = 0
+        k = split(deps[n], d, "\t")
+        for (i = 2; i <= k; i++) {
+          if (!(d[i] in node)) continue
+          if ((stem(d[i]), stem(n)) in judged) { l = fresh(d[i]); s = 1 } else { l = all(d[i]); s = 0 }
+          if (l > 0 && (l > b || (l == b && d[i] < bn))) { b = l; bn = d[i]; bs = s }
+        }
+        delete busy[n, 1]; p1[n] = bn; s1[n] = bs; m1[n] = (b ? b + 1 : 0); return m1[n]
       }
       $1 == "K" { known[$2] = 1; next }
       $1 == "N" { node[$2] = 1; order[++nn] = $2; next }
-      $1 == "E" { r = dep_resolve($3, slug, known); if (r !~ /^unresolvable /) deps[$2] = deps[$2] "\t" r }
+      $1 == "E" { r = dep_resolve($3, slug, known); if (r !~ /^unresolvable /) deps[$2] = deps[$2] "\t" r; next }
+      $1 == "C" { k = split($2, t, " "); for (i = 1; i < k; i++) judged[t[i], t[i + 1]] = 1 }
       END {
-        for (i = 1; i <= nn; i++) {
-          if ((l = len(order[i])) <= 3) continue
-          ids = ""; for (n = order[i]; n != ""; n = nxt[n]) { x = n; sub(/.*\//, "", x); sub(/\.md$/, "", x); ids = (ids == "" ? x : x " " ids) }
-          print l " " ids
+        for (i = 1; i <= nn; i++) { l = fresh(order[i]); if (l > top || (l == top && order[i] < tail)) { top = l; tail = order[i] } }
+        if (top <= 3) exit
+        for (n = tail; n != ""; ) {
+          ids = (ids == "" ? stem(n) : stem(n) " " ids)
+          if (st) n = p0[n]; else { st = !s1[n]; n = p1[n] }
         }
-      }' | LC_ALL=C sort -k1,1nr -k2)" || { cause "the dependency chain of projects/$slug cannot be read"; return 1; }
-    while IFS= read -r c; do
-      [ -n "$c" ] || continue
-      chain_noted "$slug" "$c" && continue
-      paused_now && return 0
-      printf 'chain %s %s\n' "$slug" "$c"; step2=1; return 0
-    done <<<"$cs"
-  }
-  chain_noted() { # <slug> <length ids> -> 0 when a `# Notes` bullet's `chain <slug>` ids hold <ids> in order
-    awk -v head="chain $1 " -v ids=" ${2#* } " '
-      /^# / { notes = ($0 ~ /^# Notes[[:space:]]*$/); next }
-      notes && /^\* / && (i = index($0, head)) {
-        t = substr($0, i + length(head)); sub(/ — .*/, "", t); sub(/^[0-9]+ /, "", t)
-        if (index(" " t " ", ids)) found = 1
-      }
-      END { exit !found }' "$inst/projects/$1/project.md" 2>/dev/null
+        print top " " ids
+      }')" || { cause "the dependency chain of projects/$slug cannot be read"; return 1; }
+    [ -n "$c" ] || return 0
+    paused_now && return 0
+    printf 'chain %s %s\n' "$slug" "$c"; step2=1
   }
   for d in "$inst"/projects/*/; do
     [ -d "$d" ] || continue

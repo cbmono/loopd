@@ -5,8 +5,8 @@
 #    the reasons, one reason holding a comma, a quote, a task id and an `agents/*.md` path (D384);
 # 2. validate-bundle.sh warns, never errors, on a live task's entry with no reason; `--strict` fails;
 # 3. tick-delta.sh digest prints one `chain` line for a 5- and a 4-task chain of unfinished tasks,
-#    none for 3, none in a paused or inputs-waiting project, the longest unnoted one beside a noted
-#    one, and none while a `# Notes` bullet of project.md holds it (D385);
+#    none for 3, none in a paused or inputs-waiting project, an unnoted path beside a noted one (also
+#    one meeting it in a task), and none while a `# Notes` bullet of project.md holds it (D385);
 #    migrate-bundle.sh reads no reference out of a reason.
 set -uo pipefail
 
@@ -136,6 +136,21 @@ ok "…while a separate 4-task chain is raised"          "$(chains "$TMP/c5")" '
 rm -f "$TMP/c5/projects/c/tasks/task-01"[1-4].md
 doc "$TMP/c5" c/tasks/task-006 draft 'depends_on: [ task-005 ]'
 ok "…a longer chain is a new one"                      "$(chains "$TMP/c5")" 'chain c 6 task-001 task-002 task-003 task-004 task-005 task-006'
+chain_bundle "$TMP/cm" in-review ready ready ready draft
+note() { printf '* 2026-12-17T00:00:00Z chain c %s — kept\n' "$2" >> "$1/projects/c/project.md"; }
+for i in 1 2 3; do doc "$TMP/cm" "c/tasks/task-01$i" ready "depends_on: [ $([ $i = 1 ] || echo task-01$((i - 1))) ]"; done
+doc "$TMP/cm" c/tasks/task-005 draft 'depends_on: [ task-004, task-013 ]'
+ok "a second path into the same last task: the longer one first" "$(chains "$TMP/cm")" 'chain c 5 task-001 task-002 task-003 task-004 task-005'
+note "$TMP/cm" '5 task-001 task-002 task-003 task-004 task-005'
+ok "…and once it is noted, the other is raised"        "$(chains "$TMP/cm")" 'chain c 4 task-011 task-012 task-013 task-005'
+chain_bundle "$TMP/cj" done done done done done
+for x in 2 3; do for i in 1 2 3; do doc "$TMP/cj" "c/tasks/task-0$x$i" ready "depends_on: [ $([ $i = 1 ] || echo task-0$x$((i - 1))) ]"; done; done
+doc "$TMP/cj" c/tasks/task-040 draft 'depends_on: [ task-023, task-033 ]'
+ok "two chains meeting in one task: one line"          "$(chains "$TMP/cj")" 'chain c 4 task-021 task-022 task-023 task-040'
+note "$TMP/cj" '4 task-021 task-022 task-023 task-040'
+ok "…and once it is noted, the other is raised"        "$(chains "$TMP/cj")" 'chain c 4 task-031 task-032 task-033 task-040'
+note "$TMP/cj" '4 task-031 task-032 task-033 task-040'
+ok "…and once both are noted, none"                    "$(chains "$TMP/cj" | wc -l | tr -d ' ')" 0
 chain_bundle "$TMP/cp" in-review ready ready ready draft
 mkdir -p "$TMP/cp/.loopd"; : > "$TMP/cp/.loopd/SCHEMA.md"
 ok "an active project with a schema: one line"         "$(chains "$TMP/cp" | wc -l | tr -d ' ')" 1
