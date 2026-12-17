@@ -430,7 +430,7 @@ wpr() { # <n> <state> <created> <head commit> <merged|-> <reviews> <comments> <r
     def run(\$n; \$t; \$r): {__typename: \"CheckRun\", name: \$n, workflowName: \"Tests\", status: \"COMPLETED\", conclusion: \$r, startedAt: at(\"00:01\"), completedAt: at(\$t)};
     def busy(\$n): {__typename: \"CheckRun\", name: \$n, workflowName: \"Tests\", status: \"IN_PROGRESS\", conclusion: \"\", startedAt: at(\"00:01\"), completedAt: \"0001-01-01T00:00:00Z\"};
     def ctx(\$n; \$t; \$s): {__typename: \"StatusContext\", context: \$n, state: \$s, startedAt: at(\$t)};
-    {number: $1, state: \"$2\", createdAt: at(\"$3\"), mergedAt: at(\"$5\"), closedAt: at(\"$5\"), mergedBy: {login: \"example-user-007\"},
+    {number: $1, url: \"$U/$1\", state: \"$2\", createdAt: at(\"$3\"), mergedAt: at(\"$5\"), closedAt: at(\"$5\"), mergedBy: {login: \"example-user-007\"},
      author: {login: \"example-user-007\"}, headRefOid: \"head\", body: \"\",
      commits: [{oid: \"first\", committedDate: at(\"00:30\")}, {oid: \"head\", committedDate: at(\"$4\")}],
      reviews: [$6], comments: [$7], statusCheckRollup: [$8]}" > "$GHFX/view-$1.json"
@@ -525,7 +525,7 @@ ok "mean, median and count of each, over the measured tasks" "$(jq -c '.projects
 ok "a project with none measured: null, no longest wait" "$(q '.projects.gone.waiting | [.merge.tasks, .merge.mean_hours, .largest]')" '[0,null,null]'
 rw() { (cd "$A" && bash "$REPO/plugin/scripts/metrics-report.sh" "$@" 2>&1) | sed -n '/^## Waiting by project/,/^## Tasks/p'; }
 ok "one table, one row per project, the highest mean named, never other" "$(rw | grep -c '^## Waiting by project$'):$(rw | grep '^| p |')" \
-  "1:| p | 0.71h / 0h (17) | 0.53h / 0.25h (6) | 0.8h / 1h (5) | 2.29h / 2h (6) | 1.3h / 0.5h (5) | merge |"
+  "1:| p | 0.71h / 0h (17) | 0.48h / 0.25h (6) | 0.8h / 1h (5) | 2.29h / 2h (6) | 1.3h / 0.5h (5) | merge |"
 ok "…? where none is measured" "$(rw | grep '^| gone |')" "| gone | 0h / 0h (1) | ? | ? | ? | ? | none |"
 jq '.projects.p.waiting.other.mean_hours = 99 | .projects += ([range(0; 30) | {key: "x\(.)", value: {added: null, waiting: null}}] | from_entries)' "$AF" > "$TMP/e" && cp "$TMP/e" "$AF"
 ok "…25 rows at most, a larger other still not named" "$(rw | grep -cE '^\| (p|gone|x[0-9]+) \|'):$(rw | grep -c '7 more projects not shown'):$(rw --project p | grep -c '| merge |$')" "25:1:1"
