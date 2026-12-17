@@ -86,8 +86,9 @@ for d in $DIRS; do
     [ -n "$f" ] || continue
     [ "$(cd "${f%/*}" 2>/dev/null && pwd -P)" = "$ROOT/${f%/*}" ] || { failed=$((failed + 1)); continue; }
     hit="$(find -P "$f" -maxdepth 0 -type f -mmin "+$AGE" -cmin "+$AGE" -print -delete 2>/dev/null)"; rc=$?
+    if [ "$rc" -ne 0 ]; then { [ -e "$f" ] || [ -L "$f" ]; } && failed=$((failed + 1)); continue; fi
     [ -n "$hit" ] || continue
-    if [ "$rc" -eq 0 ] && [ ! -e "$f" ] && [ ! -L "$f" ]; then dn=$((dn + 1)); db=$((db + sz)); else failed=$((failed + 1)); fi
+    if [ ! -e "$f" ] && [ ! -L "$f" ]; then dn=$((dn + 1)); db=$((db + sz)); else failed=$((failed + 1)); fi
   done <<EOF
 $(in_dir "$d")
 EOF

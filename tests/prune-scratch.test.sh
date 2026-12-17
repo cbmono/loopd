@@ -134,6 +134,20 @@ rm -f "$BIN/git"
 ok "--yes exits 1, the old file it found no longer reachable inside the bundle" "$RC" 1
 ok "…and the file behind the new symlink survives" "$([ -f "$OUT/ext-sub/deep.txt" ] && echo yes || echo no)" yes
 
+echo "== a find that refuses the delete is a failure, not 'nothing was old' =="
+E="$TMP/finderr"; mkdir -p "$E"; cp "$B/instance.config.json" "$E/"; git -C "$E" init -q; old "$E/tmp/old.txt"; sleep 1
+REAL_FIND="$(command -v find)"
+cat > "$BIN/find" <<SHIM
+#!/usr/bin/env bash
+case " \$* " in *" -delete "*) echo "find: refused" >&2; exit 1 ;; esac
+exec "$REAL_FIND" "\$@"
+SHIM
+chmod +x "$BIN/find"
+run "$E" 0 --yes
+rm -f "$BIN/find"
+ok "--yes exits 1 when find refuses to delete" "$RC" 1
+ok "…counting the file as failed" "$(grep -c '0 files cleared, 0 kB, 1 failed' <<<"$OUT_TXT" | tr -d ' ')" 1
+
 echo "== tracked files that cannot be read refuse to guess what is cited =="
 N="$TMP/nogit"; mkdir -p "$N"; cp "$B/instance.config.json" "$N/"; old "$N/tmp/old.txt"; sleep 1
 run "$N" 0 --yes
