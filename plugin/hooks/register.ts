@@ -848,18 +848,20 @@ const NEED_COMMAND = /^`[^`]+`$/
 const NEED_OPTIONAL = /^Optional \((\d+)\):$/
 const NEED_FOLD = 3
 const NEED_TITLE_MIN = 8
-// A label wider than this (a project's slug) widens only its own row, never the id column for the rest;
-// and it is cut at NEED_LABEL_MAX, or sooner where the title would fall under NEED_TITLE_MIN. Its copy stays whole.
+const NEED_DETAIL = 3
+// The label column is the widest label, each cut at NEED_LABEL_MAX, or sooner where the title would fall under
+// NEED_TITLE_MIN, a task label's `/t<nnn>` never; detail lines indent at most NEED_INSET. Its copy stays whole.
 const NEED_ID_MAX = 6
+const NEED_INSET = 4
 const NEED_LABEL_MAX = 16
-// A row's document, bundle-relative as `rows[].task` gives it: a task labels `t<nnn>` and copies `<slug>/<task file stem>`;
+// A row's document, bundle-relative as `rows[].task` gives it: a task labels `<slug>/t<nnn>` and copies `<slug>/<task file stem>`;
 // a project labels and copies its slug. Any other path, and a row with none, keeps `#<id>` and copies nothing.
 const NEED_TASK = /^\/?projects\/([^/]+)\/(?:tasks\/(task-(\d+)(?:-[^/]*)?)\.md|project\.md)$/
 type NeedRef = { label: string, ref: string }
 function needRef(task: string): NeedRef | null {
   const m = NEED_TASK.exec(task)
   if (!m || !okRef(m[1] ?? '') || (m[2] !== undefined && !okRef(m[2]))) return null
-  return m[2] !== undefined ? { label: 't' + m[3], ref: m[1] + '/' + m[2] } : { label: m[1]!, ref: m[1]! }
+  return m[2] !== undefined ? { label: m[1] + '/t' + m[3], ref: m[1] + '/' + m[2] } : { label: m[1]!, ref: m[1]! }
 }
 type NeedRow = { n: string, id: string, glyph: string, verb: string, title: string, linked: boolean, ask: string, warn: string, rec: string, reply: string, copy: string }
 type NeedLine = { kind: 'row', row: NeedRow, optional: boolean } | { kind: 'command' | 'plain', text: string, copy: string, optional: boolean }
@@ -906,34 +908,38 @@ function needDraw(block: string, W: number, refs: Map<string, NeedRef> = new Map
   const verbW = Math.max(0, ...rows.map(r => dw(r.verb)))
   const glyphW = Math.max(0, ...rows.map(r => dw(r.glyph)))
   const labelW = Math.max(NEED_ID_MAX, Math.min(NEED_LABEL_MAX, W - glyphW - verbW - 3 - NEED_TITLE_MIN))
-  const label = (r: NeedRow) => dcut(refs.get(r.n)?.label ?? r.id, labelW)
-  const idW = Math.max(0, ...rows.map(r => dw(label(r))).filter(w => w <= NEED_ID_MAX))
+  const label = (r: NeedRow) => {
+    const l = refs.get(r.n)?.label ?? r.id
+    const at = l.lastIndexOf('/')
+    return at < 0 || dw(l) <= labelW ? dcut(l, labelW) : dcut(l.slice(0, at), labelW - dw(l.slice(at))) + l.slice(at)
+  }
+  const idW = Math.max(0, ...rows.map(r => dw(label(r))))
   const lead = (r: NeedRow): NeedSeg[] => [[label(r), 'id', refs.get(r.n)?.ref ?? ''], [' '.repeat(Math.max(0, idW - dw(label(r))) + 1), 'id'],
     [dpad(r.glyph, glyphW) + ' ' + dpad(r.verb, verbW) + ' ', 'verb']]
   const leadOf = (r: NeedRow) => Math.max(idW, dw(label(r))) + glyphW + verbW + 3
-  const inset = ' '.repeat(Math.min(idW + 1, Math.max(0, W - 20)))
+  const inset = ' '.repeat(Math.min(idW + 1, NEED_INSET, Math.max(0, W - 20)))
   const n = Math.max(2, W - inset.length)
   const detail = (r: NeedRow): string[] => {
     const tail = [r.warn, r.rec].filter(Boolean).join(' · ')
     const token = r.reply.replace(/ /g, '\u00a0')
     const lay = (ask: string, tail: string) => [ask, tail].filter(Boolean).join(' · ') + (token ? (ask || tail ? ' ' : '') + token : '')
-    // c cut at its end, s whole: s packed back from the second line's end, c in the cells left before it.
-    const fit = (c: string, s: string): string[] | null => {
-      const sw = s.split(' ')
-      let i = sw.length
-      for (let used = -1; i > 0 && used + 1 + dw(sw[i - 1]!) <= n; i--) used += 1 + dw(sw[i - 1]!)
-      const head = sw.slice(0, i).join(' '), l2 = sw.slice(i).join(' ')
-      if (head) return n - dw(head) - 1 >= 2 ? [dcut(c, n - dw(head) - 1) + ' ' + head, l2] : null
-      const first = dwrap(c, n)[0]!, rest = c.slice(first.length).trimStart(), room = n - (l2 ? dw(l2) + 1 : 0)
-      return (rest && room < 2 ? [dcut(c, n), l2] : [first, [rest && dcut(rest, room), l2].filter(Boolean).join(' ')]).filter(Boolean)
+    // c cut at its end to the most cells, at least lo, that keep pre, c and s within NEED_DETAIL lines.
+    const fit = (pre: string, c: string, s: string, lo = 2): string[] | null => {
+      const wrap = (m: number) => dwrap([pre, dcut(c, m), s].filter(Boolean).join(' '), n)
+      let best: string[] | null = null
+      for (let hi = dw(c) - 1; lo <= hi;) {
+        const m = (lo + hi) >> 1
+        const got = wrap(m)
+        if (got.length <= NEED_DETAIL) { best = got; lo = m + 1 } else hi = m - 1
+      }
+      return best
     }
-    let lines = lay(r.ask, tail) ? dwrap(lay(r.ask, tail), n) : []
-    if (lines.length > 2 && r.ask) lines = fit(r.ask, tail ? '· ' + lay('', tail) : token) ?? dwrap(lay('', tail), n)
     const why = r.rec.indexOf(' — ')
-    if (lines.length > 2 && why >= 0) {
-      const cut = fit(tail, token)
-      if (cut && cut.join(' ').startsWith([r.warn, r.rec.slice(0, why)].filter(Boolean).join(' · '))) lines = cut
-    }
+    const kept = [r.warn, r.rec.slice(0, why)].filter(Boolean).join(' · ')
+    let lines = lay(r.ask, tail) ? dwrap(lay(r.ask, tail), n) : []
+    if (lines.length > NEED_DETAIL && why >= 0) lines = fit(r.ask && r.ask + ' ·', tail, token, dw(kept) + 2) ?? lines
+    if (lines.length > NEED_DETAIL && r.ask) lines = fit('', r.ask, tail ? '· ' + lay('', tail) : token) ?? dwrap(lay('', tail), n)
+    if (lines.length > NEED_DETAIL && why >= 0) lines = fit('', tail, token, dw(kept) + 2) ?? lines
     const last = lines.length - 1
     if (token && last >= 0 && lines[last]!.endsWith(token)) {
       const text = lines[last]!.slice(0, -token.length).trimEnd()
