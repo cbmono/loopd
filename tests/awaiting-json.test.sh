@@ -80,9 +80,9 @@ ok "reply.sh reads the line through ab_all_at_once, never the JSON" \
 
 task task-007-g Parked blocked '[ ]' $'\n# Notes\n\n- 2026-12-09T12:00:00Z parked: agent-sessions.sh full exit 2 on abc · https://github.com/o/r/pull/9 draft · checks fail\n'
 render
-ok "a parked task's unblock row carries the fresh-round recommendation (park-session.sh)" \
-   "$(j '.rows[] | select(.task | endswith("task-007-g.md")) | "\(.verb)|\(.recommendation)|\(.reply)"')" \
-   "unblock|unblock — fresh round on the kept branch|ans $(idof task-007-g)"
+ok "a parked task's unblock row carries the fresh-round recommendation and its /loopd:answer command, no reply (park-session.sh)" \
+   "$(j '.rows[] | select(.task | endswith("task-007-g.md")) | "\(.verb)|\(.recommendation)|\(.reply)|\(.command == ("`/loopd:answer " + (.task | ltrimstr("/")) + "`"))"')" \
+   "unblock|unblock — fresh round on the kept branch|null|true"
 ok "…and stays out of the all-at-once field" "$(j .all_at_once | grep -c "ans .*$(idof task-007-g)")" 0
 rm "$T/task-007-g.md"; render
 

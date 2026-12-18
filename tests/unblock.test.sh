@@ -254,7 +254,7 @@ OUT="$(cd "$TMP" && bash "$ANS" --grant "$G/$CAL" merge once CI is green 2>&1)";
 ok "--grant from another cwd: exit 0"            "$RC,$(grep -c '^awaiting:' <<<"$OUT")" "0,0"
 ok "…the merge row keeps its link and note, drops the trailer, shows the new grant, deferred (recorded past draft)" "$(calrow "/$CAL" | sed -E 's/\*\* #[0-9]+ — /** — /')" \
    "$(printf '%s\n%s' '* 🔀 **merge** — [Calendar sync](/projects/calendar/tasks/task-003.md) · [r#5](https://github.com/o/r/pull/5)' '  > criteria: ok · deferred by grant · grant: merge once CI is green')"
-ok "…another task's trailer stays"               "$(calrow "/$INV" | sed 's/.* · //')" "waits on mail"
+ok "…another task's trailer stays"               "$(calrow "/$INV" | head -n1 | sed 's/.* · //')" "waits on mail"
 OUT="$(cd "$TMP" && bash "$ANS" "$G/$INV" --text the account is connected 2>&1)"; RC=$?
 ok "an unblock from another cwd: exit 0"         "$RC,$(sed -n 's/^status: //p' "$G/$INV")" "0,ready"
 ok "…its row is gone from AWAITING.md"           "$(calrow "/$INV")" ""
