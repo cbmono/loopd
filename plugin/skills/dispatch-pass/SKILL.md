@@ -2,12 +2,12 @@
 name: dispatch-pass
 disable-model-invocation: true
 description: One cron fire of the /loopd:dispatch loop — runs dispatch-pass.sh and acts on its last stage line; not typed by hand
-argument-hint: "<gap> [wanted]  the loop's gap (10m); wanted = the extra fire"
+argument-hint: "<gap> [wanted]"
 allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh:*), CronCreate, CronList, PushNotification
 ---
 
-One fire of the `/loopd:dispatch` loop. Read nothing else — the pass owns every read
-(`/loopd:dispatch` → "The launcher reads nothing else"). `<gap>` is the first word of `$ARGUMENTS`; with
+One fire of the `/loopd:dispatch` loop. Read nothing else but a `try:` line's section (below) —
+the pass owns every read (`/loopd:dispatch` → "The launcher reads nothing else"). `<gap>` is the first word of `$ARGUMENTS`; with
 `wanted` after it, drop that and add `--extra`. Run, with the Bash tool's longest timeout:
 
     ${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --gap <gap> --brief
@@ -21,7 +21,7 @@ the `stage:` line and its diagnostics only on a failure row. Then **act on its L
 | `stage: reap rc=0` | a `wanted` fire whose marker already cleared: end the pass |
 | `stage: reap rc=1` | the tick is running: end the pass; a `tick-wanted` line arms the extra fire (below) |
 | `stage: reap rc=2` or `rc=4` | put the line in front of the human |
-| `stage: acquire rc=1` | HELD, a clean skip: end the pass, nothing put in front of the human |
+| `stage: acquire rc=1` | HELD, a clean skip: end the pass |
 | `stage: acquire rc=2` or `rc=3` | to the human, and stop |
 | `stage: idle rc=0` | idle, the lock released: end the pass |
 | `stage: idle rc=2` | an idle step failed, the lock released: report the line |
@@ -36,7 +36,8 @@ shows no non-recurring job naming `/loopd:dispatch`, `CronCreate` one — `cron`
 `<task-id> Q<n> due <ISO 8601>`, never the question text; no push tool: print it under
 `Needs you:`. `Needs you:` lines are printed as they came.
 
-**A `try: <task> Q<n> <id>` line**: never relayed; do `/loopd:answer` → "Try a hand-off" for it.
+**A `try: <task> Q<n> <id>` line**: never relayed; Read `${CLAUDE_PLUGIN_ROOT}/skills/answer/SKILL.md` →
+"Try a hand-off" and do it.
 
 **A `loopd-signal:` line later in this session** is one wake: run this pass once as a
 `wanted` fire; the cron is the cadence, `/loopd:dispatch stop` ends it.

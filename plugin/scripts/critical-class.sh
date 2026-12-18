@@ -32,6 +32,18 @@ added() { # <bundle> -> `<class> TAB <glob>` per config criticalClasses entry
          | (.value | if type == "array" then .[] else empty end) | select(type == "string" and length > 0) | "\($k)\t\(.)"' <<<"$j" 2>/dev/null
 }
 
+diff_names() { # <pr> <repo> -> the PR's paths; 1 on a failed read or past 10 s (SIGKILL: gh ignores SIGALRM)
+  local f child dog rc=0
+  f="$(mktemp "${TMPDIR:-/tmp}/critical-class.XXXXXX")" || return 1
+  gh pr diff "$1" --repo "$2" --name-only >"$f" 2>/dev/null </dev/null & child=$!
+  perl -e 'sleep shift; kill 9, shift' 10 "$child" >/dev/null 2>&1 & dog=$!
+  wait "$child" || rc=$?
+  kill "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
+  [ "$rc" = 0 ] && cat "$f"
+  rm -f "$f"
+  return "$rc"
+}
+
 classify() { # <bundle or empty> <gate paths> <other paths or `!` unread> -> the line
   local p k g out="" globs=""
   [ -z "$1" ] || globs="$(added "$1")"
@@ -69,7 +81,7 @@ gates="$(bash "$HERE/clearance-receipt.sh" gate-files --bundle "$bundle" --repo 
   || { echo unknown; exit 0; }
 other=""
 if [ -n "$(added "$bundle")" ]; then
-  other="$(perl -e 'alarm shift; exec @ARGV or exit 127' 10 gh pr diff "$pr" --repo "$repo" --name-only 2>/dev/null </dev/null)" || other='!'
+  other="$(diff_names "$pr" "$repo")" || other='!'
   [ -n "$other" ] || other='!'
 fi
 classify "$bundle" "$gates" "$other"
