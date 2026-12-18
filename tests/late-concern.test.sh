@@ -2,7 +2,7 @@
 # late-concern.test.sh — a critique concern that lands after promotion: merge-hold.sh holds
 # the merge on an open late concern, on the first one's owed redo round and on an early
 # promote with no ran receipt; tick-delta.sh owes triage, retry and redo past `draft`;
-# dispatchable-ready.sh holds an undispatched task; and steps 2-4 say so.
+# plugin/scripts/dispatchable-ready.sh holds an undispatched task; and steps 2-4 say so.
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
