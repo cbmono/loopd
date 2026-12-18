@@ -15,7 +15,7 @@ HEADING = "\u2139\ufe0f **Needs you:**"
 NOTHING = "Nothing needs you.\n"
 OPTIONAL = "Optional ({}):"
 ALL_AT_ONCE = "All items at once, with the recommendations: "
-REPLY_VERBS = ("ok", "appr", "ans", "q", "prom", "prm", "mrg", "cncl", "del")
+REPLY_VERBS = ("ok", "appr", "ans", "q", "prom", "prm", "mrg", "cncl", "del", "done")
 INVALID = 3
 ABSENT = 4
 

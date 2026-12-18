@@ -100,6 +100,16 @@ def test_each_exclusion_leaves_its_row_out(excluded: Row) -> None:
     assert awaiting.all_at_once([row(1, "prom"), excluded, row(2, "prom")]) == "prom 1 2"
 
 
+def test_a_do_or_unblock_row_with_its_own_reply_and_recommendation_stays_out_of_the_line() -> None:
+    doc = contract()
+    own = [r for r in awaiting.rows_of(doc) if r.verb in ("do", "unblock") and not r.optional]
+    assert {r.verb for r in own} == {"do", "unblock"}
+    assert all(r.recommendation or r.reply for r in own)
+    assert all(awaiting.token(r) is None for r in own)
+    assert awaiting.all_at_once([row(1, "prom"), *own, row(2, "prom")]) == "prom 1 2"
+    assert awaiting.all_at_once(own) is None
+
+
 def test_mixed_rows_group_by_verb_in_first_appearance_order_and_range_three_in_a_row() -> None:
     rows = [
         row(4, "review", "D1: no cache (recommended: ok)"),
@@ -122,7 +132,7 @@ def test_the_render_of_the_contract_rows_is_the_stored_block_byte_for_byte() -> 
 
 
 KINDS = [
-    ("do", 3, "rotate the key", "do its jobs", "then answer Q2 `done`"),
+    ("do", 3, "rotate the key", "do the step — then reply done", "`done 3`"),
     ("prom", 10, "refined", "prom — no flag on it", "`prom 10`"),
     ("ans", 5, "Q1: x", "y", "`ans 5`"),
     (

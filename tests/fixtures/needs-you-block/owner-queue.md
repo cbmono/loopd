@@ -15,9 +15,12 @@ Last refreshed: 2026-12-17T10:00:00Z.
 * 👉 **do** #10 — [Mail templates](/projects/gamma/tasks/task-003-mail.md) · Q3: do: slack post the template preview link for the reviewers (recommended: done)
 * 👉 **do** #11 — [Status page](/projects/delta/tasks/task-002-status.md) · Point the status page DNS record at the new host · then answer Q1 `done`
 * 👉 **do** #12 — [Status page](/projects/delta/tasks/task-002-status.md) · Q2: do: deploy the status page after the DNS change settles (recommended: done)
-* ⛔ **unblock** #13 — [Archive cleanup](/projects/alpha/tasks/task-004-archive.md) · blocked — run `/loopd:answer <task path>` with your decision
-* ⛔ **unblock** #14 — [Quota alerts](/projects/beta/tasks/task-004-quota.md) · blocked — run `/loopd:answer <task path>` with your decision
-* ⛔ **unblock** #15 — [Theme switch](/projects/delta/tasks/task-003-theme.md) · blocked — run `/loopd:answer <task path>` with your decision
+* ⛔ **unblock** #13 — [Archive cleanup](/projects/alpha/tasks/task-004-archive.md) · blocked: the archive bucket policy denies the cleanup role \(403 on DeleteObject\) (recommended: unblock — once it clears, else cancel it)
+  > step: /loopd:answer projects/alpha/tasks/task-004-archive.md
+* ⛔ **unblock** #14 — [Quota alerts](/projects/beta/tasks/task-004-quota.md) · blocked: the alert webhook needs a token nobody has issued yet (recommended: unblock — once it clears, else cancel it)
+  > step: /loopd:answer projects/beta/tasks/task-004-quota.md
+* ⛔ **unblock** #15 — [Theme switch](/projects/delta/tasks/task-003-theme.md) · blocked, no blocker recorded (recommended: read the task — then unblock or cancel it)
+  > step: /loopd:answer projects/delta/tasks/task-003-theme.md
 * ❓ **answer** #16 — [Region choice](/projects/delta/tasks/task-004-region.md) · Q1: which region hosts the backup bucket (no recommendation)
 * 🔀 **merge** #17 — [Login form](/projects/gamma/tasks/task-004-login.md) · [r#8](https://github.com/o/r/pull/8) · head 0123456789abcdef0123456789abcdef01234567
   > warning: a deploy run is in progress on main; merging now cancels it
