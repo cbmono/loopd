@@ -1,6 +1,6 @@
 """needs-you-rows.py — needs-you-block.sh's row compactor: stdin is its rendered block, stdout the same
-block with each `- ` row cut to one line: `#<id>`, glyph, verb, the title at 60 characters, a
-one-clause ask, `Recommend: <answer> — <reason>`, then the reply token. Every other line passes
+block with each `- ` row on one line: `#<id>`, glyph, verb, the title at 60 characters, the
+first clause of the ask whole, `Recommend: <answer> — <reason>`, then the reply token. Every other line passes
 unchanged. The full question and its commands stay in the linked task. A 🔀 merge or ⏸ held row's
 `  > ` notes fold into `⚠ N warning(s)` before `Recommend:` and leave the block; --verbose keeps them.
 --hidden: stdin is AWAITING.md's rows, stdout the id of each row whose one line hides a recommendation.
@@ -8,7 +8,7 @@ Reasoning: loopd-core task-031. Verified by tests/needs-you-block.test.sh."""
 import re
 import sys
 
-TITLE, ASK, REC = 60, 44, 44
+TITLE, REC = 60, 44
 RAW = re.compile(r"^\S+ \*\*[a-z]+\*\* #(\d+) — (.*)$")
 ROW = re.compile(r"^- (?:#(\d+) )?(\S+) \*\*([a-z]+)\*\* — (.*?)(?: `([a-z]+ \d+)`)?$")
 LINK = re.compile(r"\[(?:\\.|[^\]\\])*\]\([^)\s]*\)")
@@ -61,7 +61,7 @@ def ask_of(trailer: str) -> str:
     first = CLAUSE.split(clauses[0], maxsplit=1)[0]
     first = " ".join(re.sub(r"`[^`]*`", "", first).split()).rstrip(" ·,:;—")
     more = f" (+{len(clauses) - 1} more)" if len(clauses) > 1 else ""
-    return cut(first, ASK - len(more)) + more if first else ""
+    return first + more if first else ""
 
 
 def recs_of(trailer: str) -> list[str]:
