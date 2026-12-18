@@ -4,9 +4,10 @@
 #
 #   Usage: reply.sh [--instance DIR] --text-file <file>
 #
-# Verbs ok/appr, ans/q, prom/prm, mrg, cncl/del; ids, a-b, lists, skip N, all, `; ` groups. Ids resolve through
+# Verbs ok/appr, ans/q, prom/prm, mrg, cncl/del, done; ids, a-b, lists, skip N, all, `; ` groups. Ids resolve through
 # row-ids.sh (a needs-you-block.sh --extra item's too), writes go through answer.sh and promote.sh --no-publish, mrg
-# prints merge-line.sh's line and merges nothing. Only the printed all-at-once line takes each `### Q<n>` recommendation.
+# prints merge-line.sh's line and merges nothing. Only the printed all-at-once line takes each `### Q<n>` recommendation;
+# `done N` answers a do row's own Q<n> `done`, typed per row and never in that line.
 # A D<n> ok during a live tick is `queued` (web-queue.sh, the next tick applies it); a gate-file review row's ok signs its mark.
 # Exit: 0 all applied or queued · 1 some rows refused · 2 usage · 3 some groups not owned, handed back on `fallback:`
 #       4 committed, but the push failed. Reasoning: reply-sh-deterministic-reply-dispatcher/task-001, loopd-core/task-054.
@@ -61,7 +62,7 @@ parse_group() { # <group>
   local -a t
   IFS=' ' read -r -a t <<<"$(tr '[:upper:]' '[:lower:]' <<<"$g" | tr ',+' '  ')"
   case "${t[0]-}" in
-    ok|appr) v=ok ;; ans|q) v=ans ;; prom|prm) v=prom ;; mrg) v=mrg ;; cncl|del) v=cncl ;;
+    ok|appr) v=ok ;; ans|q) v=ans ;; prom|prm) v=prom ;; mrg) v=mrg ;; cncl|del) v=cncl ;; done) v=done ;;
     *) notowned+=("$g"); return ;;
   esac
   for ((k = 1; k < ${#t[@]}; k++)); do
@@ -159,8 +160,8 @@ in_skip() { # <id> <skip list>
   done
   return 1
 }
-own() { case "$1|$2" in "ok|review"|"ans|answer"|"ans|grant"|"prom|prom"|"mrg|merge") return 0 ;; esac; return 1; }
-own_name() { case "$1" in ok) echo review ;; ans) echo answer ;; prom) echo prom ;; mrg) echo merge ;; esac; }
+own() { case "$1|$2" in "ok|review"|"ans|answer"|"ans|grant"|"prom|prom"|"mrg|merge"|"done|do") return 0 ;; esac; return 1; }
+own_name() { case "$1" in ok) echo review ;; ans) echo answer ;; prom) echo prom ;; mrg) echo merge ;; done) echo do ;; esac; }
 target() { # <item> <id> <verb> <row verb> <path> <label> <status>
   T_item+=("$1"); T_id+=("$2"); T_verb+=("$3"); T_rv+=("$4"); T_path+=("$5"); T_label+=("$6"); T_st+=("$7"); T_extra+=(""); T_doc+=("")
 }
@@ -171,7 +172,7 @@ resolve_item() { # <group index> <item>
     I_fixed[$ii]="refused: reply.sh writes no cancel; cancel or delete it by hand in its task document"; return
   fi
   if [ "$it" = all ]; then
-    case "$v" in prom|mrg) I_fixed[$ii]="refused: all never expands to $(own_name "$v") rows; type their ids"; return ;; esac
+    case "$v" in prom|mrg|done) I_fixed[$ii]="refused: all never expands to $(own_name "$v") rows; type their ids"; return ;; esac
     q="1-$maxid"
   fi
   case "$q" in *-*) I_kind[$ii]=range ;; esac
@@ -284,6 +285,17 @@ answer_rows() { # <target index>
   elif [ -n "${T_extra[$k]}" ]; then T_st[$k]=none
   else T_st[$k]="refused: no open question of this row is left on it"; fi
 }
+done_row() { # <target index> — the do row's own Q<n>: its label, or the entry naming its hand-off id
+  local k="$1" doc="$inst${T_path[$1]}" l="${T_label[$1]}" ol q=""
+  ol="$(bash "$HERE/fold-answers.sh" --list "$doc" open_questions 2>/dev/null)" || { T_st[$k]="refused: open_questions cannot be read"; return; }
+  if [[ "$l" =~ ^Q[0-9]+$ ]]; then q="$(grep -m1 -E "^$l: do: " <<<"$ol" | grep -v ' --- ' | cut -d: -f1)"
+  elif [[ "$l" =~ ^[0-9a-f]{8}-[0-9a-f]{8}$ ]]; then q="$(grep -E '^Q[0-9]+: do: ' <<<"$ol" | grep -F "hand-off $l" | grep -v ' --- ' | head -n1 | cut -d: -f1)"
+  else T_st[$k]="refused: #${T_id[$k]}'s step is the command in its row; run it"; return
+  fi
+  [ -n "$q" ] || { T_st[$k]="refused: no open do question of this row is left on it"; return; }
+  batch_of q "$doc"; T_doc[$k]=$BI
+  printf '%s\t%s\tdone\n' "$doc" "$q" >> "$T/b.$BI.tsv"; T_st[$k]="pending 1"
+}
 fb_ans=""; pdocs=(); pk=()
 for k in ${T_id[@]+"${!T_id[@]}"}; do
   [ -z "${T_st[$k]}" ] || continue
@@ -301,6 +313,7 @@ for k in ${T_id[@]+"${!T_id[@]}"}; do
   case "${T_verb[$k]}" in
     ok)  batch_of d "$doc"; T_doc[$k]=$BI; printf '%s\t%s\tok\n' "$doc" "${T_label[$k]}" >> "$T/b.$BI.tsv"; T_st[$k]="pending 1" ;;
     ans) answer_rows "$k" ;;
+    done) done_row "$k" ;;
   esac
 done
 for k in ${T_id[@]+"${!T_id[@]}"}; do
@@ -394,7 +407,7 @@ if [ ${#commit_paths[@]} -gt 0 ]; then
     for k in "${!T_id[@]}"; do
       case "${T_verb[$k]}|${T_st[$k]}" in
         ok\|ok) [ -z "${T_doc[$k]}" ] || T_st[$k]=dref ;;
-        ans\|ok*|prom\|ok) T_st[$k]="refused: the commit failed, so nothing was recorded" ;;
+        ans\|ok*|done\|ok*|prom\|ok) T_st[$k]="refused: the commit failed, so nothing was recorded" ;;
       esac
     done
     [ -n "$d_refused" ] || d_refused="the commit failed, so nothing was recorded"

@@ -273,6 +273,21 @@ print("".join(out) + tail + (" · then answer %s `done`" % q.group(1) if q else 
 PY
 }
 
+# A blocked task's `last_blocker:` as row text: YAML quotes off, one line, capped at 160 at a word, escaped as rec_of escapes.
+blocker_of() { # <task>
+  local v; v="$(fmfirst "$1" last_blocker)"; [ -n "$v" ] || return 0
+  python3 - "$v" <<'PY' 2>/dev/null || true
+import re, sys
+v = sys.argv[1].strip()
+m = re.fullmatch(r"""(["'])(.*)\1\s*(?:#.*)?""", v)
+if m: v = m.group(2).replace('\\"', '"').replace("\\\\", "\\") if m.group(1) == '"' else m.group(2).replace("''", "'")
+v = " ".join(v.split())
+if len(v) > 160:
+    cut = v.rfind(" ", 0, 160); v = v[:cut if cut > 0 else 160].rstrip() + " …"
+if v and v not in ("null", "~"): print(re.sub(r"([\\`*_\[\]()<>|~!#])", r"\\\1", v), end="")
+PY
+}
+
 # design.md's `pre_mortem:` as row text: YAML quotes off, capped at 200 at a word, escaped.
 pre_mortem_of() { # <design.md>
   local v; v="$(fmfirst "$1" pre_mortem)"; [ -n "$v" ] || return 0
@@ -762,6 +777,8 @@ queued_rows() { # <project.md> <slug> <D<n>s already marked>
 # `${x:-…}` default is re-parsed by the shell and the script will not even load.
 DEF_PROM='refined & clean'
 DEF_UNBLOCK='blocked — run `/loopd:answer <task path>` with your decision'
+REC_BLOCKER=' (recommended: unblock once it clears, else cancel it)'
+REC_NO_BLOCKER='blocked, no blocker recorded (recommended: read the task, then unblock or cancel it)'
 DEF_CLOSE='all tasks terminal → `/close-project '
 DEF_PARKED=' (recommended: unblock — fresh round on the kept branch)'
 PARKED_RE='^[-*] ([0-9T:Z-]+) parked: (agent-sessions\.sh full exit [12]|session back: [a-z]+|pr closed) on [^ ]+( · (https://github\.com/[A-Za-z0-9._-]+/([A-Za-z0-9._-]+)/pull/([0-9]+)) (draft|open|closed)( · checks (pass|fail|pending|unknown))?)?$'
@@ -889,8 +906,9 @@ EOF
           add "✅" prom "" "$t" "$rel" "$pm_mark${trail:-$DEF_PROM}"
         fi ;;
       blocked)
-        pk="$(parked_text "$f")"
-        add "⛔" unblock "" "$t" "$rel" "${pk:-${trail:-$DEF_UNBLOCK}}" ;;
+        pk="$(parked_text "$f")"; bl=""
+        [ -n "$pk$trail" ] || { bl="$(blocker_of "$f")"; bl="${bl:+blocked: $bl$REC_BLOCKER}"; }
+        add "⛔" unblock "" "$t" "$rel" "${pk:-${trail:-${bl:-$REC_NO_BLOCKER}}}"$'\n'"  > step: /loopd:answer ${rel#/}" ;;
     esac
     [ "$st" != ready ] || held_deps "$f" "$rel" "$t"
     case "$st" in ready|in-progress|in-review)
@@ -1172,7 +1190,7 @@ blk, recs, dst, all_line, inst, store, org, known, all_pre = sys.argv[1:10]
 rendered = open(blk, encoding="utf-8").read()
 lines = rendered.split("\n")
 recs = [r.split("\x1f") for r in open(recs, encoding="utf-8").read().split("\0") if r]
-shape = lambda l: l.startswith(all_pre) or re.fullmatch(r"`(prom|mrg|cls|ans|ok)( \d+(-\d+)?)+`|Optional \(\d+\):", l)
+shape = lambda l: l.startswith(all_pre) or re.fullmatch(r"`(prom|mrg|cls|ans|ok|done)( \d+(-\d+)?)+`|Optional \(\d+\):", l)
 tail = len(lines)
 while tail and (lines[tail - 1] == "" or shape(lines[tail - 1])):
     tail -= 1
@@ -1193,7 +1211,7 @@ for k, (rid, glyph, verb, title, link, text, rec, digest, handoff, tr, prs, opt)
     head = lines[a][len("- #%s " % rid):]
     row = {"id": int(rid), "verb": verb, "text": head, "task": link, "kind": kind}
     if opt == "1": row["optional"] = True
-    m = re.search(r" `((?:prom|mrg|cls|ans|ok) %s)`$" % rid, head)
+    m = re.search(r" `((?:prom|mrg|cls|ans|ok|done) %s)`$" % rid, head)
     if m: row["reply"] = m.group(1); row["text"] = head = head[:m.start()]
     found = re.findall(r"recommended: ((?:\\.|[^)\\])*)\)", text)
     if verb in ("answer", "grant"):
