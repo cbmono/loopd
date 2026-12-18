@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # criteria-close.sh <task-doc> [--instance <bundle>] — step 5's call before it writes `done`: the core's
 # read-only `criteria-owners` resolves the ✗ criteria of the task's merged PRs; prints the status to write.
-#   `pr_criteria:` and a slice with no merged PR → `in-review` first (a slice with no PR files one
-#   `Q<n>: do:`, and files it again once that one is answered while the slice still has no PR)
+#   two or more `pr:` URLs, one OPEN or unread → `in-review` · `pr_criteria:` and a slice with no merged PR
+#   → `in-review` (a slice with no PR files one `Q<n>: do:`, again once answered while it still has none)
 #   · an open `criteria owners unknown` do entry → `in-review`, before the core · core.criteria-owners `off`
 #   or no Python 3.15 → `done`, one stderr line (a loopd-python exit other than 3 is also recorded through
 #   core-shadow.sh resolver) · verb 0 → `done` · 1 → one draft per missing owner
@@ -73,11 +73,21 @@ PY
   echo "criteria-close: $1" >&2
 }
 
+# Two or more PRs in `pr:` and no slices: any still OPEN, or a state gh cannot read, holds it in-review.
 # A task split across slice PRs (`pr_criteria:`) stays in-review until every slice has a MERGED
 # PR, and when a state cannot be read — ahead of every fail-open branch below. A slice with
 # no PR at all files one `do` entry, once per slice id: no tick dispatches an in-review task.
+fm="$(awk 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit } { print }' "$TASK")"
+prs="$(printf '%s\n' "$fm" | awk '/^pr:/ { on = 1 } on && /^[A-Za-z_]+:/ && !/^pr:/ { exit } on' |
+       grep -oE 'https://[^]"[:space:],]+/pull/[0-9]+' | awk '!seen[$0]++' | tr '\n' ' ' | sed 's/ $//')"
 bash "$HERE/slice-map.sh" hash "$TASK" >/dev/null 2>&1
-if [ $? -ne 3 ]; then
+sliced=$?
+if [ "$sliced" -eq 3 ] && [ "${prs// /}" != "$prs" ]; then
+  states="$(bash "$HERE/pr-states.sh" $prs 2>/dev/null)" || { echo "criteria-close: gh cannot read the PR states of pr:" >&2; echo in-review; exit 0; }
+  open="$(awk '$2 == "OPEN" { print $1; exit }' <<<"$states")"
+  [ -z "$open" ] || { echo "criteria-close: $open in pr: is still open" >&2; echo in-review; exit 0; }
+fi
+if [ "$sliced" -ne 3 ]; then
   hold() { echo "criteria-close: $1" >&2; echo in-review; exit 0; }
   sl="$(bash "$HERE/slice-map.sh" slices "$TASK" 2>/dev/null)" || hold "pr_criteria cannot be read"
   all="$(cut -f2 <<<"$sl" | tr ' ' '\n' | grep . | sort -u)"
@@ -156,9 +166,6 @@ why="$(awk -F'\t' '$1 == "unknown" { print $3; exit }' "$WORK/owners" | tr -d '\
 [ -n "$why" ] || why="criteria-owners exited $rc"
 q="$(grep -oE '· criteria owners unknown · .* · Q[0-9]+$' "$TASK" | head -n 1 | grep -oE 'Q[0-9]+$')"
 [ -n "$q" ] && { echo "criteria-close: still unknown after $q was answered ($why)" >&2; echo done; exit 0; }
-fm="$(awk 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit } { print }' "$TASK")"
-prs="$(printf '%s\n' "$fm" | awk '/^pr:/ { on = 1 } on && /^[A-Za-z_]+:/ && !/^pr:/ { exit } on' |
-       grep -oE 'https://[^]"[:space:],]+/pull/[0-9]+' | tr '\n' ' ' | sed 's/ $//')"
 [ -n "$prs" ] || prs="(no PR in pr:)"
 q="$(next_q)"
 file_do "$q" "$q: do: check the ✗ criteria of $prs, which criteria-owners could not read ($why); file each owner as a task or accept it, then answer done" \
