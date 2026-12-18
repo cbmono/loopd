@@ -87,7 +87,7 @@ pr-comment-clearance.sh read-only
 pr-footer-line.sh read-only
 pr-footer.sh writing appends the prFooter line to a PR body file, and --label adds the loopd label to a PR on the host
 pr-quality.sh read-only
-pr-state-check.sh read-only
+pr-state-check.sh writing --append adds the checked URLs to a task's pr:
 pr-states.sh read-only
 pr-size.sh read-only
 pr-verdict-clearance.sh writing records a clearance receipt for the PR it reads

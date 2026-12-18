@@ -77,7 +77,7 @@ ok "a CLOSED follow-up: exit 1, pr: unchanged" "$rc|$(bash "$S/fold-answers.sh" 
 task task-003.md in-review "$U/1"; bash "$S/pr-state-check.sh" "$T/task-003.md" "$U/2" --append >/dev/null; rc=$?
 ok "a scalar pr: becomes a two-entry list" "$rc|$(bash "$S/fold-answers.sh" --list "$T/task-003.md" pr | tr '\n' ' ')" "0|$U/1 $U/2 "
 ok "the role docs name the append" \
-  "$(grep -l 'pr-state-check.sh <task-doc> <url> --append' "$REPO/plugin/agents/software-engineer.md" "$REPO/plugin/seed/CONVENTIONS.md" | grep -c .)" 2
+  "$(grep -l 'pr-state-check.sh <task-doc> <url> --append' "$REPO/plugin/agents/software-engineer.md" "$REPO/plugin/seed/conventions/rounds.md" | grep -c .)" 2
 
 echo "== 3. a done task whose pr: names an OPEN PR: one held row naming it =="
 task task-003.md done "[ \"$U/1\", \"$U/2\" ]" "* stacked follow-up $U/4"$'\n'

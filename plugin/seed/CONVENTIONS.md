@@ -427,8 +427,7 @@ do_not_repeat" — when the script refuses.
   when the task carries `open_caveats:` or `pr-state-check.sh` refuses.
 - Write a `# Result`. **Run `scripts/pr-state-check.sh <task-doc> <pr-url>...` first**:
   exit 0 writes `pr:` and `status: in-review`, **1 or 2 neither**. Stuck? `status: blocked`,
-  with why. **A stacked follow-up PR joins the task's `pr:`**:
-  `scripts/pr-state-check.sh <task-doc> <url> --append` adds it on exit 0 — a PR only `# Notes` names is never merged.
+  with why.
 
 ### Commit your task-doc edit immediately after each write
 
