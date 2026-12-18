@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
-# tick-delta-steps.test.sh — `plugin/scripts/tick-delta.sh`, part three of three: the steps line,
-# step-4 hold marks, hand-offs, the tick's own comment, a closed project's stray folder and the
+# tick-delta-steps.test.sh — `plugin/scripts/tick-delta.sh`, part three of three: the steps line
+# (step 3 read by plugin/scripts/dispatchable-ready.sh), step-4 hold marks, hand-offs, the tick's own comment, a closed project's stray folder and the
 # plumbing. Each section builds its own bundle; the gh and claude stubs are tests/tick-delta.lib.sh's.
 #
 set -uo pipefail

@@ -2,9 +2,9 @@
 # dispatchable-ready.sh — the ONE reader of "which `ready` tasks could step 3 dispatch?"
 #   Usage: dispatchable-ready.sh [--instance DIR] [--first] [--stacked | --wanted]
 # Prints `/projects/<slug>/tasks/<id>.md` per task: `ready`, outside a done project, kind build
-# (task, else project, else build), no open_questions, every depends_on (a path, or a bare id: the
-# same project's `<id>.md`, else its one file named `<id>-…`, by lib/dep-resolve.awk) done or
-# cancelled — unresolvable is unmet — then project-paused.sh and task-owner.sh not 1.
+# (task, else project, else build), no open_questions, every depends_on (both lists by lib/dep-list.awk, the grammar metrics.sh
+# loads too; a path, or a bare id: the same project's `<id>.md`, else its one file named `<id>-…`, by lib/dep-resolve.awk) done
+# or cancelled — unresolvable is unmet — then project-paused.sh and task-owner.sh not 1.
 # Their exit 2 COUNTS: doubt never hides work. Cheapest gates first; `--first` stops at one.
 # `--stacked` adds `<path> stacked-on <dep>` for a `stacked: true` task (else project) whose one unmet dependency, in its
 # target_repo, is in-review with a stacked.sh fact under an hour old; `--wanted`: each such dependency of a ready or draft one.
@@ -24,7 +24,7 @@ while [ $# -gt 0 ]; do
 done
 root="$(cd "$inst" 2>/dev/null && pwd)" || exit 2
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-RULE="$(cat "$here/lib/dep-resolve.awk")" || exit 2
+RULE="$(cat "$here/lib/dep-resolve.awk" "$here/lib/dep-list.awk")" || exit 2
 facts=""; [ "$stk" -eq 1 ] && . "$here/bundle-paths.sh" 2>/dev/null && facts="$root/$AB_TICK_COST/stackable"
 
 files=()
@@ -40,41 +40,18 @@ cands="$(awk -v rootlen="${#root}" -v stk="$stk" -v facts="$facts" -v now="$(dat
     status[cur] = st; kindof[cur] = kd; slugof[cur] = slug; nq[cur] = q; depsof[cur] = deps; stkof[cur] = sk; repoof[cur] = tr
   }
   function repo(t) { return repoof[t] != "" ? repoof[t] : prepo[slugof[t]] }
-  function add(v,   k) {
-    sub(/^[[:space:]]+/, "", v); sub(/[[:space:]]+$/, "", v)
-    if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) v = substr(v, 2, length(v) - 2)
-    if (v == "") return
-    if (key == "open_questions") q++
-    else deps = deps "\t" v
-  }
-  # Quote-aware: a `,` or `]` inside a quoted entry neither splits nor ends the list.
-  function scan(s,   i, c) {
-    for (i = 1; i <= length(s); i++) {
-      c = substr(s, i, 1)
-      if (qt != "") { if (c == qt) qt = ""; buf = buf c; continue }
-      if (c == "\"" || c == "\047") { qt = c; buf = buf c }
-      else if (c == "]") { add(buf); buf = ""; inlist = 0; return }
-      else if (c == ",") { add(buf); buf = "" }
-      else if (c == "#" && buf ~ /(^|[[:space:]])$/) { return }
-      else buf = buf c
-    }
-  }
+  function dl_add(v) { if (key == "open_questions") q++; else deps = deps "\t" v }
   FNR == 1 {
     flush(); cur = substr(FILENAME, rootlen + 1); isproj = (cur ~ /\/project\.md$/)
     slug = cur; sub(/^\/projects\//, "", slug); sub(/\/.*/, "", slug)
-    st = ""; kd = ""; sk = "-"; tr = ""; q = 0; deps = ""; infm = 1; fmdone = 0; inlist = 0; inblock = 0
+    st = ""; kd = ""; sk = "-"; tr = ""; q = 0; deps = ""; infm = 1; fmdone = 0; dl_state = 0
     if ($0 == "---") next
     # A project.md is read as the fingerprint walk reads it, delimited or not.
     if (!isproj) infm = 0
   }
   fmdone || !infm { next }
   $0 == "---" { fmdone = 1; next }
-  inlist { scan($0); next }
-  inblock {
-    if ($0 ~ /^[[:space:]]*-([[:space:]]|$)/) { v = $0; sub(/^[[:space:]]*-/, "", v); sub(/[[:space:]]+#.*$/, "", v); add(v); next }
-    if ($0 ~ /^[[:space:]]*(#.*)?$/) next
-    inblock = 0
-  }
+  dl_line($0) { next }
   /^(status|kind|stacked|target_repo):/ {
     v = $0; sub(/^[a-z_]+:[[:space:]]*/, "", v); sub(/[[:space:]]+#.*$/, "", v)
     gsub(/["\047]/, "", v); sub(/[[:space:]]+$/, "", v)
@@ -86,10 +63,7 @@ cands="$(awk -v rootlen="${#root}" -v stk="$stk" -v facts="$facts" -v now="$(dat
   }
   /^(open_questions|depends_on):/ {
     key = $0; sub(/:.*/, "", key)
-    v = $0; sub(/^[a-z_]+:[[:space:]]*/, "", v)
-    if (substr(v, 1, 1) == "[") { inlist = 1; buf = ""; qt = ""; scan(substr(v, 2)) }
-    else if (v == "" || substr(v, 1, 1) == "#") inblock = 1
-    else add(v)
+    v = $0; sub(/^[a-z_]+:[[:space:]]*/, "", v); dl_open(v)
   }
   END {
     flush()
