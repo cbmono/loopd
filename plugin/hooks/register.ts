@@ -976,7 +976,7 @@ function needDraw(block: string, W: number, refs: Map<string, NeedRef> = new Map
   }
   let shown = 0
   let folding = false
-  // The task document of the do row just drawn: an adjacent do row of the same one draws under its title line.
+  // The task document of the do row just drawn: an adjacent do row of the same one draws no title of its own.
   let doKey = ''
   for (const p of parsed) {
     const key = p.kind === 'row' && !p.optional && p.row.verb === 'do' ? refs.get(p.row.n)?.ref || (p.row.linked ? '\u0000' + p.row.title : '') : ''
@@ -1013,7 +1013,7 @@ function needDraw(block: string, W: number, refs: Map<string, NeedRef> = new Map
         drawn = lay({ ...p.row, title: without(p.row.title), ask: without(p.row.ask) })
       }
       const { r, title, lines } = drawn
-      if (!grouped) put(...lead(r), [title, 'title'])
+      put(...lead(r), [grouped ? '' : title, 'title'])
       for (const url of lost) putUrl(url, 'text')
       for (const l of lines) {
         const at = r.reply ? l.lastIndexOf(r.reply) : -1

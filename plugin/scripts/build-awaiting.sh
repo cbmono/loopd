@@ -777,8 +777,8 @@ queued_rows() { # <project.md> <slug> <D<n>s already marked>
 # `${x:-…}` default is re-parsed by the shell and the script will not even load.
 DEF_PROM='refined & clean'
 DEF_UNBLOCK='blocked — run `/loopd:answer <task path>` with your decision'
-REC_BLOCKER=' (recommended: unblock once it clears, else cancel it)'
-REC_NO_BLOCKER='blocked, no blocker recorded (recommended: read the task, then unblock or cancel it)'
+REC_BLOCKER=' (recommended: unblock — once it clears, else cancel it)'
+REC_NO_BLOCKER='blocked, no blocker recorded (recommended: read the task — then unblock or cancel it)'
 DEF_CLOSE='all tasks terminal → `/close-project '
 DEF_PARKED=' (recommended: unblock — fresh round on the kept branch)'
 PARKED_RE='^[-*] ([0-9T:Z-]+) parked: (agent-sessions\.sh full exit [12]|session back: [a-z]+|pr closed) on [^ ]+( · (https://github\.com/[A-Za-z0-9._-]+/([A-Za-z0-9._-]+)/pull/([0-9]+)) (draft|open|closed)( · checks (pass|fail|pending|unknown))?)?$'

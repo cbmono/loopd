@@ -26,7 +26,7 @@ DO_STEPS = (
     (re.compile(r"^Q\d+: do: deploy "), "deploy it — then reply done"),
     (re.compile(r"^Q\d+: do: slack post "), "post it — then reply done"),
     (re.compile(r"^Q\d+: do: qa rerun "), "rerun the qa review — then reply done"),
-    (re.compile(r"^Q\d+: do: session unknown "), "check the session — then reply done"),
+    (re.compile(r"^Q\d+: do: session unknown "), "check it — then reply done"),
     (re.compile(r"close: "), "review the deliverable — then close it"),
 )
 
@@ -72,7 +72,7 @@ def advice(verb: str, trailer: str, notes: str, deferred: bool, recs: list[str],
     if verb == "do" and "  > report back: " in notes:
         return "run the step below — then report back"
     step = next((s for kind, s in DO_STEPS if kind.search(trailer)), "") if verb == "do" else ""
-    if step and (not recs or recs[0].lower() == "recommended: done"):
+    if step and (not recs or re.fullmatch(r"(?:Q\d+ )?(?:recommended: done|no recommendation(?: — not given)?)", recs[0], re.I)):
         return step
     if recs:
         m = PART.match(recs[0])

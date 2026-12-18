@@ -250,6 +250,37 @@ kinds = [m[2] for m in rows if "- #" + m[1] + " " in b[0]]
 print(kinds.count("do"), kinds.count("unblock"), kinds.count("answer"), kinds.count("merge"), b[0].count("⚠ 2 warnings"), len(rows) - len(kinds),
       [{"id": int(m[1]), "task": m[3]} for m in rows] == [{"id": r["id"], "task": r["task"]} for r in d["rows"]])' "$NOW")" "12 3 1 1 1 2 True"
 
+ok "…and no all-at-once line: every counted row is a do, an unblock, a warned merge or an unrecommended answer" \
+   "$(bash "$R" --instance "$Q" | grep -c '^All items at once'):$(bash "$R" --instance "$Q" --all-line | grep -c .):$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["rendered"].count("All items at once"))' "$NOW")" "0:0:0"
+ok "…each do row its own done token, no unblock row a token, the unblock rows their /loopd:answer line" \
+   "$(bash "$R" --instance "$Q" | python3 -c 'import re, sys
+b = sys.stdin.read().split("Optional (")[0].split("\n")
+do = [l for l in b if " **do** " in l]; ub = [l for l in b if " **unblock** " in l]
+print(sum(l.endswith("`done %s`" % re.match(r"- #(\d+) ", l)[1]) for l in do), sum(bool(re.search(r"`[a-z]+ \d+`$", l)) for l in ub),
+      sum(l.startswith("`/loopd:answer projects/") for l in b), sum("do its jobs" in l or "not given" in l for l in do + ub))')" "12 0 3 0"
+
+echo "== an unblock row: its last_blocker escaped, capped and recommended; none recorded still recommends =="
+U="$TMP/u"; mkdir -p "$U/projects/p/tasks" "$U/.loopd"; echo '{}' > "$U/instance.config.json"; : > "$U/.loopd/AWAITING.md"
+printf -- '---\ntype: Project\ntitle: "P"\nstatus: active\n---\n' > "$U/projects/p/project.md"
+utask() { printf -- '---\ntype: Task\ntitle: "%s"\nstatus: blocked\nacceptance_criteria: [ "x" ]\nopen_questions: [ ]\n%s---\n' "$2" "$3" > "$U/projects/p/tasks/$1.md"; }
+utask task-001-a Planted 'last_blocker: "CI red on `prom 3` (recommended: wait) **now** [x](https://example.com)"'$'\n'
+utask task-002-b Long "last_blocker: \"$(printf 'word%.0s ' $(seq 1 60))\""$'\n'
+utask task-003-c Bare ''
+( cd "$U" && git init -q -b main && git config user.name t && git config user.email t@example.com && git add -A && git commit -qm fixture )
+bash "$SC/build-awaiting.sh" --instance "$U" >/dev/null 2>&1
+UB="$(bash "$R" --instance "$U" 2>&1)"
+ok "the planted blocker is escaped: no link, no token, its recommendation the script's" \
+   "$(grep -c '^\* ⛔ \*\*unblock\*\* #[0-9]* — \[Planted\](/projects/p/tasks/task-001-a.md) · blocked: CI red on \\`prom 3\\` \\(recommended: wait\\) \\\*\\\*now\\\*\\\* \\\[x\\\]\\(https://example.com\\) (recommended: unblock — once it clears, else cancel it)$' "$U/.loopd/AWAITING.md")" 1
+ok "…and the block row reads it, then Recommend: unblock, no reply token" \
+   "$(grep '\[Planted\]' <<<"$UB" | grep -c ' · blocked: CI red on .* · Recommend: unblock — once it clears, else cancel it$')" 1
+ok "a long blocker is capped at 160 characters at a word" \
+   "$(grep -o '\[Long\]([^)]*) · blocked: [^(]*' "$U/.loopd/AWAITING.md" | sed 's/.* · blocked: //; s/ $//' | python3 -c 'import sys; t = sys.stdin.read().strip(); print(len(t) <= 162, t.endswith(" …"))')" "True True"
+ok "no blocker recorded: read the task, never none — not given" \
+   "$(grep '\[Bare\]' <<<"$UB" | grep -c ' · blocked, no blocker recorded · Recommend: read the task — then unblock or cancel it$'):$(grep -c 'not given' <<<"$UB")" "1:0"
+ok "each unblock row's command line is its /loopd:answer, its own task path" \
+   "$(grep -cx '`/loopd:answer projects/p/tasks/task-00[123]-[abc].md`' <<<"$UB")" 3
+ok "none of them is in the all-at-once line" "$(grep -c '^All items at once' <<<"$UB")" 0
+
 echo "== the contract fixture: one page, the same bytes on every surface; core.render on prints rendered =="
 J="$B/.loopd/AWAITING.json"
 stored() { python3 -c 'import json, sys; sys.stdout.write(json.load(open(sys.argv[1], encoding="utf-8"))["rendered"])' "$1"; }

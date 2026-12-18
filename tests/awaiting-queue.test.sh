@@ -501,8 +501,8 @@ OUTQ="$(aw)"
 for v in prom answer unblock merge; do
   simple "active project keeps its $v row"  "$(row_for "$OUTQ" "$v" "live-$v")" shown
 done
-simple "the default unblock row names /loopd:answer" \
-  "$(grep -cF -- '**unblock** — [live-unblock](/projects/live/tasks/t3.md) · blocked — run `/loopd:answer <task path>` with your decision' <<<"$(sed -E 's/\*\* #[0-9]+ — /** — /' <<<"$OUTQ")" | tr -d ' ')" 1
+simple "the default unblock row recommends, and its step names /loopd:answer" \
+  "$(grep -cF -x -e '* ⛔ **unblock** — [live-unblock](/projects/live/tasks/t3.md) · blocked, no blocker recorded (recommended: read the task — then unblock or cancel it)' -e '  > step: /loopd:answer projects/live/tasks/t3.md' <<<"$(sed -E 's/\*\* #[0-9]+ — /** — /' <<<"$OUTQ")" | tr -d ' ')" 2
 for v in prom answer unblock; do
   simple "paused project drops its $v row"  "$(row_for "$OUTQ" "$v" "held-$v")" hidden
 done
