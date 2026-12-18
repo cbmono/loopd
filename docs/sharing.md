@@ -135,7 +135,7 @@ this instance alone.
 | `reposRoot` | either | required for dispatch | Yes |
 | `worktreeRoot` | either | `<reposRoot>/_wt` | Yes |
 | `boardInstances` | either | the board is just this instance | Yes |
-| `board` | tracked `instance.config.json` | on: the snapshot is seeded and each tick renders the local page | **No** — one instance, one answer |
+| `board` | tracked `instance.config.json` | a leftover: `SNAPSHOT.json` presence is the switch, seeded on a clone's first stamp; `false` is off until a stamp deletes the file | **No** — one instance, one answer |
 | `boardPort` | `instance.config.local.json` **only** | derived from the bundle path, in the 4xxxx band | Per machine — a port is a property of a laptop, and two clones on one machine must not derive the same one |
 
 **No board artifact is shared any more, and that is the point.** The tracked `/board.html`

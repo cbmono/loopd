@@ -1322,15 +1322,15 @@ help_row="/${PLUGIN_NAME}:board --help to see the options"
 # and a broken one is the wallpaper this file exists not to print, and printing NOTHING is
 # the worst version of it — there is not even a line to be suspicious of.
 #
-#   board: true  + a local URL   -> the published page, and the served or `file://` copy under it
-#   board: true  + served        -> the served URL, and the `--help` row
-#   board: true  + page present  -> the `file://` link, and why nothing serves
-#   board: true  + page ABSENT   -> enabled but never rendered, and what renders it
-#   board: false                 -> SILENCE, whatever is on disk
+#   switch on  + a local URL     -> the published page, and the served or `file://` copy under it
+#   switch on  + served          -> the served URL, and the `--help` row
+#   switch on  + page present    -> the `file://` link, and why nothing serves
+#   switch on  + page ABSENT     -> enabled but never rendered, and what renders it
+#   switch off                   -> SILENCE, whatever is on disk
 #
 # THE THIRD ROW STAYS SILENT AND THAT IS NOT AN OVERSIGHT. The human turned the board off;
 # telling them so every session start is the "only fire what is true" rule broken in the
-# other direction, and `board: false` is not a state anybody needs reminding of. The switch
+# other direction, and the board off is not a state anybody needs reminding of. The switch
 # read above is the only thing that reaches this decision — the presence of a stale
 # `$AB_BOARD_DIR` on a disabled instance may not resurrect the section, which is what the
 # `show_board` test being FIRST and OUTERMOST says.

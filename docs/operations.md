@@ -810,7 +810,7 @@ SKIP without Chrome or node 22+) hold it.
 | `PRUNE_ACTIVE_MINUTES` | env | the recursive mtime veto in the worktree report |
 | `worktreeRoot` | `instance.config.json` | **`<reposRoot>/_wt`** |
 | `boardInstances` | `instance.config.json` | just this instance |
-| `board` | `instance.config.json` (tracked; read by `/loopd:init` **and** by each tick) | **on** — `SNAPSHOT.json` is seeded, each tick renders `.loopd/.board-live/board.html`, which `/loopd:board serve` serves; nothing is committed |
+| `board` | `instance.config.json` (tracked; a leftover — the switch is `SNAPSHOT.json`'s presence, read by `/loopd:init` **and** by each tick) | **on** — a clone's first stamp seeds `SNAPSHOT.json`, each tick renders `.loopd/.board-live/board.html`, which `/loopd:board serve` serves; nothing is committed. `false` is off until a stamp deletes the file; `true` does nothing |
 | `codegraphSkip` | `instance.config.json` | index every product repo |
 
 One hard rule holds regardless of `maxAgentsInFlight`: never two package installs against
@@ -2482,11 +2482,11 @@ at, and nothing out of a task document.
 **Three states, three distinguishable outputs**, because two of them used to print the
 same nothing:
 
-| `board` | `.board-live/board.html` | the banner says |
+| the board switch | `.board-live/board.html` | the banner says |
 |---|---|---|
-| `true` (or absent) | present, or a server up | two rows: the served URL and `Run … --help` when a server answers; else the `file://` link and a `Run` row naming why nothing serves |
-| `true` (or absent) | **absent** | enabled, but never rendered — and that a `/loopd:dispatch` tick or `scripts/build-board.sh` renders one |
-| `false` | either | **nothing**, in silence |
+| on | present, or a server up | two rows: the served URL and `Run … --help` when a server answers; else the `file://` link and a `Run` row naming why nothing serves |
+| on | **absent** | enabled, but never rendered — and that a `/loopd:dispatch` tick or `scripts/build-board.sh` renders one |
+| off (no `SNAPSHOT.json`, or a leftover `board: false`) | either | **nothing**, in silence |
 
 The middle row was silence until ai-bridge-v5/task-023, and on a real instance the owner
 read that silence as the Board line having been dropped in a merge; nobody looking at the
