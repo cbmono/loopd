@@ -67,8 +67,10 @@
 # Two or more rows that carry a recommendation, or whose verb is the advice (a prom with no
 # facts or design mark, a review, a merge), end the section with one unnumbered all-at-once
 # line of their reply tokens by stored row id (by position where a --out preview has none).
-# A warned row, unblock, close and an answer or grant with any unrecommended question are
-# left out (needs-you-prom-verb D7, D9). needs-you-block.sh prints it through ab_all_at_once.
+# A warned row, do, unblock, close and an answer or grant with any unrecommended question are
+# left out (needs-you-prom-verb D7, D9; a do row's `done <id>` is typed per row, task-094 D519).
+# needs-you-block.sh prints it through ab_all_at_once. A blocked task's unblock row shows its
+# `last_blocker:` (escaped, capped) and a recommendation, and a `  > step: /loopd:answer <task>` note.
 #
 # An answer or grant row's key also carries fold-answers.sh's hash of each open `### Q<n>` block
 # (`.row-ids/hashes`, beside the map): an edited block takes a new id, the old one resolves stale,
