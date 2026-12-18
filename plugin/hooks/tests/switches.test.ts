@@ -52,7 +52,7 @@ test('usage off: no line, no usage record; the other two still run', { options: 
   stubs(on, w)
   await session($)
   expect(w.logged).toEqual([])
-  expect(w.registered).toEqual(['broken'])
+  expect(w.registered).toEqual(['pane'])
   expect([...w.store.keys()]).toEqual(['loopd.pm.' + BUNDLE])
 })
 
