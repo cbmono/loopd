@@ -1,9 +1,9 @@
-# dep-list.awk — the `depends_on` list parser, loaded by metrics.sh (tests/metrics.test.sh).
-#   dl_open(v)    after `depends_on:`, v the rest of the line
+# dep-list.awk — the frontmatter list grammar, loaded by metrics.sh and dispatchable-ready.sh (tests/metrics.test.sh).
+#   dl_open(v)    after a list key (`depends_on:`, `open_questions:`), v the rest of the line
 #   dl_line(s)    each later frontmatter line; 1 when it belonged to the list
 # Each entry, trimmed and unquoted, goes to the caller's dl_add(v). Inline `[a, "b, c"]` over one or
 # more lines, or a block of `- x` lines; a `,` or `]` inside quotes neither splits nor ends the list.
-# The same grammar as dispatchable-ready.sh's add/scan.
+# One copy: a loader resets dl_state at each file's first line and switches on its key in dl_add.
 function dl_open(v) {
   dl_state = 0; dl_buf = ""; dl_qt = ""
   if (substr(v, 1, 1) == "[") { dl_state = 1; dl_scan(substr(v, 2)) }
