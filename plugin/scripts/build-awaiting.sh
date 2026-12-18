@@ -817,6 +817,37 @@ yolo_on=0; yolo_promotes=0; ya="$(bash "$HERE/resolve-autonomy.sh" --bundle "$in
 # Only an answered `held` holds the close row: a helper that fails shows it, as before the delay.
 close_held() { [ "$(bash "$HERE/close-delay.sh" --instance "$inst" "$1" 2>/dev/null | cut -f3)" = held ]; }
 
+# A done task whose `pr:` still names an OPEN PR gets one ⏸ held row per such PR, and holds its project's close
+# row: one pr-states.sh read over the done tasks changed within closeAfterDays (absent ⇒ 5; at least 1 day),
+# `pr:` frontmatter only (loopd-core D544). An unread state, or AWAITING_GH_READ=off, shows no row.
+WHY_DONE_OPEN="the task is done but this PR is still open — merge it through its review, or close it"
+done_open=""
+dpairs=""
+if [ "${AWAITING_GH_READ:-on}" != off ]; then
+  cad="$(bash "$HERE/resolve-config.sh" --instance "$inst" closeAfterDays 2>/dev/null)"
+  case "$cad" in ''|*[!0-9]*) cad=5 ;; esac; [ "$cad" -ge 1 ] || cad=1
+  recent=""
+  if git -C "$inst" rev-parse --verify -q HEAD >/dev/null 2>&1; then
+    recent=" $( { git -C "$inst" log --since="$cad days ago" --name-only --relative --format= -- projects
+      git -C "$inst" diff --name-only --relative HEAD -- projects
+      git -C "$inst" ls-files --others --exclude-standard -- projects; } 2>/dev/null | sort -u | tr '\n' ' ')"
+  fi
+  dpairs="$(for pm in "$inst"/projects/*/project.md; do
+    [ -f "$pm" ] && [ "$(fmfirst "$pm" status)" != done ] || continue
+    for f in "$(dirname "$pm")"/tasks/*.md; do
+      [ -f "$f" ] && [ "$(fmfirst "$f" status)" = done ] || continue
+      r="${f#"$inst"/}"; [ -z "$recent" ] || [ "${recent#* "$r" }" != "$recent" ] || continue
+      awk 'NR == 1 { if ($0 != "---") exit; next } $0 == "---" { exit } /^pr:/ { on = 1; print; next }
+           on && /^[A-Za-z_]+:/ { exit } on' "$f" | grep -oE 'https://github\.com/[^]"[:space:],/]+/[^]"[:space:],/]+/pull/[0-9]+' |
+        awk -v r="/$r" '!seen[$0]++ { print r "\t" $0 }'
+    done
+  done)"
+  if [ -n "$dpairs" ]; then
+    dstates="$(bash "$HERE/pr-states.sh" $(cut -f2 <<<"$dpairs" | sort -u) 2>/dev/null)" &&
+      done_open="$(awk 'NR == FNR { if ($2 == "OPEN") o[$1] = 1; next } o[$2]' <(printf '%s\n' "$dstates") FS='\t' <(printf '%s\n' "$dpairs"))"
+  fi
+fi
+
 for pm in "$inst"/projects/*/project.md; do
   [ -f "$pm" ] || continue
   [ -r "$pm" ] || fail3 "cannot read $pm"
@@ -844,8 +875,14 @@ for pm in "$inst"/projects/*/project.md; do
     case "$st" in
       done|cancelled)
         nterm=$((nterm + 1))
-        if grep -qE 'hand-off |: do: (deploy|slack post) ' "$f" && mine "$f"; then
-          n0=${#row_txt[@]}; add_node "$f" "$rel" "$slug"; handoffs_of "$f" "$rel" "$(title_of "$f")"
+        ol="$(awk -F'\t' -v r="$rel" '$1 == r { print $2 }' <<<"$done_open")"
+        ho=""; ! grep -qE 'hand-off |: do: (deploy|slack post) ' "$f" || ho=1
+        if [ -n "$ol$ho" ] && mine "$f"; then
+          n0=${#row_txt[@]}; add_node "$f" "$rel" "$slug"; t="$(title_of "$f")"; [ -z "$ho" ] || handoffs_of "$f" "$rel" "$t"
+          while IFS= read -r u; do
+            [ -n "$u" ] || continue
+            l="${u#https://github.com/*/}"; add "⏸" held "$u" "$t" "$rel" "[${l%%/*}#${u##*/}]($u) merge held: $WHY_DONE_OPEN"
+          done <<<"$ol"
           [ "${#row_txt[@]}" -gt "$n0" ] && owed=1
         fi
         continue ;;

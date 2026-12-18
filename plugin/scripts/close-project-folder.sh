@@ -76,8 +76,8 @@
 # deleted: /close-project stages the whole project path afterwards, and the pruned
 # deletions ride along with the `status: done` roll-up in one commit.
 #
-# Deterministic, no network, no `jq`, no `python3` — bash + awk, like every other script
-# under `scripts/`, so it ships into every instance unchanged.
+# Deterministic, no `jq`, no `python3` — bash + awk, like every other script under `scripts/`,
+# so it ships into every instance unchanged. Its one network read is the open-PR pre-flight.
 #
 # Verified by tests/close-project-folder.test.sh.
 set -euo pipefail
@@ -225,6 +225,24 @@ fi
   echo "close-project-folder: no $PROJ/project.md — nothing to close." >&2
   exit 2
 }
+
+# ---------------------------------------------------------------- open PRs
+# Every PR project.md, design.md or a task links, frontmatter or body: one pr-states.sh read, before
+# either outcome. An OPEN one refuses (1) and is named; a state it cannot read refuses (2).
+DOC_PRS="$(cat "$PROJ/project.md" "$PROJ/design.md" "$PROJ"/tasks/*.md 2>/dev/null |
+  grep -oE 'https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/pull/[0-9]+' | sort -u || true)"
+if [[ -n "$DOC_PRS" ]]; then
+  PR_ROWS="$(bash "$(dirname "${BASH_SOURCE[0]:-$0}")/pr-states.sh" $DOC_PRS 2>/dev/null)" || {
+    echo "close-project-folder: refusing to close $SLUG — the state of the PRs its documents link cannot be read; nothing written." >&2
+    exit 2; }
+  OPEN_PRS="$(awk '$2 == "OPEN" { print $1 }' <<<"$PR_ROWS")"
+  if [[ -n "$OPEN_PRS" ]]; then
+    while IFS= read -r u; do
+      echo "close-project-folder: refusing to close $SLUG — $u is still OPEN (linked from $(grep -lF -- "$u" "$PROJ/project.md" "$PROJ/design.md" "$PROJ"/tasks/*.md 2>/dev/null | tr '\n' ' ' | sed 's/ $//')); merge or close it first. Nothing written." >&2
+    done <<<"$OPEN_PRS"
+    exit 1
+  fi
+fi
 
 # ---------------------------------------------------------------- frontmatter
 # Same contract as validate-bundle.sh and write-snapshot.sh: read only the block
