@@ -105,6 +105,7 @@ COPY_MARKERS=(
   'verify_checkout'
   'for f in "${files[@]}"'
   'tests/plugin-manifest.test.sh'
+  "grep -q '^  SKIP  '"
 )
 inline_copy() { # <text> — echoes the markers it found
   local text="$1" m
@@ -121,23 +122,27 @@ assert "…and that check really discriminates (a workflow with an inline copy f
   "$([ -n "$(inline_copy "$(printf '%s\n' "$WF_TEXT" 'run: verify_checkout')")" ] && echo 0 || echo 1)"
 
 echo "== the suite is sharded by tests/run.sh, and \"$CHECK_NAME\" is the one verdict over the shards =="
-# gate_job <code> — 0 when one job carries the check name, always(), the need and the gate
+# gate_job <code> — 0 when one job carries the check name, always(), the needs and the gate
 gate_job() {
   awk -v name="$CHECK_NAME" '
-    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (n && a && d && r && g) found=1; n=0; a=0; d=0; r=0; g=0 }
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (n && a && d && r && k && g) found=1; n=0; a=0; d=0; r=0; k=0; g=0 }
     $0 ~ "^    name: " name "$"                              { n=1 }
     /^    if: always\(\)[[:space:]]*$/                       { a=1 }
-    /^    needs: shard[[:space:]]*$/                         { d=1 }
+    /^    needs: \[shard, kit-select, kit\][[:space:]]*$/     { d=1 }
     /SHARD_RESULT: \$\{\{ needs\.shard\.result \}\}/         { r=1 }
+    /KIT_RESULT: \$\{\{ needs\.kit\.result \}\}/             { k++ }
+    /KIT_SELECTED: \$\{\{ needs\.kit-select\.outputs\.kit \}\}/ { k++ }
     /tests\/run\.sh --gate([[:space:]]|$)/                   { g=1 }
-    END { if (n && a && d && r && g) found=1; exit(found ? 0 : 1) }' <<<"$1"
+    END { if (n && a && d && r && k == 2 && g) found=1; exit(found ? 0 : 1) }' <<<"$1"
 }
-assert "\"$CHECK_NAME\" runs always(), needs the shards and gives their result to run.sh --gate" \
+assert "\"$CHECK_NAME\" runs always(), needs the shards and the kit job and gives both results to run.sh --gate" \
   "$(gate_job "$(wf_code)" && echo 0 || echo 1)"
 assert "…and a skipped-on-failure aggregator (no always()) FAILS that check" \
   "$(gate_job "$(wf_code | grep -v 'if: always()')" && echo 1 || echo 0)"
 assert "…and so does one that never reads the shards' result" \
   "$(gate_job "$(wf_code | grep -v 'needs.shard.result')" && echo 1 || echo 0)"
+assert "…and so does one that never reads the kit job's result" \
+  "$(gate_job "$(wf_code | grep -v 'needs.kit.result')" && echo 1 || echo 0)"
 assert "the suite runs once per runner: exactly one tests/run.sh --ci call" \
   "$([ "$(grep -cF 'tests/run.sh --ci' <<<"$(wf_code)")" -eq 1 ] && echo 0 || echo 1)"
 # shard_counts <code> — "<matrix entries> <N of --shard I/N> <outputs>"
@@ -236,25 +241,44 @@ if [[ -f "$DEEP_WF" ]]; then
       /tests\/run\.sh --deep([[:space:]]|$)/ { d=1 }
       END { if (r && s && d) bad=1; exit(bad ? 1 : 0) }' <<<"$DEEP_CODE" && echo 0 || echo 1)"
 
-  # The mods' kit tests run only where a `claude` CLI is installed: the nightly job that
-  # installs one runs tests/mods.test.sh, fails on any SKIP line and requires the
-  # `claude plugin test passes` PASS row, all in that one job.
-  mods_kit_job() { # <code> — 0 when one job installs the CLI, runs mods.test.sh and fails on SKIP and a missing PASS row
+  # The nightly job that installs a `claude` CLI runs the mods' kit tests through
+  # tests/run.sh --kit, whose SKIP and PASS-row verdict tests/test-runner.test.sh pins.
+  mods_kit_job() { # <code> — 0 when one job installs the CLI and runs tests/run.sh --kit
     awk '
-      /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (i && m && k && p) found=1; i=0; m=0; k=0; p=0 }
+      /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { if (i && k) found=1; i=0; k=0 }
       /claude\.ai\/install\.sh/ { i=1 }
-      /bash tests\/mods\.test\.sh/ { m=1 }
-      /grep -q .\^  SKIP  . / { k=1 }
-      /grep -q .\^  PASS  claude plugin test passes / { p=1 }
-      END { if (i && m && k && p) found=1; exit(found ? 0 : 1) }' <<<"$1"
+      /tests\/run\.sh --kit[[:space:]]*$/ { k=1 }
+      END { if (i && k) found=1; exit(found ? 0 : 1) }' <<<"$1"
   }
-  assert "a tests-deep.yml job installs the claude CLI and runs tests/mods.test.sh, failing on a SKIP line and a missing 'claude plugin test passes' PASS row" \
+  assert "a tests-deep.yml job installs the claude CLI and runs tests/run.sh --kit" \
     "$(mods_kit_job "$DEEP_CODE" && echo 0 || echo 1)"
-  assert "…and a tests-deep.yml whose step no longer fails on a SKIP line FAILS it" \
-    "$(mods_kit_job "$(grep -v "SKIP  '" <<<"$DEEP_CODE")" && echo 1 || echo 0)"
-  assert "…and a tests-deep.yml without the mods step FAILS it" \
-    "$(mods_kit_job "$(grep -v 'mods\.test\.sh' <<<"$DEEP_CODE")" && echo 1 || echo 0)"
+  assert "…and a tests-deep.yml without the kit step FAILS it" \
+    "$(mods_kit_job "$(grep -v 'run\.sh --kit' <<<"$DEEP_CODE")" && echo 1 || echo 0)"
 fi
+
+echo "== a PR touching plugin/hooks/ runs the mods' kit tests on the required path (loopd-core/task-100) =="
+# kit_jobs <code> — 0 when one job asks run.sh --kit-select and outputs `kit`, and another
+# needs it, runs only on kit == 'yes', installs the CLI and runs run.sh --kit.
+kit_jobs() {
+  awk '
+    function close_job() { if (s && o) sel=1; if (i && k && n && w) run=1; s=0; o=0; i=0; k=0; n=0; w=0 }
+    /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { close_job() }
+    /tests\/run\.sh --kit-select([[:space:]]|$)/ { s=1 }
+    /^      kit: \$\{\{ steps\.select\.outputs\.kit \}\}/ { o=1 }
+    /claude\.ai\/install\.sh/ { i=1 }
+    /tests\/run\.sh --kit[[:space:]]*$/ { k=1 }
+    /^    needs: kit-select[[:space:]]*$/ { n=1 }
+    /^    if: needs\.kit-select\.outputs\.kit == .yes.[[:space:]]*$/ { w=1 }
+    END { close_job(); exit((sel && run) ? 0 : 1) }' <<<"$1"
+}
+assert "tests.yml selects with run.sh --kit-select and runs run.sh --kit with the CLI when it says yes" \
+  "$(kit_jobs "$(wf_code)" && echo 0 || echo 1)"
+assert "…and a kit job that runs on every PR (no selection) FAILS it" \
+  "$(kit_jobs "$(wf_code | grep -v "if: needs.kit-select")" && echo 1 || echo 0)"
+assert "…and so does one that never installs the CLI" \
+  "$(kit_jobs "$(wf_code | grep -v 'install\.sh')" && echo 1 || echo 0)"
+assert "…and so does one that never runs the kit tests" \
+  "$(kit_jobs "$(wf_code | grep -vE 'run\.sh --kit[[:space:]]*$')" && echo 1 || echo 0)"
 
 echo "== the check name is declared as a required check, verbatim, on both sides =="
 # CHECK_NAME above is the pin; both the workflow and the declared-checks file are

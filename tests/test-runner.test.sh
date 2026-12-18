@@ -59,7 +59,7 @@ export GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 
 # The fixture's harness set is read out of the runner, so a name added to the core
 # cannot leave the fixture behind.
-core_names="$(grep -oE 'tests/[A-Za-z0-9_-]+\.test\.sh' "$RUNNER" | sort -u)"
+core_names="$(awk '/^CORE=\(/ { f = 1; next } f && /^\)/ { f = 0 } f' "$RUNNER" | grep -oE 'tests/[A-Za-z0-9_-]+\.test\.sh' | sort -u)"
 core_count="$(printf '%s\n' "$core_names" | grep -c . )"
 assert "the fixture's core set was read out of the runner" \
   "$([ "$core_count" -ge 5 ] && echo 0 || echo 1)"
@@ -479,7 +479,8 @@ assert "the checked-in weights cut six shards within 1.3x of the mean (max $RMAX
   "$([ "$RSUM" -gt 0 ] && [ $((RMAX * 6 * 10)) -le $((RSUM * 13)) ] && echo 0 || echo 1)"
 
 echo "== --gate: one verdict over the shards — every one succeeded, nothing left unrun =="
-gate() { ( cd "$A/work" && SHARD_RESULT="$1" SHARD_REPORTS="$2" SUITE_BUDGET_S="${3:-2000}" bash tests/run.sh --gate 2>&1 ); }
+gate() { ( cd "$A/work" && SHARD_RESULT="$1" SHARD_REPORTS="$2" SUITE_BUDGET_S="${3:-2000}" \
+           KIT_SELECTED="${4-no}" KIT_RESULT="${5-skipped}" bash tests/run.sh --gate 2>&1 ); }
 REPORTS="$(sed 's/^shard_[0-9]*=//' "$SH" | tr '\n' ';')"
 G_OK="$(gate success "$REPORTS")"; G_RC=$?
 assert "three green shards that ran the whole selection pass"  "$([ "$G_RC" -eq 0 ] && [ "$(has "$G_OK" 'ok: every shard succeeded')" = 0 ] && echo 0 || echo 1)"
@@ -502,6 +503,30 @@ G_OUT="$(gate success '1/2 1 2 3 0;2/2 1 2 3 0' 5)"; G_RC=$?
 assert "…a warning, never a failure"                           "$([ "$G_RC" -eq 0 ] && echo 0 || echo 1)"
 assert "…and silent at the budget"                             "$(lacks "$(gate success '1/2 1 2 3 0;2/2 1 2 3 0' 6)" 'over the budget')"
 assert "…and a selection is never judged"                      "$(lacks "$(gate success '1/2 1 2 3 1;2/2 1 2 3 1' 5)" 'over the budget')"
+
+echo "== the kit job: a plugin/hooks/ diff selects it, and the gate reads its result (loopd-core/task-100) =="
+G_OUT="$(gate success "$REPORTS" 2000 yes success)"; G_RC=$?
+assert "a selected kit job that succeeded passes the gate"      "$([ "$G_RC" -eq 0 ] && [ "$(has "$G_OUT" 'kit tests: yes/success')" = 0 ] && echo 0 || echo 1)"
+for kr in yes/failure yes/cancelled yes/skipped yes/ no/success no/failure /skipped /; do
+  G_OUT="$(gate success "$REPORTS" 2000 "${kr%/*}" "${kr#*/}")"; G_RC=$?
+  assert "…a kit job '$kr' (selected/result) does not"          "$([ "$G_RC" -eq 1 ] && [ "$(lacks "$G_OUT" 'ok:')" = 0 ] && echo 0 || echo 1)"
+done
+kit_select() { ( cd "$1" && : > "$1.kit" && GITHUB_EVENT_NAME="$2" GITHUB_BASE_REF=main GITHUB_OUTPUT="$1.kit" \
+                 bash tests/run.sh --kit-select >/dev/null 2>&1; cat "$1.kit" ) ; }  # <workdir> <event>
+K="$TMP/k"; mkdir -p "$K"; build "$K"; mkdir -p "$K/work/plugin/hooks"
+commit_on_branch "$K/work" plugin/hooks/register.ts
+assert "a PR diff under plugin/hooks/ selects the kit job"       "$([ "$(kit_select "$K/work" pull_request)" = kit=yes ] && echo 0 || echo 1)"
+assert "…a PR diff touching no plugin/hooks/ path does not"     "$([ "$(kit_select "$A/work" pull_request)" = kit=no ] && echo 0 || echo 1)"
+assert "…nor does a README.md-only diff"                         "$([ "$(kit_select "$G/work" pull_request)" = kit=no ] && echo 0 || echo 1)"
+assert "…a push always selects it"                              "$([ "$(kit_select "$A/work" push)" = kit=yes ] && echo 0 || echo 1)"
+# A stand-in tests/mods.test.sh: the verdict --kit gives each shape of its output.
+kit_run() { printf '#!/usr/bin/env bash\n%s\n' "$1" > "$K/work/tests/mods.test.sh"
+            ( cd "$K/work" && bash tests/run.sh --kit >/dev/null 2>&1 ); echo $? ; }
+ROW='  PASS  claude plugin test passes                                          (0)'
+assert "--kit passes a run with the PASS row and no SKIP"       "$(kit_run "echo '$ROW'; echo pass=1 fail=0")"
+assert "…fails a run where one kit test failed"                 "$([ "$(kit_run "echo '  FAIL  claude plugin test passes  got 1, want 0'; echo pass=0 fail=1; exit 1")" = 1 ] && echo 0 || echo 1)"
+assert "…fails a SKIP line even beside the PASS row"            "$([ "$(kit_run "echo '$ROW'; echo '  SKIP  no claude CLI'; echo pass=1 fail=0")" = 1 ] && echo 0 || echo 1)"
+assert "…and fails a green run with no PASS row"                "$([ "$(kit_run "echo pass=1 fail=0")" = 1 ] && echo 0 || echo 1)"
 
 echo "== the checkout is re-verified after EVERY harness, not once at the start =="
 W="$TMP/w"; mkdir -p "$W"; build "$W"

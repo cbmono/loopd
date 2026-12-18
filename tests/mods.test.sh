@@ -12,7 +12,8 @@
 # CLI exists; and on what `claude plugin validate` reads out of the module, where the CLI is
 # present — the vendor's analysis can see a call routed through a helper that a grep cannot.
 # Where the CLI is absent that half is a SKIP by name, never a pass. `claude plugin test`
-# runs the mods' own kit tests (plugin/hooks/tests/) the same way.
+# runs the mods' own kit tests (plugin/hooks/tests/) the same way; `tests/run.sh --kit` is
+# this file with the CLI installed, a required job on any PR touching plugin/hooks/.
 #
 # THE ONE WIDENING, AND ITS SHAPE (2026-10-08, the pane; 2026-10-09, the signal). The third
 # prohibition used to be every way out of the process — `$.process`, `$.http`, `$.fs`, `$.env`
@@ -237,6 +238,10 @@ if [ -n "$CLI" ]; then
   ok "claude plugin test passes"               "$trc" 0
   [ "$trc" -eq 0 ] || printf '%s\n' "$tout" | sed 's/^/        | /'
   ok "…and ran at least one test"              "$(grep -cE '^ *[1-9][0-9]* pass' <<<"$tout")" 1
+  for kt in "$PLUGIN"/hooks/tests/*.test.ts; do
+    kt="hooks/tests/${kt##*/}"
+    ok "…and ran $kt"                          "$(grep -cxF "$kt:" <<<"$tout")" 1
+  done
 else
   echo "  SKIP  claude plugin validate --strict and claude plugin test not run — no claude CLI on this machine (AB_CLAUDE_REAL is empty); the source reads above still hold"
 fi
