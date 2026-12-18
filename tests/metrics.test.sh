@@ -586,6 +586,8 @@ echo "== the board switch =="
 O="$TMP/off"; mkdir -p "$O/.loopd"; cp "$B/.loopd/log.md" "$O/.loopd/"; echo '{"board": false}' > "$O/instance.config.json"
 echo '{}' > "$O/.loopd/SNAPSHOT.json"; bash "$M" "$O"
 ok "board: false writes nothing" "$([ -e "$O/.loopd/METRICS.json" ] && echo written || echo none)" none
+printf '{ "board":\n false, \n' > "$O/instance.config.json"; bash "$M" "$O"; rc=$?
+ok "a config that does not parse but says board false: off, exit 0, nothing written" "$rc|$([ -e "$O/.loopd/METRICS.json" ] && echo written || echo none)" "0|none"
 echo '{}' > "$O/instance.config.json"; rm "$O/.loopd/SNAPSHOT.json"; bash "$M" "$O"
 ok "no SNAPSHOT.json writes nothing" "$([ -e "$O/.loopd/METRICS.json" ] && echo written || echo none)" none
 ok "step 8 runs it beside write-snapshot.sh" "$(grep -c 'scripts/metrics\.sh \.' "$REPO/plugin/tick-steps/step-8-render.md")" 1
@@ -709,7 +711,7 @@ ok "one firing rule prints only that one" "$(sugg "$out")" \
   '1. Lengthen the `/loopd:dispatch` gap, or stop the loop between batches: half or more of the ticks found nothing to do. `idle_tick_spend.idle_share` = 83% (rule 1: ≥ 0.5)'
 ok "the report is fresh after a full tick" "$(has "$out" '**Stale:**')" 0
 
-V="$TMP/variant"; mkdir -p "$V/.loopd"; echo '{}' > "$V/instance.config.json"; cp "$B/.loopd/log.md" "$V/.loopd/"
+V="$TMP/variant"; mkdir -p "$V/.loopd"; echo '{}' > "$V/instance.config.json"; echo '{}' > "$V/.loopd/SNAPSHOT.json"; cp "$B/.loopd/log.md" "$V/.loopd/"
 variant() { jq "$1" "$TMP/report-before.json" > "$V/.loopd/METRICS.json"; }
 variant '.idle_tick_spend.idle_share = 0.9 | .delegation.share_role_agents = 0.25 | .tokens.merged_prs.fix_rounds_per_pr = 1
   | .blocked_by_cause.causes.owner.tasks = 6 | .time.mean_queued_hours = 48 | .tokens.stale = true'
@@ -763,6 +765,10 @@ echo '{"board": false}' > "$V/instance.config.json"
 out="$(rep "$V")"; rc=$?
 ok "board false: metrics off, exit 0" "$rc" 0
 ok "…naming the on switch" "$(has "$out" 'Metrics are off: "board": false in instance.config.json')" 1
+echo '{}' > "$V/instance.config.json"; rm "$V/.loopd/SNAPSHOT.json"; out="$(rep "$V")"; rc=$?
+ok "no SNAPSHOT.json with a METRICS.json left behind: off, exit 0, no figures" \
+  "$rc$(has "$out" 'Metrics are off: no .loopd/SNAPSHOT.json')$(has "$out" '## ')" 010
+echo '{}' > "$V/.loopd/SNAPSHOT.json"
 echo '{}' > "$V/instance.config.json"; rm "$V/.loopd/METRICS.json"
 echo '{}' > "$V/.loopd/SNAPSHOT.json"; out="$(rep "$V")"; rc=$?
 ok "absent METRICS.json, board on: not computed yet, exit 0" "$rc$(has "$out" 'Metrics are not computed yet: no .loopd/METRICS.json. The next session turn on this bundle computes them')$(has "$out" 'Metrics are off')" 010
@@ -775,7 +781,8 @@ ok "…and failed: the exit code, the next full tick" \
   "$(has "$out" 'the run for the newest full tick failed (exit 2). It is not retried on a session turn; the next full tick computes them.')$(has "$out" 'next session turn on this bundle computes')" 10
 rm -r "$V/.loopd/.metrics-run"
 rm "$V/.loopd/SNAPSHOT.json"; out="$(rep "$V")"; rc=$?
-ok "…and with no SNAPSHOT.json: metrics off, exit 0" "$rc$(has "$out" 'Metrics are off: no .loopd/SNAPSHOT.json. They follow the board switch, "board"')" 01
+ok "…and with no SNAPSHOT.json: metrics off, exit 0" "$rc$(has "$out" 'Metrics are off: no .loopd/SNAPSHOT.json. They follow the board switch: that file present turns them on.')" 01
+echo '{}' > "$V/.loopd/SNAPSHOT.json"
 named() { # <label> <want-substring> — exit 4 with a named error
   out="$(rep "$V")"; ok "$1: exit 4" "$?" 4; ok "…named" "$(has "$out" "metrics-report: .loopd/METRICS.json $2")" 1; }
 : > "$V/.loopd/METRICS.json"; named "a zero-byte file" "is empty"

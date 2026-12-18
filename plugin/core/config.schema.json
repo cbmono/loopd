@@ -60,7 +60,7 @@
     "awaiting": {"type": ["boolean"], "absent": true, "file": "tracked",
       "doc": {"absent": "**on** — `.loopd/AWAITING.md` is created on any stamp that finds it missing"}},
     "board": {"type": ["boolean"], "absent": true, "file": "tracked",
-      "doc": {"absent": "**on** — `SNAPSHOT.json` is seeded and each tick renders `.loopd/.board-live/board.html`, which `/loopd:board serve` serves", "note": "one bundle, one answer"}},
+      "doc": {"absent": "**a leftover** — the switch is `SNAPSHOT.json`'s presence, seeded on a clone's first stamp; `false` is off until a stamp deletes the file, `true` does nothing", "note": "one bundle, one answer"}},
     "boardServe": {"type": ["boolean"], "absent": true, "file": "tracked",
       "doc": {"absent": "**on** — each session starts the local board server"}},
     "boardInstances": {"type": ["array"], "absent": null, "file": "local", "seeded": false,

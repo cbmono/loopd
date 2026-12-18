@@ -240,6 +240,15 @@ ok "an unpaired close alone starts none" "$(starts)" 1
 BO="$TMP/metricsoff"; mk "$BO"; printf '{ "org": "acme", "board": false }\n' > "$BO/instance.config.json"; fire "$BO"
 ok "board off starts none" "$(starts)" 1
 ok "…and writes no run directory" "$([ -e "$BO/$AB_METRICS_RUN" ] && echo written || echo none)" none
+BP="$TMP/presenceoff"; mk "$BP"; rm "$BP/$AB_SNAPSHOT"; fire "$BP"
+ok "no SNAPSHOT.json (the board switch off) starts none: the entry gate stops it" "$(starts)" 1
+ok "…and writes no run directory" "$([ -e "$BP/$AB_METRICS_RUN" ] && echo written || echo none)" none
+BU="$TMP/unparseable"; mk "$BU"; printf '{ "org": \n' > "$BU/instance.config.json"; fire "$BU"
+ok "a config that does not parse starts none" "$(starts)" 1
+ok "…and records no attempt, so a fixed config is retried" "$([ -e "$BU/$AB_METRICS_RUN/attempt" ] && echo recorded || echo none)" none
+cp "$STARTS" "$TMP/starts.before"; printf '{ "org": "acme" }\n' > "$BU/instance.config.json"; fire "$BU"
+ok "…which it is, on the next fire" "$(starts)" 2
+cp "$TMP/starts.before" "$STARTS"
 LK="$TMP/linked"; mk "$LK"; mkdir -p "$TMP/outside/lock"; touch -t 202001010000 "$TMP/outside/lock"
 ln -s "$TMP/outside" "$LK/$AB_METRICS_RUN"; fire "$LK"
 ok "a symlinked run directory starts none and touches nothing behind it" "$(starts):$(ls -A "$TMP/outside" | tr '\n' ' ')" "1:lock "

@@ -137,7 +137,7 @@ assert "hooks.json registers it at SessionStart" \
   "$(grep -q 'session-banner.sh' <<<"$(awk '/"SessionStart"/,0' "$SETTINGS")" && echo 0 || echo 1)"
 
 echo "== a non-bridge project that inherits the hook: silent, exit 0 =="
-mkdir -p "$INST" "$INST/$AB_DIR"
+mkdir -p "$INST" "$INST/$AB_DIR"; echo '{}' > "$INST/$AB_SNAPSHOT"
 run
 assert "no instance.config.json at all: exit 0"  "$(eq "$RC" 0)"
 assert "…and prints NOTHING, not even an identity line" "$([ -z "$OUT" ] && echo 0 || echo 1)"

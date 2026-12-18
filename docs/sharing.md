@@ -135,7 +135,7 @@ this instance alone.
 | `reposRoot` | either | required for dispatch | Yes |
 | `worktreeRoot` | either | `<reposRoot>/_wt` | Yes |
 | `boardInstances` | either | the board is just this instance | Yes |
-| `board` | tracked `instance.config.json` | on: the snapshot is seeded and each tick renders the local page | **No** — one instance, one answer |
+| `board` | tracked `instance.config.json` | a leftover: `SNAPSHOT.json` presence is the switch, seeded on a clone's first stamp; `false` is off until a stamp deletes the file | **No** — one instance, one answer |
 | `boardPort` | `instance.config.local.json` **only** | derived from the bundle path, in the 4xxxx band | Per machine — a port is a property of a laptop, and two clones on one machine must not derive the same one |
 
 **No board artifact is shared any more, and that is the point.** The tracked `/board.html`
@@ -201,9 +201,11 @@ The second clone is **not a first stamp** (`instance.config.json` arrives tracke
 no longer costs it the queue: `/loopd:init` creates `AWAITING.md` on any stamp where it is
 missing, unless `awaiting` is `false` — see [conventions.md invariant 3](conventions.md#3-awaitingmd-is-loopds-only-status-artifact-and-awaiting-in-config-is-its-switch).
 
-`SNAPSHOT.json` follows the same rule: the installer seeds it on any stamp where it is
-missing, unless `board` is `false`. The board's off switch is that
-key, not the file's absence.
+`SNAPSHOT.json` does not: its presence is the board's switch, so the installer seeds it on
+a clone's first stamp only, keyed on the gitignored per-clone marker `.loopd/.clone-stamped`.
+A fresh clone comes up on; a clone whose human deleted the file stays off. A leftover
+`board: false` in the tracked config turns every clone off: each clone's next stamp deletes
+its own `SNAPSHOT.json`.
 
 Two rules survive the per-machine override and are checked against the *effective*
 values: `worktreeRoot` must never sit inside the synced `reposRoot`, and `reposRoot` must

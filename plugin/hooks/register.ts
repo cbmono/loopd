@@ -641,11 +641,17 @@ async function requestState($: any, root: string, generated: string): Promise<st
   const failed = /^exit (\d{1,3}) request (\S+)/.exec(await readMoved($, root + '/' + METRICS_FAILED))
   return failed && failed[2] === asked ? failed[1] ?? 'computing' : 'computing'
 }
+// The board switch, twin of scripts/lib/board-switch.sh: SNAPSHOT.json present, and no leftover
+// `"board": false` (matched as text, so a config that does not parse still says off).
+async function boardSwitch($: any, root: string): Promise<'on' | 'no-snapshot' | 'key-false'> {
+  if (/"board"\s{0,}:\s{0,}false/.test(await readMoved($, root + '/' + CONFIG))) return 'key-false'
+  return (await exists($, root + '/' + SNAPSHOT)) ? 'on' : 'no-snapshot'
+}
+function metricsOff(sw: 'no-snapshot' | 'key-false'): string {
+  if (sw === 'no-snapshot') return 'metrics OFF — no ' + SNAPSHOT + '. The board switch turns them on: `touch ' + SNAPSHOT + '` in the bundle root.'
+  return 'metrics OFF — `board` is false in ' + CONFIG + '. To turn them on, remove the key and `touch ' + SNAPSHOT + '`; /loopd:update deletes the file while the key is there.'
+}
 async function absentMetrics($: any, root: string): Promise<string> {
-  if (!(await exists($, root + '/' + SNAPSHOT))) return 'metrics OFF — no ' + SNAPSHOT + '. The board switch turns them on: that file present and `board` not false in ' + CONFIG + '.'
-  let cfg: Record<string, unknown> | null = null
-  try { cfg = obj(JSON.parse(await readMoved($, root + '/' + CONFIG))) } catch { cfg = null }
-  if (cfg && cfg.board === false) return 'metrics OFF — `board` is false in ' + CONFIG + '. Remove the key, or set it true, to turn them on.'
   const computing = 'computing… — this view redraws when ' + METRICS + ' lands.'
   if (await metricsLocked($, root)) return computing
   const request = await requestState($, root, '')
@@ -656,6 +662,12 @@ async function absentMetrics($: any, root: string): Promise<string> {
   return 'metrics not computed yet — the next session turn computes them.'
 }
 async function refreshMetrics($: any, root: string, force: boolean): Promise<void> {
+  const sw = await boardSwitch($, root)
+  if (sw !== 'on') {
+    if (metrics.state !== 'absent') reads += 1
+    metrics = { ...NO_METRICS, state: 'absent', detail: metricsOff(sw) }
+    return
+  }
   const path = root + '/' + METRICS
   let st: any = null
   try { st = await $.fs.stat(path) } catch { st = null }

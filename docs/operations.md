@@ -488,7 +488,7 @@ same body and publishes it as a **private artifact** at a URL that does not chan
 runs ([below](#opening-the-board-laptop-phone-published-live)).
 
 Each `/loopd:dispatch` tick refreshes the snapshot at the end of the tick, so on a looping
-instance you never run the writer by hand — and unless `board` is `false`, the same tick
+instance you never run the writer by hand — and while the board is on, the same tick
 re-renders the local page and reports its path ([below](#rendering-it-from-each-tick)).
 
 ### The server starts with the session
@@ -570,16 +570,24 @@ Details worth knowing before you pick one:
 7. **`--once` renders and exits**, which is the way to get a local standalone page
    without keeping anything running.
 
-**On by default, off by `board: false`.** (Changed 2026-08-23: it used to be opt-in by presence, with `rm` permanent. That inverted the common case — every instance stamped before the board existed silently stayed off it, and three of three real instances were in that state. The decision now lives in `board` in `instance.config.json`, where it is visible and survives a re-stamp. A `rm` still drops an instance off immediately, but the next stamp restores it unless config says otherwise. A snapshot is a LOCAL gitignored file — having one does not publish anything.)
+**On by default, off by deleting `SNAPSHOT.json`.** Its presence is the one switch, read
+through `plugin/scripts/lib/board-switch.sh` by the stamp, the tick, metrics, the session
+hook and the banner, and by its twin in the pane. A snapshot is a LOCAL gitignored file —
+having one does not publish anything.
 
-**Who creates the file, and who does not.** `/loopd:init` creates `SNAPSHOT.json` on
-**any** stamp where it is missing and `board` is not `false` — not the first stamp only,
-which is how `AWAITING.md` works and is the thing this paragraph used to say. The writer
-rewrites it just when it already exists and never creates it; `build-board.sh` leaves a
-snapshot-less instance off the page entirely, with no placeholder. So `rm SNAPSHOT.json`
-takes that instance off the board **until the next stamp**, and `board: false` is what
-keeps it off across stamps. An instance stamped **before** the board existed comes back on
-at its next stamp, with no `touch` needed.
+**Who creates the file, and who does not.** `/loopd:init` creates `SNAPSHOT.json` on a
+clone's **first** stamp only, keyed on the gitignored per-clone marker
+`.loopd/.clone-stamped` that every stamp writes — so a fresh clone comes up on, and a clone
+switched off stays off. The writer rewrites it just when it already exists and never
+creates it; `build-board.sh` leaves a snapshot-less instance off the page entirely, with no
+placeholder. So `rm SNAPSHOT.json` takes that instance off for good, and `touch` turns it
+back on. A clone stamped before the marker existed counts as fresh once.
+
+**A leftover `board: false`** is still honoured as off. The next stamp (`/loopd:update` or
+`/loopd:init`) converts it: it deletes `SNAPSHOT.json`, prints one line naming the deletion
+and the undo (delete the key, `touch` the file), and keeps the tracked key, so a second
+clone that pulls the config stays off too. Until then the pane draws its Projects view and
+only its metrics are off; after it, the whole pane is off.
 
 **Which instances appear is explicit, never a glob.**
 
@@ -802,7 +810,7 @@ SKIP without Chrome or node 22+) hold it.
 | `PRUNE_ACTIVE_MINUTES` | env | the recursive mtime veto in the worktree report |
 | `worktreeRoot` | `instance.config.json` | **`<reposRoot>/_wt`** |
 | `boardInstances` | `instance.config.json` | just this instance |
-| `board` | `instance.config.json` (tracked; read by `/loopd:init` **and** by each tick) | **on** — `SNAPSHOT.json` is seeded, each tick renders `.loopd/.board-live/board.html`, which `/loopd:board serve` serves; nothing is committed |
+| `board` | `instance.config.json` (tracked; a leftover — the switch is `SNAPSHOT.json`'s presence, read by `/loopd:init` **and** by each tick) | **on** — a clone's first stamp seeds `SNAPSHOT.json`, each tick renders `.loopd/.board-live/board.html`, which `/loopd:board serve` serves; nothing is committed. `false` is off until a stamp deletes the file; `true` does nothing |
 | `codegraphSkip` | `instance.config.json` | index every product repo |
 
 One hard rule holds regardless of `maxAgentsInFlight`: never two package installs against
@@ -1092,8 +1100,8 @@ and ends the pass on it.
   `boardInstances` absent or empty ⇒ just this instance.
 - **The board page is re-rendered by the tick to a local file** with
   `build-board.sh --standalone`, which resolves `AB_BOARD_DIR` itself (today
-  `.loopd/.board-live/board.html`), so never pass `--out`. `board: false` ⇒ no render and no
-  mention. **No tick commits a board page**: the tracked `/board.html` made the path
+  `.loopd/.board-live/board.html`), so never pass `--out`. The board off (no snapshot, or a leftover
+  `board: false`) ⇒ no render and no mention. **No tick commits a board page**: the tracked `/board.html` made the path
   contended on every tick. `/loopd:board serve` serves the local file.
 - **The `COST:` footer is one form, `agent-usage.sh fmt`**, which owns it; it carries no
   model name because the transcript's numbers carry none. `tokens` is fresh input + cache
@@ -2386,17 +2394,16 @@ that same file.
 
 Six properties, and the first is the one to remember:
 
-1. **`board` is the switch, and it is the same key the installer reads.** `board: false`
-   in the tracked `instance.config.json` ⇒ the tick renders nothing and says nothing;
-   absent or `true` ⇒ it renders and reports the path. `/loopd:init` reads that same key at
-   **stamp** time (`cfg_bool board true`) to decide whether `SNAPSHOT.json` is seeded at
-   all, so one key has two readers at the two ends of the lifecycle — deliberately not two
-   keys, and deliberately not the local override file, which the installer does not read.
-   (The off switch is a **config key**, not a deletable file under `plugin/` — which is
+1. **`SNAPSHOT.json` present is the switch, and the installer reads the same one.** No
+   snapshot, or a leftover `board: false` in the tracked `instance.config.json`, ⇒ the tick
+   renders nothing and says nothing; otherwise it renders and reports the path. Every
+   reader asks `plugin/scripts/lib/board-switch.sh`, never the local override file.
+   (The switch is a gitignored file in the bundle, never one under `plugin/` — which is
    the caveat
    [conventions.md invariant 4](conventions.md#4-a-capability-some-deployments-must-not-have-should-be-one-deletable-file)
-   ends on: machinery is re-linked unconditionally, so a file-shaped switch gets switched
-   back on by the next `/loopd:init`.)
+   ends on: machinery is re-linked unconditionally, so a switch there gets switched back on
+   by the next `/loopd:init`. A stamp recreates `SNAPSHOT.json` on a clone's first stamp
+   only, so deleting it stays off.)
 2. **The path is the one the watcher and the server already use.** `.loopd/.board-live/board.html`
    is `watch-board.sh`'s default output, what `board-serve.sh` serves, and gitignored by
    `/loopd:init`, so the tick, the watcher and the server keep **one** board rather than
@@ -2475,11 +2482,11 @@ at, and nothing out of a task document.
 **Three states, three distinguishable outputs**, because two of them used to print the
 same nothing:
 
-| `board` | `.board-live/board.html` | the banner says |
+| the board switch | `.board-live/board.html` | the banner says |
 |---|---|---|
-| `true` (or absent) | present, or a server up | two rows: the served URL and `Run … --help` when a server answers; else the `file://` link and a `Run` row naming why nothing serves |
-| `true` (or absent) | **absent** | enabled, but never rendered — and that a `/loopd:dispatch` tick or `scripts/build-board.sh` renders one |
-| `false` | either | **nothing**, in silence |
+| on | present, or a server up | two rows: the served URL and `Run … --help` when a server answers; else the `file://` link and a `Run` row naming why nothing serves |
+| on | **absent** | enabled, but never rendered — and that a `/loopd:dispatch` tick or `scripts/build-board.sh` renders one |
+| off (no `SNAPSHOT.json`, or a leftover `board: false`) | either | **nothing**, in silence |
 
 The middle row was silence until ai-bridge-v5/task-023, and on a real instance the owner
 read that silence as the Board line having been dropped in a merge; nobody looking at the
@@ -2552,4 +2559,4 @@ share of the artifact — a list you granted by hand.
 
 **A bundle that still tracks `board.html`:** the next `/loopd:init` prints `drop  board.html —
 removed and STAGED; commit it`, and the page lives under `.loopd/.board-live/` from then on.
-`board: false` means it is never rendered at all.
+With the board off it is never rendered at all.

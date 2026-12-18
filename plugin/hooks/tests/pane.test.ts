@@ -1189,9 +1189,11 @@ const METRICS_LINES: [string, unknown, RegExp][] = [
 // METRICS.json absent: [name, snapshot, config, lock age in ms or null, failure marker or null, the one line]
 const NOT_COMPUTED = /^metrics not computed yet — the next session turn computes them\.$/
 const ABSENT: [string, unknown | null, string, number | null, string | null, RegExp][] = [
-  ['no SNAPSHOT.json is OFF', null, '{}', null, null, /^metrics OFF — no \.loopd\/SNAPSHOT\.json\. The board switch turns them on: that file present and `board` not false in instance\.config\.json\.$/],
+  ['no SNAPSHOT.json is OFF', null, '{}', null, null, /^metrics OFF — no \.loopd\/SNAPSHOT\.json\. The board switch turns them on: `touch \.loopd\/SNAPSHOT\.json` in the bundle root\.$/],
   ['no SNAPSHOT.json is OFF, lock or not', null, '{}', 1000, null, /^metrics OFF — no \.loopd\/SNAPSHOT\.json\./],
-  ['board false is OFF', SNAP, '{"board": false}', 1000, 'exit 2 close none\n', /^metrics OFF — `board` is false in instance\.config\.json\. Remove the key, or set it true, to turn them on\.$/],
+  ['board false is OFF', SNAP, '{"board": false}', 1000, 'exit 2 close none\n', /^metrics OFF — `board` is false in instance\.config\.json\. To turn them on, remove the key and `touch \.loopd\/SNAPSHOT\.json`; \/loopd:update deletes the file while the key is there\.$/],
+  ['board false and no SNAPSHOT.json (the stamp converted it) names the key, not touch alone', null, '{"board": false}', null, null, /^metrics OFF — `board` is false/],
+  ['board false in a config that does not parse is OFF', SNAP, '{"board":\n false, ', null, null, /^metrics OFF — `board` is false/],
   ['board on, no run in flight is not computed yet', SNAP, '{"board": true}', null, null, NOT_COMPUTED],
   ['a config that does not parse is not OFF', SNAP, '{ broken', null, null, NOT_COMPUTED],
   ['a live lock is computing…', SNAP, '{}', 9 * 60000, 'exit 2 close none\n', /^computing… — this view redraws when \.loopd\/METRICS\.json lands\.$/],
@@ -1253,6 +1255,26 @@ test('METRICS ABSENT: a config read that fails is not cached; the next poll read
   expect((await metricsRows(ui))[0]).toMatch(/^metrics OFF — `board` is false/)
   await ui.unmount()
 })
+
+// A METRICS.json left on disk is never drawn while the switch is off: [name, snapshot, config]
+const OFF_WITH_FILE: [string, unknown | null, string, RegExp][] = [
+  ['no SNAPSHOT.json', null, '{}', /^metrics OFF — no \.loopd\/SNAPSHOT\.json\./],
+  ['board false', SNAP, '{"board": false}', /^metrics OFF — `board` is false/],
+]
+for (const [name, snapshot, config, want] of OFF_WITH_FILE) {
+  test('METRICS OFF WITH A FILE: ' + name + ' draws the one OFF line, never the figures', ONLY, async ($, on) => {
+    const w = metricsWorld(snapshot)
+    w.files.set(CONFIG, { text: config, mtimeMs: 2 })
+    stubs(on, w)
+    mock.clock(on, { now: GENERATED })
+    const ui = await showMetrics($, w)
+    const body = await metricsRows(ui)
+    expect(body).toHaveLength(1)
+    expect(body[0]).toMatch(want)
+    expect(metricsReads(w)).toBe(0)
+    await ui.unmount()
+  })
+}
 
 test('METRICS VIEW: a stale file under a live lock keeps its figures and draws computing… for the age, then the new file on the first poll after its mtime moves', ONLY, async ($, on) => {
   const w = metricsWorld()

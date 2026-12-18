@@ -12,6 +12,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 METRICS_VERSION=8
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/lib/tick-ledger.sh" || exit 2
+. "$HERE/lib/board-switch.sh" || exit 2
 
 die() { echo "metrics-report: $2" >&2; exit "$1"; }
 project=""; since=""
@@ -34,10 +35,14 @@ fi
 
 ab_is_bundle . && [ -d "$AB_DIR" ] || die 2 "run from a control-panel instance root (instance.config.json)"
 command -v jq >/dev/null 2>&1 || die 2 "jq not found — the metrics report needs jq"
-board="$(jq -r '.board == false' instance.config.json 2>/dev/null)" || die 2 "cannot parse instance.config.json"
+jq empty instance.config.json 2>/dev/null || die 2 "cannot parse instance.config.json"
 F="$AB_METRICS"
-if [ "$board" = true ]; then
-  echo "Metrics are off: \"board\": false in instance.config.json. Remove the key (or set it true) to turn them on; the next tick that changes something writes $F."
+if board_key_off .; then
+  echo "Metrics are off: \"board\": false in instance.config.json. /loopd:update turns it into an absent $AB_SNAPSHOT; to turn them on, remove the key and touch $AB_SNAPSHOT."
+  exit 0
+fi
+if ! board_on .; then
+  echo "Metrics are off: no $AB_SNAPSHOT. They follow the board switch: that file present turns them on."
   exit 0
 fi
 last="$(tick_ledger_last_full .)"
@@ -47,14 +52,12 @@ if [ ! -L "$AB_METRICS_RUN" ] && [ "$(cat "$AB_METRICS_RUN/attempt" 2>/dev/null)
   failed="$(sed -n 's/^exit \([0-9]\{1,3\}\) close .*/\1/p' "$AB_METRICS_RUN/failed" 2>/dev/null | head -n 1)"
 fi
 if [ ! -e "$F" ]; then
-  if [ -f "$AB_SNAPSHOT" ] && [ -n "$failed" ]; then
+  if [ -n "$failed" ]; then
     echo "Metrics are not computed: no $F, and the run for the newest full tick failed (exit $failed). It is not retried on a session turn; the next full tick computes them."
-  elif [ -f "$AB_SNAPSHOT" ] && [ -n "$tried" ]; then
+  elif [ -n "$tried" ]; then
     echo "Metrics are not computed: no $F, and the run for the newest full tick has already been made. The next full tick computes them."
-  elif [ -f "$AB_SNAPSHOT" ]; then
-    echo "Metrics are not computed yet: no $F. The next session turn on this bundle computes them, and so does the next tick that changes something."
   else
-    echo "Metrics are off: no $AB_SNAPSHOT. They follow the board switch, \"board\" in instance.config.json (on unless false), and need that file."
+    echo "Metrics are not computed yet: no $F. The next session turn on this bundle computes them, and so does the next tick that changes something."
   fi
   exit 0
 fi
