@@ -41,7 +41,8 @@
 # the hook's merge-permit.sh is what limits those merges to `yolo`.
 # Where `requiredReviewers` applies, `review-next.sh --clear` alone answers the review half: exit 1
 # until each login's latest APPROVED/CHANGES_REQUESTED is APPROVED at the head (never past its review),
-# and no other reviewer's clearance is asked, a vendor-owned check's included.
+# and no other reviewer's clearance is asked, a vendor-owned check's included. The receipt line names
+# those logins (`required-reviewers=`, `-` for none): merge-permit.sh re-reads their verdicts from the host.
 #
 # TWO SOURCES, IN ORDER
 #
@@ -114,6 +115,7 @@ plugin/data/banned-words.txt
 plugin/scripts/pr-verdict-clearance.sh
 plugin/scripts/review-rounds.sh
 plugin/scripts/review-next.sh
+plugin/scripts/lib/required-verdict.sh
 plugin/scripts/lib/thread-mark.jq
 plugin/scripts/step4-hold.sh
 plugin/scripts/stall-counter.sh
@@ -248,7 +250,7 @@ if [ -z "$checks_only" ]; then
     $0 in exact { print; next }
     { for (p in pre) if (index($0, p) == 1) { print; next } }' <(printf '%s\n' "$GATE_FILES") -)"
 fi
-gate_mark=()
+gate_mark=(); req_mark=()
 if [ -n "$gate_hit" ]; then
   gate_list="$(printf '%s' "$gate_hit" | tr '\n' ' ' | sed 's/ $//')"
   gate_paths=(); while IFS= read -r g; do gate_paths+=("$g"); done <<<"$gate_hit"
@@ -552,7 +554,9 @@ case "$nrc" in 0|1) ;; *)
   sed 's/^/        /' "$clearance_err" >&2
   exit 2 ;;
 esac
+req_mark=(--required-reviewers -)
 if [ "$nrc" -eq 0 ]; then
+  req_mark=(--required-reviewers "$(printf '%s\n' "$needed" | grep . | paste -sd, -)")
   if past_last 3; then :; else
     echo "refuse: PR $pr is not cleared by its required reviewers ($(printf '%s' "$needed" | tr '\n' ' ')):" >&2
     sed 's/^/        /' "$clearance_err" >&2
@@ -665,5 +669,5 @@ echo "ok: $count required check(s) pass, a review clears PR $pr, and its body ca
 
 # The clearance record the PreToolUse hook reads offline (ai-bridge-v3/task-044). Written
 # after the answer is decided, and silent on any failure: it cannot change that answer.
-"$RECEIPT" record required-checks.sh ${gate_mark[@]+"${gate_mark[@]}"} \
+"$RECEIPT" record required-checks.sh ${gate_mark[@]+"${gate_mark[@]}"} ${req_mark[@]+"${req_mark[@]}"} \
   --repo "$nwo" --pr "$pr_num" --head "$head_sha" >/dev/null 2>&1 || true

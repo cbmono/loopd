@@ -149,6 +149,7 @@ fresh; reviewed "Example-User-007[bot]" "$H" APPROVED ""
 add comments_json --rawfile b "$REPO/tests/fixtures/reviewer/rate-limit-refusal.pr30.md" '. + [{user:{login:"coderabbitai[bot]"}, body:$b, created_at:"2020-06-01T00:11:00Z"}]'
 ok "an App login, CodeRabbit rate limited: the gate exits 0" "$(gate)" 0
 ok "…and its review needs no checker table"         "$(receipt)" 0
+ok "…its pass line names the login merge-permit.sh re-reads" "$("$S/clearance-receipt.sh" required-reviewers --repo acme/widgets --pr 42 --head "$H")" "$U"
 ok "…and no review was requested"                   "$(grep -c 'pr comment' "$FIX/calls")" 0
 
 echo "== a blocking required review is an implementer round =="

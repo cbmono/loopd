@@ -8,7 +8,7 @@
 #
 # Exit: 0 permits, silently · 1 refuses, printing one line saying why · 2 usage, which
 # also refuses. Every unknown is a refusal — that is the whole design. Step 7 is the one
-# host read: each `requiredReviewers` login's pass at --head (review-next.sh --verdict).
+# host read: each `requiredReviewers` login's pass at --head (lib/required-verdict.sh).
 # Reasoning: ai-bridge-v3/task-044. Verified by tests/subagent-merge-yolo.test.sh.
 set -uo pipefail
 unset CDPATH
@@ -20,8 +20,7 @@ HOLD="$HERE/merge-hold.sh"
 DEPS="$HERE/dependent-prs.sh"
 OWNER="$HERE/owning-project.sh"
 GRANT="$HERE/gate-file-grant.sh"
-NEXT="$HERE/review-next.sh"
-REVIEWER="$HERE/resolve-reviewer.sh"
+VERDICT="$HERE/lib/required-verdict.sh"
 
 # The tick, and nothing else. `review-clearance.sh` exit 0 is precondition 2's first half
 # and the qa-reviewer earns one on nearly every reviewed PR, so without this a
@@ -135,32 +134,12 @@ deps_err="$("$DEPS" verify --bundle "$bundle" --repo "$repo" --pr "$pr" --head "
   || refuse "${deps_err:-no dependent-prs.sh line for $repo#$pr at $head}"
 
 # 7. Each `requiredReviewers` login passed at exactly this head, read from the host now
-# (AUTONOMY.md, "Merge under `yolo`", precondition 2). No receipt stands in for it.
-[ -x "$REVIEWER" ] && [ -x "$NEXT" ] || refuse "resolve-reviewer.sh or review-next.sh is missing, so no required reviewer can be read"
-# The live config and the committed one both count, so an uncommitted edit cannot drop a login.
-logins="$(bash "$REVIEWER" --instance "$bundle" --required "$repo" 2>/dev/null)"; rrc=$?
-case "$rrc" in 0|1) ;; *) refuse "whether a required reviewer applies to $repo is unreadable (resolve-reviewer.sh exit $rrc)" ;; esac
-committed=""
-command -v git >/dev/null 2>&1 || refuse "git is not installed, so the committed config cannot be read"
-if ! git -C "$bundle" rev-parse --git-dir >/dev/null 2>&1; then
-  d="$bundle"
-  while [ -n "$d" ] && [ "$d" != / ]; do
-    [ ! -e "$d/.git" ] && [ ! -L "$d/.git" ] || refuse "$d/.git is there and git cannot read it, so the committed config cannot be read"
-    d="$(dirname "$d")"
-  done
-else
-  git -C "$bundle" rev-parse --verify -q 'HEAD^{commit}' >/dev/null 2>&1 || refuse "the bundle has no readable HEAD, so its committed config cannot be read"
-  tracked="$(git -C "$bundle" ls-tree HEAD -- ./instance.config.json 2>/dev/null)" || refuse "the committed config of the bundle is unreadable"
-  [ -z "$tracked" ] || committed="$(git -C "$bundle" show HEAD:./instance.config.json 2>/dev/null)" \
-    || refuse "the committed config of the bundle is unreadable"
-fi
-if [ -n "$committed" ]; then
-  cdir="$(mktemp -d "${TMPDIR:-/tmp}/merge-permit.XXXXXX")" || refuse "the committed config cannot be read"
-  printf '%s\n' "$committed" > "$cdir/instance.config.json"
-  more="$(bash "$REVIEWER" --instance "$cdir" --required "$repo" 2>/dev/null)"; crc=$?; rm -rf "$cdir"
-  case "$crc" in 0) logins="$(printf '%s\n%s\n' "$logins" "$more" | grep . | LC_ALL=C sort -u)" ;; 1) ;;
-    *) refuse "whether the committed config requires a reviewer on $repo is unreadable (resolve-reviewer.sh exit $crc)" ;; esac
-fi
+# (AUTONOMY.md, "Merge under `yolo`", precondition 2). The logins are the ones the tick's
+# required-checks.sh pass at this head resolved; a pass naming none (an older line) refuses.
+# shellcheck source=lib/required-verdict.sh
+. "$VERDICT" 2>/dev/null || refuse "lib/required-verdict.sh is missing, so no required verdict can be judged"
+logins="$("$RECEIPT" required-reviewers --bundle "$bundle" --repo "$repo" --pr "$pr" --head "$head" 2>/dev/null)" \
+  || refuse "the required-checks.sh pass at $head names no required reviewers (an older receipt): re-run it"
 [ -n "$logins" ] || exit 0
 host_read() { # <api path> -> its pages; exit gh's, 137 past 10 s (SIGKILL: gh ignores SIGALRM)
   local f child dog rc=0
@@ -187,7 +166,7 @@ author="$(jq -r '.user.login // "" | ascii_downcase | sub("\\[bot\\]$"; "")' <<<
 revs="$(host_read "repos/$repo/pulls/$pr/reviews?per_page=100")" || unread "the reviews" $?
 for l in $logins; do
   [ "$l" != "$author" ] || refuse "required reviewer $l is the author of $repo#$pr, and an author never reviews its own PR; the owner merges"
-  v="$(printf '%s' "$revs" | bash "$NEXT" --verdict "$l" "$head" 2>/dev/null)" || refuse "the reviews of $repo#$pr are not review pages"
+  v="$(printf '%s' "$revs" | verdict_of "$l" "$head" 2>/dev/null)" || refuse "the reviews of $repo#$pr are not review pages"
   IFS=$'\t' read -r vs _ vc _ <<<"$v"
   case "$vs" in
     pass) ;;

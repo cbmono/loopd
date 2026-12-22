@@ -4,7 +4,7 @@
 # were checked against, so the PreToolUse hook can read them OFFLINE.
 #
 #   clearance-receipt.sh record <script> [--kind internal|external] [--fail [--at YYYY-MM-DDTHH:MM:SSZ]] --repo O/R --pr N --head SHA [--bundle DIR]
-#   clearance-receipt.sh record required-checks.sh --gate-files P[,P...] --repo O/R --pr N --head SHA [--bundle DIR]
+#   clearance-receipt.sh record required-checks.sh [--gate-files P[,P...]] --required-reviewers L[,L...]|- --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record pr-body-clearance.sh --criteria M [--map H.S] --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record review-next.sh --unreviewed last-round|qa-head|qa-zero|zero-zero --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record review-next.sh --verdict review:<id> --by <login> --repo O/R --pr N --head SHA [--bundle DIR]
@@ -13,7 +13,7 @@
 #   clearance-receipt.sh verify [--unreviewed] [--criteria] [--map H.S] --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh path   --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh gate-files --repo O/R --pr N --head SHA [--bundle DIR]
-#   clearance-receipt.sh verdicts --repo O/R --pr N --head SHA [--bundle DIR]
+#   clearance-receipt.sh verdicts|required-reviewers --repo O/R --pr N --head SHA [--bundle DIR]
 #
 # Exit: 0 recorded / complete / printed · 1 absent or incomplete · 2 usage, or no bundle.
 # `record` never fails a caller: outside a bundle it exits 0 having written nothing.
@@ -21,7 +21,8 @@
 # `verify --criteria` also needs the pr-body-clearance.sh pass to carry `criteria=0` (precondition 3).
 # `--map H.S`: that pass read the body as slice S against the task's `pr_criteria:` hash H (slice-map.sh).
 # `gate-files`: 0 printing the GATE_FILES paths the required-checks.sh pass at this head marks, one
-# per line, else 1. `verdicts`: 0 printing `verdict=review:<id> by=<login>` per required login that passed at this head, else 1.
+# per line, else 1. `required-reviewers`: 0 printing the logins the required-checks.sh pass names, one per
+# line (none for `-`), 1 where it names none (an older line). `verdicts`: 0 printing `verdict=review:<id> by=<login>` per required login that passed at this head, else 1.
 # Reasoning: ai-bridge-v3/task-044, loopd-papercuts/task-010, loopd-papercuts/task-005.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
@@ -35,15 +36,15 @@ CHECKER="pr-verdict-clearance.sh"
 KEEP_DAYS=14
 
 usage() {
-  sed -n '5,17p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '5,16p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
 mode="${1:-}"; [ $# -gt 0 ] && shift
-script=""; kind=""; result=pass; unrev=""; stamp=""; mark=""; crit=""; gate=""; map=""; by=""
+script=""; kind=""; result=pass; unrev=""; stamp=""; mark=""; crit=""; gate=""; map=""; by=""; rrev=""
 case "$mode" in
   record) script="${1:-}"; [ -n "$script" ] || usage; shift ;;
-  verify|path|gate-files|verdicts) ;;
+  verify|path|gate-files|verdicts|required-reviewers) ;;
   *) usage ;;
 esac
 
@@ -86,6 +87,9 @@ while [ $# -gt 0 ]; do
       [ "$mode" = record ] && [ "$script" = required-checks.sh ] && [ $# -ge 2 ] && [ -n "$2" ] || usage
       case "$2" in *[!A-Za-z0-9._/,-]*) usage ;; esac
       gate=" gate-files=$2"; shift 2 ;;
+    --required-reviewers)
+      [ "$mode" = record ] && [ "$script" = required-checks.sh ] && [[ "${2:-}" =~ ^(-|[a-z0-9-]+(,[a-z0-9-]+)*)$ ]] || usage
+      rrev=" required-reviewers=$2"; shift 2 ;;
     --mark)   [ "$mode" = record ] && [ $# -ge 2 ] || usage; mark="$(printf '%s' "$2" | tr -c 'A-Za-z0-9.,-' '-')"; shift 2 ;;
     -h|--help) usage ;;
     *) usage ;;
@@ -98,7 +102,7 @@ done
 # Only a fail line may carry --at: a backdated pass or a forward-dated waiver line clears.
 [ -z "$stamp" ] || [ "$result" = fail ] || usage
 [ "$mode" != record ] || [ -z "$crit" ] || [ "$result" = pass ] || usage
-[ -z "$gate" ] || [ "$result" = pass ] || usage
+[ -z "$gate$rrev" ] || [ "$result" = pass ] || usage
 [ "$mode" != record ] || [ -z "$map" ] || [ -n "$crit" ] || usage
 case "$repo" in */*) ;; *) usage ;; esac
 case "$pr" in ''|*[!0-9]*) usage ;; esac
@@ -139,6 +143,13 @@ case "$mode" in
     [ -f "$file" ] && grep -qx "head $head" "$file" || exit 1
     awk '$1 == "pass" && $2 == "required-checks.sh" { for (i = 4; i <= NF; i++) if ($i ~ /^gate-files=./) { f = 1; print substr($i, 12) } }
          END { exit !f }' "$file" 2>/dev/null | tr ',' '\n' | grep .
+    exit $?
+    ;;
+
+  required-reviewers)
+    [ -f "$file" ] && grep -qx "head $head" "$file" || exit 1
+    awk '$1 == "pass" && $2 == "required-checks.sh" { for (i = 4; i <= NF; i++) if ($i ~ /^required-reviewers=/) { f = 1; v = substr($i, 20) } }
+         END { if (!f) exit 1; if (v != "-") { n = split(v, a, ","); for (j = 1; j <= n; j++) print a[j] } }' "$file" 2>/dev/null
     exit $?
     ;;
 
@@ -224,7 +235,7 @@ EOF
       [ -f "$file" ] && awk '$1 ~ /^(pass|fail|last-round|qa-head|qa-zero|zero-zero|clear|live|hand-off|concern|dependent|unknown|verdict)$/ &&
         ($1 == "verdict" ? !(r == "verdict" && $5 == b) : (r == "verdict" || !($2 == s && ($4 == "external" ? "external" : "internal") == k)))' \
         s="$script" k="${kind:-internal}" r="$result" b="$by" "$file"
-      printf '%s %s %s%s\n' "$result" "$script" "$stamp" "${kind:+ $kind}${mark:+ $mark}${by:+ $by}${crit:+ $crit}${map:+ map=$map}$gate"
+      printf '%s %s %s%s\n' "$result" "$script" "$stamp" "${kind:+ $kind}${mark:+ $mark}${by:+ $by}${crit:+ $crit}${map:+ map=$map}$gate$rrev"
     } > "$tmp" 2>/dev/null && mv -f "$tmp" "$file" 2>/dev/null
     rm -f "$tmp" 2>/dev/null
     find "$dir" -type f -mtime "+$KEEP_DAYS" -delete 2>/dev/null
