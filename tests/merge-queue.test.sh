@@ -53,7 +53,8 @@ fixture() { # <name> -> sets FIX, a repo with loopd's own tests.yml and no runs
   cp "$REPO/.github/workflows/tests.yml" "$FIX/files/tests.yml"
   printf '{"workflows":[{"path":".github/workflows/tests.yml","state":"active"}]}\n' > "$FIX/workflows.json"
 }
-AGO2H="$(date -u -v-2H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '2 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+ago() { date -u -v-"$1"H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "$1 hours ago" +%Y-%m-%dT%H:%M:%SZ; }
+AGO2H="$(ago 2)"
 STALE=2026-01-01T00:00:00Z
 run() { # <status> <id> <event> <branch> [pr] [file] [head_sha] [head repo] [created_at] [run_started_at, - omits it] -> appends a run
   local f="$FIX/runs.$1.json" pr="[]" c="${9:-$AGO2H}"; local s="${10:-$c}"
@@ -276,6 +277,11 @@ done
 fixture stale404; run queued 302 push main "" gone.yml "" "" "$STALE"
 ok "a stale queued run whose workflow file 404s: clear"     "$(rc)" 0
 ok "…and its file is never fetched"                         "$(grep -c 'gone.yml' "$FIX/calls")" 0
+fixture cut48; run queued 310 push main "" "" "" "" "$(ago 48)"
+ok "a queued run started 48 hours ago: hold"                "$(rc)" 1
+fixture cut73; run queued 311 push main "" "" "" "" "$(ago 73)"
+ok "a queued run started 73 hours ago: clear"               "$(rc)" 0
+ok "…named on stderr"                                       "$(PATH="$BIN:$PATH" bash "$SH" example-org/example-repo main 2>&1 >/dev/null | grep -c '^merge-queue: skipped run 311 (queued since .*, over 72 hours)$')" 1
 fixture rerun; run queued 303 push main "" "" "" "" "$STALE" "$AGO2H"
 ok "a re-run of an old run, started 2 hours ago: hold"      "$(rc)" 1
 fixture nostart; run queued 304 push main "" "" "" "" "$STALE" -
