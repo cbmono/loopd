@@ -137,9 +137,17 @@ deps_err="$("$DEPS" verify --bundle "$bundle" --repo "$repo" --pr "$pr" --head "
 # 7. Each `requiredReviewers` login passed at exactly this head, read from the host now
 # (AUTONOMY.md, "Merge under `yolo`", precondition 2). No receipt stands in for it.
 [ -x "$REVIEWER" ] && [ -x "$NEXT" ] || refuse "resolve-reviewer.sh or review-next.sh is missing, so no required reviewer can be read"
+# The live config and the committed one both count, so an uncommitted edit cannot drop a login.
 logins="$(bash "$REVIEWER" --instance "$bundle" --required "$repo" 2>/dev/null)"; rrc=$?
-[ "$rrc" = 1 ] && exit 0
-[ "$rrc" = 0 ] && [ -n "$logins" ] || refuse "whether a required reviewer applies to $repo is unreadable (resolve-reviewer.sh exit $rrc)"
+case "$rrc" in 0|1) ;; *) refuse "whether a required reviewer applies to $repo is unreadable (resolve-reviewer.sh exit $rrc)" ;; esac
+if committed="$(git -C "$bundle" show HEAD:./instance.config.json 2>/dev/null)"; then
+  cdir="$(mktemp -d "${TMPDIR:-/tmp}/merge-permit.XXXXXX")" || refuse "the committed config cannot be read"
+  printf '%s\n' "$committed" > "$cdir/instance.config.json"
+  more="$(bash "$REVIEWER" --instance "$cdir" --required "$repo" 2>/dev/null)"; crc=$?; rm -rf "$cdir"
+  case "$crc" in 0) logins="$(printf '%s\n%s\n' "$logins" "$more" | grep . | LC_ALL=C sort -u)" ;; 1) ;;
+    *) refuse "whether the committed config requires a reviewer on $repo is unreadable (resolve-reviewer.sh exit $crc)" ;; esac
+fi
+[ -n "$logins" ] || exit 0
 host_read() { # <api path> -> its pages; exit gh's, 137 past 10 s (SIGKILL: gh ignores SIGALRM)
   local f child dog rc=0
   f="$(mktemp "${TMPDIR:-/tmp}/merge-permit.XXXXXX")" || return 1

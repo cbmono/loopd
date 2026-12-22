@@ -496,7 +496,12 @@ if [ "$rk" = required ]; then
         [ "$crn" -lt "$REQ_CAP" ] || { RQS+=("rq=$l:capped"); continue; }
         seen="$("$D/review-rounds.sh" "$num" --for coderabbit --reviewer "$l" --commits --repo "$nwo" --instance "$inst" 2>/dev/null)"
         [ $? -le 1 ] || unknown "the reviews of $l are unreadable"
-        st=past; [ -n "$seen" ] || [ "$vs" = older ] || st=missing ;;
+        st=past; [ -n "$seen" ] || [ "$vs" = older ] || { RQS+=("rq=$l:missing"); continue; }
+        out="$(CLAUDE_PROJECT_DIR="$inst" "$D/review-clearance.sh" "$num" --repo "$nwo" --head "$head" --reviewer "$l" 2>/dev/null)"
+        case $? in
+          0) case "$(printf '%s\n' "$out" | sed -n 's/^last-verdict: //p')" in ''|pass) ;; *) st=fail ;; esac ;;
+          6) st=threads ;; 2) st=unread ;;
+        esac ;;
       *) unknown "the verdict of $l is unreadable" ;;
     esac
     RQS+=("rq=$l:$st")

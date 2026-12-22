@@ -12,8 +12,9 @@
 # a pass.
 #
 # NOTHING HERE MERGES ANYTHING. The hook is a pure function from a PreToolUse payload to a
-# decision; no `gh` is installed, invoked or stubbed, and the fixtures are a bundle and a
-# repo under `mktemp -d`.
+# decision plus one host read (merge-permit.sh step 7), served by the ONE `gh` stub below for
+# the whole file, which logs every call; fixtures are a bundle and a repo under `mktemp -d`,
+# and the review reads of loopd#870, #871 and #875 recorded in tests/fixtures/required-verdict/.
 #
 # ok() compares actual to expected, in that argument order — this directory's convention.
 # Reasoning: ai-bridge-v3/task-044.
@@ -28,6 +29,21 @@ PERMIT="$REPO/plugin/scripts/merge-permit.sh"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/mergeyolo.XXXXXX")" || {
   echo "subagent-merge-yolo.test: mktemp -d failed under TMPDIR=${TMPDIR:-/tmp}" >&2; exit 2; }
 trap 'rm -rf "$TMP"' EXIT
+GHF="$TMP/ghf"; mkdir -p "$GHF/bin" "$GHF/data"
+{ printf '#!/usr/bin/env bash\nGHF=%q\n' "$GHF"; cat <<'STUB'
+printf '%s\n' "$*" >> "$GHF/calls"
+case "$(cat "$GHF/mode" 2>/dev/null)" in fail) exit 1 ;; auth) exit 4 ;; hang) exec sleep 30 ;; esac
+p="${2-}"; p="${p#repos/cbmono/loopd/pulls/}"
+[ "${1-}" = api ] && [ "$p" != "${2-}" ] || { echo "stub: unhandled gh $*" >&2; exit 99; }
+case "$p:$*" in
+  [0-9]*/reviews\?per_page=100:*--paginate*) f="$GHF/data/${p%%/*}.reviews.json" ;;
+  *[!0-9]*:*) echo "stub: unhandled gh $*" >&2; exit 99 ;;
+  *) f="$GHF/data/$p.pull.json" ;;
+esac
+cat "$f"
+STUB
+} > "$GHF/bin/gh"; chmod +x "$GHF/bin/gh"
+export PATH="$GHF/bin:$PATH"
 
 pass=0; fail=0
 ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-66s (%s)\n' "$1" "$2"; pass=$((pass+1))
@@ -820,6 +836,88 @@ ok "check with a core path ⇒ 1" \
 ok "check with no path ⇒ usage" "$("$GRANT" check --bundle "$BUNDLE" --repo "$NWO" --pr 240 >/dev/null 2>&1; echo $?)" 2
 ok "record --gate-files from another script is a usage error" \
    "$("$RECEIPT" record review-clearance.sh --gate-files plugin/scripts/step4-hold.sh --bundle "$BUNDLE" --repo "$NWO" --pr 240 --head "$SHA" >/dev/null 2>&1; echo $?)" 2
+
+echo
+echo "== a required reviewer's pass at exactly the head, read from the host at merge time (task-018) =="
+ok "every row above ran on the file's gh stub and read nothing from the host" "$(cat "$GHF/calls" 2>/dev/null | grep -c .)" 0
+FX="$REPO/tests/fixtures/required-verdict"; LNWO=cbmono/loopd; NEXT="$REPO/plugin/scripts/review-next.sh"
+fx() { cp "$FX/loopd-$1.reviews.json" "$GHF/data/$1.reviews.json"; cp "$FX/loopd-$1.pull.json" "$GHF/data/$1.pull.json"; }
+lhead() { jq -r .head.sha "$FX/loopd-$1.pull.json"; }
+lmerge() { verdict "gh pr merge --squash --match-head-commit $(lhead "$1") https://github.com/$LNWO/pull/$1" "$PM"; }
+lwhy() { "$PERMIT" --bundle "$BUNDLE" --repo "$LNWO" --pr "$1" --head "$(lhead "$1")" --role "$PM" 2>&1; }
+cfg() { printf '%s\n' "$1" > "$BUNDLE/instance.config.json"; : > "$GHF/calls"; }
+calls() { grep -c . "$GHF/calls"; }
+mkdir -p "$TMP/rbundle/projects/req-proj/tasks"; BUNDLE="$(res "$TMP/rbundle")"; autonomy_on; cfg '{}'
+printf -- '---\ntype: Project\ntitle: "req-proj"\nautonomy: yolo\n---\n' > "$BUNDLE/projects/req-proj/project.md"
+for n in 870 871 875; do
+  fx "$n"
+  printf -- '---\ntype: Task\ntitle: "t%s"\nstatus: in-review\npr: [ https://github.com/%s/pull/%s ]\n---\n' "$n" "$LNWO" "$n" \
+    > "$BUNDLE/projects/req-proj/tasks/task-$n.md"
+  for s in review-clearance.sh required-checks.sh pr-body-clearance.sh pr-verdict-clearance.sh; do
+    "$RECEIPT" record "$s" $(crit_of "$s") --bundle "$BUNDLE" --repo "$LNWO" --pr "$n" --head "$(lhead "$n")"
+  done
+  hold_rec "$n" "$(lhead "$n")" "$LNWO"
+done
+cfg '{"reviewers": {"cbmono/loopd": "qa"}}'
+ok "this bundle's config (qa, no requiredReviewers): #875 with no review is permitted" "$(lmerge 875)" allow
+ok "…#871 past its CHANGES_REQUESTED too, and no host read decides either" "$(lmerge 871)/$(calls)" allow/0
+ok "the review reads: #875 none, #871 older with 4 CHANGES_REQUESTED heads, #870 a pass at its head" \
+   "$(for n in 875 871 870; do "$NEXT" --verdict klaus-qa "$(lhead "$n")" < "$FX/loopd-$n.reviews.json" | cut -f1,4 | tr '\t' :; done | tr '\n' ' ')" \
+   "none:0 older:4 pass:2 "
+ok "…review-next.sh --verdict wants a 40-hex head" "$("$NEXT" --verdict klaus-qa "$(lhead 870 | cut -c1-7)" < /dev/null >/dev/null 2>&1; echo $?)" 2
+ok "merge-permit.sh: a 7-hex head ⇒ refused with one line naming it" \
+   "$("$PERMIT" --bundle "$BUNDLE" --repo "$LNWO" --pr 870 --head "$(lhead 870 | cut -c1-7)" --role "$PM" | grep -c '40-character')" 1
+H871="$(lhead 871)"
+ok "the wait hold: past at the head ⇒ hold, waiting on the login at its sha7" \
+   "$("$NEXT" --decide rc=3 crr=1 qar=1 crd=0 qad=0 thr=0 rk=required rq=klaus-qa:past hd="$H871" 2>&1 | tr '\n' '|')" \
+   "review-next: waiting on klaus-qa at ${H871:0:7}|hold|"
+ok "the round cap: capped ⇒ hold for the owner, never an implementer round" \
+   "$("$NEXT" --decide rc=3 crr=1 qar=1 crd=0 qad=0 thr=0 rk=required rq=klaus-qa:capped 2>&1 | tr '\n' '|')" \
+   "review-next: required reviewer klaus-qa requested changes at 3 heads, the cap: hold for the owner|hold|"
+if "$REPO/plugin/scripts/loopd-python" --no-write >/dev/null 2>&1; then
+  cfg '{"requiredReviewers": ["klaus-qa"], "reviewers": {"cbmono/loopd": "qa"}}'
+  ok "requiredReviewers with the qa entry kept: the entry shadows it, still permitted" "$(lmerge 875)/$(calls)" allow/0
+  cfg '{"requiredReviewers": ["klaus-qa"]}'
+  ok "requiredReviewers set: #875, no review ⇒ refused" "$(lmerge 875)/$(lwhy 875 | grep -c 'no verdict from required reviewer klaus-qa')" "deny:subagent_merge/1"
+  ok "…#871, its only verdicts on older SHAs ⇒ refused" "$(lmerge 871)/$(lwhy 871 | grep -c 'is on fc4ef51, not the head 151d9c1')" "deny:subagent_merge/1"
+  ok "…#870, a pass at the head ⇒ permitted" "$(lmerge 870)" allow
+  ok "…read with per_page=100 --paginate" "$(grep -c "^api repos/$LNWO/pulls/870/reviews?per_page=100 --paginate\$" "$GHF/calls")" 1
+  H870="$(lhead 870)"
+  jq --arg h "$H870" '. + [{id: 1, user: {login: "klaus-qa"}, state: "CHANGES_REQUESTED", commit_id: $h, submitted_at: "2026-12-17T21:00:00Z"}]' \
+    "$FX/loopd-870.reviews.json" > "$GHF/data/870.reviews.json"
+  ok "the latest verdict a CHANGES_REQUESTED at the head ⇒ refused" "$(lmerge 870)/$(lwhy 870 | grep -c 'requested changes at')" "deny:subagent_merge/1"
+  jq --arg h "$H870" '. + [{id: 2, user: {login: "klaus-qa"}, state: "CHANGES_REQUESTED", commit_id: $h, submitted_at: "2026-12-17T20:41:49Z"}]' \
+    "$FX/loopd-870.reviews.json" > "$GHF/data/870.reviews.json"
+  ok "a CHANGES_REQUESTED in the approval's second ⇒ refused" "$(lmerge 870)/$(lwhy 870 | grep -c 'share one submitted_at')" "deny:subagent_merge/1"
+  jq 'map(if .state == "APPROVED" then .user.login = "example-user-008" else . end)' "$FX/loopd-870.reviews.json" > "$GHF/data/870.reviews.json"
+  ok "another login's APPROVED at the head ⇒ refused" "$(lmerge 870)" "deny:subagent_merge"
+  fx 870; cfg '{"requiredReviewers": ["cbmono"]}'
+  ok "the PR's author as the required reviewer ⇒ refused" "$(lmerge 870)/$(lwhy 870 | grep -c 'is the author')" "deny:subagent_merge/1"
+  cfg '{"requiredReviewers": ["klaus-qa"]}'
+  sed -i.bak 's/^autonomy: yolo$/autonomy: gated/' "$BUNDLE/projects/req-proj/project.md"
+  ok "gated unchanged: a pass at the head is still refused, before any host read" "$(lmerge 870)/$(calls)" "deny:subagent_merge/0"
+  sed -i.bak 's/^autonomy: gated$/autonomy: yolo/' "$BUNDLE/projects/req-proj/project.md"
+  for m in fail:'unreadable (gh exit 1)' auth:'not authenticated' hang:'did not arrive within 10 s'; do
+    printf '%s\n' "${m%%:*}" > "$GHF/mode"
+    ok "host read: ${m%%:*} ⇒ refused with one line saying so" "$(lmerge 870)/$(lwhy 870 | grep -cF "${m#*:}")" "deny:subagent_merge/1"
+  done
+  rm -f "$GHF/mode"
+  git -C "$BUNDLE" init -q >/dev/null 2>&1; git -C "$BUNDLE" add -A >/dev/null 2>&1
+  git -C "$BUNDLE" -c user.email=t@example.com -c user.name=t commit -q -m fixture >/dev/null 2>&1
+  cfg '{}'
+  ok "the key committed, dropped from the live config ⇒ still read, #875 refused" "$(lmerge 875)" "deny:subagent_merge"
+  ok "…and #870's pass at the head still permits" "$(lmerge 870)" allow
+  rm -rf "$BUNDLE/.git"; cfg '{"requiredReviewers": ["klaus-qa"]}'
+  ok "the verdict receipt: the pass's review id, recorded at the head, read back" \
+     "$("$RECEIPT" record review-next.sh --verdict "review:$("$NEXT" --verdict klaus-qa "$H870" < "$FX/loopd-870.reviews.json" | cut -f2)" --by klaus-qa \
+        --bundle "$BUNDLE" --repo "$LNWO" --pr 870 --head "$H870"; "$RECEIPT" verdicts --bundle "$BUNDLE" --repo "$LNWO" --pr 870 --head "$H870")" \
+     "verdict=review:6399849006 by=klaus-qa"
+  ok "…and the receipt with it still permits the merge" "$(lmerge 870)" allow
+elif [ -n "${GITHUB_ACTIONS:-}" ]; then
+  ok "Python 3.15 for the requiredReviewers rows (required in CI)" missing present
+else
+  echo "  SKIP  the requiredReviewers rows: no Python 3.15 or newer, and only plugin/core reads requiredReviewers"
+fi
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"
