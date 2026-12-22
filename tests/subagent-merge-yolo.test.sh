@@ -886,6 +886,8 @@ cfg '{"requiredReviewers": ["klaus-qa"]}'
 ok "…a reviewers entry dropped after the pass ⇒ refused too" "$(lmerge 875)/$(calls)" "deny:subagent_merge/0"
 "$RECEIPT" record required-checks.sh --required-reviewers - --rcfg 1 --bundle "$BUNDLE" --repo "$LNWO" --pr 875 --head "$(lhead 875)"
 ok "…a fingerprint taken under another config than the one at record time ⇒ refused" "$(lmerge 875)/$(calls)" "deny:subagent_merge/0"
+ok "a usage error prints the whole synopsis, its last mode and the exit line" \
+   "$("$RECEIPT" bogus 2>&1 | grep -c '^  clearance-receipt.sh verdicts|required-reviewers \|^Exit: ')" 2
 ok "…--required-reviewers without --rcfg is a usage error" \
    "$("$RECEIPT" record required-checks.sh --required-reviewers - --bundle "$BUNDLE" --repo "$LNWO" --pr 875 --head "$(lhead 875)" >/dev/null 2>&1; echo $?)" 2
 for n in 870 871 875; do rrec "$n" klaus-qa; done; : > "$GHF/calls"

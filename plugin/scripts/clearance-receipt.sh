@@ -38,7 +38,7 @@ CHECKER="pr-verdict-clearance.sh"
 KEEP_DAYS=14
 
 usage() {
-  sed -n '5,16p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '5,19p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
