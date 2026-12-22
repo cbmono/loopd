@@ -189,6 +189,11 @@ bundle; pr 1 MERGED "## C (0 ✓ / 4 ✗ — later)"$'\n\n'"$ROWS| 1 | the x ---
 close
 ok "a row carrying the answer separator: the entry stays open, the count and three rows named" \
   "$out|$(openq "^Q1: do: check the ✗ criteria of $URL/1: 4 name no owner (the x - y row; the d row; the e row; …); answer done")" "in-review|1"
+LONG="x$(printf 'ä%.0s' $(seq 250))"
+bundle; pr 1 MERGED "## C (0 ✓ / 1 ✗ — later)"$'\n\n'"$ROWS| 1 | $LONG | ✗ | later |"$'\n'
+out="$(LC_ALL=C bash "$S/criteria-close.sh" "$P/task-034-route-table.md" 2>"$TMP/err")"; rc=$?
+ok "a long non-ASCII row under a byte-wise locale: its do entry is filed whole" \
+  "$out|$rc|$(openq "^Q1: do: check the ✗ criteria of $URL/1: 1 name no owner (x$(printf 'ä%.0s' $(seq 196))\.\.\.)")" "in-review|0|1"
 bundle; pr 1 MERGED "## C (1 ✓ / 1 ✗ — see rows)"$'\n\n'"$ROWS| 1 | the a row | ✓ | x.sh 1/0 |"$'\n'"| 2 | the b row | ✗ | PR 2 |"$'\n'
 close
 ok "a ✗ row saying 'PR 2' is read as repo PR #2, a missing owner: its draft, then done (D5)" \

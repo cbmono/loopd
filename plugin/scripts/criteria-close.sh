@@ -132,7 +132,7 @@ fi
 "$py" -I -X "pycache_prefix=${XDG_CACHE_HOME:-${HOME:-}/.cache}/loopd/pycache" "$HERE/../core" \
   --instance "$inst" criteria-owners "$TASK" </dev/null >"$WORK/owners" 2>/dev/null
 rc=$?
-san() { tr -d '\000-\037' | sed 's/---*/-/g' | cut -c1-200; }
+san() { tr -d '\000-\037' | sed 's/---*/-/g'; }
 
 if [ "$rc" = 0 ] || [ "$rc" = 1 ]; then
   set_="$(awk -F'\t' '$1 == "ownerless" { print $2; exit }' "$WORK/owners" | tr -d '\000-\037')"
@@ -182,7 +182,7 @@ EOF
     echo done; exit 0 ;;
 esac
 
-why="$(awk -F'\t' '$1 == "unknown" { print $3; exit }' "$WORK/owners" | san)"
+why="$(awk -F'\t' '$1 == "unknown" { print $3; exit }' "$WORK/owners" | san | cut -c1-200)"
 [ -n "$why" ] || why="criteria-owners exited $rc"
 q="$(grep -oE '· criteria owners unknown · .* · Q[0-9]+$' "$TASK" | head -n 1 | grep -oE 'Q[0-9]+$')"
 [ -n "$q" ] && { echo "criteria-close: still unknown after $q was answered ($why)" >&2; echo done; exit 0; }
