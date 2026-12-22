@@ -375,7 +375,7 @@ ghost() { # <id> <status> <head branch> <head repo> <created_at> -> 0 skip it
   echo "merge-queue: skipped run $1 (queued, no jobs, branch $3 gone)" >&2
 }
 
-# Stale queued runs: over 72 hours since the attempt started
+# Stale queued runs
 OLD="$(date -u -v-72H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '72 hours ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)"
 why=""
 while IFS="$US" read -r id path ev hb sha prn base st url hrepo created started; do
