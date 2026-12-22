@@ -358,7 +358,7 @@ done < "$TMP/index"
 : > "$TMP/runs"
 for st in requested queued waiting pending in_progress; do
   gh_api "$TMP/r" --paginate "repos/$repo/actions/runs?status=$st&per_page=100" \
-    --jq '.workflow_runs[] | [.id, .path, .event, .head_branch, .head_sha, (.pull_requests[0].number // ""), (.pull_requests[0].base.ref // ""), .status, .html_url, (.head_repository.full_name // ""), .created_at] | map(tostring) | join("\u001f")' \
+    --jq '.workflow_runs[] | [.id, .path, .event, .head_branch, .head_sha, (.pull_requests[0].number // ""), (.pull_requests[0].base.ref // ""), .status, .html_url, (.head_repository.full_name // ""), .created_at, .run_started_at] | map(tostring) | join("\u001f")' \
     || unknown "gh could not list $st runs of $repo"
   cat "$TMP/r" >> "$TMP/runs"
 done
@@ -375,9 +375,16 @@ ghost() { # <id> <status> <head branch> <head repo> <created_at> -> 0 skip it
   echo "merge-queue: skipped run $1 (queued, no jobs, branch $3 gone)" >&2
 }
 
+# Stale queued runs: over 72 hours since the attempt started
+OLD="$(date -u -v-72H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '72 hours ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)"
 why=""
-while IFS="$US" read -r id path ev hb sha prn base st url hrepo created; do
+while IFS="$US" read -r id path ev hb sha prn base st url hrepo created started; do
   [ -n "$id" ] || continue
+  case "$st" in queued|requested)
+    if [[ "$started" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && [ -n "$OLD" ] && [[ "$started" < "$OLD" ]]; then
+      echo "merge-queue: skipped run $id ($st since $started, over 72 hours)" >&2; continue
+    fi ;;
+  esac
   rf="${path%%@*}"
   fetch "$rf" "$sha"
   case $? in 2) unknown "gh could not read $rf at $sha" ;;
