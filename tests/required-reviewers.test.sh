@@ -193,7 +193,7 @@ printf '[]\n' > "$FIX/activity_json"
 ok "…no push of the head on record: exit 2, never a row" "$(at 600 --merge-row "$TP"; echo $?)" 2
 
 echo "== the round cap: $U's CHANGES_REQUESTED at 3 heads is the owner's =="
-Y="2222222222222222222222222222222222222222"
+Y="2222222222222222222222222222222222222222"; Z="3333333333333333333333333333333333333333"
 fresh; reviewed "$U" "$X" CHANGES_REQUESTED; reviewed "$U" "$Y" CHANGES_REQUESTED "" 2020-06-01T00:20:00Z
 reviewed "$U" "$H" CHANGES_REQUESTED "" 2020-06-01T00:30:00Z
 ok "3 heads: hold for the owner, never an implementer round" "$(at 1)$(said 'requested changes at 3 heads, the cap')" hold1
@@ -201,6 +201,10 @@ ok "…a held row at once, its note naming the cap"   "$(at 1 --merge-row "$TP" 
   "--held|$TP=review-missing [widgets#42](https://github.com/acme/widgets/pull/42)|--note|$TP=required reviewer $U requested changes at 3 heads, the cap|"
 fresh; reviewed "$U" "$Y" CHANGES_REQUESTED; reviewed "$U" "$H" CHANGES_REQUESTED "" 2020-06-01T00:20:00Z
 ok "2 heads: still an implementer round"            "$(at 1)" implementer-round
+fresh; reviewed "$U" "$X" CHANGES_REQUESTED; reviewed "$U" "$Y" CHANGES_REQUESTED "" 2020-06-01T00:20:00Z
+reviewed "$U" "$Z" CHANGES_REQUESTED "" 2020-06-01T00:30:00Z; reviewed "$U" "$Z" APPROVED "" 2020-06-01T00:40:00Z
+ok "3 heads, then APPROVED on an earlier head: waits for a fresh pass, never the cap" \
+  "$(at 1)$(said "waiting on $U at ${H:0:7}")$(said 'the cap')" hold10
 
 echo "== --merge-row: nothing before the wait, one counted held row after =="
 fresh; reviewed "coderabbitai[bot]" "$H"

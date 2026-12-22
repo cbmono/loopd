@@ -159,12 +159,12 @@ printf '{}\n' > "$B/instance.config.json"
 echo "== the merge note carries the required verdict the gate recorded at the head =="
 verdict() { bash "$SC/clearance-receipt.sh" record review-next.sh --verdict "review:$1" --by "$2" --bundle "$B" --repo o/r --pr 7 --head "$HEAD40"; }
 vnotes() { grep -c "loop merged PR $URL at $HEAD40 $1\$" "$T" | tr -d ' '; }
-greset; bash "$SC/clearance-receipt.sh" record required-checks.sh --bundle "$B" --repo o/r --pr 7 --head "$HEAD40"; verdict 6399849006 klaus-qa
-ok "a verdict line, no gate mark: one note naming it" "$(run "$MERGE"):$(vnotes 'verdict=review:6399849006 by=klaus-qa')" "0:1"
-greset; gmarked; verdict 11 klaus-qa; verdict 12 example-user-007; run "$MERGE" >/dev/null
+greset; bash "$SC/clearance-receipt.sh" record required-checks.sh --bundle "$B" --repo o/r --pr 7 --head "$HEAD40"; verdict 6399849006 example-user-008
+ok "a verdict line, no gate mark: one note naming it" "$(run "$MERGE"):$(vnotes 'verdict=review:6399849006 by=example-user-008')" "0:1"
+greset; gmarked; verdict 11 example-user-008; verdict 12 example-user-007; run "$MERGE" >/dev/null
 ok "a gate-file merge: its one note ends with both verdicts" \
-   "$(grep -c "loop merged gate-file PR $URL at $HEAD40 verdict=review:11 by=klaus-qa verdict=review:12 by=example-user-007\$" "$T")" 1
-greset; bash "$SC/clearance-receipt.sh" record required-checks.sh --bundle "$B" --repo o/r --pr 7 --head "$HEAD40"; verdict 13 klaus-qa
+   "$(grep -c "loop merged gate-file PR $URL at $HEAD40 verdict=review:11 by=example-user-008 verdict=review:12 by=example-user-007\$" "$T")" 1
+greset; bash "$SC/clearance-receipt.sh" record required-checks.sh --bundle "$B" --repo o/r --pr 7 --head "$HEAD40"; verdict 13 example-user-008
 GHSTATE=OPEN run "$MERGE" >/dev/null
 ok "…not MERGED: no verdict note" "$(grep -c 'loop merged PR' "$T")" 0
 

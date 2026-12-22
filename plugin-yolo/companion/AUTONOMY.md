@@ -273,8 +273,9 @@ not be able to talk the loop into a merge. Confirm all seven and **abort if any 
    it — `hold` (`waiting on <login> at <sha7>`), and past `reviewerWaitMinutes` from the
    head's push a `⏸ held` row whose note names the missing verdict; a base-only catch-up
    moves the head, so it needs a fresh pass. **After 3 heads carry that login's
-   `CHANGES_REQUESTED` with no pass at the head, the PR is the owner's** (a `⏸ held` row),
-   never another implementer round. `merge-permit.sh` is the backstop: for the logins the
+   `CHANGES_REQUESTED` and its latest verdict is one, the PR is the owner's** (a `⏸ held`
+   row), never another implementer round; a latest `APPROVED` on an earlier head waits for a
+   fresh pass instead. `merge-permit.sh` is the backstop: for the logins the
    tick's `required-checks.sh` pass at the head names (`required-reviewers=`, `-` for
    none; a pass with no such field, or recorded before the `requiredReviewers` or
    `reviewers` config last changed, refuses), at merge time it reads

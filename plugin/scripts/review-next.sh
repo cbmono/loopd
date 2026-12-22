@@ -463,7 +463,7 @@ if [ "$rk" = required ]; then
   for l in $NEED; do
     [ "$l" != "$author" ] || { RQS+=("rq=$l:author"); continue; }
     v="$(printf '%s' "$REVS" | verdict_of "$l" "$head" 2>/dev/null)" || unknown "the review objects are unreadable"
-    IFS=$'\t' read -r vs vid _ crn <<<"$v"
+    IFS=$'\t' read -r vs vid _ crn ls <<<"$v"
     case "$vs" in
       tie) echo "review-next: two verdicts of $l share one submitted_at" >&2; RQS+=("rq=$l:unread"); continue ;;
       changes) [ "$crn" -lt "$REQ_CAP" ] && RQS+=("rq=$l:changes") || RQS+=("rq=$l:capped"); continue ;;
@@ -474,7 +474,7 @@ if [ "$rk" = required ]; then
         esac
         [ "$st" != head ] || VERDICTS="$VERDICTS$l review:$vid"$'\n' ;;
       older|none)
-        [ "$crn" -lt "$REQ_CAP" ] || { RQS+=("rq=$l:capped"); continue; }
+        [ "$crn" -lt "$REQ_CAP" ] || [ "$ls" = APPROVED ] || { RQS+=("rq=$l:capped"); continue; }
         seen="$("$D/review-rounds.sh" "$num" --for coderabbit --reviewer "$l" --commits --repo "$nwo" --instance "$inst" 2>/dev/null)"
         [ $? -le 1 ] || unknown "the reviews of $l are unreadable"
         st=past; [ -n "$seen" ] || [ "$vs" = older ] || { RQS+=("rq=$l:missing"); continue; }
