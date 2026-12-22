@@ -22,7 +22,7 @@
 # `--map H.S`: that pass read the body as slice S against the task's `pr_criteria:` hash H (slice-map.sh).
 # `gate-files`: 0 printing the GATE_FILES paths the required-checks.sh pass at this head marks, one
 # per line, else 1. `required-reviewers`: 0 printing the logins the required-checks.sh pass names, one per
-# line (none for `-`), 1 where it names none (an older line). `verdicts`: 0 printing `verdict=review:<id> by=<login>` per required login that passed at this head, else 1.
+# line (none for `-`), 1 where it names none (an older line) or `requiredReviewers`/`reviewers` changed since (`rcfg=`). `verdicts`: 0 printing `verdict=review:<id> by=<login>` per required login that passed at this head, else 1.
 # Reasoning: ai-bridge-v3/task-044, loopd-papercuts/task-010, loopd-papercuts/task-005.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
@@ -131,6 +131,7 @@ fi
 safe() { printf '%s' "$1" | tr -c 'A-Za-z0-9._-' '-'; }
 dir="$bundle/$AB_RECEIPTS"
 file="$dir/$(safe "$repo")__pr$(safe "$pr")__$(safe "$head")"
+rcfg() { local j; j="$(jq -cS '[.requiredReviewers, .reviewers]' "$bundle/instance.config.json" 2>/dev/null)" && [ -n "$j" ] && printf '%s' "$j" | cksum | awk '{ print $1 }'; }
 
 case "$mode" in
   path)
@@ -148,9 +149,10 @@ case "$mode" in
 
   required-reviewers)
     [ -f "$file" ] && grep -qx "head $head" "$file" || exit 1
-    awk '$1 == "pass" && $2 == "required-checks.sh" { for (i = 4; i <= NF; i++) if ($i ~ /^required-reviewers=/) { f = 1; v = substr($i, 20) } }
-         END { if (!f) exit 1; if (v != "-") { n = split(v, a, ","); for (j = 1; j <= n; j++) print a[j] } }' "$file" 2>/dev/null
-    exit $?
+    read -r v c <<<"$(awk '$1 == "pass" && $2 == "required-checks.sh" { v = "?"; c = "?"; for (i = 4; i <= NF; i++) { if ($i ~ /^required-reviewers=./) v = substr($i, 20); if ($i ~ /^rcfg=./) c = substr($i, 6) } print v, c }' "$file" 2>/dev/null)"
+    [[ "${v:-}" =~ ^(-|[a-z0-9-]+(,[a-z0-9-]+)*)$ ]] && [ "${c:-?}" = "$(rcfg)" ] || exit 1
+    [ "$v" = - ] || tr ',' '\n' <<<"$v"
+    exit 0
     ;;
 
   verdicts)
@@ -218,6 +220,7 @@ EOF
 
   record)
     mkdir -p "$dir" 2>/dev/null || exit 0
+    [ -z "$rrev" ] || { sum="$(rcfg)" && rrev="$rrev rcfg=$sum"; }
     # A waiver line keeps its FIRST stamp at this head: re-stamping it each tick would waive a
     # FAIL posted after it (AUTONOMY.md, "never one recorded after it").
     case "$result" in last-round|qa-head|qa-zero|zero-zero)

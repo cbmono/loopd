@@ -7,7 +7,6 @@
 #          review-next.sh --decide rc=<0-8> class=<placeholder|declined|-> crr=<n> qar=<n> \
 #                         crd=<n> qad=<n> qlast=<none|pass|fail|unknown> qhead=<yes|no> qrec=<yes|no|gone|spent> thr=<n|unknown> [thq=<n>] \
 #                         rk=<coderabbit|configured|qa|list|required> rl=<login> req=<no|yes|expired> cr=<on|off> [mode=all|first rv=…] [rq=… hd=<sha>]
-#          review-next.sh --verdict <login> <40-hex head>   (the reviews pages on stdin)
 #
 # Exit 0 decided · 2 unknown input (stdout still `hold`). The same answer under gated and yolo.
 # rk, rl: resolve-reviewer.sh's kind and login. req (configured only): its trigger at this head is
@@ -27,7 +26,6 @@
 # else merge-path. --merge-row prints `--held <task-path>=review-missing <link>` and a `--note`: capped at once; missing or the
 # author once reviewerWaitMinutes have passed since its last ready-for-review, else its createdAt; past since the head's
 # push (exit 1, nothing before). --clear prints required-head and records each login's `verdict=review:<id>` on the receipt.
-# `--verdict <login> <head>`: the /pulls/{n}/reviews pages on stdin -> `<pass|changes|older|none|tie> <id> <commit> <CR heads>`.
 # cr (qa only): off where only the off rule made the repo qa — never an explicit "qa" entry. off never asks
 # CodeRabbit, yet its review at the head clears and a PR it reviewed or is processing keeps its CodeRabbit state.
 # A --head of 7-39 hex is expanded to the PR's head it prefixes; anything else not 40 hex is unknown.
@@ -268,25 +266,21 @@ decide() {
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 if [ "${1:-}" = "--decide" ]; then shift; decide "$@"; exit $?; fi
-if [ "${1:-}" = "--verdict" ]; then
-  [ $# = 3 ] && [[ "$2" =~ ^[a-z0-9-]+$ ]] && [[ "$3" =~ ^[0-9a-f]{40}$ ]] || { sed -n '6,10p' "$0" >&2; exit 2; }
-  verdict_of "$2" "$3"; exit $?
-fi
 
 pr=""; repo=""; head=""; record=""; inst=""; clear=""; mrow=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --clear) clear=yes; shift ;;
     --repo|--head|--record|--instance|--merge-row)
-      [ $# -ge 2 ] && [ -n "$2" ] || { sed -n '6,10p' "$0" >&2; exit 2; }
+      [ $# -ge 2 ] && [ -n "$2" ] || { sed -n '6,9p' "$0" >&2; exit 2; }
       case "$1" in --repo) repo="$2" ;; --head) head="$2" ;; --record) record="$2" ;; --instance) inst="$2" ;;
         --merge-row) mrow="$2" ;; esac
       shift 2 ;;
-    -*) sed -n '6,10p' "$0" >&2; exit 2 ;;
-    *) [ -z "$pr" ] || { sed -n '6,10p' "$0" >&2; exit 2; }; pr="$1"; shift ;;
+    -*) sed -n '6,9p' "$0" >&2; exit 2 ;;
+    *) [ -z "$pr" ] || { sed -n '6,9p' "$0" >&2; exit 2; }; pr="$1"; shift ;;
   esac
 done
-[ -n "$pr" ] && { [ -z "$clear" ] || [ -z "$mrow" ]; } || { sed -n '6,10p' "$0" >&2; exit 2; }
+[ -n "$pr" ] && { [ -z "$clear" ] || [ -z "$mrow" ]; } || { sed -n '6,9p' "$0" >&2; exit 2; }
 hold_key() {
   local o="${nwo:-}" n="${num:-}"
   if [ -z "$n" ] || [ "$o" = "${url:-}" ]; then
@@ -739,15 +733,7 @@ measured() { # $reviewed, $who — holds unless the fix since $reviewed is small
       iso='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
       ! grep -Evxq "$iso" <<<"$t1" || unknown "the QA FAIL's time in the receipt is unreadable"
       t1="$(printf '%s\n' "$t1" | sort | tail -n 1)"
-      ref="$(printf '%s' "$meta" | cut -f4)"
-      [ -n "$ref" ] || unknown "the PR's head branch is unreadable"
-      # The head branch lives in the head repository — a fork's pushes are on its own record.
-      hnwo="$(printf '%s' "$meta" | cut -f5)"
-      case "$hnwo" in ?*/?*) ;; *) unknown "the PR's head repository is unreadable" ;; esac
-      pushed="$(gh api "/repos/$hnwo/activity?ref=refs/heads/$ref&per_page=100" --paginate \
-        --jq ".[] | select(.after == \"$head\") | .timestamp" 2>/dev/null)" || unknown "the push history of $head is unreadable"
-      [ -n "$pushed" ] && ! grep -Evxq "$iso" <<<"$pushed" || unknown "no readable push of $head is on record"
-      t0="$(printf '%s\n' "$pushed" | sort | head -n 1)"
+      head_pushed
       [ "$t0" \> "$t1" ] || hold "the QA FAIL at $t1 is not later than the push of $head at $t0, so the fix did not answer it"
     fi
   fi

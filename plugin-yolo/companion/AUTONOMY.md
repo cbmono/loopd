@@ -275,9 +275,10 @@ not be able to talk the loop into a merge. Confirm all seven and **abort if any 
    moves the head, so it needs a fresh pass. **After 3 heads carry that login's
    `CHANGES_REQUESTED` with no pass at the head, the PR is the owner's** (a `⏸ held` row),
    never another implementer round. `merge-permit.sh` is the backstop: for the logins the
-   tick's `required-checks.sh` pass at the head names (`required-reviewers=`; none named
-   refuses), at merge time it reads `/pulls/{n}/reviews?per_page=100 --paginate` from the
-   host and refuses each case
+   tick's `required-checks.sh` pass at the head names (`required-reviewers=`, `-` for
+   none; a pass with no such field, or recorded before the `requiredReviewers` or
+   `reviewers` config last changed, refuses), at merge time it reads
+   `/pulls/{n}/reviews?per_page=100 --paginate` from the host and refuses each case
    above, and an unreadable, unauthenticated or timed-out (10 s) read, with one line saying
    so; `--match-head-commit` must be the full 40-hex SHA. The pass's review id is recorded
    on the receipt (`verdict=review:<id> by=<login>`) and copied into the task's merge note.

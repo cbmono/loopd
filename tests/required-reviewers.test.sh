@@ -197,7 +197,8 @@ Y="2222222222222222222222222222222222222222"
 fresh; reviewed "$U" "$X" CHANGES_REQUESTED; reviewed "$U" "$Y" CHANGES_REQUESTED "" 2020-06-01T00:20:00Z
 reviewed "$U" "$H" CHANGES_REQUESTED "" 2020-06-01T00:30:00Z
 ok "3 heads: hold for the owner, never an implementer round" "$(at 1)$(said 'requested changes at 3 heads, the cap')" hold1
-ok "…a held row at once, its note naming the cap"   "$(at 1 --merge-row "$TP" | sed -n 2p)" "$TP=review-missing [widgets#42](https://github.com/acme/widgets/pull/42)"
+ok "…a held row at once, its note naming the cap"   "$(at 1 --merge-row "$TP" | tr '\n' '|')" \
+  "--held|$TP=review-missing [widgets#42](https://github.com/acme/widgets/pull/42)|--note|$TP=required reviewer $U requested changes at 3 heads, the cap|"
 fresh; reviewed "$U" "$Y" CHANGES_REQUESTED; reviewed "$U" "$H" CHANGES_REQUESTED "" 2020-06-01T00:20:00Z
 ok "2 heads: still an implementer round"            "$(at 1)" implementer-round
 

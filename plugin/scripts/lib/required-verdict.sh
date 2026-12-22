@@ -1,6 +1,6 @@
 # required-verdict.sh — sourced, never run: the one rule for a `requiredReviewers` login's verdict at a head.
 # Its latest APPROVED or CHANGES_REQUESTED by submitted_at decides; COMMENTED is ignored, DISMISSED and
-# PENDING never match, and two in one second are a tie. Callers: review-next.sh (and --verdict),
+# PENDING never match, and two in one second are a tie. Callers: review-next.sh,
 # merge-permit.sh. Verified by tests/required-reviewers.test.sh and tests/subagent-merge-yolo.test.sh.
 
 verdict_of() { # <login> <head> — stdin: /pulls/{n}/reviews pages -> `<state> <review id> <commit> <CR heads>`, tab-separated

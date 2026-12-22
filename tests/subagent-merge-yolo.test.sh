@@ -843,6 +843,7 @@ echo
 echo "== a required reviewer's pass at exactly the head, read from the host at merge time (task-018) =="
 ok "every row above ran on the file's gh stub and read nothing from the host" "$(cat "$GHF/calls" 2>/dev/null | grep -c .)" 0
 FX="$REPO/tests/fixtures/required-verdict"; LNWO=cbmono/loopd; NEXT="$REPO/plugin/scripts/review-next.sh"
+vof() { bash -c '. "$1" && verdict_of "$2" "$3"' _ "$REPO/plugin/scripts/lib/required-verdict.sh" "$@"; }
 fx() { cp "$FX/loopd-$1.reviews.json" "$GHF/data/$1.reviews.json"; cp "$FX/loopd-$1.pull.json" "$GHF/data/$1.pull.json"; }
 lhead() { jq -r .head.sha "$FX/loopd-$1.pull.json"; }
 lmerge() { verdict "gh pr merge --squash --match-head-commit $(lhead "$1") https://github.com/$LNWO/pull/$1" "$PM"; }
@@ -859,15 +860,14 @@ for n in 870 871 875; do
   fx "$n"
   printf -- '---\ntype: Task\ntitle: "t%s"\nstatus: in-review\npr: [ https://github.com/%s/pull/%s ]\n---\n' "$n" "$LNWO" "$n" \
     > "$BUNDLE/projects/req-proj/tasks/task-$n.md"
-  rrec "$n" -
 done
 cfg '{"reviewers": {"cbmono/loopd": "qa"}}'
+for n in 870 871 875; do rrec "$n" -; done
 ok "this bundle's config resolves no required reviewer: #875 with no review is permitted" "$(lmerge 875)" allow
 ok "…#871 past its CHANGES_REQUESTED too, and no host read decides either" "$(lmerge 871)/$(calls)" allow/0
 ok "the review reads: #875 none, #871 older with 4 CHANGES_REQUESTED heads, #870 a pass at its head" \
-   "$(for n in 875 871 870; do "$NEXT" --verdict klaus-qa "$(lhead "$n")" < "$FX/loopd-$n.reviews.json" | cut -f1,4 | tr '\t' :; done | tr '\n' ' ')" \
+   "$(for n in 875 871 870; do vof klaus-qa "$(lhead "$n")" < "$FX/loopd-$n.reviews.json" | cut -f1,4 | tr '\t' :; done | tr '\n' ' ')" \
    "none:0 older:4 pass:2 "
-ok "…review-next.sh --verdict wants a 40-hex head" "$("$NEXT" --verdict klaus-qa "$(lhead 870 | cut -c1-7)" < /dev/null >/dev/null 2>&1; echo $?)" 2
 ok "merge-permit.sh: a 7-hex head ⇒ refused with one line naming it" \
    "$("$PERMIT" --bundle "$BUNDLE" --repo "$LNWO" --pr 870 --head "$(lhead 870 | cut -c1-7)" --role "$PM" | grep -c '40-character')" 1
 H871="$(lhead 871)"; H870="$(lhead 870)"
@@ -878,14 +878,22 @@ ok "the round cap: capped ⇒ hold for the owner, never an implementer round" \
    "$("$NEXT" --decide rc=3 crr=1 qar=1 crd=0 qad=0 thr=0 rk=required rq=klaus-qa:capped 2>&1 | tr '\n' '|')" \
    "review-next: required reviewer klaus-qa requested changes at 3 heads, the cap: hold for the owner|hold|"
 cfg '{"requiredReviewers": ["klaus-qa"]}'
+ok "requiredReviewers set after a pass naming none (-) at the head ⇒ refused, no host read" \
+   "$(lmerge 875)/$(lwhy 875 | grep -c 'predates the requiredReviewers/reviewers config')/$(calls)" "deny:subagent_merge/1/0"
+cfg '{"requiredReviewers": ["klaus-qa"], "reviewers": {"cbmono/loopd": "qa"}}'; rrec 875 -
+cfg '{"requiredReviewers": ["klaus-qa"]}'
+ok "…a reviewers entry dropped after the pass ⇒ refused too" "$(lmerge 875)/$(calls)" "deny:subagent_merge/0"
 for n in 870 871 875; do rrec "$n" klaus-qa; done; : > "$GHF/calls"
 ok "requiredReviewers set, the pass names klaus-qa: #875, no review ⇒ refused" "$(lmerge 875)/$(lwhy 875 | grep -c 'no verdict from required reviewer klaus-qa')" "deny:subagent_merge/1"
 ok "…#871, its only verdicts on older SHAs ⇒ refused" "$(lmerge 871)/$(lwhy 871 | grep -c 'is on fc4ef51, not the head 151d9c1')" "deny:subagent_merge/1"
 : > "$GHF/calls"
 ok "…#870, a pass at the head ⇒ permitted" "$(lmerge 870)" allow
 ok "…read with per_page=100 --paginate" "$(grep -c "^api repos/$LNWO/pulls/870/reviews?per_page=100 --paginate\$" "$GHF/calls")" 1
-sed -i.bak 's/ required-reviewers=klaus-qa$//' "$("$RECEIPT" path --bundle "$BUNDLE" --repo "$LNWO" --pr 870 --head "$H870")"
+sed -i.bak 's/ required-reviewers=klaus-qa / /' "$("$RECEIPT" path --bundle "$BUNDLE" --repo "$LNWO" --pr 870 --head "$H870")"
 ok "a required-checks.sh pass naming no required reviewers (an older line) ⇒ refused" "$(lmerge 870)/$(lwhy 870 | grep -c 'names no required reviewers')" "deny:subagent_merge/1"
+rrec 870 klaus-qa
+: > "$GHF/calls"; sed -i.bak 's/ required-reviewers=klaus-qa / required-reviewers= /' "$("$RECEIPT" path --bundle "$BUNDLE" --repo "$LNWO" --pr 870 --head "$H870")"
+ok "…an empty required-reviewers= value ⇒ refused, never read as none" "$(lmerge 870)/$(calls)" "deny:subagent_merge/0"
 rrec 870 klaus-qa
 jq --arg h "$H870" '. + [{id: 1, user: {login: "klaus-qa"}, state: "CHANGES_REQUESTED", commit_id: $h, submitted_at: "2026-12-17T21:00:00Z"}]' \
   "$FX/loopd-870.reviews.json" > "$GHF/data/870.reviews.json"
@@ -907,7 +915,7 @@ for m in fail:'unreadable (gh exit 1)' auth:'not authenticated' hang:'did not ar
 done
 rm -f "$GHF/mode"
 ok "the verdict receipt: the pass's review id, recorded at the head, read back" \
-   "$("$RECEIPT" record review-next.sh --verdict "review:$("$NEXT" --verdict klaus-qa "$H870" < "$FX/loopd-870.reviews.json" | cut -f2)" --by klaus-qa \
+   "$("$RECEIPT" record review-next.sh --verdict "review:$(vof klaus-qa "$H870" < "$FX/loopd-870.reviews.json" | cut -f2)" --by klaus-qa \
       --bundle "$BUNDLE" --repo "$LNWO" --pr 870 --head "$H870"; "$RECEIPT" verdicts --bundle "$BUNDLE" --repo "$LNWO" --pr 870 --head "$H870")" \
    "verdict=review:6399849006 by=klaus-qa"
 ok "…and the receipt with it still permits the merge" "$(lmerge 870)" allow

@@ -135,11 +135,12 @@ deps_err="$("$DEPS" verify --bundle "$bundle" --repo "$repo" --pr "$pr" --head "
 
 # 7. Each `requiredReviewers` login passed at exactly this head, read from the host now
 # (AUTONOMY.md, "Merge under `yolo`", precondition 2). The logins are the ones the tick's
-# required-checks.sh pass at this head resolved; a pass naming none (an older line) refuses.
+# required-checks.sh pass at this head resolved (`-`: none, nothing to read); a pass with no
+# `required-reviewers=`, or recorded under another `requiredReviewers`/`reviewers` config, refuses.
 # shellcheck source=lib/required-verdict.sh
 . "$VERDICT" 2>/dev/null || refuse "lib/required-verdict.sh is missing, so no required verdict can be judged"
 logins="$("$RECEIPT" required-reviewers --bundle "$bundle" --repo "$repo" --pr "$pr" --head "$head" 2>/dev/null)" \
-  || refuse "the clearance record at $head names no required reviewers (an older receipt): the next tick's checks re-record it"
+  || refuse "the clearance record at $head names no required reviewers, or predates the requiredReviewers/reviewers config: the next tick's checks re-record it"
 [ -n "$logins" ] || exit 0
 host_read() { # <api path> -> its pages; exit gh's, 137 past 10 s (SIGKILL: gh ignores SIGALRM)
   local f child dog rc=0
@@ -160,6 +161,7 @@ unread() { # <what> <gh exit>
   esac
 }
 command -v gh >/dev/null 2>&1 || refuse "gh is not installed, so no required verdict on $repo#$pr can be read"
+command -v perl >/dev/null 2>&1 || refuse "perl is not installed, so the host read of $repo#$pr cannot be bounded to 10 s"
 pull="$(host_read "repos/$repo/pulls/$pr")" || unread "the pull request" $?
 author="$(jq -r '.user.login // "" | ascii_downcase | sub("\\[bot\\]$"; "")' <<<"$pull" 2>/dev/null)"
 [ -n "$author" ] || refuse "the author of $repo#$pr is unreadable, so no required verdict can be judged"
