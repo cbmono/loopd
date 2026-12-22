@@ -7,7 +7,8 @@
 #   merge-permit.sh --bundle DIR --repo O/R --pr N --head SHA --role <plugin>:project-manager
 #
 # Exit: 0 permits, silently · 1 refuses, printing one line saying why · 2 usage, which
-# also refuses. Every unknown is a refusal — that is the whole design.
+# also refuses. Every unknown is a refusal — that is the whole design. Step 7 is the one
+# host read: each `requiredReviewers` login's pass at --head (lib/required-verdict.sh).
 # Reasoning: ai-bridge-v3/task-044. Verified by tests/subagent-merge-yolo.test.sh.
 set -uo pipefail
 unset CDPATH
@@ -19,6 +20,7 @@ HOLD="$HERE/merge-hold.sh"
 DEPS="$HERE/dependent-prs.sh"
 OWNER="$HERE/owning-project.sh"
 GRANT="$HERE/gate-file-grant.sh"
+VERDICT="$HERE/lib/required-verdict.sh"
 
 # The tick, and nothing else. `review-clearance.sh` exit 0 is precondition 2's first half
 # and the qa-reviewer earns one on nearly every reviewed PR, so without this a
@@ -50,6 +52,7 @@ done
   echo "merge-permit: --bundle, --repo, --pr and --head are all required" >&2; exit 2; }
 [ -f "$bundle/instance.config.json" ] || {
   echo "merge-permit: $bundle is not a bundle root" >&2; exit 2; }
+[[ "$head" =~ ^[0-9a-f]{40}$ ]] || refuse "--match-head-commit must be the head's full 40-character lowercase sha"
 
 [ -n "$MERGER_TYPE" ] && [ "$role" = "$MERGER_TYPE" ] || \
   refuse "the merge is delegated to the \`${MERGER_TYPE:-<plugin>:$MERGER_ROLE}\` tick, and this caller is \`${role:-the main thread}\`"
@@ -129,5 +132,52 @@ hold_err="$("$HOLD" verify --bundle "$bundle" --repo "$repo" --pr "$pr" --head "
 [ -x "$DEPS" ] || refuse "dependent-prs.sh is missing, so no dependent-PR hold can be read"
 deps_err="$("$DEPS" verify --bundle "$bundle" --repo "$repo" --pr "$pr" --head "$head" 2>&1)" \
   || refuse "${deps_err:-no dependent-prs.sh line for $repo#$pr at $head}"
+
+# 7. Each `requiredReviewers` login passed at exactly this head, read from the host now
+# (AUTONOMY.md, "Merge under `yolo`", precondition 2). The logins are the ones the tick's
+# required-checks.sh pass at this head resolved (`-`: none, nothing to read); a pass with no
+# `required-reviewers=`, or recorded under another `requiredReviewers`/`reviewers` config, refuses.
+# shellcheck source=lib/required-verdict.sh
+. "$VERDICT" 2>/dev/null || refuse "lib/required-verdict.sh is missing, so no required verdict can be judged"
+logins="$("$RECEIPT" required-reviewers --bundle "$bundle" --repo "$repo" --pr "$pr" --head "$head" 2>/dev/null)" \
+  || refuse "the clearance record at $head names no required reviewers, or predates the requiredReviewers/reviewers config: the next tick's checks re-record it"
+[ -n "$logins" ] || exit 0
+host_read() { # <api path> -> its pages; exit gh's, 137 past 10 s (SIGKILL: gh ignores SIGALRM)
+  local f child dog rc=0
+  f="$(mktemp "${TMPDIR:-/tmp}/merge-permit.XXXXXX")" || return 1
+  gh api "$1" --paginate >"$f" 2>/dev/null </dev/null & child=$!
+  perl -e 'sleep shift; kill 9, shift' 10 "$child" >/dev/null 2>&1 & dog=$!
+  wait "$child" || rc=$?
+  kill "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
+  [ "$rc" = 0 ] && cat "$f"
+  rm -f "$f"
+  return "$rc"
+}
+unread() { # <what> <gh exit>
+  case "$2" in
+    137) refuse "$1 of $repo#$pr did not arrive within 10 s, so no required verdict can be read; the owner merges" ;;
+    4) refuse "gh is not authenticated, so $1 of $repo#$pr is unreadable and no required verdict can be read" ;;
+    *) refuse "$1 of $repo#$pr is unreadable (gh exit $2), so no required verdict can be read" ;;
+  esac
+}
+command -v gh >/dev/null 2>&1 || refuse "gh is not installed, so no required verdict on $repo#$pr can be read"
+command -v perl >/dev/null 2>&1 || refuse "perl is not installed, so the host read of $repo#$pr cannot be bounded to 10 s"
+pull="$(host_read "repos/$repo/pulls/$pr")" || unread "the pull request" $?
+author="$(jq -r '.user.login // "" | ascii_downcase | sub("\\[bot\\]$"; "")' <<<"$pull" 2>/dev/null)"
+[ -n "$author" ] || refuse "the author of $repo#$pr is unreadable, so no required verdict can be judged"
+revs="$(host_read "repos/$repo/pulls/$pr/reviews?per_page=100")" || unread "the reviews" $?
+for l in $logins; do
+  [ "$l" != "$author" ] || refuse "required reviewer $l is the author of $repo#$pr, and an author never reviews its own PR; the owner merges"
+  v="$(printf '%s' "$revs" | verdict_of "$l" "$head" 2>/dev/null)" || refuse "the reviews of $repo#$pr are not review pages"
+  IFS=$'\t' read -r vs _ vc _ <<<"$v"
+  case "$vs" in
+    pass) ;;
+    none) refuse "$repo#$pr has no verdict from required reviewer $l; a yolo merge needs its pass at ${head:0:7}" ;;
+    older) refuse "the latest verdict of required reviewer $l is on ${vc:0:7}, not the head ${head:0:7}" ;;
+    changes) refuse "required reviewer $l requested changes at ${head:0:7}" ;;
+    tie) refuse "two verdicts of required reviewer $l share one submitted_at, so neither is its latest" ;;
+    *) refuse "the verdict of required reviewer $l is unreadable" ;;
+  esac
+done
 
 exit 0

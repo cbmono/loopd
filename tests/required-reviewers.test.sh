@@ -49,6 +49,7 @@ case "${1:-} ${2:-}" in
          grep -q '^HTTP' "$f" && { echo "gh: Forbidden (HTTP 403)" >&2; exit 1; }
          src="$f" ;;
        */compare/*) src="$FIX/compare_json" ;;
+       */activity*) src="$FIX/activity_json" ;;
        */pulls/*/files*) src="$FIX/files_json" ;;
        */pulls/*/commits*) src="$FIX/commits_json" ;;
        */pulls/*/reviews*) src="$FIX/reviews_json" ;;
@@ -74,6 +75,7 @@ fresh() { # [config] [author] — a PR at H opened at T0, X its first commit, no
   printf '[{"sha":"%s"},{"sha":"%s"}]\n' "$X" "$H" > "$FIX/commits_json"
   for f in reviews comments threads; do printf '[]\n' > "$FIX/${f}_json"; done
   printf '[{"filename":"a.sh"}]\n' > "$FIX/files_json"; compare ahead 10
+  printf '[{"after":"%s","timestamp":"%s"}]\n' "$H" "$T0" > "$FIX/activity_json"
   opened
 }
 opened() { # [ready minutes after T0] — the PR's timeline, created at T0
@@ -86,7 +88,7 @@ compare() { # <status> <changed lines>
 add() { "$REAL_JQ" "${@:2}" "$FIX/$1" > "$FIX/t" && mv "$FIX/t" "$FIX/$1"; }
 reviewed() { # <login> <commit> [state] [body] [submitted_at]
   add reviews_json --arg l "$1" --arg c "$2" --arg s "${3:-COMMENTED}" --arg b "${4-Looks fine here.}" --arg t "${5:-2020-06-01T00:10:00Z}" \
-    '. + [{user:{login:$l}, state:$s, commit_id:$c, submitted_at:$t, body:$b}]'
+    '. + [{id:(length + 900), user:{login:$l}, state:$s, commit_id:$c, submitted_at:$t, body:$b}]'
 }
 thread() { # <login> <resolved>
   add threads_json --arg l "$1" --argjson r "$2" '. + [{isResolved:$r, path:"a.sh", line:1, comments:{nodes:[{author:{login:$l}, url:"https://x", body:"fix this"}]}}]'
@@ -147,6 +149,7 @@ fresh; reviewed "Example-User-007[bot]" "$H" APPROVED ""
 add comments_json --rawfile b "$REPO/tests/fixtures/reviewer/rate-limit-refusal.pr30.md" '. + [{user:{login:"coderabbitai[bot]"}, body:$b, created_at:"2020-06-01T00:11:00Z"}]'
 ok "an App login, CodeRabbit rate limited: the gate exits 0" "$(gate)" 0
 ok "…and its review needs no checker table"         "$(receipt)" 0
+ok "…its pass line names the login merge-permit.sh re-reads" "$("$S/clearance-receipt.sh" required-reviewers --repo acme/widgets --pr 42 --head "$H")" "$U"
 ok "…and no review was requested"                   "$(grep -c 'pr comment' "$FIX/calls")" 0
 
 echo "== a blocking required review is an implementer round =="
@@ -157,31 +160,51 @@ ok "its own thread open"                            "$(at 1)" implementer-round
 fresh; reviewed "$U" "$H" COMMENTED "$(verdict changes-requested)"
 ok "its okf-verdict at the head is a fail"          "$(at 1)$(said 'is not a pass')" implementer-round1
 reviewed "$U" "$H" COMMENTED "$(verdict pass)" 2020-06-01T00:20:00Z
-ok "…its last one a pass: the gate exits 0"         "$(gate)" 0
-ok "…a trailer is internal: the checker table is owed" "$(receipt)$(said pr-verdict-clearance.sh)" 11
+ok "…its last one a pass in a COMMENTED review: no verdict, the gate refuses" "$(gate)$(said "waiting on $U at ${H:0:7}")" 11
 fresh; reviewed "$U" "$H" APPROVED "$(verdict pass | sed 1,2d)"
 mkdir -p "$B/projects"; ( cd "$B/projects" && unset CLAUDE_PROJECT_DIR && "$S/review-clearance.sh" 42 --repo acme/widgets --head "$H" ) >/dev/null 2>&1; c=$?
 ok "…so is an approval that is only one, read from a subdirectory"  "$c$(receipt)$(said pr-verdict-clearance.sh)" 011
 fresh; reviewed "$U" "$H" CHANGES_REQUESTED; reviewed "$U" "$H" APPROVED "Good." 2020-06-01T00:30:00Z; thread example-user-008 false
 ok "approved since, another's thread open"          "$(at 1)$(said 'requested changes')" implementer-round0
 
-echo "== past the review: no fresh one, through the last-round --clear holds =="
+echo "== past the review: no pass at the head holds, and the merge row waits from the head's push =="
 fresh; reviewed "$U" "$X" CHANGES_REQUESTED; thread "$U" true
-ok "changes requested below the head, threads resolved: the gate" "$(gate)$(said '(last-round)')" 01
-compare diverged 10
-ok "a rebase holds"                                 "$(at 1 --clear; echo $?)$(said 'a rebase or force-push')" 11
-compare ahead 0
-ok "no changed line holds"                          "$(at 1 --clear; echo $?)$(said 'no countable lines')" 11
-compare ahead 301
-ok "more than reviewFixMaxLines holds"              "$(at 1 --clear; echo $?)$(said 'over reviewFixMaxLines (300)')" 11
-compare diverged 10; reviewed "$U" "$H" COMMENTED "Still not fixed." 2020-06-01T00:20:00Z
-ok "…nor does its later comment at the head skip it" "$(at 1 --clear; echo $?)$(said 'a rebase or force-push')" 11
-compare ahead 10
-ok "…measured from the request: last-round"          "$(at 1 --clear)$(grep -c "compare/$H" "$FIX/calls")" last-round0
+HOLD7="waiting on $U at ${H:0:7}"
+ok "changes requested below the head, threads resolved: hold" "$(at 1)$(said "$HOLD7")" hold1
+ok "…the gate refuses, never last-round"            "$(gate)$(said '(last-round)')" 10
+ok "…--clear holds: the loop is not finished"       "$(at 1 --clear; echo $?)$(said 'not finished (hold)')" 11
+ok "…no compare is read"                            "$(grep -c "compare/" "$FIX/calls")" 0
+fresh; reviewed "$U" "$X" APPROVED ""
+ok "a pass on an older commit (a base-only catch-up moved the head): hold" "$(at 1)$(said "$HOLD7")" hold1
 reviewed "$U" "$H" APPROVED "" 2020-06-01T00:30:00Z
-ok "…until it approves"                              "$(at 1 --clear)" required-head
-thread "$U" false
-ok "an open thread of its own is still a round"     "$(at 1)" implementer-round
+ok "…until it passes the head: required-head"       "$(at 1 --clear)" required-head
+ok "…recording its review id on the receipt"        "$("$S/clearance-receipt.sh" verdicts --repo acme/widgets --pr 42 --head "$H")" "verdict=review:901 by=$U"
+reviewed "$U" "$H" COMMENTED "One more thing." 2020-06-01T00:40:00Z
+ok "…a later COMMENTED is ignored"                  "$(at 1 --clear)" required-head
+reviewed "$U" "$H" CHANGES_REQUESTED "" 2020-06-01T00:30:00Z
+ok "…a CHANGES_REQUESTED in the approval's second refuses" "$(at 1)$(said 'share one submitted_at')" hold1
+fresh; reviewed example-user-008 "$H" APPROVED ""
+ok "another login's APPROVED at the head: hold"     "$(at 1)$(said "waiting on review from $U")" hold1
+fresh; reviewed "$U" "$X" APPROVED ""
+ok "past: minute 59 after the head's push prints nothing" "$(at 59 --merge-row "$TP"; echo $?)" 1
+ok "…minute 60: the review-missing held row, its note naming the verdict" "$(at 60 --merge-row "$TP" | tr '\n' '|')" \
+  "--held|$TP=review-missing [widgets#42](https://github.com/acme/widgets/pull/42)|--note|$TP=no passing verdict from $U at ${H:0:7}|"
+printf '[]\n' > "$FIX/activity_json"
+ok "…no push of the head on record: exit 2, never a row" "$(at 600 --merge-row "$TP"; echo $?)" 2
+
+echo "== the round cap: $U's CHANGES_REQUESTED at 3 heads is the owner's =="
+Y="2222222222222222222222222222222222222222"; Z="3333333333333333333333333333333333333333"
+fresh; reviewed "$U" "$X" CHANGES_REQUESTED; reviewed "$U" "$Y" CHANGES_REQUESTED "" 2020-06-01T00:20:00Z
+reviewed "$U" "$H" CHANGES_REQUESTED "" 2020-06-01T00:30:00Z
+ok "3 heads: hold for the owner, never an implementer round" "$(at 1)$(said 'requested changes at 3 heads, the cap')" hold1
+ok "…a held row at once, its note naming the cap"   "$(at 1 --merge-row "$TP" | tr '\n' '|')" \
+  "--held|$TP=review-missing [widgets#42](https://github.com/acme/widgets/pull/42)|--note|$TP=required reviewer $U requested changes at 3 heads, the cap|"
+fresh; reviewed "$U" "$Y" CHANGES_REQUESTED; reviewed "$U" "$H" CHANGES_REQUESTED "" 2020-06-01T00:20:00Z
+ok "2 heads: still an implementer round"            "$(at 1)" implementer-round
+fresh; reviewed "$U" "$X" CHANGES_REQUESTED; reviewed "$U" "$Y" CHANGES_REQUESTED "" 2020-06-01T00:20:00Z
+reviewed "$U" "$Z" CHANGES_REQUESTED "" 2020-06-01T00:30:00Z; reviewed "$U" "$Z" APPROVED "" 2020-06-01T00:40:00Z
+ok "3 heads, then APPROVED on an earlier head: waits for a fresh pass, never the cap" \
+  "$(at 1)$(said "waiting on $U at ${H:0:7}")$(said 'the cap')" hold10
 
 echo "== --merge-row: nothing before the wait, one counted held row after =="
 fresh; reviewed "coderabbitai[bot]" "$H"
