@@ -7,9 +7,10 @@
 #   or no Python 3.15 → `done`, one stderr line (a loopd-python exit other than 3 is also recorded through
 #   core-shadow.sh resolver) · verb 0 → `done` · 1 → one draft per missing owner
 #   (add-task.sh --as project-manager --no-push), then `done`, or `in-review` if add-task.sh fails
-#   · anything else, or over MAX_DRAFTS owners → one `Q<n>: do:` entry, then `in-review`; once that
-#   entry is answered, `done` with one stderr line and no second entry.
-# Exit: 0 printed a status · 2 usage, or the Q<n> write failed. Reasoning: loopd-core/task-034, task-037.
+#   · a ✗ row naming no owner → one `Q<n>: do:` entry keyed to the merged PR set, `in-review`; answered,
+#   the verb's exit decides · anything else, or over MAX_DRAFTS owners → one `Q<n>: do:` entry, then
+#   `in-review`; once answered, `done` with one stderr line and no second entry.
+# Exit: 0 printed a status · 2 usage, or the Q<n> write failed. Reasoning: loopd-core/task-034, task-037, D401.
 set -uo pipefail
 unset CDPATH
 
@@ -131,6 +132,25 @@ fi
 "$py" -I -X "pycache_prefix=${XDG_CACHE_HOME:-${HOME:-}/.cache}/loopd/pycache" "$HERE/../core" \
   --instance "$inst" criteria-owners "$TASK" </dev/null >"$WORK/owners" 2>/dev/null
 rc=$?
+san() { tr -d '\000-\037' | sed 's/---*/-/g'; }
+
+if [ "$rc" = 0 ] || [ "$rc" = 1 ]; then
+  set_="$(awk -F'\t' '$1 == "ownerless" { print $2; exit }' "$WORK/owners" | tr -d '\000-\037')"
+  k="$(awk -F'\t' '$1 == "ownerless"' "$WORK/owners" | grep -c .)"
+  if [ "$k" -gt 0 ] && grep -F "· criteria ownerless · $set_ · Q" "$TASK" | grep -qE ' · Q[0-9]+$'; then
+    echo "criteria-close: $k ownerless ✗ rows of $set_ were accepted" >&2
+  elif [ "$k" -gt 0 ]; then
+    list="$(awk -F'\t' '$1 == "ownerless" { print $3 }' "$WORK/owners" | head -n 3 |
+            while IFS= read -r r; do r="$(printf '%s' "$r" | san)"; printf '%s\n' "$r"; done | awk 'NR > 1 { printf "; " } { printf "%s", $0 }')"
+    [ "$k" -le 3 ] || list="$list; …"
+    q="$(next_q)"
+    file_do "$q" "$q: do: check the ✗ criteria of $set_: $k name no owner ($list); answer done to accept them, or set status: ready by hand to build the next PR, then answer done" \
+      "$set_ merged with $k ✗ criteria naming no task, slice or PR: $list." \
+      "The task stays in-review so a planned PR is not lost; accept the rows, or set status: ready to build the next PR." \
+      "criteria ownerless · $set_" || { echo in-review; exit 2; }
+    echo in-review; exit 0
+  fi
+fi
 
 who="$(awk -F'\t' '$1 == "missing" { print $2 }' "$WORK/owners" | awk '!seen[$0]++')"
 n="$(printf '%s' "$who" | grep -c .)"
@@ -162,7 +182,7 @@ EOF
     echo done; exit 0 ;;
 esac
 
-why="$(awk -F'\t' '$1 == "unknown" { print $3; exit }' "$WORK/owners" | tr -d '\000-\037' | sed 's/---*/-/g' | cut -c1-200)"
+why="$(awk -F'\t' '$1 == "unknown" { print $3; exit }' "$WORK/owners" | san | cut -c1-200)"
 [ -n "$why" ] || why="criteria-owners exited $rc"
 q="$(grep -oE '· criteria owners unknown · .* · Q[0-9]+$' "$TASK" | head -n 1 | grep -oE 'Q[0-9]+$')"
 [ -n "$q" ] && { echo "criteria-close: still unknown after $q was answered ($why)" >&2; echo done; exit 0; }

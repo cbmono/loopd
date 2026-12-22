@@ -372,6 +372,7 @@ def run(fx: Effects, args: Sequence[str]) -> tuple[int, str]:
     if tasks is None:
         return unknown(f"cannot list the tasks beside {task.name}")
     merged = [int(forge.parts(u)[3]) for u, _ in bodies]
+    merged_set = " ".join(u for u, _ in bodies)
     pid = f"task-{int(parent.group(1)):03d}"
     out: list[str] = []
     missing = False
@@ -379,7 +380,7 @@ def run(fx: Effects, args: Sequence[str]) -> tuple[int, str]:
         if key in done:
             continue
         if not who:
-            out.append(f"accepted\t-\t{crit}\n")
+            out.append(f"ownerless\t{merged_set}\t{crit}\n")
         for owner in who:
             v = verdict(owner, pid, tasks, merged)
             missing = missing or v == "missing"
