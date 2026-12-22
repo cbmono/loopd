@@ -528,9 +528,9 @@ reviewer's own automation does. A repo's `reviewers` entry wins there, except on
 |---|---|---|
 | a login has reviewed no head | `hold`, whatever time passed; a `⏸ held` row past `reviewerWaitMinutes` from the PR's last ready-for-review, else its creation | refuses, `waiting on review from <login>` |
 | a login is the PR's author | `hold`, named; the owner's | refuses |
-| changes requested or a failed `okf-verdict` at the head, or any open thread | `implementer-round` | refuses |
-| reviewed at the head, nothing open | `merge-path` | clears; under `yolo`, a review carrying an `okf-verdict` trailer also needs the checker table, else the owner merges |
-| reviewed at an earlier head, nothing open; a change request stays one through later comments, until approved or dismissed | `merge-path` | clears unless the fix was rebased, changed no line, or is over `reviewFixMaxLines` |
+| changes requested or a failed `okf-verdict` at the head, or any open thread | `implementer-round`; once 3 heads carry its change request with no pass at the head, `hold` and a `⏸ held` row for the owner | refuses |
+| its latest `APPROVED` or `CHANGES_REQUESTED` (by `submitted_at`; `COMMENTED` ignored, a same-second tie refuses) is `APPROVED` at the head, nothing open | `merge-path` | clears and records `verdict=review:<id> by=<login>` on the receipt; under `yolo`, an approval carrying an `okf-verdict` trailer also needs the checker table, else the owner merges; `merge-permit.sh` re-reads the reviews at merge time |
+| no pass at the head: reviewed at an earlier head, only commented, or a base-only catch-up moved the head | `hold`, `waiting on <login> at <sha7>`; a `⏸ held` row past `reviewerWaitMinutes` from the head's push | refuses |
 
 ### The `reviewers` entry
 

@@ -140,7 +140,14 @@ deps_err="$("$DEPS" verify --bundle "$bundle" --repo "$repo" --pr "$pr" --head "
 # The live config and the committed one both count, so an uncommitted edit cannot drop a login.
 logins="$(bash "$REVIEWER" --instance "$bundle" --required "$repo" 2>/dev/null)"; rrc=$?
 case "$rrc" in 0|1) ;; *) refuse "whether a required reviewer applies to $repo is unreadable (resolve-reviewer.sh exit $rrc)" ;; esac
-if committed="$(git -C "$bundle" show HEAD:./instance.config.json 2>/dev/null)"; then
+committed=""
+if git -C "$bundle" rev-parse --git-dir >/dev/null 2>&1; then
+  git -C "$bundle" rev-parse --verify -q 'HEAD^{commit}' >/dev/null 2>&1 || refuse "the bundle has no readable HEAD, so its committed config cannot be read"
+  tracked="$(git -C "$bundle" ls-tree HEAD -- ./instance.config.json 2>/dev/null)" || refuse "the committed config of the bundle is unreadable"
+  [ -z "$tracked" ] || committed="$(git -C "$bundle" show HEAD:./instance.config.json 2>/dev/null)" \
+    || refuse "the committed config of the bundle is unreadable"
+fi
+if [ -n "$committed" ]; then
   cdir="$(mktemp -d "${TMPDIR:-/tmp}/merge-permit.XXXXXX")" || refuse "the committed config cannot be read"
   printf '%s\n' "$committed" > "$cdir/instance.config.json"
   more="$(bash "$REVIEWER" --instance "$cdir" --required "$repo" 2>/dev/null)"; crc=$?; rm -rf "$cdir"

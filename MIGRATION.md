@@ -1,5 +1,15 @@
 # Migrating
 
+## 2026-12-22 — a `requiredReviewers` login must pass at the merged head
+
+A `requiredReviewers` login now clears a PR only with an `APPROVED` review at its exact head
+(its latest `APPROVED` or `CHANGES_REQUESTED`); a review on an earlier head no longer merges under
+the last-round holds, and a change request at 3 heads makes the PR the owner's. A `yolo` merge
+re-reads the reviews from the host, so it needs a working `gh` login. Nothing to do in a bundle
+with no `requiredReviewers`. **A repo's `reviewers` entry still wins over the key**: where the
+reviewer you require is an app, set `requiredReviewers` to its login and delete that repo's
+`reviewers` entry (`/loopd:welcome check` names each one still overriding it), then commit.
+
 ## 2026-12-16 — `merge-queue.sh` evaluates more concurrency groups
 
 Nothing to do. A `concurrency` group built from this subset no longer reads `concurrency unknown`:

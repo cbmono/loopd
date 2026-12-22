@@ -40,7 +40,8 @@
 # qaRounds 0 (AUTONOMY.md -> "Merge after the last round"). No project mode is resolved here;
 # the hook's merge-permit.sh is what limits those merges to `yolo`.
 # Where `requiredReviewers` applies, `review-next.sh --clear` alone answers the review half: exit 1
-# while one is missing or blocking, and no other reviewer's clearance is asked, a vendor-owned check's included.
+# until each login's latest APPROVED/CHANGES_REQUESTED is APPROVED at the head (never past its review),
+# and no other reviewer's clearance is asked, a vendor-owned check's included.
 #
 # TWO SOURCES, IN ORDER
 #
