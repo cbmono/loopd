@@ -191,14 +191,16 @@ def test_the_row_cell_wins_over_the_heading_reason() -> None:
     assert (code, out) == (0, ["found\ttask-040\tthe a row"])
 
 
-def test_an_ownerless_cross_is_accepted_and_exits_0() -> None:
+def test_an_ownerless_cross_names_the_merged_set_and_exits_0() -> None:
     body = (
         "## C (1 ✓ / 1 ✗ — flaky upstream)\n\n"
         + ROWS
         + "| 1 | a | ✓ | x.sh 1/0 |\n| 2 | the b row | ✗ | flaky |\n"
     )
     code, out, _ = verb({}, {1: ("MERGED", body)})
-    assert (code, out) == (0, ["accepted\t-\tthe b row"])
+    assert (code, out) == (0, [f"ownerless\t{URL}1\tthe b row"])
+    code, out, _ = verb({}, {1: ("MERGED", body), 2: ("MERGED", body)}, pr=(1, 2))
+    assert (code, out) == (0, [f"ownerless\t{URL}1 {URL}2\tthe b row"])
 
 
 def test_two_bodies_that_each_tick_the_others_cross_exit_0() -> None:
