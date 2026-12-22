@@ -907,7 +907,9 @@ if "$REPO/plugin/scripts/loopd-python" --no-write >/dev/null 2>&1; then
   cfg '{}'
   ok "the key committed, dropped from the live config ⇒ still read, #875 refused" "$(lmerge 875)" "deny:subagent_merge"
   ok "…and #870's pass at the head still permits" "$(lmerge 870)" allow
-  rm -rf "$BUNDLE/.git"; cfg '{"requiredReviewers": ["klaus-qa"]}'
+  rm -rf "$BUNDLE/.git"; printf 'gitdir: %s\n' "$TMP/no-such-gitdir" > "$BUNDLE/.git"
+  ok "a .git git cannot read ⇒ refused, never read as no committed config" "$(lmerge 870)/$(lwhy 870 | grep -c 'git cannot read it')" "deny:subagent_merge/1"
+  rm -f "$BUNDLE/.git"; cfg '{"requiredReviewers": ["klaus-qa"]}'
   ok "the verdict receipt: the pass's review id, recorded at the head, read back" \
      "$("$RECEIPT" record review-next.sh --verdict "review:$("$NEXT" --verdict klaus-qa "$H870" < "$FX/loopd-870.reviews.json" | cut -f2)" --by klaus-qa \
         --bundle "$BUNDLE" --repo "$LNWO" --pr 870 --head "$H870"; "$RECEIPT" verdicts --bundle "$BUNDLE" --repo "$LNWO" --pr 870 --head "$H870")" \

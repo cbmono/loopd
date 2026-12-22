@@ -141,7 +141,14 @@ deps_err="$("$DEPS" verify --bundle "$bundle" --repo "$repo" --pr "$pr" --head "
 logins="$(bash "$REVIEWER" --instance "$bundle" --required "$repo" 2>/dev/null)"; rrc=$?
 case "$rrc" in 0|1) ;; *) refuse "whether a required reviewer applies to $repo is unreadable (resolve-reviewer.sh exit $rrc)" ;; esac
 committed=""
-if git -C "$bundle" rev-parse --git-dir >/dev/null 2>&1; then
+command -v git >/dev/null 2>&1 || refuse "git is not installed, so the committed config cannot be read"
+if ! git -C "$bundle" rev-parse --git-dir >/dev/null 2>&1; then
+  d="$bundle"
+  while [ -n "$d" ] && [ "$d" != / ]; do
+    [ ! -e "$d/.git" ] && [ ! -L "$d/.git" ] || refuse "$d/.git is there and git cannot read it, so the committed config cannot be read"
+    d="$(dirname "$d")"
+  done
+else
   git -C "$bundle" rev-parse --verify -q 'HEAD^{commit}' >/dev/null 2>&1 || refuse "the bundle has no readable HEAD, so its committed config cannot be read"
   tracked="$(git -C "$bundle" ls-tree HEAD -- ./instance.config.json 2>/dev/null)" || refuse "the committed config of the bundle is unreadable"
   [ -z "$tracked" ] || committed="$(git -C "$bundle" show HEAD:./instance.config.json 2>/dev/null)" \
