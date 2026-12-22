@@ -141,7 +141,7 @@ if [ "$rc" = 0 ] || [ "$rc" = 1 ]; then
     echo "criteria-close: $k ownerless ✗ rows of $set_ were accepted" >&2
   elif [ "$k" -gt 0 ]; then
     list="$(awk -F'\t' '$1 == "ownerless" { print $3 }' "$WORK/owners" | head -n 3 |
-            while IFS= read -r r; do printf '%s' "$r" | san; echo; done | paste -sd ';' - | sed 's/;/; /g')"
+            while IFS= read -r r; do printf '%s' "$r" | san; echo; done | awk 'NR > 1 { printf "; " } { printf "%s", $0 }')"
     [ "$k" -le 3 ] || list="$list; …"
     q="$(next_q)"
     file_do "$q" "$q: do: check the ✗ criteria of $set_: $k name no owner ($list); answer done to accept them, or set status: ready by hand to build the next PR, then answer done" \
