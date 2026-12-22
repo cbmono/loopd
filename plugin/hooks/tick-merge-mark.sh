@@ -9,6 +9,8 @@
 # the merge command and its output only; never decides or blocks it. A merge confirmed at a head
 # whose receipt marks a GATE_FILES hit also appends `loop merged gate-file PR <url> at <head>` to
 # those `# Notes` and writes its AB_GATE_MERGES mark (lib/gate-mark.sh), its class from critical-class.sh.
+# Either merge note ends with the receipt's `verdict=review:<id> by=<login>` pairs (clearance-receipt.sh
+# verdicts); a merge with no gate-file hit gets `loop merged PR <url> at <head> …` only when it has one.
 # Reasoning: facts-from-code/task-007.
 # Verified by tests/tick-merge-mark.test.sh.
 set -uo pipefail
@@ -119,9 +121,9 @@ failed() { # <url> <owner/repo> <number> <why>
   echo "tick-merge-mark: $line — $4 (task docs: $N)" >&2
   rc=1
 }
-gate_merged() { # <url> <owner/repo> <number> <head> — the tick merged a PR whose receipt marks a GATE_FILES hit
+gate_merged() { # <url> <owner/repo> <number> <head> [verdicts] — the tick merged a PR whose receipt marks a GATE_FILES hit
   local dir="$root/$AB_GATE_MERGES" v m c
-  note "$2" "$3" "loop merged gate-file PR $1 at $4"
+  note "$2" "$3" "loop merged gate-file PR $1 at $4${5:+ $5}"
   v="$(head -n1 "$SC/../VERSION" 2>/dev/null | tr -cd '0-9A-Za-z.-')"; v="${v:-unknown}"
   c="$(bash "$SC/critical-class.sh" --bundle "$root" --repo "$2" --pr "$3" --head "$4" 2>/dev/null | head -n1)"
   mkdir -p "$dir" 2>/dev/null && { [ -e "$dir/.gitignore" ] || printf '*\n' > "$dir/.gitignore"; } || return 0
@@ -147,8 +149,12 @@ while read -r squash auto sha repo op; do
   [ "$state" = MERGED ] || { failed "$url" "$repo" "$num" "the post-merge read says $state"; continue; }
   sha="$(tr 'A-F' 'a-f' <<<"$sha")"
   [ "${head#"$sha"}" != "$head" ] || { failed "$url" "$repo" "$num" "the merged head $head is not the pinned $sha"; continue; }
+  vs="$(bash "$SC/clearance-receipt.sh" verdicts --bundle "$root" --repo "$repo" --pr "$num" --head "$head" 2>/dev/null | tr '\n' ' ')"
+  vs="${vs% }"
   if bash "$SC/clearance-receipt.sh" gate-files --bundle "$root" --repo "$repo" --pr "$num" --head "$head" >/dev/null 2>&1; then
-    gate_merged "$url" "$repo" "$num" "$head"
+    gate_merged "$url" "$repo" "$num" "$head" "$vs"
+  elif [ -n "$vs" ]; then
+    note "$repo" "$num" "loop merged PR $url at $head $vs"
   fi
   [ "$mark" = - ] || continue
   text="$(bash "$SC/merge-marker.sh" line "$tick")" || { failed "$url" "$repo" "$num" "no marker text"; continue; }
