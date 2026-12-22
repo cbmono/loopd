@@ -4,7 +4,8 @@
 # were checked against, so the PreToolUse hook can read them OFFLINE.
 #
 #   clearance-receipt.sh record <script> [--kind internal|external] [--fail [--at YYYY-MM-DDTHH:MM:SSZ]] --repo O/R --pr N --head SHA [--bundle DIR]
-#   clearance-receipt.sh record required-checks.sh [--gate-files P[,P...]] --required-reviewers L[,L...]|- --repo O/R --pr N --head SHA [--bundle DIR]
+#   clearance-receipt.sh record required-checks.sh [--gate-files P[,P...]] --required-reviewers L[,L...]|- --rcfg SUM --repo O/R --pr N --head SHA [--bundle DIR]
+#   clearance-receipt.sh rcfg --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record pr-body-clearance.sh --criteria M [--map H.S] --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record review-next.sh --unreviewed last-round|qa-head|qa-zero|zero-zero --repo O/R --pr N --head SHA [--bundle DIR]
 #   clearance-receipt.sh record review-next.sh --verdict review:<id> --by <login> --repo O/R --pr N --head SHA [--bundle DIR]
@@ -22,7 +23,8 @@
 # `--map H.S`: that pass read the body as slice S against the task's `pr_criteria:` hash H (slice-map.sh).
 # `gate-files`: 0 printing the GATE_FILES paths the required-checks.sh pass at this head marks, one
 # per line, else 1. `required-reviewers`: 0 printing the logins the required-checks.sh pass names, one per
-# line (none for `-`), 1 where it names none (an older line) or `requiredReviewers`/`reviewers` changed since (`rcfg=`). `verdicts`: 0 printing `verdict=review:<id> by=<login>` per required login that passed at this head, else 1.
+# line (none for `-`), 1 where it names none (an older line) or `requiredReviewers`/`reviewers` changed since (`rcfg=`).
+# `rcfg`: that config's fingerprint now, taken before the logins are resolved; `--rcfg` records it only while it still holds. `verdicts`: 0 printing `verdict=review:<id> by=<login>` per required login that passed at this head, else 1.
 # Reasoning: ai-bridge-v3/task-044, loopd-papercuts/task-010, loopd-papercuts/task-005.
 set -uo pipefail
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
@@ -41,10 +43,10 @@ usage() {
 }
 
 mode="${1:-}"; [ $# -gt 0 ] && shift
-script=""; kind=""; result=pass; unrev=""; stamp=""; mark=""; crit=""; gate=""; map=""; by=""; rrev=""
+script=""; kind=""; result=pass; unrev=""; stamp=""; mark=""; crit=""; gate=""; map=""; by=""; rrev=""; rsum=""
 case "$mode" in
   record) script="${1:-}"; [ -n "$script" ] || usage; shift ;;
-  verify|path|gate-files|verdicts|required-reviewers) ;;
+  verify|path|gate-files|verdicts|required-reviewers|rcfg) ;;
   *) usage ;;
 esac
 
@@ -90,6 +92,7 @@ while [ $# -gt 0 ]; do
     --required-reviewers)
       [ "$mode" = record ] && [ "$script" = required-checks.sh ] && [[ "${2:-}" =~ ^(-|[a-z0-9-]+(,[a-z0-9-]+)*)$ ]] || usage
       rrev=" required-reviewers=$2"; shift 2 ;;
+    --rcfg)   [ "$mode" = record ] && [[ "${2:-}" =~ ^[0-9]+$ ]] || usage; rsum="$2"; shift 2 ;;
     --mark)   [ "$mode" = record ] && [ $# -ge 2 ] || usage; mark="$(printf '%s' "$2" | tr -c 'A-Za-z0-9.,-' '-')"; shift 2 ;;
     -h|--help) usage ;;
     *) usage ;;
@@ -103,6 +106,8 @@ done
 [ -z "$stamp" ] || [ "$result" = fail ] || usage
 [ "$mode" != record ] || [ -z "$crit" ] || [ "$result" = pass ] || usage
 [ -z "$gate$rrev" ] || [ "$result" = pass ] || usage
+[ -z "$rrev" ] || [ -n "$rsum" ] || usage
+[ -z "$rsum" ] || [ -n "$rrev" ] || usage
 [ "$mode" != record ] || [ -z "$map" ] || [ -n "$crit" ] || usage
 case "$repo" in */*) ;; *) usage ;; esac
 case "$pr" in ''|*[!0-9]*) usage ;; esac
@@ -134,6 +139,11 @@ file="$dir/$(safe "$repo")__pr$(safe "$pr")__$(safe "$head")"
 rcfg() { local j; j="$(jq -cS '[.requiredReviewers, .reviewers]' "$bundle/instance.config.json" 2>/dev/null)" && [ -n "$j" ] && printf '%s' "$j" | cksum | awk '{ print $1 }'; }
 
 case "$mode" in
+  rcfg)
+    rcfg
+    exit $?
+    ;;
+
   path)
     printf '%s\n' "$file"
     [ -f "$file" ]
@@ -220,7 +230,7 @@ EOF
 
   record)
     mkdir -p "$dir" 2>/dev/null || exit 0
-    [ -z "$rrev" ] || { sum="$(rcfg)" && rrev="$rrev rcfg=$sum"; }
+    [ -z "$rrev" ] || [ "$rsum" != "$(rcfg)" ] || rrev="$rrev rcfg=$rsum"
     # A waiver line keeps its FIRST stamp at this head: re-stamping it each tick would waive a
     # FAIL posted after it (AUTONOMY.md, "never one recorded after it").
     case "$result" in last-round|qa-head|qa-zero|zero-zero)

@@ -113,7 +113,8 @@ autonomy_off() { rm -f "$BUNDLE/AUTONOMY.md"; }
 CRIT=0
 crit_of() { # <script> — pr-body's line carries $CRIT ✗, required-checks' the $RREV logins (- none)
   case "$1" in pr-body-clearance.sh) [ -z "$CRIT" ] || printf -- '--criteria %s' "$CRIT" ;;
-    required-checks.sh) printf -- '--required-reviewers %s' "${RREV:--}" ;; esac; }
+    required-checks.sh) printf -- '--required-reviewers %s --rcfg %s' "${RREV:--}" "$(rsum)" ;; esac; }
+rsum() { "$RECEIPT" rcfg --bundle "$BUNDLE" --repo o/r --pr 1 --head 0000000000000000000000000000000000000000; }
 record_all() { # <pr> <sha> [script...] — default: all four; pr-body's line carries $CRIT ✗ (empty: none)
   local pr="$1" sha="$2"; shift 2
   local list="$*" s
@@ -748,7 +749,7 @@ gcommit() { git -C "$BUNDLE" add -A >/dev/null 2>&1; git -C "$BUNDLE" -c user.em
 gate_autonomy() { autonomy_on; printf 'merges-gate-files: yolo\n' >> "$BUNDLE/AUTONOMY.md"; }
 gate_rec() { # <pr> — the receipt a granted gate-file run of required-checks.sh leaves
   record_all "$1" "$SHA"
-  "$RECEIPT" record required-checks.sh --gate-files plugin/scripts/step4-hold.sh --required-reviewers - --bundle "$BUNDLE" --repo "$NWO" --pr "$1" --head "$SHA"
+  "$RECEIPT" record required-checks.sh --gate-files plugin/scripts/step4-hold.sh --required-reviewers - --rcfg "$(rsum)" --bundle "$BUNDLE" --repo "$NWO" --pr "$1" --head "$SHA"
 }
 gwhy() { "$PERMIT" --bundle "$BUNDLE" --repo "$NWO" --pr "$1" --head "$SHA" --role "$PM" 2>&1; }
 gate_autonomy; project gate-proj yolo 240; gcommit
@@ -787,7 +788,7 @@ ok "…and it was the second project" "$(verdict "$GM" "$PM")" allow
 autonomy_on
 ok "an AUTONOMY.md that does not declare the gate-file merge ⇒ refused" \
    "$(verdict "$GM" "$PM")/$(gwhy 240 | grep -c 'edits merge-gate files')" "deny:subagent_merge/1"
-"$RECEIPT" record required-checks.sh --required-reviewers - --bundle "$BUNDLE" --repo "$NWO" --pr 240 --head "$SHA"
+"$RECEIPT" record required-checks.sh --required-reviewers - --rcfg "$(rsum)" --bundle "$BUNDLE" --repo "$NWO" --pr 240 --head "$SHA"
 ok "…while the same receipt without the mark is an ordinary merge ⇒ permitted" "$(verdict "$GM" "$PM")" allow
 gate_autonomy
 
@@ -816,7 +817,7 @@ ok "the receipt names the gate paths it marks" \
 ok "verify is gone: the merge asks check with the receipt's paths" \
    "$("$GRANT" verify --bundle "$BUNDLE" --repo "$NWO" --pr 240 >/dev/null 2>&1; echo $?)/$(grep -c '"$GRANT" check' "$PERMIT")" 2/1
 forget; record_all 240 "$SHA"
-"$RECEIPT" record required-checks.sh --gate-files plugin/scripts/step4-hold.sh,plugin/scripts/merge-permit.sh --required-reviewers - \
+"$RECEIPT" record required-checks.sh --gate-files plugin/scripts/step4-hold.sh,plugin/scripts/merge-permit.sh --required-reviewers - --rcfg "$(rsum)" \
   --bundle "$BUNDLE" --repo "$NWO" --pr 240 --head "$SHA"
 ok "a receipt naming a core path ⇒ refused at merge time" "$(verdict "$GM" "$PM")" "deny:subagent_merge"
 ok "--gate-files with a space or no value is a usage error" \
@@ -883,6 +884,10 @@ ok "requiredReviewers set after a pass naming none (-) at the head ⇒ refused, 
 cfg '{"requiredReviewers": ["klaus-qa"], "reviewers": {"cbmono/loopd": "qa"}}'; rrec 875 -
 cfg '{"requiredReviewers": ["klaus-qa"]}'
 ok "…a reviewers entry dropped after the pass ⇒ refused too" "$(lmerge 875)/$(calls)" "deny:subagent_merge/0"
+"$RECEIPT" record required-checks.sh --required-reviewers - --rcfg 1 --bundle "$BUNDLE" --repo "$LNWO" --pr 875 --head "$(lhead 875)"
+ok "…a fingerprint taken under another config than the one at record time ⇒ refused" "$(lmerge 875)/$(calls)" "deny:subagent_merge/0"
+ok "…--required-reviewers without --rcfg is a usage error" \
+   "$("$RECEIPT" record required-checks.sh --required-reviewers - --bundle "$BUNDLE" --repo "$LNWO" --pr 875 --head "$(lhead 875)" >/dev/null 2>&1; echo $?)" 2
 for n in 870 871 875; do rrec "$n" klaus-qa; done; : > "$GHF/calls"
 ok "requiredReviewers set, the pass names klaus-qa: #875, no review ⇒ refused" "$(lmerge 875)/$(lwhy 875 | grep -c 'no verdict from required reviewer klaus-qa')" "deny:subagent_merge/1"
 ok "…#871, its only verdicts on older SHAs ⇒ refused" "$(lmerge 871)/$(lwhy 871 | grep -c 'is on fc4ef51, not the head 151d9c1')" "deny:subagent_merge/1"

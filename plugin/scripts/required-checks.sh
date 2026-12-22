@@ -42,7 +42,8 @@
 # Where `requiredReviewers` applies, `review-next.sh --clear` alone answers the review half: exit 1
 # until each login's latest APPROVED/CHANGES_REQUESTED is APPROVED at the head (never past its review),
 # and no other reviewer's clearance is asked, a vendor-owned check's included. The receipt line names
-# those logins (`required-reviewers=`, `-` for none): merge-permit.sh re-reads their verdicts from the host.
+# those logins (`required-reviewers=`, `-` for none) and the config read before resolving them (`rcfg=`):
+# merge-permit.sh re-reads their verdicts from the host, and refuses once that config has changed.
 #
 # TWO SOURCES, IN ORDER
 #
@@ -547,6 +548,7 @@ refuse_clearance() { # <the whole first clause> <exit code of the sibling>
 }
 
 cfg="${CLAUDE_PROJECT_DIR:-$PWD}/instance.config.json"
+rsum="$("$RECEIPT" rcfg --repo "$nwo" --pr "$pr_num" --head "$head_sha" 2>/dev/null)" || rsum=0
 if needed="$("$(dirname "${BASH_SOURCE[0]:-$0}")/resolve-reviewer.sh" --required "$nwo" 2>"$clearance_err")"; then nrc=0; else nrc=$?; fi
 if [ "$nrc" -eq 127 ] && [ -r "$cfg" ] && ! grep -q '"requiredReviewers"' "$cfg"; then nrc=1; fi
 case "$nrc" in 0|1) ;; *)
@@ -554,9 +556,9 @@ case "$nrc" in 0|1) ;; *)
   sed 's/^/        /' "$clearance_err" >&2
   exit 2 ;;
 esac
-req_mark=(--required-reviewers -)
+req_mark=(--required-reviewers - --rcfg "$rsum")
 if [ "$nrc" -eq 0 ]; then
-  req_mark=(--required-reviewers "$(printf '%s\n' "$needed" | grep . | paste -sd, -)")
+  req_mark=(--required-reviewers "$(printf '%s\n' "$needed" | grep . | paste -sd, -)" --rcfg "$rsum")
   if past_last 3; then :; else
     echo "refuse: PR $pr is not cleared by its required reviewers ($(printf '%s' "$needed" | tr '\n' ' ')):" >&2
     sed 's/^/        /' "$clearance_err" >&2
