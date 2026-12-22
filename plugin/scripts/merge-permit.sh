@@ -139,7 +139,7 @@ deps_err="$("$DEPS" verify --bundle "$bundle" --repo "$repo" --pr "$pr" --head "
 # shellcheck source=lib/required-verdict.sh
 . "$VERDICT" 2>/dev/null || refuse "lib/required-verdict.sh is missing, so no required verdict can be judged"
 logins="$("$RECEIPT" required-reviewers --bundle "$bundle" --repo "$repo" --pr "$pr" --head "$head" 2>/dev/null)" \
-  || refuse "the required-checks.sh pass at $head names no required reviewers (an older receipt): re-run it"
+  || refuse "the clearance record at $head names no required reviewers (an older receipt): the next tick's checks re-record it"
 [ -n "$logins" ] || exit 0
 host_read() { # <api path> -> its pages; exit gh's, 137 past 10 s (SIGKILL: gh ignores SIGALRM)
   local f child dog rc=0

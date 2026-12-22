@@ -490,7 +490,7 @@ git -C "$BUNDLE" init -q >/dev/null 2>&1; commit_bundle
   for i in 9 2 5; do printf '| %s | criterion %s holds | PASS | `c%s.test.sh` 4/0 |\n' "$i" "$i" "$i"; done; } > "$SLC"
 slice_rec() { # <map token or ""> — the receipts the tick writes for slice 1 at $SHA
   forget
-  local s; for s in review-clearance.sh required-checks.sh; do "$RECEIPT" record "$s" --bundle "$BUNDLE" --repo "$NWO" --pr 226 --head "$SHA"; done
+  local s; for s in review-clearance.sh required-checks.sh; do "$RECEIPT" record "$s" $(crit_of "$s") --bundle "$BUNDLE" --repo "$NWO" --pr 226 --head "$SHA"; done
   "$REPO/plugin/scripts/pr-body-clearance.sh" --body-file "$SLB" --task "$SLT" --slice 1 >/dev/null 2>&1 \
     && "$RECEIPT" record pr-body-clearance.sh --criteria 0 ${1:+--map "$1"} --bundle "$BUNDLE" --repo "$NWO" --pr 226 --head "$SHA"
   "$REPO/plugin/scripts/pr-verdict-clearance.sh" --body-file "$SLB" --checker-file "$SLC" >/dev/null 2>&1 \
