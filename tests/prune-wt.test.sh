@@ -5,7 +5,9 @@
 # It acts only on what prune-worktrees.sh reports REMOVABLE, and only after re-checking
 # each path itself, so most of this file proves refusals: a held tick lock, an ignored
 # .env, a live process (reported, and one the report never showed), a git status that
-# fails silently, a `ps` that cannot list processes, KEEP and RECLAIMABLE.
+# fails silently, a `ps` that cannot list processes, a task record not done or cancelled
+# naming the worktree, task records that cannot be read, a built .app running from it
+# (by argv, and by its executable alone), KEEP and RECLAIMABLE.
 # Then the safe set goes, and `git worktree prune` runs once per repo it came from.
 # Then the Docker half: a running container keeps its worktree, and --yes hands docker only
 # the removed worktrees. gh, git, ps and docker are shimmed first on PATH (docker answers
@@ -68,13 +70,13 @@ mkrepo() { # <name>
   git init -q --bare -b main "$o"; git -C "$r" remote add origin "$o"
   git -C "$r" push -q -u origin main; git -C "$r" remote set-head origin -a >/dev/null
 }
-wt() { # <repo> <name> <pr-state> — a finished dispatch: own commit, pushed, clean
-  local p="$WTROOT/$2"
-  git -C "$REPOS/$1" worktree add -q "$p" -b "$2" origin/main >/dev/null 2>&1
+wt() { # <repo> <name> <pr-state> [<branch>, default <name>] — a finished dispatch: own commit, pushed, clean
+  local p="$WTROOT/$2" b="${4:-$2}"
+  git -C "$REPOS/$1" worktree add -q "$p" -b "$b" origin/main >/dev/null 2>&1
   git -C "$p" config user.email fixture@example.com; git -C "$p" config user.name Fixture
   printf 'work\n' > "$p/feature.txt"; git -C "$p" add feature.txt; git -C "$p" commit -qm "$2"
-  git -C "$p" push -q -u origin "$2" 2>/dev/null
-  printf '%s %s\n' "$2" "$3" >> "$FIXTURES"
+  git -C "$p" push -q -u origin "$b" 2>/dev/null
+  printf '%s %s\n' "$b" "$3" >> "$FIXTURES"
 }
 live() { # <name> — a process whose cwd is the worktree, bounded at the child
   ( cd "$WTROOT/$1" && exec sleep 120 ) >/dev/null 2>&1 & PIDS="$PIDS $!"
@@ -220,6 +222,113 @@ ok "…and the run exits non-zero" "$([ "$RC" -ne 0 ] && echo yes || echo no)" y
 ok "…with the unlistable processes named as the reason" "$(grep -c "^skip: .*/a-ps .*processes cannot be listed" <<<"$OUT")" 1
 run "$BIN/ps-pruner.sh" --yes
 ok "ps was the reason: once it works, a-ps is removed and the run exits 0" "$(there a-ps) $RC" "no 0"
+
+echo "== a worktree a task record still names is in flight, however clean and pushed =="
+TASKS="$INSTANCE/projects/p1/tasks"; mkdir -p "$TASKS"
+record() { # <file> <status> <worktree> <branch>
+  printf -- '---\ntype: Task\ntitle: "fixture"\nstatus: %s  # c\nworktree: %s  # c\nbranch: "%s"  # c\n---\n\n# Context\n' \
+    "$2" "$3" "$4" > "$TASKS/$1.md"
+}
+wt alpha a-tw MERGED; wt alpha a-tb MERGED; wt alpha a-td MERGED; wt alpha a-tx MERGED; sleep 1
+record task-001-tw in-progress "$WTROOT/a-tw" ""
+record task-002-tb in-review "" a-tb
+record task-003-td done "$WTROOT/a-td" a-td
+record task-004-tx cancelled "$WTROOT/a-tx" a-tx
+run "$PRUNER" --yes
+ok "a-tw (an in-progress task records its worktree:) is spared" "$(there a-tw)" yes
+ok "…with the task and its status named as the reason" \
+   "$(grep -c "^skip: $WTROOT/a-tw — task projects/p1/tasks/task-001-tw.md is in-progress and names it$" <<<"$OUT" | tr -d ' ')" 1
+ok "a-tb (an in-review task records its branch: only) is spared" \
+   "$(there a-tb):$(grep -c "^skip: $WTROOT/a-tb — task projects/p1/tasks/task-002-tb.md is in-review" <<<"$OUT" | tr -d ' ')" "yes:1"
+ok "a-td and a-tx (their tasks done and cancelled) are removed" "$(there a-td)$(there a-tx)" nono
+ok "…and a record is a skip, not a failure: exit 0" "$RC" 0
+record task-001-tw done "$WTROOT/a-tw" ""; record task-002-tb done "" a-tb
+run "$PRUNER" --yes
+ok "the record was the reason: once both tasks are done, a-tw and a-tb are removed" "$(there a-tw)$(there a-tb)" nono
+
+echo "== a record names its worktree by the hook's fallback, by ~, or through a symlink =="
+wt alpha task-007 MERGED fb-path; wt alpha a-fbb MERGED task-008; wt alpha a-th MERGED; wt alpha a-tl MERGED; sleep 1
+ln -s "$WTROOT" "$TMP/wt-link"
+fallback_records() { # <status>
+  record task-007-fb "$1" "" ""; record task-008-fbb "$1" "" ""
+  record task-009-th "$1" "~/wt/a-th" unrelated-9; record task-010-tl "$1" "$TMP/wt-link/a-tl/" unrelated-10
+}
+fallback_records in-progress
+HOME="$TMP" run "$PRUNER" --yes
+ok "no worktree:/branch: — <worktreeRoot>/<task-id> (task-007, on another branch) is spared" \
+   "$(there task-007):$(grep -c "^skip: $WTROOT/task-007 — task projects/p1/tasks/task-007-fb.md is in-progress" <<<"$OUT" | tr -d ' ')" "yes:1"
+ok "no worktree:/branch: — a worktree on branch <task-id> (task-008, another path) is spared" \
+   "$(there a-fbb):$(grep -c "^skip: $WTROOT/a-fbb — task projects/p1/tasks/task-008-fbb.md" <<<"$OUT" | tr -d ' ')" "yes:1"
+ok "worktree: ~/wt/a-th (HOME holds wt/) is spared" \
+   "$(there a-th):$(grep -c "^skip: $WTROOT/a-th — task projects/p1/tasks/task-009-th.md" <<<"$OUT" | tr -d ' ')" "yes:1"
+ok "worktree: through a symlinked root, trailing slash (a-tl) is spared" \
+   "$(there a-tl):$(grep -c "^skip: $WTROOT/a-tl — task projects/p1/tasks/task-010-tl.md" <<<"$OUT" | tr -d ' ')" "yes:1"
+fallback_records done
+HOME="$TMP" run "$PRUNER" --yes
+ok "the records were the reason: once done, all four are removed" "$(there task-007)$(there a-fbb)$(there a-th)$(there a-tl)" nononono
+
+echo "== task records that cannot be read are a skip, never a removal (D4) =="
+wt alpha a-tu MERGED; sleep 1
+if [ "$(id -u)" -eq 0 ]; then
+  echo "  SKIP  unreadable task records — root reads a mode-000 file"
+else
+  record task-005-other in-progress "$WTROOT/elsewhere" elsewhere; chmod 000 "$TASKS/task-005-other.md"
+  run "$PRUNER" --yes
+  chmod 644 "$TASKS/task-005-other.md"
+  ok "with one task file unreadable, a-tu is spared and the run exits 1" "$(there a-tu):$RC" "yes:1"
+  ok "…with the unreadable records named as the reason" \
+     "$(grep -c "^skip: $WTROOT/a-tu — the task records cannot be read" <<<"$OUT" | tr -d ' ')" 1
+  mkdir -p "$INSTANCE/projects/p2/tasks"; chmod 000 "$INSTANCE/projects/p2/tasks"
+  run "$PRUNER" --yes
+  chmod 755 "$INSTANCE/projects/p2/tasks"
+  ok "with a tasks/ directory unlistable, a-tu is spared and the run exits 1" \
+     "$(there a-tu):$RC:$(grep -c "^skip: $WTROOT/a-tu — the task records cannot be read" <<<"$OUT" | tr -d ' ')" "yes:1:1"
+fi
+printf -- '---\nstatus: in-progress\nworktree: %s\n' "$WTROOT/elsewhere" > "$TASKS/task-006-open.md"
+run "$PRUNER" --yes
+ok "with a task's frontmatter never closed, a-tu is spared and the run exits 1" \
+   "$(there a-tu):$RC:$(grep -c "^skip: $WTROOT/a-tu — the task records cannot be read" <<<"$OUT" | tr -d ' ')" "yes:1:1"
+: > "$TASKS/task-006-open.md"
+run "$PRUNER" --yes
+ok "with a task file empty, a-tu is spared and the run exits 1" "$(there a-tu):$RC" "yes:1"
+rm -f "$TASKS/task-006-open.md"
+ln -s "$TMP/nowhere.md" "$TASKS/task-000-dangling.md"
+run "$PRUNER" --yes
+ok "with a dangling task-file link sorted first, a-tu is spared and the run exits 1" \
+   "$(there a-tu):$RC:$(grep -c "^skip: $WTROOT/a-tu — the task records cannot be read" <<<"$OUT" | tr -d ' ')" "yes:1:1"
+rm -f "$TASKS/task-000-dangling.md"; mkdir -p "$INSTANCE/projects/p3"; ln -s "$TMP/nowhere" "$INSTANCE/projects/p3/tasks"
+run "$PRUNER" --yes
+ok "with a dangling tasks/ link, a-tu is spared and the run exits 1" "$(there a-tu):$RC" "yes:1"
+rm -f "$INSTANCE/projects/p3/tasks"; ln -s "$TMP/nowhere" "$INSTANCE/projects/p4"
+run "$PRUNER" --yes
+ok "with a dangling project link, a-tu is spared and the run exits 1" "$(there a-tu):$RC" "yes:1"
+rm -f "$INSTANCE/projects/p4"
+run "$PRUNER" --yes
+ok "once every record reads, a-tu is removed and the run exits 0" "$(there a-tu):$RC" "no:0"
+
+echo "== an app running from a worktree keeps it, by argv or by executable alone =="
+app() { # <name> — a built .app under the ignored build/, its executable a copy of bash (a multi-call sleep reads argv0)
+  local m="$WTROOT/$1/build/Fixture.app/Contents/MacOS"
+  mkdir -p "$m"; cp "$BASH" "$m/Fixture"
+  ! command -v codesign >/dev/null 2>&1 || codesign -s - -f "$m/Fixture" >/dev/null 2>&1
+  printf '%s\n' "$m/Fixture"
+}
+printf 'build/\n' >> "$(git -C "$REPOS/alpha" rev-parse --path-format=absolute --git-common-dir)/info/exclude"
+wt alpha a-app MERGED; wt alpha a-app0 MERGED
+X="$(app a-app)"; X0="$(app a-app0)"
+( cd / && exec "$X" -c 'while :; do sleep 1; done' ) >/dev/null 2>&1 & PIDS="$PIDS $!"
+( cd / && exec -a fixture-app "$X0" -c 'while :; do sleep 1; done' ) >/dev/null 2>&1 & PIDS="$PIDS $!"
+sleep 1
+ok "fixture: the renamed one's command line does not name its worktree" \
+   "$(ps -axo command= | grep -c "^fixture-app -c" | tr -d ' '):$(ps -axo command= | grep -c "a-app[0]/" | tr -d ' ')" "1:0"
+run "$BIN/blind-pruner.sh" --yes
+ok "a-app (its .app started by full path, cwd elsewhere) is spared" \
+   "$(there a-app):$(grep -c "^skip: $WTROOT/a-app — a live process is running in it now" <<<"$OUT" | tr -d ' ')" "yes:1"
+ok "a-app0 (its .app's argv renamed: only the executable is inside) is spared" \
+   "$(there a-app0):$(grep -c "^skip: $WTROOT/a-app0 — a live process is running in it now" <<<"$OUT" | tr -d ' ')" "yes:1"
+for p in $PIDS; do kill "$p" 2>/dev/null; wait "$p" 2>/dev/null; done; PIDS=""
+run "$BIN/blind-pruner.sh" --yes
+ok "the apps were the reason: once they exit, both are removed (build/ is a known cache)" "$(there a-app)$(there a-app0)" nono
 
 echo "== a monorepo's nested caches are caches; a nested .env is not =="
 for n in a-mono a-mono-env; do  # apps/x is tracked, as in a real monorepo

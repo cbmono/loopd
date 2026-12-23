@@ -3,11 +3,13 @@
 # prune-wt.sh — remove what prune-worktrees.sh reports REMOVABLE, behind /loopd:prune-wt.
 #   prune-wt.sh          preview: each REMOVABLE path, whether it would go, and its Docker resources; touches nothing
 #   prune-wt.sh --yes    remove every one that still passes, then its Docker resources and `git worktree prune` per repo
-# Each path is re-checked with reclaim-worktree.sh's guards and kept while a container from it runs (prune-docker.sh,
-# one listing per run); no forced removal, ever. Then prune-scratch.sh runs with the same --yes, unless a tick took the
-# lock mid-run. Exit: 0 done (a skip is reported, not a failure) · 1 REFUSED (a tick holds the lock), a removal, the
-# Docker cleanup or the scratch clear failed, or processes or containers cannot be listed · 2 cannot answer, and the
-# scratch clear does not run. Reasoning: docs/conventions.md invariant 7.
+# Each path is re-checked with reclaim-worktree.sh's guards, kept while a task not done or cancelled names it by
+# worktree: or branch: (with neither, <root>/<task-id> or branch <task-id>), while a process's cwd, executable,
+# mapped file or argv is inside it, and while a container from it runs (prune-docker.sh, one listing per run); no
+# forced removal, ever. Then prune-scratch.sh runs with the same --yes,
+# unless a tick took the lock mid-run. Exit: 0 done (a skip is reported, not a failure) · 1 REFUSED (a tick holds the
+# lock), a removal, the Docker cleanup or the scratch clear failed, or task records, processes or containers cannot be
+# read · 2 cannot answer, and the scratch clear does not run. Reasoning: docs/conventions.md invariant 7.
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -74,7 +76,37 @@ ignored_entry_ok() { # <entry>
   done
 }
 
-live_processes_in() { # <worktree> — one line per live process whose cwd or argv is inside it; 1 if ps fails
+UNCOMMENT_AWK="$(cat "$HERE/lib/yaml-uncomment.awk")" || exit 2
+in_flight_records() { # one "<task>\037<status>\037<worktree>\037<branch>" per task not done or cancelled; 1 if any cannot be read
+  local d
+  [ -e projects ] || [ -L projects ] || return 0
+  [ -d projects ] && [ -r projects ] && [ -x projects ] || return 1
+  for d in projects/*; do
+    if [ -d "$d" ]; then
+      [ -r "$d" ] && [ -x "$d" ] || return 1
+      [ ! -e "$d/tasks" ] && [ ! -L "$d/tasks" ] || { [ -d "$d/tasks" ] && [ -r "$d/tasks" ] && [ -x "$d/tasks" ]; } || return 1
+    elif [ -L "$d" ] && [ ! -e "$d" ]; then return 1
+    fi
+  done
+  set -- projects/*/tasks/*.md
+  [ -e "$1" ] || [ -L "$1" ] || return 0
+  for d in "$@"; do [ -r "$d" ] && [ -s "$d" ] || return 1; done
+  awk "$UNCOMMENT_AWK"'
+    FNR == 1 { bad = bad || fm; fm = ($0 == "---" || $0 == "---\r"); bad = bad || !fm; s = w = b = ""; split("", seen); next }
+    !fm { next }
+    { sub(/\r$/, "") }
+    $0 == "---" { fm = 0; if (s != "done" && s != "cancelled") print FILENAME "\037" s "\037" w "\037" b; next }
+    /^(status|worktree|branch):/ {
+      k = $0; sub(/:.*/, "", k); v = $0; sub(/^[a-z]+:/, "", v); v = uncomment(v)
+      sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v)
+      if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) v = substr(v, 2, length(v) - 2)
+      if (seen[k]++) next
+      if (k == "status") s = v; else if (k == "worktree") w = v; else b = v
+    }
+    END { exit (bad || fm) }' "$@"
+}
+
+live_processes_in() { # <worktree> — one line per live process whose cwd, executable, mapped file or argv is inside it; 1 if ps fails
   local wt=$1 pid cmd line ps_all
   if command -v lsof >/dev/null 2>&1; then
     pid=""
@@ -84,7 +116,7 @@ live_processes_in() { # <worktree> — one line per live process whose cwd or ar
         n"$wt"|n"$wt"/*) [ "$pid" = "$$" ] || printf '%s\n' "$pid" ;;
       esac
     done <<EOF
-$(lsof -a -d cwd -n -P -Fpn 2>/dev/null)
+$(lsof -a -d cwd,txt,mem -n -P -Fpn 2>/dev/null)
 EOF
   fi
   ps_all="$(ps -axo pid=,command= 2>/dev/null)" || return 1
@@ -131,6 +163,24 @@ EOF
   [ "$locked" -eq 0 ]   || { WHY="it is locked"; return 1; }
   [ "$prunable" -eq 0 ] || { WHY="git calls it prunable"; return 1; }
   [ "$detached" -eq 0 ] && [ -n "$BRANCH" ] || { WHY="it is at a detached HEAD"; return 1; }
+  local recs task tst rw rb id r hit
+  recs="$(in_flight_records)" \
+    || { WHY="the task records cannot be read (a file or directory unreadable, or a task with no closed frontmatter), so an in-flight task cannot be ruled out"; UNSURE=1; return 1; }
+  while IFS=$'\037' read -r task tst rw rb; do
+    [ -n "$task" ] || continue
+    id="${task##*/task-}"; id="${id%%[!0-9]*}"; id="${id:+task-$id}"
+    [ -n "$rb" ] || rb="$id"
+    rw="${rw/#\~/$HOME}"; rw="${rw%/}"; hit=1
+    if [ -n "$rb" ] && [ "$rb" = "$BRANCH" ]; then hit=0
+    elif [ -n "$rw" ]; then
+      { [ "$rw" = "$wt" ] || { [ "${rw##*/}" = "${wt##*/}" ] && [ "$(canon "$rw")" = "$wt" ]; }; } && hit=0
+    elif [ -n "$id" ]; then
+      while IFS= read -r r; do [ -n "$r" ] && [ "$wt" = "$r/$id" ] && hit=0; done <<<"$ROOTS"
+    fi
+    [ "$hit" -eq 1 ] || { WHY="task $task is ${tst:-<no status>} and names it"; return 1; }
+  done <<EOF
+$recs
+EOF
   st="$(git -C "$wt" status --porcelain 2>/dev/null)" || { WHY="git status fails in it"; return 1; }
   [ -z "$st" ] || { WHY="it has uncommitted or untracked files"; return 1; }
   [ "$(git -C "$wt" rev-list --count HEAD --not --remotes 2>/dev/null)" = 0 ] \

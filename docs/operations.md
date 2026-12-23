@@ -425,9 +425,12 @@ once, then runs `prune-wt.sh --yes`, which re-runs the pruner and re-checks ever
 `REMOVABLE` path at removal time with `reclaim-worktree.sh`'s guards, removes what passes
 without a forced-removal flag, and runs `git worktree prune` once per repo it removed from.
 It **refuses** — removes nothing, exit 1 — while a tick holds the dispatch lock; when `ps`
-cannot list processes it spares every path and exits 1, as reclaim's G13 does; and it
-**skips**, leaving the path for you to inspect: any `KEEP`, `RECLAIMABLE`, `STALE` or
-`UNREGISTERED` worktree; a live process in the tree (from the report, or found at removal
+cannot list processes, or a task record under `projects/*/tasks/` cannot be read, it spares
+every path and exits 1, as reclaim's G13 does; and it **skips**, leaving the path for you to
+inspect: any `KEEP`, `RECLAIMABLE`, `STALE` or `UNREGISTERED` worktree; one a task not `done`
+or `cancelled` names by `worktree:` or `branch:` (with neither, `<worktreeRoot>/<task-id>` or
+branch `<task-id>`), however clean and pushed; a live process whose cwd, executable, mapped
+file or command line is in the tree (from the report, or found at removal
 time); an ignored file that is not a known cache, such as a `.env`, which plain
 `git worktree remove` deletes with rc=0; uncommitted, untracked or unpushed work; a
 `git worktree lock`; a detached HEAD; a running container from it (Docker runs in a VM the
