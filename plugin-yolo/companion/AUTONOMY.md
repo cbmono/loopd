@@ -446,7 +446,9 @@ only while every project owning the PR is in this mode in its `project.md` front
 the bundle's committed HEAD**, and only while the working tree agrees, so an uncommitted
 edit grants nothing. `required-checks.sh` then goes on to every other check and names the
 gate paths on its receipt; the hook asks the grant again for those paths when the merge
-command runs, so a project set back to `gated` loses it at once.
+command runs, so a project set back to `gated` loses it at once. **A task's `owner_merges:`
+outranks it**: any value but `false` makes `merge-permit.sh` refuse before it asks the grant,
+and the merge row carries the reason, ending `the owner merges`.
 
 **The core that decides the merge is never the loop's, in any mode.** A PR touching one of
 these stays exit 4, the human's:

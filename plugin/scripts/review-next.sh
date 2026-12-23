@@ -35,7 +35,7 @@
 # equals thr; --merge-row then prints `--held <task-path>=threads-waiting <link>` and a `--note` per thread. The default mode keeps
 # the read for resolve-threads.sh --audit. --merge-row: build-awaiting.sh's
 # arguments, one per line — `--merge`, `--held` (merge-hold.sh: 1 live or hand-off, 2 unknown) and `--note` — or nothing (1, 2);
-# a `--merge` value is `<link> · head <sha judged>` (merge-line.sh pins it) and carries `pr-body-clearance.sh --tally`'s criteria line as a `--note`, `criteria: unknown` when it prints none,
+# a `--merge` value is `<link> · head <sha judged>` (merge-line.sh pins it), first a `merge-hold.sh owner` reason as a `--note` (`owner_merges:`), and carries `pr-body-clearance.sh --tally`'s criteria line as a `--note`, `criteria: unknown` when it prints none,
 # then each `dependent-prs.sh` line (`dependent PR <link> will be retargeted on merge`, `dependent PRs: unknown`), then each
 # thread resolve-threads.sh resolved as declined (`declined, resolved without a fix: <url>`).
 # `--clear` (required-checks.sh): may this head merge with no review at it? 0 yes — prints and
@@ -655,7 +655,9 @@ if [ -n "$mrow" ]; then
   tok="$("$D/merge-queue.sh" "$nwo" "$base" 2>/dev/null | sed -n 's/^merge-row: //p' | head -n 1)"
   crit="$("$D/pr-body-clearance.sh" "$num" --repo "$nwo" --head "$head" --tally 2>/dev/null)"; crc=$?
   [ "$crc" = 0 ] || [ -n "$crit" ] || crit="criteria: unknown (the PR body is unreadable)"
+  own="$("$D/merge-hold.sh" owner "$mrow" --instance "$inst" 2>/dev/null)" || [ -n "$own" ] || own="owner_merges: unknown (merge-hold.sh)"
   printf -- '--merge\n%s=%s · head %s\n' "$mrow" "$link" "$head"
+  [ "$own" = clear ] || printf -- '--note\n%s=%s\n' "$mrow" "$own"
   [ -z "$tok" ] || printf -- '--note\n%s=%s\n' "$mrow" "$tok"
   [ -z "$crit" ] || printf -- '--note\n%s=%s\n' "$mrow" "${crit%%$'\n'*}"
   deps="$("$D/dependent-prs.sh" check "$num" --repo "$nwo" --head "$head" 2>/dev/null)"; drc=$?

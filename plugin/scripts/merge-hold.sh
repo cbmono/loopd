@@ -7,8 +7,9 @@
 #   merge-hold.sh verify --bundle DIR --repo O/R --pr N --head SHA   (merge-permit.sh)
 #   merge-hold.sh marks <bundle>   -> `<task> <mark>` per task (agent-sessions.sh save)
 #   merge-hold.sh concern <task-doc> -> clear · open Q<n> · owed Q<n> · unrun (step-2-refine-drafts.md)
+#   merge-hold.sh owner <task-doc>... [--instance DIR] -> clear · the first task's owner_merges reason
 #
-# Exit 0 clear · 1 held, or verify refuses · 2 unknown, or usage. The session is read from the
+# Exit 0 clear · 1 held, verify refuses, or the owner merges · 2 unknown, or usage. The session is read from the
 # listing step 4 saves, stale past FRESH_MINUTES or past a resume since. Reasoning:
 # docs/pm-design.md#step-4. Verified by tests/awaiting-render.test.sh, tests/subagent-merge-yolo.test.sh.
 set -uo pipefail
@@ -19,7 +20,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || exit 2
 . "$HERE/lib/critique-receipt.sh" || exit 2
 FRESH_MINUTES=30
 TERMINAL=" done gone stopped completed cancelled failed error exited "
-usage() { sed -n '5,9p' "$0" >&2; exit 2; }
+usage() { sed -n '5,10p' "$0" >&2; exit 2; }
 
 fmval() { # <doc> <key>
   awk 'NR == 1 && $0 != "---" { exit } /^---[[:space:]]*$/ { n++; if (n == 2) exit; next } n == 1' "$1" 2>/dev/null \
@@ -95,6 +96,19 @@ concern_of() { # <task> -> clear | open Q<n> | owed Q<n> | unrun; exit 2 unreada
   echo clear
 }
 
+owner_of() { # <task> -> clear | why the owner merges (SCHEMA.md → owner_merges); exit 2 unreadable
+  local v
+  [ -r "$1" ] || return 2
+  awk 'NR == 1 && $0 != "---" { exit } /^---[[:space:]]*$/ { n++; if (n == 2) exit; next } n == 1' "$1" \
+    | grep -q '^owner_merges:' || { echo clear; return 0; }
+  v="$(fmval "$1" owner_merges)"
+  case "$v" in
+    false) echo clear ;;
+    true) echo "the task sets owner_merges: true, so the owner merges" ;;
+    *) echo "the task's owner_merges is '$(printf '%.40s' "$v" | tr -d '[:cntrl:]')', not true or false, so the owner merges" ;;
+  esac
+}
+
 judge() { # <task>... -> the first hold among them: live, hand-off, concern, unknown, else clear
   local f s h c worst=clear
   for f; do
@@ -126,6 +140,15 @@ if [ "$mode" = concern ]; then
   [ "${#tasks[@]}" = 1 ] && [ -f "${tasks[0]}" ] || usage
   c="$(concern_of "${tasks[0]}")" || { echo "merge-hold: open_questions or advisor_notes unreadable in ${tasks[0]}" >&2; exit 2; }
   echo "$c"; [ "$c" = clear ]; exit
+fi
+if [ "$mode" = owner ]; then
+  [ "${#tasks[@]}" -ge 1 ] || usage
+  for f in "${tasks[@]}"; do
+    case "$f" in /*) ;; *) [ -f "$f" ] || [ -z "$inst" ] || f="$inst/$f" ;; esac
+    o="$(owner_of "$f")" || { echo "the task document $f is unreadable, so the owner merges"; exit 2; }
+    [ "$o" = clear ] || { echo "$o"; exit 1; }
+  done
+  echo clear; exit 0
 fi
 if [ "$mode" = marks ]; then
   [ "${#tasks[@]}" = 1 ] && [ -d "${tasks[0]}" ] || usage

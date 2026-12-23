@@ -308,6 +308,14 @@ flow_entries() { # <frontmatter> <key>
 # runs on every document in every bundle, so a speculative one buys false positives on
 # somebody's valid prose. Block scalars (`key: |`, `key: >`) are skipped entirely for
 # the same reason: their content is text, and all three rules would read it as syntax.
+fm_scalar() { # <key> < frontmatter -> each `<key>:` value, unquoted BEFORE a comment is dropped (`"manual # note"` stays whole)
+  sed -n "s/^$1:[[:space:]]*//p" | awk -v q="'" '{ v = $0
+    if (v ~ /^"[^"]*"[[:space:]]*(#.*)?$/) { v = substr(v, 2); sub(/"[[:space:]]*(#.*)?$/, "", v) }
+    else if (v ~ ("^" q "[^" q "]*" q "[[:space:]]*(#.*)?$")) { v = substr(v, 2); sub(q "[[:space:]]*(#.*)?$", "", v) }
+    else { sub(/[[:space:]]#.*$/, "", v); sub(/[[:space:]]+$/, "", v) }
+    print v }'
+}
+
 fm_wellformed() { # <frontmatter>
   printf '%s\n' "$1" | awk '
     function unescaped_quotes(t,   i, c, n, prev) {
@@ -568,12 +576,12 @@ while IFS= read -r file; do
   if [[ $type == Service || $type == Task ]] && grep -q '^deploy:' <<<"$fm"; then
     while IFS= read -r dv; do
       case "$dv" in manual|auto) ;; *) fail "$rel" "deploy '$dv' is not valid (one of: manual auto; absent ⇒ auto) — SCHEMA.md → type: $type" ;; esac
-    # Unquote BEFORE dropping a comment: `"manual # note"` must be reported whole.
-    done <<<"$(sed -n 's/^deploy:[[:space:]]*//p' <<<"$fm" | awk -v q="'" '{ v = $0
-      if (v ~ /^"[^"]*"[[:space:]]*(#.*)?$/) { v = substr(v, 2); sub(/"[[:space:]]*(#.*)?$/, "", v) }
-      else if (v ~ ("^" q "[^" q "]*" q "[[:space:]]*(#.*)?$")) { v = substr(v, 2); sub(q "[[:space:]]*(#.*)?$", "", v) }
-      else { sub(/[[:space:]]#.*$/, "", v); sub(/[[:space:]]+$/, "", v) }
-      print v }')"
+    done <<<"$(fm_scalar deploy <<<"$fm")"
+  fi
+  if [[ $type == Task ]] && grep -q '^owner_merges:' <<<"$fm"; then
+    while IFS= read -r ov; do
+      case "$ov" in true|false) ;; *) fail "$rel" "owner_merges '$ov' is not a boolean (true or false; absent ⇒ false) — SCHEMA.md → type: Task" ;; esac
+    done <<<"$(fm_scalar owner_merges <<<"$fm")"
   fi
 
   if [[ $type == Task && "$rel" =~ ^projects/[^/]+/tasks/(task-[0-9]+)[.-] ]]; then

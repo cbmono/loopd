@@ -98,6 +98,21 @@ while IFS= read -r t; do
   map=(--map "$h.$slice")
 done <<<"$tasks"
 
+# 2c. A task's `owner_merges:` (SCHEMA.md), in its working or committed copy, reserves the merge
+# ahead of the gate-file grant (step 4b), so `merges-gate-files` cannot override it.
+[ -x "$HOLD" ] || refuse "merge-hold.sh is missing, so no owner_merges can be read"
+while IFS= read -r t; do
+  [ -n "$t" ] || continue
+  if [ -f "$bundle/$t" ]; then
+    why="$("$HOLD" owner "$bundle/$t" 2>/dev/null)" || refuse "$t: ${why:-its owner_merges is unreadable, so the owner merges}"
+  fi
+  committed_doc="$(git -C "$bundle" show "HEAD:./$t" 2>/dev/null)" || continue
+  tf="$(mktemp "${TMPDIR:-/tmp}/merge-permit.XXXXXX")" || refuse "cannot read the committed owner_merges of $t, so the owner merges"
+  printf '%s\n' "$committed_doc" > "$tf"
+  why="$("$HOLD" owner "$tf" 2>/dev/null)"; rc=$?; rm -f "$tf"
+  [ "$rc" = 0 ] || refuse "$t at HEAD: ${why:-its owner_merges is unreadable, so the owner merges}"
+done <<<"$tasks"
+
 # 3. Does that mode DELEGATE THE MERGE, per the capability file itself? Nothing in the
 # call, the environment or the PR can assert it.
 defines_merge=""
