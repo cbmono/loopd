@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
-# prune-wt.sh — remove what prune-worktrees.sh reports REMOVABLE, behind /loopd:prune-wt.
-#   prune-wt.sh          preview: each REMOVABLE path, whether it would go, and its Docker resources; touches nothing
+# prune-wt.sh — behind /loopd:prune-wt, remove what prune-worktrees.sh reports REMOVABLE, or KEEP (unmerged) or
+# (pr open) while gh lists no PR for its branch.
+#   prune-wt.sh          preview: each candidate, whether it would go, and its Docker resources; touches nothing
 #   prune-wt.sh --yes    remove every one that still passes, then its Docker resources and `git worktree prune` per repo
 # Each path is re-checked with reclaim-worktree.sh's guards, kept while a task not done or cancelled names it by
 # worktree: or branch: (with neither, <root>/<task-id> or branch <task-id>), while a process's cwd, executable,
@@ -52,13 +53,15 @@ ROOTS="$(canon "$(config_path worktreeRoot)")
 $(canon "$REPOS_ROOT/_wt")"
 
 paths_of() { printf '%s\n' "$report" | sed -n "s/^$1  *\(\/.*\)  \[.*\$/\1/p"; }
-REMOVABLE="$(paths_of REMOVABLE)"
+CANDIDATES="$(paths_of REMOVABLE | sed 's/^/0 /')
+$(paths_of 'KEEP (unmerged)' | sed 's/^/1 /')
+$(paths_of 'KEEP (pr open)' | sed 's/^/1 /')"
 REPORTED_LIVE="$(paths_of 'LIVE PROCESS')"
 
 # Must stay identical to reclaim-worktree.sh G12's list; tests/prune-wt.test.sh compares them.
 IGNORE_OK=" node_modules .pnpm-store .pnpm-store-task .bun-cache .venv venv __pycache__ \
-.pytest_cache .mypy_cache .next .nuxt .turbo .cache .gradle tmp temp .DS_Store \
-dist build out coverage "
+.pytest_cache .mypy_cache .ruff_cache .next .nuxt .turbo .cache .gradle tmp temp .DS_Store \
+dist build .build out coverage "
 
 # One `ls-files` entry is a known cache: an allowlisted name at any depth below plain,
 # visible directory names, and never with a `.env*` component anywhere. Reasoning: G12 in
@@ -202,6 +205,23 @@ EOF
   [ -z "$live" ] || { WHY="a live process is running in it now"; return 1; }
 }
 
+no_pr() { # sets WHY unless gh answers that the branch has no PR at all
+  local states
+  command -v gh >/dev/null 2>&1 \
+    && states="$(cd "$REPO" && gh pr list --head "$BRANCH" --state all --json state --jq '[.[].state]|join(" ")' 2>/dev/null)" \
+    || { WHY="its PR state cannot be read, so an open PR cannot be ruled out"; return 1; }
+  case "$states" in
+    "") return 0 ;;
+    *OPEN*) WHY="its branch has an open PR" ;;
+    *) WHY="its branch has a PR ($states) the report did not count as finished" ;;
+  esac
+  return 1
+}
+candidate_ok() { # <tier> <worktree>
+  check "$2" || return 1
+  [ "$1" -eq 0 ] || no_pr
+}
+
 docker_on() { # [--yes] <worktrees, one per line>
   local flag=$1 IFS=$'\n'
   set -f; set -- $2; set +f
@@ -212,11 +232,12 @@ skip() { printf 'skip: %s — %s\n' "$1" "$2"; skipped=$((skipped + 1)); }
 
 removed=0; would=0; skipped=0; failed=0; lock_lost=0; PRUNE_REPOS=""; PASS=""; GONE=""
 while IFS= read -r wt; do
+  tier=${wt%% *}; wt=${wt#* }
   [ -n "$wt" ] || continue
-  if ! check "$wt"; then skip "$wt" "$WHY"; [ "$UNSURE" -eq 0 ] || failed=$((failed + 1)); continue; fi
-  PASS="$PASS$wt"$'\t'"$BRANCH"$'\n'
+  if ! candidate_ok "$tier" "$wt"; then skip "$wt" "$WHY"; [ "$UNSURE" -eq 0 ] || failed=$((failed + 1)); continue; fi
+  PASS="$PASS$wt"$'\t'"$BRANCH"$'\t'"$tier"$'\n'
 done <<EOF
-$REMOVABLE
+$CANDIDATES
 EOF
 
 DOCKER_WHY=""
@@ -224,13 +245,16 @@ docker="$(docker_on "" "$(printf '%s' "$PASS" | awk -F'\t' '{ print $1 }')")" ||
   printf '%s\n' "$docker" | grep -v '^docker: ' >&2; failed=$((failed + 1))
   DOCKER_WHY="Docker cannot list its resources, so a running container cannot be ruled out"; }
 
-while IFS=$'\t' read -r wt BRANCH; do
+while IFS=$'\t' read -r wt BRANCH tier; do
   [ -n "$wt" ] || continue
   [ -z "$DOCKER_WHY" ] || { skip "$wt" "$DOCKER_WHY"; continue; }
   case $'\n'"$docker" in *$'\n'"docker: running: $wt  ["*) skip "$wt" "a container from it is running"; continue ;; esac
-  if [ "$YES" -eq 0 ]; then printf 'would remove: %s  [%s]\n' "$wt" "$BRANCH"; would=$((would + 1)); continue; fi
+  if [ "$YES" -eq 0 ]; then
+    tag=""; [ "$tier" -eq 0 ] || tag=" — no PR, every commit on a remote"
+    printf 'would remove: %s  [%s]%s\n' "$wt" "$BRANCH" "$tag"; would=$((would + 1)); continue
+  fi
   lock_free || { printf 'refuse: a tick took the lock mid-run; stopping. %s\n' "$LOCK_MSG" >&2; failed=$((failed + 1)); lock_lost=1; break; }
-  if ! check "$wt"; then skip "$wt" "$WHY"; [ "$UNSURE" -eq 0 ] || failed=$((failed + 1)); continue; fi
+  if ! candidate_ok "$tier" "$wt"; then skip "$wt" "$WHY"; [ "$UNSURE" -eq 0 ] || failed=$((failed + 1)); continue; fi
   out="$(git -C "$REPO" worktree remove "$wt" 2>&1)"
   if [ -d "$wt" ] || git -C "$REPO" worktree list --porcelain | grep -qxF "worktree $wt"; then
     printf 'FAILED: %s is still there. %s\n' "$wt" "$out" >&2; failed=$((failed + 1)); continue

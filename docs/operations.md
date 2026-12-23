@@ -418,16 +418,16 @@ worktrees. **Do not reintroduce a delete there, not even behind a flag** — the
 forbidden because that script SCANS and INFERS. `reclaim-worktree.sh` never scans, which is
 why it is a different object and not that flag. The accepted cost is that a worktree no
 task record names still grows the root, and draining those is a periodic human job.
-**`/loopd:prune-wt` drains the `REMOVABLE` set when you decide to** — run it when the tick
+**`/loopd:prune-wt` drains the `REMOVABLE` set when you decide to** — and a `KEEP (unmerged)` or `KEEP (pr open)` worktree whose branch `gh` answers has no PR at all, tagged `— no PR, every commit on a remote` in the preview — run it when the tick
 or a closeout reports finished worktrees piling up, instead of pasting the printed commands
 into a shell. Only a human can start it (`disable-model-invocation: true`). It previews, asks
 once, then runs `prune-wt.sh --yes`, which re-runs the pruner and re-checks every
-`REMOVABLE` path at removal time with `reclaim-worktree.sh`'s guards, removes what passes
+candidate at removal time with `reclaim-worktree.sh`'s guards, removes what passes
 without a forced-removal flag, and runs `git worktree prune` once per repo it removed from.
 It **refuses** — removes nothing, exit 1 — while a tick holds the dispatch lock; when `ps`
 cannot list processes, or a task record under `projects/*/tasks/` cannot be read, it spares
 every path and exits 1, as reclaim's G13 does; and it **skips**, leaving the path for you to
-inspect: any `KEEP`, `RECLAIMABLE`, `STALE` or `UNREGISTERED` worktree; one a task not `done`
+inspect: an open PR, or a PR state `gh` cannot read, for a `KEEP (unmerged)` or `KEEP (pr open)` worktree; any other `KEEP`, `RECLAIMABLE`, `STALE` or `UNREGISTERED` worktree; one a task not `done`
 or `cancelled` names by `worktree:` or `branch:` (with neither, `<worktreeRoot>/<task-id>` or
 branch `<task-id>`), however clean and pushed; a live process whose cwd, executable, mapped
 file or command line is in the tree (from the report, or found at removal
