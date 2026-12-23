@@ -4,6 +4,7 @@
 #
 #   merge-hold.sh check <task-doc> --head <sha> [--instance DIR] [--record --repo O/R --pr N]
 #                       -> clear · role session live · hand-off open · late concern <why> · session unknown
+#                          (a hand-off whose every `filed job` only merges a `pr:` PR holds nothing)
 #   merge-hold.sh verify --bundle DIR --repo O/R --pr N --head SHA   (merge-permit.sh)
 #   merge-hold.sh marks <bundle>   -> `<task> <mark>` per task (agent-sessions.sh save)
 #   merge-hold.sh concern <task-doc> -> clear · open Q<n> · owed Q<n> · unrun (step-2-refine-drafts.md)
