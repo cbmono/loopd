@@ -112,6 +112,7 @@ ok "…or a blocked stop, on a ready task (task-001, D5)"    "$(gs4 stopped read
 ok "…which check reports as due"                            "$(GW check 2>&1 | grep -c '^DELTA: blocked stop owed projects/g/tasks/t.md ')" 1
 ok "…a ready task's stopped session, no such note, does not" "$(gs4 stopped ready)" 0
 ok "…nor once a fresh round for it is noted"                "$(gs4 stopped ready "$BN* 2026-12-05T11:00:00Z fresh round for $SG · x\n")" 0
+ok "…nor once it is woken"                                  "$(gs4 stopped ready "$BN* 2026-12-05T11:00:00Z woke $SG\n")" 0
 printf -- '---\ntype: Project\nkind: build\nstatus: paused\n---\n' > "$G/projects/g/project.md"
 ok "…nor in a paused project"                               "$(gs4 stopped ready "$BN")" 0
 printf -- '---\ntype: Project\nkind: build\nstatus: active\n---\n' > "$G/projects/g/project.md"; gc unpause

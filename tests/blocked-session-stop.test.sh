@@ -175,8 +175,8 @@ fr="$( (cd "$B" && bash "$S/park-session.sh" fresh "$T/task-001-r.md" 2>/dev/nul
 ok "ready, another profile: park-session.sh fresh dispatches a round" "$(head -n1 <<<"$fr")" "round software-engineer"
 para="$(awk '/A STALLED STOP is resumed/,/^$/' "$STEP4" | tr '\n' ' ' | tr -s ' ')"
 ok "step 4 resumes a blocked stop on in-progress with its fixed message" \
-   "$(grep -c 'The tick stopped this session: it sat blocked with no round recorded. Finish the round and update the task.` on `in-progress`' <<<"$para")" 1
-ok "…runs park-session.sh fresh on ready" "$(grep -c '`park-session.sh fresh` on `ready`' <<<"$para")" 1
+   "$(grep -c 'The tick stopped this session: it sat blocked with no round recorded. Finish the round and update the task.`;' <<<"$para")" 1
+ok "…runs park-session.sh fresh on ready" "$(grep -c 'on `ready`, `park-session.sh fresh` first (`round`: dispatch it' <<<"$para")" 1
 ok "…and skips a paused project" "$(grep -c '`blocked stop <uuid> · unrecorded`, if `project-paused.sh` exits 0' <<<"$para")" 1
 printf -- '---\ntype: Project\ntitle: "P"\nkind: build\nstatus: paused\n---\n' > "$B/projects/p/project.md"
 ok "project-paused.sh refuses the paused project's task" "$( (cd "$B" && bash "$S/project-paused.sh" "projects/p/tasks/task-010-i.md" >/dev/null 2>&1); echo $?)" 1
