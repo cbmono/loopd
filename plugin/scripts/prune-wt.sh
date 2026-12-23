@@ -34,7 +34,7 @@ while [ "$#" -gt 0 ]; do
   shift
 done
 
-discover() { # every bundle the glob finds, canonical, once
+discover() {
   local p f
   for p in $AB_BUNDLE_PREFIXES; do
     for f in "$HOME"/workspace/*/"$p"*/instance.config.json; do

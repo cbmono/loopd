@@ -547,6 +547,7 @@ REPOS="$RA" WTROOT="$RA/_wt" wt ra ga-rm2 MERGED; sleep 1
 printf '* TICK 2026-11-13T21:43:39Z by someone idle — fingerprint unchanged (tick-delta) · %s\n' "$FID" > "$BB/.loopd/log.md"
 git -C "$BB" add -A >/dev/null 2>&1; git -C "$BB" -c user.name=t -c user.email=t@example.com commit -qm l >/dev/null 2>&1
 bash "$TPL/plugin/scripts/tick-lock.sh" acquire --instance "$BB" --claimant "$FID" >/dev/null 2>&1
+printf 'session: 1234abcd-0000-4000-8000-00000000000a\n' >> "$BB/.loopd/.tick-lock"
 runmb "$BA" --all-bundles --yes
 ok "B is refused with its reap command; A's ga-rm2 goes; exit 1" \
    "$(grep -c "Reap it with: tick-reap.sh --instance $BB\$" <<<"$OUT" | tr -d ' '):$(at "$RB/_wt/gb-rm"):$(at "$RA/_wt/ga-rm2"):$RC" "1:yes:no:1"
