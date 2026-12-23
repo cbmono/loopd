@@ -11,8 +11,10 @@
 # no PR at all (gh-stub state NONE; ERROR is an unreadable state), behind the pruner's vetoes.
 # Then the safe set goes, and `git worktree prune` runs once per repo it came from.
 # Then the Docker half: a running container keeps its worktree, and --yes hands docker only
-# the removed worktrees. gh, git, ps and docker are shimmed first on PATH (docker answers
-# "not running" until the Docker cases); nothing outside an mktemp tree is touched.
+# the removed worktrees. Last, --all-bundles and --bundle: each bundle previewed and removed
+# alone against its own task records and lock, and two bundles whose roots overlap refused.
+# gh, git, ps and docker are shimmed first on PATH (docker answers "not running" until the
+# Docker cases); HOME is a fixture, so nothing outside an mktemp tree is touched.
 set -uo pipefail
 
 TPL="$(cd "$(dirname "$0")/.." && pwd)"
@@ -26,6 +28,7 @@ TMP="$(cd "$TMP" && pwd -P)"
 case "$TMP" in *Dropbox*|*iCloud*|*"Google Drive"*|*OneDrive*)
   rm -rf "$TMP"; die "refusing to build fixtures inside a synced folder ($TMP)" ;; esac
 PIDS=""
+export HOME="$TMP/home"; mkdir -p "$HOME"
 trap 'for p in $PIDS; do kill "$p" 2>/dev/null; done; rm -rf "$TMP"' EXIT
 
 REPOS="$TMP/repos"; WTROOT="$TMP/wt"; INSTANCE="$TMP/instance"; BIN="$TMP/bin"
@@ -112,6 +115,7 @@ run() { # <pruner> <args...> → OUT, RC
 }
 prunes() { grep -c -- "-C $REPOS/$1 worktree prune" "$GITLOG" | tr -d ' '; }
 ALL="a-rm1 a-cache a-env a-open a-dirty a-scaff a-live a-unp b-rm c-open"
+all_there_of() { local n; for n in "$@"; do [ -d "$WTROOT/$n" ] || { echo no; return; }; done; echo yes; }
 all_there() { local n; for n in $ALL; do [ -d "$WTROOT/$n" ] || { echo no; return; }; done; echo yes; }
 
 echo "== the report this runs on =="
@@ -500,6 +504,81 @@ ok "a Docker listing that fails drops the command, says why, and exits 1" \
 rm -f "$DOCKER_STATE/info"
 eval "$SQ"
 ok "the printed command removes a-sq" "$(there a-sq)" no
+
+echo "== --all-bundles: every bundle under HOME/workspace, each alone, against its own records and lock =="
+MB="$TMP/home-mb"; RA="$MB/workspace/ga"; RB="$MB/workspace/gb"; BA="$RA/_loopd-ga"; BB="$RB/_ai-bridge-gb"
+at() { [ -d "$1" ] && echo yes || echo no; }
+bundle() { # <dir> <reposRoot> [<worktreeRoot>] — a bundle with a committed git repo, so its scratch clear can run
+  mkdir -p "$1/.loopd" "$2"
+  printf '{ "org": "fixture-org", "reposRoot": "%s"%s }\n' "$2" "${3:+, \"worktreeRoot\": \"$3\"}" > "$1/instance.config.json"
+  printf '/.loopd/.tick-lock\n/.loopd/.tick-lock.claim\n' > "$1/.gitignore"
+  { git -C "$1" init -q && git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@example.com commit -qm b; } >/dev/null 2>&1
+}
+bundle "$BA" "$RA"; bundle "$BB" "$RB"; ln -s "$BA" "$RA/_ai-bridge-ga"
+REPOS="$RA" WTROOT="$RA/_wt" mkrepo ra; REPOS="$RB" WTROOT="$RB/_wt" mkrepo rb
+REPOS="$RA" WTROOT="$RA/_wt" wt ra ga-rm MERGED
+REPOS="$RB" WTROOT="$RB/_wt" wt rb gb-rm MERGED; REPOS="$RB" WTROOT="$RB/_wt" wt rb gb-tw MERGED
+mkdir -p "$BB/projects/p/tasks"
+printf -- '---\ntype: Task\nstatus: in-progress\nworktree: %s\n---\n' "$RB/_wt/gb-tw" > "$BB/projects/p/tasks/task-001-tw.md"
+sleep 1
+runmb() { # <cwd> <args...> → OUT, RC
+  local d=$1; shift
+  OUT="$(cd "$d" && HOME="$MB" PATH="$BIN:$PATH" GH_FIXTURES="$FIXTURES" GH_MERGED="$MERGED" PRUNE_ACTIVE_MINUTES=0 \
+         PRUNE_WT_PRUNER="$PRUNER" bash "$SCRIPT" "$@" 2>&1)"; RC=$?
+}
+runmb "$BA" --all-bundles
+ok "preview: one block per bundle, both prefixes, the symlinked one once" \
+   "$(grep -c '^== bundle: ' <<<"$OUT" | tr -d ' '):$(grep -cxF "== bundle: $BA ==" <<<"$OUT" | tr -d ' '):$(grep -cxF "== bundle: $BB ==" <<<"$OUT" | tr -d ' ')" "2:1:1"
+ok "…each with its own preview summary, and the run's" \
+   "$(grep -c '^prune-wt: preview — ' <<<"$OUT" | tr -d ' '):$(grep -cxF 'prune-wt: 2 bundles, 0 refused or failed.' <<<"$OUT" | tr -d ' '):$RC" "2:1:0"
+ok "…ga-rm and gb-rm would go; gb-tw is B's in-flight task's, though the run started in A" \
+   "$(grep -c "^would remove: $RA/_wt/ga-rm  \|^would remove: $RB/_wt/gb-rm  " <<<"$OUT" | tr -d ' '):$(grep -c "^skip: $RB/_wt/gb-tw — task projects/p/tasks/task-001-tw.md is in-progress" <<<"$OUT" | tr -d ' ')" "2:1"
+ok "…and touched nothing" "$(at "$RA/_wt/ga-rm")$(at "$RB/_wt/gb-rm")$(at "$RB/_wt/gb-tw")" yesyesyes
+bash "$TPL/plugin/scripts/tick-lock.sh" acquire --as launcher --instance "$BB" >/dev/null 2>&1
+runmb "$BA" --all-bundles --yes
+ok "--yes with B's tick lock held: A's ga-rm goes, B is refused and untouched, exit 1" \
+   "$(at "$RA/_wt/ga-rm"):$(at "$RB/_wt/gb-rm")$(at "$RB/_wt/gb-tw"):$(grep -c 'may be dispatching' <<<"$OUT" | tr -d ' '):$RC" "no:yesyes:1:1"
+ok "…a bundle outside HOME/workspace is never reached" \
+   "$(grep -c "== bundle: $INSTANCE" <<<"$OUT" | tr -d ' '):$(all_there_of a-env a-unp)" "0:yes"
+bash "$TPL/plugin/scripts/tick-lock.sh" release --instance "$BB" >/dev/null 2>&1
+
+echo "== a bundle whose last tick closed but whose lock is unreaped is reported and left alone =="
+REPOS="$RA" WTROOT="$RA/_wt" wt ra ga-rm2 MERGED; sleep 1
+printf '* TICK 2026-11-13T21:43:39Z by someone idle — fingerprint unchanged (tick-delta) · %s\n' "$FID" > "$BB/.loopd/log.md"
+git -C "$BB" add -A >/dev/null 2>&1; git -C "$BB" -c user.name=t -c user.email=t@example.com commit -qm l >/dev/null 2>&1
+bash "$TPL/plugin/scripts/tick-lock.sh" acquire --instance "$BB" --claimant "$FID" >/dev/null 2>&1
+runmb "$BA" --all-bundles --yes
+ok "B is refused with its reap command; A's ga-rm2 goes; exit 1" \
+   "$(grep -c "Reap it with: tick-reap.sh --instance $BB\$" <<<"$OUT" | tr -d ' '):$(at "$RB/_wt/gb-rm"):$(at "$RA/_wt/ga-rm2"):$RC" "1:yes:no:1"
+rm -f "$BB/.loopd/.tick-lock" "$BB/.loopd/.tick-lock.claim"
+bundle "$MB/workspace/gd/_loopd-gd" "$MB/workspace/gd"
+runmb "$BA" --bundle "$BB" --yes
+ok "--bundle B alone, its lock gone, a peer with no _wt yet: one block, gb-rm goes, gb-tw stays, exit 0" \
+   "$(grep -c '^== bundle: ' <<<"$OUT" | tr -d ' '):$(at "$RB/_wt/gb-rm")$(at "$RB/_wt/gb-tw"):$RC" "1:noyes:0"
+
+echo "== bundles whose roots overlap are named in every mode and refused under --yes =="
+BX="$MB/workspace/gx/_loopd-gx"; mkdir -p "$BX"
+printf '{ "org": "fixture-org", "reposRoot": "%s" }\n' "$TMP/nowhere-x" > "$BX/instance.config.json"
+REPOS="$RA" WTROOT="$RA/_wt" wt ra ga-ov MERGED; sleep 1
+runmb "$BA" --yes
+ok "single-bundle --yes with a discovered bundle's reposRoot unreadable: refused, ga-ov stays, exit 1" \
+   "$(grep -c "^refuse: $BX's reposRoot cannot be read" <<<"$OUT" | tr -d ' '):$(at "$RA/_wt/ga-ov"):$RC" "1:yes:1"
+rm -rf "$MB/workspace/gx"
+BC="$MB/workspace/gc/_loopd-gc"; bundle "$BC" "$MB/workspace/gc" "$RA/_wt"
+REPOS="$MB/workspace/gc" WTROOT="$MB/workspace/gc/_wt" mkrepo rc
+REPOS="$MB/workspace/gc" WTROOT="$MB/workspace/gc/_wt" wt rc gc-ov MERGED; sleep 1
+runmb "$BA" --all-bundles --yes
+ok "--all-bundles --yes, C's worktreeRoot is A's <reposRoot>/_wt: nothing goes in A or C, exit 1" \
+   "$(at "$RA/_wt/ga-ov")$(at "$MB/workspace/gc/_wt/gc-ov"):$RC" "yesyes:1"
+ok "…the overlap named from both sides, B still pruned" \
+   "$(grep -c "^refuse: $BA and $BC overlap ($RA and $RA/_wt)" <<<"$OUT" | tr -d ' '):$(grep -c "^refuse: $BC and $BA overlap" <<<"$OUT" | tr -d ' '):$(grep -cxF 'prune-wt: 4 bundles, 2 refused or failed.' <<<"$OUT" | tr -d ' ')" "1:1:1"
+runmb "$BC"
+ok "single-bundle preview from C names the overlap and still previews, exit 0" \
+   "$(grep -c "^overlap: $BC and $BA overlap .*; --yes removes nothing here\.$" <<<"$OUT" | tr -d ' '):$(grep -c '^prune-wt: preview — ' <<<"$OUT" | tr -d ' '):$RC" "1:1:0"
+runmb "$BC" --yes
+ok "single-bundle --yes from C: refused, gc-ov stays, exit 1" "$(at "$MB/workspace/gc/_wt/gc-ov"):$RC" "yes:1"
+runmb "$BA" --all-bundles --bundle "$BB"
+ok "--all-bundles with --bundle is bad usage: exit 2" "$RC" 2
 
 echo "== the pruner stays report-only; the remover never forces =="
 ok "prune-worktrees.sh still refuses --reclaim with exit 2" \

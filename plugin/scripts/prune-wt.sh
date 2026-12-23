@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 #
 # prune-wt.sh — behind /loopd:prune-wt, remove what prune-worktrees.sh reports REMOVABLE, or KEEP (unmerged) or
-# (pr open) while gh lists no PR for its branch.
-#   prune-wt.sh          preview: each candidate, whether it would go, and its Docker resources; touches nothing
-#   prune-wt.sh --yes    remove every one that still passes, then its Docker resources and `git worktree prune` per repo
-# Each path is re-checked with reclaim-worktree.sh's guards, kept while a task not done or cancelled names it by
-# worktree: or branch: (with neither, <root>/<task-id> or branch <task-id>), while a process's cwd, executable,
-# mapped file or argv is inside it, and while a container from it runs (prune-docker.sh, one listing per run and one
-# for the squash-merged); no forced removal, ever. Then prune-scratch.sh runs with the same --yes,
-# unless a tick took the lock mid-run. Exit: 0 done (a skip is reported, not a failure) · 1 REFUSED (a tick holds the
-# lock), a removal, the Docker cleanup or the scratch clear failed, or task records, processes or containers cannot be
-# read · 2 cannot answer, and the scratch clear does not run. Reasoning: docs/conventions.md invariant 7.
+# (pr open) while gh lists no PR for its branch. Without --yes a preview that touches nothing.
+#   prune-wt.sh [--yes]                    the bundle in the cwd
+#   prune-wt.sh --all-bundles [--yes]      each bundle at $HOME/workspace/*/_loopd-* or _ai-bridge-*, none elsewhere
+#   prune-wt.sh --bundle <dir>... [--yes]  those bundles; each runs alone in its own directory, against its own tasks
+# Each path is re-checked with reclaim-worktree.sh's guards, the bundle's in-flight task records, live processes and
+# running containers; never forced. Then prune-scratch.sh. A bundle whose roots nest in another discovered bundle's,
+# or any discovered bundle with an unreadable reposRoot, is named, and refused under --yes. Exit: 0 done · 1 refused
+# (tick lock, overlap) or something failed or could not be read; several bundles: any not 0 · 2 cannot answer;
+# several bundles: bad usage only. Reasoning: docs/conventions.md invariant 7.
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -19,15 +18,47 @@ PRUNER="${PRUNE_WT_PRUNER:-$HERE/prune-worktrees.sh}"
 SELF="$(basename "$0")"
 
 fatal()  { printf 'error: %s\n' "$*" >&2; exit 2; }
+canon() { [ -n "$1" ] && ( cd "$1" 2>/dev/null && pwd -P ); }
 
-YES=0
-case "${1:-}" in
-  "") ;;
-  --yes) YES=1 ;;
-  -h|--help) sed -n '2,/^set -uo/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
-  *) fatal "usage: $SELF [--yes]" ;;
-esac
-[ "$#" -le 1 ] || fatal "usage: $SELF [--yes]"
+USAGE="usage: $SELF [--all-bundles | --bundle <dir>...] [--yes]"
+YES=0; MODE=one; TARGETS=""
+while [ "$#" -gt 0 ]; do
+  case "$1" in
+    --yes) YES=1 ;;
+    --all-bundles) [ "$MODE" != some ] || fatal "$USAGE"; MODE=all ;;
+    --bundle) [ "$MODE" != all ] && [ "$#" -ge 2 ] && [ -n "$2" ] || fatal "$USAGE"
+              MODE=some; TARGETS="$TARGETS$(canon "$2" || printf '%s' "$2")"$'\n'; shift ;;
+    -h|--help) sed -n '2,/^set -uo/p' "$0" | sed 's/^# \{0,1\}//; $d'; exit 0 ;;
+    *) fatal "$USAGE" ;;
+  esac
+  shift
+done
+
+discover() { # every bundle the glob finds, canonical, once
+  local p f
+  for p in $AB_BUNDLE_PREFIXES; do
+    for f in "$HOME"/workspace/*/"$p"*/instance.config.json; do
+      [ -f "$f" ] && canon "${f%/*}"
+    done
+  done | awk '!seen[$0]++'
+}
+
+if [ "$MODE" != one ]; then
+  [ "$MODE" = some ] || TARGETS="$(discover)"
+  TARGETS="$(printf '%s' "$TARGETS" | awk 'NF && !seen[$0]++')"
+  [ -n "$TARGETS" ] || { printf 'prune-wt: no bundle at %s/workspace/*/{%s}*.\n' "$HOME" "${AB_BUNDLE_PREFIXES// /,}"; exit 0; }
+  n=0; bad=0; FLAG=""; [ "$YES" -eq 0 ] || FLAG=--yes
+  while IFS= read -r b; do
+    n=$((n + 1)); printf '== bundle: %s ==\n' "$b"
+    ( cd "$b" 2>/dev/null || fatal "cannot enter $b"
+      PRUNE_WT_PEERS="$TARGETS" bash "$HERE/$SELF" $FLAG </dev/null 2>&1 ) || bad=$((bad + 1))
+    printf '\n'
+  done <<<"$TARGETS"
+  printf 'prune-wt: %d bundles, %d refused or failed.\n' "$n" "$bad"
+  [ "$bad" -eq 0 ] || exit 1
+  exit 0
+fi
+
 ab_is_bundle "." || fatal "run from a control-panel bundle root (no instance.config.json here)."
 ROOT="$(pwd -P)"
 
@@ -45,12 +76,38 @@ config_path() {
   [ -n "$v" ] || v="$(json_string instance.config.json "$1")"
   printf '%s' "${v/#\~/$HOME}"
 }
-canon() { [ -n "$1" ] && ( cd "$1" 2>/dev/null && pwd -P ); }
 
 REPOS_ROOT="$(canon "$(config_path reposRoot)")"
 [ -n "$REPOS_ROOT" ] || fatal "reposRoot not found — check instance.config(.local).json."
 ROOTS="$(canon "$(config_path worktreeRoot)")
 $(canon "$REPOS_ROOT/_wt")"
+
+bundle_roots() { # <bundle> — its canonical reposRoot, worktreeRoot and <reposRoot>/_wt; 1 when reposRoot cannot be read
+  ( cd "$1" 2>/dev/null || exit 1
+    r="$(canon "$(config_path reposRoot)")"; [ -n "$r" ] || exit 1
+    printf '%s\n' "$r"; canon "$(config_path worktreeRoot)"; canon "$r/_wt"; exit 0 )
+}
+nested() { case "$1/" in "${2%/}"/*) return 0 ;; esac; case "$2/" in "${1%/}"/*) return 0 ;; esac; return 1; }
+OVERLAP=""
+while IFS= read -r peer; do
+  [ -n "$peer" ] && [ "$peer" != "$ROOT" ] || continue
+  theirs="$(bundle_roots "$peer")" || {
+    OVERLAP="$OVERLAP$peer's reposRoot cannot be read, so an overlap with $ROOT cannot be ruled out"$'\n'; continue; }
+  hit=""
+  while IFS= read -r m; do
+    while IFS= read -r t; do
+      [ -n "$m" ] && [ -n "$t" ] && [ -z "$hit" ] && nested "$m" "$t" && hit="$m and $t"
+    done <<<"$theirs"
+  done <<<"$REPOS_ROOT
+$ROOTS"
+  [ -z "$hit" ] || OVERLAP="$OVERLAP$ROOT and $peer overlap ($hit), so neither one's guards can see the other's tasks"$'\n'
+done <<EOF
+$({ discover; printf '%s\n' "${PRUNE_WT_PEERS:-}"; } | awk 'NF && !seen[$0]++')
+EOF
+if [ -n "$OVERLAP" ] && [ "$YES" -eq 1 ]; then
+  printf '%s' "$OVERLAP" | sed 's/^/refuse: /; s/$/. Nothing was removed here./' >&2; exit 1
+fi
+[ -z "$OVERLAP" ] || printf '%s' "$OVERLAP" | sed 's/^/overlap: /; s/$/; --yes removes nothing here./'
 
 paths_of() { printf '%s\n' "$report" | sed -n "s/^$1  *\(\/.*\)  \[.*\$/\1/p"; }
 CANDIDATES="$(paths_of REMOVABLE | sed 's/^/0 /')
