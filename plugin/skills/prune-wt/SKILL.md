@@ -30,8 +30,9 @@ tell the user to `cd` into the instance and stop.
 
 ## What it never does
 Remove a `KEEP`, `RECLAIMABLE`, `STALE` or `UNREGISTERED` worktree, one a task not `done` or
-`cancelled` names, or one with a live process (cwd, executable or argv inside) or running container, a non-cache ignored file (a `.env`), uncommitted, untracked or
-unpushed work, a `git worktree lock` or a detached HEAD; force a removal; delete a branch;
+`cancelled` names, or one with a live process (cwd, executable or argv inside) or running
+container, a non-cache ignored file (a `.env`), uncommitted, untracked or unpushed work, a
+`git worktree lock` or a detached HEAD; force a removal; delete a branch;
 remove a pulled image, the build cache or a Docker resource another path owns; clear a
 scratch file under 24 h old, cited, a symlink, or under `tmp/closed-projects/` or
 `tmp/close-project/`.

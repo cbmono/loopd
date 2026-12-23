@@ -5,10 +5,10 @@
 #   prune-wt.sh --yes    remove every one that still passes, then its Docker resources and `git worktree prune` per repo
 # Each path is re-checked with reclaim-worktree.sh's guards, kept while a task not done or cancelled names it by
 # worktree: or branch:, while a process's cwd, executable or argv is inside it, and while a container from it runs
-# (prune-docker.sh, one listing per run); no forced removal, ever. Then prune-scratch.sh runs with the same --yes, unless a tick took the
-# lock mid-run. Exit: 0 done (a skip is reported, not a failure) · 1 REFUSED (a tick holds the lock), a removal, the
-# Docker cleanup or the scratch clear failed, or task records, processes or containers cannot be read · 2 cannot answer, and the
-# scratch clear does not run. Reasoning: docs/conventions.md invariant 7.
+# (prune-docker.sh, one listing per run); no forced removal, ever. Then prune-scratch.sh runs with the same --yes,
+# unless a tick took the lock mid-run. Exit: 0 done (a skip is reported, not a failure) · 1 REFUSED (a tick holds the
+# lock), a removal, the Docker cleanup or the scratch clear failed, or task records, processes or containers cannot be
+# read · 2 cannot answer, and the scratch clear does not run. Reasoning: docs/conventions.md invariant 7.
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
