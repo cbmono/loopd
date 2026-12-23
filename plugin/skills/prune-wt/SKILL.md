@@ -24,8 +24,7 @@ tell the user to `cd` into the instance and stop.
 3. **Remove.** `${CLAUDE_PLUGIN_ROOT}/scripts/prune-wt.sh --yes` re-runs every check, removes
    what passes, then its Docker resources and scratch. Exit 0 done · 1 refused or failed · 2
    cannot answer.
-4. **Report** the `removed:`, `skip:` (one naming a merged PR and a `git worktree remove` is
-   a squash-merged worktree for the human to remove; never run it), `pruned:`, `docker:`, `cleared:`, `FAILED:` and summary
+4. **Report** the `removed:`, `skip:`, `pruned:`, `docker:`, `cleared:`, `FAILED:` and summary
    lines. Relay a `docker: reclaim:` hint for the human to run; never run it. Never retry a
    skip another way.
 
