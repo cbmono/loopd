@@ -2,7 +2,8 @@
 # criteria-close.sh <task-doc> [--instance <bundle>] — step 5's call before it writes `done`: the core's
 # read-only `criteria-owners` resolves the ✗ criteria of the task's merged PRs; prints the status to write.
 #   two or more `pr:` URLs, one OPEN or unread → `in-review` · `pr_criteria:` and a slice with no merged PR
-#   → `in-review` (a slice with no PR files one `Q<n>: do:`, again once answered while it still has none)
+#   → `in-review` (a slice with no PR files one `Q<n>: do:`; answered `build` or `done` while it still has
+#   none → `ready` once per entry, a `slices to build` Notes line)
 #   · an open `criteria owners unknown` do entry → `in-review`, before the core · core.criteria-owners `off`
 #   or no Python 3.15 → `done`, one stderr line (a loopd-python exit other than 3 is also recorded through
 #   core-shadow.sh resolver) · verb 0 → `done` · 1 → one draft per missing owner
@@ -46,7 +47,20 @@ file_do() { # <Q<n>> <entry> <depth 1> <depth 2> <notes marker> — one `do` ent
   tmp="$(dirname "$TASK")/.criteria-close.$$.md"
   cp -p "$TASK" "$tmp" || return 1
   bash "$HERE/fold-answers.sh" --add "$tmp" "$2" >/dev/null || { rm -f "$tmp"; return 1; }
-  python3 - "$tmp" "$1" "$3" "$4" "$5" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" <<'PY' || { rm -f "$tmp"; return 1; }
+  append "$tmp" "$1" "$3" "$4" "$5" || { rm -f "$tmp"; return 1; }
+  [ "$(bash "$HERE/fold-answers.sh" --list "$tmp" open_questions 2>/dev/null | grep -cF "$1: do:")" = 1 ] \
+    && [ "$(grep -cF "· $5 · $1" "$tmp")" = 1 ] && mv -f "$tmp" "$TASK" || { rm -f "$tmp"; return 1; }
+  echo "criteria-close: $1" >&2
+}
+take() { # <Q<n>> <notes marker> — one Notes line, alone
+  local tmp
+  command -v python3 >/dev/null 2>&1 || return 1
+  tmp="$(dirname "$TASK")/.criteria-close.$$.md"
+  cp -p "$TASK" "$tmp" && append "$tmp" "$1" "" "" "$2" && [ "$(grep -cF "· $2 · $1" "$tmp")" = 1 ] \
+    && mv -f "$tmp" "$TASK" || { rm -f "$tmp"; return 1; }
+}
+append() { # <path> <Q<n>> <depth 1, empty: no ### block> <depth 2> <notes marker>
+  python3 - "$1" "$2" "$3" "$4" "$5" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" <<'PY'
 import re, sys
 path, q, d1, d2, mark, now = sys.argv[1:7]
 src = open(path, encoding="utf-8").read()
@@ -63,15 +77,26 @@ def append_to(heading, add):
     while e > at + 1 and not lines[e - 1].strip():
         e -= 1
     lines[e:e] = add
-append_to("## Question details", ["", "### " + q, "Recommendation: done", "Options:", "1. done", "Context:",
-    "- Depth 1: " + d1, "- Depth 2: " + d2, "- Depth 3: `criteria-close.sh` runs before step 5 writes done."])
+if d1:
+    append_to("## Question details", ["", "### " + q, "Recommendation: done", "Options:", "1. done", "Context:",
+        "- Depth 1: " + d1, "- Depth 2: " + d2, "- Depth 3: `criteria-close.sh` runs before step 5 writes done."])
 append_to("# Notes", ["* %s · %s · %s" % (now, mark, q)])
 out = head + "\n".join(lines)
 open(path, "w", encoding="utf-8").write(out if out.endswith("\n") else out + "\n")
 PY
-  [ "$(bash "$HERE/fold-answers.sh" --list "$tmp" open_questions 2>/dev/null | grep -cF "$1: do:")" = 1 ] \
-    && [ "$(grep -cF "· $5 · $1" "$tmp")" = 1 ] && mv -f "$tmp" "$TASK" || { rm -f "$tmp"; return 1; }
-  echo "criteria-close: $1" >&2
+}
+
+built() { # -> the first answered `slices without a PR` Q<n> naming a slice still in $nopr, answered build or done, not yet spent
+  local qs m q ids a id
+  qs="$( { bash "$HERE/fold-answers.sh" --list "$TASK" open_questions; bash "$HERE/fold-answers.sh" --list "$TASK" answered_questions; } 2>/dev/null)"
+  while IFS= read -r m; do
+    q="${m##* · }"; ids="${m#· slices without a PR · }"; ids="${ids% · Q*}"
+    grep -qE "· slices to build · [0-9 ]+ · $q\$" "$TASK" && continue
+    a="$(grep -E "(^|· )$q: do: slice " <<<"$qs" | grep -F ' --- ' | tail -n 1)"
+    a="$(printf '%s' "${a##* --- }" | tr '[:upper:]' '[:lower:]' | sed 's/^[[:space:]]*//')"
+    case "$a" in done|done[!a-z]*|build|build[!a-z]*) ;; *) continue ;; esac
+    for id in $ids; do case " $nopr " in *" $id "*) echo "$q"; return 0 ;; esac; done
+  done <<<"$(grep -oE '· slices without a PR · [0-9 ]+ · Q[0-9]+$' "$TASK")"
 }
 
 # Two or more PRs in `pr:` and no slices: any still OPEN, or a state gh cannot read, holds it in-review.
@@ -108,8 +133,13 @@ if [ "$sliced" -ne 3 ]; then
       grep -qxF "${m##* · }:" <<<"$oq" && { m="${m#· slices without a PR · }"; printf '%s ' "${m% · Q*}"; }; done)"
     new=""; for id in $nopr; do case "$filed" in *" $id "*) ;; *) new=yes ;; esac; done
     [ -n "$new" ] || hold "slice $nopr has no PR; its do entry is filed"
+    go="$(built)"
+    if [ -n "$go" ]; then
+      take "$go" "slices to build · $nopr" || { echo "criteria-close: the build note for slice $nopr could not be written" >&2; echo in-review; exit 2; }
+      echo "criteria-close: $go answered build: slice $nopr has no PR" >&2; echo ready; exit 0
+    fi
     q="$(next_q)"
-    file_do "$q" "$q: do: slice $nopr of $pid has no PR, and no tick dispatches an in-review task; set status: ready to build it, or drop it from pr_criteria:, then answer done" \
+    file_do "$q" "$q: do: slice $nopr of $pid has no PR, and no tick dispatches an in-review task; answer build and the tick sets status: ready, or drop it from pr_criteria: and answer done" \
       "Slice $nopr of \`pr_criteria:\` has no PR in \`pr:\`, while every recorded PR has merged." \
       "The task stays in-review until every slice has a merged PR, and step 3 dispatches only ready tasks." \
       "slices without a PR · $nopr" || { echo "criteria-close: the do entry for slice $nopr could not be written" >&2; echo in-review; exit 2; }

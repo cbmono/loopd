@@ -886,6 +886,31 @@ ok "…a hand-off resume writes the tagged note instead of the bare one" \
 ok "no line in either runs claude rm" "$(cat "$S4" "$S5" | grep -E 'claude rm' | grep -vcE 'Never `claude rm`|never `claude rm`|`rm` is the human' | tr -d ' ')" 0
 ok "the board says promotion only for a draft" "$(grep -c 'if t.get("status") == "draft" else' "$BOARD")" 1
 
+echo "== a hand-off that only asks to merge the task's own PR does not hold that merge =="
+MH="$REPO/plugin/scripts/merge-hold.sh"; MO="$TMP/mo"; MT="$MO/projects/p/tasks/task-001-mo.md"; MID=aaaaaaaa-bbbbbbbb
+MHEAD="$(printf 'c%.0s' $(seq 40))"; MU=https://github.com/example-user-007/widget/pull
+mkdir -p "$MO/projects/p/tasks" "$MO/.loopd/.handoffs"; printf '{}\n' > "$MO/instance.config.json"
+mo() { # <job line>... — a task naming PR 12 and 13, one open hand-off at MHEAD filing these jobs
+  printf -- '---\ntype: Task\nkind: build\nstatus: in-review\npr: [ "%s/12", "%s/13" ]\nopen_questions:\n  - "Q1: do: finish the agent'"'"'s hand-off %s (see AWAITING.md)"\n---\n\n# Notes\n\n* 2026-12-20T10:00:00Z needs handed off e9e9e9e9-0000-4000-8000-000000000000 · hand-off %s · Q1 · session stopped by the tick · heads %s\n' \
+    "$MU" "$MU" "$MID" "$MID" "$MHEAD" > "$MT"
+  { echo "$1"; printf 'filed job %s\n' "$@"; } > "$MO/.loopd/.handoffs/$MID.txt"
+}
+both() { # -> check's answer|verify's answer, the read merge-permit.sh step 5 makes
+  local c v
+  c="$(bash "$MH" check "$MT" --head "$MHEAD" --instance "$MO" --record --repo example-user-007/widget --pr 12 2>&1)"
+  v="$(bash "$MH" verify --bundle "$MO" --repo example-user-007/widget --pr 12 --head "$MHEAD" 2>&1)" && v=permit
+  printf '%s|%s' "$c" "$v"; }
+for j in 'merge example-user-007/widget#12' 'Review and merge #12' 'merge PR #12 and #13' "merge $MU/12." 'merge widget#13'; do
+  mo "$j"; ok "merge-only job '$j': clear, and merge-permit's read permits" "$(both)" "clear|permit"
+done
+mo 'merge #12' 'Review and merge PR #13'; ok "two merge-only jobs: clear" "$(both)" "clear|permit"
+mo 'merge #12' 'rotate the staging token'; ok "a merge job beside another job: held, in both reads" "$(both)" "hand-off open|merge held at $MHEAD: hand-off (merge-hold.sh)"
+mo 'answer Q1 then merge #12'; ok "answer then merge: held" "$(both)" "hand-off open|merge held at $MHEAD: hand-off (merge-hold.sh)"
+mo 'merge #14'; ok "a merge-only job naming a PR not in pr:: held, in both reads" "$(both)" "hand-off open|merge held at $MHEAD: hand-off (merge-hold.sh)"
+mo 'merge other/widget#12'; ok "…or the right number in another repo: held" "$(both)" "hand-off open|merge held at $MHEAD: hand-off (merge-hold.sh)"
+mo 'merge #12'; rm -f "$MO/.loopd/.handoffs/$MID.txt"; ok "no stored jobs to read: held" "$(both)" "hand-off open|merge held at $MHEAD: hand-off (merge-hold.sh)"
+ok "merge-permit.sh step 5 is that verify read" "$(grep -c '"$HOLD" verify --bundle "$bundle" --repo "$repo" --pr "$pr" --head "$head"' "$REPO/plugin/scripts/merge-permit.sh")" 1
+
 echo "== the header's ranges =="
 ok "--help ends with the header's last line" "$(bash "$SH" --help | tail -1)" "# string did not. Reasoning: docs/pm-design.md#step-4. Verified by tests/session-handoff.test.sh."
 ok "usage ends with the synopsis's last line" "$(bash "$SH" 2>&1 | tail -1 | sed 's/^# *//')" "(loopd-core D286), and AWAITING.md re-rendered. Exit 1 on either: no such open hand-off."

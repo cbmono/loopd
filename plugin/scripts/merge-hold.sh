@@ -65,6 +65,27 @@ session_of() { # <task> -> clear | live | unknown
   case "$st" in working|blocked) echo live ;; *) case "$TERMINAL" in *" $st "*) echo clear ;; *) echo unknown ;; esac ;; esac
 }
 
+REF='(pr )?(https://[^/[:space:]]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+|([A-Za-z0-9_.-]+/)?[A-Za-z0-9_.-]+#[0-9]+|#[0-9]+)'
+MERGE_JOB="^[[:space:]]*(review and )?merge $REF((,| and|, and| &) $REF)*\.?[[:space:]]*\$"
+
+merge_only() { # <task> <hand-off id> — 0 when every `filed job` line only asks to merge a PR the task's `pr:` lists
+  local own jobs j r o n
+  own="$(awk '/^---[[:space:]]*$/ { fm++; if (fm == 2) exit; next }
+              fm == 1 && /^[A-Za-z_][A-Za-z0-9_-]*:/ { inpr = ($0 ~ /^pr:/) } fm == 1 && inpr' "$1" 2>/dev/null |
+         grep -oE 'https://[^/[:space:]]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+' | cut -d/ -f4- | sed 's#/pull/#\##' | tr '[:upper:]' '[:lower:]')"
+  jobs="$(sed -n 's/^filed job //p' "$inst/$AB_HANDOFFS/$2.txt" 2>/dev/null)"
+  [ -n "$own" ] && [ -n "$jobs" ] || return 1
+  while IFS= read -r j; do
+    j="$(printf '%s' "$j" | tr '[:upper:]' '[:lower:]')"
+    [[ "$j" =~ $MERGE_JOB ]] || return 1
+    while IFS= read -r r; do
+      r="${r#pr }"; r="$(printf '%s' "$r" | sed -E 's#^https://[^/]+/##; s#/pull/#\##')"
+      n="${r##*#}"; o="${r%#*}"
+      awk -F'[/#]' -v o="$o" -v n="$n" '$3 == n && (o == "" || o == $1 "/" $2 || o == $2) { f = 1 } END { exit !f }' <<<"$own" || return 1
+    done <<<"$(printf '%s\n' "$j" | grep -oE "$REF")"
+  done <<<"$jobs"
+}
+
 handoff_of() { # <task> -> clear | hand-off; exit 2 unreadable
   local open e id hs t
   open="$(bash "$HERE/fold-answers.sh" --list "$1" open_questions 2>/dev/null)" || return 2
@@ -74,7 +95,7 @@ handoff_of() { # <task> -> clear | hand-off; exit 2 unreadable
     [ -n "$id" ] || continue
     hs="$(grep -F "· hand-off $id ·" "$1" | sed -n 's/.* · heads \(.*\)$/\1/p')"; hs="${hs##*$'\n'}"
     for t in $hs; do
-      case "$t" in unknown|"$head") echo hand-off; return 0 ;; esac
+      case "$t" in unknown|"$head") merge_only "$1" "$id" && break; echo hand-off; return 0 ;; esac
     done
   done <<<"$open"
   echo clear

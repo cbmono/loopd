@@ -61,7 +61,7 @@ close() { out="$(bash "$S/criteria-close.sh" "$P/task-034-route-table.md" 2>"$TM
 drafts() { ls "$P" | grep -cv '^task-034-'; }
 
 q1() { bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -c "^Q1: do: check the ✗ criteria"; }
-answer() { bash "$S/fold-answers.sh" --answer-only "$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep "^${1:-Q1}: do:")" done "$P/task-034-route-table.md" >/dev/null; }
+answer() { bash "$S/fold-answers.sh" --answer-only "$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep "^${1:-Q1}: do:")" "${2:-done}" "$P/task-034-route-table.md" >/dev/null; }
 openq() { bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -vF ' --- ' | grep -c "$1"; }
 flag() { jq --arg m "$1" '.core = {"criteria-owners": $m}' "$B/instance.config.json" > "$TMP/cfg" && mv "$TMP/cfg" "$B/instance.config.json"; }
 C="$TMP/scripts"; mkdir -p "$C"; ln -s "$REPO/plugin/core" "$TMP/core"
@@ -86,8 +86,23 @@ flag off; copy
 ok "core.criteria-owners off, slice 2 with no PR: in-review, no second entry" \
    "$out|$rc|$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -c 'do: slice')" "in-review|0|1"
 answer; copy
-ok "Q1 answered done while slice 2 still has no PR: a new entry, Q2" \
-   "$out|$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -vF ' --- ' | grep -c '^Q2: do: slice 2 of task-034 has no PR')" "in-review|1"
+ok "Q1 answered done while slice 2 still has no PR: ready, so the slice dispatches" "$out|$rc" "ready|0"
+ok "…with one slices to build Notes line, and no new entry" \
+   "$(grep -cE '· slices to build · 2 · Q1$' "$P/task-034-route-table.md")|$(openq 'do: slice')" "1|0"
+copy
+ok "back in-review with slice 2 still unbuilt: Q1 is spent, a new entry, Q2" \
+   "$out|$(openq '^Q2: do: slice 2 of task-034 has no PR')" "in-review|1"
+answer Q2 build; bash "$S/fold-answers.sh" "$P/task-034-route-table.md" >/dev/null 2>&1; copy
+ok "Q2 answered build and folded into answered_questions: ready" \
+   "$out|$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" answered_questions | grep -c 'Q2: do: slice 2.* --- build$')" "ready|1"
+sliced "$URL/1 · slice 1"; copy; answer Q1 'not yet'; copy
+ok "an answer other than build or done: no ready, a new entry" "$out|$(openq '^Q2: do: slice 2')" "in-review|1"
+sliced "$URL/1 · slice 1"; copy; answer
+sed -i.bak 's/^  - "2 · 2"$//; s/^  - "1 · 1"$/  - "1 · 1, 2"/' "$P/task-034-route-table.md"; copy
+ok "slice 2 dropped from pr_criteria:, then answered done: closes as today" "$out|$rc" "done|0"
+pr 2 OPEN $'Slice 2.\n'; sliced "$URL/1 · slice 1"; copy; answer
+sliced "$URL/1 · slice 1" "$URL/2 · slice 2"; copy
+ok "every slice PR recorded, an answered done entry: in-review, never ready" "$out|$(grep -c 'slice 2 has no merged PR' "$TMP/err")" "in-review|1"
 pr 2 OPEN $'Slice 2.\n'; sliced "$URL/1 · slice 1" "$URL/2 · slice 2"; copy
 ok "slice 2's PR open: in-review" "$out|$(grep -c 'slice 2 has no merged PR' "$TMP/err")" "in-review|1"
 sliced "$URL/1 · slice 1" "$URL/3 · slice 2"; copy
