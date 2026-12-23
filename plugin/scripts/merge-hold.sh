@@ -96,17 +96,20 @@ concern_of() { # <task> -> clear | open Q<n> | owed Q<n> | unrun; exit 2 unreada
   echo clear
 }
 
-owner_of() { # <task> -> clear | why the owner merges (SCHEMA.md → owner_merges); exit 2 unreadable
-  local v
-  [ -r "$1" ] || return 2
-  awk 'NR == 1 && $0 != "---" { exit } /^---[[:space:]]*$/ { n++; if (n == 2) exit; next } n == 1' "$1" \
-    | grep -q '^owner_merges:' || { echo clear; return 0; }
-  v="$(fmval "$1" owner_merges)"
-  case "$v" in
-    false) echo clear ;;
-    true) echo "the task sets owner_merges: true, so the owner merges" ;;
-    *) echo "the task's owner_merges is '$(printf '%.40s' "$v" | tr -d '[:cntrl:]')', not true or false, so the owner merges" ;;
-  esac
+owner_of() { # <task> -> clear | why the owner merges (SCHEMA.md → owner_merges); exit 2 unreadable or no frontmatter
+  local v fm out=clear
+  fm="$(awk 'NR == 1 && $0 !~ /^---[[:space:]]*$/ { bad = 1; exit } /^---[[:space:]]*$/ { n++; if (n == 2) exit; next }
+             n == 1 { print } END { exit bad }' "$1" 2>/dev/null)" || return 2
+  while IFS= read -r v; do
+    [ -n "$v" ] || continue
+    v="$(printf '%s' "${v#=}" | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//')"
+    case "$v" in
+      false|\"false\"|\'false\') ;;
+      true|\"true\"|\'true\') out="the task sets owner_merges: true, so the owner merges"; break ;;
+      *) out="the task's owner_merges is '$(printf '%.40s' "$v" | tr -d '[:cntrl:]')', not true or false, so the owner merges"; break ;;
+    esac
+  done <<<"$(sed -n 's/^owner_merges:[[:space:]]*/=/p' <<<"$fm")"
+  echo "$out"
 }
 
 judge() { # <task>... -> the first hold among them: live, hand-off, concern, unknown, else clear

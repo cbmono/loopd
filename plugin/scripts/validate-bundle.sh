@@ -286,6 +286,14 @@ flow_entries() { # <frontmatter> <key>
   list_entries "$1" "$2" | awk 'END { print NR }'
 }
 
+fm_scalar() { # <key> < frontmatter -> each `<key>:` value, unquoted BEFORE a comment is dropped (`"manual # note"` stays whole)
+  sed -n "s/^$1:[[:space:]]*//p" | awk -v q="'" '{ v = $0
+    if (v ~ /^"[^"]*"[[:space:]]*(#.*)?$/) { v = substr(v, 2); sub(/"[[:space:]]*(#.*)?$/, "", v) }
+    else if (v ~ ("^" q "[^" q "]*" q "[[:space:]]*(#.*)?$")) { v = substr(v, 2); sub(q "[[:space:]]*(#.*)?$", "", v) }
+    else { sub(/[[:space:]]#.*$/, "", v); sub(/[[:space:]]+$/, "", v) }
+    print v }'
+}
+
 # IS THE FRONTMATTER WELL FORMED? Print one message per structural fault, empty when
 # clean. Bash + awk only, like the rest of this file — so this is NOT a YAML parse and
 # does not pretend to be one. It is the three fault classes that have actually been
@@ -308,14 +316,6 @@ flow_entries() { # <frontmatter> <key>
 # runs on every document in every bundle, so a speculative one buys false positives on
 # somebody's valid prose. Block scalars (`key: |`, `key: >`) are skipped entirely for
 # the same reason: their content is text, and all three rules would read it as syntax.
-fm_scalar() { # <key> < frontmatter -> each `<key>:` value, unquoted BEFORE a comment is dropped (`"manual # note"` stays whole)
-  sed -n "s/^$1:[[:space:]]*//p" | awk -v q="'" '{ v = $0
-    if (v ~ /^"[^"]*"[[:space:]]*(#.*)?$/) { v = substr(v, 2); sub(/"[[:space:]]*(#.*)?$/, "", v) }
-    else if (v ~ ("^" q "[^" q "]*" q "[[:space:]]*(#.*)?$")) { v = substr(v, 2); sub(q "[[:space:]]*(#.*)?$", "", v) }
-    else { sub(/[[:space:]]#.*$/, "", v); sub(/[[:space:]]+$/, "", v) }
-    print v }'
-}
-
 fm_wellformed() { # <frontmatter>
   printf '%s\n' "$1" | awk '
     function unescaped_quotes(t,   i, c, n, prev) {
