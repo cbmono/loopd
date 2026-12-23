@@ -481,6 +481,23 @@ ok "--yes: a-unp is still the plain skip and stays" \
    "$(grep -c "^skip: $WTROOT/a-unp — it has commits no remote holds$" <<<"$OUT" | tr -d ' '):$(there a-unp)" "1:yes"
 ok "…no branch deleted" "$(for b in a-sq a-sqenv a-unpc a-unp; do git -C "$REPOS/alpha" show-ref --verify --quiet "refs/heads/$b" && printf y; done)" yyyy
 ok "…and the run exits 0" "$RC" 0
+squash a-sqdk; squash a-sqdkx; sleep 1
+printf '29.0|colima|Ubuntu 24.04 LTS\n' > "$DOCKER_STATE/info"
+printf '%s\t%s\t%s\t%s\t%s\t\t1000\n' k7 running a-sqdk-web-1 a-sqdk "$WTROOT/a-sqdk" \
+  k8 exited a-sqdkx-web-1 a-sqdkx "$WTROOT/a-sqdkx" >> "$DOCKER_STATE/containers"
+SQX="$(printf 'git -C %q worktree remove %q && %q --yes %q' "$REPOS/alpha" "$WTROOT/a-sqdkx" "$TPL/plugin/scripts/prune-docker.sh" "$WTROOT/a-sqdkx")"
+: > "$DOCKER_LOG"; run "$PRUNER" --yes
+ok "a-sqdk (a running container) names its PR and the container, with no remove command" \
+   "$(grep -cx "skip: $WTROOT/a-sqdk — PR https://example.com/pr/a-sqdk merged it and no remote holds its commits, but a container from it is running" <<<"$OUT" | tr -d ' '):$(there a-sqdk)" "1:yes"
+ok "a-sqdkx (an exited container) gets the remove command and then prune-docker.sh" \
+   "$(grep -cxF "skip: $WTROOT/a-sqdkx — PR https://example.com/pr/a-sqdkx merged it and no remote holds its commits; to remove it: $SQX" <<<"$OUT" | tr -d ' '):$(there a-sqdkx)" "1:yes"
+ok "…a-sq, with no Docker resources, keeps the command alone" \
+   "$(grep -cxF "skip: $WTROOT/a-sq — PR https://example.com/pr/a-sq merged it and no remote holds its commits; to remove it: $SQ" <<<"$OUT" | tr -d ' ')" 1
+ok "…neither container was removed, and the run exits 0" "$(grep -cE '^rm k[78]$' "$DOCKER_LOG" | tr -d ' '):$(grep -c '^k[78]' "$DOCKER_STATE/containers" | tr -d ' '):$RC" "0:2:0"
+DOCKER_FAIL_PS=1 run "$PRUNER"
+ok "a Docker listing that fails drops the command, says why, and exits 1" \
+   "$(grep -c "^skip: $WTROOT/a-sqdkx — PR https://example.com/pr/a-sqdkx merged it and no remote holds its commits, but Docker cannot list its resources" <<<"$OUT" | tr -d ' '):$(grep -c '^skip: .*worktree remove' <<<"$OUT" | tr -d ' '):$RC" "1:0:1"
+rm -f "$DOCKER_STATE/info"
 eval "$SQ"
 ok "the printed command removes a-sq" "$(there a-sq)" no
 

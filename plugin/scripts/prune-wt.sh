@@ -6,8 +6,8 @@
 #   prune-wt.sh --yes    remove every one that still passes, then its Docker resources and `git worktree prune` per repo
 # Each path is re-checked with reclaim-worktree.sh's guards, kept while a task not done or cancelled names it by
 # worktree: or branch: (with neither, <root>/<task-id> or branch <task-id>), while a process's cwd, executable,
-# mapped file or argv is inside it, and while a container from it runs (prune-docker.sh, one listing per run); no
-# forced removal, ever. Then prune-scratch.sh runs with the same --yes,
+# mapped file or argv is inside it, and while a container from it runs (prune-docker.sh, one listing per run and one
+# for the squash-merged); no forced removal, ever. Then prune-scratch.sh runs with the same --yes,
 # unless a tick took the lock mid-run. Exit: 0 done (a skip is reported, not a failure) · 1 REFUSED (a tick holds the
 # lock), a removal, the Docker cleanup or the scratch clear failed, or task records, processes or containers cannot be
 # read · 2 cannot answer, and the scratch clear does not run. Reasoning: docs/conventions.md invariant 7.
@@ -134,7 +134,7 @@ EOF
 # Sets REPO and BRANCH, or WHY and returns 1. Every refusal leaves the path alone.
 check() { # <worktree>
   local wt=$1 r inside=1 common line cur found=1 is_main=1 seen=0 locked=0 prunable=0 detached=0 st
-  REPO=""; BRANCH=""; WHY=""; UNSURE=0
+  REPO=""; BRANCH=""; WHY=""; UNSURE=0; MERGED_URL=""
   case "$wt" in *..*) WHY="the path contains '..'"; return 1 ;; esac
   [ -d "$wt" ] || { WHY="it is already gone"; return 1; }
   while IFS= read -r r; do
@@ -190,7 +190,7 @@ EOF
     merged_pr "$wt" || { WHY="it has commits no remote holds"; return 1; }
     local url=$URL
     check_contents "$wt" || { WHY="PR $url merged it and no remote holds its commits, but $WHY"; return 1; }
-    WHY="PR $url merged it and no remote holds its commits; to remove it: $(printf 'git -C %q worktree remove %q' "$REPO" "$wt")"
+    MERGED_URL=$url; WHY="PR $url merged it and no remote holds its commits"
     return 1
   fi
   check_contents "$wt"
@@ -250,11 +250,14 @@ docker_on() { # [--yes] <worktrees, one per line>
 }
 skip() { printf 'skip: %s — %s\n' "$1" "$2"; skipped=$((skipped + 1)); }
 
-removed=0; would=0; skipped=0; failed=0; lock_lost=0; PRUNE_REPOS=""; PASS=""; GONE=""
+removed=0; would=0; skipped=0; failed=0; lock_lost=0; PRUNE_REPOS=""; PASS=""; GONE=""; SQUASH=""
 while IFS= read -r wt; do
   tier=${wt%% *}; wt=${wt#* }
   [ -n "$wt" ] || continue
-  if ! candidate_ok "$tier" "$wt"; then skip "$wt" "$WHY"; [ "$UNSURE" -eq 0 ] || failed=$((failed + 1)); continue; fi
+  if ! candidate_ok "$tier" "$wt"; then
+    [ -z "$MERGED_URL" ] || { SQUASH="$SQUASH$wt"$'\t'"$REPO"$'\t'"$WHY"$'\n'; continue; }
+    skip "$wt" "$WHY"; [ "$UNSURE" -eq 0 ] || failed=$((failed + 1)); continue
+  fi
   PASS="$PASS$wt"$'\t'"$BRANCH"$'\t'"$tier"$'\n'
 done <<EOF
 $CANDIDATES
@@ -264,6 +267,26 @@ DOCKER_WHY=""
 docker="$(docker_on "" "$(printf '%s' "$PASS" | awk -F'\t' '{ print $1 }')")" || {
   printf '%s\n' "$docker" | grep -v '^docker: ' >&2; failed=$((failed + 1))
   DOCKER_WHY="Docker cannot list its resources, so a running container cannot be ruled out"; }
+
+has_resources() { # <listing> <worktree>
+  printf '%s\n' "$1" | awk -v w="  [$2]" 'index($0, "docker: would remove: ") == 1 && substr($0, length($0) - length(w) + 1) == w { f = 1 } END { exit !f }'
+}
+if [ -n "$SQUASH" ]; then
+  SQ_WHY=""
+  sqdocker="$(docker_on "" "$(printf '%s' "$SQUASH" | awk -F'\t' '{ print $1 }')")" || {
+    printf '%s\n' "$sqdocker" | grep -v '^docker: ' >&2; failed=$((failed + 1))
+    SQ_WHY="Docker cannot list its resources, so a running container cannot be ruled out"; }
+  while IFS=$'\t' read -r wt repo why; do
+    [ -n "$wt" ] || continue
+    [ -z "$SQ_WHY" ] || { skip "$wt" "$why, but $SQ_WHY"; continue; }
+    case $'\n'"$sqdocker" in *$'\n'"docker: running: $wt  ["*) skip "$wt" "$why, but a container from it is running"; continue ;; esac
+    cmd="$(printf 'git -C %q worktree remove %q' "$repo" "$wt")"
+    ! has_resources "$sqdocker" "$wt" || cmd="$cmd && $(printf '%q --yes %q' "$HERE/prune-docker.sh" "$wt")"
+    skip "$wt" "$why; to remove it: $cmd"
+  done <<EOF
+$SQUASH
+EOF
+fi
 
 while IFS=$'\t' read -r wt BRANCH tier; do
   [ -n "$wt" ] || continue
