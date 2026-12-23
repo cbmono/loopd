@@ -8,7 +8,8 @@
 # <summary> `counts`: `<working> <idle> <dead>`, `tick TAB <n>` (working sessions among
 # <self-ids>, the tick's), then `<word> TAB <json task path>` per task whose worktree holds a
 # session, the path relative to <root>.
-# Exit 0 answered · 2 unreadable listing, or no row carries a pid (dead-ids, stop-ids).
+# Exit 0 answered · 2 unreadable listing, or no row carries a pid (dead-ids; stop-ids then
+# selects only `blocked`, which reads no pid).
 # Reasoning: docs/pm-design.md#step-3-background.
 import glob, json, os, re, subprocess, sys, time, unicodedata
 from datetime import datetime
@@ -24,9 +25,11 @@ if not isinstance(rows, list):
     sys.exit(2)
 dead, stop, skip, self_ids = summary in ("dead", "stop"), summary == "stop", set(skip.split()), set(self_ids.split())
 # With no pid anywhere, every row would read dead — a CLI that stopped emitting it.
-if dead and rows and not any(isinstance(r, dict) and "pid" in r for r in rows):
+nopid = dead and rows and not any(isinstance(r, dict) and "pid" in r for r in rows)
+if nopid:
     print("agent-sessions: no row carries a pid — liveness unknown", file=sys.stderr)
-    sys.exit(2)
+    if not stop:
+        sys.exit(2)
 terminal = set(terminal.split())
 def canon(p):
     return os.path.realpath(os.path.expanduser(p)) if p else ""
@@ -68,7 +71,7 @@ for line in recs.splitlines():
 
 def bound(v):
     return int(v) * 60 if re.fullmatch(r"[0-9]+", v) and int(v) > 0 else None
-idle_s, busy_s, stall_s, prompt_s = (bound(v) for v in (bounds.split() + ["", "", "", ""])[:4])
+idle_s, busy_s, stall_s, prompt_s, block_s = (bound(v) for v in (bounds.split() + [""] * 5)[:5])
 
 def user_text(e):
     c = (e.get("message") or {}).get("content") if isinstance(e.get("message"), dict) else None
@@ -154,6 +157,38 @@ def prompted(r, path, now):
         return None
     return c[1] if not why and prompt_pending.past(c, prompt_s // 60) else None
 
+def asked(fm):
+    on = False
+    for l in fm:
+        if l.startswith("open_questions:"):
+            v = re.sub(r"\s+|#.*$", "", l.split(":", 1)[1])
+            if v not in ("", "[]", "null", "~"):
+                return True
+            on = True
+        elif on and l[:1] in (" ", "-"):
+            if l.strip().startswith("-"):
+                return True
+        else:
+            on = False
+    return False
+
+# A recorded open task's session blocked with no `waitingFor`, no job `needs` and no question
+# open on its task, its newest assistant turn past maxBlockedMinutes; every doubt is no.
+def stuck(r, path, now):
+    fm = frontmatter(path)
+    if r.get("waitingFor") or fm is None or asked(fm):
+        return False
+    try:
+        d = json.load(open(os.path.join(jobs, str(r.get("id") or r["sessionId"].split("-")[0]), "state.json"), encoding="utf-8"))
+        if not isinstance(d, dict) or d.get("needs"):
+            return False
+    except FileNotFoundError:
+        pass
+    except Exception:
+        return False
+    t = last_entry(r["sessionId"], "assistant")
+    return t is not None and now - t >= block_s
+
 # Display only — classification above reads the raw value, as `in-flight` does.
 # Every printed field comes from JSON or a file name, so no control character reaches a terminal.
 def clean(v):
@@ -185,7 +220,12 @@ for r in rows:
         hit = rec.get(sid) or rec.get(sid.split("-")[0])
         cls = None
         if (not re.fullmatch(r"[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}", sid)
-                or self_ids & {sid, sid.split("-")[0]} or not alive(r.get("pid"))):
+                or self_ids & {sid, sid.split("-")[0]}):
+            pass
+        elif (block_s and state == "blocked" and hit and hit[0] not in ("done", "cancelled", "blocked")
+              and stuck(r, hit[1], time.time())):
+            cls = "blocked"
+        elif nopid or not alive(r.get("pid")):
             pass
         elif hit is None and state in terminal:
             c = canon(r.get("cwd") if isinstance(r.get("cwd"), str) else "")
@@ -211,6 +251,8 @@ for r in rows:
                 cls = "busy" if t is not None and now - t >= busy_s else None
         if cls:
             cands.append((-(s or 0), sid, age(r.get("startedAt")), cls, hit[1] if hit else "-"))
+            continue
+        if nopid:
             continue
     cwd = r.get("cwd") if isinstance(r.get("cwd"), str) else ""
     c = canon(cwd)

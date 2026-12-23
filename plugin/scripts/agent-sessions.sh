@@ -77,7 +77,11 @@
 #                                                its newest open PR's head (tick-delta.sh's
 #                                                AB_TICK_START/heads) as old, then `<head sha>`
 #                                                ; `prompt` an open task's or QA session's `prompt-stall`
-#                                                past maxPromptMinutes (15; 0 off), then `<tool>`
+#                                                past maxPromptMinutes (15; 0 off), then `<tool>`;
+#                                                `blocked` a recorded open, not-blocked task's blocked
+#                                                session, pid or none, no `waitingFor`, job `needs` or
+#                                                open question, its last assistant turn past
+#                                                maxBlockedMinutes (60; 0 off)
 #   agent-sessions.sh worker <session-id> [--roster <file>]
 #                                             -> `worker <short> <pid>`: the daemon's live
 #                                                process for it (roster.json); exit 1 none
@@ -135,7 +139,7 @@
 set -uo pipefail
 unset CDPATH
 
-usage() { sed -n '3,130p' "$0" >&2; exit 2; }
+usage() { sed -n '3,134p' "$0" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 
 here="$(dirname "${BASH_SOURCE[0]:-$0}")"
@@ -615,7 +619,7 @@ PY
       . "$here/bundle-paths.sh" || exit 2
       self="${CLAUDE_CODE_SESSION_ID:-} $(sed -n 's/^session:[[:space:]]*//p' "$root/$AB_LOCK" 2>/dev/null)"
       skip="$self"
-      for k in maxIdleMinutes:120 maxBgRoundMinutes:240 maxStalledMinutes:30 maxPromptMinutes:15; do
+      for k in maxIdleMinutes:120 maxBgRoundMinutes:240 maxStalledMinutes:30 maxPromptMinutes:15 maxBlockedMinutes:60; do
         v="$(bash "$here/resolve-config.sh" --instance "$root" "${k%%:*}" 2>/dev/null)" || v=""
         bounds="$bounds ${v:-${k#*:}}"
       done

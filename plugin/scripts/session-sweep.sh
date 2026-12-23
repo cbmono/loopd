@@ -2,20 +2,22 @@
 # session-sweep.sh — stop what `agent-sessions.sh stop-ids` selects in this bundle, oldest
 # first, at most 20 a run, each id resolving back to itself through `full`; a `busy` one goes
 # through `session-handoff.sh --busy`, a stopped `stalled` one through `stall-counter.sh`, a
-# `prompt` one through `session-handoff.sh --prompt` (a QA session: stopped, its call recorded).
+# `prompt` one through `session-handoff.sh --prompt` (a QA session: stopped, its call recorded),
+# a `blocked` one only on `recorded`'s `unrecorded … check-dispatch=1|4|5`, noted `blocked stop
+# <uuid> · unrecorded` and counted by those notes.
 #   session-sweep.sh <bundle-root>  -> `stopped <short> (<age>) <class>` | `handed-off …` |
-#     `stop-failed <short>` | `deferred <short> (<age>) <class>` | `escalated <short> (<age>) stalled`
+#     `stop-failed <short>` | `deferred <short> (<age>) <class>` | `escalated <short> (<age>) stalled|blocked`
 #     | `count-failed <short>` (stopped, but its stall count, note or hand-off was not written)
 #     | `redispatch <short> <id>` | `parked Q<n> <short> <id>`
 #
 # Another owner's task (`owner-gate.sh --write` exit 1) still has its session stopped, with no
-# hand-off and no stall count: those write its task document. A `prompt` one is left alone, as
-# is any under another profile: its `claude attach` row stays. The current profile is swept
+# hand-off and no stall count: those write its task document. A `prompt` or `blocked` one is left alone, as
+# is a `prompt` one under another profile: its `claude attach` row stays. The current profile is swept
 # first, then each other profile this clone recorded (`agent-sessions.sh remember`), under it.
 # Exit 0 swept (a refused stop included — never retried this run) · 2 the selection is
 # unknown, nothing stopped · 3 usage. Reasoning: docs/pm-design.md#step-5.
-# Verified by tests/dead-session-sweep.test.sh, tests/session-sweep-bounds.test.sh and
-# tests/prompt-stall.test.sh.
+# Verified by tests/dead-session-sweep.test.sh, tests/session-sweep-bounds.test.sh,
+# tests/prompt-stall.test.sh and tests/blocked-session-stop.test.sh.
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -46,6 +48,12 @@ sweep() { # [--profile <dir>]
       pp="$(bash "$SESS" profile-of "$root" "$sid" 2>/dev/null)" || continue
       [ -z "$pp" ] || [ "$(cd "$pp" 2>/dev/null && pwd -P)" = "$cur" ] || continue
     fi
+    if [ "$cls" = blocked ]; then
+      writes "$task" || continue
+      case "$(bash "$SESS" "$@" recorded "$sid" "$task" 2>/dev/null </dev/null)" in
+        "unrecorded $sid check-dispatch="[145]) ;; *) continue ;;
+      esac
+    fi
     n=$((n + 1)); head=-
     [ "$cls" = stalled ] && { head="${task##* }"; task="${task% *}"; }
     if [ "$cls" = prompt ] && [ "$task" = - ]; then
@@ -74,13 +82,20 @@ sweep() { # [--profile <dir>]
     else echo "stopped $short ($age) $cls"; fi
     [ "$cls" = prompt ] && { mkdir -p "$root/$AB_PROMPTS" && { [ -f "$root/$AB_PROMPTS/.gitignore" ] || printf '*\n' > "$root/$AB_PROMPTS/.gitignore"; }
       mv -f "$ptmp/$head.txt" "$root/$AB_PROMPTS/$head.txt"; continue; }
-    [ "$cls" = stalled ] && writes "$task" || continue
-    bash "$HERE/stall-counter.sh" record "$task" --blocker "pr head still $head" \
-      --note "* $(date -u +%Y-%m-%dT%H:%M:%SZ) stalled stop $sid · pr head still $head" >/dev/null 2>&1 </dev/null
+    case "$cls" in stalled|blocked) writes "$task" || continue ;; *) continue ;; esac
+    if [ "$cls" = blocked ]; then
+      by=(--count-notes "blocked stop")
+      bash "$HERE/stall-counter.sh" record "$task" --blocker "blocked unrecorded" "${by[@]}" \
+        --note "* $(date -u +%Y-%m-%dT%H:%M:%SZ) blocked stop $sid · unrecorded" >/dev/null 2>&1 </dev/null
+    else
+      by=()
+      bash "$HERE/stall-counter.sh" record "$task" --blocker "pr head still $head" \
+        --note "* $(date -u +%Y-%m-%dT%H:%M:%SZ) stalled stop $sid · pr head still $head" >/dev/null 2>&1 </dev/null
+    fi
     case $? in
       0) ;;
-      1) bash "$HERE/stall-counter.sh" escalate "$task" >/dev/null 2>&1 </dev/null \
-           && echo "escalated $short ($age) stalled" || echo "count-failed $short" ;;
+      1) bash "$HERE/stall-counter.sh" escalate "$task" ${by[@]+"${by[@]}"} >/dev/null 2>&1 </dev/null \
+           && echo "escalated $short ($age) $cls" || echo "count-failed $short" ;;
       *) echo "count-failed $short" ;;
     esac
   done

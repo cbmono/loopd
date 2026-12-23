@@ -5,9 +5,10 @@
 # a changed blocker, a human edit (a capped task back in draft/ready), or --progress from
 # the tick (PR activity it observed). Usage: record <task> --blocker <text> [--progress]
 # [--note <# Notes bullet>] | escalate <task> | status <task> | reset <task> (stall_count 0,
-# last_blocker kept). Exit: 0 under the cap (count on stdout), 1 at/over the cap (do not
-# dispatch; run escalate), 2 cannot answer, 3 write failed (temp-file writes, nothing
-# partial). Reasoning: ai-bridge-next/task-011 and its Finding.
+# last_blocker kept). `--count-notes <word>` (record, escalate): the count is the `* <ISO> <word> `
+# notes since the newest escalation, whatever the blocker or status. Exit: 0 under the cap (count
+# on stdout), 1 at/over the cap (do not dispatch; run escalate), 2 cannot answer, 3 write failed
+# (temp-file writes, nothing partial). Reasoning: ai-bridge-next/task-011 and its Finding.
 set -uo pipefail
 unset CDPATH
 
@@ -22,7 +23,7 @@ HERE="$(cd -- "$(dirname -- "$SELF")" 2>/dev/null && pwd -P)" || HERE=""
 DEFAULT_MAX=2
 
 usage() {
-  sed -n '6,10p' "$0" >&2
+  sed -n '6,11p' "$0" >&2
   exit 2
 }
 
@@ -185,7 +186,7 @@ case "$CMD" in record|escalate|status|reset) ;; -h|--help|'') usage ;; *) echo "
 TASK="${1:-}"; [ -n "$TASK" ] || usage; shift
 [ -f "$TASK" ] || { echo "stall-counter: no such task document: $TASK" >&2; exit 2; }
 
-BLOCKER=""; HAVE_BLOCKER=no; PROGRESS=no; NOTE_ARG=""
+BLOCKER=""; HAVE_BLOCKER=no; PROGRESS=no; NOTE_ARG=""; WORD=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --blocker) [ $# -ge 2 ] || { echo "stall-counter: --blocker needs a value" >&2; exit 2; }
@@ -193,6 +194,9 @@ while [ $# -gt 0 ]; do
     --progress) PROGRESS=yes; shift ;;
     --note) [ $# -ge 2 ] || { echo "stall-counter: --note needs a value" >&2; exit 2; }
             NOTE_ARG="$2"; shift 2 ;;
+    --count-notes) [ $# -ge 2 ] && [ -n "$2" ] && [ "$CMD" != status ] && [ "$CMD" != reset ] \
+                     || { echo "stall-counter: --count-notes needs a word, on record or escalate" >&2; exit 2; }
+                   WORD="$2"; shift 2 ;;
     *) echo "stall-counter: unexpected argument '$1'" >&2; usage ;;
   esac
 done
@@ -223,9 +227,13 @@ case "$COUNT" in ''|*[!0-9]*) COUNT=0 ;; esac
 # 1; the tick then calls `escalate`, and in that window the task is `in-progress` and at the
 # cap with nothing wrong. Reading that window as a human edit would zero the count between
 # the two calls and the escalation would never happen — the one path this file exists for.
-if [ "$COUNT" -ge "$MAX" ] && { [ "$STATUS" = ready ] || [ "$STATUS" = draft ]; }; then
+if [ -z "$WORD" ] && [ "$COUNT" -ge "$MAX" ] && { [ "$STATUS" = ready ] || [ "$STATUS" = draft ]; }; then
   COUNT=0; LAST=""
 fi
+noted() { # <task-doc> -> the `--count-notes` notes after the newest escalation note
+  W="$WORD" awk 'BEGIN { re = "^[*-] [0-9][0-9][0-9][0-9]-[0-9-]+T[0-9:.]+Z " ENVIRON["W"] " " }
+    /^- \*\*Stalled [0-9]+\/[0-9]+ rounds/ { n = 0; next } $0 ~ re { n++ } END { print n + 0 }' "$1"
+}
 
 case "$CMD" in
   status)
@@ -243,7 +251,10 @@ case "$CMD" in
   record)
     [ "$HAVE_BLOCKER" = yes ] || { echo "stall-counter: record needs --blocker <text>" >&2; exit 2; }
     NEW="$(normalise "$BLOCKER")"
-    if [ "$PROGRESS" = yes ]; then
+    if [ -n "$WORD" ]; then
+      [ -z "$NOTE_ARG" ] || append_note "$TASK" "$NOTE_ARG" "$NOTE_ARG" || { echo "stall-counter: could not write # Notes" >&2; exit 3; }
+      NOTE_ARG=""; COUNT="$(noted "$TASK")"; why="$COUNT '$WORD' notes since the last escalation"
+    elif [ "$PROGRESS" = yes ]; then
       COUNT=0; why="progress reported — counter reset"
     elif [ -z "$NEW" ]; then
       COUNT=0; why="no blocker — counter reset"
@@ -264,6 +275,7 @@ case "$CMD" in
     ;;
 
   escalate)
+    [ -z "$WORD" ] || COUNT="$(noted "$TASK")"
     if [ "$COUNT" -lt "$MAX" ]; then
       echo "stall-counter: $TASK is at $COUNT/$MAX — nothing to escalate. Refusing." >&2
       exit 2
@@ -272,6 +284,7 @@ case "$CMD" in
     [ -n "$TITLE" ] || TITLE="$(basename -- "$TASK")"
     NOTE_KEY="- **Stalled ${COUNT}/${MAX} rounds on the same blocker** — ${LAST}"
     NOTE="${NOTE_KEY}  _($(date -u +%Y-%m-%dT%H:%M:%SZ))_"
+    [ -z "$WORD" ] || NOTE_KEY="$NOTE"
     # The note first: a document that gains `blocked` without the reason is the state this
     # exists to avoid, and re-running recovers a failed second write either way.
     append_note "$TASK" "$NOTE" "$NOTE_KEY" || { echo "stall-counter: could not write # Notes" >&2; exit 3; }

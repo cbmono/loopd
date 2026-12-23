@@ -88,7 +88,13 @@ Skip another owner's project: core gate 3.
    is older than `maxBgRoundMinutes` (absent ⇒ 240), stopped through
    `session-handoff.sh --busy`, which files a `👉 do` hand-off; **prompt** — an open task's or
    QA session `blocked` on a `permission prompt` past `maxPromptMinutes` (absent ⇒ 15), through
-   `session-handoff.sh --prompt` (QA: stopped only). `0` turns any of the four bounds off.
+   `session-handoff.sh --prompt` (QA: stopped only); **blocked** — an open, not-`blocked` task's
+   `blocked` session, pid or none, with no `waitingFor`, job `needs` or open question, whose
+   last assistant turn is older than `maxBlockedMinutes` (absent ⇒ 60), stopped only when
+   `agent-sessions.sh recorded` answers `unrecorded … check-dispatch=1|4|5` and `owner-gate.sh
+   --write` allows it, noted `blocked stop <uuid> · unrecorded`; at `maxStallRounds` (absent ⇒
+   2) such notes escalate the task, and step 4 resumes or re-rounds it. `0` turns any of the
+   five bounds off.
    At most 20 a run, oldest first; the rest print `deferred` and are next run's. What the
    tick does with each line it prints is the core prompt's step 5.
    Beside it the core prompt runs `${CLAUDE_PLUGIN_ROOT}/scripts/prune-state.sh <bundle-root> --apply --offline`,
