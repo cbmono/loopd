@@ -266,7 +266,7 @@ Skip another owner's project: core gate 3.
    tool, call each script as one command by its absolute path, then carry on.`; `blocked
    stop <uuid> · unrecorded`, if `project-paused.sh` exits 0, `The tick stopped this
    session: it sat blocked with no round recorded. Finish the round and update the task.`
-   on `in-progress`, `park-session.sh fresh <task-doc>` on `ready` (`round`: dispatch it).
+   on `in-progress`, `park-session.sh fresh` on `ready` (`round`: dispatch it).
 
    **An `in-progress` task nobody reported on: ask the session, not the disk.** Run
    `${CLAUDE_PLUGIN_ROOT}/scripts/check-dispatch.sh <task-path>` over **every** build `in-progress` task, not

@@ -187,6 +187,8 @@
 # it), a `fold owed <task>` line per draft with a ` --- `-answered `open_questions` entry (any
 # label; same `check`/`record` rule), a `resume owed <task>` line per answered hand-off no
 # tagged note delivered, folded or not (handoff_owed, on disk; same rule; it names step 4),
+# a `blocked stop owed <task>` line per ready or in-progress task outside a paused project whose newest
+# stop note is the sweep's `blocked stop` (blocked_owed; same rule; it names step 4),
 # a `transport close owed <task>` line per open hand-off whose stored `filed job` lines are
 # all the CLI's transport error (close_open; same rule; step 4's --evidence closes it),
 # an `answered close owed <task>` line when they ask only for a `Q<n>` answered since
@@ -754,6 +756,13 @@ unknown_open() { # <task> <session> -> 0 an unanswered `do: session unknown` ent
   grep -qF "do: session unknown ${2:0:8}" "$1" 2>/dev/null \
     && bash "$FOLD" --list "$1" open_questions 2>/dev/null | grep -vF ' --- ' | grep -qF "do: session unknown ${2:0:8}"
 }
+blocked_owed() { # <task> <status> -> 0 a ready or in-progress task whose newest stop, woke, resumed or fresh round note is a `blocked stop`
+  case "$2" in ready|in-progress) grep -qF ' blocked stop ' "$1" || return 1 ;; *) return 1 ;; esac
+  case "$(grep -oE '(stalled stop|prompt stall stop|blocked stop|woke|resumed|fresh round (for|not spawned for)) [0-9a-f-]{8,}' "$1" | tail -n1)" in
+    "blocked stop "*) return 0 ;;
+  esac
+  return 1
+}
 handoff_owed() { # <task> -> 0 owed · 1 not; a list the parser cannot read is owed
   local sid open ans
   case "$(fmfirst "$1" status | tr -d "\"'")" in done|cancelled) return 1 ;; esac
@@ -1122,6 +1131,9 @@ fingerprint() { # <probe|digest>
       fi
       if [ "$cmd" != record ] && grep -qF 'needs handed off' "$f" && co="$(close_open "$f")"; then
         printf '%s close owed %s\n' "$co" "${f#"$inst"/}"; step4=1
+      fi
+      if [ "$cmd" != record ] && blocked_owed "$f" "$st" && ! paused_now; then
+        printf 'blocked stop owed %s\n' "${f#"$inst"/}"; step4=1
       fi
       case "$st" in in-progress|in-review|blocked)
         sid="$(fmfirst "$f" session | sed 's/#.*$//' | tr -d "\"' \r")"
@@ -1570,6 +1582,12 @@ case "$cmd" in
     if [ -n "$rs" ]; then
       n="$(printf '%s\n' "$rs" | wc -l | tr -d ' ')"
       echo "DELTA: resume owed $(head -n1 <<<"$rs")$([ "$n" -gt 1 ] && echo " (+$((n - 1)) more)") — an answered hand-off; step 4 owes its round."
+      exit 1
+    fi
+    bo="$(printf '%s\n' "$FP" | sed -n 's/^blocked stop owed //p')"
+    if [ -n "$bo" ]; then
+      n="$(printf '%s\n' "$bo" | wc -l | tr -d ' ')"
+      echo "DELTA: blocked stop owed $(head -n1 <<<"$bo")$([ "$n" -gt 1 ] && echo " (+$((n - 1)) more)") — the sweep stopped a blocked session; step 4 owes its resume or fresh round."
       exit 1
     fi
     tc="$(printf '%s\n' "$FP" | sed -n 's/^transport close owed //p')"
