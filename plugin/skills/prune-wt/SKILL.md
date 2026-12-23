@@ -2,7 +2,7 @@
 name: prune-wt
 disable-model-invocation: true
 description: Remove REMOVABLE worktrees, and KEEP (unmerged/pr open) ones whose branch has no PR, with their compose projects' Docker resources, and clear scratch files over 24 h old, after one yes — in every bundle on the machine. Each path is re-checked at removal and skipped on any doubt. Refuses a bundle while its tick holds the lock or its roots overlap another's.
-allowed-tools: Bash(pwd), Bash(ls:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/prune-wt.sh:*)
+allowed-tools: Bash(${CLAUDE_PLUGIN_ROOT}/scripts/prune-wt.sh:*)
 ---
 
 **Only a human starts this**; no tick or role agent reaches it. It removes through

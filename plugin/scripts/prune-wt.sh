@@ -3,13 +3,13 @@
 # prune-wt.sh — behind /loopd:prune-wt, remove what prune-worktrees.sh reports REMOVABLE, or KEEP (unmerged) or
 # (pr open) while gh lists no PR for its branch. Without --yes a preview that touches nothing.
 #   prune-wt.sh [--yes]                    the bundle in the cwd
-#   prune-wt.sh --all-bundles [--yes]      each bundle at $HOME/workspace/*/<AB_BUNDLE_PREFIXES>*, none elsewhere
+#   prune-wt.sh --all-bundles [--yes]      each bundle at $HOME/workspace/*/<AB_BUNDLE_PREFIXES>*, and the cwd's
 #   prune-wt.sh --bundle <dir>... [--yes]  those bundles; each runs alone in its own directory, against its own tasks
 # Each path is re-checked with reclaim-worktree.sh's guards, the bundle's in-flight task records, live processes and
-# running containers; never forced. Then prune-scratch.sh. A bundle whose roots nest in another discovered bundle's,
-# or any discovered bundle with an unreadable reposRoot, is named, and refused under --yes. Exit: 0 done · 1 refused
-# (tick lock, overlap) or something failed or could not be read; several bundles: any not 0 · 2 cannot answer;
-# several bundles: bad usage only. Reasoning: docs/conventions.md invariant 7.
+# running containers; never forced. Then prune-scratch.sh. A bundle whose roots nest in another discovered bundle's
+# is named, and refused under --yes; a discovered bundle with an unreadable reposRoot refuses every bundle. Exit: 0
+# done · 1 refused (tick lock, overlap) or something failed or could not be read; several bundles: any not 0 · 2
+# cannot answer; several bundles: bad usage only. Reasoning: docs/conventions.md invariant 7.
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
@@ -44,7 +44,10 @@ discover() {
 }
 
 if [ "$MODE" != one ]; then
-  [ "$MODE" = some ] || TARGETS="$(discover)"
+  if [ "$MODE" = all ]; then
+    TARGETS="$(discover)"
+    ! ab_is_bundle "." || TARGETS="$TARGETS"$'\n'"$(pwd -P)"
+  fi
   TARGETS="$(printf '%s' "$TARGETS" | awk 'NF && !seen[$0]++')"
   [ -n "$TARGETS" ] || { printf 'prune-wt: no bundle at %s/workspace/*/{%s}*.\n' "$HOME" "${AB_BUNDLE_PREFIXES// /,}"; exit 0; }
   n=0; bad=0; FLAG=""; [ "$YES" -eq 0 ] || FLAG=--yes

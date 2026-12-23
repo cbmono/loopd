@@ -535,6 +535,10 @@ ok "…each with its own preview summary, and the run's" \
 ok "…ga-rm and gb-rm would go; gb-tw is B's in-flight task's, though the run started in A" \
    "$(grep -c "^would remove: $RA/_wt/ga-rm  \|^would remove: $RB/_wt/gb-rm  " <<<"$OUT" | tr -d ' '):$(grep -c "^skip: $RB/_wt/gb-tw — task projects/p/tasks/task-001-tw.md is in-progress" <<<"$OUT" | tr -d ' ')" "2:1"
 ok "…and touched nothing" "$(at "$RA/_wt/ga-rm")$(at "$RB/_wt/gb-rm")$(at "$RB/_wt/gb-tw")" yesyesyes
+OUTB="$TMP/outside-b"; bundle "$OUTB" "$TMP/outside-repos"
+runmb "$OUTB" --all-bundles
+ok "--all-bundles from a bundle outside HOME/workspace adds that bundle, and only it" \
+   "$(grep -c '^== bundle: ' <<<"$OUT" | tr -d ' '):$(grep -cxF "== bundle: $OUTB ==" <<<"$OUT" | tr -d ' '):$RC" "3:1:0"
 bash "$TPL/plugin/scripts/tick-lock.sh" acquire --as launcher --instance "$BB" >/dev/null 2>&1
 runmb "$BA" --all-bundles --yes
 ok "--yes with B's tick lock held: A's ga-rm goes, B is refused and untouched, exit 1" \
@@ -566,6 +570,11 @@ runmb "$BA" --yes
 ok "single-bundle --yes with a discovered bundle's reposRoot unreadable: refused, ga-ov stays, exit 1" \
    "$(grep -c "^refuse: $BX's reposRoot cannot be read" <<<"$OUT" | tr -d ' '):$(at "$RA/_wt/ga-ov"):$RC" "1:yes:1"
 rm -rf "$MB/workspace/gx"
+OVB="$TMP/ov-out"; bundle "$OVB" "$RA"
+runmb "$BB" --bundle "$BA" --bundle "$OVB" --yes
+ok "--bundle A with an overlapping --bundle outside the glob: A names it and keeps ga-ov, exit 1" \
+   "$(grep -c "^refuse: $BA and $OVB overlap" <<<"$OUT" | tr -d ' '):$(at "$RA/_wt/ga-ov"):$RC" "1:yes:1"
+rm -rf "$OVB"
 BC="$MB/workspace/gc/_loopd-gc"; bundle "$BC" "$MB/workspace/gc" "$RA/_wt"
 REPOS="$MB/workspace/gc" WTROOT="$MB/workspace/gc/_wt" mkrepo rc
 REPOS="$MB/workspace/gc" WTROOT="$MB/workspace/gc/_wt" wt rc gc-ov MERGED; sleep 1

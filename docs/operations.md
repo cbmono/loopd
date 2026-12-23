@@ -421,12 +421,14 @@ task record names still grows the root, and draining those is a periodic human j
 **`/loopd:prune-wt` drains the `REMOVABLE` set when you decide to** — and a `KEEP (unmerged)` or `KEEP (pr open)` worktree whose branch `gh` answers has no PR at all, tagged `— no PR, every commit on a remote` in the preview — run it when the tick
 or a closeout reports finished worktrees piling up, instead of pasting the printed commands
 into a shell. Only a human can start it (`disable-model-invocation: true`). It covers every
-bundle at `$HOME/workspace/*/_loopd-*` or `_ai-bridge-*` (`prune-wt.sh --all-bundles`; a bundle
-elsewhere is reached only by `--bundle <dir>` or from its own root), each run alone in its own
+bundle at `$HOME/workspace/*/_loopd-*` or `_ai-bridge-*`, plus the bundle it is started in
+(`prune-wt.sh --all-bundles`; any other bundle is reached by `--bundle <dir>`), each run alone in its own
 directory against its own task records and tick lock. A bundle whose `reposRoot`, `worktreeRoot`
-or `<reposRoot>/_wt` equals or nests in another discovered bundle's — or any discovered bundle
-whose `reposRoot` cannot be read — is named on an `overlap:` line and refused under `--yes`,
-because its guards cannot see the other bundle's in-flight tasks; the other bundles proceed. It previews, asks
+or `<reposRoot>/_wt` equals or nests in another discovered bundle's is named on an `overlap:` line
+and refused under `--yes`, because its guards cannot see the other bundle's in-flight tasks; the
+other bundles proceed. A discovered bundle whose `reposRoot` cannot be read (its repos not cloned
+here, or its local override missing) refuses **every** bundle under `--yes`, since an overlap with
+it cannot be ruled out: fix or move that bundle's config, then run again. It previews, asks
 once, then runs `prune-wt.sh --all-bundles --yes`, which re-runs the pruner and re-checks every
 candidate at removal time with `reclaim-worktree.sh`'s guards, removes what passes
 without a forced-removal flag, and runs `git worktree prune` once per repo it removed from.
