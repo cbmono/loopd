@@ -286,6 +286,14 @@ flow_entries() { # <frontmatter> <key>
   list_entries "$1" "$2" | awk 'END { print NR }'
 }
 
+fm_scalar() { # <key> < frontmatter -> each `<key>:` value, unquoted BEFORE a comment is dropped (`"manual # note"` stays whole)
+  sed -n "s/^$1:[[:space:]]*//p" | awk -v q="'" '{ v = $0
+    if (v ~ /^"[^"]*"[[:space:]]*(#.*)?$/) { v = substr(v, 2); sub(/"[[:space:]]*(#.*)?$/, "", v) }
+    else if (v ~ ("^" q "[^" q "]*" q "[[:space:]]*(#.*)?$")) { v = substr(v, 2); sub(q "[[:space:]]*(#.*)?$", "", v) }
+    else { sub(/[[:space:]]#.*$/, "", v); sub(/[[:space:]]+$/, "", v) }
+    print v }'
+}
+
 # IS THE FRONTMATTER WELL FORMED? Print one message per structural fault, empty when
 # clean. Bash + awk only, like the rest of this file — so this is NOT a YAML parse and
 # does not pretend to be one. It is the three fault classes that have actually been
@@ -568,12 +576,12 @@ while IFS= read -r file; do
   if [[ $type == Service || $type == Task ]] && grep -q '^deploy:' <<<"$fm"; then
     while IFS= read -r dv; do
       case "$dv" in manual|auto) ;; *) fail "$rel" "deploy '$dv' is not valid (one of: manual auto; absent ⇒ auto) — SCHEMA.md → type: $type" ;; esac
-    # Unquote BEFORE dropping a comment: `"manual # note"` must be reported whole.
-    done <<<"$(sed -n 's/^deploy:[[:space:]]*//p' <<<"$fm" | awk -v q="'" '{ v = $0
-      if (v ~ /^"[^"]*"[[:space:]]*(#.*)?$/) { v = substr(v, 2); sub(/"[[:space:]]*(#.*)?$/, "", v) }
-      else if (v ~ ("^" q "[^" q "]*" q "[[:space:]]*(#.*)?$")) { v = substr(v, 2); sub(q "[[:space:]]*(#.*)?$", "", v) }
-      else { sub(/[[:space:]]#.*$/, "", v); sub(/[[:space:]]+$/, "", v) }
-      print v }')"
+    done <<<"$(fm_scalar deploy <<<"$fm")"
+  fi
+  if [[ $type == Task ]] && grep -q '^owner_merges:' <<<"$fm"; then
+    while IFS= read -r ov; do
+      case "$ov" in true|false) ;; *) fail "$rel" "owner_merges '$ov' is not a boolean (true or false; absent ⇒ false) — SCHEMA.md → type: Task" ;; esac
+    done <<<"$(fm_scalar owner_merges <<<"$fm")"
   fi
 
   if [[ $type == Task && "$rel" =~ ^projects/[^/]+/tasks/(task-[0-9]+)[.-] ]]; then

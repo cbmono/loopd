@@ -25,6 +25,7 @@ head_sha: 0123456789abcdef0123456789abcdef01234567
 pr_mergeable: "true"
 ui: false
 stacked: true
+owner_merges: true
 model: sonnet
 reviewer: qa-reviewer
 verdict: pass

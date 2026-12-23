@@ -304,10 +304,7 @@ branch:   <branch-name>                # optional, BUILD only. MACHINE-READ. Req
 # literal branch name. Absent, the hook falls back to `<worktreeRoot>/<task-id>` on a branch
 # named for the task.
 #
-# Why they exist at all: a worktree mechanism that INFERS a task from a directory destroyed
-# three running agents' work, because a scan cannot tell a fresh dispatch that has not
-# committed from an already-merged branch — in git they are identical. The task record can,
-# because it was written at dispatch by the thing doing the dispatching.
+# Why they exist at all: "**Worktrees.**" below — a scan infers the task, this record does not.
 #
 # `worktree:` set while `branch:` is absent is a REFUSAL, not a licence to skip the check
 # — a recorded path with no recorded branch cannot be proven to still be the worktree this
@@ -389,6 +386,7 @@ pr: [ ]                               # BUILD only: PR URL(s) set by the role ag
 pr_criteria: [ ]                      # optional, BUILD only: "<slice id> · <criterion numbers>" per slice PR — "Slice PRs"
 stacked: true                         # optional, BUILD only: `true` dispatches it on its one unmet dependency's in-review PR branch — "Slice PRs". Absent ⇒ the project's `stacked:`; absent there, or anything but `true` ⇒ off.
 ui: true                              # optional, BUILD only: the task changes a screen a human looks at. Set by the PM at refine; absent ⇒ false. The PR is UI when this is true OR its diff touches the target repo's `uiGlobs` (instance.config.json: `{ "<owner>/<repo>": ["<glob>", ...] }`, absent ⇒ no globs); a UI PR's body names a screenshot path and its author runs `pr-body-clearance.sh --ui` (`conventions/pr-body.md` → "UI evidence: a screenshot per changed screen").
+owner_merges: true                    # optional, BUILD only: the owner merges its PRs. `merge-permit.sh` refuses even under `merges-gate-files`; the merge row says why. Absent or `false` ⇒ the mode decides; anything else refuses
 deploy: manual | auto                 # optional, BUILD only: overrides the Service doc's `deploy:` — see type: Service
 pr_mergeable: MERGEABLE               # PM-OWNED, NEVER HAND-EDITED. `MERGEABLE` | `CONFLICTING` | `UNKNOWN` — the tick's LAST `gh pr view --json mergeable,mergeStateStatus` read, written by `scripts/review-clearance.sh --record <task-doc>` in the same call that made it. Absent ⇒ `UNKNOWN`, which is NOT mergeable: `write-snapshot.sh` is offline by contract, so the board and `AWAITING.md` mint the 🔀 **merge** verb only for `MERGEABLE`, and a `CONFLICTING` in-review task renders as in flight (a rebase round) instead. Not a cache to consult INSTEAD of asking — mergeability changes when the default branch moves with no commit on the PR, so every tick overwrites it.
 stall_count: 0                        # PM-OWNED, NEVER HAND-EDITED. Consecutive rounds this task ended on the SAME blocker; absent ⇒ 0. The tick maintains it with `scripts/stall-counter.sh record` after every round, and it resets on progress: a changed blocker, a new commit or review thread on the PR (`--progress`), or a human edit — a task the human puts back in the queue (`draft`/`ready`) at or past the cap starts over.

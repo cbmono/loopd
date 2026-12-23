@@ -59,7 +59,8 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
    `--merge` value, the merge row renders and the base hold is one note under it. It prints `--held … threads-waiting` (exit 1), a `--note` per thread, while every open review thread waits on an open `Q<n>` or on its reviewer after a decline. It prints `--merge` only on
    `merge-path`, which needs a live read showing 0 unresolved review threads not authored by
    the PR author, and only once `required-checks.sh --checks-only` finds every required
-   check green at the head (or no required set at all); it appends the
+   check green at the head (or no required set at all); it appends first the reason
+   `merge-hold.sh owner` prints for a task whose `owner_merges:` is not `false`, then the
    `##mq1 …`/`##mq2 …` token `merge-queue.sh` prints as a `--note`, then the criteria line
    `pr-body-clearance.sh --tally` prints (`M ✗ criteria: <reason>`, none for an all-`✓` tally,
    `criteria: unknown (…)` when unreadable) as another, then one per line `dependent-prs.sh` prints — `dependent PR <link> will be retargeted on merge` for each open PR based on the head branch where the repo auto-deletes merged heads, `dependent PRs: unknown (…)` when either read fails; the renderer turns that into one

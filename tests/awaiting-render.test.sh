@@ -595,6 +595,9 @@ ok "author text cannot read as a token, and is capped" "$(render_from_rn)/$(note
 jq 'del(.body)' "$RF/pr" > "$RF/pr.v" && mv "$RF/pr.v" "$RF/pr"
 ok "the body unreadable -> criteria: unknown, never nothing" "$(render_from_rn)/$(notes)" "0 1/  > criteria: unknown (the PR body is unreadable)"
 rbody '2 ✓ / 0 ✗' ✓
+awk '{ print } /^status:/ { print "owner_merges: true" }' "$MRT" > "$MRT.v" && mv "$MRT.v" "$MRT"
+ok "owner_merges: true -> the merge row, merge-hold.sh's reason under it" "$(render_from_rn)/$(notes)" "0 1/  > the task sets owner_merges: true, so the owner merges"
+grep -v '^owner_merges:' "$MRT" > "$MRT.v" && mv "$MRT.v" "$MRT"
 
 echo
 echo "== an open PR based on the head branch, where merging auto-deletes it, prints on the merge row =="

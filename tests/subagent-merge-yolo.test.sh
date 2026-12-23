@@ -803,6 +803,37 @@ ok "a marked receipt with a criteria ✗ ⇒ refused" "$(verdict "$GM" "$PM")" "
 forget; gate_rec 240
 ok "…and the complete one is permitted" "$(verdict "$GM" "$PM")" allow
 
+echo "== a task's owner_merges: true refuses the merge before the gate-file grant (D66) =="
+GT="$BUNDLE/projects/gate-proj/tasks/task-001.md"
+om() { # <value, or empty for no key> — the task's owner_merges line, rewritten in place
+  awk -v v="$1" '/^owner_merges:/ { next } { print } /^status:/ && v != "" { print "owner_merges: " v }' "$GT" > "$GT.v" && mv "$GT.v" "$GT"; }
+om true; gcommit; forget; gate_rec 240
+ok "owner_merges: true under merges-gate-files ⇒ refused" "$(verdict "$GM" "$PM")" "deny:subagent_merge"
+ok "…merge-permit.sh exits 1, its line ending the owner merges" \
+   "$(gwhy 240 >/dev/null; echo $?)/$(gwhy 240 | sed -n '$s/.*\(the owner merges\)$/\1/p')" "1/the owner merges"
+ok "…the merge-hold.sh reason, read before the grant" \
+   "$(gwhy 240 | grep -c 'owner_merges: true')/$(gwhy 240 | grep -c 'merge-gate')" 1/0
+om false; gcommit
+ok "guard: owner_merges: false ⇒ permitted, exactly as without it" "$(verdict "$GM" "$PM")" allow
+om ''; gcommit
+ok "guard: no owner_merges key ⇒ permitted" "$(verdict "$GM" "$PM")" allow
+om true
+ok "true in the working tree only ⇒ refused" "$(verdict "$GM" "$PM")/$(gwhy 240 | grep -c 'the owner merges$')" "deny:subagent_merge/1"
+gcommit; om false
+ok "true at the committed HEAD only ⇒ refused" "$(verdict "$GM" "$PM")/$(gwhy 240 | grep -c 'the owner merges$')" "deny:subagent_merge/1"
+om yes; gcommit
+ok "a value that is not true or false ⇒ refused" "$(verdict "$GM" "$PM")/$(gwhy 240 | grep -c 'not true or false, so the owner merges$')" "deny:subagent_merge/1"
+om ''; gcommit
+ok "merge-hold.sh owner: clear exits 0, true exits 1" \
+   "$("$HOLD" owner "$GT"; echo "rc=$?")/$(om true; "$HOLD" owner "$GT"; echo "rc=$?")" \
+   "clear
+rc=0/the task sets owner_merges: true, so the owner merges
+rc=1"
+printf -- '---\ntitle: "\377\376"\nowner_merges: false\nowner_merges: true\n---\n' > "$TMP/om-bytes.md"
+ok "an invalid byte above it, or a second line saying true ⇒ still the owner's" \
+   "$("$HOLD" owner "$TMP/om-bytes.md" >/dev/null; echo $?)" 1
+om ''; gcommit; forget; gate_rec 240
+
 echo "== gate-file-grant.sh and the resolver it shares with merge-permit.sh =="
 OWNER="$REPO/plugin/scripts/owning-project.sh"
 ok "owning-project.sh: one yolo owner" \
