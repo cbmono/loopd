@@ -15,7 +15,7 @@
 # is a `prompt` one under another profile: its `claude attach` row stays. The current profile is swept
 # first, then each other profile this clone recorded (`agent-sessions.sh remember`), under it.
 # Exit 0 swept (a refused stop included — never retried this run) · 2 the selection is
-# unknown, nothing stopped · 3 usage. Reasoning: docs/pm-design.md#step-5.
+# unknown: nothing stopped, or (no row carries a pid here) only `blocked` ones · 3 usage. Reasoning: docs/pm-design.md#step-5.
 # Verified by tests/dead-session-sweep.test.sh, tests/session-sweep-bounds.test.sh,
 # tests/prompt-stall.test.sh and tests/blocked-session-stop.test.sh.
 set -uo pipefail
@@ -37,8 +37,9 @@ writes() { # <task|-> -> 0 unless owner-gate.sh refuses this clone a write to it
 
 n=0
 sweep() { # [--profile <dir>]
-  local ids tried=() t sid short age cls task head out after rc
-  ids="$(bash "$SESS" "$@" stop-ids "$root" 2>/dev/null)" || return 2
+  local ids tried=() t sid short age cls task head out after rc part=0
+  ids="$(bash "$SESS" "$@" stop-ids "$root" 2>/dev/null)"
+  case $? in 0) ;; 3) part=3 ;; *) return 2 ;; esac
   while read -r sid short age cls task; do
     [ -n "$sid" ] || continue
     [ "$n" -lt "$MAX" ] || { echo "deferred $short ($age) $cls"; continue; }
@@ -70,13 +71,13 @@ sweep() { # [--profile <dir>]
     elif bash "$SESS" "$@" stop "$short" --instance "$root" >/dev/null 2>&1 </dev/null; then tried+=("$sid $short $age $cls $head $task")
     else echo "stop-failed $short"; fi
   done <<<"$ids"
-  [ ${#tried[@]} -gt 0 ] || return 0
+  [ ${#tried[@]} -gt 0 ] || return $part
 
   # A stop landed when the row no longer qualifies and holds no live pid.
   after="$(bash "$SESS" "$@" stop-ids "$root" 2>/dev/null)"; rc=$?
   for t in "${tried[@]}"; do
     read -r sid short age cls head task <<<"$t"
-    if [ $rc -ne 0 ]; then echo "stopped $short ($age) $cls unverified"
+    if [ $rc -ne 0 ] && [ $rc -ne 3 ]; then echo "stopped $short ($age) $cls unverified"
     elif grep -q "^$sid " <<<"$after" || bash "$SESS" "$@" row "$sid" 2>/dev/null | bash "$SESS" alive -; then
       echo "stop-failed $short"; continue
     else echo "stopped $short ($age) $cls"; fi
@@ -99,11 +100,20 @@ sweep() { # [--profile <dir>]
       *) echo "count-failed $short" ;;
     esac
   done
+  return $part
 }
 
-sweep || { echo "session-sweep: cannot read this bundle's sessions — nothing stopped" >&2; exit 2; }
+nopid="session-sweep: no row carries a pid — only \`blocked\` swept, every other class unknown"
+sweep; case $? in
+  0) unk=0 ;;
+  3) unk=1; echo "$nopid" >&2 ;;
+  *) echo "session-sweep: cannot read this bundle's sessions — nothing stopped" >&2; exit 2 ;;
+esac
 while IFS= read -r p; do
   [ -n "$p" ] || continue
-  sweep --profile "$p" || echo "session-sweep: cannot read the sessions under $p — none stopped there" >&2
+  sweep --profile "$p"; case $? in
+    0) ;; 3) echo "$nopid under $p" >&2 ;;
+    *) echo "session-sweep: cannot read the sessions under $p — none stopped there" >&2 ;;
+  esac
 done <<<"$(bash "$SESS" profiles "$root" 2>/dev/null)"
-exit 0
+exit $((unk * 2))

@@ -80,7 +80,7 @@ err="$(mktemp "${TMPDIR:-/tmp}/tick-idle.XXXXXX")" || fail "mktemp failed"
 trap 'rm -f "$err"' EXIT
 swept="$(bash "$HERE/session-sweep.sh" "$inst" 2>"$err")" || fail "session-sweep.sh exited $? — $(head -n1 "$err")"
 [ -z "$swept" ] || printf '%s\n' "$swept"
-grep -qE '^(handed-off |escalated |redispatch |parked |stopped .* stalled)' <<<"$swept" && full "the sweep edited a task"
+grep -qE '^(handed-off |escalated |redispatch |parked |stopped .* (stalled|blocked))' <<<"$swept" && full "the sweep edited a task"
 bash "$HERE/prune-state.sh" "$inst" --apply --offline >/dev/null 2>&1
 cost() { grep -q '^session:' "$inst/$AB_LOCK" 2>/dev/null || [ -z "$id" ] || record_cost "$inst" "$id" 0 0 0 idle; }
 

@@ -72,6 +72,7 @@ for line in spec.strip().split("\n"):
     short, state, pid, wait, ago, job = line.split()
     sid = short + "-0000-4000-8000-000000000000"
     r = {"id": short, "sessionId": sid, "kind": "background", "state": state, "startedAt": int((time.time() - 7200) * 1000)}
+    if state == "idle": r.update(state="working", status="idle")
     if pid == "y": r["pid"] = live
     if wait != "-": r["waitingFor"] = wait.replace("_", " ")
     rows.append(r)
@@ -119,7 +120,8 @@ task task-007-w.md in-progress b10c0007
 task task-008-n.md in-progress b10c0008
 task task-009-r.md ready b10c0009 research
 task task-00a-t.md in-progress b10c000a
-for s in 0001 0002 0003 0004 0005 0006 0007 0008 0009 000a; do rem "$OTH" "b10c$s"; done
+task task-00b-i.md in-progress b10c000b
+for s in 0001 0002 0003 0004 0005 0006 0007 0008 0009 000a 000b; do rem "$OTH" "b10c$s"; done
 rows "$OTH" "b10c0001 blocked n - 90 plain
 b10c0002 blocked n - 30 plain
 b10c0003 blocked n login 90 plain
@@ -129,20 +131,22 @@ b10c0006 blocked n - 90 plain
 b10c0007 working n - 90 plain
 b10c0008 blocked n - 90 needs
 b10c0009 blocked n - 90 plain
-b10c000a blocked n - - plain"
+b10c000a blocked n - - plain
+b10c000b idle n - 200 plain"
 rows "$CUR" "5e1f0001 working y - 1 none"
 
 echo "== SELECT: a pid-less blocked row in an all-pid-less listing under another profile (D4) =="
 sel="$(bash "$SESS" --profile "$OTH" stop-ids "$B" 2>/dev/null)"; rc=$?
-ok "stop-ids answers (exit 0) where no row carries a pid" "$rc" 0
-ok "…selecting the open tasks' unrecorded rows past 60m as blocked, nothing else" \
+ok "stop-ids exits 3 where no row carries a pid: every other class unknown" "$rc" 3
+ok "…printing only the open tasks' unrecorded rows past 60m, as blocked; the idle row is not" \
    "$(awk '{print $2 ":" $4}' <<<"$sel" | sort | tr '\n' ' ' | sed 's/ $//')" "b10c0001:blocked b10c0005:blocked b10c0009:blocked"
 ok "dead-ids still refuses that listing (exit 2)" "$(bash "$SESS" --profile "$OTH" dead-ids "$B" >/dev/null 2>&1; echo $?)" 2
 
 echo "== STOP: claude stop, never rm, then the note; in-flight drops by 1 (AC2, AC3) =="
 before="$(inflight)"
-rep="$(sweep)"; rc=$?
-ok "the sweep exits 0" "$rc" 0
+rep="$(: > "$STOPS"; cd "$B" && bash "$SWEEP" "$B" 2>"$TMP/err")"; rc=$?
+ok "the sweep exits 0: the current profile's listing carries pids" "$rc" 0
+ok "…and says the other profile's other classes are unknown" "$(grep -c "only \`blocked\` swept, every other class unknown under $OTH" "$TMP/err")" 1
 ok "one 'stopped <short> (<age>) blocked' line, for the cited shape" "$(grep -cE '^stopped b10c0001 \([0-9]+[dhms]\) blocked$' <<<"$rep")" 1
 ok "claude stop ran once, under the recorded profile" "$(stops)" "oth|b10c0001"
 ok "claude rm never ran" "$(wc -l < "$RMS" | tr -d ' ')" 0
@@ -150,6 +154,9 @@ ok "one '# Notes' line 'blocked stop <uuid> · unrecorded'" "$(notes task-001-r.
 ok "…and the task keeps its status" "$(sed -n 's/^status: //p' "$T/task-001-r.md")" ready
 ok "in-flight drops by 1" "${before}→$(inflight)" "${before}→$((before - 1))"
 ok "a second sweep stops nothing" "$(sweep >/dev/null; stops)" ""
+pat="$(sed -nE "s/.*grep -qE '([^']+)' <<<\"\\\$swept\".*the sweep edited a task.*/\\1/p" "$S/tick-idle.sh")"
+ok "tick-idle.sh's 'the sweep edited a task' pattern takes that line (a full tick commits the note)" \
+   "$([ -n "$pat" ] && grep -cE "$pat" <<<"$rep")" 1
 
 echo "== GUARD: each left exactly as today (AC6) =="
 for g in "0002|blocked under maxBlockedMinutes" "0003|a login waitingFor prompt" \
@@ -168,6 +175,14 @@ rows "$CUR" "5e1f0001 working y - 1 none
 b10c00a1 blocked y - 90 plain"
 rep="$(sweep)"
 ok "stopped under the current profile" "$(grep -cE '^stopped b10c00a1 .* blocked$' <<<"$rep"):$(stops)" "1:cur|b10c00a1"
+
+echo "== the current profile, no pid on any row: blocked still stopped, the sweep exits 2 =="
+task task-012-n.md in-progress b10c00d1
+rows "$CUR" "5e1f0001 working n - 1 none
+b10c00a1 stopped n - 90 plain
+b10c00d1 blocked n - 90 plain"
+rep="$(sweep)"; rc=$?
+ok "stopped … blocked, claude stop only, exit 2 (the rest unknown)" "$(grep -cE '^stopped b10c00d1 .* blocked$' <<<"$rep"):$(stops):$(wc -l < "$RMS" | tr -d ' '):$rc" "1:cur|b10c00d1:0:2"
 
 echo "== NEXT TICK: one rule per status (AC4, D5) =="
 ok "in-progress: resumable answers resume" "$( (cd "$B" && bash "$SESS" resumable "$T/task-010-i.md" 2>/dev/null) )" resume

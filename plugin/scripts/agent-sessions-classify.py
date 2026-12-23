@@ -8,8 +8,8 @@
 # <summary> `counts`: `<working> <idle> <dead>`, `tick TAB <n>` (working sessions among
 # <self-ids>, the tick's), then `<word> TAB <json task path>` per task whose worktree holds a
 # session, the path relative to <root>.
-# Exit 0 answered · 2 unreadable listing, or no row carries a pid (dead-ids; stop-ids then
-# selects only `blocked`, which reads no pid).
+# Exit 0 answered · 2 unreadable listing, or no row carries a pid (dead-ids) · 3 no row carries
+# a pid (stop-ids): only `blocked`, which reads no pid, is printed; every other class is unknown.
 # Reasoning: docs/pm-design.md#step-3-background.
 import glob, json, os, re, subprocess, sys, time, unicodedata
 from datetime import datetime
@@ -302,7 +302,7 @@ for r in rows:
 if dead:
     for _, sid, a, cls, task in sorted(cands):
         print(sid, sid.split("-")[0], a, *((cls, task) if stop else ()))
-    sys.exit(0)
+    sys.exit(3 if nopid else 0)
 if summary == "1":
     print(working, idle, ghost)
     sys.exit(0)

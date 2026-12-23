@@ -81,7 +81,8 @@
 #                                                `blocked` a recorded open, not-blocked task's blocked
 #                                                session, pid or none, no `waitingFor`, job `needs` or
 #                                                open question, its last assistant turn past
-#                                                maxBlockedMinutes (60; 0 off)
+#                                                maxBlockedMinutes (60; 0 off); exit 3 no row carries a
+#                                                pid: only `blocked` lines, every other class unknown
 #   agent-sessions.sh worker <session-id> [--roster <file>]
 #                                             -> `worker <short> <pid>`: the daemon's live
 #                                                process for it (roster.json); exit 1 none
@@ -139,7 +140,7 @@
 set -uo pipefail
 unset CDPATH
 
-usage() { sed -n '3,134p' "$0" >&2; exit 2; }
+usage() { sed -n '3,136p' "$0" >&2; exit 2; }
 [ $# -ge 1 ] || usage
 
 here="$(dirname "${BASH_SOURCE[0]:-$0}")"
@@ -662,7 +663,8 @@ PY
     qa=""; [ "$mode" = stop-ids ] && qa="$(awk '{ print $2 }' "$root/$AB_DIR/.qa-dispatch/sessions" 2>/dev/null)"
     out="$(python3 "$here/agent-sessions-classify.py" "$json" "$root" "$wtroot" "$TERMINAL" "$summary" "$tasks" \
       "$skip" "$recs" "$self" "$bounds" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects" \
-      "$root/${AB_TICK_START:-}/heads" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs" "$qa")" \
+      "$root/${AB_TICK_START:-}/heads" "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/jobs" "$qa")"; crc=$?
+    [ $crc -eq 0 ] || { [ $crc -eq 3 ] && [ "$mode" = stop-ids ]; } \
       || { echo "agent-sessions: could not read the session list" >&2; exit 2; }
     case "$mode" in view|working) printf '%s\n' "$out"; exit 0 ;; esac
     # The daemon's roster is the second liveness witness; an unreadable entry keeps the row.
@@ -675,6 +677,7 @@ PY
       fi
       echo "$sid $short $a${cls:+ $cls $task}"
     done
+    exit $crc
     ;;
 
   worker)

@@ -1088,7 +1088,7 @@ when that is another usable one, so an ended one answers `gone` or `spent` and n
 the PR as unknown (D248). `build-awaiting.sh` renders the entry and the escalation with no new
 code.
 
-**Why a recorded `blocked` is the tick's, and an unrecorded one is not.** Measured
+**Why a recorded `blocked` is the tick's at once, and an unrecorded one only after `maxBlockedMinutes`.** Measured
 2026-10-15 on CLI 2.1.296: a session whose turn ended normally, with a final message
 addressed to the human, is also `blocked` — its job record (`~/.claude/jobs/<id>/state.json`)
 gains a `suggestedReply`. On one bundle that was nearly every round, so each became an
@@ -1101,6 +1101,23 @@ in one read, and refuses on two cases the task document alone cannot see: a `nee
 `suggestedReply`, where a permission refusal mid-round would otherwise be stopped as
 finished. The stop and the resume are two decisions: the stop is unconditional, the resume
 waits for a round with a message to send, and goes only to the role that round addresses.
+
+An unrecorded `blocked` session stayed the owner's until 2026-12-23, and three tasks
+(remove-web-board task-003 and task-005, loopd-core task-094) sat on one for 15+ ticks, each
+holding a `maxAgentsInFlight` slot while `check-dispatch.sh` refused its task
+(tick-stops-stuck-role-sessions D1-D13). So `stop-ids` gained the `blocked` class: an open,
+not-`blocked` task's session, blocked with no `waitingFor`, no job `needs` and no open
+question, its newest assistant transcript entry older than `maxBlockedMinutes` (absent ⇒ 60,
+`0` off) — `startedAt` is session age, and a woken session keeps its id. The sweep stops it
+only when `recorded` answers `unrecorded … check-dispatch=1|4|5` (exit 2 is unknown, and the
+host read stays out of the classifier) and `owner-gate.sh --write` allows the note. The cited
+sessions carried no `pid` in a listing where no row did, so the class reads no pid; that
+listing still makes `stop-ids` exit 3, so every other class reads unknown, not "nothing due".
+Repeats are counted by `blocked stop` notes since the last escalation, because
+`stall-counter.sh` restarts on a changed blocker and alternating with `resume stalled` never
+reached the cap. The next tick resumes an `in-progress` task with a fixed message and sends a
+`ready` one through `park-session.sh fresh`; `tick-delta.sh` owes that only while the note
+names the task's current `session:`, since step 3's re-dispatch writes no woke note.
 
 **Why a `needs` is handed off, not attached.** Measured 2026-10-21 on 2.1.301–2.1.304: of
 five job records carrying `needs`, all five were `blocked` rounds whose `needs` was a list of
