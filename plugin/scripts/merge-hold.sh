@@ -97,18 +97,19 @@ concern_of() { # <task> -> clear | open Q<n> | owed Q<n> | unrun; exit 2 unreada
 }
 
 owner_of() { # <task> -> clear | why the owner merges (SCHEMA.md → owner_merges); exit 2 unreadable or no frontmatter
-  local v fm out=clear
-  fm="$(awk 'NR == 1 && $0 !~ /^---[[:space:]]*$/ { bad = 1; exit } /^---[[:space:]]*$/ { n++; if (n == 2) exit; next }
+  local v fm vals out=clear
+  fm="$(LC_ALL=C awk 'NR == 1 && $0 !~ /^---[[:space:]]*$/ { bad = 1; exit } /^---[[:space:]]*$/ { n++; if (n == 2) exit; next }
              n == 1 { print } END { exit bad }' "$1" 2>/dev/null)" || return 2
+  vals="$(LC_ALL=C sed -n 's/^owner_merges:[[:space:]]*/=/p' <<<"$fm")" || return 2
   while IFS= read -r v; do
     [ -n "$v" ] || continue
-    v="$(printf '%s' "${v#=}" | sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//')"
+    v="$(printf '%s' "${v#=}" | LC_ALL=C sed -E 's/[[:space:]]+#.*$//; s/[[:space:]]+$//')"
     case "$v" in
       false|\"false\"|\'false\') ;;
       true|\"true\"|\'true\') out="the task sets owner_merges: true, so the owner merges"; break ;;
-      *) out="the task's owner_merges is '$(printf '%.40s' "$v" | tr -d '[:cntrl:]')', not true or false, so the owner merges"; break ;;
+      *) out="the task's owner_merges is '$(printf '%.40s' "$v" | LC_ALL=C tr -d '[:cntrl:]')', not true or false, so the owner merges"; break ;;
     esac
-  done <<<"$(sed -n 's/^owner_merges:[[:space:]]*/=/p' <<<"$fm")"
+  done <<<"$vals"
   echo "$out"
 }
 

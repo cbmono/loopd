@@ -829,6 +829,9 @@ ok "merge-hold.sh owner: clear exits 0, true exits 1" \
    "clear
 rc=0/the task sets owner_merges: true, so the owner merges
 rc=1"
+printf -- '---\ntitle: "\377\376"\nowner_merges: false\nowner_merges: true\n---\n' > "$TMP/om-bytes.md"
+ok "an invalid byte above it, or a second line saying true ⇒ still the owner's" \
+   "$("$HOLD" owner "$TMP/om-bytes.md" >/dev/null; echo $?)" 1
 om ''; gcommit; forget; gate_rec 240
 
 echo "== gate-file-grant.sh and the resolver it shares with merge-permit.sh =="
