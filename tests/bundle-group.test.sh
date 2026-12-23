@@ -132,7 +132,7 @@ ok "…and neither page carries a directory name" \
 # directory says one thing and whose config says another is labelled by the config.
 ( cd "$TMP/g/_loopd-named" && SNAPSHOT_NOW=2026-01-01T00:00:00Z bash "$WRITER" --quiet )
 ok "a configured group reaches the snapshot"  "$(snapgroup "$TMP/g/_loopd-named")" configured
-boardh1() { ( cd "$1" && bash "$BOARD" --standalone --out "$TMP/h1.html" . >/dev/null 2>&1 ); grep -o '<h1>[^<]*</h1>' "$TMP/h1.html"; }
+boardh1() { rm -f "$TMP/h1.html"; ( cd "$1" && bash "$BOARD" --standalone --out "$TMP/h1.html" . >/dev/null 2>&1 ); grep -o '<h1>[^<]*</h1>' "$TMP/h1.html"; }
 ok "…and the HTML board's masthead" "$(boardh1 "$TMP/g/_loopd-named")" "<h1>Configured Bridge Board</h1>"
 # A renderer must still read the config of an instance whose snapshot predates the key.
 python3 - "$TMP/g/_loopd-named/$AB_SNAPSHOT" <<'PY'

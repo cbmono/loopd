@@ -375,12 +375,6 @@ them, read from the tracked task documents at your current git `HEAD` (the one t
 clones share) and cached against that SHA. That is why the local board loses nothing on a
 shared bundle: the cross-owner half never came from a shared page, it came from git.
 
-**The watcher's cost is the real one, so read it before you pick it.** It needs a resident
-process you keep open: it stops when you close the terminal, sleep the machine, or lose the
-session, and it gives you nothing to share and no phone access. The local server already
-re-renders on every snapshot change, so reach for the watcher only when you want a page
-with no server behind it.
-
 Three properties are shared by every renderer, because they belong to the snapshot rather
 than to any renderer:
 
