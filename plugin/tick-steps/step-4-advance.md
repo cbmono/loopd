@@ -34,7 +34,7 @@ Skip another owner's project: core gate 3.
    | `working` | absent | live. Leave it. Not a stall, not a re-dispatch. |
    | `done` | present | finished — advance the task as above. |
    | `done` | absent | it exited without the artifact: `check-dispatch.sh` exit 1. |
-   | `blocked` | either | holds a slot until `claude stop <id>`. **`agent-sessions.sh recorded` decides whose stop it is** (below): a recorded round, or one whose `needs` lists the human's jobs or only the CLI's transport error, is the tick's; anything else is surfaced, and stopped only on the human's say-so. **One named exception: a stalled resume** (below). |
+   | `blocked` | either | holds a slot until `claude stop <id>`. **`agent-sessions.sh recorded` decides whose stop it is** (below): a recorded round, or one whose `needs` lists the human's jobs or only the CLI's transport error, is the tick's; anything else is surfaced, and stopped by step 5's `blocked` or by the human. **One named exception: a stalled resume** (below). |
    | `stopped` or `done` | either, after a hand-off | the human may have answered it: **`session-handoff.sh --owed` decides** (below, "A hand-off's round"). |
    | `gone` | absent | never started, or its record was removed. Same verdict as `done`+absent, and the same recovery. |
    | exit 2 | either | unknown, which is not "finished". Report it and change nothing. |
@@ -49,9 +49,8 @@ Skip another owner's project: core gate 3.
    exactly as written below — and then sweep every other `in-progress` task as before.
    The line is a hint about order, never a fact about status: a turn that ended is not a
    PR that exists, so nothing is advanced on the message itself, a named session that
-   `agent-sessions.sh` still calls `working` is left alone, and the rule above stands —
-   the line is not something a tick waits for. With the mod off, no line ever
-   arrives and this step runs exactly as before (`docs/pm-design.md#step-4`).
+   `agent-sessions.sh` still calls `working` is left alone. With the mod off no line
+   arrives and this step is unchanged (`docs/pm-design.md#step-4`).
 
    **Settle the round's usage once, when its session has ended.** A dispatch line is
    written at the spawn and records `usage UNKNOWN` (step 3). For a task whose session
@@ -73,8 +72,8 @@ Skip another owner's project: core gate 3.
    is never settled again. **A round that thrashed is REPORTED, never re-run:** when
    `errors` is more than 20% of `tools` and `tools` is at least 20, add one `# Notes` line
    to that task — `thrashing: errors=N of tools=N` — and change nothing else, neither the
-   status nor the dispatch, for the same reason `check-dispatch.sh` is report-only
-   (`CONVENTIONS.md`); the figure is the human's to read (`docs/pm-design.md#step-3-background`).
+   status nor the dispatch, as `check-dispatch.sh` is report-only: the figure is the
+   human's to read (`docs/pm-design.md#step-3-background`).
 
    **A `blocked` session whose round is RECORDED is the tick's to stop.** The CLI also
    calls a session `blocked` when its turn ENDED with a message addressed to the human.
@@ -99,8 +98,8 @@ Skip another owner's project: core gate 3.
      by the three calls below, and **only to the session that round addresses**: when the
      role on the task's last `* DISPATCH` line is not the round's role, the round is a
      fresh dispatch as step 3 spawns it. **Write no `* DISPATCH` line for the resume**. Nothing owed ⇒ stop only; nothing reaches `AWAITING.md`.
-   - **`unrecorded <uuid> check-dispatch=<n>`** — the human gate, as before: surface it,
-     and this is the only `blocked` that puts a `claude stop` in `AWAITING.md`.
+   - **`unrecorded <uuid> check-dispatch=<n>`** — the human gate until step 5's `blocked`
+     stops it: surface it; this is the only `blocked` that puts a `claude stop` in `AWAITING.md`.
    - **`prompt <uuid> needs`** — the round ended listing what it needs from the human.
      **Hand it off, never attach:**
      `${CLAUDE_PLUGIN_ROOT}/scripts/session-handoff.sh <task-path>`. The text goes to
@@ -177,8 +176,7 @@ Skip another owner's project: core gate 3.
    it. `merge-hold.sh` reads the task's `session:` from it for the merge row (step 8) and for
    precondition 6 of a `yolo` merge, so a session this sweep resumed reads live, and one resumed
    after the save (a review round below) reads `session unknown` until the next save. Older than 30 minutes, absent, or removed by exit 2
-   (the listing unreadable) holds every merge row as `session unknown` until a tick saves one;
-   nothing calls the CLI to fill the gap.
+   (the listing unreadable), it holds every merge row as `session unknown`; nothing calls the CLI to fill the gap.
 
    **Never `claude rm` a role agent's session** — it deletes the session **and its
    worktree**, which belongs to `reclaim-worktree.sh` once the task is `done` with every PR
@@ -220,7 +218,7 @@ Skip another owner's project: core gate 3.
    Name a park in the tick report as a 🔴 item (`docs/pm-design.md#step-4`). Unchanged: the resume, an unreconciled
    dispatch (below) and a `state` exit 2 (the table above). Resume only a session
    `agent-sessions.sh state` calls `done`, or `stopped` after the tick's own stop of a
-   recorded round, a hand-off, an interrupted round or a stalled stop — never one still `blocked` or `working`. **Read the id off what
+   recorded round, a hand-off, an interrupted round or a stalled or blocked stop — never one still `blocked` or `working`. **Read the id off what
    the resume printed, before the tick moves on:**
    `${CLAUDE_PLUGIN_ROOT}/scripts/agent-sessions.sh resume-id <the UUID> '<everything the resume printed>'`.
    A flag-free resume prints `note: woke session <short> with its saved options (…)` then
@@ -255,18 +253,20 @@ Skip another owner's project: core gate 3.
 
    **A STALLED STOP is resumed on the next tick — once, with no `AWAITING.md` row.** The
    session sweep stops an open task's `stalled` session (idle on a PR head older than
-   `maxStalledMinutes`, absent ⇒ 30), counts it with `stall-counter.sh record` and writes a
-   `stalled stop <uuid> · pr head still <sha>` line under `# Notes`. For each task whose
-   newest `stalled stop`, `woke` or `resumed` note is a `stalled stop` naming its `session:`,
-   whose status is not `blocked`, and whose session `agent-sessions.sh state` calls
-   `stopped`: resume it by the three calls above with the message `The tick stopped this
-   session: PR head <sha> has not moved in maxStalledMinutes. Answer every open review
-   thread, push, and update the task.`, read the id back with `resume-id` and write the
-   `woke`/`resumed` note, which is what makes it once. At `maxStallRounds` the sweep has
-   already stopped it and escalated it to `blocked`: resume nothing. A `prompt stall
-   stop <uuid> · <tool> …` note is resumed the same way, with `The tick stopped this session:
-   a <tool> call waited on a permission prompt. Read files with the Read tool, call each
-   script as one command by its absolute path, then carry on.`
+   `maxStalledMinutes`, absent ⇒ 30), counts it with `stall-counter.sh record` and notes
+   `stalled stop <uuid> · pr head still <sha>`. For each task whose newest `… stop`, `woke`
+   or `resumed` note is a stop naming its `session:`, whose status is not `blocked`, and
+   whose session `agent-sessions.sh state` calls `stopped`: resume it by the three calls
+   above with the message `The tick stopped this session: PR head <sha> has not moved in
+   maxStalledMinutes. Answer every open review thread, push, and update the task.`, read
+   the id back with `resume-id` and write the `woke`/`resumed` note, which is what makes it
+   once. At `maxStallRounds` the sweep has already stopped it and escalated it to
+   `blocked`: resume nothing. `prompt stall stop <uuid> · <tool> …` takes `The tick stopped
+   this session: a <tool> call waited on a permission prompt. Read files with the Read
+   tool, call each script as one command by its absolute path, then carry on.`; `blocked
+   stop <uuid> · unrecorded`, if `project-paused.sh` exits 0, `The tick stopped this
+   session: it sat blocked with no round recorded. Finish the round and update the task.`;
+   on `ready`, `park-session.sh fresh` first (`round`: dispatch it; `resume`: resume it).
 
    **An `in-progress` task nobody reported on: ask the session, not the disk.** Run
    `${CLAUDE_PLUGIN_ROOT}/scripts/check-dispatch.sh <task-path>` over **every** build `in-progress` task, not
@@ -306,7 +306,7 @@ Skip another owner's project: core gate 3.
    budget that is wrong, not agents that are slow**, and nothing else in the bundle records
    how long an agent ran. A capped agent has been told to commit, push and report, so its
    PR is normally already open — treat it like any other reported task, never as a failure
-   to re-dispatch. Accepted loss: an `agent-cap` line leaves no `step4-hold.sh` mark, so it waits for the next full tick.
+   to re-dispatch. Accepted loss: as `repeat-loop`.
 
    **A token ceiling is reflected the same way, and COUNTED as a stall.** With `agentBudget.tokens`
    set, the hook logs `agent-budget <agent_id> <agent_type> <tool> tokens=… last=… ceiling=…` once
@@ -338,8 +338,7 @@ Skip another owner's project: core gate 3.
      1 is the cap reached; 2 (or a missing script) is a count nobody could read —
      *unknown*, which sends the human to fix a tool, not settle a disagreement. Run it
      on every tick you would otherwise dispatch a verifier, external path included: a
-     round is a round whoever spent it. (The price tag that made the cap hard:
-     `docs/pm-design.md#step-4`.)
+     round is a round whoever spent it (why it is hard: `docs/pm-design.md#step-4`).
      **At the cap the last round's fix needs no re-review**: `review-next.sh` (below) answers
      `merge-path`, and the merge gate measures the fix against `reviewFixMaxLines`
      (`AUTONOMY.md` → "Merge after the last round"). Surface a PR at the cap only when that

@@ -107,6 +107,16 @@ ok "…a blocked task's stopped session, unchanged, does not"  "$(gs4 stopped bl
 ok "…unless its newest note is a stalled stop"              "$(gs4 stopped blocked "\n# Notes\n\n* 2026-12-05T10:00:00Z stalled stop $SG · pr head still abc1234\n")" 1
 ok "…or a woke naming its session"                          "$(gs4 stopped in-review "\n# Notes\n\n* 2026-12-05T10:00:00Z stalled stop $SG · x\n* 2026-12-05T11:00:00Z woke $SG\n")" 1
 ok "…or a prompt stall stop, never woken (QA round 1, 3)"   "$(gs4 stopped in-review "\n# Notes\n\n* 2026-12-05T10:00:00Z prompt stall stop $SG · Bash waited 20m on a permission prompt · record x\n")" 1
+BN="\n# Notes\n\n* 2026-12-05T10:00:00Z blocked stop $SG · unrecorded\n"
+ok "…or a blocked stop, on a ready task (task-001, D5)"    "$(gs4 stopped ready "$BN")" 1
+ok "…which check reports as due"                            "$(GW check 2>&1 | grep -c '^DELTA: blocked stop owed projects/g/tasks/t.md ')" 1
+ok "…a ready task's stopped session, no such note, does not" "$(gs4 stopped ready)" 0
+ok "…nor once a fresh round for it is noted"                "$(gs4 stopped ready "$BN* 2026-12-05T11:00:00Z fresh round for $SG · x\n")" 0
+ok "…nor once it is woken"                                  "$(gs4 stopped ready "$BN* 2026-12-05T11:00:00Z woke $SG\n")" 0
+ok "…nor once step 3 re-dispatched it under a new session"  "$(gs4 stopped ready "\n# Notes\n\n* 2026-12-05T10:00:00Z blocked stop 55555555-aaaa-bbbb-cccc-000000000005 · unrecorded\n")" 0
+printf -- '---\ntype: Project\nkind: build\nstatus: paused\n---\n' > "$G/projects/g/project.md"
+ok "…nor in a paused project"                               "$(gs4 stopped ready "$BN")" 0
+printf -- '---\ntype: Project\nkind: build\nstatus: active\n---\n' > "$G/projects/g/project.md"; gc unpause
 ok "an in-progress task's working session does not"         "$(gs4 working in-progress)" 0
 ok "…its blocked session does"                              "$(gs4 blocked in-progress)" 1
 ok "…and so does its done one"                              "$(gs4 done in-progress)" 1
