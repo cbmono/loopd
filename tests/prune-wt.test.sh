@@ -506,7 +506,8 @@ eval "$SQ"
 ok "the printed command removes a-sq" "$(there a-sq)" no
 
 echo "== --all-bundles: every bundle under HOME/workspace, each alone, against its own records and lock =="
-MB="$TMP/home-mb"; RA="$MB/workspace/ga"; RB="$MB/workspace/gb"; BA="$RA/_loopd-ga"; BB="$RB/_ai-bridge-gb"
+MB="$TMP/home-mb"; RA="$MB/workspace/ga"; RB="$MB/workspace/gb"; BA="$RA/_loopd-ga"
+OLDP="$(sed -n 's/^AB_BUNDLE_PREFIXES="\([^ ]*\) .*/\1/p' "$TPL/plugin/scripts/bundle-paths.sh")"; BB="$RB/${OLDP}gb"
 at() { [ -d "$1" ] && echo yes || echo no; }
 bundle() { # <dir> <reposRoot> [<worktreeRoot>] — a bundle with a committed git repo, so its scratch clear can run
   mkdir -p "$1/.loopd" "$2"
@@ -514,7 +515,7 @@ bundle() { # <dir> <reposRoot> [<worktreeRoot>] — a bundle with a committed gi
   printf '/.loopd/.tick-lock\n/.loopd/.tick-lock.claim\n' > "$1/.gitignore"
   { git -C "$1" init -q && git -C "$1" add -A && git -C "$1" -c user.name=t -c user.email=t@example.com commit -qm b; } >/dev/null 2>&1
 }
-bundle "$BA" "$RA"; bundle "$BB" "$RB"; ln -s "$BA" "$RA/_ai-bridge-ga"
+bundle "$BA" "$RA"; bundle "$BB" "$RB"; ln -s "$BA" "$RA/${OLDP}ga"
 REPOS="$RA" WTROOT="$RA/_wt" mkrepo ra; REPOS="$RB" WTROOT="$RB/_wt" mkrepo rb
 REPOS="$RA" WTROOT="$RA/_wt" wt ra ga-rm MERGED
 REPOS="$RB" WTROOT="$RB/_wt" wt rb gb-rm MERGED; REPOS="$RB" WTROOT="$RB/_wt" wt rb gb-tw MERGED

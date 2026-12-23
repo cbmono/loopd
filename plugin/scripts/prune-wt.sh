@@ -3,7 +3,7 @@
 # prune-wt.sh — behind /loopd:prune-wt, remove what prune-worktrees.sh reports REMOVABLE, or KEEP (unmerged) or
 # (pr open) while gh lists no PR for its branch. Without --yes a preview that touches nothing.
 #   prune-wt.sh [--yes]                    the bundle in the cwd
-#   prune-wt.sh --all-bundles [--yes]      each bundle at $HOME/workspace/*/_loopd-* or _ai-bridge-*, none elsewhere
+#   prune-wt.sh --all-bundles [--yes]      each bundle at $HOME/workspace/*/<AB_BUNDLE_PREFIXES>*, none elsewhere
 #   prune-wt.sh --bundle <dir>... [--yes]  those bundles; each runs alone in its own directory, against its own tasks
 # Each path is re-checked with reclaim-worktree.sh's guards, the bundle's in-flight task records, live processes and
 # running containers; never forced. Then prune-scratch.sh. A bundle whose roots nest in another discovered bundle's,
