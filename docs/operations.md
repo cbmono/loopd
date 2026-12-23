@@ -432,7 +432,11 @@ or `cancelled` names by `worktree:` or `branch:` (with neither, `<worktreeRoot>/
 branch `<task-id>`), however clean and pushed; a live process whose cwd, executable, mapped
 file or command line is in the tree (from the report, or found at removal
 time); an ignored file that is not a known cache, such as a `.env`, which plain
-`git worktree remove` deletes with rc=0; uncommitted, untracked or unpushed work; a
+`git worktree remove` deletes with rc=0; uncommitted, untracked or unpushed work (unpushed
+commits whose branch's merged PR has the worktree's HEAD as its head — a squash merge that
+deleted the branch — are reported with that PR's URL and, when no other guard objects (a
+running container or an unreadable Docker listing included), the `git worktree remove` to
+paste, chained to `prune-docker.sh --yes` when Docker resources from it exist); a
 `git worktree lock`; a detached HEAD; a running container from it (Docker runs in a VM the
 process check cannot see). Branches are never deleted. Each removed worktree's Docker
 resources go with it through `prune-docker.sh`: containers whose compose `working_dir` label

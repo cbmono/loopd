@@ -29,8 +29,8 @@ PIDS=""
 trap 'for p in $PIDS; do kill "$p" 2>/dev/null; done; rm -rf "$TMP"' EXIT
 
 REPOS="$TMP/repos"; WTROOT="$TMP/wt"; INSTANCE="$TMP/instance"; BIN="$TMP/bin"
-FIXTURES="$TMP/gh-fixtures"; GITLOG="$TMP/git-prune.log"
-mkdir -p "$REPOS" "$WTROOT" "$INSTANCE" "$BIN"
+FIXTURES="$TMP/gh-fixtures"; MERGED="$TMP/gh-merged"; GITLOG="$TMP/git-prune.log"
+mkdir -p "$REPOS" "$WTROOT" "$INSTANCE" "$BIN"; : > "$MERGED"
 cat > "$INSTANCE/instance.config.json" <<JSON
 { "org": "fixture-org", "reposRoot": "$REPOS", "worktreeRoot": "$WTROOT" }
 JSON
@@ -47,6 +47,8 @@ cat > "$BIN/gh" <<'STUB'
 br=""; prev=""
 for a in "$@"; do [ "$prev" = --head ] && br="$a"; prev="$a"; done
 [ -n "$br" ] || { echo "gh-stub: unhandled: $*" >&2; exit 1; }
+case " $* " in *" --state merged --json url,headRefOid "*)
+  awk -v b="$br" '$1 == b { print $2, $3 }' "$GH_MERGED"; exit 0 ;; esac
 s="$(awk -v b="$br" '$1 == b { print $2 }' "$GH_FIXTURES")"
 case "$s" in ERROR) exit 1 ;; NONE|"") exit 0 ;; esac
 printf '%s\n' "$s"
@@ -93,7 +95,8 @@ wt alpha a-open OPEN
 wt alpha a-dirty MERGED; printf 'edit\n' >> "$WTROOT/a-dirty/tracked.txt"
 wt alpha a-scaff MERGED; : > "$WTROOT/a-scaff/probe.txt"
 wt alpha a-live MERGED;  live a-live
-wt alpha a-unp MERGED;   printf 'more\n' >> "$WTROOT/a-unp/feature.txt"; git -C "$WTROOT/a-unp" commit -qam unpushed
+wt alpha a-unp MERGED;   printf 'a-unp %s https://example.com/pr/1\n' "$(git -C "$WTROOT/a-unp" rev-parse HEAD)" >> "$MERGED"
+printf 'more\n' >> "$WTROOT/a-unp/feature.txt"; git -C "$WTROOT/a-unp" commit -qam unpushed
 wt beta  b-rm MERGED
 wt gamma c-open OPEN
 sleep 1
@@ -104,7 +107,7 @@ ok() { if [ "$2" = "$3" ]; then printf '  PASS  %s\n' "$1"; pass=$((pass+1))
 there() { [ -d "$WTROOT/$1" ] && echo yes || echo no; }
 run() { # <pruner> <args...> → OUT, RC
   local p=$1; shift; : > "$GITLOG"
-  OUT="$(cd "$INSTANCE" && PATH="$BIN:$PATH" GH_FIXTURES="$FIXTURES" PRUNE_ACTIVE_MINUTES=0 \
+  OUT="$(cd "$INSTANCE" && PATH="$BIN:$PATH" GH_FIXTURES="$FIXTURES" GH_MERGED="$MERGED" PRUNE_ACTIVE_MINUTES=0 \
          PRUNE_WT_PRUNER="$p" bash "$SCRIPT" "$@" 2>&1)"; RC=$?
 }
 prunes() { grep -c -- "-C $REPOS/$1 worktree prune" "$GITLOG" | tr -d ' '; }
@@ -169,7 +172,8 @@ ok "--yes exits 0" "$RC" 0
 ok "--yes removed exactly the preview's 'would go' number" \
    "$(sed -n 's/^prune-wt: \([0-9]*\) removed, .*/\1/p' <<<"$OUT")" "$WOULD_GO"
 ok "a-unp (REMOVABLE, an unpushed commit) is spared" "$(there a-unp)" yes
-ok "…with the unpushed commit named as the reason" "$(grep -c "^skip: .*/a-unp .*commits no remote holds" <<<"$OUT")" 1
+ok "…a plain skip: its merged PR's head is not its HEAD, so no PR is named" \
+   "$(grep -c "^skip: $WTROOT/a-unp — it has commits no remote holds$" <<<"$OUT" | tr -d ' ')" 1
 for n in a-rm1 a-cache b-rm; do ok "$n (REMOVABLE, passes every guard) is gone" "$(there "$n")" no; done
 ok "a-cache's ignored node_modules was a known cache, not a refusal" "$(grep -c "^removed: .*/a-cache" <<<"$OUT")" 1
 ok "a-env (REMOVABLE, only an ignored .env) is spared" "$(there a-env)" yes
@@ -451,6 +455,51 @@ ok "a daemon gone after the listing: the worktree goes, FAILED names the command
    "$(there a-dkdown):$RC:$(grep -c "^FAILED: the Docker cleanup did not finish; .*prune-docker.sh --yes .*$WTROOT/a-dkdown" <<<"$OUT" | tr -d ' ')" "no:1:1"
 ok "…and its container is still there to re-run against" "$(grep -c '^k6' "$DOCKER_STATE/containers" | tr -d ' ')" 1
 rm -f "$DOCKER_STATE/info"
+
+echo "== a squash-merged worktree is reported against its merged PR, never removed =="
+squash() { # <name> — its PR merged at its HEAD, then the branch deleted on the remote
+  wt alpha "$1" MERGED
+  printf '%s %s https://example.com/pr/%s\n' "$1" "$(git -C "$WTROOT/$1" rev-parse HEAD)" "$1" >> "$MERGED"
+  git -C "$REPOS/alpha" push -q origin --delete "$1" 2>/dev/null
+}
+squash a-sq; squash a-sqenv; printf 'SECRET=1\n' > "$WTROOT/a-sqenv/.env"
+wt alpha a-unpc CLOSED; printf 'more\n' >> "$WTROOT/a-unpc/feature.txt"; git -C "$WTROOT/a-unpc" commit -qam unpushed
+sleep 1
+SQ="$(printf 'git -C %q worktree remove %q' "$REPOS/alpha" "$WTROOT/a-sq")"
+run "$PRUNER"
+ok "preview: a-sq is REMOVABLE in the report" "$(grep -c "^REMOVABLE .*/a-sq  " <<<"$OUT" | tr -d ' ')" 1
+ok "preview: one line names a-sq, its merged PR and the paste-ready remove" \
+   "$(grep -cxF "skip: $WTROOT/a-sq — PR https://example.com/pr/a-sq merged it and no remote holds its commits; to remove it: $SQ" <<<"$OUT" | tr -d ' ')" 1
+run "$PRUNER" --yes
+ok "--yes: the same line, and a-sq is left in place" \
+   "$(grep -cxF "skip: $WTROOT/a-sq — PR https://example.com/pr/a-sq merged it and no remote holds its commits; to remove it: $SQ" <<<"$OUT" | tr -d ' '):$(there a-sq)" "1:yes"
+ok "--yes: a-sqenv names its PR and its .env, with no remove command" \
+   "$(grep -c "^skip: $WTROOT/a-sqenv — PR https://example.com/pr/a-sqenv merged it and no remote holds its commits, but .*\.env$" <<<"$OUT" | tr -d ' '):$(there a-sqenv)" "1:yes"
+ok "--yes: a-unpc (unpushed, no merged PR) is the plain skip and stays" \
+   "$(grep -c "^skip: $WTROOT/a-unpc — it has commits no remote holds$" <<<"$OUT" | tr -d ' '):$(there a-unpc)" "1:yes"
+ok "--yes: a-unp is still the plain skip and stays" \
+   "$(grep -c "^skip: $WTROOT/a-unp — it has commits no remote holds$" <<<"$OUT" | tr -d ' '):$(there a-unp)" "1:yes"
+ok "…no branch deleted" "$(for b in a-sq a-sqenv a-unpc a-unp; do git -C "$REPOS/alpha" show-ref --verify --quiet "refs/heads/$b" && printf y; done)" yyyy
+ok "…and the run exits 0" "$RC" 0
+squash a-sqdk; squash a-sqdkx; sleep 1
+printf '29.0|colima|Ubuntu 24.04 LTS\n' > "$DOCKER_STATE/info"
+printf '%s\t%s\t%s\t%s\t%s\t\t1000\n' k7 running a-sqdk-web-1 a-sqdk "$WTROOT/a-sqdk" \
+  k8 exited a-sqdkx-web-1 a-sqdkx "$WTROOT/a-sqdkx" >> "$DOCKER_STATE/containers"
+SQX="$(printf 'git -C %q worktree remove %q && %q --yes %q' "$REPOS/alpha" "$WTROOT/a-sqdkx" "$TPL/plugin/scripts/prune-docker.sh" "$WTROOT/a-sqdkx")"
+: > "$DOCKER_LOG"; run "$PRUNER" --yes
+ok "a-sqdk (a running container) names its PR and the container, with no remove command" \
+   "$(grep -cx "skip: $WTROOT/a-sqdk — PR https://example.com/pr/a-sqdk merged it and no remote holds its commits, but a container from it is running" <<<"$OUT" | tr -d ' '):$(there a-sqdk)" "1:yes"
+ok "a-sqdkx (an exited container) gets the remove command and then prune-docker.sh" \
+   "$(grep -cxF "skip: $WTROOT/a-sqdkx — PR https://example.com/pr/a-sqdkx merged it and no remote holds its commits; to remove it: $SQX" <<<"$OUT" | tr -d ' '):$(there a-sqdkx)" "1:yes"
+ok "…a-sq, with no Docker resources, keeps the command alone" \
+   "$(grep -cxF "skip: $WTROOT/a-sq — PR https://example.com/pr/a-sq merged it and no remote holds its commits; to remove it: $SQ" <<<"$OUT" | tr -d ' ')" 1
+ok "…neither container was removed, and the run exits 0" "$(grep -cE '^rm k[78]$' "$DOCKER_LOG" | tr -d ' '):$(grep -c '^k[78]' "$DOCKER_STATE/containers" | tr -d ' '):$RC" "0:2:0"
+DOCKER_FAIL_PS=1 run "$PRUNER"
+ok "a Docker listing that fails drops the command, says why, and exits 1" \
+   "$(grep -c "^skip: $WTROOT/a-sqdkx — PR https://example.com/pr/a-sqdkx merged it and no remote holds its commits, but Docker cannot list its resources" <<<"$OUT" | tr -d ' '):$(grep -c '^skip: .*worktree remove' <<<"$OUT" | tr -d ' '):$RC" "1:0:1"
+rm -f "$DOCKER_STATE/info"
+eval "$SQ"
+ok "the printed command removes a-sq" "$(there a-sq)" no
 
 echo "== the pruner stays report-only; the remover never forces =="
 ok "prune-worktrees.sh still refuses --reclaim with exit 2" \
