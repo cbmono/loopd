@@ -362,7 +362,7 @@ assert "resolve-config.sh reports which file won, per leaf" \
 # output, which is the same two-sided shape that caught `board` shipping inert once
 # already (a reader that always answers "default" passes any one-sided test).
 BANNER="$TPL/plugin/hooks/session-banner.sh"
-BINST="$TMP/_board-gate"; mkdir -p "$BINST/.claude/agents" "$BINST/$AB_BOARD_DIR"
+BINST="$TMP/_board-gate"; mkdir -p "$BINST/.claude/agents" "$BINST/$AB_BOARD_DIR"; echo '{}' > "$BINST/$AB_SNAPSHOT"
 printf '<!doctype html>\n' > "$BINST/$AB_BOARD_DIR/board.html"
 banner_out() { CLAUDE_PROJECT_DIR="$BINST" bash "$BANNER" 2>&1; }
 
@@ -378,10 +378,10 @@ printf '{ "board": true }\n'              > "$BINST/instance.config.local.json"
 assert "…while the TRACKED board:false still switches it off" \
   "$(hasnt 'Board   file://' "$(banner_out)")"
 rm -rf "$BINST"
-assert "install.sh still reads the same key, at stamp time" \
-  "$( grep -q 'cfg_bool board true' "$TPL/plugin/scripts/init-bundle.sh" && echo 0 || echo 1 )"
-assert "…from the tracked instance.config.json" \
-  "$( grep -q 'cfg_bool board true "$TARGET/instance.config.json"' "$TPL/plugin/scripts/init-bundle.sh" && echo 0 || echo 1 )"
+assert "the stamp reads the same switch, at stamp time" \
+  "$( grep -q 'board_key_off "$TARGET"' "$TPL/plugin/scripts/init-bundle.sh" && echo 0 || echo 1 )"
+assert "…and the switch reads only the tracked instance.config.json" \
+  "$( grep -q 'instance.config.local' "$TPL/plugin/scripts/lib/board-switch.sh" && echo 1 || echo 0 )"
 assert "task-owner.sh reads defaultOwner from the tracked config" \
   "$(grep -q 'json_string "\$CONFIG" defaultOwner' "$SCRIPTS/task-owner.sh" && echo 0 || echo 1)"
 assert "…and never from the local one" \

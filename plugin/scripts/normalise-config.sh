@@ -62,7 +62,7 @@ LOCAL_ORDER = ["$schema", "ownerGithubUser", "authorEmail", "reposRoot", "worktr
                "boardInstances", "boardArtifactUrl", "boardPort", "models", "roleTiers",
                "roleEffort",
                "maxAgentsInFlight", "maxRepeatedToolCalls", "stuckSignature", "maxAgentMinutes", "roleMinutes",
-               "maxIdleMinutes", "maxStalledMinutes", "maxPromptMinutes", "maxBgRoundMinutes", "minFreeDiskGb", "minFreeMemGb",
+               "maxIdleMinutes", "maxStalledMinutes", "maxPromptMinutes", "maxBlockedMinutes", "maxBgRoundMinutes", "minFreeDiskGb", "minFreeMemGb",
                "commitAttribution", "reclaimIgnoreOk", "coverOwners"]
 
 # The overridable keys whose TRACKED copy is NOT a documented fallback. That column is the

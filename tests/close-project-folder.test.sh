@@ -211,6 +211,43 @@ assert "…and tmp/ is still there"                     "$(exists "$ROOT/project
 assert "…and project.md was NOT stamped"              "$(no_if grep -q '^deliverable_paths:' "$ROOT/projects/adoption/project.md")"
 assert "…while still reporting what it would prune"   "$(has 'PRUNE' "$OUT")"
 
+# ---------------------------------------------------------------- open PRs
+echo "== a project whose documents link an OPEN PR is refused, naming it, and nothing is written (loopd-core/task-096) =="
+mkdir -p "$TMP/bin" "$TMP/ghfix"
+cat > "$TMP/bin/gh" <<'EOF'
+#!/usr/bin/env bash
+q="${@: -1}"; i=0; out='{}'
+for n in $(printf '%s' "$q" | grep -oE 'number: ?[0-9]+' | tr -dc '0-9\n'); do
+  if [ -f "$GH_FIX/$n.state" ]; then
+    out="$(jq -c --arg k "p$i" --arg s "$(cat "$GH_FIX/$n.state")" '.[$k] = {pullRequest: {state: $s, headRefOid: "0123456789abcdef0123456789abcdef01234567"}}' <<<"$out")"
+  else out="$(jq -c --arg k "p$i" '.[$k] = {pullRequest: null}' <<<"$out")"; fi
+  i=$((i+1))
+done
+jq -c '{data: .}' <<<"$out"
+EOF
+chmod +x "$TMP/bin/gh"
+if command -v jq >/dev/null 2>&1; then
+  ROOT="$TMP/o"
+  new_instance "$ROOT" adoption ""
+  printf -- '---\ntype: Task\ntitle: Stack\nstatus: done\npr: [https://github.com/example-user-007/app/pull/1]\n---\n\n# Notes\n\n* stacked follow-up https://github.com/example-user-007/app/pull/2\n' \
+    > "$ROOT/projects/adoption/tasks/task-004.md"
+  ( cd "$ROOT" && git_c add -A . && git_c commit -qm pr ) >/dev/null 2>&1
+  echo MERGED > "$TMP/ghfix/1.state"; echo OPEN > "$TMP/ghfix/2.state"
+  RC=0; OUT="$( cd "$ROOT" && PATH="$TMP/bin:$PATH" GH_FIX="$TMP/ghfix" bash "$SCRIPT" adoption --apply 2>&1 )" || RC=$?
+  assert "an OPEN PR linked from a task's # Notes -> exits 1"    "$(eq "$RC" 1)"
+  assert "…naming that PR and the task linking it"               "$(has 'example-user-007/app/pull/2 is still OPEN (linked from projects/adoption/tasks/task-004.md)' "$OUT")"
+  assert "…and not the MERGED one"                               "$(hasnt 'pull/1 ' "$OUT")"
+  assert "…and writes nothing"                                   "$(eq "$(git -C "$ROOT" status --porcelain | wc -l | tr -d ' ')" 0)"
+  rm -f "$TMP/ghfix/2.state"
+  RC=0; OUT="$( cd "$ROOT" && PATH="$TMP/bin:$PATH" GH_FIX="$TMP/ghfix" bash "$SCRIPT" adoption --apply 2>&1 )" || RC=$?
+  assert "a PR state gh cannot read -> exits 2, nothing written" "$(eq "$RC|$(git -C "$ROOT" status --porcelain | wc -l | tr -d ' ')" "2|0")"
+  echo CLOSED > "$TMP/ghfix/2.state"
+  RC=0; OUT="$( cd "$ROOT" && PATH="$TMP/bin:$PATH" GH_FIX="$TMP/ghfix" bash "$SCRIPT" adoption --apply 2>&1 )" || RC=$?
+  assert "every linked PR MERGED or CLOSED -> the close runs"    "$(eq "$RC|$(exists "$ROOT/projects/adoption")" "0|1")"
+else
+  echo "  SKIP  open-PR pre-flight: jq is required"
+fi
+
 # ---------------------------------------------------------------- retained
 echo "== retain: true — the folder stays, frozen =="
 new_instance "$ROOT" adoption "retain: true"$'\n'

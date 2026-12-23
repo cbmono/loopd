@@ -15,7 +15,7 @@ Skip another owner's project: core gate 3.
    `${CLAUDE_PLUGIN_ROOT}/scripts/criteria-close.sh <task-path>` and write the status it
    prints: `done` once every `✗` criterion's owner exists (it files each missing one as a
    draft, named on stderr for your close line), `in-review` when it held the task with a
-   `do` entry — then nothing below runs for that task. Then re-evaluate dependents: run
+   `do` entry or a second `pr:` URL is still OPEN — then nothing below runs for that task. Then re-evaluate dependents: run
    `${CLAUDE_PLUGIN_ROOT}/scripts/tick-wanted.sh merged <task-path>…` once over the tasks
    you moved to `done`; it touches the `.tick-wanted` marker only when one of them satisfies a
    `ready` task's `depends_on`, so the loop fires its next tick sooner. If review
@@ -88,7 +88,12 @@ Skip another owner's project: core gate 3.
    is older than `maxBgRoundMinutes` (absent ⇒ 240), stopped through
    `session-handoff.sh --busy`, which files a `👉 do` hand-off; **prompt** — an open task's or
    QA session `blocked` on a `permission prompt` past `maxPromptMinutes` (absent ⇒ 15), through
-   `session-handoff.sh --prompt` (QA: stopped only). `0` turns any of the four bounds off.
+   `session-handoff.sh --prompt` (QA: stopped only); **blocked** — an open, not-`blocked` task's
+   `blocked` session, pid or none, no `waitingFor`, job `needs` or open question, its last
+   assistant turn older than `maxBlockedMinutes` (absent ⇒ 60), stopped only on `recorded`'s
+   `unrecorded … check-dispatch=1|4|5` and an `owner-gate.sh --write` pass, noted `blocked
+   stop <uuid> · unrecorded`; `maxStallRounds` (absent ⇒ 2) such notes escalate it, and step 4
+   resumes it. `0` turns any of the five bounds off.
    At most 20 a run, oldest first; the rest print `deferred` and are next run's. What the
    tick does with each line it prints is the core prompt's step 5.
    Beside it the core prompt runs `${CLAUDE_PLUGIN_ROOT}/scripts/prune-state.sh <bundle-root> --apply --offline`,

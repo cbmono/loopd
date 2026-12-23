@@ -189,15 +189,64 @@ jobs:
             echo "::warning::tests/fixtures/reviewer/host-rendering.txt is STALE — github.com's Markdown renderer now answers at least one recorded case differently. Re-run tests/fixtures/reviewer/record-host-rendering.sh, review the diff, and commit the refreshed fixture."
           fi
 
+  # The mods' kit tests (plugin/hooks/tests/*.test.ts) need the claude CLI, which the shards
+  # do not install; `claude plugin test` needs no sign-in. tests/run.sh decides the selection
+  # (a PR touching plugin/hooks/, or any push) and runs them; `harness suite` reads both jobs.
+  kit-select:
+    name: kit tests selection
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 5
+    outputs:
+      kit: ${{ steps.select.outputs.kit }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Does the diff touch plugin/hooks/
+        id: select
+        shell: bash
+        run: tests/run.sh --kit-select
+
+  kit:
+    name: mods kit tests
+    needs: kit-select
+    if: needs.kit-select.outputs.kit == 'yes'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install the claude CLI
+        shell: bash
+        run: |
+          curl -fsSL https://claude.ai/install.sh | bash
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Run the mods' kit tests
+        shell: bash
+        run: |
+          claude --version
+          export TMPDIR="${RUNNER_TEMP:-/tmp}"
+          mkdir -p "$TMPDIR"
+          tests/run.sh --kit
+
   suite:
     # STABLE, enumerable check name — referenced verbatim by
     # .github/required-checks.txt and by scripts/required-checks.sh. Renaming this job
     # is a merge-gate change: update the declared name in the same commit.
     name: harness suite
     # `always()`: a job skipped behind a failed shard reads as PASSING to branch protection.
-    # tests/run.sh --gate fails it unless every shard succeeded and ran its share.
+    # tests/run.sh --gate fails it unless every shard succeeded and ran its share, and the
+    # kit job succeeded when selected.
     if: always()
-    needs: shard
+    needs: [shard, kit-select, kit]
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -206,9 +255,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Every shard succeeded, and together they ran the selection
+      - name: Every shard succeeded, together they ran the selection, and so did the kit job
         shell: bash
         env:
+          KIT_SELECTED: ${{ needs.kit-select.outputs.kit }}
+          KIT_RESULT: ${{ needs.kit.result }}
           SHARD_RESULT: ${{ needs.shard.result }}
           SHARD_REPORTS: |
             ${{ needs.shard.outputs.shard_1 }}

@@ -565,7 +565,7 @@ ok "…a run with no read succeeding counts nothing and is stale" "$(jq -c .thaw
 bash "$M" "$A"; bash "$M" "$A"; calls; bash "$M" "$A"
 ok "…after three failed reads it freezes: no call for either" "$(jq -c .thaw_failed "${AC}58.json"):$(grep -c 'pr view 5[78] ' "$GHFX/calls")" "3:0"
 
-echo "== depends_on: lib/dep-list.awk and dispatchable-ready.sh read every form alike =="
+echo "== depends_on: metrics.sh and dispatchable-ready.sh load one grammar, lib/dep-list.awk, and read every form alike =="
 A="$TMP/parity"; AT="$A/projects/p/tasks"; mkdir -p "$A/.loopd" "$AT"; echo '{}' > "$A/instance.config.json"; echo '{}' > "$A/.loopd/SNAPSHOT.json"; : > "$A/.loopd/log.md"
 printf -- '---\ntype: Project\n---\n' > "$A/projects/p/project.md"; AF="$A/.loopd/METRICS.json"
 wt task-001-dep done 00:00 00:30 01:00 - ""; wt 'task-002-a,b' done 00:00 00:30 01:00 - ""
@@ -577,15 +577,21 @@ wt task-f5 ready 02:00 04:00 - 'depends_on: [ "a]b" ]' ""
 wt task-f6 ready 02:00 04:00 - 'depends_on: [\n  task-001,\n  "task-001-dep" ]' ""
 wt task-f7 ready 02:00 04:00 - 'depends_on: task-001' ""
 wt task-f8 ready 02:00 04:00 - 'depends_on: [ "/projects/p/tasks/task-002-a,b.md" ]' ""
+wt task-f9 ready 02:00 04:00 - 'depends_on:\n  - task-001\nopen_questions:\n  - "Which way?"' ""
+printf -- '---\ntype: Task\nstatus: draft\ndepends_on: [ task-001,\n---\n' > "$AT/task-f10.md"
+wt task-f11 ready 02:00 04:00 - 'depends_on: task-001' ""
 bash "$M" "$A"; DR="$(bash "$REPO/plugin/scripts/dispatchable-ready.sh" --instance "$A")"
-PAR="f1:1 f2:0 f3:1 f4:0 f5:0 f6:1 f7:1 f8:1 "
-ok "dispatchable-ready.sh: met for the resolvable forms only" "$(for f in 1 2 3 4 5 6 7 8; do printf 'f%s:%s ' "$f" "$(printf '%s\n' "$DR" | grep -c "/task-f$f.md$")"; done)" "$PAR"
-ok "metrics.sh: a figure for the same forms, null for the rest" "$(for f in 1 2 3 4 5 6 7 8; do printf 'f%s:%s ' "$f" "$(jq -r --arg t "p/task-f$f" 'if .tasks[$t].wait_dependency_hours == null then 0 else 1 end' "$AF")"; done)" "$PAR"
+PAR="f1:1 f2:0 f3:1 f4:0 f5:0 f6:1 f7:1 f8:1 f11:1 "
+ok "dispatchable-ready.sh: met for the resolvable forms only" "$(for f in 1 2 3 4 5 6 7 8 11; do printf 'f%s:%s ' "$f" "$(printf '%s\n' "$DR" | grep -c "/task-f$f.md$")"; done)" "$PAR"
+ok "dispatchable-ready.sh: open_questions right after a block depends_on holds the task" "$(printf '%s\n' "$DR" | grep -c '/task-f9.md$')" 0
+ok "metrics.sh: a figure for the same forms, null for the rest" "$(for f in 1 2 3 4 5 6 7 8 11; do printf 'f%s:%s ' "$f" "$(jq -r --arg t "p/task-f$f" 'if .tasks[$t].wait_dependency_hours == null then 0 else 1 end' "$AF")"; done)" "$PAR"
 
 echo "== the board switch =="
 O="$TMP/off"; mkdir -p "$O/.loopd"; cp "$B/.loopd/log.md" "$O/.loopd/"; echo '{"board": false}' > "$O/instance.config.json"
 echo '{}' > "$O/.loopd/SNAPSHOT.json"; bash "$M" "$O"
 ok "board: false writes nothing" "$([ -e "$O/.loopd/METRICS.json" ] && echo written || echo none)" none
+printf '{ "board":\n false, \n' > "$O/instance.config.json"; bash "$M" "$O"; rc=$?
+ok "a config that does not parse but says board false: off, exit 0, nothing written" "$rc|$([ -e "$O/.loopd/METRICS.json" ] && echo written || echo none)" "0|none"
 echo '{}' > "$O/instance.config.json"; rm "$O/.loopd/SNAPSHOT.json"; bash "$M" "$O"
 ok "no SNAPSHOT.json writes nothing" "$([ -e "$O/.loopd/METRICS.json" ] && echo written || echo none)" none
 ok "step 8 runs it beside write-snapshot.sh" "$(grep -c 'scripts/metrics\.sh \.' "$REPO/plugin/tick-steps/step-8-render.md")" 1
@@ -709,7 +715,7 @@ ok "one firing rule prints only that one" "$(sugg "$out")" \
   '1. Lengthen the `/loopd:dispatch` gap, or stop the loop between batches: half or more of the ticks found nothing to do. `idle_tick_spend.idle_share` = 83% (rule 1: ≥ 0.5)'
 ok "the report is fresh after a full tick" "$(has "$out" '**Stale:**')" 0
 
-V="$TMP/variant"; mkdir -p "$V/.loopd"; echo '{}' > "$V/instance.config.json"; cp "$B/.loopd/log.md" "$V/.loopd/"
+V="$TMP/variant"; mkdir -p "$V/.loopd"; echo '{}' > "$V/instance.config.json"; echo '{}' > "$V/.loopd/SNAPSHOT.json"; cp "$B/.loopd/log.md" "$V/.loopd/"
 variant() { jq "$1" "$TMP/report-before.json" > "$V/.loopd/METRICS.json"; }
 variant '.idle_tick_spend.idle_share = 0.9 | .delegation.share_role_agents = 0.25 | .tokens.merged_prs.fix_rounds_per_pr = 1
   | .blocked_by_cause.causes.owner.tasks = 6 | .time.mean_queued_hours = 48 | .tokens.stale = true'
@@ -763,6 +769,10 @@ echo '{"board": false}' > "$V/instance.config.json"
 out="$(rep "$V")"; rc=$?
 ok "board false: metrics off, exit 0" "$rc" 0
 ok "…naming the on switch" "$(has "$out" 'Metrics are off: "board": false in instance.config.json')" 1
+echo '{}' > "$V/instance.config.json"; rm "$V/.loopd/SNAPSHOT.json"; out="$(rep "$V")"; rc=$?
+ok "no SNAPSHOT.json with a METRICS.json left behind: off, exit 0, no figures" \
+  "$rc$(has "$out" 'Metrics are off: no .loopd/SNAPSHOT.json')$(has "$out" '## ')" 010
+echo '{}' > "$V/.loopd/SNAPSHOT.json"
 echo '{}' > "$V/instance.config.json"; rm "$V/.loopd/METRICS.json"
 echo '{}' > "$V/.loopd/SNAPSHOT.json"; out="$(rep "$V")"; rc=$?
 ok "absent METRICS.json, board on: not computed yet, exit 0" "$rc$(has "$out" 'Metrics are not computed yet: no .loopd/METRICS.json. The next session turn on this bundle computes them')$(has "$out" 'Metrics are off')" 010
@@ -775,7 +785,8 @@ ok "…and failed: the exit code, the next full tick" \
   "$(has "$out" 'the run for the newest full tick failed (exit 2). It is not retried on a session turn; the next full tick computes them.')$(has "$out" 'next session turn on this bundle computes')" 10
 rm -r "$V/.loopd/.metrics-run"
 rm "$V/.loopd/SNAPSHOT.json"; out="$(rep "$V")"; rc=$?
-ok "…and with no SNAPSHOT.json: metrics off, exit 0" "$rc$(has "$out" 'Metrics are off: no .loopd/SNAPSHOT.json. They follow the board switch, "board"')" 01
+ok "…and with no SNAPSHOT.json: metrics off, exit 0" "$rc$(has "$out" 'Metrics are off: no .loopd/SNAPSHOT.json. They follow the board switch: that file present turns them on.')" 01
+echo '{}' > "$V/.loopd/SNAPSHOT.json"
 named() { # <label> <want-substring> — exit 4 with a named error
   out="$(rep "$V")"; ok "$1: exit 4" "$?" 4; ok "…named" "$(has "$out" "metrics-report: .loopd/METRICS.json $2")" 1; }
 : > "$V/.loopd/METRICS.json"; named "a zero-byte file" "is empty"

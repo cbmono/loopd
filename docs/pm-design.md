@@ -1088,7 +1088,7 @@ when that is another usable one, so an ended one answers `gone` or `spent` and n
 the PR as unknown (D248). `build-awaiting.sh` renders the entry and the escalation with no new
 code.
 
-**Why a recorded `blocked` is the tick's, and an unrecorded one is not.** Measured
+**Why a recorded `blocked` is the tick's at once, and an unrecorded one only after `maxBlockedMinutes`.** Measured
 2026-10-15 on CLI 2.1.296: a session whose turn ended normally, with a final message
 addressed to the human, is also `blocked` — its job record (`~/.claude/jobs/<id>/state.json`)
 gains a `suggestedReply`. On one bundle that was nearly every round, so each became an
@@ -1101,6 +1101,23 @@ in one read, and refuses on two cases the task document alone cannot see: a `nee
 `suggestedReply`, where a permission refusal mid-round would otherwise be stopped as
 finished. The stop and the resume are two decisions: the stop is unconditional, the resume
 waits for a round with a message to send, and goes only to the role that round addresses.
+
+An unrecorded `blocked` session stayed the owner's until 2026-12-23, and three tasks
+(remove-web-board task-003 and task-005, loopd-core task-094) sat on one for 15+ ticks, each
+holding a `maxAgentsInFlight` slot while `check-dispatch.sh` refused its task
+(tick-stops-stuck-role-sessions D1-D13). So `stop-ids` gained the `blocked` class: an open,
+not-`blocked` task's session, blocked with no `waitingFor`, no job `needs` and no open
+question, its newest assistant transcript entry older than `maxBlockedMinutes` (absent ⇒ 60,
+`0` off) — `startedAt` is session age, and a woken session keeps its id. The sweep stops it
+only when `recorded` answers `unrecorded … check-dispatch=1|4|5` (exit 2 is unknown, and the
+host read stays out of the classifier) and `owner-gate.sh --write` allows the note. The cited
+sessions carried no `pid` in a listing where no row did, so the class reads no pid; that
+listing still makes `stop-ids` exit 3, so every other class reads unknown, not "nothing due".
+Repeats are counted by `blocked stop` notes since the last escalation, because
+`stall-counter.sh` restarts on a changed blocker and alternating with `resume stalled` never
+reached the cap. The next tick resumes an `in-progress` task with a fixed message and sends a
+`ready` one through `park-session.sh fresh`; `tick-delta.sh` owes that only while the note
+names the task's current `session:`, since step 3's re-dispatch writes no woke note.
 
 **Why a `needs` is handed off, not attached.** Measured 2026-10-21 on 2.1.301–2.1.304: of
 five job records carrying `needs`, all five were `blocked` rounds whose `needs` was a list of
@@ -1326,6 +1343,66 @@ The conflict rule that step 4 states without its history: on 2026-09-13 three PR
 were presented as "merge — verified, CLEAN" while GitHub reported them
 CONFLICTING/DIRTY: four sibling merges had moved the default branch underneath
 them, with no commit on any of the three.
+
+A script rebase is not counted as a stall round because counting it would let two clean
+script rebases, separated by two sibling merges, reach the cap and hand the owner a
+conflict nobody spent anything on (relocated from step 4 by task-073's byte cut).
+
+<a id="stacked-dispatch"></a>
+### Steps 3 and 4 — stacked dispatch, and why it is opt-in
+
+`stacked: true` on a task, else its project, lets step 3 dispatch a `ready` task whose one
+unmet dependency is `in-review` and green, on that PR's branch. **Off is the default because
+a stack trades waiting for rework the owner did not ask for**: every move of the base's head
+is a rebase of the stacked branch, a force-push over a branch a person may have reviewed, and
+a CI run spent on a diff that is partly the base's. A base that closes unmerged leaves work
+built on code that will not land. On a gated project the owner merges each PR anyway, so the
+wait a stack saves is often the owner's own review latency, which a stack does not shorten.
+An owner who wants the throughput opts in per project, or per task where one dependency is
+slow.
+
+**The green read is offline.** `dispatchable-ready.sh` is read by the session banner and
+`tick-delta.sh check`, which never reach the host, so step 4 records one `stackable <dep>
+<head> <epoch>` fact per wanted dependency (`stacked.sh record`: one open PR, mergeable,
+`required-checks.sh --checks-only` green at its head, newest review not CHANGES_REQUESTED, no
+unopened `pr_criteria:` slice; per login, the latest APPROVED or CHANGES_REQUESTED review, and the
+newest `okf-verdict` comment, since `qa-reviewer` posts comments) and `--stacked` reads only that
+file; absent, or over an hour old, is not dispatchable (D386). A wanted dependency is any
+in-review one of a `ready` or `draft` stacked task, other unmet dependencies aside, so the fact
+exists before a promotion or a merge in step 5 makes the task a candidate; one that is not
+stackable gets a `checked <dep> <epoch>` line, and the digest owes step 4 whenever a wanted
+dependency has neither line under an hour, since step 4 is otherwise named only when an
+in-flight PR changes. The fact cannot see a push made after it, so step 3 runs `stacked.sh
+confirm --cut`: the live judgement at the head the fact names, a fetch, and `branch:` cut at
+that head and recorded as the stack's first base, or no dispatch. The banner passes no `--stacked`, so its ready count never
+counts a stack. With the key absent every output is byte-identical to before, which the
+unedited `tick-delta.test.sh` pins guard (D387).
+
+**Following the base** is `stacked.sh follow`, run before `review-next.sh` on an opted-in task
+only. A moved base head is a `rebase-pr.sh --onto` with an explicit lease, past the last base
+head `follow` saw (`.loopd/.tick-cost/stacked-base`, keyed by branch), so a rewritten base is not
+replayed, and only while that head is still inside ours, so a stack someone else moved is never
+replayed twice; a base head inside ours is current only while the last head seen is inside it,
+so a base force-pushed back to drop a commit drops it here too. A PR comment says so when a
+person reviewed it. A merged base is replayed once, `--upstream` its
+head (the last head seen when a rewrite merged unseen), and is done once its merge commit is in ours: the PR is retargeted to the default branch before the push, so CI runs there at a new
+head and no clearance earned on the old base counts, and a merge-commit base, whose head stays
+in history, is never re-rebased on a later tick. A conflict is exit 4, the rebase round step 4
+already spends on `rebase-pr.sh` exit 3; nothing is recorded, so a round that never runs is
+retried, and the merge commit or base head inside ours is what marks it done. A base closed unmerged sets `status: blocked`, its
+`last_blocker` naming the branch, the PR and the base head, both kept: the loop cannot write
+`ready`, because the bundle's commit guard refuses an agent's added `status: ready` (the
+two-human-authority guard), so the owner's unblock returns it. The resume runs `rebase-pr.sh
+--onto <new base> --upstream <that head>` on the one PR and rewrites its `Stacked on` link (D387,
+as amended by task-073's Q6), noted under `# Notes`. `follow` acts on a closed base only while the PR is still based on it.
+
+**Merge order is unchanged.** `review-next.sh` answers `hold` while a PR's base is another
+open PR's branch, under `gated` and `yolo` alike, so a stacked PR never merges first. Under
+`yolo` the base of an open stacked PR stays an owner merge through `AUTONOMY.md` precondition
+7, unchanged (D382): `dependent-prs.sh` holds a PR while an open PR is based on its head and
+the repo deletes merged heads, where GitHub would retarget the stack and a squash would carry
+the merged commits again. Where merged heads are kept that precondition clears, no host
+retarget happens, and `follow` retargets and replays the stack on the next tick.
 
 <a id="step-5"></a>
 ### Step 5 — why ONE script deletes a worktree, and pruning is still report-only

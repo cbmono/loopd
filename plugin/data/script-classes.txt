@@ -87,7 +87,7 @@ pr-comment-clearance.sh read-only
 pr-footer-line.sh read-only
 pr-footer.sh writing appends the prFooter line to a PR body file, and --label adds the loopd label to a PR on the host
 pr-quality.sh read-only
-pr-state-check.sh read-only
+pr-state-check.sh writing --append adds the checked URLs to a task's pr:
 pr-states.sh read-only
 pr-size.sh read-only
 pr-verdict-clearance.sh writing records a clearance receipt for the PR it reads
@@ -150,6 +150,7 @@ slack-trigger.sh writing posts a PR to Slack and a marker comment on it, and wri
 slice-bind.sh writing writes the slice binding and pr_criteria_hash into a task doc
 slice-map.sh writing reaches fold-answers.sh, which writes (it calls only --list, a read)
 spawn-preflight.sh read-only
+stacked.sh writing record and confirm write the stackable facts; follow rebases a stacked PR and blocks its task
 stall-counter.sh writing writes stall_count on a task doc
 status-line.sh writing writes counts.json through counts.sh
 step4-hold.sh writing writes or removes a step-4 hold mark under .loopd/.step4-holds

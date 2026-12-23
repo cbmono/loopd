@@ -1189,9 +1189,11 @@ const METRICS_LINES: [string, unknown, RegExp][] = [
 // METRICS.json absent: [name, snapshot, config, lock age in ms or null, failure marker or null, the one line]
 const NOT_COMPUTED = /^metrics not computed yet — the next session turn computes them\.$/
 const ABSENT: [string, unknown | null, string, number | null, string | null, RegExp][] = [
-  ['no SNAPSHOT.json is OFF', null, '{}', null, null, /^metrics OFF — no \.loopd\/SNAPSHOT\.json\. The board switch turns them on: that file present and `board` not false in instance\.config\.json\.$/],
+  ['no SNAPSHOT.json is OFF', null, '{}', null, null, /^metrics OFF — no \.loopd\/SNAPSHOT\.json\. The board switch turns them on: `touch \.loopd\/SNAPSHOT\.json` in the bundle root\.$/],
   ['no SNAPSHOT.json is OFF, lock or not', null, '{}', 1000, null, /^metrics OFF — no \.loopd\/SNAPSHOT\.json\./],
-  ['board false is OFF', SNAP, '{"board": false}', 1000, 'exit 2 close none\n', /^metrics OFF — `board` is false in instance\.config\.json\. Remove the key, or set it true, to turn them on\.$/],
+  ['board false is OFF', SNAP, '{"board": false}', 1000, 'exit 2 close none\n', /^metrics OFF — `board` is false in instance\.config\.json\. To turn them on, remove the key and `touch \.loopd\/SNAPSHOT\.json`; \/loopd:update deletes the file while the key is there\.$/],
+  ['board false and no SNAPSHOT.json (the stamp converted it) names the key, not touch alone', null, '{"board": false}', null, null, /^metrics OFF — `board` is false/],
+  ['board false in a config that does not parse is OFF', SNAP, '{"board":\n false, ', null, null, /^metrics OFF — `board` is false/],
   ['board on, no run in flight is not computed yet', SNAP, '{"board": true}', null, null, NOT_COMPUTED],
   ['a config that does not parse is not OFF', SNAP, '{ broken', null, null, NOT_COMPUTED],
   ['a live lock is computing…', SNAP, '{}', 9 * 60000, 'exit 2 close none\n', /^computing… — this view redraws when \.loopd\/METRICS\.json lands\.$/],
@@ -1253,6 +1255,26 @@ test('METRICS ABSENT: a config read that fails is not cached; the next poll read
   expect((await metricsRows(ui))[0]).toMatch(/^metrics OFF — `board` is false/)
   await ui.unmount()
 })
+
+// A METRICS.json left on disk is never drawn while the switch is off: [name, snapshot, config]
+const OFF_WITH_FILE: [string, unknown | null, string, RegExp][] = [
+  ['no SNAPSHOT.json', null, '{}', /^metrics OFF — no \.loopd\/SNAPSHOT\.json\./],
+  ['board false', SNAP, '{"board": false}', /^metrics OFF — `board` is false/],
+]
+for (const [name, snapshot, config, want] of OFF_WITH_FILE) {
+  test('METRICS OFF WITH A FILE: ' + name + ' draws the one OFF line, never the figures', ONLY, async ($, on) => {
+    const w = metricsWorld(snapshot)
+    w.files.set(CONFIG, { text: config, mtimeMs: 2 })
+    stubs(on, w)
+    mock.clock(on, { now: GENERATED })
+    const ui = await showMetrics($, w)
+    const body = await metricsRows(ui)
+    expect(body).toHaveLength(1)
+    expect(body[0]).toMatch(want)
+    expect(metricsReads(w)).toBe(0)
+    await ui.unmount()
+  })
+}
 
 test('METRICS VIEW: a stale file under a live lock keeps its figures and draws computing… for the age, then the new file on the first poll after its mtime moves', ONLY, async ($, on) => {
   const w = metricsWorld()
@@ -3079,10 +3101,13 @@ const NEEDS_PARITY = {"awaiting_items": [{"verb": "review", "slug": "alpha", "ta
 // tests/needs-you-block.test.sh reads NEEDS_CONTRACT (keep it one JSON line): the `rendered` and `shown` of
 // tests/fixtures/needs-you-block/contract.json, the bytes needs-you-block.sh prints for contract.md, and for it
 // with contract.extra once contract-answered.md answers row 9.
-const NEEDS_CONTRACT = {"rendered": "ℹ️ **Needs you:**\n- #2 ⛔ **unblock** — [Blocked](/projects/p/tasks/u.md) · blocked · Recommend: none — not given `ans 2`\n- #4 ⛔ **unblock** — [Parked](/projects/p/tasks/k.md) · parked: session gone · [r#5](https://github.com/o/r/pull/5) draft · checks… · Recommend: unblock — fresh round on the kept branch `ans 4`\n- #3 👉 **do** — [Handed](/projects/p/tasks/h.md) · rotate the key · Recommend: do its jobs · then answer Q2 `done`\n- #5 ❓ **answer** — [Ask](/projects/p/tasks/q.md) · Q1: x · Recommend: y `ans 5`\n- #6 ❓ **answer** — [Open](/projects/p/tasks/o.md) · Q1: z · Recommend: none — not given `ans 6`\n- #7 🧰 **grant** — [Tool](/projects/p/tasks/g.md) · Q2: install the foo CLI · Recommend: yes, with brew `ans 7`\n- #9 ❓ **answer** — [Answered](/projects/p/tasks/n.md) · Q1: w · Recommend: v `ans 9`\n- #8 👀 **review** — [Proj](/projects/p/project.md) · D1: SENTINEL-DECISION · Recommend: ok `ok 8`\n- #10 ✅ **prom** — [A](/projects/p/tasks/a.md) · refined · Recommend: prom — no flag on it `prom 10`\n- #11 ✅ **prom** — [B](/projects/p/tasks/b.md) · refined · Recommend: wait — deferred by grant `prom 11`\n- #12 ✅ **prom** — [C](/projects/p/tasks/c.md) · refined · Recommend: prom — no flag on it `prom 12`\n- #13 ✅ **prom** — [D](/projects/p/tasks/d.md) · unverified · refined · Recommend: wait — unverified `prom 13`\n- #20 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · ⚠ 1 warning · Recommend: mrg — cleared for merge `mrg 20`\n`gh pr merge 3 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`\n- #21 🔀 **merge** — [W](/projects/p/tasks/w.md) · [r#4](https://github.com/o/r/pull/4) · ⚠ 1 warning · Recommend: wait — see the warning `mrg 21`\n- #30 🏁 **close** — [Proj](/projects/p/project.md) · all tasks terminal · Recommend: cls — project finished `cls 30`\nAll items at once, with the recommendations: `ans 5 7 9; ok 8; prom 10 12; mrg 20`\nOptional (2):\n- #24 👉 **do** — [Gated](/projects/p/tasks/r.md) · start it, or review the deliverable and… · Recommend: start — a criterion still fails\n- #25 ⏸ **held** — [Held](/projects/p/tasks/l.md) · [r#6](https://github.com/o/r/pull/6) merge held: role session live · Recommend: wait — merge held\n", "shown": "ℹ️ **Needs you:**\n- #2 ⛔ **unblock** — [Blocked](/projects/p/tasks/u.md) · blocked · Recommend: none — not given `ans 2`\n- #4 ⛔ **unblock** — [Parked](/projects/p/tasks/k.md) · parked: session gone · [r#5](https://github.com/o/r/pull/5) draft · checks… · Recommend: unblock — fresh round on the kept branch `ans 4`\n- #3 👉 **do** — [Handed](/projects/p/tasks/h.md) · rotate the key · Recommend: do its jobs · then answer Q2 `done`\n- #5 ❓ **answer** — [Ask](/projects/p/tasks/q.md) · Q1: x · Recommend: y `ans 5`\n- #6 ❓ **answer** — [Open](/projects/p/tasks/o.md) · Q1: z · Recommend: none — not given `ans 6`\n- #7 🧰 **grant** — [Tool](/projects/p/tasks/g.md) · Q2: install the foo CLI · Recommend: yes, with brew `ans 7`\n- #8 👀 **review** — [Proj](/projects/p/project.md) · D1: SENTINEL-DECISION · Recommend: ok `ok 8`\n- #10 ✅ **prom** — [A](/projects/p/tasks/a.md) · refined · Recommend: prom — no flag on it `prom 10`\n- #11 ✅ **prom** — [B](/projects/p/tasks/b.md) · refined · Recommend: wait — deferred by grant `prom 11`\n- #12 ✅ **prom** — [C](/projects/p/tasks/c.md) · refined · Recommend: prom — no flag on it `prom 12`\n- #13 ✅ **prom** — [D](/projects/p/tasks/d.md) · unverified · refined · Recommend: wait — unverified `prom 13`\n- #20 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · ⚠ 1 warning · Recommend: mrg — cleared for merge `mrg 20`\n`gh pr merge 3 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`\n- #21 🔀 **merge** — [W](/projects/p/tasks/w.md) · [r#4](https://github.com/o/r/pull/4) · ⚠ 1 warning · Recommend: wait — see the warning `mrg 21`\n- #30 🏁 **close** — [Proj](/projects/p/project.md) · all tasks terminal · Recommend: cls — project finished `cls 30`\n- #31 👉 **do** — restart the stuck runner · Recommend: go — nobody else can `go 31`\nAll items at once, with the recommendations: `ans 5 7; ok 8; prom 10 12; mrg 20`\nOptional (2):\n- #24 👉 **do** — [Gated](/projects/p/tasks/r.md) · start it, or review the deliverable and… · Recommend: start — a criterion still fails\n- #25 ⏸ **held** — [Held](/projects/p/tasks/l.md) · [r#6](https://github.com/o/r/pull/6) merge held: role session live · Recommend: wait — merge held\n"}
+const NEEDS_CONTRACT = {"rendered": "ℹ️ **Needs you:**\n- #2 ⛔ **unblock** — [Blocked](/projects/p/tasks/u.md) · blocked · Recommend: none — not given `ans 2`\n- #4 ⛔ **unblock** — [Parked](/projects/p/tasks/k.md) · parked: session gone · [r#5](https://github.com/o/r/pull/5) draft · checks fail · read 2026-12-09T09:00:00Z · Recommend: unblock — fresh round on the kept branch `ans 4`\n- #3 👉 **do** — [Handed](/projects/p/tasks/h.md) · rotate the key · Recommend: do its jobs · then answer Q2 `done`\n- #5 ❓ **answer** — [Ask](/projects/p/tasks/q.md) · Q1: x · Recommend: y `ans 5`\n- #6 ❓ **answer** — [Open](/projects/p/tasks/o.md) · Q1: z · Recommend: none — not given `ans 6`\n- #7 🧰 **grant** — [Tool](/projects/p/tasks/g.md) · Q2: install the foo CLI · Recommend: yes, with brew `ans 7`\n- #9 ❓ **answer** — [Answered](/projects/p/tasks/n.md) · Q1: w · Recommend: v `ans 9`\n- #8 👀 **review** — [Proj](/projects/p/project.md) · D1: SENTINEL-DECISION · Recommend: ok `ok 8`\n- #10 ✅ **prom** — [A](/projects/p/tasks/a.md) · refined · Recommend: prom — no flag on it `prom 10`\n- #11 ✅ **prom** — [B](/projects/p/tasks/b.md) · refined · Recommend: wait — deferred by grant `prom 11`\n- #12 ✅ **prom** — [C](/projects/p/tasks/c.md) · refined · Recommend: prom — no flag on it `prom 12`\n- #13 ✅ **prom** — [D](/projects/p/tasks/d.md) · unverified · refined · Recommend: wait — unverified `prom 13`\n- #20 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · ⚠ 1 warning · Recommend: mrg — cleared for merge `mrg 20`\n`gh pr merge 3 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`\n- #21 🔀 **merge** — [W](/projects/p/tasks/w.md) · [r#4](https://github.com/o/r/pull/4) · ⚠ 1 warning · Recommend: wait — see the warning `mrg 21`\n- #30 🏁 **close** — [Proj](/projects/p/project.md) · all tasks terminal · Recommend: cls — project finished `cls 30`\nAll items at once, with the recommendations: `ans 5 7 9; ok 8; prom 10 12; mrg 20`\nOptional (2):\n- #24 👉 **do** — [Gated](/projects/p/tasks/r.md) · start it, or review the deliverable and close it · Recommend: start — a criterion still fails\n- #25 ⏸ **held** — [Held](/projects/p/tasks/l.md) · [r#6](https://github.com/o/r/pull/6) merge held: role session live · Recommend: wait — merge held\n", "shown": "ℹ️ **Needs you:**\n- #2 ⛔ **unblock** — [Blocked](/projects/p/tasks/u.md) · blocked · Recommend: none — not given `ans 2`\n- #4 ⛔ **unblock** — [Parked](/projects/p/tasks/k.md) · parked: session gone · [r#5](https://github.com/o/r/pull/5) draft · checks fail · read 2026-12-09T09:00:00Z · Recommend: unblock — fresh round on the kept branch `ans 4`\n- #3 👉 **do** — [Handed](/projects/p/tasks/h.md) · rotate the key · Recommend: do its jobs · then answer Q2 `done`\n- #5 ❓ **answer** — [Ask](/projects/p/tasks/q.md) · Q1: x · Recommend: y `ans 5`\n- #6 ❓ **answer** — [Open](/projects/p/tasks/o.md) · Q1: z · Recommend: none — not given `ans 6`\n- #7 🧰 **grant** — [Tool](/projects/p/tasks/g.md) · Q2: install the foo CLI · Recommend: yes, with brew `ans 7`\n- #8 👀 **review** — [Proj](/projects/p/project.md) · D1: SENTINEL-DECISION · Recommend: ok `ok 8`\n- #10 ✅ **prom** — [A](/projects/p/tasks/a.md) · refined · Recommend: prom — no flag on it `prom 10`\n- #11 ✅ **prom** — [B](/projects/p/tasks/b.md) · refined · Recommend: wait — deferred by grant `prom 11`\n- #12 ✅ **prom** — [C](/projects/p/tasks/c.md) · refined · Recommend: prom — no flag on it `prom 12`\n- #13 ✅ **prom** — [D](/projects/p/tasks/d.md) · unverified · refined · Recommend: wait — unverified `prom 13`\n- #20 🔀 **merge** — [M](/projects/p/tasks/m.md) · [r#3](https://github.com/o/r/pull/3) · ⚠ 1 warning · Recommend: mrg — cleared for merge `mrg 20`\n`gh pr merge 3 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`\n- #21 🔀 **merge** — [W](/projects/p/tasks/w.md) · [r#4](https://github.com/o/r/pull/4) · ⚠ 1 warning · Recommend: wait — see the warning `mrg 21`\n- #30 🏁 **close** — [Proj](/projects/p/project.md) · all tasks terminal · Recommend: cls — project finished `cls 30`\n- #31 👉 **do** — restart the stuck runner · Recommend: go — nobody else can `go 31`\nAll items at once, with the recommendations: `ans 5 7; ok 8; prom 10 12; mrg 20`\nOptional (2):\n- #24 👉 **do** — [Gated](/projects/p/tasks/r.md) · start it, or review the deliverable and close it · Recommend: start — a criterion still fails\n- #25 ⏸ **held** — [Held](/projects/p/tasks/l.md) · [r#6](https://github.com/o/r/pull/6) merge held: role session live · Recommend: wait — merge held\n"}
 // tests/needs-you-block.test.sh reads NEEDS_OPTIONAL (keep it one JSON line): write-snapshot.sh's items and need_you for
 // tests/fixtures/needs-you-block/optional.md, whose ## Optional rows are in no count; rendered is its block.
-const NEEDS_OPTIONAL = {"awaiting_items": [{"verb": "approve", "slug": "alpha", "task": "task-001", "decision": "", "id": 12}], "need_you": 1, "rendered": "ℹ️ **Needs you:**\n- #12 ✅ **prom** — [Ship it](/projects/alpha/tasks/task-001.md) · refined · Recommend: prom — no flag on it `prom 12`\nOptional (2):\n- #7 👉 **do** — [Ask](/projects/alpha/tasks/task-002.md) · start it, or review the deliverable and… · Recommend: start — a criterion still fails\n- #9 ⏸ **held** — [Land](/projects/alpha/tasks/task-003.md) · [r#3](https://github.com/o/r/pull/3) merge held: role session live · Recommend: wait — merge held\n"}
+const NEEDS_OPTIONAL = {"awaiting_items": [{"verb": "approve", "slug": "alpha", "task": "task-001", "decision": "", "id": 12}], "need_you": 1, "rendered": "ℹ️ **Needs you:**\n- #12 ✅ **prom** — [Ship it](/projects/alpha/tasks/task-001.md) · refined · Recommend: prom — no flag on it `prom 12`\nOptional (2):\n- #7 👉 **do** — [Ask](/projects/alpha/tasks/task-002.md) · start it, or review the deliverable and close it · Recommend: start — a criterion still fails\n- #9 ⏸ **held** — [Land](/projects/alpha/tasks/task-003.md) · [r#3](https://github.com/o/r/pull/3) merge held: role session live · Recommend: wait — merge held\n"}
+// tests/needs-you-block.test.sh reads NEEDS_OWNER (keep it one JSON line): needs-you-block.sh's block for
+// tests/fixtures/needs-you-block/owner-queue.md, the owner's queue of 2026-12-17, and each row's task.
+const NEEDS_OWNER = {"rendered": "ℹ️ **Needs you:**\n- #1 👉 **do** — [Ship the web app](/projects/alpha/tasks/task-002-ship-web.md) · Q2: do: deploy the web app to staging once the image is built · Recommend: done\n- #2 👉 **do** — [Ship the web app](/projects/alpha/tasks/task-002-ship-web.md) · Q3: do: slack post the release note in the team channel · Recommend: done\n- #3 👉 **do** — [Rotate keys](/projects/alpha/tasks/task-003-rotate-keys.md) · Rotate the staging API key in the vault · Recommend: do its jobs · then answer Q1 `done`\n- #4 👉 **do** — [Seed the database](/projects/beta/tasks/task-002-seed-db.md) · Load the anonymised fixture set into the staging database · Recommend: do its jobs · then answer Q2 `done`\n- #5 👉 **do** — [Seed the database](/projects/beta/tasks/task-002-seed-db.md) · Q4: do: qa rerun the review after the fixture load · Recommend: done\n- #6 👉 **do** — [Billing export](/projects/beta/tasks/task-003-billing.md) · Q1: do: session unknown for the export round, check whether it still runs · Recommend: done\n- #7 👉 **do** — [Search index](/projects/gamma/tasks/task-002-search.md) · Grant the indexer read access to the archive bucket · Recommend: do its jobs · then answer Q3 `done`\n- #8 👉 **do** — [Search index](/projects/gamma/tasks/task-002-search.md) · Q5: do: deploy the indexer to production after the window · Recommend: done\n- #9 👉 **do** — [Mail templates](/projects/gamma/tasks/task-003-mail.md) · Upload the signed sender certificate to the mail host · Recommend: do its jobs · then answer Q2 `done`\n- #10 👉 **do** — [Mail templates](/projects/gamma/tasks/task-003-mail.md) · Q3: do: slack post the template preview link for the reviewers · Recommend: done\n- #11 👉 **do** — [Status page](/projects/delta/tasks/task-002-status.md) · Point the status page DNS record at the new host · Recommend: do its jobs · then answer Q1 `done`\n- #12 👉 **do** — [Status page](/projects/delta/tasks/task-002-status.md) · Q2: do: deploy the status page after the DNS change settles · Recommend: done\n- #13 ⛔ **unblock** — [Archive cleanup](/projects/alpha/tasks/task-004-archive.md) · blocked · Recommend: none — not given `ans 13`\n- #14 ⛔ **unblock** — [Quota alerts](/projects/beta/tasks/task-004-quota.md) · blocked · Recommend: none — not given `ans 14`\n- #15 ⛔ **unblock** — [Theme switch](/projects/delta/tasks/task-003-theme.md) · blocked · Recommend: none — not given `ans 15`\n- #16 ❓ **answer** — [Region choice](/projects/delta/tasks/task-004-region.md) · Q1: which region hosts the backup bucket · Recommend: none — not given `ans 16`\n- #17 🔀 **merge** — [Login form](/projects/gamma/tasks/task-004-login.md) · [r#8](https://github.com/o/r/pull/8) · ⚠ 2 warnings · Recommend: wait — see the warning `mrg 17`\nOptional (2):\n- #18 👉 **do** — [Draft the FAQ](/projects/alpha/tasks/task-005-faq.md) · start it, or review the deliverable and close it · Recommend: start — a criterion still fails\n- #19 ⏸ **held** — [Land the parser](/projects/beta/tasks/task-005-parser.md) · [r#9](https://github.com/o/r/pull/9) merge held: role session live · Recommend: wait — merge held\n", "rows": [{"id": 1, "verb": "do", "text": "x", "task": "/projects/alpha/tasks/task-002-ship-web.md", "kind": "task"}, {"id": 2, "verb": "do", "text": "x", "task": "/projects/alpha/tasks/task-002-ship-web.md", "kind": "task"}, {"id": 3, "verb": "do", "text": "x", "task": "/projects/alpha/tasks/task-003-rotate-keys.md", "kind": "task"}, {"id": 4, "verb": "do", "text": "x", "task": "/projects/beta/tasks/task-002-seed-db.md", "kind": "task"}, {"id": 5, "verb": "do", "text": "x", "task": "/projects/beta/tasks/task-002-seed-db.md", "kind": "task"}, {"id": 6, "verb": "do", "text": "x", "task": "/projects/beta/tasks/task-003-billing.md", "kind": "task"}, {"id": 7, "verb": "do", "text": "x", "task": "/projects/gamma/tasks/task-002-search.md", "kind": "task"}, {"id": 8, "verb": "do", "text": "x", "task": "/projects/gamma/tasks/task-002-search.md", "kind": "task"}, {"id": 9, "verb": "do", "text": "x", "task": "/projects/gamma/tasks/task-003-mail.md", "kind": "task"}, {"id": 10, "verb": "do", "text": "x", "task": "/projects/gamma/tasks/task-003-mail.md", "kind": "task"}, {"id": 11, "verb": "do", "text": "x", "task": "/projects/delta/tasks/task-002-status.md", "kind": "task"}, {"id": 12, "verb": "do", "text": "x", "task": "/projects/delta/tasks/task-002-status.md", "kind": "task"}, {"id": 13, "verb": "unblock", "text": "x", "task": "/projects/alpha/tasks/task-004-archive.md", "kind": "task"}, {"id": 14, "verb": "unblock", "text": "x", "task": "/projects/beta/tasks/task-004-quota.md", "kind": "task"}, {"id": 15, "verb": "unblock", "text": "x", "task": "/projects/delta/tasks/task-003-theme.md", "kind": "task"}, {"id": 16, "verb": "answer", "text": "x", "task": "/projects/delta/tasks/task-004-region.md", "kind": "task"}, {"id": 17, "verb": "merge", "text": "x", "task": "/projects/gamma/tasks/task-004-login.md", "kind": "task"}, {"id": 18, "verb": "do", "text": "x", "task": "/projects/alpha/tasks/task-005-faq.md", "kind": "task"}, {"id": 19, "verb": "held", "text": "x", "task": "/projects/beta/tasks/task-005-parser.md", "kind": "task"}]}
 // The pane's drawing of NEEDS_CONTRACT at the default width: rows as title, detail and token lines, markdown stripped.
 const NEEDS_DRAWN = {
   rendered: [
@@ -3090,7 +3115,8 @@ const NEEDS_DRAWN = {
     '    blocked · Recommend: none — not given',
     '    ans 2',
     '#4  ⛔ unblock Parked',
-    '    parked: sessi… · Recommend: unblock —',
+    '    parked: session gone · r#5 draft ·',
+    '    checks fail… · Recommend: unblock —',
     '    fresh round on the kept branch  ans 4',
     '#3  👉 do      Handed',
     '    rotate the key · Recommend: do its',
@@ -3146,7 +3172,8 @@ const NEEDS_DRAWN = {
     '    blocked · Recommend: none — not given',
     '    ans 2',
     '#4  ⛔ unblock Parked',
-    '    parked: sessi… · Recommend: unblock —',
+    '    parked: session gone · r#5 draft ·',
+    '    checks fail… · Recommend: unblock —',
     '    fresh round on the kept branch  ans 4',
     '#3  👉 do      Handed',
     '    rotate the key · Recommend: do its',
@@ -3310,6 +3337,28 @@ for (const [kind, id, ask, recommendation, reply] of [
   })
 }
 
+test('NEEDS YOU owner queue: each counted row draws its whole ask in at most three detail lines; every row names its project beside its task id', ONLY, async ($, on) => {
+  const w = world(SNAP, true, { ...FIXTURE_COUNTS, need_you: 17 })
+  w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'bash', ...NEEDS_OWNER }), mtimeMs: 2000 })
+  stubs(on, w)
+  mock.clock(on, { now: GENERATED })
+  await open($)
+  const ui = await $.ui.mount({ ...DRAW_W, surface: 'terminal' })
+  const lines = needSection(await rowsOf(ui))
+  const want = NEEDS_OWNER.rows.map(r => /^\/projects\/([^/]+)\/tasks\/task-(\d+)-/.exec(r.task)!).map(m => m[1] + '/t' + m[2])
+  const starts = lines.flatMap((l, i) => /^[a-z]+\/t\d+ /.test(l) ? [i] : [])
+  expect(starts.map(i => lines[i]!.split(' ')[0])).toEqual(want)
+  const counted = NEEDS_OWNER.rendered.split('\n').filter(l => l.startsWith('- #')).slice(0, 17)
+  counted.forEach((src, k) => {
+    const ask = strip(/\) · (.*?) · (?:⚠ \d+ warnings? · )?Recommend: /.exec(src)![1]!)
+    const detail = lines.slice(starts[k]! + 1, starts[k + 1]).filter(l => l.startsWith('    '))
+    expect(detail.length).toBeLessThanOrEqual(3)
+    expect(ask).not.toContain('…')
+    expect(detail.map(l => l.trim()).join(' ')).toContain(ask)
+  })
+  await ui.unmount()
+})
+
 const needDrawn = async ($: any, on: any, rendered: string, bodyColumns = 45): Promise<string[]> => {
   const w = world(SNAP, true, { ...FIXTURE_COUNTS, need_you: 15 })
   w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'bash', rendered }), mtimeMs: 2000 })
@@ -3344,8 +3393,9 @@ const NEED_LONG = ['ℹ️ **Needs you:**',
 for (const [body, want] of [
   [45, [
     '#20 🔀 merge Fix the needs-you pane so e…',
-    '    r#3 · a… · ⚠ 2 warnings · Recommend:',
-    '    wait — see the warning  mrg 20',
+    '    r#3 · a deploy run is in progress on',
+    '    main and merging cancels it · ⚠ 2',
+    '    warnings · Recommend: wait…  mrg 20',
     'gh pr merge 3 --repo o/r --squash',
     '--match-head-commit',
     '0123456789abcdef0123456789abcdef01234567',
@@ -3355,8 +3405,9 @@ for (const [body, want] of [
   ]],
   [53, [
     '#20 🔀 merge Fix the needs-you pane so every row…',
-    '    r#3 · a deploy run is in prog… · ⚠ 2 warnings',
-    '    · Recommend: wait — see the warning  mrg 20',
+    '    r#3 · a deploy run is in progress on main and',
+    '    merging cancels it · ⚠ 2 warnings ·',
+    '    Recommend: wait — see the warning  mrg 20',
     '    gh pr merge 3 --repo o/r --squash',
     '    --match-head-commit',
     '    0123456789abcdef0123456789abcdef01234567',
@@ -3365,7 +3416,7 @@ for (const [body, want] of [
     '#24 👉 do    Start the gated… · Recommend: start',
   ]],
 ] as [number, string[]][]) {
-  test('NEEDS YOU drawn at ' + (body - 4) + ' columns: the title is cut, then the ask; the warnings, Recommend: and token never; the command wraps whole', ONLY, async ($, on) => {
+  test('NEEDS YOU drawn at ' + (body - 4) + ' columns: the title is cut, then the reason, then the ask; the warnings, Recommend: and token never; the command wraps whole', ONLY, async ($, on) => {
     expect(await needDrawn($, on, NEED_LONG, body)).toEqual(want)
   })
 }
@@ -3485,29 +3536,29 @@ const needTaskPane = async ($: any, on: any) => {
   return { w, got, ui }
 }
 
-test('NEEDS YOU label: a row is labelled t<nnn> from its task file, counted or optional; a project row by its slug; no task or an unsafe path keeps #<id>', ONLY, async ($, on) => {
+test('NEEDS YOU label: a row is labelled <slug>/t<nnn> from its task file, counted or optional; a project row by its slug; no task or an unsafe path keeps #<id>', ONLY, async ($, on) => {
   const { ui } = await needTaskPane($, on)
   expect(needSection(await rowsOf(ui))).toEqual([
-    't078  ✅ prom   Ship it',
-    '      refined · Recommend: prom  prom 764',
-    'alpha 🏁 close  Alpha',
-    '      all tasks terminal · Recommend: cls',
-    '      cls 765',
-    '#766  👉 do     restart the runner',
-    '      Recommend: go  go 766',
-    '#768  ❓ answer Odd',
-    '      Q1: y · Recommend: z  ans 768',
+    'alpha/t078 ✅ prom   Ship it',
+    '    refined · Recommend: prom  prom 764',
+    'alpha      🏁 close  Alpha',
+    '    all tasks terminal · Recommend: cls',
+    '    cls 765',
+    '#766       👉 do     restart the runner',
+    '    Recommend: go  go 766',
+    '#768       ❓ answer Odd',
+    '    Q1: y · Recommend: z  ans 768',
     ' ',
     'All items at once, with the',
     'recommendations: prom 764',
     ' ',
     'OPTIONAL (1)',
-    't009  ⏸  held   Land · Recommend: wait',
+    'beta/t009  ⏸  held   Land',
   ])
   await ui.unmount()
 })
 
-test('NEEDS YOU click: only a label and a command are buttons; t<nnn> copies <slug>/<task file stem>, a project label its slug, a token or the span itself', ONLY, async ($, on) => {
+test('NEEDS YOU click: only a label and a command are buttons; <slug>/t<nnn> copies <slug>/<task file stem>, a project label its slug, a token or the span itself', ONLY, async ($, on) => {
   const { w, got, ui } = await needTaskPane($, on)
   const out: [string, string][] = []
   for (const b of (await ui.findAll({ type: 'Button' })).filter((b: any) => String(b.key).startsWith('copy-need-'))) {
@@ -3516,15 +3567,15 @@ test('NEEDS YOU click: only a label and a command are buttons; t<nnn> copies <sl
     out.push([b.text, got[0].text])
   }
   expect(out).toEqual([
-    ['t078', 'alpha/task-078-ship-it'], ['prom 764', 'prom 764'], ['alpha', 'alpha'], ['cls 765', 'cls 765'],
-    ['go 766', 'go 766'], ['ans 768', 'ans 768'], ['prom 764', 'prom 764'], ['t009', 'beta/task-009-land'],
+    ['alpha/t078', 'alpha/task-078-ship-it'], ['prom 764', 'prom 764'], ['alpha', 'alpha'], ['cls 765', 'cls 765'],
+    ['go 766', 'go 766'], ['ans 768', 'ans 768'], ['prom 764', 'prom 764'], ['beta/t009', 'beta/task-009-land'],
   ])
   expect(await footer(ui)).toEqual(['copied: beta/task-009-land'])
   expect(w.submitted).toEqual([])
   await ui.unmount()
 })
 
-test('NEEDS YOU label: a slug wider than the id column is cut on its own row, which stays inside the width; the other rows keep their column; its copy stays whole', ONLY, async ($, on) => {
+test('NEEDS YOU label: a slug too wide for the label column is cut, which stays inside the width; every row takes that column; its copy stays whole', ONLY, async ($, on) => {
   const slug = 'a-project-slug-far-too-long-for-the-pane'
   const w = world(SNAP, true, { ...FIXTURE_COUNTS, need_you: 3 })
   w.files.set(AWAITING_JSON, { text: JSON.stringify({ renderer: 'bash',
@@ -3541,13 +3592,13 @@ test('NEEDS YOU label: a slug wider than the id column is cut on its own row, wh
   const ui = await $.ui.mount({ ...DRAW_W, surface: 'terminal' })
   const rows = needSection(await rowsOf(ui))
   expect(rows).toEqual([
-    't078 ✅ prom  Ship it',
-    '     refined · Recommend: prom  prom 764',
+    'alpha/t078       ✅ prom  Ship it',
+    '    refined · Recommend: prom  prom 764',
     'a-project-slug-… 🏁 close Long project t…',
-    '     all tasks terminal · Recommend: cls',
-    '     cls 765',
-    '#766 👉 do    restart the runner',
-    '     Recommend: go  go 766',
+    '    all tasks terminal · Recommend: cls',
+    '    cls 765',
+    '#766             👉 do    restart the',
+    '    runner · Recommend: go  go 766',
   ])
   for (const r of rows) expect(cols(r) + (r.match(/[✅🏁👉]/gu) ?? []).length).toBeLessThanOrEqual(41)
   const keys = (await ui.findAll({ type: 'Button' })).filter((b: any) => b.text === 'a-project-slug-…').map((b: any) => String(b.key))
@@ -3607,18 +3658,19 @@ test('NEEDS YOU drawn: a long ask is cut in one pass, its work bounded by the as
   const ask = Array.from({ length: 600 }, (_, i) => 'w' + i).join(' ')
   const t0 = performance.now()
   const drawn = await needDrawn($, on, `- #3 👉 **do** — [Hand](/p/h.md) · ${ask} · Recommend: do its jobs · then answer Q2 \`done\`\n`)
-  expect(drawn.slice(1)).toEqual(['   w0 w1 w2 w3 w4 w5 w6 w7… · Recommend:', '   do its jobs  then answer Q2 done'])
+  expect(drawn.slice(1)).toEqual(['   w0 w1 w2 w3 w4 w5 w6 w7 w8 w9 w10 w11', '   w12 w13 w14 w15 w16 w17… · Recommend:', '   do its jobs  then answer Q2 done'])
   expect(performance.now() - t0).toBeLessThan(1000)
 })
 
-test('NEEDS YOU drawn at 41 columns: a long warning, Recommend and token keep two detail lines; the reason is cut after the ask, the token and command never', ONLY, async ($, on) => {
+test('NEEDS YOU drawn at 41 columns: a long warning, Recommend and token keep three detail lines; the reason is cut before the ask, the token and command never', ONLY, async ($, on) => {
   const block = ['ℹ️ **Needs you:**',
     '- #21 🔀 **merge** — [W](/p/w.md) · [r#4](https://github.com/o/r/pull/4) · ⚠ 12 warnings · Recommend: wait — the deploy on main is still running and merging now cancels the run `mrg 21`',
     '`gh pr merge 4 --repo o/r --squash --match-head-commit 0123456789abcdef0123456789abcdef01234567`'].join('\n') + '\n'
   expect(await needDrawn($, on, block)).toEqual([
     '#21 🔀 merge W',
-    '    ⚠ 12 warnings · Recommend: wait — the',
-    '    deploy on main is still runni… mrg 21',
+    '    r#4 · ⚠ 12 warnings · Recommend: wait',
+    '    — the deploy on main is still running',
+    '    and merging now cancels the r… mrg 21',
     'gh pr merge 4 --repo o/r --squash',
     '--match-head-commit',
     '0123456789abcdef0123456789abcdef01234567',

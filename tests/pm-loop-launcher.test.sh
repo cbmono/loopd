@@ -284,11 +284,10 @@ ok "step 0: names the duplicate-PR failure" "$(in_step0 'duplicate PRs')" yes
 #     work. Its absence is asserted on the launcher AND on the tick, because a grant with
 #     no step is a widened contract buying nothing while a step with no grant is an
 #     instruction that cannot run — the class agent-tool-allowlist.test.sh was written for.
-#   · THE SWITCH IS READ AT TICK TIME, which is the defect this actually closed. `board`
-#     was never unread — `install.sh`'s `cfg_bool board true` has gated SNAPSHOT.json
-#     seeding since #10 — but it was read only at STAMP time, so `board: false` could not
-#     stop a tick rendering once that file existed. The tick's own read is pinned here, as
-#     is the fact that it does not replace the installer's. The behavioural half, on the
+#   · THE SWITCH IS READ AT TICK TIME, which is the defect this actually closed: read only at
+#     STAMP time, `board: false` could not stop a tick rendering once SNAPSHOT.json existed.
+#     The tick and the stamp now read one switch, lib/board-switch.sh, and both reads are
+#     pinned here. The behavioural half, on the
 #     hook that actually runs, is in tests/banner-board-line.test.sh.
 #   · THE RENDER IS THE ONE `build-board.sh` CALL THAT OPENS IN A BROWSER. `--standalone`
 #     was FORBIDDEN in the publish step (a host supplied the wrapper) and is REQUIRED now
@@ -346,10 +345,10 @@ ok "the render half exists"              "$([ -f "$TICK_RENDER" ] && echo yes ||
 # the build and the BOARD: lines bind in that script, pinned by tests/tick-begin-end.test.sh.
 TICK_END="$REPO/plugin/scripts/tick-end.sh"
 ok "the tick renders through one call"   "$(has "$TICK_RENDER" 'scripts/tick-end.sh render -- ')" yes
-ok "tick re-reads board at tick time"    "$(has "$TICK_END" "'\"board\"[[:space:]]*:[[:space:]]*false' instance.config.json")" yes
+ok "tick re-reads the board switch at tick time" "$(has "$TICK_END" 'board_on . || exit 0')" yes
 ok "…false skips in silence"             "$(has "$TICK_RENDER" 'skips the rest of this step in silence')" yes
-ok "…absent or true renders"             "$(has "$TICK_RENDER" 'absent or `true`')" yes
-ok "…and it does NOT replace the stamp-time reader" "$(has "$TICK_RENDER" 'cfg_bool board true')" yes
+ok "…on renders"                         "$(has "$TICK_RENDER" 'in silence; on ⇒')" yes
+ok "…through the switch the stamp reads too" "$(has "$TICK_RENDER" '`lib/board-switch.sh`, the one the installer reads at stamp')" yes
 ok "…reading the same tracked file"      "$(has "$TICK_RENDER" '**tracked**')" yes
 ok "tick renders the board"              "$(has "$TICK_RENDER" 'build-board.sh --standalone')" yes
 ok "…to the path board-serve.sh serves"   "$(has "$TICK_RENDER" '.loopd/.board-live/board.html')" yes

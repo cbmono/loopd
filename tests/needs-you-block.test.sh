@@ -238,6 +238,18 @@ print("yes" if s["awaiting_items"] == p["awaiting_items"] and s["counts"]["need_
 ok "…and its block is NEEDS_OPTIONAL's rendered, links made bundle-relative" \
    "$(bash "$R" --instance "$P" | sed "s|$P/projects/|/projects/|g")" "$(python3 -c 'import json,sys; sys.stdout.write(json.loads(sys.argv[1])["rendered"].rstrip("\n"))' "$NO")"
 
+echo "== the owner's queue: NEEDS_OWNER in pane.test.ts is this script's block for owner-queue.md, each row's task its link =="
+Q="$TMP/q"; mkdir -p "$Q/.loopd"; echo '{}' > "$Q/instance.config.json"; cp "$NYB/owner-queue.md" "$Q/.loopd/AWAITING.md"
+NOW="$(sed -n 's/^const NEEDS_OWNER = //p' "$REPO/plugin/hooks/tests/pane.test.ts")"
+ok "owner-queue.md: the block is NEEDS_OWNER's rendered, links made bundle-relative" \
+   "$(bash "$R" --instance "$Q" | sed "s|$Q/projects/|/projects/|g")" "$(python3 -c 'import json,sys; sys.stdout.write(json.loads(sys.argv[1])["rendered"].rstrip("\n"))' "$NOW")"
+ok "…its 19 rows: 12 do, 3 unblock, 1 answer, 1 merge with 2 warnings, 2 optional; each row's task is its link" "$(python3 -c 'import json, re, sys
+d = json.loads(sys.argv[1]); b = d["rendered"].split("Optional (")
+rows = [re.match(r"- #(\d+) \S+ \*\*([a-z]+)\*\* — \[[^\]]*\]\(([^)]*)\)", l) for l in d["rendered"].split("\n") if l.startswith("- #")]
+kinds = [m[2] for m in rows if "- #" + m[1] + " " in b[0]]
+print(kinds.count("do"), kinds.count("unblock"), kinds.count("answer"), kinds.count("merge"), b[0].count("⚠ 2 warnings"), len(rows) - len(kinds),
+      [{"id": int(m[1]), "task": m[3]} for m in rows] == [{"id": r["id"], "task": r["task"]} for r in d["rows"]])' "$NOW")" "12 3 1 1 1 2 True"
+
 echo "== the contract fixture: one page, the same bytes on every surface; core.render on prints rendered =="
 J="$B/.loopd/AWAITING.json"
 stored() { python3 -c 'import json, sys; sys.stdout.write(json.load(open(sys.argv[1], encoding="utf-8"))["rendered"])' "$1"; }
@@ -326,7 +338,7 @@ rm -f "$J"; echo '{}' > "$B/instance.config.json"
 
 ok "a research do row compacts to its action-first ask and its recommendation" \
   "$(printf -- '- #4 👉 **do** — [R](/projects/r/tasks/t.md) · deliverable looks complete: review it, then close; close: `answer.sh --done projects/r/tasks/t.md` (recommended: close — every criterion passes)\n' | python3 "$SC/needs-you-rows.py")" \
-  "- #4 👉 **do** — [R](/projects/r/tasks/t.md) · deliverable looks complete: review it… · Recommend: close — every criterion passes"
+  "- #4 👉 **do** — [R](/projects/r/tasks/t.md) · deliverable looks complete: review it, then close · Recommend: close — every criterion passes"
 
 echo "== row classes: optional, hidden (the loop still works on it), every other row counts (loopd-core task-060, D287) =="
 O="$TMP/o"; mkdir -p "$O/.loopd"; echo '{}' > "$O/instance.config.json"; echo '{}' > "$O/.loopd/SNAPSHOT.json"

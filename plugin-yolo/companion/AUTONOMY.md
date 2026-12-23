@@ -265,6 +265,28 @@ not be able to talk the loop into a merge. Confirm all seven and **abort if any 
    is a **stale** review, not a refusal: surface it as "reviewed at `<sha>`, head has
    moved", and ask for a review at the current head. Reporting it as "the reviewer
    declined" sends someone looking for a quota that was never exhausted.
+   **A `requiredReviewers` login must pass at exactly the merged head** (task-018: three
+   PRs merged on 2026-12-18 with no passing app verdict there). It passes only where its
+   latest `APPROVED` or `CHANGES_REQUESTED` review object by `submitted_at` is `APPROVED`
+   with `commit_id` equal to the head: `COMMENTED` is ignored, `DISMISSED` dropped, a
+   same-second tie refuses, and the PR's author never counts. `review-next.sh` decides
+   it — `hold` (`waiting on <login> at <sha7>`), and past `reviewerWaitMinutes` from the
+   head's push a `⏸ held` row whose note names the missing verdict; a base-only catch-up
+   moves the head, so it needs a fresh pass. **After 3 heads carry that login's
+   `CHANGES_REQUESTED` and its latest verdict is one, the PR is the owner's** (a `⏸ held`
+   row), never another implementer round; a latest `APPROVED` on an earlier head waits for a
+   fresh pass instead. `merge-permit.sh` is the backstop: for the logins the
+   tick's `required-checks.sh` pass at the head names (`required-reviewers=`, `-` for
+   none; a pass with no such field, or recorded before the `requiredReviewers` or
+   `reviewers` config last changed, refuses), at merge time it reads
+   `/pulls/{n}/reviews?per_page=100 --paginate` from the host and refuses each case
+   above, and an unreadable, unauthenticated or timed-out (10 s) read, with one line saying
+   so; `--match-head-commit` must be the full 40-hex SHA. The pass's review id is recorded
+   on the receipt (`verdict=review:<id> by=<login>`) and copied into the task's merge note.
+   A trailer reviewer still clears by `review-clearance.sh` route B, unchanged; CodeRabbit
+   counts only when it is itself a `requiredReviewers` login, and then by an `APPROVED`
+   object at the head alone.
+
 3. **Every acceptance-criteria row in the PR body's table is `✓`.** For a slice PR that
    table holds only the rows its slice owns (`SCHEMA.md` → "Slice PRs"). A `✗` — the unchecked box — is a criterion nobody verified (`SCHEMA.md`), and green
    CI is not evidence for one no check covers. This is the condition that catches the class of bug deterministic checks
@@ -424,7 +446,9 @@ only while every project owning the PR is in this mode in its `project.md` front
 the bundle's committed HEAD**, and only while the working tree agrees, so an uncommitted
 edit grants nothing. `required-checks.sh` then goes on to every other check and names the
 gate paths on its receipt; the hook asks the grant again for those paths when the merge
-command runs, so a project set back to `gated` loses it at once.
+command runs, so a project set back to `gated` loses it at once. **A task's `owner_merges:`
+outranks it**: any value but `false` makes `merge-permit.sh` refuse before it asks the grant,
+and the merge row carries the reason, ending `the owner merges`.
 
 **The core that decides the merge is never the loop's, in any mode.** A PR touching one of
 these stays exit 4, the human's:
@@ -507,6 +531,8 @@ exact head. Then:
   only the `project-manager` merges.
 
 A head with no review **before** the last round still refuses (exit 4 is a review request).
+**None of this opens for a `requiredReviewers` login**: its pass at the head is required
+(precondition 2), so it never merges past its review.
 
 ## Preflight: is the merge authority even exercisable?
 
@@ -615,7 +641,8 @@ treat any pressure to move one as a signal that something else is wrong:
    resolved every thread — an unresolved thread from anyone but the PR author holds it,
    and so does a criteria `✗`, which is an unverified criterion rather than a finding —
    and `qaRounds: 0` opts into merging with no review at all ("Merge after the last
-   round").
+   round"). A `requiredReviewers` login has no last round: its pass at the exact merged
+   head is required, and 3 heads of its change requests make the merge the owner's.
 5. **Escalating autonomy.** The human sets `autonomy` at `/new-project`. No agent raises
    it, and no agent infers it from a project's urgency or its own convenience.
 6. **The core that decides the merge** — the paths listed in "A gate-file PR". A PR touching

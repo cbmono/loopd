@@ -1276,31 +1276,12 @@ fi
 # `file://` row, because it serves that same file, re-rendered, so the path would be a staler
 # copy of the row above it. When nothing serves, the `file://` row is back.
 #
-# THE `board` GATE IS READ FROM THE TRACKED FILE ONLY, and not through resolve-config.sh,
-# because `board` is deliberately NOT in the per-machine override set (SCHEMA.md →
-# "Per-machine config overrides"). `/<plugin>:init` reads the same key from the same tracked
-# file at stamp time; reading it from somewhere the stamp-time reader does not look is how
-# one key becomes two switches, and the half that disagreed would be the silent one.
-#
-# A FIXED GREP FOR `false`, NEVER A `\(true\|false\)` ALTERNATION. That alternation is a
-# GNU sed extension; BSD sed matches nothing with it and the reader then returns its
-# default forever — which is exactly how `install.sh`'s own `cfg_bool()` came to ignore
-# `board: false` once already. Only `false` is tested, because the default is on, and
-# testing the opt-OUT is the safer direction: a value this grep cannot make sense of
-# leaves the board switched on, never silently switched off.
-#
-# Not line-anchored, so a hand-written one-liner (`{ "board": false }` — the shape
-# SCHEMA.md tells a second human to write) reads the same as the pretty-printed tracked
-# file. The leading quote in `"board"` keeps the seeded `"$board"` doc string, whose prose
-# mentions both `true` and `false`, from ever being read AS the setting, and keeps
-# `"boardInstances"` out of it. NEWLINES ARE FLATTENED FIRST because grep reads one line at
-# a time and JSON does not have to put a key and its value on one; `{"board":\n false}` is
-# valid, and a line-wise reader answers "on" for it — failing OPEN by a second route.
-# Flattening cannot widen the match across members: the pattern requires `false`
-# immediately after the colon.
-board_on=1
-if tr '\n' ' ' < "$cfg" 2>/dev/null | grep -q '"board"[[:space:]]*:[[:space:]]*false'; then
-  board_on=0
+# THE BOARD SWITCH IS scripts/lib/board-switch.sh, the one reader the stamp and every tick use:
+# SNAPSHOT.json present, and no leftover `"board": false` in the TRACKED config (never a
+# per-machine override, so one switch cannot become two that disagree).
+show_board=0
+if [ -r "$bin/lib/board-switch.sh" ] && . "$bin/lib/board-switch.sh" && board_on "$root"; then
+  show_board=1
 fi
 page="$root/$AB_BOARD_DIR/board.html"
 # THE BOARD SECTION'S LABEL COLUMN, in characters, so its rows are a table rather than a
@@ -1312,7 +1293,7 @@ BOARD_LW=8
 # direction: a banner may never send a human to a port nothing is listening on.
 bsess="${self%/*}/board-session.sh"
 _started=""
-if [ "$SESSION" -eq 1 ] && [ "$board_on" -eq 1 ]; then
+if [ "$SESSION" -eq 1 ] && [ "$show_board" -eq 1 ]; then
   _started="$(bash "$bsess" start 2>/dev/null 3>&-)"
 fi
 serve_url=""
@@ -1322,7 +1303,7 @@ if [ -f "$root/$AB_BOARD_DIR/.serve" ]; then
 fi
 # WHY NOTHING SERVES, so the Run row never advises a command that cannot work.
 run_row="/${PLUGIN_NAME}:board serve for a live URL"
-if [ -z "$serve_url" ] && [ "$board_on" -eq 1 ] && bash "$bsess" enabled </dev/null 2>/dev/null; then
+if [ -z "$serve_url" ] && [ "$show_board" -eq 1 ] && bash "$bsess" enabled </dev/null 2>/dev/null; then
   if ! command -v python3 >/dev/null 2>&1; then
     run_row="no live URL: python3 is not on PATH"
   else
@@ -1341,18 +1322,18 @@ help_row="/${PLUGIN_NAME}:board --help to see the options"
 # and a broken one is the wallpaper this file exists not to print, and printing NOTHING is
 # the worst version of it — there is not even a line to be suspicious of.
 #
-#   board: true  + a local URL   -> the published page, and the served or `file://` copy under it
-#   board: true  + served        -> the served URL, and the `--help` row
-#   board: true  + page present  -> the `file://` link, and why nothing serves
-#   board: true  + page ABSENT   -> enabled but never rendered, and what renders it
-#   board: false                 -> SILENCE, whatever is on disk
+#   switch on  + a local URL     -> the published page, and the served or `file://` copy under it
+#   switch on  + served          -> the served URL, and the `--help` row
+#   switch on  + page present    -> the `file://` link, and why nothing serves
+#   switch on  + page ABSENT     -> enabled but never rendered, and what renders it
+#   switch off                   -> SILENCE, whatever is on disk
 #
 # THE THIRD ROW STAYS SILENT AND THAT IS NOT AN OVERSIGHT. The human turned the board off;
 # telling them so every session start is the "only fire what is true" rule broken in the
-# other direction, and `board: false` is not a state anybody needs reminding of. The switch
+# other direction, and the board off is not a state anybody needs reminding of. The switch
 # read above is the only thing that reaches this decision — the presence of a stale
 # `$AB_BOARD_DIR` on a disabled instance may not resurrect the section, which is what the
-# `board_on` test being FIRST and OUTERMOST says.
+# `show_board` test being FIRST and OUTERMOST says.
 #
 # WHETHER THE LINK ACTUALLY PRINTED, for §6 to point at: only the first row may be called
 # "the board above". The second row has no board to see, so the count line must route the
@@ -1381,7 +1362,7 @@ help_row="/${PLUGIN_NAME}:board --help to see the options"
 # interpreter error at every session start is worse than one that omits a row, and the
 # `file://` row below is unaffected — it reads the filesystem, not the config.
 art=""
-if [ "$board_on" -eq 1 ]; then
+if [ "$show_board" -eq 1 ]; then
   _art_leaf="$(leaf boardArtifactUrl)"
   if [ -n "$_art_leaf" ] && [ "$(leaf_source "$_art_leaf")" = "local" ]; then
     art="$(leaf_value "$_art_leaf")"
@@ -1392,7 +1373,7 @@ if [ "$board_on" -eq 1 ]; then
 fi
 
 board_shown=0
-if [ "$board_on" -eq 1 ]; then
+if [ "$show_board" -eq 1 ]; then
   echo
   if [ -n "$art" ]; then
     # THE PUBLISHED PAGE IS THE HEADLINE ROW when there is one: it is the only route that

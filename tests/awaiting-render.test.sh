@@ -595,6 +595,9 @@ ok "author text cannot read as a token, and is capped" "$(render_from_rn)/$(note
 jq 'del(.body)' "$RF/pr" > "$RF/pr.v" && mv "$RF/pr.v" "$RF/pr"
 ok "the body unreadable -> criteria: unknown, never nothing" "$(render_from_rn)/$(notes)" "0 1/  > criteria: unknown (the PR body is unreadable)"
 rbody '2 ✓ / 0 ✗' ✓
+awk '{ print } /^status:/ { print "owner_merges: true" }' "$MRT" > "$MRT.v" && mv "$MRT.v" "$MRT"
+ok "owner_merges: true -> the merge row, merge-hold.sh's reason under it" "$(render_from_rn)/$(notes)" "0 1/  > the task sets owner_merges: true, so the owner merges"
+grep -v '^owner_merges:' "$MRT" > "$MRT.v" && mv "$MRT.v" "$MRT"
 
 echo
 echo "== an open PR based on the head branch, where merging auto-deletes it, prints on the merge row =="
@@ -1072,6 +1075,15 @@ printf 'filed by --busy\n' > "$HO/$AB_HANDOFFS/$HID.by"; bash "$SH" --instance "
 ok "a --busy hand-off (its .by mark) goes straight to the owner" "$(hblock | grep -c 'idle pass')" 1
 OUTC="$(bash "$REPO/plugin/scripts/session-handoff.sh" --close "$HT" "$HID" --evidence-text 'ledger line at 2026-12-15T10:00:00Z' 2>&1)"
 ok "--close: answered as a record with no by, and the row gone" "$OUTC:$(grep -c "^  - \"[^\"]*Q1: do: finish the agent's hand-off $HID .* --- closed on evidence (main session): ledger line at" "$HT"):$(grep -c ' by [a-z]' "$HT"):$(hblock | grep -c 'idle pass')" "closed $HID Q1:1:0:0"
+
+HN="$TMP/handoff-other-clone"; inst "$HN"; : > "$HN/$AB_AWAITING"; NID=33333333-eeeeffff
+task "$HN" task-001-h "Handed" in-progress '"x"' "\"Q1: do: finish the agent's hand-off $NID — its jobs are in AWAITING.md; answer done, or with what its next round should know\""
+rm -rf "$HN/$AB_HANDOFFS"; bash "$SH" --instance "$HN" >/dev/null 2>&1
+nreap() { bash "$REPO/plugin/scripts/tick-reap.sh" --instance "$HN" --brief 2>/dev/null | grep -c '^try:'; }
+ok "a clone with no hand-off store: the row starts hidden" "$(sed -n '/^## Hidden (1)$/,$p' "$HN/$AB_AWAITING" | grep -c "untried hand-off $NID Q1 · ")" 1
+ok "…the first pass prints try: and creates the store to count it" "$(nreap):$(grep -c . "$HN/$AB_HANDOFFS/$NID.passes" 2>/dev/null):$(cat "$HN/$AB_HANDOFFS/.gitignore" 2>/dev/null)" "1:1:*"
+nreap >/dev/null
+ok "…and the second pass makes it owner-facing there too" "$(grep -c "untried hand-off $NID" "$HN/$AB_AWAITING"):$(. "$REPO/plugin/scripts/bundle-paths.sh"; . "$REPO/plugin/scripts/counts.sh"; ab_need_you "$HN")" "0:1"
 
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

@@ -311,7 +311,7 @@ setup; printf '## 🔴 Awaiting you (0)\n_None._\n' > "$TMP/inst/$AB_AWAITING"
 run_banner; HUMAN_0="$HUMAN"
 setup; printf '## 🔴 Awaiting you (1)\n* ✅ **prom** — one thing\n' > "$TMP/inst/$AB_AWAITING"
 run_banner; HUMAN_1="$HUMAN"
-setup; write_queue
+setup; write_queue; echo '{}' > "$TMP/inst/$AB_SNAPSHOT"
 run_banner; HUMAN_6="$HUMAN"
 simple_ok "zero and one are DIFFERENT text on the human's channel" \
   "$([ "$HUMAN_0" != "$HUMAN_1" ] && echo 0 || echo 1)"

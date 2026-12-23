@@ -187,6 +187,8 @@
 # it), a `fold owed <task>` line per draft with a ` --- `-answered `open_questions` entry (any
 # label; same `check`/`record` rule), a `resume owed <task>` line per answered hand-off no
 # tagged note delivered, folded or not (handoff_owed, on disk; same rule; it names step 4),
+# a `blocked stop owed <task>` line per ready or in-progress task outside a paused project whose newest
+# stop note is the sweep's `blocked stop` of its `session:` (blocked_owed; same rule; it names step 4),
 # a `transport close owed <task>` line per open hand-off whose stored `filed job` lines are
 # all the CLI's transport error (close_open; same rule; step 4's --evidence closes it),
 # an `answered close owed <task>` line when they ask only for a `Q<n>` answered since
@@ -679,8 +681,8 @@ owes4() { # <the walk's pr, wait-expired, session and due lines>; stdin `<status
       else
         [ "$n" = "$(sline "$rec" "$sid")" ] || return 0
         case "$n" in "session $sid blocked"|"session $sid blocked "*) return 0 ;; esac
-        o="$(grep -oE '(stalled stop|prompt stall stop|woke|resumed) [0-9a-f-]{8,}' "$inst/$t" 2>/dev/null | tail -n1)"
-        case "$o" in "stalled stop "*|"prompt stall stop "*) return 0 ;; ?*) case "${o##* }" in "$sid"*) return 0 ;; esac
+        o="$(grep -oE '(stalled stop|prompt stall stop|blocked stop|woke|resumed) [0-9a-f-]{8,}' "$inst/$t" 2>/dev/null | tail -n1)"
+        case "$o" in "stalled stop "*|"prompt stall stop "*|"blocked stop "*) return 0 ;; ?*) case "${o##* }" in "$sid"*) return 0 ;; esac
                                                         case "$sid" in "${o##* }"*) return 0 ;; esac ;; esac
       fi
       [ "$(keyed due "$now" "$sid")" = "$(keyed due "$rec" "$sid")" ] || return 0
@@ -699,6 +701,11 @@ owes4() { # <the walk's pr, wait-expired, session and due lines>; stdin `<status
     done
   done <<<"$lv"
   return 1
+}
+stacked_owed() { # -> 0 when a dependency `dispatchable-ready.sh --wanted` names has no stacked.sh line under an hour
+  local w; w="$(bash "$DREADY" --instance "$inst" --wanted 2>/dev/null)" && [ -n "$w" ] || return 1
+  { cat "$inst/$AB_TICK_COST/stackable" 2>/dev/null; printf '\n--\n'; printf '%s\n' "$w"; } | awk -v now="$(date +%s)" '
+    $0 == "--" { d = 1; next } !d { if (now - $NF <= 3600) seen[$2] = 1; next } NF == 3 && !($3 in seen) { o = 1 } END { exit !o }'
 }
 SESS="$(dirname "${BASH_SOURCE[0]}")/agent-sessions.sh"
 SHIM="$(dirname "${BASH_SOURCE[0]}")/core-shim.sh"
@@ -748,6 +755,16 @@ PY
 unknown_open() { # <task> <session> -> 0 an unanswered `do: session unknown` entry (park-session.sh) names that session
   grep -qF "do: session unknown ${2:0:8}" "$1" 2>/dev/null \
     && bash "$FOLD" --list "$1" open_questions 2>/dev/null | grep -vF ' --- ' | grep -qF "do: session unknown ${2:0:8}"
+}
+blocked_owed() { # <task> <status> -> 0 a ready or in-progress task whose newest stop, woke, resumed or fresh round note is a `blocked stop` of its `session:`
+  local o sid
+  case "$2" in ready|in-progress) grep -qF ' blocked stop ' "$1" || return 1 ;; *) return 1 ;; esac
+  sid="$(fmfirst "$1" session | sed 's/#.*$//' | tr -d "\"' \r")"; [ -n "$sid" ] || return 1
+  o="$(grep -oE '(stalled stop|prompt stall stop|blocked stop|woke|resumed|fresh round (for|not spawned for)) [0-9a-f-]{8,}' "$1" | tail -n1)"
+  case "$o" in "blocked stop "*) ;; *) return 1 ;; esac
+  case "${o##* }" in "$sid"*) return 0 ;; esac
+  case "$sid" in "${o##* }"*) return 0 ;; esac
+  return 1
 }
 handoff_owed() { # <task> -> 0 owed · 1 not; a list the parser cannot read is owed
   local sid open ans
@@ -1118,6 +1135,9 @@ fingerprint() { # <probe|digest>
       if [ "$cmd" != record ] && grep -qF 'needs handed off' "$f" && co="$(close_open "$f")"; then
         printf '%s close owed %s\n' "$co" "${f#"$inst"/}"; step4=1
       fi
+      if [ "$cmd" != record ] && blocked_owed "$f" "$st" && ! paused_now; then
+        printf 'blocked stop owed %s\n' "${f#"$inst"/}"; step4=1
+      fi
       case "$st" in in-progress|in-review|blocked)
         sid="$(fmfirst "$f" session | sed 's/#.*$//' | tr -d "\"' \r")"
         [ "$tov" = covered ] && sid=""
@@ -1301,11 +1321,12 @@ $prs"
 
   if [ "$mode" = digest ]; then
     if [ "$nready" = 1 ]; then
-      r="$(bash "$DREADY" --instance "$inst" --first 2>"$PERR")" \
+      r="$(bash "$DREADY" --instance "$inst" --first --stacked 2>"$PERR")" \
         || { cause "dispatchable-ready.sh could not read the tasks: $(head -n1 "$PERR")"; return 1; }
       [ -n "$r" ] && step3=1
     fi
     owes4 "$prout$wout$sess"$'\n'"$qout"$'\n'"$dues" <<<"$live" && step4=1
+    [ "${step4:-0}" = 1 ] || { stacked_owed && step4=1; }
   fi
 
   # Emitted from INSIDE the walk: the caller reads this function through a command
@@ -1405,8 +1426,8 @@ EOF
 $(printf '%s\n' "$FP" | sed -nE 's/^task (.*) (ready|in-progress|in-review)$/\1/p')
 EOF
   grep -q '^task .* ready$' <<<"$FP" || return 0
-  p="$(bash "$DREADY" --instance "$inst" --first 2>/dev/null)" || fail2 "dispatchable-ready.sh could not read the tasks"
-  [ -n "$p" ] || return 0
+  p="$(bash "$DREADY" --instance "$inst" --first --stacked 2>/dev/null)" || fail2 "dispatchable-ready.sh could not read the tasks"
+  p="${p%% *}"; [ -n "$p" ] || return 0
   crc=0; cap="$(bash "$MAXA" --instance "$inst" 2>/dev/null)" || crc=$?
   [ "$crc" = 1 ] && cap=4
   n="$(bash "$SESS" in-flight "$inst" 2>/dev/null)" || n=""
@@ -1564,6 +1585,12 @@ case "$cmd" in
     if [ -n "$rs" ]; then
       n="$(printf '%s\n' "$rs" | wc -l | tr -d ' ')"
       echo "DELTA: resume owed $(head -n1 <<<"$rs")$([ "$n" -gt 1 ] && echo " (+$((n - 1)) more)") — an answered hand-off; step 4 owes its round."
+      exit 1
+    fi
+    bo="$(printf '%s\n' "$FP" | sed -n 's/^blocked stop owed //p')"
+    if [ -n "$bo" ]; then
+      n="$(printf '%s\n' "$bo" | wc -l | tr -d ' ')"
+      echo "DELTA: blocked stop owed $(head -n1 <<<"$bo")$([ "$n" -gt 1 ] && echo " (+$((n - 1)) more)") — the sweep stopped a blocked session; step 4 owes its resume or fresh round."
       exit 1
     fi
     tc="$(printf '%s\n' "$FP" | sed -n 's/^transport close owed //p')"

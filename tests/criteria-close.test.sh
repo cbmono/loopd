@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # criteria-close.test.sh — plugin/scripts/criteria-close.sh and the core's criteria-owners on a fixture
 # bundle, `gh` stubbed: no interpreter or the flag off prints done, a resolver exit other than 3 is
-# recorded; a verb exception holds; the incident files four drafts once; an existing owner, an ownerless
-# ✗ and two bodies that tick each other print done; no criteria table writes one do entry, once, and its
-# answer releases it; a failing add-task.sh or nine missing owners print in-review; a slice with no PR
-# files one do entry. Section 0 runs anywhere; the rest needs a Python 3.15 (loopd-python): a named skip
-# locally, a failure in CI.
+# recorded; a verb exception holds; the incident files four drafts once; an existing owner and two bodies
+# that tick each other print done; an ownerless ✗ or no criteria table writes one do entry, once, and its
+# answer releases it (an ownerless one per merged PR set); a failing add-task.sh or nine missing owners
+# print in-review; a slice with no PR files one do entry. Section 0 runs anywhere; the rest needs a
+# Python 3.15 (loopd-python): a named skip locally, a failure in CI.
 # Exit: 0 all pass · 1 one failed · 2 no fixture. Reasoning: loopd-core/task-034, task-037.
 set -uo pipefail
 
@@ -61,7 +61,8 @@ close() { out="$(bash "$S/criteria-close.sh" "$P/task-034-route-table.md" 2>"$TM
 drafts() { ls "$P" | grep -cv '^task-034-'; }
 
 q1() { bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -c "^Q1: do: check the ✗ criteria"; }
-answer() { bash "$S/fold-answers.sh" --answer-only "$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep '^Q1: do:')" done "$P/task-034-route-table.md" >/dev/null; }
+answer() { bash "$S/fold-answers.sh" --answer-only "$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep "^${1:-Q1}: do:")" done "$P/task-034-route-table.md" >/dev/null; }
+openq() { bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -vF ' --- ' | grep -c "$1"; }
 flag() { jq --arg m "$1" '.core = {"criteria-owners": $m}' "$B/instance.config.json" > "$TMP/cfg" && mv "$TMP/cfg" "$B/instance.config.json"; }
 C="$TMP/scripts"; mkdir -p "$C"; ln -s "$REPO/plugin/core" "$TMP/core"
 for f in "$S"/*; do case "${f##*/}" in loopd-python|criteria-close.sh) ;; *) ln -s "$f" "$C/" ;; esac; done
@@ -149,13 +150,59 @@ pr 1 MERGED "## C (1 ✓ / 1 ✗ — task-040 owns it)"$'\n\n'"$ROWS| 1 | the a 
 close; ok "an existing task owner prints done, files nothing" "$out|$(drafts)" "done|1"
 pr 1 MERGED "## C (1 ✓ / 1 ✗ — flaky upstream)"$'\n\n'"$ROWS| 1 | the a row | ✓ | x.sh 1/0 |"$'\n'"| 2 | the b row | ✗ | flaky |"$'\n'
 py="$("$S/loopd-python")"
-ok "an ownerless ✗ prints accepted, exit 0" "$("$py" -I "$REPO/plugin/core" --instance "$B" criteria-owners "$P/task-034-route-table.md"; echo "rc=$?")" \
-  "$(printf 'accepted\t-\tthe b row\nrc=0')"
-close; ok "an ownerless ✗ prints done, files nothing" "$out|$(drafts)" "done|1"
+ok "an ownerless ✗ prints ownerless with the merged PR set, exit 0" "$("$py" -I "$REPO/plugin/core" --instance "$B" criteria-owners "$P/task-034-route-table.md"; echo "rc=$?")" \
+  "$(printf 'ownerless\t%s/1\tthe b row\nrc=0' "$URL")"
+close; ok "an ownerless ✗ prints in-review, files no draft" "$out|$rc|$(drafts)" "in-review|0|1"
 closing "$URL/1" "$URL/2"
 pr 1 MERGED "## C (1 ✓ / 1 ✗ — #2 owns b)"$'\n\n'"$ROWS| 1 | the a row | ✓ | x 1/0 |"$'\n'"| 2 | the b row | ✗ | #2 |"$'\n'
 pr 2 MERGED "## C (1 ✓ / 1 ✗ — #1 owns a)"$'\n\n'"$ROWS| 1 | the a row | ✗ | #1 |"$'\n'"| 2 | the b row | ✓ | y 1/0 |"$'\n'
 close; ok "two bodies that tick each other print done" "$out|$(drafts)" "done|1"
+
+echo "== 2b. an ownerless ✗ holds in-review until its do entry is answered (D1, D2, D6-D9) =="
+C1="| 2 | the b row | ✗ | flaky |"
+bundle; pr 1 MERGED "## C (1 ✓ / 1 ✗ — flaky upstream)"$'\n\n'"$ROWS| 1 | the a row | ✓ | x.sh 1/0 |"$'\n'"$C1"$'\n'
+close
+ok "one merged PR, one ownerless ✗: in-review" "$out|$rc|$(drafts)" "in-review|0|0"
+ok "…one do entry with the check-the-✗-criteria prefix, naming the row" \
+  "$(openq "^Q1: do: check the ✗ criteria of $URL/1: 1 name no owner (the b row); answer done to accept them, or set status: ready by hand")" 1
+ok "…its block and the merged-set Notes line" "$(grep -cE "^### Q1$|· criteria ownerless · $URL/1 · Q1$" "$P/task-034-route-table.md")" 2
+close
+ok "a second run, unanswered: in-review, no second entry" "$out|$(openq 'do: check')|$(grep -c '^### Q' "$P/task-034-route-table.md")" "in-review|1|1"
+answer; close
+ok "answered done: done, no second entry, one stderr line" \
+  "$out|$rc|$(grep -c '^### Q' "$P/task-034-route-table.md")|$(grep -c 'ownerless ✗ rows of .* were accepted' "$TMP/err")" "done|0|1|1"
+awk -v u="  - $URL/2" '{ print } $0 == "  - '"$URL"'/1" { print u }' "$P/task-034-route-table.md" > "$TMP/t" && mv "$TMP/t" "$P/task-034-route-table.md"
+pr 2 MERGED "## C (1 ✓ / 1 ✗ — later)"$'\n\n'"$ROWS| 1 | the a row | ✓ | x.sh 1/0 |"$'\n'"| 2 | the c row | ✗ | later |"$'\n'
+close
+ok "a second merged PR with a new ownerless ✗: in-review, a new entry for the new set" \
+  "$out|$(openq "^Q2: do: check the ✗ criteria of $URL/1 $URL/2: 2 name no owner (the b row; the c row)")" "in-review|1"
+answer Q2; close
+ok "…answered done: done" "$out|$rc" "done|0"
+bundle; pr 1 MERGED "## C (1 ✓ / 2 ✗ — see rows)"$'\n\n'"$ROWS| 1 | the a row | ✓ | x.sh 1/0 |"$'\n'"| 2 | the b row | ✗ | slice 2 owns it |"$'\n'"| 3 | the c row | ✗ | flaky |"$'\n'
+close
+ok "mixed body, one ownerless and one missing owner: in-review, no draft yet" \
+  "$out|$(drafts)|$(openq '^Q1: do: check the ✗ criteria .*: 1 name no owner (the c row)')" "in-review|0|1"
+answer; close
+ok "…answered done: the missing owner's draft is filed, then done" \
+  "$out|$(drafts)|$(grep -h '^title:' "$P"/task-035-*.md | sed 's/^title: "//; s/:.*//')" "done|1|Slice 2 of task-034"
+bundle; pr 1 MERGED "## C (0 ✓ / 4 ✗ — later)"$'\n\n'"$ROWS| 1 | the x --- y row | ✗ | later |"$'\n'"| 2 | the d row | ✗ | later |"$'\n'"| 3 | the e row | ✗ | later |"$'\n'"| 4 | the f row | ✗ | later |"$'\n'
+close
+ok "a row carrying the answer separator: the entry stays open, the count and three rows named" \
+  "$out|$(openq "^Q1: do: check the ✗ criteria of $URL/1: 4 name no owner (the x - y row; the d row; the e row; …); answer done")" "in-review|1"
+LONG="x$(printf 'ä%.0s' $(seq 250))"
+bundle; pr 1 MERGED "## C (0 ✓ / 1 ✗ — later)"$'\n\n'"$ROWS| 1 | $LONG | ✗ | later |"$'\n'
+out="$(LC_ALL=C bash "$S/criteria-close.sh" "$P/task-034-route-table.md" 2>"$TMP/err")"; rc=$?
+ok "a long non-ASCII row under a byte-wise locale: its do entry is filed whole" \
+  "$out|$rc|$(openq "^Q1: do: check the ✗ criteria of $URL/1: 1 name no owner (x$(printf 'ä%.0s' $(seq 196))\.\.\.)")" "in-review|0|1"
+bundle; pr 1 MERGED "## C (1 ✓ / 1 ✗ — see rows)"$'\n\n'"$ROWS| 1 | the a row | ✓ | x.sh 1/0 |"$'\n'"| 2 | the b row | ✗ | PR 2 |"$'\n'
+close
+ok "a ✗ row saying 'PR 2' is read as repo PR #2, a missing owner: its draft, then done (D5)" \
+  "$out|$(drafts)|$(openq 'do: check')|$(grep -h '^title:' "$P"/task-035-*.md | sed 's/^title: "//; s/:.*//')" "done|1|0|#2 of task-034"
+bundle; for n in 2 3 4 5; do other "task-04$n-s$n" "Slice $n of task-034"; done
+pr 1 MERGED "$(cat "$REPO/tests/fixtures/pr-body/loopd-slices-incident.md")"
+close; ok "every ✗ row names an existing slice: done, nothing filed" "$out|$(drafts)|$(openq 'do: check')" "done|4|0"
+bundle; pr 1 MERGED "## C (1 ✓ / 0 ✗)"$'\n\n'"$ROWS| 1 | the a row | ✓ | x.sh 1/0 |"$'\n'
+close; ok "every row ✓: done, nothing filed" "$out|$(drafts)|$(openq 'do: check')" "done|0|0"
 
 echo "== 3. no criteria table: one do entry, written once =="
 bundle; pr 1 MERGED $'Just a description.\n'

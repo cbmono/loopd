@@ -38,7 +38,7 @@ cat > "$TMP/bin/gh" <<'STUB'
 #!/usr/bin/env bash
 printf '%s\n' "$*" >> "$TMP/gh.calls"
 [ "${GHDIFF:-ok}" = fail ] && exit 1
-[ "${GHDIFF:-ok}" = hang ] && exec sleep 30
+[ "${GHDIFF:-ok}" = hang ] && { trap '' ALRM TERM; while :; do sleep 1; done; }
 printf 'docs/a.md\nplugin/data/verbs.tsv\n'
 STUB
 chmod +x "$TMP/bin/gh"; export TMP PATH="$TMP/bin:$PATH"
@@ -52,7 +52,7 @@ printf '{"criticalClasses":{"personal-data":["docs/*.md"],"spend":["plugin/data/
 ok "config adds a class for a non-gate path and for a non-critical gate path" "$(cls):$(calls)" "personal-data,spend:1"
 ok "an unread diff: unknown, never -" "$(GHDIFF=fail cls)" "spend,unknown"
 s=$SECONDS; r="$(GHDIFF=hang cls)"
-ok "a hung diff read is cut at 10 s and reads unknown" "$r:$([ $((SECONDS - s)) -le 15 ] && echo bounded)" "spend,unknown:bounded"
+ok "a hung diff read that ignores SIGALRM and SIGTERM is killed at 10 s and reads unknown" "$r:$([ $((SECONDS - s)) -le 15 ] && echo bounded)" "spend,unknown:bounded"
 printf '{"criticalClasses":{"-":["plugin/scripts/qa-dispatch.sh"]}}\n' > "$B/instance.config.json"
 bash "$SC/clearance-receipt.sh" record required-checks.sh --gate-files plugin/scripts/qa-dispatch.sh --bundle "$B" --repo o/r --pr 8 --head "$H"
 ok "config cannot remove a class: a - key is ignored" "$(bash "$CC" --bundle "$B" --repo o/r --pr 8 --head "$H")" spend
