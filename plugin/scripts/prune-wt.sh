@@ -186,9 +186,29 @@ $recs
 EOF
   st="$(git -C "$wt" status --porcelain 2>/dev/null)" || { WHY="git status fails in it"; return 1; }
   [ -z "$st" ] || { WHY="it has uncommitted or untracked files"; return 1; }
-  [ "$(git -C "$wt" rev-list --count HEAD --not --remotes 2>/dev/null)" = 0 ] \
-    || { WHY="it has commits no remote holds"; return 1; }
-  local ignored entry keepers=""
+  if [ "$(git -C "$wt" rev-list --count HEAD --not --remotes 2>/dev/null)" != 0 ]; then
+    merged_pr "$wt" || { WHY="it has commits no remote holds"; return 1; }
+    local url=$URL
+    check_contents "$wt" || { WHY="PR $url merged it and no remote holds its commits, but $WHY"; return 1; }
+    WHY="PR $url merged it and no remote holds its commits; to remove it: $(printf 'git -C %q worktree remove %q' "$REPO" "$wt")"
+    return 1
+  fi
+  check_contents "$wt"
+}
+
+merged_pr() { # <worktree> — sets URL to the merged PR of BRANCH whose head is the worktree's HEAD
+  local head sha url
+  URL=""
+  command -v gh >/dev/null 2>&1 || return 1
+  head="$(git -C "$1" rev-parse HEAD 2>/dev/null)" || return 1
+  while read -r sha url; do [ "$sha" = "$head" ] && URL=$url; done <<EOF
+$(cd "$REPO" && gh pr list --head "$BRANCH" --state merged --json url,headRefOid --jq '.[] | .headRefOid + " " + .url' 2>/dev/null)
+EOF
+  [ -n "$URL" ]
+}
+
+check_contents() { # <worktree> — sets WHY and returns 1 on a non-cache ignored file or a live process
+  local wt=$1 ignored entry keepers=""
   ignored="$(git -C "$wt" ls-files -o -i --exclude-standard --directory 2>/dev/null)" \
     || { WHY="its ignored content cannot be listed"; return 1; }
   while IFS= read -r entry; do
