@@ -70,13 +70,13 @@ mkrepo() { # <name>
   git init -q --bare -b main "$o"; git -C "$r" remote add origin "$o"
   git -C "$r" push -q -u origin main; git -C "$r" remote set-head origin -a >/dev/null
 }
-wt() { # <repo> <name> <pr-state> — a finished dispatch: own commit, pushed, clean
-  local p="$WTROOT/$2"
-  git -C "$REPOS/$1" worktree add -q "$p" -b "$2" origin/main >/dev/null 2>&1
+wt() { # <repo> <name> <pr-state> [<branch>, default <name>] — a finished dispatch: own commit, pushed, clean
+  local p="$WTROOT/$2" b="${4:-$2}"
+  git -C "$REPOS/$1" worktree add -q "$p" -b "$b" origin/main >/dev/null 2>&1
   git -C "$p" config user.email fixture@example.com; git -C "$p" config user.name Fixture
   printf 'work\n' > "$p/feature.txt"; git -C "$p" add feature.txt; git -C "$p" commit -qm "$2"
-  git -C "$p" push -q -u origin "$2" 2>/dev/null
-  printf '%s %s\n' "$2" "$3" >> "$FIXTURES"
+  git -C "$p" push -q -u origin "$b" 2>/dev/null
+  printf '%s %s\n' "$b" "$3" >> "$FIXTURES"
 }
 live() { # <name> — a process whose cwd is the worktree, bounded at the child
   ( cd "$WTROOT/$1" && exec sleep 120 ) >/dev/null 2>&1 & PIDS="$PIDS $!"
@@ -246,6 +246,27 @@ record task-001-tw done "$WTROOT/a-tw" ""; record task-002-tb done "" a-tb
 run "$PRUNER" --yes
 ok "the record was the reason: once both tasks are done, a-tw and a-tb are removed" "$(there a-tw)$(there a-tb)" nono
 
+echo "== a record names its worktree by the hook's fallback, by ~, or through a symlink =="
+wt alpha task-007 MERGED fb-path; wt alpha a-fbb MERGED task-008; wt alpha a-th MERGED; wt alpha a-tl MERGED; sleep 1
+ln -s "$WTROOT" "$TMP/wt-link"
+fallback_records() { # <status>
+  record task-007-fb "$1" "" ""; record task-008-fbb "$1" "" ""
+  record task-009-th "$1" "~/wt/a-th" unrelated-9; record task-010-tl "$1" "$TMP/wt-link/a-tl/" unrelated-10
+}
+fallback_records in-progress
+HOME="$TMP" run "$PRUNER" --yes
+ok "no worktree:/branch: — <worktreeRoot>/<task-id> (task-007, on another branch) is spared" \
+   "$(there task-007):$(grep -c "^skip: $WTROOT/task-007 — task projects/p1/tasks/task-007-fb.md is in-progress" <<<"$OUT" | tr -d ' ')" "yes:1"
+ok "no worktree:/branch: — a worktree on branch <task-id> (task-008, another path) is spared" \
+   "$(there a-fbb):$(grep -c "^skip: $WTROOT/a-fbb — task projects/p1/tasks/task-008-fbb.md" <<<"$OUT" | tr -d ' ')" "yes:1"
+ok "worktree: ~/wt/a-th (HOME holds wt/) is spared" \
+   "$(there a-th):$(grep -c "^skip: $WTROOT/a-th — task projects/p1/tasks/task-009-th.md" <<<"$OUT" | tr -d ' ')" "yes:1"
+ok "worktree: through a symlinked root, trailing slash (a-tl) is spared" \
+   "$(there a-tl):$(grep -c "^skip: $WTROOT/a-tl — task projects/p1/tasks/task-010-tl.md" <<<"$OUT" | tr -d ' ')" "yes:1"
+fallback_records done
+HOME="$TMP" run "$PRUNER" --yes
+ok "the records were the reason: once done, all four are removed" "$(there task-007)$(there a-fbb)$(there a-th)$(there a-tl)" nononono
+
 echo "== task records that cannot be read are a skip, never a removal (D4) =="
 wt alpha a-tu MERGED; sleep 1
 if [ "$(id -u)" -eq 0 ]; then
@@ -271,6 +292,17 @@ ok "with a task's frontmatter never closed, a-tu is spared and the run exits 1" 
 run "$PRUNER" --yes
 ok "with a task file empty, a-tu is spared and the run exits 1" "$(there a-tu):$RC" "yes:1"
 rm -f "$TASKS/task-006-open.md"
+ln -s "$TMP/nowhere.md" "$TASKS/task-000-dangling.md"
+run "$PRUNER" --yes
+ok "with a dangling task-file link sorted first, a-tu is spared and the run exits 1" \
+   "$(there a-tu):$RC:$(grep -c "^skip: $WTROOT/a-tu — the task records cannot be read" <<<"$OUT" | tr -d ' ')" "yes:1:1"
+rm -f "$TASKS/task-000-dangling.md"; mkdir -p "$INSTANCE/projects/p3"; ln -s "$TMP/nowhere" "$INSTANCE/projects/p3/tasks"
+run "$PRUNER" --yes
+ok "with a dangling tasks/ link, a-tu is spared and the run exits 1" "$(there a-tu):$RC" "yes:1"
+rm -f "$INSTANCE/projects/p3/tasks"; ln -s "$TMP/nowhere" "$INSTANCE/projects/p4"
+run "$PRUNER" --yes
+ok "with a dangling project link, a-tu is spared and the run exits 1" "$(there a-tu):$RC" "yes:1"
+rm -f "$INSTANCE/projects/p4"
 run "$PRUNER" --yes
 ok "once every record reads, a-tu is removed and the run exits 0" "$(there a-tu):$RC" "no:0"
 
