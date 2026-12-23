@@ -275,20 +275,20 @@ run "$PRUNER" --yes
 ok "once every record reads, a-tu is removed and the run exits 0" "$(there a-tu):$RC" "no:0"
 
 echo "== an app running from a worktree keeps it, by argv or by executable alone =="
-app() { # <name> — a built .app under the ignored build/, its executable a copy of sleep
+app() { # <name> — a built .app under the ignored build/, its executable a copy of bash (a multi-call sleep reads argv0)
   local m="$WTROOT/$1/build/Fixture.app/Contents/MacOS"
-  mkdir -p "$m"; cp "$(command -v sleep)" "$m/Fixture"
+  mkdir -p "$m"; cp "$BASH" "$m/Fixture"
   ! command -v codesign >/dev/null 2>&1 || codesign -s - -f "$m/Fixture" >/dev/null 2>&1
   printf '%s\n' "$m/Fixture"
 }
 printf 'build/\n' >> "$(git -C "$REPOS/alpha" rev-parse --path-format=absolute --git-common-dir)/info/exclude"
 wt alpha a-app MERGED; wt alpha a-app0 MERGED
 X="$(app a-app)"; X0="$(app a-app0)"
-( cd / && exec "$X" 120 ) >/dev/null 2>&1 & PIDS="$PIDS $!"
-( cd / && exec -a fixture-app "$X0" 120 ) >/dev/null 2>&1 & PIDS="$PIDS $!"
+( cd / && exec "$X" -c 'while :; do sleep 1; done' ) >/dev/null 2>&1 & PIDS="$PIDS $!"
+( cd / && exec -a fixture-app "$X0" -c 'while :; do sleep 1; done' ) >/dev/null 2>&1 & PIDS="$PIDS $!"
 sleep 1
 ok "fixture: the renamed one's command line does not name its worktree" \
-   "$(ps -axo command= | grep -c "^fixture-app 120" | tr -d ' '):$(ps -axo command= | grep -c "a-app[0]/" | tr -d ' ')" "1:0"
+   "$(ps -axo command= | grep -c "^fixture-app -c" | tr -d ' '):$(ps -axo command= | grep -c "a-app[0]/" | tr -d ' ')" "1:0"
 run "$BIN/blind-pruner.sh" --yes
 ok "a-app (its .app started by full path, cwd elsewhere) is spared" \
    "$(there a-app):$(grep -c "^skip: $WTROOT/a-app — a live process is running in it now" <<<"$OUT" | tr -d ' ')" "yes:1"
