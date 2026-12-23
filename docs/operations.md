@@ -418,18 +418,33 @@ worktrees. **Do not reintroduce a delete there, not even behind a flag** — the
 forbidden because that script SCANS and INFERS. `reclaim-worktree.sh` never scans, which is
 why it is a different object and not that flag. The accepted cost is that a worktree no
 task record names still grows the root, and draining those is a periodic human job.
-**`/loopd:prune-wt` drains the `REMOVABLE` set when you decide to** — run it when the tick
+**`/loopd:prune-wt` drains the `REMOVABLE` set when you decide to** — and a `KEEP (unmerged)` or `KEEP (pr open)` worktree whose branch `gh` answers has no PR at all, tagged `— no PR, every commit on a remote` in the preview — run it when the tick
 or a closeout reports finished worktrees piling up, instead of pasting the printed commands
-into a shell. Only a human can start it (`disable-model-invocation: true`). It previews, asks
-once, then runs `prune-wt.sh --yes`, which re-runs the pruner and re-checks every
-`REMOVABLE` path at removal time with `reclaim-worktree.sh`'s guards, removes what passes
+into a shell. Only a human can start it (`disable-model-invocation: true`). It covers every
+bundle at `$HOME/workspace/*/_loopd-*` or `_ai-bridge-*`, plus the bundle it is started in
+(`prune-wt.sh --all-bundles`; any other bundle is reached by `--bundle <dir>`), each run alone in its own
+directory against its own task records and tick lock. A bundle whose `reposRoot`, `worktreeRoot`
+or `<reposRoot>/_wt` equals or nests in another discovered bundle's is named on an `overlap:` line
+and refused under `--yes`, because its guards cannot see the other bundle's in-flight tasks; the
+other bundles proceed. A discovered bundle whose `reposRoot` cannot be read (its repos not cloned
+here, or its local override missing) refuses **every** bundle under `--yes`, since an overlap with
+it cannot be ruled out: fix or move that bundle's config, then run again. It previews, asks
+once, then runs `prune-wt.sh --all-bundles --yes`, which re-runs the pruner and re-checks every
+candidate at removal time with `reclaim-worktree.sh`'s guards, removes what passes
 without a forced-removal flag, and runs `git worktree prune` once per repo it removed from.
 It **refuses** — removes nothing, exit 1 — while a tick holds the dispatch lock; when `ps`
-cannot list processes it spares every path and exits 1, as reclaim's G13 does; and it
-**skips**, leaving the path for you to inspect: any `KEEP`, `RECLAIMABLE`, `STALE` or
-`UNREGISTERED` worktree; a live process in the tree (from the report, or found at removal
+cannot list processes, or a task record under `projects/*/tasks/` cannot be read, it spares
+every path and exits 1, as reclaim's G13 does; and it **skips**, leaving the path for you to
+inspect: an open PR, or a PR state `gh` cannot read, for a `KEEP (unmerged)` or `KEEP (pr open)` worktree; any other `KEEP`, `RECLAIMABLE`, `STALE` or `UNREGISTERED` worktree; one a task not `done`
+or `cancelled` names by `worktree:` or `branch:` (with neither, `<worktreeRoot>/<task-id>` or
+branch `<task-id>`), however clean and pushed; a live process whose cwd, executable, mapped
+file or command line is in the tree (from the report, or found at removal
 time); an ignored file that is not a known cache, such as a `.env`, which plain
-`git worktree remove` deletes with rc=0; uncommitted, untracked or unpushed work; a
+`git worktree remove` deletes with rc=0; uncommitted, untracked or unpushed work (unpushed
+commits whose branch's merged PR has the worktree's HEAD as its head — a squash merge that
+deleted the branch — are reported with that PR's URL and, when no other guard objects (a
+running container or an unreadable Docker listing included), the `git worktree remove` to
+paste, chained to `prune-docker.sh --yes` when Docker resources from it exist); a
 `git worktree lock`; a detached HEAD; a running container from it (Docker runs in a VM the
 process check cannot see). Branches are never deleted. Each removed worktree's Docker
 resources go with it through `prune-docker.sh`: containers whose compose `working_dir` label
@@ -483,7 +498,7 @@ a URL that does not change between runs
 the machine. No model is in the render path.
 
 Each `/loopd:dispatch` tick refreshes the snapshot at the end of the tick, so on a looping
-instance you never run the writer by hand — and unless `board` is `false`, the same tick
+instance you never run the writer by hand — and while the board is on, the same tick
 re-renders the local page and reports its path ([below](#rendering-it-from-each-tick)).
 
 ### The board server is retired
@@ -550,16 +565,24 @@ Details worth knowing before you pick one:
 7. **`--once` renders and exits**, which is the way to get a local standalone page
    without keeping anything running.
 
-**On by default, off by `board: false`.** (Changed 2026-08-23: it used to be opt-in by presence, with `rm` permanent. That inverted the common case — every instance stamped before the board existed silently stayed off it, and three of three real instances were in that state. The decision now lives in `board` in `instance.config.json`, where it is visible and survives a re-stamp. A `rm` still drops an instance off immediately, but the next stamp restores it unless config says otherwise. A snapshot is a LOCAL gitignored file — having one does not publish anything.)
+**On by default, off by deleting `SNAPSHOT.json`.** Its presence is the one switch, read
+through `plugin/scripts/lib/board-switch.sh` by the stamp, the tick, metrics, the session
+hook and the banner, and by its twin in the pane. A snapshot is a LOCAL gitignored file —
+having one does not publish anything.
 
-**Who creates the file, and who does not.** `/loopd:init` creates `SNAPSHOT.json` on
-**any** stamp where it is missing and `board` is not `false` — not the first stamp only,
-which is how `AWAITING.md` works and is the thing this paragraph used to say. The writer
-rewrites it just when it already exists and never creates it; `build-board.sh` leaves a
-snapshot-less instance off the page entirely, with no placeholder. So `rm SNAPSHOT.json`
-takes that instance off the board **until the next stamp**, and `board: false` is what
-keeps it off across stamps. An instance stamped **before** the board existed comes back on
-at its next stamp, with no `touch` needed.
+**Who creates the file, and who does not.** `/loopd:init` creates `SNAPSHOT.json` on a
+clone's **first** stamp only, keyed on the gitignored per-clone marker
+`.loopd/.clone-stamped` that every stamp writes — so a fresh clone comes up on, and a clone
+switched off stays off. The writer rewrites it just when it already exists and never
+creates it; `build-board.sh` leaves a snapshot-less instance off the page entirely, with no
+placeholder. So `rm SNAPSHOT.json` takes that instance off for good, and `touch` turns it
+back on. A clone stamped before the marker existed counts as fresh once.
+
+**A leftover `board: false`** is still honoured as off. The next stamp (`/loopd:update` or
+`/loopd:init`) converts it: it deletes `SNAPSHOT.json`, prints one line naming the deletion
+and the undo (delete the key, `touch` the file), and keeps the tracked key, so a second
+clone that pulls the config stays off too. Until then the pane draws its Projects view and
+only its metrics are off; after it, the whole pane is off.
 
 **Which instances appear is explicit, never a glob.**
 
@@ -786,7 +809,7 @@ queue controls: it has no token. `tests/web-queue.test.sh` holds it.
 | `PRUNE_ACTIVE_MINUTES` | env | the recursive mtime veto in the worktree report |
 | `worktreeRoot` | `instance.config.json` | **`<reposRoot>/_wt`** |
 | `boardInstances` | `instance.config.json` | just this instance |
-| `board` | `instance.config.json` (tracked; read by `/loopd:init` **and** by each tick) | **on** — `SNAPSHOT.json` is seeded, each tick renders `.loopd/.board-live/board.html`; nothing is committed |
+| `board` | `instance.config.json` (tracked; a leftover — the switch is `SNAPSHOT.json`'s presence, read by `/loopd:init` **and** by each tick) | **on** — a clone's first stamp seeds `SNAPSHOT.json`, each tick renders `.loopd/.board-live/board.html`, rendered by each tick; nothing is committed. `false` is off until a stamp deletes the file; `true` does nothing |
 | `codegraphSkip` | `instance.config.json` | index every product repo |
 
 One hard rule holds regardless of `maxAgentsInFlight`: never two package installs against
@@ -1076,8 +1099,8 @@ and ends the pass on it.
   `boardInstances` absent or empty ⇒ just this instance.
 - **The board page is re-rendered by the tick to a local file** with
   `build-board.sh --standalone`, which resolves `AB_BOARD_DIR` itself (today
-  `.loopd/.board-live/board.html`), so never pass `--out`. `board: false` ⇒ no render and no
-  mention. **No tick commits a board page**: the tracked `/board.html` made the path
+  `.loopd/.board-live/board.html`), so never pass `--out`. The board off (no snapshot, or a leftover
+  `board: false`) ⇒ no render and no mention. **No tick commits a board page**: the tracked `/board.html` made the path
   contended on every tick.
 - **The `COST:` footer is one form, `agent-usage.sh fmt`**, which owns it; it carries no
   model name because the transcript's numbers carry none. `tokens` is fresh input + cache
@@ -2365,17 +2388,16 @@ Nothing is committed: the page is derived and gitignored.
 
 Six properties, and the first is the one to remember:
 
-1. **`board` is the switch, and it is the same key the installer reads.** `board: false`
-   in the tracked `instance.config.json` ⇒ the tick renders nothing and says nothing;
-   absent or `true` ⇒ it renders and reports the path. `/loopd:init` reads that same key at
-   **stamp** time (`cfg_bool board true`) to decide whether `SNAPSHOT.json` is seeded at
-   all, so one key has two readers at the two ends of the lifecycle — deliberately not two
-   keys, and deliberately not the local override file, which the installer does not read.
-   (The off switch is a **config key**, not a deletable file under `plugin/` — which is
+1. **`SNAPSHOT.json` present is the switch, and the installer reads the same one.** No
+   snapshot, or a leftover `board: false` in the tracked `instance.config.json`, ⇒ the tick
+   renders nothing and says nothing; otherwise it renders and reports the path. Every
+   reader asks `plugin/scripts/lib/board-switch.sh`, never the local override file.
+   (The switch is a gitignored file in the bundle, never one under `plugin/` — which is
    the caveat
    [conventions.md invariant 4](conventions.md#4-a-capability-some-deployments-must-not-have-should-be-one-deletable-file)
-   ends on: machinery is re-linked unconditionally, so a file-shaped switch gets switched
-   back on by the next `/loopd:init`.)
+   ends on: machinery is re-linked unconditionally, so a switch there gets switched back on
+   by the next `/loopd:init`. A stamp recreates `SNAPSHOT.json` on a clone's first stamp
+   only, so deleting it stays off.)
 2. **The path is the one the watcher already uses.** `.loopd/.board-live/board.html`
    is `watch-board.sh`'s default output and gitignored by `/loopd:init`, so the tick and
    the watcher keep **one** board rather than two. Never commit it.
@@ -2490,4 +2512,4 @@ share of the artifact — a list you granted by hand.
 
 **A bundle that still tracks `board.html`:** the next `/loopd:init` prints `drop  board.html —
 removed and STAGED; commit it`, and the page lives under `.loopd/.board-live/` from then on.
-`board: false` means it is never rendered at all.
+With the board off it is never rendered at all.

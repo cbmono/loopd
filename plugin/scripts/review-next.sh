@@ -5,8 +5,8 @@
 #
 #   Usage: review-next.sh <pr> [--repo <o>/<n>] [--head <sha>] [--record <task-doc>] [--instance <bundle>] [--clear | --merge-row <task-path>]
 #          review-next.sh --decide rc=<0-8> class=<placeholder|declined|-> crr=<n> qar=<n> \
-#                         crd=<n> qad=<n> qlast=<none|pass|fail|unknown> qhead=<yes|no> qrec=<yes|no|gone|spent> thr=<n|unknown> \
-#                         rk=<coderabbit|configured|qa|list|required> rl=<login> req=<no|yes|expired> cr=<on|off> [mode=all|first rv=…] [rq=…]
+#                         crd=<n> qad=<n> qlast=<none|pass|fail|unknown> qhead=<yes|no> qrec=<yes|no|gone|spent> thr=<n|unknown> [thq=<n>] \
+#                         rk=<coderabbit|configured|qa|list|required> rl=<login> req=<no|yes|expired> cr=<on|off> [mode=all|first rv=…] [rq=… hd=<sha>]
 #
 # Exit 0 decided · 2 unknown input (stdout still `hold`). The same answer under gated and yolo.
 # rk, rl: resolve-reviewer.sh's kind and login. req (configured only): its trigger at this head is
@@ -18,20 +18,28 @@
 # after a round ran, a cap of 0 with no round `expired`.
 # mode=first (resolve-reviewer.sh --mode): any listed review at the head clears, and resolve-reviewer.sh --next picks
 # whom to ask in list order, passing one expired, failed-and-expired (Slack `owed`) or `unrunnable` (--runnable `no`).
-# rk=required (`requiredReviewers`), rq=<login>:<author|missing|unread|changes|threads|fail|past|head> per login: holds with
-# `waiting on review from <login>` until each has a round at any head, with no trigger, no wait-out and no QA; then changes
-# (CHANGES_REQUESTED at the head), an open thread or a failed okf-verdict there is implementer-round, else merge-path. No other
-# reviewer is asked or waited for. --merge-row prints `--held <task-path>=review-missing <link>` once reviewerWaitMinutes have
-# passed since its last ready-for-review, else its createdAt (exit 1, nothing before); --clear prints required-head (nothing waived) or last-round per login past its review.
+# rk=required (`requiredReviewers`), rq=<login>:<author|missing|unread|changes|capped|threads|fail|past|head> per login: holds with
+# `waiting on review from <login>` until each has a round at any head, with no trigger, no wait-out and no QA. A login passes
+# only where its latest APPROVED or CHANGES_REQUESTED by submitted_at is APPROVED at --head (`--verdict`; COMMENTED ignored,
+# a tie refuses); none there is past, `waiting on <login> at <sha7>` (hd=). CHANGES_REQUESTED at the head is implementer-round;
+# REQ_CAP (3) heads carrying one, with no pass at the head, is capped: hold for the owner. An open thread or failed okf-verdict there is implementer-round,
+# else merge-path. --merge-row prints `--held <task-path>=review-missing <link>` and a `--note`: capped at once; missing or the
+# author once reviewerWaitMinutes have passed since its last ready-for-review, else its createdAt; past since the head's
+# push (exit 1, nothing before). --clear prints required-head and records each login's `verdict=review:<id>` on the receipt.
 # cr (qa only): off where only the off rule made the repo qa — never an explicit "qa" entry. off never asks
 # CodeRabbit, yet its review at the head clears and a PR it reviewed or is processing keeps its CodeRabbit state.
 # A --head of 7-39 hex is expanded to the PR's head it prefixes; anything else not 40 hex is unknown.
-# merge-path needs thr=0 (review-clearance.sh --threads; absent/unknown holds). --merge-row: build-awaiting.sh's
+# merge-path needs thr=0 (review-clearance.sh --threads; absent/unknown holds). A thread round (never one with a QA FAIL at the head)
+# holds while thq, the open threads whose resolve-threads.sh marker is `declined` (a bot's only for a requiredReviewers login) or a
+# Q<n> open in --record or the --merge-row task (fold-answers.sh --list),
+# equals thr; --merge-row then prints `--held <task-path>=threads-waiting <link>` and a `--note` per thread. The default mode keeps
+# the read for resolve-threads.sh --audit. --merge-row: build-awaiting.sh's
 # arguments, one per line — `--merge`, `--held` (merge-hold.sh: 1 live or hand-off, 2 unknown) and `--note` — or nothing (1, 2);
-# a `--merge` value is `<link> · head <sha judged>` (merge-line.sh pins it) and carries `pr-body-clearance.sh --tally`'s criteria line as a `--note`, `criteria: unknown` when it prints none,
-# then each `dependent-prs.sh` line (`dependent PR <link> will be retargeted on merge`, `dependent PRs: unknown`).
+# a `--merge` value is `<link> · head <sha judged>` (merge-line.sh pins it), first a `merge-hold.sh owner` reason as a `--note` (`owner_merges:`), and carries `pr-body-clearance.sh --tally`'s criteria line as a `--note`, `criteria: unknown` when it prints none,
+# then each `dependent-prs.sh` line (`dependent PR <link> will be retargeted on merge`, `dependent PRs: unknown`), then each
+# thread resolve-threads.sh resolved as declined (`declined, resolved without a fix: <url>`).
 # `--clear` (required-checks.sh): may this head merge with no review at it? 0 yes — prints and
-# records last-round|qa-head|qa-zero|zero-zero — · 1 hold, the reason on stderr · 2 unknown.
+# records last-round|qa-head|qa-zero|zero-zero (required-head: a pass at it) — · 1 hold, the reason on stderr · 2 unknown.
 # last-round measures the compare since the reviewed commit in the PR's own files only — its files at the head (pulls/<n>/files)
 # and at the reviewed commit (compare <base>...<reviewed>), so a file the fix reverts counts: base-only files count 0.
 # A hold from unread threads or reviewer state says `cause: threads-unread|reviewer-unread` on stderr; the default
@@ -45,17 +53,20 @@
 # Reasoning and the table: step-4-advance.md → "What next on a PR" and its merge-path row.
 set -uo pipefail
 unset CDPATH
+REQ_CAP=3
+# shellcheck source=lib/required-verdict.sh
+. "$(dirname "${BASH_SOURCE[0]:-$0}")/lib/required-verdict.sh" || exit 2
 
 decide() {
-  local rc="" class="-" crr="" qar="" crd="" qad="" qlast="none" qhead="no" qrec="no" thr="unknown" kv
-  local rk="coderabbit" rl="" req="no" cr="on" noask="" rn rvs="" mode="all" rqs=""
+  local rc="" class="-" crr="" qar="" crd="" qad="" qlast="none" qhead="no" qrec="no" thr="unknown" thq=0 kv
+  local rk="coderabbit" rl="" req="no" cr="on" noask="" rn rvs="" mode="all" rqs="" hd=""
   for kv in "$@"; do
     case "$kv" in
       rc=*) rc="${kv#*=}" ;; class=*) class="${kv#*=}" ;; crr=*) crr="${kv#*=}" ;;
       qar=*) qar="${kv#*=}" ;; crd=*) crd="${kv#*=}" ;; qad=*) qad="${kv#*=}" ;;
       qlast=*) qlast="${kv#*=}" ;; qhead=*) qhead="${kv#*=}" ;; qrec=*) qrec="${kv#*=}" ;;
-      thr=*) thr="${kv#*=}" ;; rk=*) rk="${kv#*=}" ;; rl=*) rl="${kv#*=}" ;; req=*) req="${kv#*=}" ;;
-      cr=*) cr="${kv#*=}" ;; mode=*) mode="${kv#*=}" ;;
+      thr=*) thr="${kv#*=}" ;; thq=*) thq="${kv#*=}" ;; rk=*) rk="${kv#*=}" ;; rl=*) rl="${kv#*=}" ;; req=*) req="${kv#*=}" ;;
+      cr=*) cr="${kv#*=}" ;; mode=*) mode="${kv#*=}" ;; hd=*) hd="${kv#*=}" ;;
       rv=*) rvs="$rvs ${kv#rv=}" ;;
       rq=*) rqs="$rqs ${kv#rq=}" ;;
       *) echo "review-next: unknown fact '$kv'" >&2; echo hold; return 2 ;;
@@ -63,8 +74,8 @@ decide() {
   done
   case "$rc" in [0-8]) ;; *) echo "review-next: rc must be 0-8" >&2; echo hold; return 2 ;; esac
   local n
-  for n in "$crr" "$qar" "$crd" "$qad"; do
-    case "$n" in ''|*[!0-9]*) echo "review-next: crr, qar, crd and qad must be integers" >&2; echo hold; return 2 ;; esac
+  for n in "$crr" "$qar" "$crd" "$qad" "$thq"; do
+    case "$n" in ''|*[!0-9]*) echo "review-next: crr, qar, crd, qad and thq must be integers" >&2; echo hold; return 2 ;; esac
   done
   case "$thr" in unknown) ;; ''|*[!0-9]*) echo "review-next: thr must be an integer or unknown" >&2; echo hold; return 2 ;; esac
   case "$qrec" in yes|no|gone|spent) ;; *) echo "review-next: qrec must be yes|no|gone|spent" >&2; echo hold; return 2 ;; esac
@@ -78,11 +89,12 @@ decide() {
     || { [ "$rk" != list ] && [ "$nrv" -eq 0 ]; } || { echo "review-next: rk=list needs two or more rv=<login>:<0-8>:<no|yes|expired|spent>, and rv needs rk=list" >&2; echo hold; return 2; }
   local nrq=0
   for v in $rqs; do
-    [[ "$v" =~ ^[A-Za-z0-9-]+:(author|missing|unread|changes|threads|fail|past|head)$ ]] || nrq=-99; nrq=$((nrq + 1))
+    [[ "$v" =~ ^[A-Za-z0-9-]+:(author|missing|unread|changes|capped|threads|fail|past|head)$ ]] || nrq=-99; nrq=$((nrq + 1))
   done
   { [ "$rk" = required ] && { [ "$nrq" -ge 1 ] || case "$rc" in 2|7) [ "$nrq" -eq 0 ] ;; *) false ;; esac; }; } \
     || { [ "$rk" != required ] && [ "$nrq" -eq 0 ]; } || { echo "review-next: rk=required needs one or more rq=<login>:<state>, and rq needs rk=required" >&2; echo hold; return 2; }
   case "$rl" in *[!A-Za-z0-9-]*) echo "review-next: rl must be a login" >&2; echo hold; return 2 ;; esac
+  [ -z "$hd" ] || [[ "$hd" =~ ^[0-9a-f]{7,40}$ ]] || { echo "review-next: hd must be 7-40 lowercase hex" >&2; echo hold; return 2; }
   case "$mode:$rk" in all:*|first:list) ;; *) echo "review-next: mode must be all, or first with rk=list" >&2; echo hold; return 2 ;; esac
   case "$rk:$cr" in *:on|qa:off|configured:off) ;;
     *) echo "review-next: cr must be on, or off with rk qa|configured" >&2; echo hold; return 2 ;; esac
@@ -94,13 +106,17 @@ decide() {
   # NEXT_KIND is the merge-path kind --clear acts on: review (at the head), qa-head (a QA pass at
   # the head), last-round-coderabbit, last-round-qa, qa-zero or zero-zero.
   say() {
-    local a="$1" why="$2" k="${3:-}" c="${4:-}"
+    local a="$1" why="$2" k="${3:-}" c="${4:-}" t="${5:-}"
     if [ "$a" = merge-path ]; then
       case "$thr" in
         0) ;;
         unknown) a=hold; k=""; c=threads-unread; why="$why, but the review threads are unread (unknown)" ;;
-        *) a=implementer-round; k=""; why="$why, but $thr unresolved review thread(s) not by the PR author are open: fix or answer, then resolve each" ;;
+        *) a=implementer-round; k=""; t=thread; why="$why, but $thr unresolved review thread(s) not by the PR author are open: fix or answer, then resolve each" ;;
       esac
+    fi
+    if [ "$a:$t" = implementer-round:thread ] && [ "$thr" != unknown ] && [ "$thr" -gt 0 ] && [ "$thq" -ge "$thr" ] \
+       && [ "$qhead:$qlast" != yes:fail ]; then
+      a=hold; k=""; THR_WAIT=yes; why="$why; every one of the $thr open thread(s) waits on an open Q<n> or its reviewer after a decline"
     fi
     echo "review-next: $why" >&2; [ -z "$c" ] || echo "review-next: cause: $c" >&2
     echo "$a"; NEXT_ANSWER="$a"; NEXT_KIND="$k"; NEXT_CAUSE="$c"
@@ -118,7 +134,7 @@ decide() {
         *) waiting="$waiting $l" ;;
       esac
     done
-    [ -z "$threads" ] || { say implementer-round "threads of$threads are open at the head (exit 6): address them, then merge"; return; }
+    [ -z "$threads" ] || { say implementer-round "threads of$threads are open at the head (exit 6): address them, then merge" "" "" thread; return; }
     [ -z "$unread" ] || { say hold "reviewer state of$unread is unreadable (exit 2)" "" reviewer-unread; return; }
     if [ -n "$need" ]; then
       for l in $need; do
@@ -146,23 +162,27 @@ decide() {
     return 1
   }
   needed() {
-    local v author="" missing="" unread="" block="" past=""
+    local v author="" missing="" unread="" block="" past="" capped="" t=thread
     for v in $rqs; do
       case "${v#*:}" in
         author) author="$author, ${v%%:*}" ;; missing) missing="$missing, ${v%%:*}" ;; unread) unread="$unread, ${v%%:*}" ;;
-        changes) block="$block, ${v%%:*} requested changes at the head" ;;
+        capped) capped="$capped, ${v%%:*}" ;;
+        changes) block="$block, ${v%%:*} requested changes at the head"; t="" ;;
         threads) block="$block, ${v%%:*}'s threads are open" ;;
-        fail) block="$block, ${v%%:*}'s last verdict at the head is not a pass" ;;
+        fail) block="$block, ${v%%:*}'s last verdict at the head is not a pass"; t="" ;;
         past) past="$past, ${v%%:*}" ;;
       esac
     done
-    if [ -n "$author" ]; then
+    if [ -n "$author" ]; then REQ_KIND=author
       REQ_HELD="required reviewer ${author#, } is the PR's author, and an author never reviews its own PR"; say hold "$REQ_HELD: hold for the owner"
-    elif [ -n "$missing" ]; then REQ_HELD="waiting on review from ${missing#, }"; say hold "$REQ_HELD"
+    elif [ -n "$capped" ]; then REQ_KIND=capped
+      REQ_HELD="required reviewer ${capped#, } requested changes at $REQ_CAP heads, the cap"; say hold "$REQ_HELD: hold for the owner"
+    elif [ -n "$missing" ]; then REQ_KIND=missing; REQ_HELD="waiting on review from ${missing#, }"; say hold "$REQ_HELD"
     elif [ -n "$unread" ]; then say hold "reviewer state of ${unread#, } is unreadable" "" reviewer-unread
-    elif [ -n "$block" ]; then say implementer-round "${block#, }: address it and every other open thread, then push"
-    elif [ -n "$past" ]; then say merge-path "past the review of ${past#, }" last-round-required
-    else say merge-path "every required reviewer reviewed the head" required-head; fi
+    elif [ -n "$block" ]; then say implementer-round "${block#, }: address it and every other open thread, then push" "" "" "$t"
+    elif [ -n "$past" ]; then REQ_KIND=past
+      REQ_HELD="no passing verdict from ${past#, }${hd:+ at ${hd:0:7}}"; say hold "waiting on ${past#, }${hd:+ at ${hd:0:7}}"
+    else say merge-path "every required reviewer passed the head" required-head; fi
   }
   firsted() {
     local nx who t
@@ -171,7 +191,7 @@ decide() {
     who="${nx#*$'\t'}"
     case "$nx" in
       clear$'\t'*) say merge-path "$who reviewed the head" review ;;
-      threads$'\t'*) say implementer-round "threads of $who are open at the head (exit 6): address them, then merge" ;;
+      threads$'\t'*) say implementer-round "threads of $who are open at the head (exit 6): address them, then merge" "" "" thread ;;
       unread$'\t'*) say hold "reviewer state of $who is unreadable (exit 2)" "" reviewer-unread ;;
       last-round$'\t'*) say merge-path "past $who's last round" last-round-coderabbit ;;
       wait$'\t'*) say hold "asked and not reviewed yet: $who" ;;
@@ -185,7 +205,7 @@ decide() {
   [ "$rc" = 7 ] && { say rebase-round "the PR conflicts (exit 7)"; return 0; }
   [ "$rc" = 2 ] && { say hold "reviewer state unreadable (exit 2)" "" reviewer-unread; return 0; }
   [ "$rk" != required ] || { needed; return 0; }
-  [ "$rc" = 6 ] && { say implementer-round "$rn's threads are open at the head (exit 6): address them, then merge"; return 0; }
+  [ "$rc" = 6 ] && { say implementer-round "$rn's threads are open at the head (exit 6): address them, then merge" "" "" thread; return 0; }
   [ "$rk" != list ] || [ "$mode" != first ] || { firsted; return; }
   [ "$rk" != list ] || { listed; return 0; }
   if [ "$rk" = qa ]; then
@@ -289,7 +309,7 @@ based() { # <answer> <held reason> <why> — the answer in merge-path's place
 }
 judge() { # <facts>... — decide(), then the base of a merge-path (D239, D240)
   local r base def cross b d q list n st mg ref hrepo open="" merged=""
-  NEXT_ANSWER=""; NEXT_KIND=""; NEXT_CAUSE=""; REQ_HELD=""; BASE_HELD=""; BASE_NOTE=""
+  NEXT_ANSWER=""; NEXT_KIND=""; NEXT_CAUSE=""; REQ_HELD=""; REQ_KIND=""; BASE_HELD=""; BASE_NOTE=""; THR_WAIT=""
   decide "$@" >/dev/null; r=$?
   [ "$r" = 0 ] && [ "$NEXT_ANSWER" = merge-path ] || return "$r"
   base="$(printf '%s' "$meta" | cut -f6)"; cross="$(printf '%s' "$meta" | cut -f7)"
@@ -435,30 +455,36 @@ case "$rc" in 7|2) [ -z "$mrow" ] || [ "$rc" = 7 ] || unknown "review-clearance.
   [ -z "$clear$mrow" ] || hold "review-clearance.sh exit $rc at the head"
   decided rc="$rc" crr="$crr" qar="$qar" crd=0 qad=0 rk="$rk" rl="$rl" cr="$cr" ;; esac
 
-RQS=(); PAST=""; REVS=""
+RQS=(); VERDICTS=""
 if [ "$rk" = required ]; then
   author="$(printf '%s' "$meta" | cut -f8)"
   [ -n "$author" ] || unknown "the PR's author is unreadable"
-  REVS="$(gh api "/repos/$nwo/pulls/$num/reviews?per_page=100" --paginate --jq '.[]
-    | select(.state | IN("APPROVED", "CHANGES_REQUESTED", "COMMENTED"))
-    | [(.user.login // "" | ascii_downcase | sub("\\[bot\\]$"; "")), .state, (.commit_id // "-"), (.submitted_at // "-")] | @tsv' 2>/dev/null)" \
-    || unknown "the review objects are unreadable"
+  REVS="$(gh api "/repos/$nwo/pulls/$num/reviews?per_page=100" --paginate 2>/dev/null)" || unknown "the review objects are unreadable"
   for l in $NEED; do
     [ "$l" != "$author" ] || { RQS+=("rq=$l:author"); continue; }
-    last="$(printf '%s\n' "$REVS" | awk -F '\t' -v l="$l" '$1 == l && $2 != "COMMENTED" { print $4 "\t" $2 "\t" $3 }' \
-            | sort -s -k1,1 | tail -n 1 | cut -f2,3)"; owed=""
-    case "$last" in CHANGES_REQUESTED$'\t'*) owed="${last#*$'\t'}" ;; esac
-    [ "$owed" != "$head" ] || { RQS+=("rq=$l:changes"); continue; }
-    seen="$("$D/review-rounds.sh" "$num" --for coderabbit --reviewer "$l" --commits --repo "$nwo" --instance "$inst" 2>/dev/null)"
-    [ $? -le 1 ] || unknown "the reviews of $l are unreadable"
-    [ -n "$seen" ] || { RQS+=("rq=$l:missing"); continue; }
-    out="$(CLAUDE_PROJECT_DIR="$inst" "$D/review-clearance.sh" "$num" --repo "$nwo" --head "$head" --reviewer "$l" 2>/dev/null)"
-    case $? in
-      0) case "$(printf '%s\n' "$out" | sed -n 's/^last-verdict: //p')" in ''|pass) st=head ;; *) st=fail ;; esac ;;
-      6) st=threads ;; 1|3|4|5|8) st=past ;; *) st=unread ;;
+    v="$(printf '%s' "$REVS" | verdict_of "$l" "$head" 2>/dev/null)" || unknown "the review objects are unreadable"
+    IFS=$'\t' read -r vs vid _ crn ls <<<"$v"
+    case "$vs" in
+      tie) echo "review-next: two verdicts of $l share one submitted_at" >&2; RQS+=("rq=$l:unread"); continue ;;
+      changes) [ "$crn" -lt "$REQ_CAP" ] && RQS+=("rq=$l:changes") || RQS+=("rq=$l:capped"); continue ;;
+      pass) out="$(CLAUDE_PROJECT_DIR="$inst" "$D/review-clearance.sh" "$num" --repo "$nwo" --head "$head" --reviewer "$l" 2>/dev/null)"
+        case $? in
+          0) case "$(printf '%s\n' "$out" | sed -n 's/^last-verdict: //p')" in ''|pass) st=head ;; *) st=fail ;; esac ;;
+          6) st=threads ;; 1|3|4|5|8) st=past ;; *) st=unread ;;
+        esac
+        [ "$st" != head ] || VERDICTS="$VERDICTS$l review:$vid"$'\n' ;;
+      older|none)
+        [ "$crn" -lt "$REQ_CAP" ] || [ "$ls" = APPROVED ] || { RQS+=("rq=$l:capped"); continue; }
+        seen="$("$D/review-rounds.sh" "$num" --for coderabbit --reviewer "$l" --commits --repo "$nwo" --instance "$inst" 2>/dev/null)"
+        [ $? -le 1 ] || unknown "the reviews of $l are unreadable"
+        st=past; [ -n "$seen" ] || [ "$vs" = older ] || { RQS+=("rq=$l:missing"); continue; }
+        out="$(CLAUDE_PROJECT_DIR="$inst" "$D/review-clearance.sh" "$num" --repo "$nwo" --head "$head" --reviewer "$l" 2>/dev/null)"
+        case $? in
+          0) case "$(printf '%s\n' "$out" | sed -n 's/^last-verdict: //p')" in ''|pass) ;; *) st=fail ;; esac ;;
+          6) st=threads ;; 2) st=unread ;;
+        esac ;;
+      *) unknown "the verdict of $l is unreadable" ;;
     esac
-    [ "$st" != head ] || [ -z "$owed" ] || st=past
-    [ "$st" != past ] || PAST="$PAST$l ${owed:-${seen##*$'\n'}}"$'\n'
     RQS+=("rq=$l:$st")
   done
 fi
@@ -473,8 +499,18 @@ esac
 # req: has the tick asked a configured reviewer at this head, and how long ago? Host times only:
 # a trigger comment counts when posted no earlier than the head's first recorded push.
 t0=""; cm=""; ex=""
+head_pushed() { # sets t0: the head's first push on the host's record
+  local iso='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' ref hnwo pushed
+  [ -z "$t0" ] || return 0
+  ref="$(printf '%s' "$meta" | cut -f4)"; hnwo="$(printf '%s' "$meta" | cut -f5)"
+  [ -n "$ref" ] && case "$hnwo" in ?*/?*) true ;; *) false ;; esac || unknown "the PR's head branch is unreadable"
+  pushed="$(gh api "/repos/$hnwo/activity?ref=refs/heads/$ref&per_page=100" --paginate \
+    --jq ".[] | select(.after == \"$head\") | .timestamp" 2>/dev/null)" || unknown "the push history of $head is unreadable"
+  [ -n "$pushed" ] && ! grep -Evxq "$iso" <<<"$pushed" || unknown "no readable push of $head is on record"
+  t0="$(printf '%s\n' "$pushed" | sort | head -n 1)"
+}
 asked() { # <trigger> <wait minutes, empty for reviewerWaitMinutes> [any: a trigger at any head] -> ASKED=no|yes|expired
-  local w="$2" p iso='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z' ref hnwo pushed st
+  local w="$2" p st
   [ -n "$w" ] || { w="$(bash "$D/resolve-review-config.sh" --instance "$inst" reviewerWaitMinutes)" || unknown "reviewerWaitMinutes unreadable"; }
   case "$1" in slack:*)
     st="$(bash "$D/slack-state.sh" "$num" --repo "$nwo" --channel "${1#slack:}" --instance "$inst" ${record:+--task "$record"} 2>/dev/null)" \
@@ -488,13 +524,8 @@ asked() { # <trigger> <wait minutes, empty for reviewerWaitMinutes> [any: a trig
     esac
     return ;;
   esac
-  if [ -z "$t0" ]; then
-    ref="$(printf '%s' "$meta" | cut -f4)"; hnwo="$(printf '%s' "$meta" | cut -f5)"
-    [ -n "$ref" ] && case "$hnwo" in ?*/?*) true ;; *) false ;; esac || unknown "the PR's head branch is unreadable"
-    pushed="$(gh api "/repos/$hnwo/activity?ref=refs/heads/$ref&per_page=100" --paginate \
-      --jq ".[] | select(.after == \"$head\") | .timestamp" 2>/dev/null)" || unknown "the push history of $head is unreadable"
-    [ -n "$pushed" ] && ! grep -Evxq "$iso" <<<"$pushed" || unknown "no readable push of $head is on record"
-    t0="$(printf '%s\n' "$pushed" | sort | head -n 1)"
+  if [ -z "$cm" ]; then
+    head_pushed
     ex="$(jq -c '[.reviewers // {} | objects | .[] | (arrays | .[]), (objects | .reviewers // . | if type == "array" then .[] else . end)
       | objects | .login | strings | ascii_downcase | sub("\\[bot\\]$"; "")]' \
       "$inst/instance.config.json" 2>/dev/null)" || unknown "the configured reviewer logins are unreadable"
@@ -555,15 +586,39 @@ qa_state() {
 tout="$("$D/review-clearance.sh" "$num" --repo "$nwo" --head "$head" --threads 2>/dev/null)"
 case $? in 0|6) thr="$(printf '%s\n' "$tout" | sed -n 's/^threads: //p' | head -n 1)" ;; *) thr=unknown ;; esac
 case "$thr" in ''|*[!0-9]*) thr=unknown ;; esac
+thq=0; WAITN=""; trec="$inst/.loopd/.pr-cache/threads_${nwo%%/*}_${nwo##*/}_$num.txt"
+OQ=""; f="${record:-$mrow}"; [ -n "$f" ] && { [ -f "$f" ] || f="$inst/$f"
+  OQ="$("$D/fold-answers.sh" --list "$f" open_questions 2>/dev/null | grep -v ' --- ')"; }
+if [ "$thr" != unknown ]; then
+  while read -r _ u m; do
+    case "$m" in Q[0-9]*) printf '%s\n' "$OQ" | grep -q "^$m:" || continue; w="waits on $m, open in the task" ;;
+      declined) w="declined; waits on its reviewer to resolve it or reply" ;;
+      declined@*) printf '%s\n' "$NEED" | grep -qixF "${m#declined@}" || continue
+        w="declined; waits on its required reviewer to resolve it or reply" ;; *) continue ;; esac
+    thq=$((thq + 1)); WAITN="$WAITN$u $w"$'\n'
+  done < <(printf '%s\n' "$tout" | grep '^thread: ')
+  [ -n "$clear$mrow" ] || { mkdir -p "${trec%/*}" && { echo "head $head"; printf '%s\n' "$tout" | grep '^thread: '; } > "$trec"; } 2>/dev/null
+elif [ -z "$clear$mrow" ]; then rm -f "$trec"; fi
 
 facts=(rc="$rc" class="${class:--}" crr="$crr" qar="$qar" crd="$crd" qad="$qad" \
-       qlast="$qlast" qhead="$qhead" qrec="$qrec" thr="$thr" rk="$rk" rl="$rl" req="$req" cr="$cr" mode="$MODE" ${RVS[@]+"${RVS[@]}"} ${RQS[@]+"${RQS[@]}"})
+       qlast="$qlast" qhead="$qhead" qrec="$qrec" thr="$thr" thq="$thq" rk="$rk" rl="$rl" req="$req" cr="$cr" mode="$MODE" ${RVS[@]+"${RVS[@]}"} ${RQS[@]+"${RQS[@]}"})
+[ "$rk" != required ] || facts+=(hd="$head")
 [ -n "$clear$mrow" ] || decided "${facts[@]}"
 
 # --- --merge-row: the 🔀 row's whole --merge value, or nothing --------------------------------
 if [ -n "$mrow" ]; then
-  case " ${RQS[*]-} " in *:missing\ *|*:author\ *)
-    judge "${facts[@]}" || unknown "the review state is unreadable"
+  judge "${facts[@]}" || unknown "the review state is unreadable"
+  held_row() { printf -- '--held\n%s=review-missing %s\n--note\n%s=%s\n' "$mrow" "[${nwo##*/}#$num]($url)" "$mrow" "$REQ_HELD"; }
+  case "$REQ_KIND" in
+  capped) held_row; exit 1 ;;
+  past)
+    wait_m="$(bash "$D/resolve-review-config.sh" --instance "$inst" reviewerWaitMinutes)" || unknown "reviewerWaitMinutes unreadable"
+    head_pushed
+    age="$(jq -nr --arg t "$t0" --argjson now "${REVIEW_NEXT_NOW:-$(date +%s)}" '$now - ($t | fromdateiso8601)' 2>/dev/null)" \
+      || unknown "the push of $head is unreadable"
+    [ "$age" -lt $((wait_m * 60)) ] || held_row
+    exit 1 ;;
+  missing|author)
     wait_m="$(bash "$D/resolve-review-config.sh" --instance "$inst" reviewerWaitMinutes)" || unknown "reviewerWaitMinutes unreadable"
     since="$(gh api graphql -F owner="${nwo%%/*}" -F name="${nwo##*/}" -F number="$num" -f query='query($owner:String!,$name:String!,$number:Int!){
         repository(owner:$owner,name:$name){pullRequest(number:$number){createdAt
@@ -572,13 +627,17 @@ if [ -n "$mrow" ]; then
       || unknown "when the PR became ready for review is unreadable"
     age="$(jq -nr --arg t "$since" --argjson now "${REVIEW_NEXT_NOW:-$(date +%s)}" '$now - ($t | fromdateiso8601)' 2>/dev/null)" \
       || unknown "when the PR became ready for review is unreadable"
-    [ "$age" -lt $((wait_m * 60)) ] || printf -- '--held\n%s=review-missing %s\n--note\n%s=%s\n' "$mrow" "[${nwo##*/}#$num]($url)" "$mrow" "$REQ_HELD"
+    [ "$age" -lt $((wait_m * 60)) ] || held_row
     exit 1 ;;
   esac
   [ "$thr" != unknown ] || unknown "the review threads at $head are unread"
-  judge "${facts[@]}" || unknown "the review state is unreadable"
   link="[${nwo##*/}#$num]($url)"
   [ -z "$BASE_HELD" ] || { printf -- '--held\n%s=%s %s\n--note\n%s=%s\n' "$mrow" "$BASE_HELD" "$link" "$mrow" "$BASE_NOTE"; exit 1; }
+  if [ -n "$THR_WAIT" ]; then
+    printf -- '--held\n%s=threads-waiting %s\n' "$mrow" "$link"
+    printf '%s' "$WAITN" | while IFS= read -r w; do [ -z "$w" ] || printf -- '--note\n%s=%s\n' "$mrow" "$w"; done
+    exit 1
+  fi
   [ "$NEXT_ANSWER" = merge-path ] || hold "no merge row ($NEXT_ANSWER)"
   "$D/required-checks.sh" "$num" --repo "$nwo" --head "$head" --checks-only >/dev/null 2>&1
   case $? in 0|3) ;; 1) hold "the required checks are not all green at $head" ;;
@@ -596,12 +655,16 @@ if [ -n "$mrow" ]; then
   tok="$("$D/merge-queue.sh" "$nwo" "$base" 2>/dev/null | sed -n 's/^merge-row: //p' | head -n 1)"
   crit="$("$D/pr-body-clearance.sh" "$num" --repo "$nwo" --head "$head" --tally 2>/dev/null)"; crc=$?
   [ "$crc" = 0 ] || [ -n "$crit" ] || crit="criteria: unknown (the PR body is unreadable)"
+  own="$("$D/merge-hold.sh" owner "$mrow" --instance "$inst" 2>/dev/null)" || [ -n "$own" ] || own="owner_merges: unknown (merge-hold.sh)"
   printf -- '--merge\n%s=%s · head %s\n' "$mrow" "$link" "$head"
+  [ "$own" = clear ] || printf -- '--note\n%s=%s\n' "$mrow" "$own"
   [ -z "$tok" ] || printf -- '--note\n%s=%s\n' "$mrow" "$tok"
   [ -z "$crit" ] || printf -- '--note\n%s=%s\n' "$mrow" "${crit%%$'\n'*}"
   deps="$("$D/dependent-prs.sh" check "$num" --repo "$nwo" --head "$head" 2>/dev/null)"; drc=$?
   case "$drc" in 0) deps="" ;; *) [ -n "$deps" ] || deps="dependent PRs: unknown (dependent-prs.sh exit $drc)" ;; esac
   while IFS= read -r d; do [ -z "$d" ] || printf -- '--note\n%s=%s\n' "$mrow" "$d"; done <<<"$deps"
+  printf '%s\n' "$tout" | sed -n 's/^declined: //p' | while IFS= read -r d; do
+    printf -- '--note\n%s=declined, resolved without a fix: %s\n' "$mrow" "$d"; done
   exit 0
 fi
 
@@ -672,31 +735,19 @@ measured() { # $reviewed, $who — holds unless the fix since $reviewed is small
       iso='[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z'
       ! grep -Evxq "$iso" <<<"$t1" || unknown "the QA FAIL's time in the receipt is unreadable"
       t1="$(printf '%s\n' "$t1" | sort | tail -n 1)"
-      ref="$(printf '%s' "$meta" | cut -f4)"
-      [ -n "$ref" ] || unknown "the PR's head branch is unreadable"
-      # The head branch lives in the head repository — a fork's pushes are on its own record.
-      hnwo="$(printf '%s' "$meta" | cut -f5)"
-      case "$hnwo" in ?*/?*) ;; *) unknown "the PR's head repository is unreadable" ;; esac
-      pushed="$(gh api "/repos/$hnwo/activity?ref=refs/heads/$ref&per_page=100" --paginate \
-        --jq ".[] | select(.after == \"$head\") | .timestamp" 2>/dev/null)" || unknown "the push history of $head is unreadable"
-      [ -n "$pushed" ] && ! grep -Evxq "$iso" <<<"$pushed" || unknown "no readable push of $head is on record"
-      t0="$(printf '%s\n' "$pushed" | sort | head -n 1)"
+      head_pushed
       [ "$t0" \> "$t1" ] || hold "the QA FAIL at $t1 is not later than the push of $head at $t0, so the fix did not answer it"
     fi
   fi
   echo "review-next: $lines of $max lines since the last reviewed commit $reviewed" >&2
 }
 case "$kind" in
-  required-head) echo "$kind"; exit 0 ;;
-  last-round-required)
-    who=required
-    while read -r l reviewed; do
-      [ -n "$l" ] || continue
-      printf '%s\n' "$REVS" | awk -F '\t' -v l="$l" -v c="$reviewed" '$1 == l && $3 == c { f = 1 } END { exit !f }' \
-        || hold "the last review of $l ($reviewed) has no review object"
-      measured
-    done <<<"$PAST"
-    kind="last-round" ;;
+  required-head)
+    while read -r l v; do
+      [ -z "$l" ] || "$D/clearance-receipt.sh" record review-next.sh --verdict "$v" --by "$l" \
+        --bundle "$inst" --repo "$nwo" --pr "$num" --head "$head" >/dev/null 2>&1 || true
+    done <<<"$VERDICTS"
+    echo "$kind"; exit 0 ;;
   qa-zero|zero-zero) ;;
   qa-head)
     reviewed="$("$D/review-rounds.sh" "$num" --for qa --last --repo "$nwo" --instance "$inst" 2>/dev/null)"

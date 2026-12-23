@@ -372,10 +372,10 @@ printf '{ "board": true }\n'              > "$BINST/instance.config.local.json"
 assert "…while the TRACKED board:false still switches it off" \
   "$([ "$(metrics_written)" = 1 ] && echo 0 || echo 1)"
 rm -rf "$BINST"
-assert "install.sh still reads the same key, at stamp time" \
-  "$( grep -q 'cfg_bool board true' "$TPL/plugin/scripts/init-bundle.sh" && echo 0 || echo 1 )"
-assert "…from the tracked instance.config.json" \
-  "$( grep -q 'cfg_bool board true "$TARGET/instance.config.json"' "$TPL/plugin/scripts/init-bundle.sh" && echo 0 || echo 1 )"
+assert "the stamp reads the same switch, at stamp time" \
+  "$( grep -q 'board_key_off "$TARGET"' "$TPL/plugin/scripts/init-bundle.sh" && echo 0 || echo 1 )"
+assert "…and the switch reads only the tracked instance.config.json" \
+  "$( grep -q 'instance.config.local' "$TPL/plugin/scripts/lib/board-switch.sh" && echo 1 || echo 0 )"
 assert "task-owner.sh reads defaultOwner from the tracked config" \
   "$(grep -q 'json_string "\$CONFIG" defaultOwner' "$SCRIPTS/task-owner.sh" && echo 0 || echo 1)"
 assert "…and never from the local one" \

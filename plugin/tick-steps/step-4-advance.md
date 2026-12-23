@@ -34,7 +34,7 @@ Skip another owner's project: core gate 3.
    | `working` | absent | live. Leave it. Not a stall, not a re-dispatch. |
    | `done` | present | finished — advance the task as above. |
    | `done` | absent | it exited without the artifact: `check-dispatch.sh` exit 1. |
-   | `blocked` | either | holds a slot until `claude stop <id>`. **`agent-sessions.sh recorded` decides whose stop it is** (below): a recorded round, or one whose `needs` lists the human's jobs or only the CLI's transport error, is the tick's; anything else is surfaced, and stopped only on the human's say-so. **One named exception: a stalled resume** (below). |
+   | `blocked` | either | holds a slot until `claude stop <id>`. **`agent-sessions.sh recorded` decides whose stop it is** (below): a recorded round, or one whose `needs` lists the human's jobs or only the CLI's transport error, is the tick's; anything else is surfaced, and stopped by step 5's `blocked` or by the human. **One named exception: a stalled resume** (below). |
    | `stopped` or `done` | either, after a hand-off | the human may have answered it: **`session-handoff.sh --owed` decides** (below, "A hand-off's round"). |
    | `gone` | absent | never started, or its record was removed. Same verdict as `done`+absent, and the same recovery. |
    | exit 2 | either | unknown, which is not "finished". Report it and change nothing. |
@@ -49,9 +49,8 @@ Skip another owner's project: core gate 3.
    exactly as written below — and then sweep every other `in-progress` task as before.
    The line is a hint about order, never a fact about status: a turn that ended is not a
    PR that exists, so nothing is advanced on the message itself, a named session that
-   `agent-sessions.sh` still calls `working` is left alone, and the rule above stands —
-   the line is not something a tick waits for. With the mod off, no line ever
-   arrives and this step runs exactly as before (`docs/pm-design.md#step-4`).
+   `agent-sessions.sh` still calls `working` is left alone. With the mod off no line
+   arrives and this step is unchanged (`docs/pm-design.md#step-4`).
 
    **Settle the round's usage once, when its session has ended.** A dispatch line is
    written at the spawn and records `usage UNKNOWN` (step 3). For a task whose session
@@ -73,8 +72,8 @@ Skip another owner's project: core gate 3.
    is never settled again. **A round that thrashed is REPORTED, never re-run:** when
    `errors` is more than 20% of `tools` and `tools` is at least 20, add one `# Notes` line
    to that task — `thrashing: errors=N of tools=N` — and change nothing else, neither the
-   status nor the dispatch, for the same reason `check-dispatch.sh` is report-only
-   (`CONVENTIONS.md`); the figure is the human's to read (`docs/pm-design.md#step-3-background`).
+   status nor the dispatch, as `check-dispatch.sh` is report-only: the figure is the
+   human's to read (`docs/pm-design.md#step-3-background`).
 
    **A `blocked` session whose round is RECORDED is the tick's to stop.** The CLI also
    calls a session `blocked` when its turn ENDED with a message addressed to the human.
@@ -99,8 +98,8 @@ Skip another owner's project: core gate 3.
      by the three calls below, and **only to the session that round addresses**: when the
      role on the task's last `* DISPATCH` line is not the round's role, the round is a
      fresh dispatch as step 3 spawns it. **Write no `* DISPATCH` line for the resume**. Nothing owed ⇒ stop only; nothing reaches `AWAITING.md`.
-   - **`unrecorded <uuid> check-dispatch=<n>`** — the human gate, as before: surface it,
-     and this is the only `blocked` that puts a `claude stop` in `AWAITING.md`.
+   - **`unrecorded <uuid> check-dispatch=<n>`** — the human gate until step 5's `blocked`
+     stops it: surface it; this is the only `blocked` that puts a `claude stop` in `AWAITING.md`.
    - **`prompt <uuid> needs`** — the round ended listing what it needs from the human.
      **Hand it off, never attach:**
      `${CLAUDE_PLUGIN_ROOT}/scripts/session-handoff.sh <task-path>`. The text goes to
@@ -177,8 +176,7 @@ Skip another owner's project: core gate 3.
    it. `merge-hold.sh` reads the task's `session:` from it for the merge row (step 8) and for
    precondition 6 of a `yolo` merge, so a session this sweep resumed reads live, and one resumed
    after the save (a review round below) reads `session unknown` until the next save. Older than 30 minutes, absent, or removed by exit 2
-   (the listing unreadable) holds every merge row as `session unknown` until a tick saves one;
-   nothing calls the CLI to fill the gap.
+   (the listing unreadable), it holds every merge row as `session unknown`; nothing calls the CLI to fill the gap.
 
    **Never `claude rm` a role agent's session** — it deletes the session **and its
    worktree**, which belongs to `reclaim-worktree.sh` once the task is `done` with every PR
@@ -220,7 +218,7 @@ Skip another owner's project: core gate 3.
    Name a park in the tick report as a 🔴 item (`docs/pm-design.md#step-4`). Unchanged: the resume, an unreconciled
    dispatch (below) and a `state` exit 2 (the table above). Resume only a session
    `agent-sessions.sh state` calls `done`, or `stopped` after the tick's own stop of a
-   recorded round, a hand-off, an interrupted round or a stalled stop — never one still `blocked` or `working`. **Read the id off what
+   recorded round, a hand-off, an interrupted round or a stalled or blocked stop — never one still `blocked` or `working`. **Read the id off what
    the resume printed, before the tick moves on:**
    `${CLAUDE_PLUGIN_ROOT}/scripts/agent-sessions.sh resume-id <the UUID> '<everything the resume printed>'`.
    A flag-free resume prints `note: woke session <short> with its saved options (…)` then
@@ -255,18 +253,20 @@ Skip another owner's project: core gate 3.
 
    **A STALLED STOP is resumed on the next tick — once, with no `AWAITING.md` row.** The
    session sweep stops an open task's `stalled` session (idle on a PR head older than
-   `maxStalledMinutes`, absent ⇒ 30), counts it with `stall-counter.sh record` and writes a
-   `stalled stop <uuid> · pr head still <sha>` line under `# Notes`. For each task whose
-   newest `stalled stop`, `woke` or `resumed` note is a `stalled stop` naming its `session:`,
-   whose status is not `blocked`, and whose session `agent-sessions.sh state` calls
-   `stopped`: resume it by the three calls above with the message `The tick stopped this
-   session: PR head <sha> has not moved in maxStalledMinutes. Answer every open review
-   thread, push, and update the task.`, read the id back with `resume-id` and write the
-   `woke`/`resumed` note, which is what makes it once. At `maxStallRounds` the sweep has
-   already stopped it and escalated it to `blocked`: resume nothing. A `prompt stall
-   stop <uuid> · <tool> …` note is resumed the same way, with `The tick stopped this session:
-   a <tool> call waited on a permission prompt. Read files with the Read tool, call each
-   script as one command by its absolute path, then carry on.`
+   `maxStalledMinutes`, absent ⇒ 30), counts it with `stall-counter.sh record` and notes
+   `stalled stop <uuid> · pr head still <sha>`. For each task whose newest `… stop`, `woke`
+   or `resumed` note is a stop naming its `session:`, whose status is not `blocked`, and
+   whose session `agent-sessions.sh state` calls `stopped`: resume it by the three calls
+   above with the message `The tick stopped this session: PR head <sha> has not moved in
+   maxStalledMinutes. Answer every open review thread, push, and update the task.`, read
+   the id back with `resume-id` and write the `woke`/`resumed` note, which is what makes it
+   once. At `maxStallRounds` the sweep has already stopped it and escalated it to
+   `blocked`: resume nothing. `prompt stall stop <uuid> · <tool> …` takes `The tick stopped
+   this session: a <tool> call waited on a permission prompt. Read files with the Read
+   tool, call each script as one command by its absolute path, then carry on.`; `blocked
+   stop <uuid> · unrecorded`, if `project-paused.sh` exits 0, `The tick stopped this
+   session: it sat blocked with no round recorded. Finish the round and update the task.`;
+   on `ready`, `park-session.sh fresh` first (`round`: dispatch it; `resume`: resume it).
 
    **An `in-progress` task nobody reported on: ask the session, not the disk.** Run
    `${CLAUDE_PLUGIN_ROOT}/scripts/check-dispatch.sh <task-path>` over **every** build `in-progress` task, not
@@ -306,7 +306,7 @@ Skip another owner's project: core gate 3.
    budget that is wrong, not agents that are slow**, and nothing else in the bundle records
    how long an agent ran. A capped agent has been told to commit, push and report, so its
    PR is normally already open — treat it like any other reported task, never as a failure
-   to re-dispatch. Accepted loss: an `agent-cap` line leaves no `step4-hold.sh` mark, so it waits for the next full tick.
+   to re-dispatch. Accepted loss: as `repeat-loop`.
 
    **A token ceiling is reflected the same way, and COUNTED as a stall.** With `agentBudget.tokens`
    set, the hook logs `agent-budget <agent_id> <agent_type> <tool> tokens=… last=… ceiling=…` once
@@ -338,8 +338,7 @@ Skip another owner's project: core gate 3.
      1 is the cap reached; 2 (or a missing script) is a count nobody could read —
      *unknown*, which sends the human to fix a tool, not settle a disagreement. Run it
      on every tick you would otherwise dispatch a verifier, external path included: a
-     round is a round whoever spent it. (The price tag that made the cap hard:
-     `docs/pm-design.md#step-4`.)
+     round is a round whoever spent it (why it is hard: `docs/pm-design.md#step-4`).
      **At the cap the last round's fix needs no re-review**: `review-next.sh` (below) answers
      `merge-path`, and the merge gate measures the fix against `reviewFixMaxLines`
      (`AUTONOMY.md` → "Merge after the last round"). Surface a PR at the cap only when that
@@ -369,10 +368,8 @@ Skip another owner's project: core gate 3.
      ROUND and never a merge row.** The same call answers it first, because a
      conflicting PR cannot merge whatever the review says. What you do:
      * **TRY THE SCRIPT BEFORE YOU SPEND AN AGENT:**
-       `${CLAUDE_PLUGIN_ROOT}/scripts/rebase-pr.sh <pr> --repo <org>/<repo> --dir <clone>`.
-       It rebases in a throwaway worktree and resolves ONLY the known merge-magnet
-       shapes — a counter, a contested ratchet row, a comment history — then pushes with
-       an explicit lease and lets CI verify. **Exit 0 ⇒ you are done for this tick**: no
+       `${CLAUDE_PLUGIN_ROOT}/scripts/rebase-pr.sh <pr> --repo <org>/<repo> --dir <clone>`
+       (`docs/reference.md` says what it resolves). **Exit 0 ⇒ you are done for this tick**: no
        agent, no local suite. **Exit 3 is the only one that earns an agent round** — a
        conflict it could not classify, with the file named. **2, 4, 5 and 6 change
        nothing**: re-ask next tick, and never dispatch on them.
@@ -381,21 +378,21 @@ Skip another owner's project: core gate 3.
        `--force-with-lease="refs/heads/${BRANCH}:${SHA}"` — braced and quoted, because
        zsh reads `$BRANCH:h…` as a modifier and drops the colon — re-run the
        body gate, and record the new verified SHA. Never re-request a review for a 7.
-     * **Leave the task `in-progress`.** It is being worked, not waiting on you; that
-       is also what keeps it off `AWAITING.md`, whose merge verb only ever fires for
-       `in-review`.
+     * **Leave the task `in-progress`.** It is being worked, not waiting on you, which
+       keeps it off `AWAITING.md`: its merge verb fires only for `in-review`.
      * **Count only the round you SPENT**, with
        `${CLAUDE_PLUGIN_ROOT}/scripts/stall-counter.sh record <task-doc> --blocker conflict`
        — which belongs to the **exit 3** path, the one that dispatches an agent. **A
-       rebase the script resolved costs nobody a round, so it is not recorded at all**:
-       recording it would let two clean script rebases, separated by two sibling merges,
-       reach the cap and hand you a conflict nobody spent anything on.
-       **Never pass `--progress` on this round** — the rebase push IS the PR activity
-       `--progress` means, so passing it resets the counter every time and the escalation
-       below can never be reached. Exit 1 means the cap: run `stall-counter.sh escalate <task-doc>`
+       rebase the script resolved costs nobody a round, so it is not recorded at all**.
+       **Never pass `--progress` on this round** — it resets the counter on every rebase
+       push, so the escalation below is never reached. Exit 1 means the cap: run `stall-counter.sh escalate <task-doc>`
        instead of dispatching again, and a second *unclassified* conflict goes to you.
      * **Re-ask every tick, never cache it.** Mergeability moves with the default branch,
        commit or not: last tick's 7 or 0 is stale.
+   - **A stacked PR follows its base first** (`SCHEMA.md` → "Stacked dispatch"): run
+     `${CLAUDE_PLUGIN_ROOT}/scripts/stacked.sh follow <pr> --repo <org>/<repo> --dir <clone> --task <task-doc> --instance <bundle root>`;
+     quote a `closed unmerged` line in the report; exit 1 or 2 holds it this tick, 4 is the EXIT 7
+     bullet's exit 3. Once per tick, after this sweep: `stacked.sh record --instance <bundle root>`.
    - **What next on a PR — ONE SCRIPT DECIDES, and you never re-derive it.** Run
      `${CLAUDE_PLUGIN_ROOT}/scripts/review-next.sh <pr> --repo <org>/<repo> --head <sha> --record <task-doc>`
      and act on the one word it prints; a `pr_criteria:` task first runs
@@ -411,11 +408,11 @@ Skip another owner's project: core gate 3.
      | Answer | When | What you do |
      |---|---|---|
      | `dispatch-qa` | CodeRabbit is unavailable: a real refusal (`review-clearance.sh` exit 1 with `class: declined`, or exit 5) before its last round, `coderabbitRounds` `0` with `qaRounds` ≥ 1 (exit 8 and 3 are then never consulted), the repo resolves to `qa`, a configured reviewer with no review `reviewerWaitMinutes` (**60** when absent) after its trigger at this head, a recorded QA session at this head ending with no verdict (once per head), a listed reviewer past its own `rounds` with no review at this head (under `"mode": "first"`, every listed reviewer past its wait or unable to run here), or a failed QA round whose fix landed while the QA count is under `qaRounds` | **Dispatch `loopd:qa-reviewer` in this tick — no ask, no waiting window, either mode.** Mint its nonce first (below). |
-     | `request-review` | exit 4 (stale) or 8 (skipped: auto reviews are off, so NOBODY EVER ASKED and it never reopens), CodeRabbit under `coderabbitRounds`; a configured or listed reviewer with neither a review nor its trigger at this head (`"mode": "first"`: the next one able to run); never under `requiredReviewers` | **Re-request at the final head**: comment the resolved reviewer's trigger, bare and unsigned — the third field `resolve-reviewer.sh <org>/<repo>` prints, `@coderabbitai review` for CodeRabbit; for a `reviewers` list, one comment per `review-next: trigger: <trigger>` line on the script's stderr, and no other. **A trigger that starts `slack:` is never a comment**, as a third field or a `trigger:` line: run `${CLAUDE_PLUGIN_ROOT}/scripts/slack-trigger.sh <n> --repo <org>/<repo> --task <task-doc> --channel <#channel>` once per such line instead. It posts the PR's title and URL to the channel at most once per PR and retries nothing; where it prints `owed Q<n> <#channel>` it filed a `do` entry on the task for the owner (no credential, a failed post, or no Python 3.15), so commit the task doc. A request is not a round, never a merge and never a `qa-reviewer` spend. |
-     | `implementer-round` | exit 6 (CodeRabbit's threads open at the head), a required login's `CHANGES_REQUESTED`, thread or failed verdict, the QA verdict at this head is not a pass, a `merge-path` held back by unresolved review threads not authored by the PR author (`review-clearance.sh --threads` exit 6, any account), or one based on a merged PR's branch | Dispatch the task's own agent with the open threads, the checker's FAIL rows or the stderr reason: address them, then merge. Never a merge while one stays unresolved; a thread answered and resolved with no new commit clears at the same head, as clause 9 always has. |
+     | `request-review` | exit 4 (stale) or 8 (skipped: auto reviews are off, so NOBODY EVER ASKED and it never reopens), CodeRabbit under `coderabbitRounds`; a configured or listed reviewer with neither a review nor its trigger at this head (`"mode": "first"`: the next one able to run); never under `requiredReviewers` | **Re-request at the final head**: comment the resolved reviewer's trigger, bare and unsigned — the third field `resolve-reviewer.sh <org>/<repo>` prints, `@coderabbitai review` for CodeRabbit; for a `reviewers` list, one comment per `review-next: trigger: <trigger>` line on the script's stderr, and no other. **A trigger that starts `slack:` is never a comment**, as a third field or a `trigger:` line: run `${CLAUDE_PLUGIN_ROOT}/scripts/slack-trigger.sh <n> --repo <org>/<repo> --task <task-doc> --channel <#channel>` once per such line instead. Where it prints `owed Q<n> <#channel>` it filed a `do` entry on the task for the owner, so commit the task doc. A request is not a round, never a merge and never a `qa-reviewer` spend. |
+     | `implementer-round` | exit 6 (CodeRabbit's threads open at the head), a required login's `CHANGES_REQUESTED`, thread or failed verdict, the QA verdict at this head is not a pass, a `merge-path` held back by unresolved review threads not authored by the PR author (`review-clearance.sh --threads` exit 6, any account), or one based on a merged PR's branch | Quote `${CLAUDE_PLUGIN_ROOT}/scripts/resolve-threads.sh --audit <n> --repo <org>/<repo> --head <sha>`'s `note:` line in the summary. Dispatch the task's own agent with the open threads, the checker's FAIL rows or the stderr reason: address them, push, then pass each thread fixed or answered to `resolve-threads.sh`, then merge. Never a merge while one stays unresolved; a thread answered and resolved with no new commit clears at the same head, as clause 9 always has. |
      | `rebase-round` | exit 7 | The EXIT 7 bullet above. |
      | `merge-path` | exit 0; QA passed or reached `qaRounds`; past CodeRabbit's last round (exit 4, 8, a real refusal); `qaRounds` `0` with a real refusal; `coderabbitRounds` and `qaRounds` both `0` — **each only when a live read shows 0 unresolved review threads not authored by the PR author** | Run `AUTONOMY.md` → "Merge under `yolo`" — its precondition 6, `merge-hold.sh … --record`, runs after the saved listing below; with no review at the head, `required-checks.sh` asks `review-next.sh --clear` ("Merge after the last round"). Its precondition 5 runs `merge-queue.sh` once per PR per tick: the first unknown at a head holds with no row and is retried next tick; the second unknown at that head is exit 3, and the merge is the owner's: pass its merge-row token (`##mq2 <reason>`) to `build-awaiting.sh --note` beside the PR's `--merge` value on that tick (step 8), and again on each later tick it stays exit 3 at that head, so the 🔀 merge row survives the rewrite; and the tick's close summary quotes the script's `unknown: <reason>` line verbatim, never the bare `merge-queue exit 2`. Its precondition 3 is the hook's too: a criteria `✗` holds the `yolo` self-merge (`criteria=M` on the body's receipt line, re-written by this tick's `required-checks.sh` run, which comes before any merge), so the merge is the owner's and step 8 passes the `--merge-row` lines, whose `--note` prints the count. Its precondition 7 holds it the same way on an open PR based on the head branch, or an unread one (`dependent-prs.sh … --record`), and the `--note` names it. Under `gated` surface the PR with the lines `review-next.sh … --merge-row <task-path>` prints (step 8), which carry `merge-queue.sh`'s `merge-row:` token and, while the task's role session is live or a hand-off is open at the head, a `⏸ held` row instead of the merge row; never compose a `--merge` value by hand. A refusal there is surfaced with its reason, never worked around. A PR that edits `GATE_FILES` takes this same path: `required-checks.sh` exits 4 only where `gate-file-grant.sh` refuses it (a `gated` project, no `AUTONOMY.md`, a path in the never-delegated core), and then the merge is the owner's. |
-     | `hold` | the "currently processing" placeholder (exit 1, `class: placeholder`), exit 2 or 3, a `requiredReviewers` login with no review yet (never timed out), a configured reviewer asked at this head less than `reviewerWaitMinutes` ago, a `slack:` reviewer whose failed post waits on its `do` entry, a `qa` repo with `qaRounds` `0`, a QA round in flight at this head, a second QA session ended there with no verdict (`owed Q<n>` on stderr: commit the task doc), a `merge-path` on any other base that is not the default branch (`stalled:` on stderr: commit the task doc), a `merge-path` whose thread read failed, was truncated (over 100 threads) or saw the head move, or any input the script could not read (its exit 2) | Nothing this tick. The script marks three causes through `step4-hold.sh`, retried on `check`'s next fire: `cause: reviewer-unread` (exit 2), `cause: threads-unread` and unread input (its exit 2). The second in a row prints `bound: …`: pass `--held <task-path>=review-unread <pr link>` to `build-awaiting.sh` (step 8) on that tick and each later one it repeats. Every other cause stays unmarked on its existing wake: the placeholder, exit 3, an inconclusive or in-flight QA round on the `pr` line's `reviews=`/`comments=`; a configured reviewer's wait on `wait-expired`; a `qa` repo with `qaRounds` `0`, or a wait past `reviewerWaitMinutes` with `qaRounds` `0`, is the human's. |
+     | `hold` | the "currently processing" placeholder (exit 1, `class: placeholder`), exit 2 or 3, a `requiredReviewers` login with no pass at the head, or capped, a configured reviewer asked at this head less than `reviewerWaitMinutes` ago, a `slack:` reviewer whose failed post waits on its `do` entry, a `qa` repo with `qaRounds` `0`, a QA round in flight at this head, a second QA session ended there with no verdict (`owed Q<n>` on stderr: commit the task doc), a `merge-path` on any other base that is not the default branch (`stalled:` on stderr: commit the task doc), a `merge-path` whose thread read failed, was truncated (over 100 threads) or saw the head move, every open thread waiting on a `Q<n>` or a decline, or any input the script could not read (its exit 2) | Nothing this tick. The script marks three causes through `step4-hold.sh`, retried on `check`'s next fire: `cause: reviewer-unread` (exit 2), `cause: threads-unread` and unread input (its exit 2). The second in a row prints `bound: …`: pass `--held <task-path>=review-unread <pr link>` to `build-awaiting.sh` (step 8) on that tick and each later one it repeats. Every other cause stays unmarked on its existing wake: the placeholder, exit 3, an inconclusive or in-flight QA round on the `pr` line's `reviews=`/`comments=`; a configured reviewer's wait on `wait-expired`; a `qa` repo with `qaRounds` `0`, or a wait past `reviewerWaitMinutes` with `qaRounds` `0`, is the human's. |
 
      **The placeholder is not unavailable**: it is on nearly every PR, and a QA round on it
      would run QA everywhere. A real refusal outranks a placeholder at the same head whatever

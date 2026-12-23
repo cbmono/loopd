@@ -16,6 +16,7 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/lib/tick-ledger.sh" || exit 2
 . "$HERE/lib/closed-tasks.sh" || exit 2
+. "$HERE/lib/board-switch.sh" || exit 2
 
 die() { echo "metrics: $2" >&2; exit "$1"; }
 if [ "${1:-}" = --window ]; then
@@ -40,11 +41,10 @@ fi
 [ "$#" -eq 1 ] || die 3 "usage: metrics.sh <bundle-root>"
 root="$1"
 [ -f "$root/instance.config.json" ] && [ -d "$root/$AB_DIR" ] || die 3 "not a bundle root: $root"
-[ -f "$root/$AB_SNAPSHOT" ] || exit 0
+board_on "$root" || exit 0
 command -v jq >/dev/null 2>&1 || die 2 "jq not found — METRICS.json not written, previous file kept"
-board="$(jq -r '.board == false' "$root/instance.config.json" 2>/dev/null)" \
+jq empty "$root/instance.config.json" 2>/dev/null \
   || die 2 "cannot parse instance.config.json — METRICS.json not written, previous file kept"
-[ "$board" = true ] && exit 0
 
 now="${METRICS_NOW:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 out="$root/$AB_METRICS"

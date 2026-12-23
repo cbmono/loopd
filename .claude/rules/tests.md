@@ -43,6 +43,11 @@ makes that probe answer empty on a machine that HAS one** — a binary that hang
 fresh Gatekeeper quarantine) is found by `command -v` and sits a harness at the 600s kill
 bound; the operator says so and gets the SKIP instead. It is a flag of its own rather than a
 pre-set `AB_CLAUDE_REAL` because `run.sh` exports that, and a nested run would inherit it.
+**The mods' kit tests are the one SKIP the gate does not accept** (loopd-core/task-100). A PR
+touching `plugin/hooks/`, and every push, selects the `mods kit tests` job (`tests/run.sh
+--kit-select`), which installs the CLI and runs `tests/run.sh --kit`: it fails on a failed
+kit test, a SKIP line or a missing `claude plugin test passes` row, and `--gate` fails
+`harness suite` unless that job succeeded when selected. Any other PR skips the job.
 Everything else runs in a bounded pool, output replayed in file order. **The pool is half the
 CPUs locally** (at least 1; `LOOPD_TEST_JOBS` or `--jobs` overrides) and every CPU under `--ci`:
 up to 8 agents each ran a pool per CPU on one 12-core machine (load 310, 2026-11-17). The first

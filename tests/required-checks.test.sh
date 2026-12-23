@@ -964,6 +964,7 @@ REALSIB="$TMP/realsib"; mkdir -p "$REALSIB"
 cp "$SCRIPT" "$REALSIB/required-checks.sh"
 cp "$(dirname "$SCRIPT")/bundle-paths.sh" "$REALSIB/bundle-paths.sh"
 cp "$(dirname "$SCRIPT")/review-clearance.sh" "$REALSIB/review-clearance.sh"
+mkdir -p "$REALSIB/lib"; cp "$(dirname "$SCRIPT")/lib/thread-mark.jq" "$REALSIB/lib/thread-mark.jq"
 # Precondition 3's sibling travels with the other two: this control asserts that an
 # INTACT install clears, so a copy missing one of the three would make it pass for the
 # wrong reason (or, as here, fail for one).

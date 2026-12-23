@@ -98,6 +98,9 @@ doc projects/live/tasks/task-032-deploy-empty.md '---' 'type: Task' 'title: D3' 
 doc projects/live/tasks/task-033-deploy-quoted-comment.md '---' 'type: Task' 'title: D4' 'status: ready' 'deploy: "manual # note"' "timestamp: $TS" '---' 'body'
 doc projects/live/tasks/task-034-deploy-quoted-ok.md '---' 'type: Task' 'title: D5' 'status: ready' "deploy: 'manual'  # by hand" "timestamp: $TS" '---' 'body'
 doc projects/live/tasks/task-031-deploy-ok.md '---' 'type: Task' 'title: D2' 'status: ready' 'deploy: auto  # opt-out' "timestamp: $TS" '---' 'body'
+# `owner_merges:` is a boolean on a Task (yolo-means-yolo/task-021): true | false, absent ⇒ false.
+doc projects/live/tasks/task-035-owner-merges-bad.md '---' 'type: Task' 'title: O' 'status: ready' 'owner_merges: yes' "timestamp: $TS" '---' 'body'
+doc projects/live/tasks/task-036-owner-merges-ok.md '---' 'type: Task' 'title: O2' 'status: ready' 'owner_merges: true' "timestamp: $TS" '---' 'body'
 # A bare depends_on id resolves by the one rule (lib/dep-resolve.awk); an unresolvable one is an error.
 doc projects/live/tasks/task-040-bare-ok.md '---' 'type: Task' 'title: B' 'status: ready' 'depends_on: [ task-001 ] # extends its phase' "timestamp: $TS" '---' 'body'
 doc projects/live/tasks/task-041-bare-missing.md '---' 'type: Task' 'title: B' 'status: ready' 'depends_on: [ task-099 ]' "timestamp: $TS" '---' 'body'
@@ -230,6 +233,8 @@ assert "an empty deploy: is an error, not absent"   "$(saw "task-032-deploy-empt
 assert "a # inside the quotes is not a comment"     "$(saw "deploy 'manual # note' is not valid")"
 assert "…on the doc it names"                        "$(grep -q 'task-033-deploy-quoted-comment.md' <<<"$(grep -B1 "deploy 'manual # note'" <<<"$OUT")" && echo 0 || echo 1)"
 assert "…while a comment after the quotes is one"   "$(not_seen 'task-034-deploy-quoted-ok.md')"
+assert "an owner_merges: that is not a boolean is an error" "$(saw "owner_merges 'yes' is not a boolean")"
+assert "…while owner_merges: true is silent"         "$(not_seen 'task-036-owner-merges-ok.md')"
 assert "a valid deploy: is silent, on either type"   "$(not_seen 'deploy-ok.md')"
 assert "a bare Service repo: warns, naming the doc"  "$(grep -q 'WARN   knowledge/services/repo-bare.md' <<<"$OUT" && echo 0 || echo 1)"
 assert "…as not the canonical form"                  "$(saw "repo: 'loopd' is not the canonical <org>/<repo> form")"
@@ -420,7 +425,7 @@ echo "== a clean bundle passes, and --strict still passes with no warnings =="
 # task-018/019 stay: they are the two caveat cases that must be CLEAN, not merely unchecked.
 rm -f projects/live/tasks/task-00[2-9]*.md projects/live/tasks/task-01[02]*.md \
       projects/live/tasks/task-016*.md projects/live/tasks/task-017*.md \
-      projects/live/tasks/task-02[01]*.md projects/live/tasks/task-03[023]*.md projects/live/tasks/task-04[1-4]*.md \
+      projects/live/tasks/task-02[01]*.md projects/live/tasks/task-03[0235]*.md projects/live/tasks/task-04[1-4]*.md \
       knowledge/services/bad-service.md knowledge/services/deploy-bad.md knowledge/services/repo-bare.md \
       knowledge/findings/no-lesson.md knowledge/findings/too-long.md \
       knowledge/references/bad-ref.md knowledge/references/no-status-ref.md

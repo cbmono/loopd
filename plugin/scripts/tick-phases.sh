@@ -87,8 +87,10 @@ dispatch-monitor pr-verdict-clearance.sh
 dispatch-monitor qa-disagreement.sh
 dispatch-monitor qa-dispatch.sh
 dispatch-monitor rebase-pr.sh
+dispatch-monitor stacked.sh
 dispatch-monitor review-clearance.sh
 dispatch-monitor review-next.sh   --record
+dispatch-monitor resolve-threads.sh --audit
 dispatch-monitor review-rounds.sh
 dispatch-monitor resolve-reviewer.sh
 dispatch-monitor slack-trigger.sh

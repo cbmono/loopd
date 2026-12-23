@@ -202,6 +202,9 @@ Detail for `../CONVENTIONS.md` — moved there verbatim, so the core stays short
   or a draft) or 2 (unknown): write neither `status:` nor `pr:`**, and add each line it prints
   as one `# Notes` line, `in-review not written: <pr> <state>`. It prints only the lines
   `# Notes` lacks, so a later round adds none for the same pair.
+- **A stacked follow-up PR joins the task's `pr:`**: run
+  `scripts/pr-state-check.sh <task-doc> <url> --append`, which adds the URL on exit 0. A PR only
+  `# Notes` names is one the tick never tracks, so it is never merged and a close drops it.
 
 ### A round's final message is a report, not an ask
 

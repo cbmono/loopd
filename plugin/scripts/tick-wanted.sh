@@ -3,7 +3,7 @@
 # session can fire its next tick sooner. Never spawns anything: the launcher's fire is the one spawn.
 #   tick-wanted.sh touch  [--instance DIR] [--by <writer>]   (answer.sh; hooks/agent-turn-wake.sh --by agent-turn)
 #   tick-wanted.sh merged [--instance DIR] <task-doc>...      (step 5, per task it moved to `done`)
-# `merged` touches only when a `ready` task that dispatchable-ready.sh lists names one of the
+# `merged` touches only when a `ready` task dispatchable-ready.sh --stacked lists names one of the
 # tasks in its depends_on (a bundle path, with or without its leading slash, or a bare id: the same
 # project's `<id>.md`, else its one file named `<id>-…`), resolved by dep-resolve.sh.
 # The marker is one line, `<ISO UTC> <epoch> <writer>`, in AB_TICK_COST; last writer wins (D8).
@@ -49,9 +49,9 @@ for d in "${docs[@]}"; do
   [ "${a#"$root"/projects/}" != "$a" ] && merged+=("/${a#"$root"/}")
 done
 [ ${#merged[@]} -gt 0 ] || exit 1
-ready="$(bash "$HERE/dispatchable-ready.sh" --instance "$root")" || exit 2
+ready="$(bash "$HERE/dispatchable-ready.sh" --instance "$root" --stacked)" || exit 2
 while IFS= read -r t; do
-  [ -n "$t" ] || continue
+  t="${t%% *}"; [ -n "$t" ] || continue
   deps="$(bash "$HERE/fold-answers.sh" --list "$root$t" depends_on 2>/dev/null)" || continue
   while IFS= read -r dep; do
     [ -n "$dep" ] || continue

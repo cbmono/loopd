@@ -31,7 +31,7 @@ GIT() { env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git \
 # lowerCamel word after `--instance <dir>` and `--json|--source`) or a `KEYS="…"` list it
 # loops over; B a `--dump` reader's `leaf`/`lookup <key>` or `$2 == "<key>"`; C the first
 # path of a jq program on a line naming a config file; D `cfg.get("<key>")`, `cfg["<key>"]` or `cfg.<key>`;
-# E a quoted key in a grep or sed on a line naming a config file.
+# E a quoted key in a grep, sed or RegExp `.test(` on a line naming a config file.
 read_keys() {
   local f rel K='[a-z][A-Za-z0-9]*' cf='instance\.config|\$CONFIG|\bCONFIG\b'
   grep -rlE 'resolve-config\.sh|instance\.config(\.local)?\.json|\bCONFIG\b' "$1/plugin" \
@@ -51,7 +51,7 @@ read_keys() {
       grep -E "$cf" "$TMP/lines" | grep -E '\bjq\b' | grep -oE "'[^']*'" | sed -nE "s/^[^.]*\.($K)([^A-Za-z0-9_].*)?\$/\1/p"
       grep -oE "\bcfg(\.get\(|\[)[\"']$K[\"']" "$TMP/lines" | grep -oE "[\"']$K[\"']" | tr -d "\"'"
       grep -oE "\bcfg\??\.$K\b" "$TMP/lines" | sed 's/.*\.//' | grep -vx get
-      grep -E "$cf" "$TMP/lines" | grep -E '\b(grep|sed)\b' | grep -oE "\\\\?\"$K\\\\?\"" | tr -d '"\\'
+      grep -E "$cf" "$TMP/lines" | grep -E '\b(grep|sed)\b|\.test\(' | grep -oE "\\\\?\"$K\\\\?\"" | tr -d '"\\'
     } | LC_ALL=C sort -u | sed "s#^#$rel	#"
   done
   rm -f "$TMP/lines"
@@ -67,7 +67,7 @@ KEYS="$(cut -f2 <<<"$READ" | LC_ALL=C sort -u)"
 echo "== the extractor sees each shape's real readers (else every assertion below is vacuous) =="
 for fk in scripts/pr-size.sh:maxPrLoc hooks/agent-control.sh:roleMinutes \
           scripts/resolve-review-config.sh:qaRounds scripts/decision-stamp.sh:people \
-          hooks/session-banner.sh:org scripts/metrics.sh:board scripts/build-board.sh:group \
+          hooks/session-banner.sh:org scripts/metrics.sh:ownerGithubUser scripts/lib/board-switch.sh:board scripts/build-board.sh:group \
           hooks/register.ts:board scripts/continue-checkpoint.sh:defaultOwner scripts/index-kb.sh:codegraphSkip; do
   ok "read key found: $fk" "$(grep -cxF "plugin/${fk%%:*}	${fk#*:}" <<<"$READ" | tr -d ' ')" 1
 done

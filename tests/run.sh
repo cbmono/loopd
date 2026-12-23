@@ -18,7 +18,13 @@
 #   --plan N                  print each of N parts' harness count and weighted seconds, run nothing
 #   --gate                    the verdict over a sharded run, from SHARD_RESULT and
 #                             SHARD_REPORTS: exit 1 unless every shard succeeded and
-#                             together they ran the whole selection
+#                             together they ran the whole selection, and unless the kit
+#                             job (KIT_SELECTED, KIT_RESULT) succeeded when selected
+#   --kit-select              kit=yes when the PR diff touches plugin/hooks/ (or cannot be
+#                             read, or is a push), else kit=no; written to GITHUB_OUTPUT
+#   --kit                     the mods' kit tests through tests/mods.test.sh and the claude
+#                             CLI on PATH: exit 1 on a failure, a SKIP line or no
+#                             `claude plugin test passes` PASS row
 # Each harness is bounded by HARNESS_TIMEOUT seconds (600, 1800 under --deep): one that
 # never returns is killed and fails as ITSELF, and the rest of the suite still reports.
 # A kill at 100% CPU is usually one `<( )` per scoped file spinning past ~256 files on bash 3.2.
@@ -101,7 +107,7 @@ HARNESS_WARN_S="${HARNESS_WARN_S:-300}"
 #   gh run view <run-id> --repo cbmono/loopd --log | sed -nE 's/.*-- (tests\/[^ ]+\.test\.sh) took ([0-9]+)s.*/\2\t\1/p' | LC_ALL=C sort -t "$(printf '\t')" -k2,2 -u > tests/harness-seconds.tsv
 WEIGHTS="tests/harness-seconds.tsv"
 
-usage() { sed -n '3,30p' "$0" | sed 's/^#\{1,\} \{0,1\}//'; }
+usage() { sed -n '3,36p' "$0" | sed 's/^#\{1,\} \{0,1\}//'; }
 
 mode=changed
 base=""
@@ -120,6 +126,8 @@ while [ $# -gt 0 ]; do
     --shard)   shift; shard="${1:-}"
                [ -n "$shard" ] || { echo "run.sh: --shard wants I/N with 1 <= I <= N, got no value" >&2; usage >&2; exit 2; } ;;
     --gate)    mode=gate ;;
+    --kit)     mode=kit ;;
+    --kit-select) mode=kit-select ;;
     --plan)    shift; plan="${1:-}"
                case "$plan" in ''|0|*[!0-9]*) echo "run.sh: --plan wants a shard count N >= 1, got '${1:-}'" >&2; exit 2 ;; esac
                shard="1/$plan" ;;
@@ -229,15 +237,52 @@ gate() {
   [ "$count" -eq "$n" ] && [ "$n" -ge 1 ] || { fatal "expected one report per shard, got $count for $n shard(s)"; return 1; }
   [ "${total:-0}" -ge 1 ] || { fatal "the shards selected no harness — refusing to report a vacuous pass"; return 1; }
   [ "$ran" -eq "$total" ] || { fatal "the shards ran $ran of the $total selected harnesses"; return 1; }
+  case "${KIT_SELECTED:-}/${KIT_RESULT:-}" in
+    yes/success|no/skipped) ;;
+    yes/*) fatal "the kit job was selected and ended '${KIT_RESULT:-}', not 'success'"; return 1 ;;
+    *) fatal "the kit selection is unreadable: selected '${KIT_SELECTED:-}', result '${KIT_RESULT:-}'"; return 1 ;;
+  esac
   echo "== $n shard(s): $ran harness(es), $secs harness-seconds =="
   if [ "$full" -eq 1 ] && [ "$secs" -gt "$SUITE_BUDGET_S" ]; then
     warn "the full suite took $secs harness-seconds across $n shards, over the budget of $SUITE_BUDGET_S. Nothing fails on this — but the next harness is a decision: say in the PR body what it costs and what it replaces (.claude/rules/tests.md, 'The time budget')."
   fi
   [ -z "${GITHUB_STEP_SUMMARY:-}" ] \
     || echo "### harness suite — $secs harness-seconds (budget $SUITE_BUDGET_S for a full run), $ran harnesses in $n shards" >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
-  echo "ok: every shard succeeded and together they ran all $total selected harnesses"
+  echo "ok: every shard succeeded and together they ran all $total selected harnesses; kit tests: $KIT_SELECTED/$KIT_RESULT"
 }
 if [ "$mode" = gate ]; then gate; exit $?; fi
+
+# pr_diff — sets `changed` to a pull request's diff against its base; 1 when not a PR or unreadable.
+pr_diff() {
+  changed=""
+  [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ] && [ -n "${GITHUB_BASE_REF:-}" ] \
+    && git fetch --quiet origin "$GITHUB_BASE_REF" \
+    && changed="$(git diff --name-only "origin/$GITHUB_BASE_REF...HEAD")"
+}
+
+if [ "$mode" = kit-select ]; then
+  kit=yes; why="not a readable pull request diff"
+  if pr_diff; then
+    if [ -z "$changed" ]; then why="an empty diff"
+    elif printf '%s\n' "$changed" | grep -q '^plugin/hooks/'; then why="the diff touches plugin/hooks/"
+    else kit=no; why="the diff touches no plugin/hooks/ path"
+    fi
+  fi
+  echo "kit=$kit — $why"
+  [ -z "${GITHUB_OUTPUT:-}" ] || echo "kit=$kit" >> "$GITHUB_OUTPUT"
+  exit 0
+fi
+
+if [ "$mode" = kit ]; then
+  unset AB_TIER AB_CLAUDE_REAL
+  out="$(bash tests/mods.test.sh 2>&1)"; rc=$?
+  printf '%s\n' "$out"
+  [ "$rc" -eq 0 ] || { fatal "tests/mods.test.sh exited $rc"; exit 1; }
+  ! grep -q '^  SKIP  ' <<<"$out" || { fatal "tests/mods.test.sh printed a SKIP line (a SKIP is not a pass)"; exit 1; }
+  grep -q '^  PASS  claude plugin test passes ' <<<"$out" || { fatal "tests/mods.test.sh did not run claude plugin test"; exit 1; }
+  echo "ok: the mods' kit tests ran and passed"
+  exit 0
+fi
 
 if [ "$mode" = run-one ]; then
   [ -n "${RUN_OUT_DIR:-}" ] && [ -n "$one" ] || { fatal "--run-one is internal: it needs RUN_OUT_DIR and a harness"; exit 2; }
@@ -290,8 +335,7 @@ select_derived() {
     done
     # A harness is a read path of its own, and nothing in this suite names one BY PATH —
     # so without this, editing a harness selected the core and the one file you changed
-    # was the one thing that did not run. (No harness NAME in this comment: the runner
-    # test derives CORE by grepping this file for one.)
+    # was the one thing that did not run.
     case "$p" in tests/*.test.sh) [ ! -f "$p" ] || hits="${hits}$p"$'\n' ;; esac
     if [ -z "$hits" ]; then
       UNNAMED="${UNNAMED:+$UNNAMED }$p"
@@ -365,9 +409,7 @@ case "$mode" in
     # Derivation is sound for a path somebody NAMES; it is blind to a harness that asks
     # "is every file here …?". Frequency was measured; soundness was not.
     if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then thaw_all=1; fi
-    if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ] && [ -n "${GITHUB_BASE_REF:-}" ] \
-       && git fetch --quiet origin "$GITHUB_BASE_REF"; then
-      changed="$(git diff --name-only "origin/$GITHUB_BASE_REF...HEAD")"
+    if pr_diff; then
       if [ -n "$changed" ]; then select_derived "$changed"; thaw="$SELECTED"; thaw_all=0; fi
       if [ -n "$changed" ] && ! printf '%s\n' "$changed" | grep -qvE '^(plugin/|\.claude-plugin/)'; then
         if [ -n "$UNNAMED" ]; then

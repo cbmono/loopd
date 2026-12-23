@@ -1049,7 +1049,7 @@ merge_permitted() { # <stage> -> 0 when this exact merge is delegated in this bu
   has_token "$1" --rebase && return 1
   sha="$(flag_value "$1" --match-head-commit || true)"
   case "$sha" in *[!0-9a-fA-F]*|"") return 1 ;; esac
-  [ "${#sha}" -ge 7 ] || return 1
+  [ "${#sha}" -eq 40 ] || { _merge_why="--match-head-commit must be the head's full 40-character sha"; return 1; }
   op="$(merge_pr_operand "$1")" || {
     _merge_why="the PR must be a number or https://github.com/<owner>/<repo>/pull/<number>"; return 1; }
   pr="${op%% *}"; urlrepo="${op#* }"

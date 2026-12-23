@@ -56,10 +56,11 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
    merge row's place and count, saying which. It prints `--held` too, with the branch names as a
    `--note`, for a PR whose base is not the default branch (exit 1): `base-open` while an open PR
    has that base as its head, else `base-not-default`; where the same task path also has a
-   `--merge` value, the merge row renders and the base hold is one note under it. It prints `--merge` only on
+   `--merge` value, the merge row renders and the base hold is one note under it. It prints `--held … threads-waiting` (exit 1), a `--note` per thread, while every open review thread waits on an open `Q<n>` or on its reviewer after a decline. It prints `--merge` only on
    `merge-path`, which needs a live read showing 0 unresolved review threads not authored by
    the PR author, and only once `required-checks.sh --checks-only` finds every required
-   check green at the head (or no required set at all); it appends the
+   check green at the head (or no required set at all); it appends first the reason
+   `merge-hold.sh owner` prints for a task whose `owner_merges:` is not `false`, then the
    `##mq1 …`/`##mq2 …` token `merge-queue.sh` prints as a `--note`, then the criteria line
    `pr-body-clearance.sh --tally` prints (`M ✗ criteria: <reason>`, none for an all-`✓` tally,
    `criteria: unknown (…)` when unreadable) as another, then one per line `dependent-prs.sh` prints — `dependent PR <link> will be retargeted on merge` for each open PR based on the head branch where the repo auto-deletes merged heads, `dependent PRs: unknown (…)` when either read fails; the renderer turns that into one
@@ -73,8 +74,8 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
 
    **No `AWAITING.md` ⇒ it writes nothing and exits 0.** **Presence means rewrite, never
    create — for `AWAITING.md` and `SNAPSHOT.json` alike:** `/loopd:init` is their one
-   creator, gated by `awaiting` and `board` in the tracked `instance.config.json`, and a
-   deleted file stays off until the next stamp. The idle fast path (step 0.9) never loads
+   creator — `AWAITING.md` gated by `awaiting` in the tracked config, `SNAPSHOT.json` on a
+   clone's first stamp only — and a deleted `SNAPSHOT.json` stays off for good. The idle fast path (step 0.9) never loads
    this file, so the queue is rewritten only on a tick that changed something or could not
    prove otherwise; that idle `noop: true` tick leaves `AWAITING.md` exactly as it is — its
    `IDLE` proves nothing moved since the last full tick's render, and a render there would
@@ -105,9 +106,9 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
      figures marked stale and exits 0. A non-zero exit prints one `metrics: exit <n> — …` line,
      which goes in the tick report; it never stops the tick.
    - The board, which publishes nothing (that path is deleted — `docs/pm-design.md#step-8`).
-     It reads `board` from `instance.config.json` — the **tracked** file, the same key the
-     installer reads as `cfg_bool board true` at stamp time (not per-machine overridable).
-     `false` ⇒ it skips the rest of this step in silence; absent or `true` ⇒
+     It reads the board switch, `lib/board-switch.sh`, the one the installer reads at stamp
+     time: `SNAPSHOT.json` present and no leftover `board: false` in the **tracked** config
+     (not per-machine overridable). Off ⇒ it skips the rest of this step in silence; on ⇒
      `${CLAUDE_PLUGIN_ROOT}/scripts/build-board.sh --standalone`, from the bundle root, with
      no `--out`: the renderer resolves `AB_BOARD_DIR` itself — today
      `.loopd/.board-live/board.html`, the path `watch-board.sh` writes and `/loopd:init`

@@ -286,6 +286,7 @@ quiet_report() {
     function fate_of(tag) {
       if (tag ~ /^(seed|wrote|link|mark|create|set|tidy|renamed|pushed|PORTED|RESOLVED)$/) { written++; return "drop" }
       if (tag ~ /^(removed|rmdir|drop|retire|prune|unlink|unmark)$/) { removed++; return "drop" }
+      if (tag == "remove") { removed++; return "keep" }
       if (tag ~ /^(keep|skip|absent|CONFIG)$/) return "drop"
       if (tag ~ /^(CONFLICT|UNKNOWN)$/) return "seed"
       return "keep"
@@ -619,23 +620,6 @@ convert_bundle
 
 # Is this the first stamp, or a refresh of an existing instance? Decided BEFORE
 # seeding, since seeding is what creates instance.config.json.
-# Read a boolean from instance.config.json without requiring jq. Absent key, absent
-# file, or an unreadable file all yield the DEFAULT — absence must never flip a
-# behaviour to the unsafe side, and here the default is the caller's business.
-cfg_bool() { # <key> <default> <config-path>
-  # No jq dependency, and NO BRE ALTERNATION. `\(true\|false\)` is a GNU sed extension:
-  # BSD sed matches nothing and this function silently returned the default forever, so
-  # `board: false` was ignored. Measured — it is the third time today that `\|` outside
-  # ERE has produced a silent wrong answer in this codebase. Two fixed-string greps
-  # instead; `false` is checked FIRST so a malformed file cannot turn an opt-out into an
-  # opt-in.
-  _k="$1"; _d="$2"; _f="$3"
-  [ -f "$_f" ] || { printf '%s' "$_d"; return 0; }
-  if grep -q "\"$_k\"[[:space:]]*:[[:space:]]*false" "$_f" 2>/dev/null; then printf 'false'
-  elif grep -q "\"$_k\"[[:space:]]*:[[:space:]]*true" "$_f" 2>/dev/null; then printf 'true'
-  else printf '%s' "$_d"; fi
-}
-
 FIRST_STAMP=no
 [ -e "$TARGET/instance.config.json" ] || FIRST_STAMP=yes
 
@@ -824,22 +808,15 @@ fi
 
 # 1c. The board snapshot — the same contract as AWAITING.md above.
 #
-# SNAPSHOT.json is ON BY DEFAULT, and `board` in instance.config.json is the off switch.
+# SNAPSHOT.json PRESENT IS THE BOARD SWITCH, for this stamp and every reader after it (one helper,
+# lib/board-switch.sh). A clone's FIRST stamp creates it; no later stamp does, so `rm` is off for good
+# and `touch` is on. "First" is the per-clone, gitignored marker every stamp writes — never FIRST_STAMP,
+# which keys on the tracked config that a fresh clone of a shared bundle already has. A clone stamped
+# before the marker existed counts as fresh once, which is what every stamp did before.
 #
-# It used to be opt-in by presence, with FIRST_STAMP making `rm SNAPSHOT.json`
-# permanent. That inverted the common case: every instance stamped before the board
-# existed silently stayed off it, and putting one back on meant knowing to `touch` a file
-# nothing mentioned. Three of three instances here were in that state.
-#
-# So the decision moved to config, where it is visible and survives a re-stamp:
-#
-#   · `board` absent or true  => create SNAPSHOT.json when missing, on ANY stamp.
-#   · `board: false`          => never create it, and say so.
-#
-# `rm SNAPSHOT.json` still takes the instance off the board immediately — the writer
-# never resurrects it (see write-snapshot.sh) — but it is no longer PERMANENT: the next
-# stamp brings it back unless config says otherwise. That is the trade, and it is the
-# right way round: a deletion is a moment's decision, a config key is a durable one.
+# A leftover `board: false` in the tracked config is still honoured, and converted here: the file is
+# deleted with one line saying how to undo it, and the key stays, so a second clone pulling the config
+# stays off too.
 #
 # WHAT THIS DOES NOT CHANGE, and the distinction matters for a no-PII instance:
 # SNAPSHOT.json is a LOCAL, gitignored file, and so is the page rendered from it. Having
@@ -848,14 +825,6 @@ fi
 # anywhere. Question TEXT is never in either; only board-serve.sh's response carries it.
 # On-by-default is therefore safe even for an instance whose board must not leave the
 # machine.
-#
-# THIS IS NO LONGER THE ONLY READER OF `board`, AND THAT IS THE POINT. The key is read
-# here at STAMP time, deciding whether the file below is created at all; each dispatch
-# tick and the SessionStart board hook read it again at TICK time, deciding whether the
-# page is rendered and surfaced. Until 2026-08-29 nothing re-read it, so `board: false`
-# stopped the seed and stopped nothing afterwards. Every reader takes it from THIS
-# tracked config — never from a per-machine override — so one key cannot become two
-# switches that disagree.
 #
 # NO SCRIPT IS NAMED HERE, ON PURPOSE. This comment used to name the renderer it meant,
 # and when that renderer was folded into another the name went stale — install.sh never
@@ -870,22 +839,31 @@ fi
 # Seeded content is a VALID EMPTY snapshot rather than an empty file: build-board.sh
 # parses this as JSON, and a zero-byte file would render an "unreadable snapshot" note
 # on a brand-new instance that has done nothing wrong.
-BOARD_OPT="$(cfg_bool board true "$TARGET/instance.config.json")"
-if [ "$BOARD_OPT" = false ]; then
-  echo "  skip  $AB_SNAPSHOT (board: false in instance.config.json)"
-elif [ ! -e "$TARGET/$AB_SNAPSHOT" ]; then
+. "$BIN_DIR/lib/board-switch.sh" || { echo "init-bundle: cannot read $BIN_DIR/lib/board-switch.sh" >&2; exit 2; }
+if board_key_off "$TARGET"; then
+  if [ -e "$TARGET/$AB_SNAPSHOT" ] && rm -f "$TARGET/$AB_SNAPSHOT"; then
+    echo "  remove  $AB_SNAPSHOT (board: false in instance.config.json; the board is off by this file's absence now — to undo, delete the key and touch $AB_SNAPSHOT)"
+  else
+    echo "  off  $AB_SNAPSHOT (board: false in instance.config.json; to turn it on, delete the key and touch $AB_SNAPSHOT)"
+  fi
+elif [ -e "$TARGET/$AB_SNAPSHOT" ]; then
+  :
+elif [ -e "$TARGET/$BOARD_STAMPED" ]; then
+  echo "  off  $AB_SNAPSHOT (absent: the board is off on this clone; touch it to turn it on)"
+else
   cat > "$TARGET/$AB_SNAPSHOT" <<'SNAPSHOT'
 {
   "_schema": "loopd board snapshot v1",
-  "_sensitivity": "Derived and gitignored. Rewritten by write-snapshot.sh each dispatch tick. Delete this file to drop off the board until the next stamp; set \"board\": false in instance.config.json to stay off.",
+  "_sensitivity": "Derived and gitignored. Rewritten by write-snapshot.sh each dispatch tick. Delete this file to take this instance off the board; touch it to turn the board back on.",
   "group": "",
   "generated_at": "",
   "counts": {"projects": 0, "tasks": 0, "awaiting": 0},
   "projects": []
 }
 SNAPSHOT
-  echo "  seed  $AB_SNAPSHOT (on the board; set \"board\": false to opt out)"
+  echo "  seed  $AB_SNAPSHOT (on the board; delete it to opt out)"
 fi
+[ -e "$TARGET/$BOARD_STAMPED" ] || [ -L "$TARGET/$BOARD_STAMPED" ] || { mkdir -p "$TARGET/$AB_DIR" && : > "$TARGET/$BOARD_STAMPED"; }
 
 # 1c2. The retired board server — stopped when its record names this bundle.
 bash "$BIN_DIR/stop-retired-server.sh" "$TARGET" || true
@@ -1498,6 +1476,15 @@ if ! grep -qxF "/$AB_COUNTS*" "$gi"; then
 
 # The counts.json.<pid> temp files counts.sh wrote before it used .loopd/tmp/.
 /__AB_COUNTS__*
+GI
+fi
+
+# The per-clone stamp marker (lib/board-switch.sh): committed, it would make every fresh clone a refresh.
+if ! grep -qE "^/?${BOARD_STAMPED//./\\.}$" "$gi"; then
+  gi_add <<'GI'
+
+# Per clone: this clone has been stamped, so an absent SNAPSHOT.json is a choice. Never commit it.
+/__AB_DIR__/.clone-stamped
 GI
 fi
 
@@ -2995,7 +2982,7 @@ if [ "$FIRST_STAMP" = no ] && [ -z "${LOOPD_INIT_PASS:-}${AI_BRIDGE_INIT_PASS:-}
   if [ -f "$gi" ]; then
     gi_managed="/$AB_LOCK /$AB_LOCK_CLAIM /$AB_STATE_DIR /$AB_ANSWER_LATER /$AB_BOARD_OTHERS"
     gi_managed="$gi_managed /$AB_BOARD_DIR/ /$AB_AWAITING /$AB_DIR/AWAITING.json /$AB_SNAPSHOT /$AB_COUNTS /$AB_COUNTS* /$AB_METRICS /$AB_PR_CACHE/ /$AB_TICK_COST/ /$AB_DIR/kb.git/ /$AB_DIR/kb-src/"
-    gi_managed="$gi_managed /$AB_KB_STAMP* /$AB_PRUNE_STAMP* /$AB_RECEIPTS/ /$AB_DIR/refresh/ /repos/ .env instance.config.local.json"
+    gi_managed="$gi_managed /$AB_KB_STAMP* /$AB_PRUNE_STAMP* /$AB_RECEIPTS/ /$AB_DIR/refresh/ /$AB_DIR/.clone-stamped /repos/ .env instance.config.local.json"
     tmp="$gi.tmp.$$"
     if awk -v managed="$gi_managed" '
          function key(s) { sub(/^!/, "", s); sub(/^\//, "", s); sub(/\/$/, "", s); return s }

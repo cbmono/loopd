@@ -17,6 +17,7 @@ set -uo pipefail
 unset CDPATH
 here="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)" || exit 0
 . "$here/bundle-paths.sh" 2>/dev/null || exit 0
+. "$here/lib/board-switch.sh" 2>/dev/null || exit 0
 . "$here/counts.sh" 2>/dev/null || exit 0
 . "$here/lib/tick-ledger.sh" 2>/dev/null || exit 0
 . "$here/lib/rerender-awaiting.sh" 2>/dev/null || exit 0
@@ -44,7 +45,7 @@ metrics_run() { # <what failed: close <tick> | request <at>> <deadline, epoch se
 metrics_ready() {
   local run="$AB_METRICS_RUN"
   command -v jq >/dev/null 2>&1 || return 1
-  [ -f "$AB_SNAPSHOT" ] && [ "$(jq -r '.board == false' instance.config.json 2>/dev/null)" = false ] || return 1
+  board_on . && jq empty instance.config.json 2>/dev/null || return 1
   [ ! -L "$run" ] || return 1
   if [ -d "$run/lock" ]; then
     [ -n "$(find "$run/lock" -maxdepth 0 -mmin +10 2>/dev/null)" ] || return 1

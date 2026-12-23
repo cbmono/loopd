@@ -14,9 +14,12 @@ node_modules/
 
 # Derived board snapshot — rewritten by scripts/write-snapshot.sh at the end of each
 # /loopd:dispatch tick, and read by scripts/build-board.sh (possibly from another instance).
-# A view, not source. Delete the file itself to take this instance off the board (the
-# writer never recreates it).
+# A view, not source. Its presence is the board switch: delete it to take this instance off
+# the board (no writer or later stamp recreates it), touch it to turn the board back on.
 /.loopd/SNAPSHOT.json
+
+# Per clone: this clone has been stamped (/loopd:init), so an absent SNAPSHOT.json is a choice.
+/.loopd/.clone-stamped
 
 # The status line's numbers (scripts/counts.sh), rewritten on every redraw and read by the
 # pane. Per clone and derived; delete freely. /loopd:init appends these lines too; the

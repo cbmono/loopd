@@ -17,11 +17,10 @@ name: Tests (deep)
 # that hid these reds for a month when it was a silent one. A green job with that line in
 # it means "did not run"; a green job without it means "ran and passed".
 #
-# The same job runs tests/mods.test.sh with that CLI: `claude plugin test` runs the mods'
-# kit tests (plugin/hooks/tests/*.test.ts), which are a SKIP on the gate's runners, so here
-# the step fails on any SKIP line and unless `claude plugin test passes` is a PASS row
-# (tests/ci-workflow.test.sh pins it). The CLI is unpinned: read a red against the
-# `claude --version` printed above before the repo.
+# The same job runs the mods' kit tests (plugin/hooks/tests/*.test.ts) with that CLI through
+# tests/run.sh --kit, which fails on any SKIP line and unless `claude plugin test passes` is a
+# PASS row; tests.yml runs the same on every PR touching plugin/hooks/. The CLI is unpinned:
+# read a red against the `claude --version` printed above before the repo.
 on:
   schedule:
     - cron: "17 4 * * *"
@@ -65,21 +64,13 @@ jobs:
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
 
-      - name: Run tests/mods.test.sh with the claude CLI (the mods' kit tests)
+      - name: Run the mods' kit tests with the claude CLI
         if: ${{ !cancelled() }}
         shell: bash
         run: |
           export TMPDIR="${RUNNER_TEMP:-/tmp}"
           mkdir -p "$TMPDIR"
-          bash tests/mods.test.sh | tee "$TMPDIR/mods.out"
-          if grep -q '^  SKIP  ' "$TMPDIR/mods.out"; then
-            echo "::error::tests/mods.test.sh printed a SKIP line (a SKIP is not a pass)"
-            exit 1
-          fi
-          grep -q '^  PASS  claude plugin test passes ' "$TMPDIR/mods.out" || {
-            echo "::error::tests/mods.test.sh did not run claude plugin test"
-            exit 1
-          }
+          tests/run.sh --kit
 
   # The gate tier on macOS, nightly. The required check (`harness suite`, tests.yml) moved
   # to ubuntu-latest on 2026-10-09 — 2.5x faster, and the platform where two shipped bugs

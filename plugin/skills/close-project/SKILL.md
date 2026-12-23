@@ -247,7 +247,9 @@ is, while the log entry still names the human who decided.
    project's objective, and — unless the project is `retain: true`, which skips step 6
    entirely — the inbound refs step 6 lists. Then answer two questions: would step 4 ask
    about the objective, and does step 6 find a ref whose source task is not `done`?
-   **If either fires for ANY slug and your brief carries no answer to it, write nothing —
+   Run `close-project-folder.sh <slug>` (report-only) too: an exit 1 naming a still-OPEN PR a
+   project document links is a third escalation.
+   **If any fires for ANY slug and your brief carries no answer to it, write nothing —
    report the question, the slug, and stop the whole batch.** The human answers in the
    main thread and dispatches a fresh closeout carrying the answer.
    Neither is ever yours to decide.

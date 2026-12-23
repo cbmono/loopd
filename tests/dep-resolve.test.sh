@@ -2,7 +2,7 @@
 #
 # dep-resolve.test.sh — the one `depends_on` rule, plugin/scripts/lib/dep-resolve.awk, through
 # plugin/scripts/dep-resolve.sh, over the rows of tests/fixtures/dep-resolve.tsv, and
-# dispatchable-ready.sh dispatching a task whose bare id names a slugged, done task.
+# plugin/scripts/dispatchable-ready.sh dispatching a task whose bare id names a slugged, done task.
 # Reasoning: loopd-core task-063.
 set -uo pipefail
 

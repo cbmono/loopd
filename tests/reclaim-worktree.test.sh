@@ -716,6 +716,18 @@ OUT="$( cd "$INSTANCE" && PATH="$TMP/bin:$PATH" GH_FIXTURES="$FIXTURES" \
     projects/demo/tasks/task-live.md 2>&1 )"; RC=$?
 assert "G13 a caller shell whose command names the worktree is not a live process" \
   "$(eq "$RC" 0)"
+APP="$WT_LIVE/dist/Fixture"; mkdir -p "${APP%/*}"; cp "$BASH" "$APP"
+! command -v codesign >/dev/null 2>&1 || codesign -s - -f "$APP" >/dev/null 2>&1
+( cd / && exec -a fixture-app "$APP" -c 'while :; do sleep 1; done' ) >/dev/null 2>&1 & APP_PID=$!
+( sleep 60; kill "$APP_PID" 2>/dev/null ) >/dev/null 2>&1 &
+sleep 0.5
+run --dry-run "projects/demo/tasks/task-live.md"
+assert "G13 only its executable inside (cwd elsewhere, argv renamed): exits 1" "$(eq "$RC" 1)"
+assert "G13 …says a live process holds it" "$(has 'refuse:.*live process')"
+kill "$APP_PID" 2>/dev/null; wait "$APP_PID" 2>/dev/null
+run --dry-run "projects/demo/tasks/task-live.md"
+assert "G13 the executable was the reason: once it exits, it clears" "$(eq "$RC" 0)"
+rm -rf "$WT_LIVE/dist"
 
 echo "== G13: the task's OWN session is a retry (exit 4), anything else stays exit 1 =="
 OWN_SID=aaaa1111-0000-4000-8000-000000000001

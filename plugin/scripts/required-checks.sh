@@ -40,7 +40,10 @@
 # qaRounds 0 (AUTONOMY.md -> "Merge after the last round"). No project mode is resolved here;
 # the hook's merge-permit.sh is what limits those merges to `yolo`.
 # Where `requiredReviewers` applies, `review-next.sh --clear` alone answers the review half: exit 1
-# while one is missing or blocking, and no other reviewer's clearance is asked, a vendor-owned check's included.
+# until each login's latest APPROVED/CHANGES_REQUESTED is APPROVED at the head (never past its review),
+# and no other reviewer's clearance is asked, a vendor-owned check's included. The receipt line names
+# those logins (`required-reviewers=`, `-` for none) and the config read before resolving them (`rcfg=`):
+# merge-permit.sh re-reads their verdicts from the host, and refuses once that config has changed.
 #
 # TWO SOURCES, IN ORDER
 #
@@ -113,6 +116,8 @@ plugin/data/banned-words.txt
 plugin/scripts/pr-verdict-clearance.sh
 plugin/scripts/review-rounds.sh
 plugin/scripts/review-next.sh
+plugin/scripts/lib/required-verdict.sh
+plugin/scripts/lib/thread-mark.jq
 plugin/scripts/step4-hold.sh
 plugin/scripts/stall-counter.sh
 plugin/scripts/owner-gate.sh
@@ -246,7 +251,7 @@ if [ -z "$checks_only" ]; then
     $0 in exact { print; next }
     { for (p in pre) if (index($0, p) == 1) { print; next } }' <(printf '%s\n' "$GATE_FILES") -)"
 fi
-gate_mark=()
+gate_mark=(); req_mark=()
 if [ -n "$gate_hit" ]; then
   gate_list="$(printf '%s' "$gate_hit" | tr '\n' ' ' | sed 's/ $//')"
   gate_paths=(); while IFS= read -r g; do gate_paths+=("$g"); done <<<"$gate_hit"
@@ -525,7 +530,7 @@ refuse_clearance() { # <the whole first clause> <exit code of the sibling>
   # the advice differs.
   if [ "$2" -eq 6 ]; then
     echo "        A review EXISTS at this head — do NOT request another one. The threads" >&2
-    echo "        named above are unanswered: reply to or fix each, resolve it, and push." >&2
+    echo "        named above are unanswered: fix or answer each, push, then resolve it (resolve-threads.sh)." >&2
   fi
   # THE SIBLING'S EXIT 7 IS NOT ABOUT THE REVIEW AT ALL. The host says the PR cannot merge
   # — CONFLICTING / DIRTY — so no review, no check and no green run changes the answer.
@@ -543,6 +548,7 @@ refuse_clearance() { # <the whole first clause> <exit code of the sibling>
 }
 
 cfg="${CLAUDE_PROJECT_DIR:-$PWD}/instance.config.json"
+rsum="$("$RECEIPT" rcfg --repo "$nwo" --pr "$pr_num" --head "$head_sha" 2>/dev/null)" || rsum=0
 if needed="$("$(dirname "${BASH_SOURCE[0]:-$0}")/resolve-reviewer.sh" --required "$nwo" 2>"$clearance_err")"; then nrc=0; else nrc=$?; fi
 if [ "$nrc" -eq 127 ] && [ -r "$cfg" ] && ! grep -q '"requiredReviewers"' "$cfg"; then nrc=1; fi
 case "$nrc" in 0|1) ;; *)
@@ -550,7 +556,9 @@ case "$nrc" in 0|1) ;; *)
   sed 's/^/        /' "$clearance_err" >&2
   exit 2 ;;
 esac
+req_mark=(--required-reviewers - --rcfg "$rsum")
 if [ "$nrc" -eq 0 ]; then
+  req_mark=(--required-reviewers "$(printf '%s\n' "$needed" | grep . | paste -sd, -)" --rcfg "$rsum")
   if past_last 3; then :; else
     echo "refuse: PR $pr is not cleared by its required reviewers ($(printf '%s' "$needed" | tr '\n' ' ')):" >&2
     sed 's/^/        /' "$clearance_err" >&2
@@ -663,5 +671,5 @@ echo "ok: $count required check(s) pass, a review clears PR $pr, and its body ca
 
 # The clearance record the PreToolUse hook reads offline (ai-bridge-v3/task-044). Written
 # after the answer is decided, and silent on any failure: it cannot change that answer.
-"$RECEIPT" record required-checks.sh ${gate_mark[@]+"${gate_mark[@]}"} \
+"$RECEIPT" record required-checks.sh ${gate_mark[@]+"${gate_mark[@]}"} ${req_mark[@]+"${req_mark[@]}"} \
   --repo "$nwo" --pr "$pr_num" --head "$head_sha" >/dev/null 2>&1 || true

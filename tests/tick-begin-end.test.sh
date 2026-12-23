@@ -291,7 +291,7 @@ cat >> "$R/resolve-config.sh" <<'EOF'
 EOF
 render() { : > "$TMP/rcalls"; OUT="$(bash "$R/tick-end.sh" render --instance "$B" "$@" 2>&1)"; RC=$?; }
 rcalls() { cut -d' ' -f1-2 "$TMP/rcalls" | tr '\n' ',' | sed 's/,$//'; }
-fresh; BOARD="BOARD: rendered $B/.loopd/.board-live/board.html"; SRC=local render -- --trailer projects/a.md='one sentence' --merge projects/a.md='[o/r#1](https://example.com/1)'
+fresh; echo '{}' > "$B/.loopd/SNAPSHOT.json"; BOARD="BOARD: rendered $B/.loopd/.board-live/board.html"; SRC=local render -- --trailer projects/a.md='one sentence' --merge projects/a.md='[o/r#1](https://example.com/1)'
 ok "exit 0, the five calls in order" "$RC|$(rcalls)" \
   "0|build-awaiting.sh --trailer,write-snapshot.sh --quiet,metrics.sh .,build-board.sh --standalone,resolve-config.sh --source"
 ok "…the build-awaiting arguments pass through unchanged" "$(sed -n 1p "$TMP/rcalls")" \
@@ -305,7 +305,9 @@ render
 ok "no boardArtifactUrl: rendered, no publish line" "$RC|$OUT" "0|$BOARD"
 printf '{ "board": false }\n' > "$B/instance.config.json"; SRC=local render
 ok "board false: no board call, no BOARD: line, exit 0" "$RC|$(rcalls)|$OUT" "0|build-awaiting.sh ,write-snapshot.sh --quiet,metrics.sh .|"
-printf '{ "board": true }\n' > "$B/instance.config.json"; NO_SNAP=1 SRC=local render
+printf '{ "board": true }\n' > "$B/instance.config.json"; rm "$B/.loopd/SNAPSHOT.json"; SRC=local render
+ok "no SNAPSHOT.json (the board switch off): no board call, no BOARD: line, exit 0" "$RC|$(rcalls)|$OUT" "0|build-awaiting.sh ,write-snapshot.sh --quiet,metrics.sh .|"
+echo '{}' > "$B/.loopd/SNAPSHOT.json"; NO_SNAP=1 SRC=local render
 ok "no readable snapshot: no BOARD: line, no config read" "$RC|$(has "$OUT" BOARD)|$(has "$(rcalls)" resolve-config)" "0|no|no"
 AW_RC=3 MET_RC=2 render
 ok "build-awaiting exit 3: its line verbatim, then the exit" "$RC|$(has "$OUT" 'build-awaiting: cannot read projects/x.md')|$(has "$OUT" 'build-awaiting: exit 3 — build-awaiting: cannot read projects/x.md')" "0|yes|yes"

@@ -173,6 +173,7 @@ echo "== 2. the FROM column: both directions, one instance =="
 # =======================================================================================
 INST="$TMP/_ai-bridge-fixture"
 mkdir -p "$INST/.claude/agents"
+mkdir -p "$INST/$AB_DIR"; echo '{}' > "$INST/$AB_SNAPSHOT"
 printf 'stub\n' > "$INST/$AB_SCHEMA"          # task-owner.sh's instance-root test
 # `--full` (ai-bridge-v3/task-025): this file is the FULL banner's test — the two tables and
 # their columns are most of what it asserts. The SessionStart default drops them to hold 12
@@ -572,6 +573,21 @@ PYBOARDOFF
 run
 assert "no dangling machinery ⇒ no warning"   "$(hasnt 'DANGLING' "$OUT")"
 assert "board: false ⇒ no board section at all" "$(hasnt 'Board   ' "$OUT")"
+python3 - "$INST" <<'PYBOARDON'
+import json, os, sys
+p = os.path.join(sys.argv[1], "instance.config.json")
+cfg = json.load(open(p)); cfg.pop("board", None)
+json.dump(cfg, open(p, "w"), indent=2)
+PYBOARDON
+mv "$INST/$AB_SNAPSHOT" "$TMP/snapshot.bak"; run; mv "$TMP/snapshot.bak" "$INST/$AB_SNAPSHOT"
+assert "no SNAPSHOT.json (the board switch off) ⇒ no board section at all" "$(hasnt 'Board   ' "$OUT")"
+python3 - "$INST" <<'PYBOARDOFF2'
+import json, os, sys
+p = os.path.join(sys.argv[1], "instance.config.json")
+cfg = json.load(open(p)); cfg["board"] = False
+json.dump(cfg, open(p, "w"), indent=2)
+PYBOARDOFF2
+run
 assert "no AWAITING.md ⇒ no awaiting block"   "$(hasnt '🔔' "$OUT")"
 # THE QUEUE TAIL IS GONE FROM THE HUMAN'S BANNER (task-023), AND IT IS GONE
 # UNCONDITIONALLY — not "silent because there is nothing to count". `projects/` is populated
