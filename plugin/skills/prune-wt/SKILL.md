@@ -1,7 +1,7 @@
 ---
 name: prune-wt
 disable-model-invocation: true
-description: Remove the worktrees prune-worktrees.sh reports REMOVABLE with their compose projects' Docker resources, and clear scratch files over 24 h old, after one confirmation. Each path is re-checked at removal and skipped on any doubt; KEEP, RECLAIMABLE and LIVE PROCESS worktrees are never touched. Refuses while a tick holds the lock.
+description: Remove REMOVABLE worktrees, and KEEP (unmerged/pr open) ones whose branch has no PR, with their compose projects' Docker resources, and clear scratch files over 24 h old, after one yes. Each path is re-checked at removal and skipped on any doubt. Refuses while a tick holds the lock.
 allowed-tools: Bash(pwd), Bash(ls:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/bundle-paths.sh:*), Bash(${CLAUDE_PLUGIN_ROOT}/scripts/prune-wt.sh:*)
 ---
 
@@ -15,7 +15,7 @@ tell the user to `cd` into the instance and stop.
 
 ## Steps
 1. **Preview.** Run `${CLAUDE_PLUGIN_ROOT}/scripts/prune-wt.sh` and relay its output: the
-   pruner's report, a `would remove:` or `skip:` line per REMOVABLE path, `docker:` lines with
+   pruner's report, a `would remove:` or `skip:` line per candidate, `docker:` lines with
    sizes, a `would clear:` line per scratch directory. It touches nothing. A `refuse:` line: a
    tick holds the lock — relay it and stop; relay a `Reap it with:` line, never run it. No
    `would remove:` or `would clear:` line ⇒ say so and stop.
@@ -29,8 +29,8 @@ tell the user to `cd` into the instance and stop.
    skip another way.
 
 ## What it never does
-Remove a `KEEP`, `RECLAIMABLE`, `STALE` or `UNREGISTERED` worktree, one a task not `done` or
-`cancelled` names, or one with a live process (cwd, executable, mapped file or argv inside)
+Remove another `KEEP`, one whose PR is open or unreadable, a `RECLAIMABLE`, `STALE` or
+`UNREGISTERED` worktree, one a task not `done` or `cancelled` names, or one with a live process (cwd, executable, mapped file or argv inside)
 or running container, a non-cache ignored file (a `.env`), uncommitted, untracked or
 unpushed work, a `git worktree lock` or a detached HEAD; force a removal; delete a branch;
 remove a pulled image, the build cache or a Docker resource another path owns; clear a

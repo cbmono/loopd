@@ -7,7 +7,8 @@
 # .env, a live process (reported, and one the report never showed), a git status that
 # fails silently, a `ps` that cannot list processes, a task record not done or cancelled
 # naming the worktree, task records that cannot be read, a built .app running from it
-# (by argv, and by its executable alone), KEEP and RECLAIMABLE.
+# (by argv, and by its executable alone), KEEP and RECLAIMABLE. KEEP (unmerged) goes only with
+# no PR at all (gh-stub state NONE; ERROR is an unreadable state), behind the pruner's vetoes.
 # Then the safe set goes, and `git worktree prune` runs once per repo it came from.
 # Then the Docker half: a running container keeps its worktree, and --yes hands docker only
 # the removed worktrees. gh, git, ps and docker are shimmed first on PATH (docker answers
@@ -46,7 +47,9 @@ cat > "$BIN/gh" <<'STUB'
 br=""; prev=""
 for a in "$@"; do [ "$prev" = --head ] && br="$a"; prev="$a"; done
 [ -n "$br" ] || { echo "gh-stub: unhandled: $*" >&2; exit 1; }
-awk -v b="$br" '$1 == b { print $2 }' "$GH_FIXTURES"
+s="$(awk -v b="$br" '$1 == b { print $2 }' "$GH_FIXTURES")"
+case "$s" in ERROR) exit 1 ;; NONE|"") exit 0 ;; esac
+printf '%s\n' "$s"
 STUB
 REAL_PS="$(command -v ps)"
 cat > "$BIN/ps" <<SHIM
@@ -341,6 +344,40 @@ run "$PRUNER" --yes
 ok "a-mono (only apps/x/node_modules/ ignored) is removed" "$(there a-mono)" no
 ok "a-mono-env (the same plus apps/x/.env) is spared" "$(there a-mono-env)" yes
 ok "…with the nested .env named as the reason" "$(grep -c "^skip: .*/a-mono-env .*apps/x/\.env" <<<"$OUT")" 1
+
+echo "== .build/ and .ruff_cache/ are caches; KEEP (unmerged) goes only with no PR at all =="
+printf '.build/\n.ruff_cache/\n' >> "$(git -C "$REPOS/alpha" rev-parse --path-format=absolute --git-common-dir)/info/exclude"
+caches() { mkdir -p "$WTROOT/$1/.build/debug" "$WTROOT/$1/.ruff_cache/0.1"; : > "$WTROOT/$1/.build/debug/x.o"; : > "$WTROOT/$1/.ruff_cache/0.1/c"; }
+wt alpha a-ruff MERGED; wt alpha a-np NONE; wt alpha a-npopen OPEN; wt alpha a-nperr ERROR; wt alpha a-npenv NONE
+for n in a-ruff a-np a-npopen a-nperr a-npenv; do caches "$n"; done
+printf 'SECRET=1\n' > "$WTROOT/a-npenv/.env"
+git -C "$REPOS/alpha" worktree add -q "$WTROOT/a-npnew" -b a-npnew origin/main >/dev/null 2>&1
+git -C "$WTROOT/a-npnew" push -q -u origin a-npnew 2>/dev/null; printf 'a-npnew NONE\n' >> "$FIXTURES"; caches a-npnew
+sleep 1
+NP="a-ruff a-np a-npopen a-nperr a-npenv a-npnew"
+np_there() { local n o=""; for n in $NP; do o="$o$(there "$n")"; done; echo "$o"; }
+OUT="$(cd "$INSTANCE" && PATH="$BIN:$PATH" GH_FIXTURES="$FIXTURES" PRUNE_ACTIVE_MINUTES=120 PRUNE_WT_PRUNER="$PRUNER" bash "$SCRIPT" 2>&1)"
+ok "recently active: a-np is KEEP (recently active) and not a candidate" \
+   "$(grep -c "^KEEP (recently active)  $WTROOT/a-np  " <<<"$OUT" | tr -d ' '):$(grep -c "^would remove: $WTROOT/a-np " <<<"$OUT" | tr -d ' ')" "1:0"
+run "$PRUNER"
+ok "preview: a-ruff (REMOVABLE, only .build/ and .ruff_cache/ ignored) would go" "$(grep -c "^would remove: $WTROOT/a-ruff  " <<<"$OUT" | tr -d ' ')" 1
+ok "preview: a-np (KEEP (unmerged), no PR, the same caches) would go, tagged" \
+   "$(grep -c "^KEEP (unmerged)  $WTROOT/a-np  " <<<"$OUT" | tr -d ' '):$(grep -c "^would remove: $WTROOT/a-np  \[a-np\] — no PR, every commit on a remote$" <<<"$OUT" | tr -d ' ')" "1:1"
+ok "preview: a-npopen (an open PR) is a skip" "$(grep -c "^skip: $WTROOT/a-npopen — its branch has an open PR$" <<<"$OUT" | tr -d ' ')" 1
+ok "preview: a-nperr (PR state unreadable) is a skip" "$(grep -c "^skip: $WTROOT/a-nperr — its PR state cannot be read" <<<"$OUT" | tr -d ' ')" 1
+ok "preview: a-npenv (no PR, plus a .env) is a skip" "$(grep -c "^skip: $WTROOT/a-npenv — .*\.env" <<<"$OUT" | tr -d ' ')" 1
+ok "preview: a-npnew (no commits yet) stays KEEP and is never a candidate" \
+   "$(grep -c "^KEEP (no commits yet)  $WTROOT/a-npnew  " <<<"$OUT" | tr -d ' '):$(grep -c "$WTROOT/a-npnew  *\[\|$WTROOT/a-npnew —" <<<"$OUT" | tr -d ' ')" "1:1"
+ok "preview removed nothing" "$(np_there)" yesyesyesyesyesyes
+run "$PRUNER" --yes
+ok "--yes: a-ruff and a-np are removed" \
+   "$(grep -c "^removed: $WTROOT/a-ruff  \|^removed: $WTROOT/a-np  " <<<"$OUT" | tr -d ' '):$(there a-ruff)$(there a-np)" "2:nono"
+ok "--yes: a-np's branch is kept" "$(git -C "$REPOS/alpha" show-ref --verify --quiet refs/heads/a-np && echo yes || echo no)" yes
+ok "--yes: the open-PR, unreadable-PR, .env and no-commits ones stay" "$(np_there)" nonoyesyesyesyes
+ok "…the .env intact, and the run exits 0" "$([ -f "$WTROOT/a-npenv/.env" ] && echo yes || echo no):$RC" "yes:0"
+sed -i.bak 's/^a-nperr ERROR$/a-nperr NONE/' "$FIXTURES"
+run "$PRUNER" --yes
+ok "the unreadable state was the reason: once gh answers no PR, a-nperr is removed" "$(there a-nperr)" no
 
 echo "== the scratch clear runs after the worktrees, with the same --yes =="
 export PRUNE_SCRATCH_MINUTES=0

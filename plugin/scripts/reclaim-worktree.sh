@@ -344,8 +344,8 @@ EOF
 # holding a merged task's worktree back) — never the rest of `.husky/`. A `.env*` component
 # anywhere refuses before either.
 IGNORE_OK=" node_modules .pnpm-store .pnpm-store-task .bun-cache .venv venv __pycache__ \
-.pytest_cache .mypy_cache .next .nuxt .turbo .cache .gradle tmp temp .DS_Store \
-dist build out coverage "
+.pytest_cache .mypy_cache .ruff_cache .next .nuxt .turbo .cache .gradle tmp temp .DS_Store \
+dist build .build out coverage "
 
 # No python3 or no key leaves the list as above: absence only ever refuses more.
 extra="$(bash "$HERE/resolve-config.sh" --json reclaimIgnoreOk 2>/dev/null)" || extra=""
@@ -425,12 +425,12 @@ ancestors_of() { # <pid> — it and every ancestor below pid 1, one per line
 
 # The caller chain is pre-seeded as seen: a `cd <wt> && …` or wrapper shell above this
 # script names the path too, and is the one asking for the removal.
-live_processes_in() { # <worktree> — PID<TAB>COMMAND per live process inside it
-  local wt=$1 pid cmd dir seen line lsof_cwd ps_all
+live_processes_in() { # <worktree> — PID<TAB>COMMAND per live process whose cwd, executable, mapped file or argv is inside it
+  local wt=$1 pid cmd dir seen line lsof_out ps_all
   seen=$'\n'"$(ancestors_of "$$")"$'\n'
-  lsof_cwd=""
-  command -v lsof >/dev/null 2>&1 && lsof_cwd="$(lsof -a -d cwd -n -P -Fpcn 2>/dev/null)"
-  if [ -n "$lsof_cwd" ]; then
+  lsof_out=""
+  command -v lsof >/dev/null 2>&1 && lsof_out="$(lsof -a -d cwd,txt,mem -n -P -Fpcn 2>/dev/null)"
+  if [ -n "$lsof_out" ]; then
     pid=""; cmd=""
     while IFS= read -r line; do
       case "$line" in
@@ -446,7 +446,7 @@ live_processes_in() { # <worktree> — PID<TAB>COMMAND per live process inside i
           esac ;;
       esac
     done <<EOF
-$lsof_cwd
+$lsof_out
 EOF
   fi
   ps_all="$(ps -axo pid=,command= 2>/dev/null)" || ps_all=""
