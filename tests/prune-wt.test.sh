@@ -226,7 +226,7 @@ ok "ps was the reason: once it works, a-ps is removed and the run exits 0" "$(th
 echo "== a worktree a task record still names is in flight, however clean and pushed =="
 TASKS="$INSTANCE/projects/p1/tasks"; mkdir -p "$TASKS"
 record() { # <file> <status> <worktree> <branch>
-  printf -- '---\ntype: Task\ntitle: "fixture"\nstatus: %s\nworktree: %s\nbranch: "%s"\n---\n\n# Context\n' \
+  printf -- '---\ntype: Task\ntitle: "fixture"\nstatus: %s  # c\nworktree: %s  # c\nbranch: "%s"  # c\n---\n\n# Context\n' \
     "$2" "$3" "$4" > "$TASKS/$1.md"
 }
 wt alpha a-tw MERGED; wt alpha a-tb MERGED; wt alpha a-td MERGED; wt alpha a-tx MERGED; sleep 1
@@ -263,6 +263,14 @@ else
   ok "with a tasks/ directory unlistable, a-tu is spared and the run exits 1" \
      "$(there a-tu):$RC:$(grep -c "^skip: $WTROOT/a-tu — the task records cannot be read" <<<"$OUT" | tr -d ' ')" "yes:1:1"
 fi
+printf -- '---\nstatus: in-progress\nworktree: %s\n' "$WTROOT/elsewhere" > "$TASKS/task-006-open.md"
+run "$PRUNER" --yes
+ok "with a task's frontmatter never closed, a-tu is spared and the run exits 1" \
+   "$(there a-tu):$RC:$(grep -c "^skip: $WTROOT/a-tu — the task records cannot be read" <<<"$OUT" | tr -d ' ')" "yes:1:1"
+: > "$TASKS/task-006-open.md"
+run "$PRUNER" --yes
+ok "with a task file empty, a-tu is spared and the run exits 1" "$(there a-tu):$RC" "yes:1"
+rm -f "$TASKS/task-006-open.md"
 run "$PRUNER" --yes
 ok "once every record reads, a-tu is removed and the run exits 0" "$(there a-tu):$RC" "no:0"
 

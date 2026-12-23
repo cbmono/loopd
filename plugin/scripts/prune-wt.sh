@@ -75,6 +75,7 @@ ignored_entry_ok() { # <entry>
   done
 }
 
+UNCOMMENT_AWK="$(cat "$HERE/lib/yaml-uncomment.awk")" || exit 2
 in_flight_records() { # one "<task>\037<status>\037<worktree>\037<branch>" per task not done or cancelled; 1 if any cannot be read
   local d
   [ -e projects ] || return 0
@@ -86,17 +87,19 @@ in_flight_records() { # one "<task>\037<status>\037<worktree>\037<branch>" per t
   done
   set -- projects/*/tasks/*.md
   [ -e "$1" ] || return 0
-  for d in "$@"; do [ -r "$d" ] || return 1; done
-  awk '
-    FNR == 1 { fm = ($0 == "---" || $0 == "---\r"); s = w = b = ""; next }
+  for d in "$@"; do [ -r "$d" ] && [ -s "$d" ] || return 1; done
+  awk "$UNCOMMENT_AWK"'
+    FNR == 1 { bad = bad || fm; fm = ($0 == "---" || $0 == "---\r"); bad = bad || !fm; s = w = b = ""; next }
     !fm { next }
     { sub(/\r$/, "") }
     $0 == "---" { fm = 0; if (s != "done" && s != "cancelled") print FILENAME "\037" s "\037" w "\037" b; next }
     /^(status|worktree|branch):/ {
-      k = $0; sub(/:.*/, "", k); v = $0; sub(/^[a-z]+:[ \t]*/, "", v); sub(/[ \t]+$/, "", v)
+      k = $0; sub(/:.*/, "", k); v = $0; sub(/^[a-z]+:/, "", v); v = uncomment(v)
+      sub(/^[ \t]+/, "", v); sub(/[ \t]+$/, "", v)
       if (v ~ /^".*"$/ || v ~ /^\047.*\047$/) v = substr(v, 2, length(v) - 2)
       if (k == "status") s = v; else if (k == "worktree") w = v; else b = v
-    }' "$@"
+    }
+    END { exit (bad || fm) }' "$@"
 }
 
 live_processes_in() { # <worktree> — one line per live process whose cwd, executable or argv is inside it; 1 if ps fails
@@ -158,7 +161,7 @@ EOF
   [ "$detached" -eq 0 ] && [ -n "$BRANCH" ] || { WHY="it is at a detached HEAD"; return 1; }
   local recs task tst rw rb
   recs="$(in_flight_records)" \
-    || { WHY="the task records cannot be read, so an in-flight task cannot be ruled out"; UNSURE=1; return 1; }
+    || { WHY="the task records cannot be read (a file or directory unreadable, or a task with no closed frontmatter), so an in-flight task cannot be ruled out"; UNSURE=1; return 1; }
   while IFS=$'\037' read -r task tst rw rb; do
     [ -n "$task" ] || continue
     rw="${rw/#\~/$HOME}"; rw="${rw%/}"
