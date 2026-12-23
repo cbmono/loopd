@@ -53,12 +53,15 @@ fixture() { # <name> -> sets FIX, a repo with loopd's own tests.yml and no runs
   cp "$REPO/.github/workflows/tests.yml" "$FIX/files/tests.yml"
   printf '{"workflows":[{"path":".github/workflows/tests.yml","state":"active"}]}\n' > "$FIX/workflows.json"
 }
-run() { # <status> <id> <event> <branch> [pr] [file] [head_sha] [head repo] [created_at] -> appends a run
-  local f="$FIX/runs.$1.json" pr="[]"
+ago() { date -u -v-"$1"H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d "$1 hours ago" +%Y-%m-%dT%H:%M:%SZ; }
+AGO2H="$(ago 2)"
+STALE=2026-01-01T00:00:00Z
+run() { # <status> <id> <event> <branch> [pr] [file] [head_sha] [head repo] [created_at] [run_started_at, - omits it] -> appends a run
+  local f="$FIX/runs.$1.json" pr="[]" c="${9:-$AGO2H}"; local s="${10:-$c}"
   [ -n "${5:-}" ] && pr="[{\"number\":$5,\"base\":{\"ref\":\"main\"}}]"
   [ -f "$f" ] || printf '{"workflow_runs":[]}' > "$f"
-  jq --argjson r "{\"id\":$2,\"path\":\".github/workflows/${6:-tests.yml}\",\"event\":\"$3\",\"head_branch\":\"$4\",\"head_sha\":\"${7:-run$2}\",\"status\":\"$1\",\"head_repository\":{\"full_name\":\"${8:-example-org/example-repo}\"},\"created_at\":\"${9:-2026-01-01T00:00:00Z}\",\"pull_requests\":$pr,\"html_url\":\"https://github.com/example-org/example-repo/actions/runs/$2\"}" \
-    '.workflow_runs += [$r]' "$f" > "$f.n" && mv "$f.n" "$f"
+  jq --argjson r "{\"id\":$2,\"path\":\".github/workflows/${6:-tests.yml}\",\"event\":\"$3\",\"head_branch\":\"$4\",\"head_sha\":\"${7:-run$2}\",\"status\":\"$1\",\"head_repository\":{\"full_name\":\"${8:-example-org/example-repo}\"},\"created_at\":\"$c\",\"run_started_at\":\"$s\",\"pull_requests\":$pr,\"html_url\":\"https://github.com/example-org/example-repo/actions/runs/$2\"}" \
+    '.workflow_runs += [$r] | if $s == "-" then .workflow_runs[-1] |= del(.run_started_at) else . end' --arg s "$s" "$f" > "$f.n" && mv "$f.n" "$f"
 }
 mq() { PATH="$BIN:$PATH" bash "$SH" example-org/example-repo main "$@" 2>&1; }
 rc() { mq "$@" >/dev/null; echo $?; }
@@ -262,6 +265,40 @@ ok "the stub logs the ghost's lookups (jobs, branch)"       "$(grep -c -e '/jobs
 fixture evalcalls; run queued 86 pull_request feat-q 9; run queued 87 push feat-r
 ok "every run evaluates: clear"                             "$(rc)" 0
 ok "…and no jobs or branch lookup beyond main's"            "$(grep -v '/branches/main$' "$FIX/calls" | grep -c -e '/jobs$' -e '/branches/')" 0
+
+echo "== a queued or requested run started over 72 hours ago is skipped; every other run still holds =="
+skipped() { PATH="$BIN:$PATH" bash "$SH" example-org/example-repo main 2>&1 >/dev/null | grep -c "^merge-queue: skipped run $1 ($2 since $STALE, over 72 hours)$"; }
+for st in queued requested; do
+  fixture "stale$st"; run "$st" 301 push main "" "" "" "" "$STALE"
+  ok "a stale $st main run: clear (exit 0)"                 "$(rc)" 0
+  ok "…with no ##mq1 line"                                  "$(mq | grep -c '##mq1')" 0
+  ok "…named once on stderr"                                "$(skipped 301 "$st")" 1
+done
+fixture stale404; run queued 302 push main "" gone.yml "" "" "$STALE"
+ok "a stale queued run whose workflow file 404s: clear"     "$(rc)" 0
+ok "…and its file is never fetched"                         "$(grep -c 'gone.yml' "$FIX/calls")" 0
+fixture cut48; run queued 310 push main "" "" "" "" "$(ago 48)"
+ok "a queued run started 48 hours ago: hold"                "$(rc)" 1
+fixture cut73; run queued 311 push main "" "" "" "" "$(ago 73)"
+ok "a queued run started 73 hours ago: clear"               "$(rc)" 0
+ok "…named on stderr"                                       "$(PATH="$BIN:$PATH" bash "$SH" example-org/example-repo main 2>&1 >/dev/null | grep -c '^merge-queue: skipped run 311 (queued since .*, over 72 hours)$')" 1
+fixture rerun; run queued 303 push main "" "" "" "" "$STALE" "$AGO2H"
+ok "a re-run of an old run, started 2 hours ago: hold"      "$(rc)" 1
+fixture nostart; run queued 304 push main "" "" "" "" "$STALE" -
+ok "a stale run with no run_started_at: hold"               "$(rc)" 1
+fixture badstart; run queued 305 push main "" "" "" "" "$STALE" 2026-01-01
+ok "a stale run with a malformed run_started_at: hold"      "$(rc)" 1
+for st in in_progress waiting pending; do
+  fixture "old$st"; run "$st" 306 push main "" "" "" "" "$STALE"
+  ok "$st, started over 72 hours ago: hold"               "$(rc)" 1
+done
+fixture fresh; run queued 307 push main "" "" "" "" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+ok "a queued run created under 24 hours ago: hold"          "$(rc)" 1
+for st in in_progress queued; do
+  fixture "fixed$st"; printf 'name: Deploy\non: push\nconcurrency: deploy-staging\njobs:\n  d:\n    runs-on: x\n' > "$FIX/files/tests.yml"
+  run queued 308 push feat-gone "" "" "" "" "$STALE"; run "$st" 309 push feat-live
+  ok "a fixed group: $st on another branch holds"          "$(rc)$(grp)" 1deploy-staging
+done
 
 echo "== every false clear the QA review found answers hold or unknown =="
 fixture case; run in_progress 71 push MAIN
