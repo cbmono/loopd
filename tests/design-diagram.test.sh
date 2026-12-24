@@ -2,7 +2,7 @@
 #
 # design-diagram.test.sh — projects/<slug>/design.md: the refine step's instruction text,
 # validate-bundle.sh's `type: Design` check, tick-delta.sh's redraw DELTA, build-awaiting.sh's
-# one link per project, and the snapshot/board carrying its path and never its body. Every
+# one link per project, and the snapshot carrying its path and never its body. Every
 # surface is asserted with design.md present AND absent. Refine itself (a model step) is
 # not run: its text is pinned instead.
 set -uo pipefail
@@ -202,25 +202,17 @@ pm "\"$SENT\""; mv "$P/design.md" "$TMP/design.pm"
 ok "absent file: no row carries the sentence" "$(aw | grep -c 'fails as designed')" 0
 mv "$TMP/design.pm" "$P/design.md"
 
-echo; echo "== write-snapshot.sh + build-board.sh: the path, never the body =="
+echo; echo "== write-snapshot.sh: the path, never the body =="
 GIT remote add origin https://github.com/example-user-007/example-bundle.git
 render() { : > "$I/$AB_SNAPSHOT"
-  ( cd "$I" && SNAPSHOT_NOW=2026-10-28T00:00:00Z bash "$S/write-snapshot.sh" --quiet ) >/dev/null 2>&1
-  ( cd "$I" && bash "$S/build-board.sh" --standalone --out "$1" . ) >/dev/null 2>&1; }
-URL='href="https://github.com/example-user-007/example-bundle/blob/HEAD/projects/p1/design.md"'
-command -v python3 >/dev/null 2>&1 || { echo "  (python3 absent — board half skipped)"; }
-render "$TMP/with.html"; cp "$I/$AB_SNAPSHOT" "$TMP/with.json"
+  ( cd "$I" && SNAPSHOT_NOW=2026-10-28T00:00:00Z bash "$S/write-snapshot.sh" --quiet ) >/dev/null 2>&1; }
+render; cp "$I/$AB_SNAPSHOT" "$TMP/with.json"
 ok "snapshot carries the design path" "$(has "$TMP/with.json" '"design": "projects/p1/design.md"')" yes
 ok "…and the bundle's repo" "$(has "$TMP/with.json" '"repo": "example-user-007/example-bundle"')" yes
 ok "…never the body" "$(grep -cE 'BODY-SENTINEL|mermaid|flowchart' "$TMP/with.json")" 0
 ok "…nor pre_mortem:" "$(grep -cE 'pre_mortem|fails as designed' "$TMP/with.json")" 0
 ok "…and only p1 carries a design key" "$(grep -c '"design"' "$TMP/with.json")" 1
-if command -v python3 >/dev/null 2>&1; then
-  ok "board links design.md on GitHub" "$(grep -c "$URL" "$TMP/with.html")" 1
-  ok "…and renders no pre_mortem: text" "$(grep -c 'fails as designed' "$TMP/with.html")" 0
-  ok "…renders no Mermaid" "$(grep -ciE 'mermaid|BODY-SENTINEL' "$TMP/with.html")" 0
-fi
-rm "$P/design.md"; render "$TMP/without.html"
+rm "$P/design.md"; render
 ok "design.md adds exactly the keys design and repo" "$(python3 -c 'import json,sys
 def k(v):
     if isinstance(v, dict):
@@ -231,13 +223,6 @@ w = set(k(json.load(open(sys.argv[1])))); o = set(k(json.load(open(sys.argv[2]))
 print(" ".join(sorted(w - o)))' "$TMP/with.json" "$I/$AB_SNAPSHOT" 2>/dev/null)" "design repo"
 ok "no design.md ⇒ no design key" "$(grep -c '"design"' "$I/$AB_SNAPSHOT")" 0
 ok "…and no repo key" "$(grep -c '"repo"' "$I/$AB_SNAPSHOT")" 0
-if command -v python3 >/dev/null 2>&1; then
-  ok "…and no link on the board" "$(grep -c 'class="design"' "$TMP/without.html")" 0
-  ok "no new <script> with design.md present" "$(grep -c '<script' "$TMP/with.html")" "$(grep -c '<script' "$TMP/without.html")"
-  sed 's#"design": "projects/p1/design.md"#"design": "projects/p1/../../x.md"#' "$TMP/with.json" > "$I/$AB_SNAPSHOT"
-  ( cd "$I" && bash "$S/build-board.sh" --standalone --out "$TMP/hostile.html" . ) >/dev/null 2>&1
-  ok "a design path off its own shape renders no link" "$(grep -c 'class="design"' "$TMP/hostile.html")" 0
-fi
 
 echo; echo "== a prom row and a legacy approve row: verb approve in the snapshot, severity 5, one link =="
 cp "$TMP/design.keep" "$P/design.md"; cp "$I/projects/p2/project.md" "$TMP/p2.keep"

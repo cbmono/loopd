@@ -67,7 +67,7 @@ KEYS="$(cut -f2 <<<"$READ" | LC_ALL=C sort -u)"
 echo "== the extractor sees each shape's real readers (else every assertion below is vacuous) =="
 for fk in scripts/pr-size.sh:maxPrLoc hooks/agent-control.sh:roleMinutes \
           scripts/resolve-review-config.sh:qaRounds scripts/decision-stamp.sh:people \
-          hooks/session-banner.sh:org scripts/metrics.sh:ownerGithubUser scripts/lib/board-switch.sh:board scripts/build-board.sh:group \
+          hooks/session-banner.sh:org scripts/metrics.sh:ownerGithubUser scripts/lib/board-switch.sh:board \
           hooks/register.ts:board scripts/continue-checkpoint.sh:defaultOwner scripts/index-kb.sh:codegraphSkip; do
   ok "read key found: $fk" "$(grep -cxF "plugin/${fk%%:*}	${fk#*:}" <<<"$READ" | tr -d ' ')" 1
 done

@@ -15,10 +15,9 @@ SESS="$REPO/plugin/scripts/agent-sessions.sh"
 FOLD="$REPO/plugin/scripts/fold-answers.sh"
 AW="$REPO/plugin/scripts/build-awaiting.sh"
 ANS="$REPO/plugin/scripts/answer.sh"
-BOARD="$REPO/plugin/scripts/build-board.sh"
 S4="$REPO/plugin/tick-steps/step-4-advance.md"
 S5="$REPO/plugin/tick-steps/step-5-reflect-merges.md"
-for f in "$SH" "$SESS" "$FOLD" "$AW" "$ANS" "$BOARD" "$S4" "$S5"; do
+for f in "$SH" "$SESS" "$FOLD" "$AW" "$ANS" "$S4" "$S5"; do
   [ -f "$f" ] || { echo "session-handoff.test: $f not found" >&2; exit 2; }
 done
 command -v python3 >/dev/null 2>&1 || { echo "session-handoff.test: python3 required" >&2; exit 2; }
@@ -884,7 +883,6 @@ ok "…a step 4 without it fails that check" "$(tagged "$TMP/s4-untagged.md")" n
 ok "…a hand-off resume writes the tagged note instead of the bare one" \
    "$(cnt "$S4" '**the tagged note is written in place of the bare `woke`/`resumed` note the calls below write, never beside it**')" 1
 ok "no line in either runs claude rm" "$(cat "$S4" "$S5" | grep -E 'claude rm' | grep -vcE 'Never `claude rm`|never `claude rm`|`rm` is the human' | tr -d ' ')" 0
-ok "the board says promotion only for a draft" "$(grep -c 'if t.get("status") == "draft" else' "$BOARD")" 1
 
 echo "== the header's ranges =="
 ok "--help ends with the header's last line" "$(bash "$SH" --help | tail -1)" "# string did not. Reasoning: docs/pm-design.md#step-4. Verified by tests/session-handoff.test.sh."
