@@ -17,7 +17,7 @@ ship in the plugin. Run a script from a bundle root unless its row says otherwis
 | [Two kinds of project](#two-kinds-of-project) | `build` and `research` |
 | [Answering the PM's questions](#answering-the-pms-questions) | the ` --- ` answer form |
 | [What needs you](#what-needs-you) | `AWAITING.md`, its markers, and its off switch |
-| [Three ways to see the board](#three-ways-to-see-the-board) | the terminal, a page, the local server, the published artifact |
+| [Seeing the board: `/pane`](#seeing-the-board-pane) | the snapshot and the pane |
 | [Larger teams](#larger-teams) | one bundle each, one shared knowledge repo |
 | [Safety rails](#safety-rails) | the gates and the scripts behind them |
 | [Configuration reference](#configuration-reference) | `instance.config.json` and `instance.config.local.json` |
@@ -436,7 +436,7 @@ runs `normalise-config.sh`, which reports a key in the wrong file.
 | `boardServe` | **on** — each session starts the local board server | tracked |
 | `boardInstances` | the board is just this bundle | **local only** — paths on this machine |
 | `boardPort` | derived from the bundle path, in the 4xxxx band | **local only** — a port belongs to a laptop |
-| `boardArtifactUrl` | nothing was published from this machine | **local only** — written by the deleted `/loopd:board publish`; read by nothing now |
+| `boardArtifactUrl` | nothing was published from this machine | **local only** — written by `/loopd:board publish` |
 | `knowledge` | `knowledge/` is a plain folder of this bundle | tracked |
 | `codegraphSkip` | index every product repo | tracked |
 | `core` | every verb `shadow`: the bash runs and wins, then the typed core runs detached and a difference is recorded in `.loopd/.core-diff/`. A map of verb → `off`, `shadow` or `on`; any other value reads as `off`. The exception is `criteria-owners`, which has no bash twin: absent or `shadow` it runs as `on` does and its answer wins; only `off` skips it | either; local wins, per verb |

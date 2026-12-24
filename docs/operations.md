@@ -11,7 +11,7 @@ board. Procedures here; the reasoning behind each one is linked.
 
 | Half | What it carries | Scope | Installed / refreshed by |
 |---|---|---|---|
-| the **plugin** (`loopd`) | every slash command — `/loopd:dispatch`, `:dispatch-pass`, `:new-project`, `:add-task`, `:close-project`, `:answer`, `:board`, `:fanout`, `:handoff`, `:init`, `:update`, `:prune-wt`, `:report-upstream`, `:welcome`, `:whats-up`, `:metrics` — the two `PreToolUse` enforcement hooks (`deny-destructive.sh`, `agent-control.sh`), and the role agents | **per machine**, once, for every bundle on it | `/plugin marketplace add cbmono/loopd`, then `/plugin install loopd@loopd` at **user scope** — core with its three mods; `loopd-yolo` is a separate, deliberate install; `/loopd:update` to update it later |
+| the **plugin** (`loopd`) | every slash command — `/loopd:dispatch`, `:dispatch-pass`, `:new-project`, `:add-task`, `:close-project`, `:answer`, `:fanout`, `:handoff`, `:init`, `:update`, `:prune-wt`, `:report-upstream`, `:welcome`, `:whats-up`, `:metrics` — the two `PreToolUse` enforcement hooks (`deny-destructive.sh`, `agent-control.sh`), and the role agents | **per machine**, once, for every bundle on it | `/plugin marketplace add cbmono/loopd`, then `/plugin install loopd@loopd` at **user scope** — core with its three mods; `loopd-yolo` is a separate, deliberate install; `/loopd:update` to update it later |
 | the **bundle** (`plugin/seed/` content + your data) | `projects/`, `knowledge/`, `objectives/`, `instance.config*.json`, the seed docs (`CLAUDE.md`, `README.md`, `SCHEMA.md`, `CONVENTIONS.md`, `agents/index.md`, `.claude/settings.json`), the managed `.gitignore` lines, and the `repos/` links | **per bundle** | `/loopd:init <dir>` |
 
 **THE SECOND HALF NO LONGER CARRIES MACHINERY, AND THAT IS THE CHANGE.** A bundle used to
@@ -500,7 +500,7 @@ a symlinked `.board-live` or `.serve` is refused by name. A server started with 
 elsewhere wrote its record there, so the stamp cannot see it: stop it by hand.
 
 The page's directory and its other-owners cache stay in the seed `.gitignore` and in what a
-stamp appends for one more release, so a clone not yet updated never commits a leftover.
+stamp appends until 4.46.0, so a clone not yet updated never commits a leftover.
 
 **There is no live page.** loopd deliberately has no resident process between sessions: its
 agents are ephemeral subagents inside one Claude Code session, and no daemon is installed or
@@ -2133,7 +2133,7 @@ machine that used them:
   nothing refreshes it. Delete it from claude.ai when you no longer want it shared. The
   `boardArtifactUrl` key in `instance.config.local.json` is read by nothing now.
 - **`.loopd/.board-live/` and `.loopd/.board-others.json`** are derived and safe to delete;
-  the seed and the stamp keep ignoring both for one more release.
+  the seed and the stamp keep ignoring both until 4.46.0.
 - **A bundle that still tracks `board.html`:** the next `/loopd:init` prints `drop  board.html —
   removed and STAGED; commit it`.
 

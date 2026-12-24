@@ -58,7 +58,7 @@ body() { # <skill> — everything after the closing `---`
     "$SK/$1/SKILL.md"
 }
 
-STATE_CHANGING="dispatch dispatch-pass handoff answer fanout new-project add-task close-project board init prune-wt update report-upstream"
+STATE_CHANGING="dispatch dispatch-pass handoff answer fanout new-project add-task close-project init prune-wt update report-upstream"
 READ_ONLY="welcome whats-up metrics"
 REFERENCE=""
 ALL="$STATE_CHANGING $READ_ONLY $REFERENCE"
@@ -197,63 +197,6 @@ ok "close-project keeps the retain: true freeze route" \
   "$(ge1 "$(grep -c 'retain: true' "$SK/close-project/SKILL.md")")" yes
 ok "…and stays human-gated" \
   "$(ge1 "$(grep -ci 'human-gated' "$SK/close-project/SKILL.md")")" yes
-# board — the properties that make publishing safe, one assertion each. Its markup
-# comes from the renderer, so the pins are about SCOPE and DESTINATION, not about prose.
-# THE DEFAULT IS THE ONE EXCEPTION, because it is prose and nothing else carries it: a
-# bare call prints the forms (the server it used to start is retired), and the
-# argument-hint is where a human reads that before typing.
-ok "a bare /${PN}:board prints the forms, and the skill says so" \
-  "$(ge1 "$(grep -cF 'no argument means `--help`' "$SK/board/SKILL.md")")" yes
-ok "…and the argument-hint shows publish and --help, no serve" \
-  "$(ge1 "$(grep -cF 'argument-hint: "publish | --help"' "$SK/board/SKILL.md")")" yes
-# shellcheck disable=SC2016 # backticks are markdown, not expansion
-ok "…and the description names --help" \
-  "$(ge1 "$(grep -c '^description: .*`--help`' "$SK/board/SKILL.md")")" yes
-# shellcheck disable=SC2016 # backticks are markdown, not expansion
-ok "--help and help both print the forms and stop" \
-  "$(ge1 "$(grep -cF '| empty, `--help` or `help` | prints the two forms and stops. |' "$SK/board/SKILL.md")")" yes
-ok "…and the help text is the two forms, one line each" \
-  "$(awk '/^## `--help`/{f=1} f&&/^```text$/{b=1; next} b&&/^```$/{exit} b' "$SK/board/SKILL.md" | grep -cE "^/${PN}:board (publish|--help) ")" 2
-# shellcheck disable=SC2016 # backticks are markdown, not expansion
-ok "…while any other argument is still a typo naming both" \
-  "$(ge1 "$(grep -cF 'Anything else is a typo: say so, name the two forms (`publish`, `--help`)' "$SK/board/SKILL.md")")" yes
-ok "…while publish stays something the human typed" \
-  "$(ge1 "$(grep -cF 'Only ever on an explicit `publish`' "$SK/board/SKILL.md")")" yes
-ok "…and the skill refuses outside an instance root in its own words" \
-  "$(ge1 "$(grep -cF 'an instance root' "$SK/board/SKILL.md")")" yes
-ok "…and no model may invoke it, default or not" \
-  "$(ge1 "$(grep -cF 'disable-model-invocation: true' "$SK/board/SKILL.md")")" yes
-ok "board renders scoped to THIS instance (the trailing dot)" \
-  "$(ge1 "$(grep -cF -- '/artifact-body.html" .' "$SK/board/SKILL.md")")" yes
-ok "…and it resolves that path rather than hardcoding one" \
-  "$(ge1 "$(grep -cF -- 'bundle-paths.sh AB_BOARD_DIR' "$SK/board/SKILL.md")")" yes
-ok "…and never names the pre-3.0 root path" \
-  "$(grep -c -- '--out[= ]\.board-live' "$SK/board/SKILL.md" | tr -d ' ')" 0
-ok "…as an artifact page BODY, never --standalone" \
-  "$(grep -c -- '--standalone --out' "$SK/board/SKILL.md" | tr -d ' ')" 0
-ok "…recording the URL under boardArtifactUrl in the per-machine file" \
-  "$(ge1 "$(grep -cF 'instance.config.local.json' "$SK/board/SKILL.md")")" yes
-ok "…which is the key name the banner reads" \
-  "$(ge1 "$(grep -cF 'boardArtifactUrl' "$SK/board/SKILL.md")")" yes
-ok "…and forbidding the TRACKED file outright, which is the failure it replaces" \
-  "$(ge1 "$(grep -cF 'Never put the URL in `instance.config.json`' "$SK/board/SKILL.md")")" yes
-ok "…and updating the SAME artifact rather than making a second one" \
-  "$(ge1 "$(grep -c 'update that artifact in place' "$SK/board/SKILL.md")")" yes
-# The measured limit, carried where the human running the skill reads it. A skill that
-# silently did nothing headless would be indistinguishable from one that was broken.
-ok "…and states the measured headless limit" \
-  "$(ge1 "$(grep -c 'run /'"${PN}:"'board publish to refresh' "$SK/board/SKILL.md")")" yes
-# Publishing is irreversible and recording the URL is not, so the gap between them is the
-# one place this skill can strand an artifact nobody can name. Three pins, one per half of
-# the fix: the ordering, the failure report that carries the URL out of the session, and
-# the named exit from the duplicate state. The last two are what a human acts on, so an
-# assertion that only held the ordering would pass over a skill that still loses the URL.
-ok "…reporting success only AFTER the URL is recorded" \
-  "$(ge1 "$(grep -cF 'only after the URL is recorded' "$SK/board/SKILL.md")")" yes
-ok "…and failing LOUDLY with the URL quoted when the record cannot be written" \
-  "$(ge1 "$(grep -cF 'BOARD: PUBLISHED BUT NOT RECORDED <url> — add "boardArtifactUrl"' "$SK/board/SKILL.md")")" yes
-ok "…and naming the duplicate-artifact state, which only the human can leave" \
-  "$(ge1 "$(grep -cF 'Two artifacts, one instance' "$SK/board/SKILL.md")")" yes
 
 # =======================================================================================
 echo "== 6. manifest validation, where the CLI exists =="

@@ -1443,8 +1443,8 @@ fi
 if ! grep -qE "^/?${AB_BOARD_DIR//./\\.}/?$" "$gi"; then
   gi_add <<'GI'
 
-# The retired board page's directory, kept ignored for one release after the page
-# was deleted. Derived and per-machine. Delete it freely.
+# The retired board page's directory, kept ignored after the page was deleted,
+# until 4.46.0. Derived and per-machine. Delete it freely.
 /__AB_BOARD_DIR__/
 GI
 fi
@@ -1454,8 +1454,8 @@ fi
 if ! grep -qE "^/?${AB_BOARD_OTHERS//./\\.}$" "$gi"; then
   gi_add <<'GI'
 
-# The retired board page's other-owners cache, kept ignored for one release after the
-# page was deleted. Derived and per-machine. Delete it freely.
+# The retired board page's other-owners cache, kept ignored after the page was
+# deleted, until 4.46.0. Derived and per-machine. Delete it freely.
 /__AB_BOARD_OTHERS__
 GI
 fi

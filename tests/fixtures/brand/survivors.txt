@@ -69,7 +69,6 @@ prov,instdir,fname,frozen	tests/banner-colour-channel.test.sh
 instdir,fname,frozen	tests/banner-logo.test.sh
 prov,instdir,fname,frozen	tests/banner-user-channel.test.sh
 prov	tests/blocked-vs-own-tools.test.sh
-frozen	tests/board-in-repo.test.sh
 instdir,fname	tests/bundle-group.test.sh
 prov	tests/bundle-paths.test.sh
 prov	tests/check-dispatch.test.sh
