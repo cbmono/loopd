@@ -52,13 +52,13 @@
 #                       instance's .gitignore already covers)
 #     --standalone      wrap the output in <!doctype html>/<head> for opening in a
 #                       browser directly. PASS IT unless something else supplies that
-#                       wrapper — watch-board.sh and the /<plugin>:dispatch tick both do, and the
+#                       wrapper — the /<plugin>:dispatch tick does, and the
 #                       publish step that could not is deleted. Wrapping, not markup:
 #                       the same page either way, so omitting it leaves a fragment to
 #                       embed, which is all the default is for now.
 #     --list-instances  print the resolved instance directories, one per line, and
-#                       exit without writing anything. This exists so watch-board.sh
-#                       can learn WHICH directories to watch without carrying a third
+#                       exit without writing anything. This exists so board-serve.sh
+#                       can learn WHICH directories to watch without carrying a second
 #                       copy of the discovery rule below — one script owns it.
 #
 # WHY ONE SCRIPT WITH ONE LAYOUT — AND WHY THE OTHER ONE IS GONE RATHER THAN OFF.
@@ -72,7 +72,7 @@
 #   2. one script, two layouts, `--layout` choosing the markup. That fixed the
 #      duplication and left a new problem in its place: a DEFAULT. Every caller now had
 #      to remember the flag, and the /<plugin>:dispatch tick published with `--layout table` while
-#      watch-board.sh forwarded no layout at all — so the local live page and the
+#      the local watcher forwarded no layout at all — so the local live page and the
 #      published page were two different boards rendered by one script, and nothing in
 #      the code said so.
 #   3. one script, one layout. The owner saw both rendered from live data and rejected
@@ -230,13 +230,13 @@
 # the other-owners section, described below. Verified by tests/snapshot.test.sh (the
 # writer, plus this renderer's data-governance boundary), tests/artifact-board.test.sh
 # (this renderer's markup and hardening), tests/per-owner-board.test.sh (the two-section
-# split and its HEAD keying), tests/board-renderers.test.sh (print-board and watch-board)
+# split and its HEAD keying), tests/board-renderers.test.sh (palette, tabs and discovery)
 # (this file's size).
 set -euo pipefail
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/bundle-paths.sh" || exit 2
 
 # THE DEFAULT LANDS IN AB_BOARD_DIR, not the bundle root. A bare `board.html` here
-# put the page at the CWD while `watch-board.sh` and `board-serve.sh` read
+# put the page at the CWD while `board-serve.sh` reads
 # `$AB_BOARD_DIR`, so a render with no `--out` was invisible to the viewer that was
 # meant to show it — a third board path alongside the two the 3.0 layout already had.
 OUT="$AB_BOARD_DIR/board.html"
@@ -2838,8 +2838,8 @@ else:
     doc = head_html + "\n" + body_html + "\n"
 # The output DIRECTORY is created, and only here — after the "nothing to write" exit
 # above, so an instance that is off the board still leaves no trace. The /<plugin>:dispatch tick
-# renders to `.loopd/.board-live/board.html`, which exists on a machine that has run
-# watch-board.sh and on no other, and a renderer that fails with a FileNotFoundError the
+# renders to `.loopd/.board-live/board.html`, which exists only on a machine that has
+# rendered or served the board before, and a renderer that fails with a FileNotFoundError the
 # first time each tick calls it would be a board nobody ever sees.
 OUT.parent.mkdir(parents=True, exist_ok=True)
 OUT.write_text(doc, encoding="utf-8")

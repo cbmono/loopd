@@ -318,7 +318,7 @@ let brand = { version: '', org: '' }   // read on open and Refresh: neither chan
 let brandAt = ''
 
 // ---------------------------------------------------------------- untrusted input
-// The TERMINAL sink's one sanitising point, the same rule print-board.sh applies: drop
+// The TERMINAL sink's one sanitising point: drop
 // every code point in Unicode general category C (ESC, the bidi overrides, surrogates…),
 // turn whitespace controls into one space, collapse runs. One rule, not a blocklist.
 // The property escape is tried once; an engine without it gets the C0/C1/format fallback.

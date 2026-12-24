@@ -5,7 +5,7 @@
 #
 # The property, and why each half is asserted. Five live sites used to derive the group
 # from the directory NAME — plugin/scripts/write-snapshot.sh, plugin/scripts/build-board.sh,
-# plugin/scripts/print-board.sh, plugin/scripts/index-kb.sh and plugin/scripts/init-bundle.sh
+# a since-deleted terminal renderer, plugin/scripts/index-kb.sh and plugin/scripts/init-bundle.sh
 # — so renaming `_ai-bridge-private` to `_loopd-private` relabelled the bundle on the board
 # and stopped the KB indexer recognising it. Reasoning: loopd/task-013.
 #
@@ -24,13 +24,12 @@ TPL="$(cd "$HERE/.." && pwd)"
 . "$TPL/plugin/scripts/bundle-paths.sh"
 WRITER="$TPL/plugin/scripts/write-snapshot.sh"
 BOARD="$TPL/plugin/scripts/build-board.sh"
-PRINT="$TPL/plugin/scripts/print-board.sh"
 INDEXKB="$TPL/plugin/scripts/index-kb.sh"
 CHECK="$TPL/plugin/scripts/welcome.sh"
 BRIDGE_INSTALL="$TPL/plugin/scripts/init-bundle.sh"
 SEED_WS="$TPL/plugin/seed/bridge.code-workspace"
 SEED_CFG="$TPL/plugin/seed/instance.config.json"
-for f in "$WRITER" "$BOARD" "$PRINT" "$INDEXKB" "$CHECK" "$BRIDGE_INSTALL" "$SEED_WS" "$SEED_CFG"; do
+for f in "$WRITER" "$BOARD" "$INDEXKB" "$CHECK" "$BRIDGE_INSTALL" "$SEED_WS" "$SEED_CFG"; do
   [ -f "$f" ] || { echo "bundle-group.test: missing $f" >&2; exit 2; }
 done
 
@@ -123,9 +122,6 @@ done
 snapgroup() { head -1 <<<"$(grep -o '"group": "[^"]*"' "$1/$AB_SNAPSHOT")" | sed 's/.*: "//; s/"$//'; }
 ok "write-snapshot.sh writes the same group under both names" \
   "$(snapgroup "$TMP/g/_ai-bridge-x"):$(snapgroup "$TMP/g/_loopd-x")" "x:x"
-boardrow() { awk '/^x /{print $1; exit}' <<<"$( ( cd "$1" && bash "$PRINT" --color never --width 0 . ) )"; }
-ok "print-board.sh labels both rows the same" \
-  "$(boardrow "$TMP/g/_ai-bridge-x"):$(boardrow "$TMP/g/_loopd-x")" "x:x"
 ( cd "$TMP/g/_ai-bridge-x" && bash "$BOARD" --standalone --out "$TMP/a.html" . >/dev/null 2>&1 )
 ( cd "$TMP/g/_loopd-x"     && bash "$BOARD" --standalone --out "$TMP/b.html" . >/dev/null 2>&1 )
 ok "build-board.sh renders a byte-identical page" \
@@ -136,8 +132,8 @@ ok "…and neither page carries a directory name" \
 # directory says one thing and whose config says another is labelled by the config.
 ( cd "$TMP/g/_loopd-named" && SNAPSHOT_NOW=2026-01-01T00:00:00Z bash "$WRITER" --quiet )
 ok "a configured group reaches the snapshot"  "$(snapgroup "$TMP/g/_loopd-named")" configured
-ok "…and the terminal board" \
-  "$(( cd "$TMP/g/_loopd-named" && bash "$PRINT" --color never --width 0 . ) | grep -c '^configured ')" 1
+boardh1() { rm -f "$TMP/h1.html"; ( cd "$1" && bash "$BOARD" --standalone --out "$TMP/h1.html" . >/dev/null 2>&1 ); grep -o '<h1>[^<]*</h1>' "$TMP/h1.html"; }
+ok "…and the HTML board's masthead" "$(boardh1 "$TMP/g/_loopd-named")" "<h1>Configured Bridge Board</h1>"
 # A renderer must still read the config of an instance whose snapshot predates the key.
 python3 - "$TMP/g/_loopd-named/$AB_SNAPSHOT" <<'PY'
 import json, sys
@@ -145,7 +141,7 @@ d = json.load(open(sys.argv[1])); d["group"] = ""
 json.dump(d, open(sys.argv[1], "w"))
 PY
 ok "…even when the snapshot itself carries no group" \
-  "$(( cd "$TMP/g/_loopd-named" && bash "$PRINT" --color never --width 0 . ) | grep -c '^configured ')" 1
+  "$(boardh1 "$TMP/g/_loopd-named")" "<h1>Configured Bridge Board</h1>"
 
 echo
 echo "== 3. index-kb.sh skips a sibling BUNDLE, by its marker and not its name =="

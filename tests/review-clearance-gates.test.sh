@@ -534,8 +534,8 @@ echo
 echo "== the answer is re-read every run, never cached =="
 # The 2026-09-13 failure was a verdict computed against the PREVIOUS default-branch head.
 # Mergeability changes with no commit on the PR, so the same PR at the same head must be
-# free to answer differently on the next call — back-to-back here, because `watch-board`
-# and the tick both re-enter this file rather than reading a stored answer.
+# free to answer differently on the next call — back-to-back here, because the tick
+# re-enters this file rather than reading a stored answer.
 setup "$CLEAN_HEAD"; add_comment coderabbitai "$CLEAN"
 expect "tick 1: the base has not moved -> clear" 0
 MERGEABLE=CONFLICTING; MERGE_STATE=DIRTY

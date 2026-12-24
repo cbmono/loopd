@@ -351,7 +351,7 @@ ok "…on renders"                         "$(has "$TICK_RENDER" 'in silence; on
 ok "…through the switch the stamp reads too" "$(has "$TICK_RENDER" '`lib/board-switch.sh`, the one the installer reads at stamp')" yes
 ok "…reading the same tracked file"      "$(has "$TICK_RENDER" '**tracked**')" yes
 ok "tick renders the board"              "$(has "$TICK_RENDER" 'build-board.sh --standalone')" yes
-ok "…to the path watch-board.sh uses"    "$(has "$TICK_RENDER" '.loopd/.board-live/board.html')" yes
+ok "…to the path /loopd:init gitignores"   "$(has "$TICK_RENDER" '.loopd/.board-live/board.html')" yes
 # AND IT PASSES NO --out. The hardcoded one that stood here named the pre-3.0 root path
 # and overrode the resolver, so the tick rendered where nothing reads it.
 ok "…passing no --out, so the resolver decides" \

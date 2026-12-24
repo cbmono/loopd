@@ -486,10 +486,8 @@ against the old flag fails loudly rather than rendering a different page.
 
 ```bash
 scripts/write-snapshot.sh                                    # in an instance: refresh its SNAPSHOT.json
-scripts/print-board.sh                                       # the terminal board
 scripts/build-board.sh                                       # the same page as a BODY, no <html> wrapper
 scripts/build-board.sh --standalone --out /tmp/board.html .  # ...the same page, THIS instance only, to open in a browser
-scripts/watch-board.sh                                       # a local page, re-rendered on every change
 ```
 
 `/loopd:board publish` renders the same body and publishes it as a **private artifact** at
@@ -515,21 +513,21 @@ elsewhere wrote its record there, so the stamp cannot see it: stop it by hand.
 
 ### Which renderer to reach for
 
-| | `print-board.sh` | `build-board.sh --standalone` | `build-board.sh` | `watch-board.sh` | `/loopd:board publish` |
-|---|---|---|---|---|---|
-| Output | columns in your terminal | one HTML **file**, openable in a browser | the same page as a **body**, no `<html>` wrapper | the same page, kept fresh | the same body, as a **private artifact** at a fixed URL |
-| Freshness | the moment you ran it | the moment you ran it — or **every tick**, on a looping instance | the moment you ran it | live, to the second | the last time you ran it — no tick can refresh it |
-| Leaves the machine | no | no | only if you carry it somewhere | no | **yes — titles go to claude.ai** |
-| Costs | nothing | a re-run, or a looping instance | a re-run to refresh | **a resident process** | a re-run, and it must be a human typing |
-| Reach for it | by default, when you are already in a terminal | you want to open the page — and it is what each tick renders | you are embedding the markup in something else | while actively working a queue | somebody needs the board on a phone, or without a clone |
+| | `build-board.sh --standalone` | `build-board.sh` | `/loopd:board publish` |
+|---|---|---|---|
+| Output | one HTML **file**, openable in a browser | the same page as a **body**, no `<html>` wrapper | the same body, as a **private artifact** at a fixed URL |
+| Freshness | the moment you ran it — or **every tick**, on a looping instance | the moment you ran it | the last time you ran it — no tick can refresh it |
+| Leaves the machine | no | only if you carry it somewhere | **yes — titles go to claude.ai** |
+| Costs | a re-run, or a looping instance | a re-run to refresh | a re-run, and it must be a human typing |
+| Reach for it | you want to open the page — and it is what each tick renders | you are embedding the markup in something else | somebody needs the board on a phone, or without a clone |
 
-**The watcher needs a process you keep alive, and that is a real cost, not a detail.**
-loopd deliberately has no resident process between sessions: its agents are ephemeral
-subagents inside one Claude Code session, and no daemon is installed or supervised. It is the same constraint that made munder-difflin's live telemetry
-unreachable for us. So a hand-started live page is a terminal tab you keep open — it stops when you
-close it, sleep the machine, or lose the session, it gives you nothing to share and no
-phone access, and it is per-machine. If any of that matters, the other two cost nothing
-and you re-run them.
+In a terminal, the pane (`/pane`) is the board view.
+
+**There is no live page.** loopd deliberately has no resident process between sessions: its
+agents are ephemeral subagents inside one Claude Code session, and no daemon is installed or
+supervised. It is the same constraint that made munder-difflin's live telemetry unreachable
+for us. The watcher and the board server that used to follow your work were retired for
+that reason, so every renderer above costs nothing between runs and you re-run it.
 
 **A wrapped task title keeps its pills level with its FIRST line.** The HTML row is a
 five-track grid aligned to the top, and the State / Depends on / Q / PR cells carry a
@@ -537,33 +535,6 @@ fixed 19px offset — the filename line above the title, plus the gap — so a t
 wraps to four lines leaves the pills where a one-line title puts them. The title itself is
 never clamped or truncated. Below the single `760px` breakpoint the grid gives way and the
 pills wrap *under* the title instead, unchanged.
-
-Details worth knowing before you pick one:
-
-1. **`print-board.sh` degrades rather than wrapping.** On a narrow terminal it drops the
-   status columns that are zero in *every* row (naming them under the table), clips
-   **names** with `…`, and never clips a **number** — a wrong count is worse than a
-   missing column. Below the width where a table still fits, it prints one short block
-   per project. Piped output is never clipped at all, because narrowness is a property of
-   a terminal, not of a pipe.
-2. **It colours only a TTY, and honours `NO_COLOR`.** A board redirected into a file, a
-   ticket or a PR body carries no escape codes. `--color always` forces colour anyway;
-   `--width N` pins the layout, which is what makes the output reproducible.
-3. **`watch-board.sh` writes into `.board-live/`, which is gitignored** (`/loopd:init`
-   appends the line, so instances stamped before it existed get it too). It re-renders on
-   any change to this instance's task documents, and on any watched instance's snapshot
-   being rewritten.
-4. **It watches with `fswatch` if you have it, and polls if you do not** (`--interval`,
-   default **2** seconds). `fswatch` is never assumed — the probe reports which mechanism
-   it picked. `WATCH_BOARD_WATCHER=poll` or `=fswatch` overrides the probe (`auto` when
-   absent).
-5. **It refreshes only *this* instance's snapshot.** A sibling instance on the board is
-   rendered from whatever snapshot it currently has, refreshed by its own loop. A
-   watcher started in one group does not write files in another group's directory.
-6. **Ctrl-C stops it cleanly and leaves nothing behind** — no stamp file, no orphaned
-   child. The page it produced stays where it is.
-7. **`--once` renders and exits**, which is the way to get a local standalone page
-   without keeping anything running.
 
 **On by default, off by deleting `SNAPSHOT.json`.** Its presence is the one switch, read
 through `plugin/scripts/lib/board-switch.sh` by the stamp, the tick, metrics, the session
@@ -650,9 +621,7 @@ true of the kanban `columns` page and never of the one that got published; `colu
 since been deleted, so the promise is now stated against the page that ships.) The page
 is theme-aware, and the default output is an Artifact page body; `--standalone` gives you a file to open yourself. `build-board.sh` needs `python3`
 (stdlib only) — JSON parsing and HTML-escaping are the two things a hand-rolled awk reader
-gets wrong on exactly this input. `print-board.sh` needs it for the same two reasons with
-a different sink: a terminal's metacharacters are ANSI escapes and newlines, and a title
-carrying one must not repaint the screen or forge a row.
+gets wrong on exactly this input.
 
 **The page follows the system's light or dark setting** (`prefers-color-scheme`); there is
 no toggle. Dark is `loopd-design/tokens.css`; green and the light theme are
@@ -682,8 +651,8 @@ in exactly one CSS variable, and the variables not listed alias one that is:
 Pink is drawn only by the selectors the stylesheet's header lists — each one a thing only
 a person clears — and green only for finished; `board-renderers.test.sh` holds both.
 
-**Escaping is per-medium, and all three renderers do it.** A title is human prose, so the
-HTML board escapes for markup and the terminal board strips every code point in Unicode
+**Escaping is per-medium, and every renderer does it.** A title is human prose, so the
+HTML board escapes for markup and the pane strips every code point in Unicode
 category C (ESC and the other controls, the bidi overrides). Nothing from a snapshot ever
 sets a colour.
 
@@ -2349,10 +2318,8 @@ URL that works off this machine without that grant.
 
 | | Reach | Process | Use it when |
 |---|---|---|---|
-| `print-board.sh` | this terminal | none | you are already in the terminal. The default. |
 | `build-board.sh --standalone` | a local HTML file | none | you want to open the page — and it is what each tick renders |
 | `build-board.sh` | a page **body**, no wrapper | none | you are embedding the markup in something else |
-| `watch-board.sh` | this machine only | **a resident one** | you want the page to follow your work *between* ticks |
 | `/loopd:board publish` | a private artifact URL | none | somebody needs the board on a phone, or without a clone |
 
 **The compliance question is a per-instance decision, and it is decided by not running one
@@ -2362,8 +2329,7 @@ instance whose `CLAUDE.md` carries no-PII rules may not want that. This is why t
 step is a **human-typed skill** rather than something the tick does: no tick, no cron and
 no agent publishes anything, so an instance that never runs `/loopd:board publish` never
 sends
-a byte. Every renderer in the table answers "nowhere" until you type it, `watch-board.sh`
-is the *live* one rather than the *compliant* one, and the choice stays where it was — with
+a byte. Every renderer in the table answers "nowhere" until you type it, and the choice stays where it was — with
 the human, per instance. (It was recorded as a Finding in the private instance that raised
 it, so it is not linkable from this public repo; the short version is the paragraph you
 just read.)
@@ -2398,13 +2364,13 @@ Six properties, and the first is the one to remember:
    ends on: machinery is re-linked unconditionally, so a switch there gets switched back on
    by the next `/loopd:init`. A stamp recreates `SNAPSHOT.json` on a clone's first stamp
    only, so deleting it stays off.)
-2. **The path is the one the watcher already uses.** `.loopd/.board-live/board.html`
-   is `watch-board.sh`'s default output and gitignored by `/loopd:init`, so the tick and
-   the watcher keep **one** board rather than two. Never commit it.
+2. **The path is one fixed place.** `.loopd/.board-live/board.html` is the renderer's
+   default output and gitignored by `/loopd:init`, so the tick keeps **one** board.
+   Never commit it.
 3. **The tick reports the path, not a promise of freshness.** One line —
    `BOARD: rendered <path>` — and the `SessionStart` hook below prints the same path at
    the start of every session. Between ticks the page is stale, and the masthead is what
-   says by how much; `watch-board.sh` is the answer if that matters.
+   says by how much; `/pane` is the live view if that matters.
 4. **A render is not a change.** The tick still reports `noop: true` when the documents
    did not move — a board refresh alone must not wake anybody, or an idle loop starts
    scrolling and gets switched off.
@@ -2476,7 +2442,6 @@ view inside a session.
 |---|---|---|
 | **Laptop** | open `.loopd/.board-live/board.html`, the file each tick renders | the last tick that rendered it |
 | **Phone** | open the artifact URL — `boardArtifactUrl` in `instance.config.local.json`, the same URL every time | the last `/loopd:board publish` you ran |
-| **Between ticks** | `scripts/watch-board.sh` → `.loopd/.board-live/board.html`, on this machine | live, while the watcher runs |
 
 **The phone row used to be a download**, and that is what `/loopd:board publish`
 replaces:

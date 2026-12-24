@@ -217,8 +217,8 @@
 # their SGR, so the two channels cannot come to say different things. Escapes are simply
 # noise in a field whose whole job is carrying instructions to the session.
 #
-# `NO_COLOR` (set and non-empty) turns it off on every path, the same contract
-# `print-board.sh` states, and the banner must stay correct and readable with it set.
+# `NO_COLOR` (set and non-empty) turns it off on every path, and the banner must stay
+# correct and readable with it set.
 # `--color always|never|auto` overrides, so the degraded paths and the coloured one are all
 # testable; a hook registered in settings.json is invoked with `--format json` and gets
 # `auto`, which is now colour ON.

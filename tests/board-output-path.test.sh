@@ -8,7 +8,7 @@
 # default and two shipped instruction files still named the pre-3.0 root path. The
 # resolver was right the whole time; the callers passed an explicit `--out` that
 # overrode it, so a tick following its own instructions rendered to `./.board-live/`
-# while `watch-board.sh` and `board-serve.sh` read `$AB_BOARD_DIR`. Two consequences,
+# while `board-serve.sh` read `$AB_BOARD_DIR`. Two consequences,
 # both measured on a live bundle:
 #
 #   · THE VIEWER SHOWED A STALE PAGE. The root copy was two hours fresher than the one
@@ -60,10 +60,6 @@ echo "== no shipped file hands the renderer the pre-3.0 literal =="
 STALE="$(grep -rn -- '--out[= ]\.board-live' "$TPL/plugin" 2>/dev/null | grep -v '^Binary' || true)"
 ok "no --out .board-live in plugin/" "$(printf '%s' "$STALE" | grep -c . | tr -d ' ')" 0
 [ -n "$STALE" ] && printf '        %s\n' "$STALE"
-
-# watch-board must keep resolving it rather than hardcoding one.
-ok "watch-board.sh uses AB_BOARD_DIR" \
-   "$(grep -c 'OUT_DIR="\$AB_BOARD_DIR"' "$TPL/plugin/scripts/watch-board.sh" | tr -d ' ')" 1
 
 echo
 echo "== the board dir is spelled ONCE in what a stamped .gitignore inherits =="

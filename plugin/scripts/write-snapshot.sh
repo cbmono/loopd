@@ -90,8 +90,7 @@
 #              out-of-tick render keeps — as an ISO time or `never`, left out when it is neither
 #     awaiting_updated_at: AWAITING.md's `Updated:` stamp — the last out-of-tick render — as an ISO
 #              time, left out when it is not one
-#     counts.need_you: counts.sh's ab_need_you over the same file, only beside a list —
-#              the count print-board.sh prints
+#     counts.need_you: counts.sh's ab_need_you over the same file, only beside a list
 #   NEVER CARRIED:
 #     · task `description:` and every document BODY (`# Context`, `# Notes`,
 #       `# Result`) — free prose, the likeliest place a logged-in page or a customer
