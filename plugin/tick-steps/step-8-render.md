@@ -111,16 +111,14 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
      (not per-machine overridable). Off ⇒ it skips the rest of this step in silence; on ⇒
      `${CLAUDE_PLUGIN_ROOT}/scripts/build-board.sh --standalone`, from the bundle root, with
      no `--out`: the renderer resolves `AB_BOARD_DIR` itself — today
-     `.loopd/.board-live/board.html`, the path `board-serve.sh`
-     serves and `/loopd:init` gitignores. No readable snapshot ⇒ nothing is written and no
+     `.loopd/.board-live/board.html`, the path `/loopd:init`
+     gitignores. No readable snapshot ⇒ nothing is written and no
      line is printed. Otherwise it prints `BOARD: rendered <path>`, the **absolute** path, and
      where `resolve-config.sh --source boardArtifactUrl` names a `local` value (the page this
      clone published; `tracked` is the deleted, account-scoped shape the SessionStart banner
      ignores too) one more: `BOARD: run /loopd:board publish to refresh the published page`.
 
-   Nothing it renders is staged or committed — no tracked `/board.html` either; the bundle's
-   board is served locally by `/loopd:board serve` (`board-serve.sh`), which reads the file it
-   just wrote. **Report every line it printed, unchanged, and end your report with its
+   Nothing it renders is staged or committed — no tracked `/board.html` either. **Report every line it printed, unchanged, and end your report with its
    `BOARD:` lines.** An instance that has never published gets no publish line, which is why
    the absent case is silence rather than an invitation.
 
@@ -132,7 +130,7 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
 
    **Say the path, never that it is live.** A rendered file is only as fresh as the
    tick that wrote it; the masthead timestamp says how stale. A human who wants a live
-   view runs `/loopd:board serve`.
+   view runs `/pane`.
 
    **A render is not a state change.** A tick whose only act was refreshing the
    snapshot and the live page still reports `noop: true` (`/loopd:dispatch` step 3).

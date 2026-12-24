@@ -11,8 +11,8 @@
 #
 # WHY THE EXISTING BANNER HARNESSES COULD NOT CATCH IT, AND WHY THIS IS A SEPARATE FILE.
 # tests/session-banner.test.sh asserts the banner's content, its column alignment and even
-# its degraded rendering without colour or a pty. tests/banner-board-line.test.sh asserts
-# the board path. Every one of those assertions passed throughout the failure above,
+# its degraded rendering without colour or a pty. tests/banner-update-row.test.sh asserts
+# the Update row. Every one of those assertions passed throughout the failure above,
 # because every one of them greps the banner's TEXT out of stdout — and the text was never
 # the thing that was missing. So the assertions here are about the CHANNEL:
 #
@@ -232,10 +232,11 @@ SM="$(field "$OUT" systemMessage)"
 assert "systemMessage — the USER-VISIBLE field — is present and non-empty" \
   "$([ -n "$SM" ] && echo 0 || echo 1)"
 assert "…and it carries the identity line"             "$(user_visible "$OUT" 'loopd')"
-# THE LINK THE HUMAN DID NOT GET. The measured failure lost the board link specifically, so
-# it is asserted on the human's channel by name rather than left to the comparison below.
-assert "…and the board path, the line the human never saw" \
-  "$(user_visible "$OUT" "$INST/$AB_BOARD_DIR/board.html")"
+# A ROW BY NAME. The measured failure lost the board link, a row since retired; the
+# Update row stands in for it, asserted on the human's channel rather than left to the
+# comparison below.
+assert "…and the Update row" \
+  "$(user_visible "$OUT" 'Update  unknown (offline)')"
 assert "…and the awaiting nudge"                       "$(user_visible "$OUT" '1 item needs you')"
 
 # CHARACTER FOR CHARACTER, not "contains the important lines". A field carrying a summary, a
@@ -323,7 +324,7 @@ echo "== 2. the check DISCRIMINATES — it fails the two shapes a content grep p
 STDOUT_ONLY="$TEXT"
 assert "a stdout-only banner contains the text…"       "$(has 'loopd' "$STDOUT_ONLY")"
 assert "…which is exactly why the OLD content grep passed it" \
-  "$(has "$INST/$AB_BOARD_DIR/board.html" "$STDOUT_ONLY")"
+  "$(has 'Update  unknown (offline)' "$STDOUT_ONLY")"
 assert "…yet it does not parse as hook JSON"           "$(eq "$(parses "$STDOUT_ONLY")" 1)"
 assert "…and reaches no user-visible field"            "$(eq "$(user_visible "$STDOUT_ONLY" 'loopd')" 1)"
 
@@ -655,10 +656,10 @@ hook_run
 assert "…while the unstubbed run still emits the envelope" "$(has '{"systemMessage"' "$OUT")"
 
 # =======================================================================================
-echo "== 8. what the HUMAN receives: the board's three states, and no queue tail =="
+echo "== 8. what the HUMAN receives: no board row, and no queue tail =="
 # =======================================================================================
 # ASSERTED ON `systemMessage`, NEVER ON STDOUT, and that is why this block is here rather
-# than beside the rest of the board assertions in tests/banner-board-line.test.sh. A stdout
+# than in tests/banner-update-row.test.sh. A stdout
 # grep is what passed all the way through the measured failure this file exists for, while
 # the human saw nothing — and the defect being fixed here is itself "the human is shown
 # nothing", so proving the fix on the wrong channel would be the same mistake twice.
@@ -679,82 +680,21 @@ hasnt_sm() { # <stdout> <needle> -> 0 when the needle is NOT in the field a HUMA
 BOARD_DIR="$INST/$AB_BOARD_DIR"
 printf '## 🔴 Awaiting you (2)\n* ✅ **prom** — a thing\n* ❓ **answer** — another\n' > "$INST/$AB_AWAITING"
 
-# --- state 1: enabled and rendered. UNCHANGED, pinned against a literal fixture ---------
+# --- the board server is retired: no Board or Run row reaches the human --------------
 mkdir -p "$BOARD_DIR"; printf '<!doctype html>\n<h1>board</h1>\n' > "$BOARD_DIR/board.html"
 hook_run
 SM="$(field "$OUT" systemMessage)"
-assert "rendered board: the human's field carries the file:// link" \
-  "$(user_visible "$OUT" "Board   file://$BOARD_DIR/board.html")"
-# ONE LINE, ONE PATH (task-023). The row used to be three lines for one link — the URL, the
-# same path again bare, and a staleness note — and all three of these read the field the
-# HUMAN gets, which is where the duplicate was seen and where it has to be gone.
-assert "…and NOT the bare path again on a line of its own" \
-  "$(grep -qxF "$BOARD_DIR/board.html" <<<"$(printf '%s\n' "$(strip_sgr "$SM")")" && echo 1 || echo 0)"
-assert "…the path reaching the human exactly once, in the whole field" \
-  "$(eq "$(printf '%s\n' "$(strip_sgr "$SM")" | grep -cF "$BOARD_DIR/board.html")" 1)"
-assert "…and no staleness note"                         "$(hasnt_sm "$OUT" 'rendered at the last tick')"
-assert "…which took the masthead and watch-board.sh with it" \
-  "$([ "$(hasnt_sm "$OUT" 'masthead')" = 0 ] && [ "$(hasnt_sm "$OUT" 'watch-board.sh')" = 0 ] && echo 0 || echo 1)"
-# THE FIXTURE. Not "it contains the link" — the exact ONE line, so a re-added second surface
-# or a reworded note FAILS here rather than passing on a substring. The section is taken
-# from its `Board   ` line to the blank that ends it: `grep -A2` would drag the NEXT section
-# in, and a plain grep for the link line would leave a re-added line outside the comparison
-# entirely, which is the version of this assertion that cannot fail.
-# THE UPDATE ROW IS PART OF THE SECTION (task-007). This shadow plugin root is not a git
-# checkout, so the check cannot answer and the row is the unknown one — deterministic here,
-# which is the property the byte-for-byte comparison below needs.
-BOARD_FIXTURE="$(printf 'Board   file://%s\nRun     /'"${PN}:"'board serve for a live URL\nUpdate  unknown (offline)' "$BOARD_DIR/board.html")"
-BOARD_SECTION="$(awk '/^Board   /{f=1} f&&/^[[:space:]]*$/{exit} f' <<<"$(printf '%s\n' "$(strip_sgr "$SM")")")"
-assert "…and the section is byte for byte the three rows it now owes" \
-  "$(eq "$BOARD_SECTION" "$BOARD_FIXTURE")"
-# THE COUNT LINE'S ADAPTIVE CLAUSE, first half: there IS a board above, so it may say so.
-assert "…so the count line may point at the board" \
-  "$(user_visible "$OUT" '🔔 2 items need you — see the board above, or run /'"${PN}:"'dispatch')"
-
-# --- state 2: enabled, NEVER RENDERED. The bug: this state used to be silence -----------
+assert "a rendered page on disk: no Board row on the human's channel" "$(hasnt_sm "$OUT" 'Board   ')"
+assert "…no Run row"                                    "$(hasnt_sm "$OUT" 'Run     ')"
+assert "…and no file:// link to it"                     "$(hasnt_sm "$OUT" 'file://')"
+assert "…while the Update row still reaches the human"  "$(user_visible "$OUT" 'Update  unknown (offline)')"
+assert "…and the count line routes to /${PN}:dispatch alone" \
+  "$(user_visible "$OUT" '🔔 2 items need you — run /'"${PN}:"'dispatch')"
+assert "…never to a board"                              "$(hasnt_sm "$OUT" 'see the board above')"
 rm -rf "$BOARD_DIR"
 hook_run
-SM_UNRENDERED="$(field "$OUT" systemMessage)"
-assert "board enabled with no page: the HUMAN is told, in systemMessage" \
-  "$(user_visible "$OUT" 'Board   enabled, but never rendered')"
-assert "…and told what renders it — an /${PN}:dispatch tick" \
-  "$(user_visible "$OUT" '/'"${PN}:"'dispatch tick renders it')"
-assert "…or build-board.sh"                            "$(user_visible "$OUT" 'build-board.sh')"
-# TEXTUALLY DISTINCT FROM THE RENDERED ROW, keyed on what that row actually prints. The old
-# key here was the staleness note, which task-023 deleted from every state — an assertion
-# that can no longer fail is worth nothing, and this file has already caught one of those.
-assert "…and it is not the rendered-board wording"      "$(hasnt_sm "$OUT" 'Board   file://')"
-assert "…nor a link to a file that is not there"        "$(hasnt_sm "$OUT" "$BOARD_DIR/board.html")"
-# THE COUNT LINE'S ADAPTIVE CLAUSE, second half — the two lines have to AGREE. A banner
-# saying "never rendered" three lines above and then "see the board above" is worse than
-# either line on its own.
-assert "…and the count line does NOT send the human to a board that is not there" \
-  "$(hasnt_sm "$OUT" 'see the board above')"
-assert "…it routes to /${PN}:dispatch alone"        "$(user_visible "$OUT" '🔔 2 items need you — run /'"${PN}:"'dispatch')"
-# DIFFERENT TEXT, which is the property the whole change is about: two states that print
-# the same bytes are one state, and the bytes these two used to share were none at all.
-assert "…and states 1 and 2 are genuinely different text on the human's channel" \
-  "$([ "$SM_UNRENDERED" != "$SM" ] && echo 0 || echo 1)"
-
-# --- state 3: DISABLED. Silent, and it stays silent in BOTH sub-cases -------------------
-cp "$INST/instance.config.json" "$TMP/cfg8.bak"
-python3 - "$INST" <<'PYOFF'
-import json, os, sys
-p = os.path.join(sys.argv[1], "instance.config.json")
-cfg = json.load(open(p)); cfg["board"] = False
-json.dump(cfg, open(p, "w"), indent=2)
-PYOFF
-hook_run
-assert "board: false, no page: the human's field says nothing about a board" \
-  "$(hasnt_sm "$OUT" 'Board   ')"
-assert "…not even the never-rendered line"              "$(hasnt_sm "$OUT" 'never rendered')"
-mkdir -p "$BOARD_DIR"; printf '<!doctype html>\n' > "$BOARD_DIR/board.html"
-hook_run
-assert "board: false WITH a page on disk: still nothing" "$(hasnt_sm "$OUT" 'Board   ')"
-assert "…and the count line still routes to /${PN}:dispatch alone" \
-  "$(hasnt_sm "$OUT" 'see the board above')"
-cp "$TMP/cfg8.bak" "$INST/instance.config.json"
-rm -rf "$BOARD_DIR"
+assert "no page either: still no Board row"             "$(hasnt_sm "$OUT" 'Board   ')"
+assert "…and no never-rendered line"                    "$(hasnt_sm "$OUT" 'never rendered')"
 
 # --- the queue tail is gone from BOTH fields, with a queue that would have filled it ----
 # THE STRONGEST STATEMENT OF "THE COUNT LINE IS THE LAST LINE OF THE QUEUE SECTION" IS AN
@@ -831,9 +771,8 @@ AC="$(field "$OUT" hookSpecificOutput.additionalContext)"
 assert "the count line ends the queue section — nothing queue-shaped follows it" \
   "$(grep -qiE '^(Ready|Drafts|Queue|Tasks|Projects)\b' \
        <<<"$(awk '/🔔 2 items need you/ { f = 1; next } f' <<<"$(strip_sgr "$SM")")" && echo 1 || echo 0)"
-# AND #80'S REDUCTION STILL HOLDS IN THIS STATE — with the never-rendered board line
-# present, a queue behind the model's count line, and no tail on the human's channel.
-assert "the channel split is still a REDUCTION, unrendered board and queue and all" \
+# AND #80'S REDUCTION STILL HOLDS IN THIS STATE — with a queue behind the model's count line, and no tail on the human's channel.
+assert "the channel split is still a REDUCTION, queue and all" \
   "$(eq "$(reduce_model "$AC")" "$(strip_sgr "$SM")")"
 # THE GENERAL PROPERTY, STATED ONCE AND INDEPENDENTLY OF WHICH BLOCKS EXIST. `diff` reporting
 # no `<` lines says every line of the human's copy is present, in order, in the model's — so

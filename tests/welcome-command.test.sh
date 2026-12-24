@@ -532,9 +532,8 @@ ok "…and the hook carries the name of no individual check" \
 # =======================================================================================
 echo "== 9. config-unknown-keys — a key nothing reads is NAMED, and the known set is the seed's =="
 # =======================================================================================
-# Both directions: an unknown key of the retired-publish-key shape (the motivating literal
-# is banished from this tree by banner-board-line.test.sh, so a stand-in probes the same
-# path) warns by file:key; the per-machine ownerGithubUser (never seeded, read
+# Both directions: an unknown key of the retired-publish-key shape (a stand-in probes the
+# same path) warns by file:key; the per-machine ownerGithubUser (never seeded, read
 # by task-owner.sh) and a `$`-comment key stay quiet; and with no seed to compare against
 # the check reports a non-answer rather than guessing either way.
 INST6="$TMP/inst6"; mkinstance "$INST6"

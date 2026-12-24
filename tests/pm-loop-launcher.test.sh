@@ -287,8 +287,8 @@ ok "step 0: names the duplicate-PR failure" "$(in_step0 'duplicate PRs')" yes
 #   · THE SWITCH IS READ AT TICK TIME, which is the defect this actually closed: read only at
 #     STAMP time, `board: false` could not stop a tick rendering once SNAPSHOT.json existed.
 #     The tick and the stamp now read one switch, lib/board-switch.sh, and both reads are
-#     pinned here. The behavioural half, on the
-#     hook that actually runs, is in tests/banner-board-line.test.sh.
+#     pinned here. The behavioural half, on the hook that actually runs, went with the
+#     banner's board rows.
 #   · THE RENDER IS THE ONE `build-board.sh` CALL THAT OPENS IN A BROWSER. `--standalone`
 #     was FORBIDDEN in the publish step (a host supplied the wrapper) and is REQUIRED now
 #     (nothing does), so the flag flipping is not cosmetic and is asserted as such.
@@ -351,7 +351,7 @@ ok "…on renders"                         "$(has "$TICK_RENDER" 'in silence; on
 ok "…through the switch the stamp reads too" "$(has "$TICK_RENDER" '`lib/board-switch.sh`, the one the installer reads at stamp')" yes
 ok "…reading the same tracked file"      "$(has "$TICK_RENDER" '**tracked**')" yes
 ok "tick renders the board"              "$(has "$TICK_RENDER" 'build-board.sh --standalone')" yes
-ok "…to the path board-serve.sh serves"   "$(has "$TICK_RENDER" '.loopd/.board-live/board.html')" yes
+ok "…to the path /loopd:init gitignores"   "$(has "$TICK_RENDER" '.loopd/.board-live/board.html')" yes
 # AND IT PASSES NO --out. The hardcoded one that stood here named the pre-3.0 root path
 # and overrode the resolver, so the tick rendered where nothing reads it.
 ok "…passing no --out, so the resolver decides" \

@@ -45,9 +45,8 @@ node_modules/
 
 # The board page is DERIVED and never tracked. It used to be committed on every tick that
 # changed something — which made one path contended by every clone of a shared bundle, for
-# a file both of them regenerate in a second. The board is served locally instead:
-# `/loopd:board serve` binds 127.0.0.1 on a port derived from this bundle's path and
-# serves it out of AB_BOARD_DIR (bundle-paths.sh), ignored below. Nothing is pushed.
+# a file both of them regenerate in a second. Each clone renders its own into
+# AB_BOARD_DIR (bundle-paths.sh), ignored below. Nothing is pushed.
 /board.html
 
 # The other-owners cache (scripts/build-board.sh) — the board's second half, read from
@@ -57,7 +56,7 @@ node_modules/
 # instances stamped before the cache existed.
 /.loopd/.board-others.json
 
-# The local live board page (scripts/build-board.sh, scripts/board-serve.sh) — the page
+# The local live board page (scripts/build-board.sh) — the page
 # each tick renders. Derived,
 # per-machine, and safe to delete. /loopd:init appends this line too, so it reaches
 # instances stamped before the directory existed.

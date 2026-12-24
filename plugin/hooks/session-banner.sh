@@ -3,7 +3,7 @@
 # session-banner.sh — THE SessionStart hook (loopd machinery).
 #
 # One banner at the top of a session: which instance this is, what it is configured to do,
-# where the board is (or why there is not one), and whether anything is waiting on the
+# whether a newer loopd is out, and whether anything is waiting on the
 # human. Every line is deterministic and none of it asks a question, because it is read by
 # the human AND by the session — and since task-023 the two do not read the same lines.
 #
@@ -97,12 +97,9 @@
 # the settings block are the two exceptions and they are the point of the banner: they
 # answer "which instance is this" every time, because that question is asked every time.
 #
-# "ABSENT" IS NOT THE SAME RULE AS "SILENT", AND §5 IS WHERE THE DIFFERENCE BIT. The rule
-# above is about a line with nothing to SAY. A board that is switched on and has never been
-# rendered has something to say — that it was switched on and has never been rendered — and
-# printing nothing there made a first-run instance byte-identical to one whose Board line
-# had been lost in a merge. Silence is only honest where the state itself is uninteresting;
-# where two different states would print the same nothing, one of them has to speak.
+# "ABSENT" IS NOT THE SAME RULE AS "SILENT". The rule above is about a line with nothing
+# to SAY. Silence is only honest where the state itself is uninteresting; where two
+# different states would print the same nothing, one of them has to speak.
 #
 # THE `FROM` COLUMN IS THE POINT OF THE SETTINGS BLOCK, not decoration. `tracked` /
 # `local` says which of the two config files won for that key, and that is invisible in
@@ -147,8 +144,7 @@
 # machinery. It catches the partial case — some links dead while settings still resolves.
 #
 # NEVER REPAIRS, NEVER WRITES, NEVER RENDERS. It reports what is already on disk. The
-# board is rendered by an `/<plugin>:dispatch` tick; the machinery repair
-# is the human's `/<plugin>:init` re-run.
+# machinery repair is the human's `/<plugin>:init` re-run.
 #
 # COLOUR IS ON FOR `--format json`, AND THAT IS A MEASUREMENT, NOT A GUESS. `[ -t 1 ]` is
 # still the right question for a PIPE and it is still false here — but it stopped being the
@@ -245,7 +241,7 @@
 # unparseable config, a projects/ tree half-written — and a banner that dies on the first
 # failed section is a banner that stopped reporting without saying so.
 #
-# Verified by tests/session-banner.test.sh, tests/banner-board-line.test.sh,
+# Verified by tests/session-banner.test.sh, tests/banner-update-row.test.sh,
 # tests/awaiting-queue.test.sh, tests/moved-template.test.sh, — for the drift line under
 # the header — tests/template-version.test.sh, and — for the channel the banner is
 # delivered on, which none of the others can see — tests/banner-user-channel.test.sh.
@@ -256,7 +252,6 @@ COLOR=auto
 FORMAT=text
 LOGO=1
 FULL=0
-SESSION=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --color) shift; COLOR="${1:-auto}"; shift || true ;;
@@ -271,8 +266,6 @@ while [ $# -gt 0 ]; do
     # is capped at 12 lines and the tables are 17 of the 29 it used to spend; `welcome` asks
     # for them by name, because they are the surface its own SKILL.md documents it by.
     --full) FULL=1; shift ;;
-    # Only hooks.json passes it: stdin then carries the SessionStart payload.
-    --session) SESSION=1; shift ;;
     # An unknown argument is IGNORED rather than fatal. This is a SessionStart hook: if a
     # future settings.json passes it something it does not know, printing the banner is
     # still the better outcome than exiting 2 at every session start.
@@ -1056,9 +1049,9 @@ fi
 # stays silent about itself rather than erroring about its own absence.
 #
 # A TEMPLATE CHECKOUT ONLY, and that is what `$tmpl` gates. On a PLUGIN INSTALL the same
-# fact is the board block's `Update` row, and printing it in both places would put two
-# spellings of one command five lines apart — the duplicate the board rows were split to
-# remove. The helper answers for both subjects; this section is the checkout's surface.
+# fact is §5's `Update` row, and printing it in both places would put two spellings of
+# one command five lines apart. The helper answers for both subjects; this section is the
+# checkout's surface.
 if [ -n "$tmpl" ] && [ -f "$bin/check-template-version.sh" ]; then
   drift="$(bash "$bin/check-template-version.sh" --instance "$root" --template "$tmpl" 2>/dev/null)"
   if [ -n "$drift" ]; then
@@ -1081,9 +1074,6 @@ fi
 # NOT SHOWN, AND THAT IS THE EDIT THAT MATTERS: `reposRoot` and `worktreeRoot`. They are the
 # two longest values in the file and the two nobody asks about at session start — they set
 # the width of the whole table for a path the human chose once and never revisits.
-#
-# `board` is deliberately NOT here either: its answer is the presence or absence of the
-# Board line below, and a row saying `true` beside a printed path says nothing twice.
 #
 # `roleTiers` IS RESOLVED END TO END, which is the difference between answering the question
 # and restating the config. `deep→opus` says what will actually be dispatched; `deep` alone
@@ -1259,192 +1249,46 @@ if [ -n "${ANTHROPIC_BASE_URL:-}" ]; then
 fi
 
 # ---------------------------------------------------------------------------------------
-# 5. BOARD — a local file, and the PER-MACHINE URL of a page this human published.
+# 5. UPDATE — one row: is a newer loopd out, and what fetches it.
 # ---------------------------------------------------------------------------------------
-# THE URL IS READ FROM THE LOCAL LAYER AND FROM NOWHERE ELSE, and that constraint is the
-# whole of what was learned the first time this key existed. Publishing is ACCOUNT-SCOPED:
-# the update path needs an artifact the account owns and no share level grants it, so
-# exactly one account can ever update a given page. Recorded in the TRACKED config, the key
-# therefore produced one working board and one silently dead publish step on whichever
-# clone did not own the artifact, and it survived the feature's deletion in two of three
-# live instances. Recorded per machine it says only what THIS clone published, which is the
-# one thing it can be right about — so a value that resolves from `tracked` is ignored here
-# rather than printed, and `/<plugin>:board publish` writes only the local file.
+ROW_LW=8
+# `/<plugin>:update` fetches a newer loopd, installs it and re-stamps the bundle; the
+# reload is the only part left with the human.
 #
-# THE PUBLISHED URL IS AN ADDITION, never a replacement: a human without artifact access
-# still needs a local route under it. A SERVED URL is the one thing that replaces the
-# `file://` row, because it serves that same file, re-rendered, so the path would be a staler
-# copy of the row above it. When nothing serves, the `file://` row is back.
+# THE VERDICT IS NOT COMPUTED HERE, exactly as §2b does not compute its own: the same
+# `check-template-version.sh` answers both, so this row and `/<plugin>:welcome check`
+# cannot disagree. It bounds and caches its own network call — see that file.
 #
-# THE BOARD SWITCH IS scripts/lib/board-switch.sh, the one reader the stamp and every tick use:
-# SNAPSHOT.json present, and no leftover `"board": false` in the TRACKED config (never a
-# per-machine override, so one switch cannot become two that disagree).
-show_board=0
-if [ -r "$bin/lib/board-switch.sh" ] && . "$bin/lib/board-switch.sh" && board_on "$root"; then
-  show_board=1
-fi
-page="$root/$AB_BOARD_DIR/board.html"
-# THE BOARD SECTION'S LABEL COLUMN, in characters, so its rows are a table rather than a
-# sentence: `Board`, the widest label, plus the gap the dim continuation lines already use.
-BOARD_LW=8
-# IS THE LOCAL SERVER UP? `$AB_BOARD_DIR/.serve` is written by board-serve.sh and removed
-# when it stops — but a SIGKILL leaves it behind, so board-session.sh checks its pid and that
-# pid's start time (a reused pid) rather than the file. Not up is the safe
-# direction: a banner may never send a human to a port nothing is listening on.
-bsess="${self%/*}/board-session.sh"
-_started=""
-if [ "$SESSION" -eq 1 ] && [ "$show_board" -eq 1 ]; then
-  _started="$(bash "$bsess" start 2>/dev/null 3>&-)"
-fi
-serve_url=""
-if [ -f "$root/$AB_BOARD_DIR/.serve" ]; then
-  _sport="$(bash "$bsess" serving 2>/dev/null </dev/null)"
-  case "$_sport" in ''|*[!0-9]*) ;; *) serve_url="http://localhost:$_sport/loopd/board" ;; esac
-fi
-# WHY NOTHING SERVES, so the Run row never advises a command that cannot work.
-run_row="/${PLUGIN_NAME}:board serve for a live URL"
-if [ -z "$serve_url" ] && [ "$show_board" -eq 1 ] && bash "$bsess" enabled </dev/null 2>/dev/null; then
-  if ! command -v python3 >/dev/null 2>&1; then
-    run_row="no live URL: python3 is not on PATH"
-  else
-    case "$_started" in
-      held\ [0-9]*) _hport="${_started#held }"
-        case "$_hport" in *[!0-9]*) ;; *) run_row="port $_hport is taken — set boardPort in instance.config.local.json" ;; esac ;;
-    esac
-  fi
-fi
-help_row="/${PLUGIN_NAME}:board --help to see the options"
-# THREE STATES, THREE DISTINGUISHABLE OUTPUTS — and the middle one used to be silence.
-# `board: true` with nothing rendered printed exactly what `board: false` printed: nothing.
-# Measured on a real instance, the owner read that absence as the Board line having been
-# dropped in a merge, and neither he nor the agent reading the same banner could tell the
-# two apart without an `ls` on the file. A line that reads the same on a healthy instance
-# and a broken one is the wallpaper this file exists not to print, and printing NOTHING is
-# the worst version of it — there is not even a line to be suspicious of.
+# THREE STATES, THREE DISTINGUISHABLE OUTPUTS: an answer of "unknown" is printed rather
+# than swallowed, because a row that vanishes when the check cannot answer reads as a row
+# that was dropped.
 #
-#   switch on  + a local URL     -> the published page, and the served or `file://` copy under it
-#   switch on  + served          -> the served URL, and the `--help` row
-#   switch on  + page present    -> the `file://` link, and why nothing serves
-#   switch on  + page ABSENT     -> enabled but never rendered, and what renders it
-#   switch off                   -> SILENCE, whatever is on disk
-#
-# THE THIRD ROW STAYS SILENT AND THAT IS NOT AN OVERSIGHT. The human turned the board off;
-# telling them so every session start is the "only fire what is true" rule broken in the
-# other direction, and the board off is not a state anybody needs reminding of. The switch
-# read above is the only thing that reaches this decision — the presence of a stale
-# `$AB_BOARD_DIR` on a disabled instance may not resurrect the section, which is what the
-# `show_board` test being FIRST and OUTERMOST says.
-#
-# WHETHER THE LINK ACTUALLY PRINTED, for §6 to point at: only the first row may be called
-# "the board above". The second row has no board to see, so the count line must route the
-# human to `/<plugin>:dispatch` exactly as the third row does — a banner may not send anyone to a
-# file that is not there, and the two lines have to agree about that or one of them is
-# lying.
-#
-# THE PUBLISHED URL, when this machine recorded one. `leaf` resolves it through
-# resolve-config.sh like every other key, and the SOURCE is then checked: only `local`
-# prints. A tracked value is the deleted design, so it is dropped in silence rather than
-# warned about — this section reports where the board is, and a config critique belongs to
-# `/welcome check`, which already names every key nothing reads.
-#
-# FILTERED, BECAUSE IT IS FILE-DERIVED TEXT REACHING A TERMINAL AND A MARKDOWN RENDERER.
-# It is not passed through `cell()`: that helper rewrites `&`, `~` and `_`, which are
-# ordinary URL bytes, so celling a URL would print a broken one. The conservative character
-# class below does the same job the other way round — anything outside it, including a
-# newline (which would forge a second line in a section whose line count is asserted), an
-# ESC (which would repaint the terminal) and the emphasis marker byte (which would forge
-# bold), drops the value entirely. `https://` only: nothing else is a page a human opens,
-# and `file://` would let a config key impersonate the line below.
-#
-# NO python3, OR AN INSTANCE STAMPED BEFORE resolve-config.sh SHIPPED => no URL row, in
-# silence, because `$dump` is empty and `leaf` answers nothing. Same degradation the
-# settings block already takes at §1, for the same reason: a hook that printed an
-# interpreter error at every session start is worse than one that omits a row, and the
-# `file://` row below is unaffected — it reads the filesystem, not the config.
-art=""
-if [ "$show_board" -eq 1 ]; then
-  _art_leaf="$(leaf boardArtifactUrl)"
-  if [ -n "$_art_leaf" ] && [ "$(leaf_source "$_art_leaf")" = "local" ]; then
-    art="$(leaf_value "$_art_leaf")"
-    case "$art" in https://?*) ;; *) art="" ;; esac
-    case "$art" in *[!A-Za-z0-9:/._~%?\#=\&+-]*) art="" ;; esac
-    [ "${#art}" -le 300 ] || art=""
-  fi
-fi
-
-board_shown=0
-if [ "$show_board" -eq 1 ]; then
+# `${u_here}` IS BRACED and so is every value below: bash reads the UTF-8 bytes of a `→`
+# straight after `$var` as part of the NAME, and under `set -u` that kills the hook.
+if [ -n "$bin" ] && [ -f "$bin/check-template-version.sh" ]; then
   echo
-  if [ -n "$art" ]; then
-    # THE PUBLISHED PAGE IS THE HEADLINE ROW when there is one: it is the only route that
-    # works from a phone without a checkout. The local route follows as a continuation line.
-    board_shown=1
-    echo "Board   $art"
-    if [ -n "$serve_url" ]; then
-      # The URL stays outside the dim span: a terminal links it on the scheme, and an SGR
-      # byte glued to it can end up inside the link.
-      printf '        %s%s — this machine'"'"'s live copy%s\n' "$serve_url" "$C_DIM" "$C_OFF"
-      echo "$(pad Run "$BOARD_LW")$help_row"
-    else
-      [ -f "$page" ] && say "$C_DIM" "        file://$page — the local copy, for anyone without artifact access"
-      echo "$(pad Run "$BOARD_LW")$run_row"
-    fi
-  elif [ -n "$serve_url" ]; then
-    board_shown=1
-    echo "$(pad Board "$BOARD_LW")$serve_url"
-    echo "$(pad Run "$BOARD_LW")$help_row"
-  elif [ -f "$page" ]; then
-    board_shown=1
-    # ONE PATH, PRINTED ONCE, as `file://`: a terminal auto-links on the scheme, and the
-    # bare-path line and the staleness note this row once carried stay deleted.
-    echo "$(pad Board "$BOARD_LW")file://$page"
-    echo "$(pad Run "$BOARD_LW")$run_row"
+  if [ -n "$tmpl" ]; then
+    _upd="$(bash "$bin/check-template-version.sh" --state --instance "$root" --template "$tmpl" 2>/dev/null)"
   else
-    # IT NAMES THE STATE AND THE REPAIR, because the question this row answers is "is this
-    # broken?" and half an answer leaves the human where the silence did. The path is
-    # RELATIVE on purpose: the absolute one is what the rendered row prints, and repeating
-    # it here would make every `has "$page"` assertion in the harnesses pass on an instance
-    # with no board — a vacuous check bought for a few characters of prose.
-    echo "Board   enabled, but never rendered — no $AB_BOARD_DIR/board.html here yet"
-    say "$C_DIM" "        run /${PLUGIN_NAME}:board serve; otherwise an /${PLUGIN_NAME}:dispatch tick renders it, or build-board.sh"
+    _upd="$(bash "$bin/check-template-version.sh" --state --instance "$root" 2>/dev/null)"
   fi
-  # THE UPDATE ROW — the one command that fetches a newer loopd, installs it and re-stamps
-  # the bundle, and the reload, which is the only part left with the human.
-  #
-  # THE VERDICT IS NOT COMPUTED HERE, exactly as §2b does not compute its own: the same
-  # `check-template-version.sh` answers both, so this row and `/<plugin>:welcome check`
-  # cannot disagree. It bounds and caches its own network call — see that file.
-  #
-  # THREE STATES, THREE DISTINGUISHABLE OUTPUTS, like the three above it: an answer of
-  # "unknown" is printed rather than swallowed, because a row that vanishes when the
-  # check cannot answer reads as a row that was dropped.
-  #
-  # `${u_here}` IS BRACED and so is every value below: bash reads the UTF-8 bytes of a `→`
-  # straight after `$var` as part of the NAME, and under `set -u` that kills the hook.
-  if [ -n "$bin" ] && [ -f "$bin/check-template-version.sh" ]; then
-    if [ -n "$tmpl" ]; then
-      _upd="$(bash "$bin/check-template-version.sh" --state --instance "$root" --template "$tmpl" 2>/dev/null)"
-    else
-      _upd="$(bash "$bin/check-template-version.sh" --state --instance "$root" 2>/dev/null)"
-    fi
-    IFS="$TAB" read -r u_state u_here u_there u_name <<<"${_upd:-}"
-    case "${u_state:-}" in
-      behind)  echo "$(pad Update "$BOARD_LW")/${u_name:-loopd}:update  (${u_here} → ${u_there}), then /reload-plugins" ;;
-      current)
-        # `$AB_DIR/seed-base/VERSION` is the plugin version the bundle was last stamped
-        # with; trailing the installed one means seed edits are waiting on /<plugin>:init.
-        stamped=""
-        [ -r "$root/$AB_DIR/seed-base/VERSION" ] && IFS= read -r stamped < "$root/$AB_DIR/seed-base/VERSION"
-        case "$stamped" in ""|*[!0-9A-Za-z.-]*) stamped="" ;; esac
-        [ "${#stamped}" -le 20 ] || stamped=""
-        if [ -n "$stamped" ] && [ "$stamped" != "${u_here}" ]; then
-          echo "$(pad Update "$BOARD_LW")up to date (${u_here}) · bundle stamped at ${stamped} — run /${PLUGIN_NAME}:init"
-        else
-          echo "$(pad Update "$BOARD_LW")up to date (${u_here})"
-        fi ;;
-      *)       echo "$(pad Update "$BOARD_LW")unknown (offline)" ;;
-    esac
-  fi
+  IFS="$TAB" read -r u_state u_here u_there u_name <<<"${_upd:-}"
+  case "${u_state:-}" in
+    behind)  echo "$(pad Update "$ROW_LW")/${u_name:-loopd}:update  (${u_here} → ${u_there}), then /reload-plugins" ;;
+    current)
+      # `$AB_DIR/seed-base/VERSION` is the plugin version the bundle was last stamped
+      # with; trailing the installed one means seed edits are waiting on /<plugin>:init.
+      stamped=""
+      [ -r "$root/$AB_DIR/seed-base/VERSION" ] && IFS= read -r stamped < "$root/$AB_DIR/seed-base/VERSION"
+      case "$stamped" in ""|*[!0-9A-Za-z.-]*) stamped="" ;; esac
+      [ "${#stamped}" -le 20 ] || stamped=""
+      if [ -n "$stamped" ] && [ "$stamped" != "${u_here}" ]; then
+        echo "$(pad Update "$ROW_LW")up to date (${u_here}) · bundle stamped at ${stamped} — run /${PLUGIN_NAME}:init"
+      else
+        echo "$(pad Update "$ROW_LW")up to date (${u_here})"
+      fi ;;
+    *)       echo "$(pad Update "$ROW_LW")unknown (offline)" ;;
+  esac
 fi
 
 # ---------------------------------------------------------------------------------------
@@ -1470,7 +1314,7 @@ elif [ -n "${HOME:-}" ];            then theme_settings="$HOME/.claude/settings.
 if [ -n "$plugin_root" ] && [ -f "$plugin_root/themes/loopd.json" ] && [ -n "$theme_settings" ] &&
    ! grep -q "custom:$PLUGIN_NAME" "$theme_settings" 2>/dev/null; then
   echo
-  say "$C_DIM" "$(pad Theme "$BOARD_LW")custom:${PLUGIN_NAME}:loopd ships here — select it in /theme"
+  say "$C_DIM" "$(pad Theme "$ROW_LW")custom:${PLUGIN_NAME}:loopd ships here — select it in /theme"
 fi
 
 # ---------------------------------------------------------------------------------------
@@ -1510,12 +1354,7 @@ if ab_awaiting_on "$root" && [ -f "$awaiting" ]; then
     # SINGULAR AND PLURAL ARE BOTH WRITTEN OUT. `item(s)` reads the same at one and at
     # nine, and a count is only worth printing if the line changes when the count does.
     if [ "$count" = 1 ]; then subject="1 item needs"; else subject="${count} items need"; fi
-    # WHERE TO ACT — and only somewhere that exists. §5's board line is conditional, so
-    # naming the board when it did not print would send a human to a file that is not
-    # there. `/<plugin>:dispatch` is always available, so it is the half that is always named.
-    if [ "$board_shown" -eq 1 ]; then route="see the board above, or run /${PLUGIN_NAME}:dispatch"
-    else                              route="run /${PLUGIN_NAME}:dispatch"; fi
-    say "$C_PINK" "🔔 ${subject} you — ${route}"
+    say "$C_PINK" "🔔 ${subject} you — run /${PLUGIN_NAME}:dispatch"
     # THE MODEL'S HALF, AND NOTHING BELOW HERE REACHES THE HUMAN. The item text is derived
     # from task documents, which carry human-written questions, blocker reasons quoting
     # tool output, and PR metadata — none of it authored here, and all of it landing next
