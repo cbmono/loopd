@@ -123,7 +123,7 @@ cannot date, and a dangling reference. Each needs a decision, not a rewrite. See
 ## Why `open_caveats` stands alone
 
 Relocated from `SCHEMA.md` (task-073's byte cut). `open_caveats` is deliberately read by
-`validate-bundle.sh` ONLY. `build-board.sh` and `write-snapshot.sh` do NOT read it, and that is a
+`validate-bundle.sh` ONLY. `write-snapshot.sh` does NOT read it, and that is a
 scope decision rather than an oversight — a fully wired task field reaches ~30 files
 (`open_questions` is read by 4 scripts, 3 agents, 5 skills, 4 spec docs and ~10 harnesses), so the
 gate ships first and the surfacing follows if the field earns it.

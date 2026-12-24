@@ -52,7 +52,7 @@ your editor has open.
 6. **Start the loop:** `/loopd:dispatch`. Every ten minutes the project manager checks the
    bundle, sends ready tasks to engineer agents and tracks their pull requests.
 7. **Walk away.** Agents work in the background. When something needs you, it appears in the
-   session banner, in `/loopd:whats-up`, and on the board (`/pane`, or `/loopd:board`).
+   session banner, in `/loopd:whats-up`, and on the board (`/pane`).
 8. **Read the PR's criteria table, then merge.** Each criterion is a row marked ✓ or ✗. The
    table, not the green CI check, is what you're deciding on.
 
@@ -92,7 +92,7 @@ in. Uninstalling it makes every project gated again. See [autonomy.md](autonomy.
 | know what's waiting on you | `/loopd:whats-up` |
 | answer the project manager | `/loopd:answer` |
 | run the loop, or stop it | `/loopd:dispatch` · `/loopd:dispatch stop` |
-| see everything at a glance | `/pane`, or `/loopd:board` for the browser |
+| see everything at a glance | `/pane` |
 | finish a project | `/loopd:close-project <slug>` |
 | check your setup | `/loopd:welcome check` |
 | update loopd | `/loopd:update`, then `/reload-plugins` |

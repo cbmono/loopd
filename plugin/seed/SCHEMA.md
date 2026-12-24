@@ -1638,9 +1638,8 @@ one switch two answers. It gates `boardArtifactUrl` too: `board: false` silences
 every other one.
 
 **Nothing about a shared bundle depends on the published page**, then or now. The
-cross-owner view is the *other owners* section that `scripts/build-board.sh` reads from the
-tracked task documents at your current git `HEAD`, which is the one thing both clones
-genuinely share.
+cross-owner view is the tracked task documents at your current git `HEAD`, which is the one
+thing both clones genuinely share.
 
 Two constraints survive the override and must be checked against the *effective*
 values, not the tracked ones:

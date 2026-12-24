@@ -7,9 +7,8 @@
 # WHAT IT IS. One flat JSON file at the bundle root, derived from the bundle's own
 # frontmatter (`projects/*/project.md`, `projects/*/phases/*.md`,
 # `projects/*/tasks/*.md` — the schema-defined locations, per SCHEMA.md). It is the
-# OBSERVATION CONTRACT for the cross-instance board: `build-board.sh` reads
-# these files, from several instances, and renders one HTML page. Nothing else reads
-# it, and nothing reads the bundle to build the board.
+# OBSERVATION CONTRACT for `/pane`, which reads this file and never the bundle to
+# build its view. (The board page that also rendered it is deleted.)
 #
 # ABSENCE IS THE OFF SWITCH — the same contract as AWAITING.md, and the reason this
 # script exists rather than the PM hand-assembling JSON:
@@ -38,8 +37,8 @@
 #              closable (a boolean: every task terminal) and awaiting_close (a boolean:
 #              closable and closeAfterDays past),
 #              deliverable_paths (bundle-relative paths, VERBATIM from project.md —
-#              closeout stamps these, this file only forwards them; see task-007's
-#              board panel and the shape check build-board.sh applies before render)
+#              closeout stamps these, this file only forwards them; see task-007;
+#              no reader renders them since the board page was deleted)
 #     design:  `projects/<slug>/design.md` when that file exists — its presence and path,
 #              never its body — plus a top-level `repo` (the bundle's own GitHub
 #              `<org>/<repo>`, already inside every `closed` permalink) only then
@@ -108,12 +107,11 @@
 #       WHAT THIS FILE DOES AND DOES NOT GUARANTEE, stated exactly, because an earlier
 #       version of this paragraph claimed a safety property the code did not have and
 #       an external review walked straight through it: nothing here keeps such a path
-#       out of SNAPSHOT.json. The only thing between it and a PUBLISHED page is
-#       build-board.sh's bundle_deliverable(), which renders an entry only if the WHOLE
-#       value matches one `/projects/<slug>/deliverables/<segment>[/<segment>…]` shape —
-#       not a prefix test with a list of bad characters, which is what four review
-#       rounds each defeated in a new way. It is also SCOPED TO THIS KEY: every other
-#       list key is emitted as parsed, with no consumer that re-checks anything.
+#       out of SNAPSHOT.json. Until the board page was deleted, its renderer kept such a
+#       path off a PUBLISHED page by rendering an entry only if the WHOLE value matched
+#       one `/projects/<slug>/deliverables/<segment>[/<segment>…]` shape; nothing
+#       publishes the file now, and tests/deliverable-paths-vs-yaml.test.sh keeps that
+#       shape as its filter. Every other list key is emitted as parsed.
 #
 # `owner:` IS CARRIED, AND THAT IS A REVERSAL — read this before "restoring" the rule.
 # Until 2026-08-26 the list above ended with `owner:` on the NEVER side, on the ground
@@ -123,7 +121,7 @@
 # humans cannot share one published board, and each one's board has to separate "my
 # projects" from "the other owner's" to be worth opening at all. A board that cannot say
 # whose project is whose cannot do that. So identity is now carried DELIBERATELY, for
-# exactly one field and exactly one purpose: partitioning the page (build-board.sh).
+# exactly one field and exactly one purpose: separating one owner's projects from another's.
 #
 # The shape of the concession is what keeps it narrow, and it is the shape to preserve:
 #   · it is a GitHub USERNAME, never an email — public, stable, and already what
@@ -466,15 +464,13 @@ depends_ids() { # <frontmatter>
 # and no directory walk of its own — `deliverables/` is never listed from disk here
 # (that is exactly the filesystem walk task-007 rejected; see its task doc).
 # Trusting the stamp's shape is not this file's job either: closeout verifies each
-# path exists before writing it, but a human can still hand-edit project.md, so
-# build-board.sh's bundle_deliverable() requires every entry to match one whole
-# `/projects/<slug>/deliverables/<segment>[/<segment>…]` shape before it can render —
-# the same "the writer already restricts what it collects; the board does not trust it
-# to have done so" rule href() applies to a PR URL's scheme.
+# path exists before writing it, but a human can still hand-edit project.md, so a reader
+# that renders this key must check every entry's whole
+# `/projects/<slug>/deliverables/<segment>[/<segment>…]` shape first (none does today).
 #
 # THE TRAILING-COMMENT STRIP LIVES HERE, at this one key and nowhere else — and it is
-# about FIDELITY, not safety: what keeps a bad value off the published page is that
-# whole-value shape check, which drops anything a strip left comment-shaped. SCHEMA.md
+# about FIDELITY, not safety: a whole-value shape check is what drops anything a strip
+# left comment-shaped. SCHEMA.md
 # documents this key WITH a trailing `# comment` on the same line, so without a strip
 # the documented form loses its own deliverable — the panel is simply missing an entry
 # a human stamped.
@@ -935,7 +931,7 @@ cat > "$tmp" <<JSON
 {
   "_schema": "loopd board snapshot v1",
   "_sensitivity": "Derived and gitignored. AS SENSITIVE AS THE TASK DOCUMENTS IT COMES FROM: titles are human-written free text. No customer PII belongs in a task title, and none belongs here. Delete this file to take this instance off the board for good.",
-  "_carries": "project title/description/kind/status/autonomy and project owner (a GitHub USERNAME, carried deliberately so a board can separate this clone's projects from the other owner's -- see write-snapshot.sh's header and /knowledge/findings/board-owner-identity-named-not-redacted.md) and mine (true when task-owner.sh clears the project for this clone); closable and awaiting_close (booleans: every task terminal; and closeAfterDays past); deliverable_paths verbatim from project.md (closeout-stamped, shape-checked at RENDER time by build-board.sh, not by this file); design (the PATH of projects/<slug>/design.md when it exists, never its body) and, only then, repo (this bundle's own GitHub org/repo); phase title/order/status; task id/title/kind/status/assignee-ROLE/in_flight/pr_mergeable (MERGEABLE|CONFLICTING|UNKNOWN, the tick's last host read)/awaiting-VERB/open-question COUNT/open_question_ids (one Qn LABEL per open question -- the letter Q plus digits, or empty for a question that names no number; never a byte of the question TEXT)/advisor_notes COUNT/depends_on IDs/PR links/not_before (a YYYY-MM-DD date, only while it holds a ready research task); awaiting_items (one verb + project slug + task id + decision -- a Dn LABEL on a project review row, the letter D plus digits, else empty -- and the row's stored id NUMBER, per AWAITING.md item, never its title or sentence); awaiting_all (AWAITING.md's all-at-once line: reply verbs and stored row ids, or positions, only); awaiting_refreshed_at (AWAITING.md's Last refreshed stamp: an ISO time or never); awaiting_updated_at (AWAITING.md's Updated stamp, an out-of-tick render's: an ISO time); counts.need_you (AWAITING.md's rows as counts.sh counts them); counts.backlog (the open refactor-backlog COUNT, never an entry). Never: task descriptions, document bodies, question or blocker TEXT, author EMAIL.",
+  "_carries": "project title/description/kind/status/autonomy and project owner (a GitHub USERNAME, carried deliberately so a board can separate this clone's projects from the other owner's -- see write-snapshot.sh's header and /knowledge/findings/board-owner-identity-named-not-redacted.md) and mine (true when task-owner.sh clears the project for this clone); closable and awaiting_close (booleans: every task terminal; and closeAfterDays past); deliverable_paths verbatim from project.md (closeout-stamped, forwarded verbatim, shape-checked by no reader); design (the PATH of projects/<slug>/design.md when it exists, never its body) and, only then, repo (this bundle's own GitHub org/repo); phase title/order/status; task id/title/kind/status/assignee-ROLE/in_flight/pr_mergeable (MERGEABLE|CONFLICTING|UNKNOWN, the tick's last host read)/awaiting-VERB/open-question COUNT/open_question_ids (one Qn LABEL per open question -- the letter Q plus digits, or empty for a question that names no number; never a byte of the question TEXT)/advisor_notes COUNT/depends_on IDs/PR links/not_before (a YYYY-MM-DD date, only while it holds a ready research task); awaiting_items (one verb + project slug + task id + decision -- a Dn LABEL on a project review row, the letter D plus digits, else empty -- and the row's stored id NUMBER, per AWAITING.md item, never its title or sentence); awaiting_all (AWAITING.md's all-at-once line: reply verbs and stored row ids, or positions, only); awaiting_refreshed_at (AWAITING.md's Last refreshed stamp: an ISO time or never); awaiting_updated_at (AWAITING.md's Updated stamp, an out-of-tick render's: an ISO time); counts.need_you (AWAITING.md's rows as counts.sh counts them); counts.backlog (the open refactor-backlog COUNT, never an entry). Never: task descriptions, document bodies, question or blocker TEXT, author EMAIL.",
   "group": $(jstr "$GROUP"),
   "generated_at": $(jstr "$NOW"),
   "counts": {"projects": $projects_n, "tasks": $tasks_total, "awaiting": $awaiting_total${NEED_KEY}${BACKLOG_KEY}},

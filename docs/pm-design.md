@@ -178,14 +178,12 @@ its own owner the moment they switched Claude accounts — which is what actuall
 happened. So the mechanism could not deliver the one thing it existed for, and a grant
 that buys a step that cannot work is a widened tool contract bought for nothing.
 
-The board is now a local file, rendered by the tick with `scripts/build-board.sh
---standalone` into the gitignored `.board-live/board.html` — surfaced with the tick's
-report and printed again at every session start by `session-banner.sh`. Rendering needs
-`Bash`, which the tick already holds and the launcher deliberately does not, so there
-is nothing left for the launcher to do about the board at all: no grant, no step, and
-no page body landing in the main session's context. A headless `claude -p` session holds no
-artifact tool at all either — measured 2026-09-05 on Claude Code 2.1.261, inventory and tool
-search both — so the tick prints `run /loopd:board publish to refresh` and stops there.
+The board page that replaced it — a local file the tick rendered — is deleted too
+(remove-web-board, slice c): the tick writes `SNAPSHOT.json`, `/pane` draws it, and
+there is nothing for the launcher to do about a board at all: no grant, no step, and no
+page body landing in the main session's context. A headless `claude -p` session holds no
+artifact tool either — measured 2026-09-05 on Claude Code 2.1.261, inventory and tool
+search both.
 
 <a id="launcher-step-1"></a>
 ### Step 1 — why the acquire closes a window the tick's own check cannot
@@ -1593,17 +1591,8 @@ time.
 JSON drifts from the field allowlist, and that allowlist is a data-governance boundary,
 not a format.
 
-**Why the board renders to a local file** — the publish path's history — is
-[#launcher-no-publish](#launcher-no-publish). The render's three load-bearing details:
-`--standalone` is required because a file opened straight in a browser needs the
-`<!doctype>`/`<html>`/`<head>`/`<body>` wrapper no host supplies any more; the path is
-the one `board-serve.sh` already serves and `/loopd:init` already gitignores, so the
-tick and the server share one board rather than two; and there is no markup flag to
-pass — the kanban page was deleted and the renderer refuses the flag that used to
-select it **by name**, so a stale command exits 2 and renders nothing rather than
-quietly writing the other page. "Say the path, never that it is live": a rendered file
-is only as fresh as the tick that wrote it, and its masthead timestamp is what says how
-stale.
+**Why no board is rendered** — the publish path's history — is
+[#launcher-no-publish](#launcher-no-publish).
 
 **Why a tick releases no lock, in every case.** The only lock a tick can be running
 under is the launcher's, printed `adopted:` at Step 0.5, and the launcher's reaper

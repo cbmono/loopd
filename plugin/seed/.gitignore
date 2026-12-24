@@ -13,7 +13,7 @@ node_modules/
 /.loopd/AWAITING.json
 
 # Derived board snapshot — rewritten by scripts/write-snapshot.sh at the end of each
-# /loopd:dispatch tick, and read by scripts/build-board.sh (possibly from another instance).
+# /loopd:dispatch tick, and read by /pane.
 # A view, not source. Its presence is the board switch: delete it to take this instance off
 # the board (no writer or later stamp recreates it), touch it to turn the board back on.
 /.loopd/SNAPSHOT.json
@@ -49,17 +49,13 @@ node_modules/
 # AB_BOARD_DIR (bundle-paths.sh), ignored below. Nothing is pushed.
 /board.html
 
-# The other-owners cache (scripts/build-board.sh) — the board's second half, read from
-# the tracked documents at HEAD and stored against the SHA it was computed for, because
-# that section can only change when HEAD moves. Derived and per-machine; delete it freely
-# and the next render rebuilds it. /loopd:init appends this line too, so it reaches
-# instances stamped before the cache existed.
+# The retired board page's other-owners cache, kept ignored for one release after the
+# page was deleted. Derived and per-machine; delete it freely. /loopd:init appends this
+# line too.
 /.loopd/.board-others.json
 
-# The local live board page (scripts/build-board.sh) — the page
-# each tick renders. Derived,
-# per-machine, and safe to delete. /loopd:init appends this line too, so it reaches
-# instances stamped before the directory existed.
+# The retired board page's directory, kept ignored for one release after the page was
+# deleted. Derived, per-machine, and safe to delete. /loopd:init appends this line too.
 /.loopd/.board-live/
 
 # The PM dispatch lock (scripts/tick-lock.sh) — written by /loopd:dispatch immediately before it
