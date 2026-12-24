@@ -126,7 +126,7 @@ ok "…and a stamp writes nothing into the config dir"     "$(find "$cfg_dest" -
 # eighth copy of this file (that is the "one pin file, not N copies" this test exists to
 # be). Listing a harness here is a claim that it stamps through the routing block; 2a
 # fails a listed file that does not.
-ROUTED="board-renderers awaiting-queue commit-as-identity link-repos derived-indexes snapshot banner-board-line"
+ROUTED="board-renderers awaiting-queue commit-as-identity link-repos derived-indexes snapshot"
 
 # The routing block's line span in <file>, as `<first> <last>`; nothing when there is no
 # such block. It is recognised by the question it asks, not by its variable names (which

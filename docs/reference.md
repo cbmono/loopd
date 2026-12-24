@@ -40,7 +40,7 @@ every agent (`loopd:software-engineer`), because a bare name does not resolve.
 | `/loopd:answer` | answer the PM's open questions from inside the session — all of them, one project's, or one, as `<task> [Q<n>] <n \| more \| later \| text>`. Given a `blocked` task, shows why it stopped, takes your one decision and sends it back to `ready` with that decision in its `# Notes` |
 | `/loopd:whats-up` | "what do you need from me?" — reprints `AWAITING.md`'s Needs-you rows under their stored ids (`- #7`), with its last refresh, and ends with the working agents and their tasks. Read-only |
 | `/loopd:metrics [--project <slug>] [--since <YYYY-MM[-DD]>]` | the full metrics report from `.loopd/METRICS.json` — headline, families, blocked time by cause, waiting by cause per project, per-project and per-task tables, monthly trends — ending with up to three rule-based suggested changes. Read-only; computes nothing. [→](metrics.md#the-report) |
-| `/loopd:board [serve\|publish\|--help]` | `serve` — **the default, so a bare call serves** — the board on a local URL, one process per bundle (every session starts it while `boardServe` is on); `publish` — the same page as a private artifact, at the same URL every run; `--help` — the forms |
+| `/loopd:board [publish\|--help]` | `publish` — the board page as a private artifact, at the same URL every run; `--help` (and a bare call) — the forms. The local board server is retired; `/pane` is the board view |
 | `/loopd:close-project [<slug>] [--dry-run] [--force]` | close a project and fold its conclusions into `knowledge/`, then remove its folder — or freeze and keep it, on `retain: true`. No slug opens a multi-select picker of the projects and asks about `--force`. [→](schema.md#closing-a-project) |
 | `/loopd:welcome [check]` | reprint the SessionStart banner; `check` reports state that could be wrong. It repairs nothing: the repair pass runs inside `/loopd:init`. [→](conventions.md#21-loopdwelcome-reports-facts-that-can-be-false-and-fix-is-tiered-in-code) |
 | `/loopd:init <dir>` | create a bundle or refresh one, then run the check-and-fix pass. Flags: `--org O [--name R]`, `--with-objectives`, `--normalise-config`, `--owner L`, `--email A`, `--repos-root D`, `--spawn-grant` |
@@ -340,28 +340,19 @@ scripts/build-board.sh --standalone .       # .loopd/.board-live/board.html — 
 scripts/build-board.sh --standalone         # the same, but every bundle in boardInstances (see below)
 scripts/build-board.sh                      # the same page as a BODY — no <html> wrapper, for embedding
 scripts/watch-board.sh                      # .loopd/.board-live/board.html, re-rendered on every change
-scripts/board-serve.sh                      # http://localhost:<boardPort> — the same page, served and auto-reloading
 ```
 
 **The page keeps itself current, locally.** Every `/loopd:dispatch` tick re-renders it to
-`.loopd/.board-live/board.html` — gitignored, on this machine — and reports the path; the
-`SessionStart` banner prints the same path when a session starts. No `SNAPSHOT.json`, or a
+`.loopd/.board-live/board.html` — gitignored, on this machine — and reports the path. No `SNAPSHOT.json`, or a
 leftover `board: false` in `instance.config.json`, turns that off; a clone's first stamp
 seeds the file ([operations.md § rendering it from each
 tick](operations.md#rendering-it-from-each-tick)). It is only as fresh as the last tick —
 the page's masthead says when that was, and `watch-board.sh` is the view that follows your
 work in between.
 
-**The local web app starts with the session**: with `boardServe` on (the default) every
-Claude session on the bundle starts it, the banner's `Board` row is its
-`http://localhost:<port>/loopd/board` (the line under it when a published artifact heads
-the block), and it stops after the last session ends.
-`boardServe: false` in the tracked `instance.config.json` turns that off and the banner
-falls back to the `file://` row. `/loopd:board serve` — what a bare `/loopd:board` does —
-starts it by hand, and `/loopd:board --help` lists the forms. One process per bundle, on a port
-derived from the bundle path (`boardPort` in `instance.config.local.json` overrides it),
-serving `.loopd/.board-live/` on `127.0.0.1` and nothing else. It re-renders within two
-seconds of `SNAPSHOT.json` changing and the page reloads itself. No LLM is in that path.
+**The local board server is retired**: the banner prints no `Board` row, and every stamp
+(the one `/loopd:update` runs included) stops a server an older plugin left running for the
+bundle ([operations.md § the board server is retired](operations.md#the-board-server-is-retired)).
 
 **`/loopd:board publish` publishes the same page as a private artifact**, at a URL that does
 not change between runs and that the session banner prints. It is the route to a phone
@@ -700,7 +691,7 @@ They ship in the plugin (`plugin/scripts/`) and are invoked as
 | `print-board.sh` | prints the board in the terminal | no |
 | `status-line.sh` | the bundle's Claude Code `statusLine`: one coloured line — `loopd · <n> in progress[ · <n> in review] · <n> working · <n> idle · <n> dead · <n> need you[ · lock held] · last tick <hh:mm>` — every number from `counts.sh`, the clock from `log.md`'s last `* TICK`, the lock from `.tick-lock`. No `jq`, no `gh`, no model; a number it cannot establish renders `?`; sessions count live processes, not work (plus in-session agents whose transcript moved in 120 s, display only), `in progress` and `in review` count this clone's tasks and name the rest `(+<n> by @<owner>)`, the pane's heading and dim line off the same `counts.sh` rule, `in review` shows only when either is non-zero, and a free lock is not shown; outside a bundle it prints nothing. The `need you` segment is three-state: `"awaiting": false` or a deleted `AWAITING.md` is the queue off, so the segment goes; an unreadable one says so and names its own `chmod +r` repair. Each run also writes `.loopd/counts.json` (gitignored) for the pane. It starts `refresh-state.sh` for a stale snapshot, or for a pending pane Refresh (a store file `-nt` `.loopd/.metrics-run/served`). `/loopd:init` installs it into the BUNDLE's `.claude/settings.json` and never the user's | yes — `.loopd/counts.json`, and the 10-second sessions cache under `${XDG_CACHE_HOME:-~/.cache}/loopd/` |
 | `watch-board.sh` | renders the board into `.board-live/` and re-renders on every change | yes, the page (gitignored) |
-| `board-serve.sh` | serves `.board-live/` on `127.0.0.1:<boardPort>` and re-renders it when `SNAPSHOT.json` changes — one process per bundle | yes, the page (gitignored) |
+| `stop-retired-server.sh` | stops the retired board server a `.board-live/.serve` record names, when its root, start time and command line match this bundle; run by every stamp | no — it signals a process |
 | `link-repos.sh` | refreshes `<instance>/repos/`, and writes each linked repo's `.git/loopd-bundle` — the marker the plugin's safety hooks follow from a role agent's worktree back to this bundle | yes |
 | `index-kb.sh` | builds local CodeGraph indexes for the group's repos (code intelligence — **not** the knowledge base) | yes |
 | `continue-checkpoint.sh` | names each active project past `continueAfterTasks`/`continueAfterDays` (absent ⇒ off) or its `timebox:`, for `build-awaiting.sh`'s `continue` row and `tick-delta.sh`'s fingerprint | no |

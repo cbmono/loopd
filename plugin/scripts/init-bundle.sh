@@ -865,6 +865,9 @@ SNAPSHOT
 fi
 [ -e "$TARGET/$BOARD_STAMPED" ] || [ -L "$TARGET/$BOARD_STAMPED" ] || { mkdir -p "$TARGET/$AB_DIR" && : > "$TARGET/$BOARD_STAMPED"; }
 
+# 1c2. The retired board server — stopped when its record names this bundle.
+bash "$BIN_DIR/stop-retired-server.sh" "$TARGET" || true
+
 # 1d. THE STATUS LINE — into the BUNDLE's own .claude/settings.json, never the user's.
 #
 # PROJECT settings, so the install is scoped to this bundle and touches no file in
@@ -1663,8 +1666,8 @@ fi
 if [ -e "$TARGET/board.html" ] && git -C "$TARGET" ls-files --error-unmatch board.html >/dev/null 2>&1; then
   if git -C "$TARGET" rm --cached --quiet board.html 2>/dev/null; then
     rm -f "$TARGET/board.html"
-    echo "  drop  board.html — removed and STAGED; commit it. The board is served"
-    echo "        locally now: /${PLUGIN_NAME}:board serve."
+    echo "  drop  board.html — removed and STAGED; commit it. The board view is"
+    echo "        /pane now."
   fi
 fi
 

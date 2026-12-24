@@ -352,31 +352,25 @@ assert "resolve-config.sh reports which file won, per leaf" \
 # /pm-loop tick afterwards, deciding whether the board is rendered and surfaced. The
 # installer reads the tracked file and nothing else, so a per-machine override would give
 # one key two answers, and the half that disagreed would be the silent one.
-# ASSERTED BEHAVIOURALLY, NOT BY GREP, and the change is forced rather than stylistic.
-# The old form here grepped `show-board-link.sh` for `instance.config.local.json` and
-# demanded NO match. That hook is now one section of `session-banner.sh`, which reads the
-# local file legitimately for its settings block — so the grep would fail on a correct
-# hook, and relaxing it would leave the property untested. What matters is not which
-# strings the file contains but whether a LOCAL `board: false` can silence a board the
-# TRACKED file switched on. So flip the switch in each file in turn and look at the
-# output, which is the same two-sided shape that caught `board` shipping inert once
-# already (a reader that always answers "default" passes any one-sided test).
-BANNER="$TPL/plugin/hooks/session-banner.sh"
-BINST="$TMP/_board-gate"; mkdir -p "$BINST/.claude/agents" "$BINST/$AB_BOARD_DIR"; echo '{}' > "$BINST/$AB_SNAPSHOT"
-printf '<!doctype html>\n' > "$BINST/$AB_BOARD_DIR/board.html"
-banner_out() { CLAUDE_PROJECT_DIR="$BINST" bash "$BANNER" 2>&1; }
-
+# ASSERTED BEHAVIOURALLY, NOT BY GREP: flip the switch in each file in turn and look at
+# what a tick-time reader does. The banner's Board row was that reader until the board
+# server was retired; `metrics.sh` reads the same key from the same tracked file, and
+# writes METRICS.json only while it is not false. Two-sided, because a reader that always
+# answers "default" passes any one-sided test.
+BINST="$TMP/_board-gate"; mkdir -p "$BINST/$AB_DIR"; printf '{}\n' > "$BINST/$AB_SNAPSHOT"
+: > "$BINST/$AB_DIR/log.md"
+metrics_written() {
+  rm -f "$BINST/$AB_METRICS"
+  METRICS_GH_MAX_PRS=0 bash "$SCRIPTS/metrics.sh" "$BINST" >/dev/null 2>&1
+  [ -f "$BINST/$AB_METRICS" ] && echo 0 || echo 1
+}
 printf '{ "org": "o", "board": true }\n'  > "$BINST/instance.config.json"
 printf '{ "board": false }\n'             > "$BINST/instance.config.local.json"
-assert "a LOCAL board:false cannot switch off a tracked board:true" \
-  "$(has 'Board   file://' "$(banner_out)")"
-# The mirror: the tracked file is the one that decides, so flipping it there DOES work.
-# Without this half, a banner that never printed a board line would pass the assertion
-# above and the gate would be untested in the direction that matters.
+assert "a LOCAL board:false cannot switch off a tracked board:true" "$(metrics_written)"
 printf '{ "org": "o", "board": false }\n' > "$BINST/instance.config.json"
 printf '{ "board": true }\n'              > "$BINST/instance.config.local.json"
 assert "…while the TRACKED board:false still switches it off" \
-  "$(hasnt 'Board   file://' "$(banner_out)")"
+  "$([ "$(metrics_written)" = 1 ] && echo 0 || echo 1)"
 rm -rf "$BINST"
 assert "the stamp reads the same switch, at stamp time" \
   "$( grep -q 'board_key_off "$TARGET"' "$TPL/plugin/scripts/init-bundle.sh" && echo 0 || echo 1 )"

@@ -189,14 +189,14 @@ ok "…at the resolved path, not the pre-3.0 root one" \
   "$(yes_if grep -qF -- '.loopd/.board-live/board.html' "$PM")" yes
 ok "…names no tracked render"    "$(yes_if grep -qF -- '--standalone --out board.html .' "$PM")" no
 ok "…and no board commit"        "$(grep -cF -- 'chore: refresh board.html' "$PM")" 0
-ok "…and points a human at the local server" \
-  "$(yes_if grep -qF -- '/'"${PN}:"'board serve' "$PM")" yes
+ok "…and points a human at the pane, not the retired server" \
+  "$(yes_if grep -qF -- '/'"${PN}:"'board serve' "$PM"):$(yes_if grep -qF -- '`/pane`' "$PM")" no:yes
 # The launcher's standing facts are what a human reads to know what the loop does.
 SK="$TPL/plugin/skills/dispatch/SKILL.md"
 ok "the dispatch skill names no tracked board" \
   "$(yes_if grep -qF -- '--standalone --out board.html .' "$SK")" no
-ok "…and names the local server instead" \
-  "$(yes_if grep -qF -- '/'"${PN}:"'board serve' "$SK")" yes
+ok "…nor the retired local server" \
+  "$(yes_if grep -qF -- '/'"${PN}:"'board serve' "$SK")" no
 
 # =======================================================================================
 echo "== 5. THE SAME BOUNDARY ON THE ARTIFACT PATH: /${PN}:board publishes =="

@@ -615,7 +615,7 @@ for pair in "PreToolUse agent-control.sh" "PreToolUse deny-destructive.sh" \
             "PreToolUse permission-mode.sh" "SubagentStart agent-control.sh" \
             "SubagentStop agent-control.sh" "SubagentStop report-shape.sh" \
             "SubagentStop refresh-state.sh" "WorktreeCreate worktree-create.sh" \
-            "SessionStart session-banner.sh" "SessionEnd board-session.sh" \
+            "SessionStart session-banner.sh" \
             "UserPromptSubmit push-state.sh" "UserPromptSubmit refresh-state.sh" \
             "Stop refresh-state.sh" "PostToolUseFailure agent-control.sh" \
             "PostToolUse tick-merge-mark.sh"; do

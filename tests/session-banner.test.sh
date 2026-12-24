@@ -26,7 +26,7 @@
 #      printing anything at all, and because the whole point of the rule is that a section
 #      which fires unconditionally becomes wallpaper.
 #
-# The board section has its own file (tests/banner-board-line.test.sh), the awaiting
+# The update row has its own file (tests/banner-update-row.test.sh), the awaiting
 # section has tests/awaiting-queue.test.sh, and the machinery section has
 # tests/moved-template.test.sh — all three predate the consolidation and were repointed at
 # this hook rather than rewritten, because their contracts did not change.
@@ -561,12 +561,8 @@ echo "== 4. EVERY optional section stays silent, and each one can still fire =="
 # =======================================================================================
 # A healthy instance with nothing outstanding: every optional section absent.
 #
-# `board: false` IS PART OF THAT STATE NOW, not a detail of the fixture. Since task-023 the
-# board section has THREE states and only the disabled one is silent: an instance with the
-# board switched ON and no page rendered SPEAKS, because printing nothing there made a
-# first-run instance byte-identical to one whose Board line had been dropped in a merge.
-# Both of the other two are asserted below, and tests/banner-board-line.test.sh owns the
-# full three-way case.
+# `board: false` stays in the fixture; the board rows are retired, so no board state
+# prints one (asserted below, and in tests/banner-update-row.test.sh).
 rm -rf "$INST/$AB_BOARD_DIR" "$INST/$AB_AWAITING" "$INST/projects"
 python3 - "$INST" <<'PYBOARDOFF'
 import json, os, sys
@@ -629,17 +625,15 @@ tracked_cfg
 
 # NON-VACUITY, one section at a time: a hook that had simply stopped printing would pass
 # every assertion above.
+tracked_cfg                                   # `board` absent ⇒ on by default
 mkdir -p "$INST/$AB_BOARD_DIR"; printf '<!doctype html>\n' > "$INST/$AB_BOARD_DIR/board.html"
 run
-assert "…but a rendered board DOES print"     "$(has 'Board   file://' "$OUT")"
+assert "…a rendered page with the board on prints no Board row" "$(hasnt 'Board   ' "$OUT")"
+assert "…nor a Run row"                       "$(hasnt 'Run     ' "$OUT")"
+assert "…while the Update row DOES print"     "$(has 'Update  ' "$OUT")"
 rm -rf "$INST/$AB_BOARD_DIR"
-# THE MIDDLE ROW, on the same instance and in the same breath: the board switched back ON
-# with nothing rendered is NOT the silence two lines above, and this pair is what says the
-# three states are three and not two.
-tracked_cfg                                   # `board` absent ⇒ on by default
 run
-assert "…and the board ON with nothing rendered SPEAKS, it is not silence" \
-  "$(has 'Board   enabled, but never rendered' "$OUT")"
+assert "…and nothing rendered prints no Board row either" "$(hasnt 'Board   ' "$OUT")"
 
 printf '## 🔴 Awaiting you (1)\n* ✅ **prom** — a thing\n' > "$INST/$AB_AWAITING"
 run
@@ -933,35 +927,17 @@ assert "--color always colours a pipe"                 "$(coloured "$OUT")"
 assert "…and an unknown argument is ignored, not fatal" \
   "$(eq "$(CLAUDE_PROJECT_DIR="$INST" bash "$HOOK" --wat >/dev/null 2>&1; echo $?)" 0)"
 
-# CLICKABLE: a terminal links on the scheme, so the served URL must reach it with no SGR
-# byte inside it or open around it — asserted on the pty's bytes, where colour is on.
-SURL='http://localhost:43210/loopd/board'
-clickable() { # <tty output> -> 0 when the URL is preceded by no open span and carries no ESC
-  python3 -c '
-import re, sys
-out, url = sys.argv[1], sys.argv[2]
-i = out.find(url)
-if i < 0: print(1); sys.exit()
-spans = re.findall(r"\x1b\[([0-9;]*)m", out[:i])
-print(0 if (not spans or spans[-1] in ("", "0")) and "\x1b" not in out[i:i + len(url)] else 1)
-' "$1" "$SURL"
-}
+# A LIVE SERVER RECORD ON A TERMINAL prints no Board or Run row and no URL.
 mkdir -p "$INST/$AB_BOARD_DIR"; printf '<!doctype html>\n' > "$INST/$AB_BOARD_DIR/board.html"
 printf '43210\n%s\n%s\nhand\n%s\n' "$$" "$INST" "$(ps -o lstart= -p $$ | tr -s ' ' | sed 's/^ //; s/ $//')" \
   > "$INST/$AB_BOARD_DIR/.serve"
 TTYOUT="$(tty_run)"
-assert "served, on a terminal: the Board row is the URL with its scheme" \
-  "$(has "Board   $SURL" "$(strip "$TTYOUT")")"
-assert "…coloured elsewhere, so the pin below is not vacuous" "$(coloured "$TTYOUT")"
-assert "…and the URL sits outside any colour span, no ESC inside it" "$(clickable "$TTYOUT")"
-assert "…the Run row points at --help"  "$(has ":board --help to see the options" "$(strip "$TTYOUT")")"
-assert "…and no file:// row"            "$(hasnt 'file://' "$(strip "$TTYOUT")")"
-printf '{ "boardArtifactUrl": "https://example.com/artifact/abc123" }\n' > "$INST/instance.config.local.json"
-TTYOUT="$(tty_run)"
-assert "with an artifact, the served continuation URL is outside the dim span too" "$(clickable "$TTYOUT")"
-assert "…and that check fails a URL wrapped in dim (non-vacuity)" \
-  "$(eq "$(clickable "$(printf '%s[2m        %s%s[0m' "$ESC" "$SURL" "$ESC")")" 1)"
-rm -f "$INST/instance.config.local.json"; rm -rf "${INST:?}/${AB_BOARD_DIR:?}"
+assert "a live .serve record, on a terminal: no Board row" "$(hasnt 'Board   ' "$(strip "$TTYOUT")")"
+assert "…coloured elsewhere, so the terminal path ran"     "$(coloured "$TTYOUT")"
+assert "…no Run row"                                       "$(hasnt 'Run     ' "$(strip "$TTYOUT")")"
+assert "…and no served or file:// URL" \
+  "$([ "$(hasnt 'localhost:43210' "$(strip "$TTYOUT")")" = 0 ] && [ "$(hasnt 'file://' "$(strip "$TTYOUT")")" = 0 ] && echo 0 || echo 1)"
+rm -rf "${INST:?}/${AB_BOARD_DIR:?}"
 
 # =======================================================================================
 echo "== 9. no \$var may touch a non-ASCII character, anywhere in the shipped shell =="
