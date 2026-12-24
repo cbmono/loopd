@@ -6,7 +6,6 @@ answer.sh writing answers a task's question and commits through unblock.sh
 autonomy-downgrades.sh read-only
 awaiting-core.sh writing runs core-shadow.sh, which writes, and rewrites AWAITING.json when core.render is on
 build-awaiting.sh writing writes AWAITING.md or a caller-chosen --out
-build-board.sh writing writes the board page to a caller-chosen --out
 build-kb-index.sh writing regenerates knowledge/index.md
 bundle-paths.sh read-only
 check-dispatch.sh writing reaches agent-sessions.sh, merge-hold.sh and fold-answers.sh, which write
@@ -71,7 +70,6 @@ metrics-report.sh read-only
 metrics.sh writing writes METRICS.json, and reaches agent-usage.sh
 migrate-bundle.sh writing --apply rewrites bundle documents
 needs-you-block.sh writing sources counts.sh, which writes counts.json
-new-project-file.sh writing creates and commits a project
 new-project-form.sh writing keeps and removes the new-project form file
 normalise-config.sh writing --apply rewrites and stages the tracked config
 open-project-match.sh read-only

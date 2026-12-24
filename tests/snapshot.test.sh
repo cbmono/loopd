@@ -1,51 +1,26 @@
 #!/usr/bin/env bash
-# iced — the board is on hold (owner's decision, 2026-10-05). `run.sh --iced`, the nightly
-# workflow and any PR whose diff names this file's subject still run it. Thaw: delete these lines.
 #
-# Exercises the board pair: scripts/write-snapshot.sh (writer) and
-# scripts/build-board.sh (renderer).
+# Exercises scripts/write-snapshot.sh, the writer of SNAPSHOT.json that `/pane` reads.
+# The board page that once rendered it is deleted (remove-web-board/task-004); its render,
+# HTML-sink, external-request, discovery and drift sections went with it.
 #
 # The properties that matter are the negative ones, in this order:
-#   · THE OFF SWITCH. No SNAPSHOT.json ⇒ the writer writes nothing and exits 0, the
-#     board omits that instance entirely, and an `install.sh` re-run after `rm` does
-#     NOT resurrect the file (the FIRST_STAMP property, same as AWAITING.md). Get any
-#     of those wrong and "delete the file to take this instance off the board" stops
-#     being true, which is the one promise the whole feature rests on.
-#   · THE FIELD ALLOWLIST IS A DATA-GOVERNANCE BOUNDARY, not a format. The board's
-#     HTML can be published to a URL, so the snapshot must carry strictly less than
-#     AWAITING.md does: no task `description:`, no document body, no open-question or
-#     blocker TEXT (a count and a verb instead), no author EMAIL, and no path
-#     outside the bundle. These cases assert the ABSENCE of each, plus that no key
-#     outside the documented set is emitted at all — so a field added without reading
-#     the header fails here rather than on a published page.
+#   · THE OFF SWITCH. No SNAPSHOT.json ⇒ the writer writes nothing and exits 0, and an
+#     `install.sh` re-run after `rm` does NOT resurrect the file (the FIRST_STAMP
+#     property, same as AWAITING.md).
+#   · THE FIELD ALLOWLIST IS A DATA-GOVERNANCE BOUNDARY, not a format. The snapshot must
+#     carry strictly less than AWAITING.md does: no task `description:`, no document
+#     body, no open-question or blocker TEXT (a count and a verb instead), no author
+#     EMAIL, and no path outside the bundle. These cases assert the ABSENCE of each, plus
+#     that no key outside the documented set is emitted at all.
 #     ONE identity field IS carried, by a decision rather than an oversight: a project's
-#     `owner:`, a GitHub username, without which a published board cannot separate this
-#     clone's projects from the other owner's. It is in the allowlist below, the
-#     `authorEmail` absence is still asserted beside it, and the reasoning is in
-#     write-snapshot.sh's header and in
-#     /knowledge/findings/board-owner-identity-named-not-redacted.md. The rendering it
-#     exists for is pinned by tests/per-owner-board.test.sh.
-#   · UNTRUSTED TEXT REACHES AN HTML SINK. A task title is human-written free text
-#     that ends up in markup, so an HTML-metacharacter title must appear escaped and
-#     ZERO times raw, and a `javascript:`/`data:` PR URL must render as inert text
-#     rather than a link — the writer already refuses to collect one, and the board
-#     does not trust it to have done so.
-#   · THE PAGE'S EXTERNAL SURFACE IS EXACTLY ONE DECLARED WEBFONT, and nothing else:
-#     no `@import`, no `src`/`url()` fetch, and every other http(s) href is a PR link.
-#     A board is a reporting page; it has no business phoning anywhere else, and a
-#     published one must not be able to. It carries ONE <script> — a clipboard helper —
-#     and the assertion that matters is that no snapshot text reaches it. Until
-#     2026-08-24 this file read "no <script> anywhere", which was true of the DEFAULT
-#     `columns` page and never of the one that got published; the kanban page has since
-#     been deleted, so the promise is now stated against the page that actually ships.
-#   · A BROKEN INSTANCE CANNOT BLANK THE BOARD. A malformed snapshot is a visible
-#     note and exit 0, with the other instances still rendered.
+#     `owner:`, a GitHub username. It is in the allowlist below, the `authorEmail`
+#     absence is still asserted beside it, and the reasoning is in write-snapshot.sh's
+#     header and in /knowledge/findings/board-owner-identity-named-not-redacted.md;
+#     tests/write-snapshot.test.sh pins the field.
 #
 # The fixture builds its own instances in a temp dir, so these assertions describe
-# this test's content rather than whatever the real bundles happen to hold today. The
-# hostile snapshot is HAND-WRITTEN on purpose: the writer cannot produce a
-# `javascript:` PR URL, and the renderer's defence has to be tested independently of
-# the writer's.
+# this test's content rather than whatever the real bundles happen to hold today.
 #
 # assert() follows the convention of the other harnesses here: 0 is a PASS.
 set -euo pipefail
@@ -56,17 +31,12 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 TPL="$(cd "$HERE/.." && pwd)"
 WRITER="$TPL/plugin/scripts/write-snapshot.sh"
-BOARD="$TPL/plugin/scripts/build-board.sh"
 BRIDGE_INSTALL="$TPL/plugin/scripts/init-bundle.sh"
-for f in "$WRITER" "$BOARD" "$BRIDGE_INSTALL"; do
+for f in "$WRITER" "$BRIDGE_INSTALL"; do
   [[ -f "$f" ]] || { echo "snapshot.test: missing $f" >&2; exit 2; }
 done
-# build-board.sh needs python3 by design (see its header): parsing arbitrary JSON and
-# HTML-escaping are the two things a hand-rolled awk reader gets wrong on exactly the
-# input this test feeds it. A machine without it cannot run the board at all, so say
-# that rather than reporting green on half a feature.
 command -v python3 >/dev/null 2>&1 || {
-  echo "snapshot.test: needs python3 (build-board.sh does too — see its header)." >&2; exit 2; }
+  echo "snapshot.test: needs python3 to read the JSON it asserts on." >&2; exit 2; }
 
 # TWO STEPS, NEVER ONE — the one-expression form is DESTRUCTIVE. When $TMPDIR names a
 # directory that does not exist, `mktemp -d` fails, the inner substitution of
@@ -175,12 +145,11 @@ SECRET_COLON_PATH="/Users/SECRET-PUBLISHER-HOME/Desktop/keys.txt"
 # survives" and "no fragment of the comment leaks in its place" stay two assertions,
 # not one guess at a shared string doing both jobs.
 SECRET_DEP_COMMENT_PATH="/Users/SECRET-PUBLISHER-HOME/private/notes[1].md"
-# An HTML-metacharacter title, and the two forms it may appear in on the page.
+# An HTML-metacharacter title, which the writer must carry verbatim.
 HOSTILE_TITLE='<script>alert(1)</script> & <b>bold</b>'
-HOSTILE_ESCAPED='&lt;script&gt;alert(1)&lt;/script&gt;'
 
 echo "== shell portability of the shipped scripts =="
-# These two scripts get symlinked into instances on machines this repo never sees, so
+# This script ships to machines on machines this repo never sees, so
 # a GNU-only regex escape is a silent wrong ANSWER rather than an error: `\b` in an ERE
 # degrades count_questions to its 1-item fallback on a grep that does not implement it.
 # NOTE, honestly: this machine's /usr/bin/grep is BSD grep 2.6.0-FreeBSD, which DOES
@@ -195,7 +164,7 @@ echo "== shell portability of the shipped scripts =="
 # this file's `set -o pipefail`, `grep -q` exits at the FIRST match and SIGPIPEs whatever
 # is still feeding it, so the pipeline reports the FEEDER's 141 rather than grep's 0: the
 # `&&` never fires and a file that DOES carry the escape is reported clean. Measured,
-# with `\s` on line 808 of a 1,260-line build-board.sh: PASS. It is not fixed by moving
+# with `\s` on line 808 of the 1,260-line board renderer: PASS. It is not fixed by moving
 # the sed into a variable — a `printf … | grep -q` behind it SIGPIPEs exactly the same
 # way, which cost a second attempt here. `grep -c` is the fix, because it consumes ALL of
 # its input and so never signals the writer; the planted-escape assertion below is what
@@ -206,7 +175,7 @@ no_gnu_escape() { # <file> <escape letter>
   hits="$(printf '%s\n' "$body" | grep -c "\\\\$2" || true)"
   [[ "$hits" == 0 ]]
 }
-for f in "$WRITER" "$BOARD"; do
+for f in "$WRITER"; do
   assert "no GNU-only \\b escape in $(basename "$f")" "$(yes_if no_gnu_escape "$f" b)"
   assert "no GNU-only \\s escape in $(basename "$f")" "$(yes_if no_gnu_escape "$f" s)"
 done
@@ -241,10 +210,7 @@ CFG
 }
 
 ALPHA="$TMP/group/_ai-bridge-alpha"     # full content, and the one the writer runs in
-BETA="$TMP/group/_ai-bridge-beta"       # malformed snapshot
-GAMMA="$TMP/group/_ai-bridge-gamma"     # no snapshot at all — off the board
-DELTA="$TMP/group/_ai-bridge-delta"     # hand-written hostile snapshot
-new_instance "$ALPHA"; new_instance "$BETA"; new_instance "$GAMMA"; new_instance "$DELTA"
+new_instance "$ALPHA"
 
 mkdir -p "$ALPHA/projects/ci/tasks" "$ALPHA/projects/ci/phases" \
          "$ALPHA/projects/empty" "$ALPHA/projects/finished/tasks"
@@ -492,8 +458,7 @@ TSK
 # the number is never reached. Skipping the marker first brings the `·` back inside the
 # bound. Contrived-looking and deliberately so — it is the one band in which the first
 # of the two marker skips is the only thing doing any work, and without it that branch
-# is code no fixture reaches. build-board.sh's Q_LEAD has the same pair for the same
-# reason, and reads this entry identically.
+# is code no fixture reaches.
 cat > "$ALPHA/projects/qshapes/tasks/task-047-marker-first.md" <<TSK
 ---
 type: Task
@@ -923,7 +888,7 @@ echo "== the field allowlist =="
 # at any depth, which the flat text scan only did by accident.
 # `owner` is in this set DELIBERATELY and is the only identity field that is — see the
 # header. Removing it here is how the reversal would get silently undone, so the writer's
-# own header, this line, and per-owner-board.test.sh all have to move together.
+# own header, this line, and tests/write-snapshot.test.sh all have to move together.
 ALLOWED=' _schema _sensitivity _carries group generated_at counts projects tasks awaiting need_you backlog awaiting_all awaiting_refreshed_at awaiting_updated_at slug title description kind status autonomy owner mine deliverable_paths closable awaiting_close phase_progress done total phases file order id assignee phase in_flight open_questions open_question_ids advisor_notes depends_on prs pr_mergeable repo number url design not_before '
 extra_keys() { # <json file> <allowed> -> the keys present but not allowed
   python3 - "$1" "$2" <<'PYK'
@@ -1387,432 +1352,6 @@ rm -rf "$ALPHA/projects/notdone"
 assert "…and the sentinel is gone again once the control project is removed" \
   "$(fhasnt 'SENTINEL-DONE-PROJECT-TASK' "$SNAP")"
 
-echo "== the other three instances =="
-printf '{ this is not json' > "$BETA/$AB_SNAPSHOT"
-# Hand-written, because the writer will not produce a non-http PR URL — and the board
-# is required not to trust that.
-cat > "$DELTA/$AB_SNAPSHOT" <<DELTASNAP
-{
-  "group": "delta",
-  "generated_at": "2026-08-22T00:00:00Z",
-  "counts": {"projects": 1, "tasks": 2, "awaiting": 1},
-  "projects": [
-    {
-      "slug": "hostile", "title": "Hostile input", "kind": "build", "status": "active",
-      "autonomy": "gated", "awaiting_close": false,
-      "phase_progress": {"done": 0, "total": 0}, "phases": [],
-      "tasks": [
-        {"id": "task-001", "title": "$HOSTILE_TITLE", "kind": "build", "status": "in-review",
-         "assignee": "software-engineer", "phase": "", "in_flight": false,
-         "awaiting": "merge", "open_questions": 0,
-         "prs": [{"repo": "evil/repo", "number": 1, "url": "javascript:alert(document.domain)"},
-                 {"repo": "evil/repo", "number": 2, "url": "data:text/html,<script>alert(1)</script>"},
-                 {"repo": "acme/monorepo", "number": 3, "url": "https://github.com/acme/monorepo/pull/3"}]},
-        {"id": "task-002", "title": "onerror=alert(1) autofocus", "kind": "build",
-         "status": "made-up-status", "assignee": "software-engineer", "phase": "",
-         "in_flight": false, "awaiting": "", "open_questions": 0, "prs": []}
-      ]
-    }
-  ]
-}
-DELTASNAP
-assert "gamma has no snapshot (the off-switch fixture)" "$(yes_if test ! -e "$GAMMA/$AB_SNAPSHOT")"
-
-echo "== the board renders, and a broken instance cannot blank it =="
-HTML="$TMP/board.html"
-B_RC=0; B_ERR="$( cd "$TMP" && bash "$BOARD" --out "$HTML" "$ALPHA" "$BETA" "$GAMMA" "$DELTA" 2>&1 )" || B_RC=$?
-assert "exits 0 with a malformed snapshot in the list" "$(eq "$B_RC" 0)"
-assert "the run counts the unreadable snapshot"    "$(has '1 unreadable snapshot(s)' "$B_ERR")"
-assert "…and says on stderr which instance is off the board" "$(has "no $AB_SNAPSHOT (off the board)" "$B_ERR")"
-assert "a malformed snapshot becomes a visible note" "$(fhas 'Unreadable snapshot' "$HTML")"
-# THE WHOLE ROUND-TRIP, ON THE PAGE THIS INVOCATION WRITES: the writer read three
-# differently-shaped questions out of a task document, and the renderer put one
-# correctly-numbered control on each. Neither script's output is taken on faith — this
-# is the assertion that would have caught the defect, since the renderer's own harness
-# feeds it hand-written snapshots that carry what the writer never did.
-card_of() { # <html> <project title> — that project's card, cut at the NEXT card, never
-            # at the next </details>: cards nest them, one per rail item.
-  python3 - "$1" "$2" <<'PYC'
-import sys
-t = open(sys.argv[1], encoding="utf-8").read()
-i = t.index(sys.argv[2])
-j = t.find('<details class="proj', i)
-sys.stdout.write(t[i:] if j < 0 else t[i:j])
-PYC
-}
-for n in 1 2 3; do
-  assert "writer through renderer: question Q$n gets its own handle" \
-    "$(grep -qF "answer Q$n</button>" <<<"$(card_of "$HTML" 'Question shapes')" && echo 0 || echo 1)"
-done
-# SCOPED TO THAT TASK'S ROW, not to the card: the same project holds other tasks with
-# questions of their own, so a card-wide count measures the fixture rather than the task.
-item_of() { # <html> <task title> — one waiting row
-  python3 - "$1" "$2" <<'PYI'
-import re, sys
-t = open(sys.argv[1], encoding="utf-8").read()
-for li in re.findall(r'<li class="ask">.*?</li>', t, re.S):
-    if sys.argv[2] in li:
-        sys.stdout.write(li)
-        break
-PYI
-}
-assert "…three handles for three questions, not one for the task" \
-  "$(eq "$(item_of "$HTML" 'Three questions, three shapes' | grep -oF 'answer Q' | wc -l | tr -d ' ')" 3)"
-# NON-VACUITY: before the labels existed this card rendered exactly one unnumbered
-# control for that task, so the assertions above measure the new field and not a
-# renderer that was already numbering things.
-assert "…and the task really carries three questions" "$(yes_if python3 -c '
-import json,sys
-d=json.load(open(sys.argv[1]))
-t=[t for p in d["projects"] for t in p["tasks"] if t["id"].startswith("task-044")][0]
-sys.exit(0 if t["open_questions"]==3 else 1)' "$SNAP")"
-# THE HONEST PATH, END TO END TOO: the other task's question names no number, and the
-# page says so rather than calling it Q1.
-assert "…while the unnumbered question keeps the honest control" \
-  "$(grep -qF 'answer question</button>' <<<"$(card_of "$HTML" 'Question shapes')" && echo 0 || echo 1)"
-assert "…and no Q1 is invented for it" "$(yes_if python3 -c '
-import re,sys
-t=open(sys.argv[1],encoding="utf-8").read()
-i=t.index("A question that names no number")
-j=t.find("</li>", i)
-sys.exit(0 if not re.search(r"Q[0-9]", t[i:j if j>0 else len(t)]) else 1)' "$HTML")"
-
-assert "…naming the instance by directory NAME"     "$(fhas "_ai-bridge-beta/$AB_SNAPSHOT" "$HTML")"
-assert "…and not by its path"                      "$(fhasnt '/_ai-bridge-beta' "$HTML")"
-assert "…and telling the human how to fix it"       "$(fhas 'write-snapshot.sh' "$HTML")"
-assert "alpha is still rendered beside the broken one" "$(fhas 'CI hardening' "$HTML")"
-assert "delta is still rendered too"                "$(fhas 'Hostile input' "$HTML")"
-assert "an instance with no snapshot is absent entirely" "$(fhasnt '_ai-bridge-gamma' "$HTML")"
-assert "…including its group name"                  "$(fhasnt '>gamma ' "$HTML")"
-assert "a project with no tasks renders empty, not broken" "$(fhas 'class="ptitle">Nothing here yet' "$HTML")"
-assert "an unknown status still gets a column"      "$(fhas 'made-up-status' "$HTML")"
-# Shown as a rail item carrying the command, never run: the page copies a prompt, the
-# bundle is where a decision is recorded.
-assert "the close proposal is shown, never taken"   "$(fhas 'class="verb">close' "$HTML")"
-assert "…carrying the command a human would run"   "$(fhas 'close-project finished' "$HTML")"
-# The retained project's deliverables panel, on the SAME page this real invocation
-# produces — not a fixture built just to exercise the renderer in isolation. See
-# /knowledge/findings/a-flags-default-forked-one-command-into-two-boards.md: a test
-# that only ever exercises an isolated fixture is testing whichever page the fixture
-# happens to name, not the one this call actually writes.
-assert "a retained project's deliverable is a copy button"  "$(fhas 'data-copy="/projects/retained/deliverables/deck.md"' "$HTML")"
-assert "…labelled by filename"                              "$(fhas '>deck.md</button>' "$HTML")"
-assert "…reusing the existing data-what convention"         "$(fhas 'data-what="Deliverable path"' "$HTML")"
-# task-008's edge, end to end on the SAME page this invocation writes — writer through
-# renderer, not the writer's JSON output taken on faith. A `]  # comment` on the
-# depends_on line must still draw the real dependency button pointing at task-001, and
-# must draw no button (and copy no path) for the comment's own fabricated fragment.
-assert "task-008's real dependency renders as a dep button (writer through renderer)" \
-  "$(fhas 'data-copy="ci/task-001" data-what="Task handle" title="task-001">001</button>' "$HTML")"
-assert "…and the comment's fabricated fragment renders nothing"    "$(fhasnt 'notes[1]' "$HTML")"
-assert "…nor any fragment of the leaked path reaches the page"     "$(fhasnt "$SECRET_DEP_COMMENT_PATH" "$HTML")"
-# Criterion 4, end to end on the page a real invocation writes — not on a hand-written
-# snapshot. The `finished` fixture's hand-edited `deliverable_paths:` line hides an
-# absolute path in a trailing comment, behind an unbalanced quote. What may appear on
-# the page is the clean bundle-relative path, or nothing; the comment is neither.
-assert "a hand-edited line still copies the bundle-relative path" \
-  "$(fhas 'data-copy="/projects/finished/deliverables/report.md"' "$HTML")"
-assert "…and the absolute path in its comment reaches no page"  "$(fhasnt "$SECRET_ABS_PATH" "$HTML")"
-# LOOK INSIDE THE VALUE, not at its first characters. `fhasnt 'data-copy="/Users'` only
-# says no value BEGINS with /Users — and the leak this pins puts the path in the MIDDLE
-# of a value whose first characters are a perfectly good bundle-relative prefix. Spelled
-# the first way, this assertion passed on a page that was leaking.
-no_copy_value_with() { # <needle> <file>
-  ! grep -qF -- "$1" <<<"$(grep -o 'data-copy="[^"]*"' "$2")"
-}
-assert "…nor any /Users path ANYWHERE inside something to copy" \
-  "$(yes_if no_copy_value_with '/Users' "$HTML")"
-# Criterion 4 against the shape that needs no comment AND no whitespace: an absolute path
-# glued to a legitimate one with a `:`. The generic sweep above catches it too; this pair
-# names it, so a regression says which vector came back rather than only that one did.
-assert "a colon-glued absolute path is never a copy button" \
-  "$(fhasnt 'data-copy="/projects/colon/deliverables' "$HTML")"
-assert "…and its sentinel reaches no page"                     "$(fhasnt "$SECRET_COLON_PATH" "$HTML")"
-# The single-quote pair, on the same real page. They fail in opposite directions, which
-# is why both are here: the fabrication must NOT be a button, and the clean entry the
-# fabrication used to delete MUST be one.
-assert "an escaped apostrophe does not fabricate a truncated path" \
-  "$(fhasnt 'data-copy="/projects/sqescaped/deliverables/o' "$HTML")"
-assert "…while the clean sibling on that same line is a button" \
-  "$(fhas 'data-copy="/projects/sqescaped/deliverables/clean.md"' "$HTML")"
-assert "…and an ordinary single-quoted list renders both entries" \
-  "$(yes_if sh -c 'grep -qF "data-copy=\"/projects/sqplain/deliverables/a.md\"" "$1" && grep -qF "data-copy=\"/projects/sqplain/deliverables/b.md\"" "$1"' _ "$HTML")"
-assert "…and a non-ASCII filename renders as itself"           \
-  "$(fhas 'data-copy="/projects/umlaut/deliverables/Übersicht.md"' "$HTML")"
-# …and so does the DECOMPOSED spelling of the same name. `\w` matches the NFC form and
-# not the NFD one, so this is the half the fixture above cannot certify: a class that
-# admits `Übersicht.md` still drops what a macOS listing actually hands back.
-assert "…and so does the same name spelled decomposed (NFD)"   \
-  "$(fhas "data-copy=\"/projects/nfd/deliverables/$NFD_NAME\"" "$HTML")"
-# Criterion 4 against the comma-split shape, on the same real page. The `handedited`
-# fixture's comment hides a second, prefix-correct path after a comma; if the comment
-# survives the parse, THIS is the button it becomes.
-assert "the comma-split fragment is never a copy button" \
-  "$(fhasnt 'data-copy="/projects/handedited/deliverables/see' "$HTML")"
-assert "…while the real path on that same line still is"       \
-  "$(fhas 'data-copy="/projects/handedited/deliverables/report.md"' "$HTML")"
-# Criterion 4 against the shape with NO comment in it — the `plain` fixture, two paths in
-# one value. Nothing upstream can strip anything here; the only thing between it and a
-# copy button is the render-time rule that a deliverable path contains no whitespace. It
-# does reach the snapshot (see the sentinel's own note), so this is the assertion that
-# says the page and the snapshot are not the same promise.
-assert "two paths in one value reach the snapshot…"            "$(fhas "$SECRET_PAGE_PATH" "$SNAP")"
-assert "…and neither of them reaches the page"                 "$(fhasnt "$SECRET_PAGE_PATH" "$HTML")"
-assert "…the whole value being dropped, not trimmed to its clean half" \
-  "$(fhasnt 'data-copy="/projects/plain/deliverables' "$HTML")"
-# The other direction, on the same real page, and the pair that says the parser is
-# followed rather than approximated. They fail in OPPOSITE directions — one on a lost
-# entry, one on an invented one — and each names the shape only it can reach:
-#   · `quoted`: quoting makes `]` ordinary, YAML has two entries, so the clean one is a
-#     button and the truncation `.../a` is not;
-#   · `sibling`: an unquoted `]` terminates the list, so `b.md` lives in a COMMENT and
-#     must reach no button — rendering it invents a deliverable out of comment text;
-#   · `blockform`: ` #` inside a quoted BLOCK entry is not a comment either, so no
-#     `.../b` may appear.
-assert "a clean sibling entry is still a copy button"          \
-  "$(fhas 'data-copy="/projects/quoted/deliverables/b.md"' "$HTML")"
-assert "…and no truncated path was fabricated beside it"       \
-  "$(fhasnt 'data-copy="/projects/quoted/deliverables/a"' "$HTML")"
-assert "…nor is comment text past an unquoted ] rendered as an entry" \
-  "$(fhasnt 'data-copy="/projects/sibling/deliverables/b.md"' "$HTML")"
-assert "…while the entry that unquoted ] terminated still is one" \
-  "$(fhas 'data-copy="/projects/sibling/deliverables/a"' "$HTML")"
-assert "…and a quoted # on a BLOCK entry line is truncated into no path" \
-  "$(fhasnt 'data-copy="/projects/blockform/deliverables/b"' "$HTML")"
-# The line no parser will read at all. A cut needs a flow TERMINATOR before it may treat
-# a `#` on a key line as a comment; drop that requirement and this fixture's filename is
-# truncated into `.../a` and rendered. Both directions again, and neither leaks — which
-# is why nothing else on this page can catch it.
-assert "…nor is a filename truncated on a list that never closes" \
-  "$(fhasnt 'data-copy="/projects/unterminated/deliverables/a"' "$HTML")"
-assert "…while its readable clean entry is still a button" \
-  "$(fhas 'data-copy="/projects/unterminated/deliverables/b.md"' "$HTML")"
-# EXACTLY thirteen deliverable buttons on this page — one per fixture whose line yields
-# a whole, well-formed path (retained, finished, handedited, blockform's first entry,
-# `sibling`'s single entry, the clean second entry of `quoted` and `unterminated`,
-# `sqescaped`'s clean sibling, both of `sqplain`'s, both of `umlaut`'s and `nfd`'s one;
-# `plain` and `colon` yield none, each being two paths in one value) — and both failure directions are silent, sitting either
-# side of the same fix. Too FEW is the documented comment form costing a panel: a strip
-# anchored on the line's last bracket leaves SCHEMA.md's own comment in the value, the
-# shape check drops the only entry, and the retained project renders with no
-# deliverables panel at all — green on "nothing leaked", green on "no error", feature
-# gone. It is also a clean entry lost beside a QUOTED bracketed filename. Too MANY is a
-# comment fragment rendering as a path. A `fhas` on any one button sees none of it.
-DELIV_BTNS="$(grep -oF 'data-what="Deliverable path"' "$HTML" | grep -c . || true)"
-assert "exactly one copy button per stamped path, no more and no fewer (saw $DELIV_BTNS)" \
-  "$(eq "$DELIV_BTNS" 13)"
-assert "no filesystem path reaches the page"        "$(fhasnt "$TMP" "$HTML")"
-# Belt and braces, because the check above depends on how the fixture path is spelled:
-# an instance is named by its DIRECTORY NAME, so the name must never appear with a
-# leading slash (i.e. as the tail of a path) anywhere on the page.
-assert "…an instance is identified by name, never by path" "$(fhasnt '/_ai-bridge-alpha' "$HTML")"
-# The second half, or the first is vacuous on a page that never names the instance at
-# all. An instance is labelled by its GROUP here — the directory name is the fallback
-# only when the snapshot carries none — so that is what must be present.
-assert "…and the instance is still identified, by group"   "$(fhas 'class="where">alpha › ' "$HTML")"
-
-echo "== untrusted text at an HTML sink =="
-RAW_HITS="$(grep -oF -- '<script>alert(1)</script>' "$HTML" | grep -c . || true)"
-assert "ZERO raw occurrences of the metacharacter title (saw $RAW_HITS)" "$(eq "$RAW_HITS" 0)"
-assert "…and it is present in escaped form"         "$(fhas "$HOSTILE_ESCAPED" "$HTML")"
-# ONE <script>, and no snapshot text in it. "No script at all" was the kanban page's
-# property and never this one's; the honest promise is the boundary, not the tag count,
-# because a clipboard helper that interpolated a title would be an injection whether or
-# not it was the only script on the page. This page also carries a retained project's
-# deliverables panel (asserted above) — its copy buttons reuse this SAME helper, so this
-# assertion is what pins "no second script was added for it" on the page a real
-# invocation actually writes, not on an isolated fixture.
-# -c counts LINES, not occurrences — a second <script> sharing a line with the first
-# would still read 1 and pass. -o prints one match per line, so piping to `wc -l` counts
-# occurrences regardless of how many share a line.
-assert "exactly one <script> element" \
-  "$(eq "$(grep -oF '<script' "$HTML" | wc -l | tr -d ' ')" 1)"
-assert "…and NOTHING from a snapshot is inside it" "$(yes_if python3 -c '
-import re, sys
-t = open(sys.argv[1], encoding="utf-8").read()
-blocks = re.findall(r"<script\b[^>]*>(.*?)</script>", t, re.I | re.S)
-needles = sys.argv[2:]
-sys.exit(0 if len(blocks) == 1 and not any(n in b for b in blocks for n in needles) else 1)' \
-  "$HTML" "$HOSTILE_TITLE" 'CI hardening' 'Hostile input' 'made-up-status')"
-assert "no raw <b> from a title either"             "$(fhasnt '<b>bold</b>' "$HTML")"
-assert "an event-handler-shaped title stays text"   "$(fhasnt ' onerror=' "$HTML")"
-assert "a javascript: URL is never an href"         "$(fhasnt 'href="javascript:' "$HTML")"
-assert "a data: URL is never an href"               "$(fhasnt 'href="data:' "$HTML")"
-assert "…the withheld link is inert text instead"   "$(fhas 'link withheld: not http/https' "$HTML")"
-assert "…and the http PR link beside it still works" "$(fhas 'href="https://github.com/acme/monorepo/pull/3"' "$HTML")"
-# Secrets must not reappear via the board even though the snapshot is clean — the
-# renderer reads only the snapshot, and this pins that.
-for s in "$SECRET_DESC" "$SECRET_BODY" "$SECRET_QUESTION" "$SECRET_BLOCKER" "$SECRET_EMAIL"; do
-  assert "the page carries no '$s'" "$(fhasnt "$s" "$HTML")"
-done
-
-echo "== the page makes no external request =="
-# The webfont is gone (system stacks, owner 2026-10-19): a PR link is the only http(s)
-# href, and the two font hosts it used are asserted absent by name.
-FONT_HOSTS='https://fonts.gstatic.com https://fonts.googleapis.com/'
-BAD_HREF=""
-while IFS= read -r h; do
-  case "$h" in
-    http://*|https://*)
-      case "$h" in
-        *"/pull/"*) ;;
-        *) BAD_HREF="$BAD_HREF $h" ;;
-      esac ;;
-  esac
-done < <(grep -oE 'href="[^"]*"' "$HTML" | sed 's/^href="//; s/"$//')
-assert "every http(s) href is a PR link${BAD_HREF:+ (saw:$BAD_HREF)}" "$(eq "$BAD_HREF" "")"
-for host in $FONT_HOSTS; do
-  assert "…and the old webfont host $host is not there" "$(fhasnt "${host#https://}" "$HTML")"
-done
-assert "no src= attribute at all"       "$(fhasnt 'src=' "$HTML")"
-assert "no @import in the stylesheet"   "$(fhasnt '@import' "$HTML")"
-# EVERY url(), not just an absolute one: `url(assets/icon.svg)` is a fetch too, and
-# the header promises no CSS resource reference at all. The old pattern also used
-# `\s`, which is a GNU extension rather than POSIX ERE — so it was a portability trap
-# on top of being too narrow.
-no_css_url() { # <html file> -> 0 when no <style> block contains url(
-  python3 - "$1" <<'PYU'
-import re, sys
-html = open(sys.argv[1], encoding="utf-8").read()
-blocks = re.findall(r"<style\b[^>]*>(.*?)</style>", html, re.I | re.S)
-sys.exit(0 if all(not re.search(r"url\s*\(", b, re.I) for b in blocks) else 1)
-PYU
-}
-assert "no url() fetch in the stylesheet" "$(yes_if no_css_url "$HTML")"
-# Prove the strengthened check fails on a RELATIVE url(), which the old one passed.
-printf '%s\n' '<style>.a{background:url(assets/icon.svg)}</style>' > "$TMP/relurl.html"
-assert "…and a relative url() is now rejected" "$(eq "$(yes_if no_css_url "$TMP/relurl.html")" 1)"
-printf '%s\n' '<style>.a{color:red}</style><p>url(not-in-css)</p>' > "$TMP/txturl.html"
-assert "…while url( outside a <style> block is not a false alarm" "$(yes_if no_css_url "$TMP/txturl.html")"
-# None: fonts are system stacks since 2026-10-19. Any <link> is a new external dependency
-# and must be a deliberate edit here.
-assert "no <link> element at all"       "$(eq "$(grep -cF '<link' "$HTML")" 0)"
-assert "no <iframe>"                    "$(fhasnt '<iframe' "$HTML")"
-
-echo "== output shape =="
-assert "the default output is an Artifact page body (no doctype)" "$(fhasnt '<!doctype' "$HTML")"
-assert "…and no <body> tag"              "$(fhasnt '<body' "$HTML")"
-assert "…but it does carry a <title>"    "$(fhas '<title>Bridge Board</title>' "$HTML")"
-SA="$TMP/standalone.html"
-( cd "$TMP" && bash "$BOARD" --standalone --out "$SA" "$ALPHA" ) >/dev/null 2>&1
-assert "--standalone opens with a doctype" "$(yes_if grep -qF '<!doctype html>' <<<"$(head -1 "$SA")")"
-assert "…and the content sits in <body>, not <head>" "$(yes_if python3 -c '
-import sys,re
-t=open(sys.argv[1]).read()
-head=t[t.index("<head>"):t.index("</head>")]
-body=t[t.index("<body>"):t.index("</body>")]
-sys.exit(0 if "<style>" in head and "Bridge Board</h1>" in body and "<h1>" not in head else 1)' "$SA")"
-assert "…with exactly one <body> element" "$(eq "$(grep -cF '<body>' "$SA")" 1)"
-
-# THE CSS-ONLY TAB STRIP WAS THE KANBAN PAGE'S, and it went with it. Its assertions
-# lived here because a radio/panel/rule mismatch rendered a board where no panel was
-# ever displayed — a bug that looked like "no projects". Nothing equivalent survives:
-# this page collapses with <details>, which pairs nothing and needs no generated CSS, so
-# there is no drift to pin. tests/artifact-board.test.sh asserts the <details> behaviour
-# (collapsed by default, finished projects under a divider) where the markup lives.
-# Two, not four, is still the fact worth reading off the page: beta is malformed and
-# gamma has no snapshot, so neither is an instance on the board. Sixteen blocks: alpha's
-# sixteen projects — including the RETAINED done ones, which are on the board as
-# reference cards even though their tasks were never read, and the five whose
-# deliverable_paths line is hostile, which are still projects and still render — plus
-# delta's one.
-assert "one project block per project of the 2 rendered instances" \
-  "$(eq "$(grep -cF '<details class="proj' "$HTML")" 17)"
-
-echo "== discovery is explicit, never a glob =="
-D1="$( cd "$ALPHA" && bash "$BOARD" --out "$TMP/d1.html" 2>&1 )"
-assert "no args, no boardInstances -> just this instance" "$(has '1 instance(s)' "$D1")"
-# The page carries no "listed from" footer to read, so the source is asserted by what
-# is ON it: alpha's work and not delta's. That is the fact the footer line stood for.
-assert "…and the page carries only that instance's work" \
-  "$(yes_if sh -c 'grep -qF "CI hardening" "$1" && ! grep -qF "Hostile input" "$1"' _ "$TMP/d1.html")"
-python3 - "$ALPHA/instance.config.json" "$DELTA" <<'PY'
-import json,sys
-p=sys.argv[1]; d=json.load(open(p)); d["boardInstances"]=[".",sys.argv[2]]
-json.dump(d,open(p,"w"),indent=2)
-PY
-D2="$( cd "$ALPHA" && bash "$BOARD" --out "$TMP/d2.html" 2>&1 )"
-assert "boardInstances is used when no dirs are named"   "$(has '2 instance(s)' "$D2")"
-assert "…and BOTH instances' work is on the page"        \
-  "$(yes_if sh -c 'grep -qF "CI hardening" "$1" && grep -qF "Hostile input" "$1"' _ "$TMP/d2.html")"
-assert "named dirs override the config"                  "$(has '1 instance(s)' "$( cd "$ALPHA" && bash "$BOARD" --out "$TMP/d3.html" "$DELTA" 2>&1 )")"
-printf 'not json at all' > "$TMP/badcfg-cfg"
-cp "$ALPHA/instance.config.json" "$TMP/goodcfg" && cp "$TMP/badcfg-cfg" "$ALPHA/instance.config.json"
-D4="$( cd "$ALPHA" && bash "$BOARD" --out "$TMP/d4.html" 2>&1 )"
-assert "an unreadable config falls back to this instance" "$(has '1 instance(s)' "$D4")"
-assert "…and says so on stderr"                           "$(has 'unreadable' "$D4")"
-# A config that PARSES but whose top level is not an object. This is a different
-# failure from "not JSON at all" above: json.loads succeeds, so the except clause is
-# never reached, and a bare .get() on the result raises AttributeError — which was
-# NOT in the caught tuple, so the run ended in a traceback instead of the documented
-# fallback. One case per JSON top-level type that has no .get.
-for shape in '["a","b"]' '"just-a-string"' '5' 'null' 'true'; do
-  printf '%s\n' "$shape" > "$ALPHA/instance.config.json"
-  RC=0; OUT="$( cd "$ALPHA" && bash "$BOARD" --out "$TMP/dshape.html" 2>&1 )" || RC=$?
-  assert "a config whose top level is $shape falls back, exit 0" "$(eq "$RC" 0)"
-  assert "…rendering just this instance"   "$(has '1 instance(s)' "$OUT")"
-  assert "…with no Python traceback"       "$(hasnt 'Traceback' "$OUT")"
-done
-cp "$TMP/goodcfg" "$ALPHA/instance.config.json"
-NOSUCH="$( cd "$TMP" && bash "$BOARD" --out "$TMP/d5.html" "$TMP/no-such-instance" 2>&1 )"
-assert "a named directory that does not exist is skipped, not fatal" "$(has 'no such directory' "$NOSUCH")"
-# No readable snapshot ⇒ NOTHING is written, and the run says so. The kanban page used
-# to write an empty-state note here; publishing an empty page is not useful, and the
-# person who can fix it is reading stderr, not the artifact.
-assert "…and no page is written at all"                     "$(yes_if test ! -e "$TMP/d5.html")"
-assert "…while the run says so on stderr"                   "$(has 'nothing written' "$NOSUCH")"
-
-echo "== a drifted snapshot cannot blank the board =="
-# THE MAJOR CASE. These snapshots are syntactically valid JSON, so the malformed-file
-# path above never sees them — the wrong TYPES surface later, at int() and at a sort
-# comparison. A bare int("many") raises ValueError before a single byte of output is
-# written, so one drifted instance took the whole board down with it, including every
-# healthy instance on the same page. That directly contradicts the header's promise
-# that a malformed snapshot is a visible card rather than a crash.
-#
-# Each case therefore asserts BOTH halves: this instance survives, AND the healthy
-# instance beside it still renders. A fix that swallows the drift by dropping every
-# instance would pass the first half alone.
-DRIFT="$TMP/group/_ai-bridge-drift"
-mkdir -p "$DRIFT" "$DRIFT/$AB_DIR"
-drift_case() { # <label> <snapshot json>
-  printf '%s\n' "$2" > "$DRIFT/$AB_SNAPSHOT"
-  local rc=0 out
-  # rm FIRST. Without this the file survives from the previous case, and both the
-  # "an output file is written" and "healthy instance still renders" assertions pass
-  # by reading STALE output — green while the run they claim to describe crashed.
-  rm -f "$TMP/drift.html"
-  out="$( cd "$TMP" && bash "$BOARD" --out "$TMP/drift.html" "$ALPHA" "$DRIFT" 2>&1 )" || rc=$?
-  assert "$1: exits 0"                       "$(eq "$rc" 0)"
-  assert "$1: an output file is written"      "$(yes_if test -s "$TMP/drift.html")"
-  assert "$1: no traceback"                   "$(hasnt 'Traceback' "$out")"
-  assert "$1: the healthy instance still renders" "$(fhas 'CI hardening' "$TMP/drift.html")"
-}
-drift_case "a non-numeric task count" \
-  '{"group":"drift","counts":{"tasks":"many","projects":1,"awaiting":0},"projects":[]}'
-drift_case "a non-numeric phase total" \
-  '{"group":"drift","counts":{"tasks":1},"projects":[{"slug":"p","title":"Drifted","status":"active","phase_progress":{"total":"two","done":"one"},"phases":[],"tasks":[]}]}'
-drift_case "a non-numeric phase order" \
-  '{"group":"drift","counts":{"tasks":1},"projects":[{"slug":"p","title":"Drifted","status":"active","phase_progress":{"total":2,"done":1},"phases":[{"order":"first","title":"A","status":"active"},{"order":2,"title":"B","status":"done"}],"tasks":[]}]}'
-# A non-string group is the TypeError variant: it survives a truthiness test, so it
-# reached the awaiting sort still an int and compared int with str there. It needs an
-# awaiting item to reach that sort at all, which is why this fixture carries one.
-drift_case "a non-string group" \
-  '{"group":5,"counts":{"tasks":1},"projects":[{"slug":"p","title":"Drifted","status":"active","tasks":[{"id":"task-001","title":"T","status":"blocked","awaiting":"unblock","open_questions":0,"prs":[]}]}]}'
-# ANCHORED to the markup that carries a group on purpose. A bare `fhas 5` passes on any
-# page: the stylesheet alone contains "5" dozens of times, so it would report green even
-# if the coercion dropped the group entirely. The assertion has to name where it appears
-# — here the decision rail's "group › project" line, which is why the fixture carries an
-# awaiting item at all.
-assert "…and the coerced group is rendered in the rail" \
-  "$(fhas 'class="where">5 › ' "$TMP/drift.html")"
-# A list or object is unhashable, so the simple view's OK_SAY lookup raised before a page.
-for aw in '["merge"]' '{"verb":"merge"}' '7'; do
-  drift_case "a non-string awaiting ($aw)" \
-    '{"group":"drift","counts":{"tasks":1},"projects":[{"slug":"p","title":"Drifted","status":"active","tasks":[{"id":"task-001","title":"T","status":"in-review","awaiting":'"$aw"',"open_questions":0,"prs":[]}]}]}'
-done
-rm -rf "$DRIFT"
-
 echo "== installer: on by first stamp, off by deletion, forever =="
 INST="$TMP/group/_ai-bridge-stamped"
 mkdir -p "$INST"
@@ -1822,8 +1361,6 @@ assert "the first stamp creates SNAPSHOT.json"  "$(yes_if test -f "$INST/$AB_SNA
 assert "…and says the instance is on the board" "$(fhas "seed  $AB_SNAPSHOT" "$TMP/i1.out")"
 assert "the seeded snapshot is VALID JSON (no note on a brand-new instance)" \
   "$(yes_if python3 -c 'import json,sys;json.load(open(sys.argv[1]))' "$INST/$AB_SNAPSHOT")"
-FRESH="$( cd "$TMP" && bash "$BOARD" --out "$TMP/fresh.html" "$INST" 2>&1 )"
-assert "…so a fresh instance renders with no unreadable note" "$(has '0 unreadable snapshot(s)' "$FRESH")"
 assert "the seeded .gitignore ignores the snapshot" "$(fhas 'SNAPSHOT.json' "$INST/.gitignore")"
 assert "…and the derived board HTML"                "$(fhas 'board.html' "$INST/.gitignore")"
 printf 'LOCAL SNAPSHOT CONTENT\n' > "$INST/$AB_SNAPSHOT"
@@ -1912,10 +1449,6 @@ status: active
 PRJ
 ( cd "$INST" && bash "$TPL/plugin/scripts/write-snapshot.sh" --quiet ) || true
 assert "the writer never resurrects a deleted snapshot" "$(yes_if test ! -e "$INST/$AB_SNAPSHOT")"
-OFFBOARD="$( cd "$TMP" && bash "$BOARD" --out "$TMP/off.html" "$INST" 2>&1 )"
-assert "…and that instance is off the board"           "$(has "no $AB_SNAPSHOT (off the board)" "$OFFBOARD")"
-assert "…so there is nothing to write"                 "$(has 'nothing written' "$OFFBOARD")"
-assert "…and no page carries its content"              "$(yes_if test ! -e "$TMP/off.html")"
 
 # ---------------------------------------------------------------- `closed`
 # projects/CLOSED.md is TRACKED and written by close-project-folder.sh; this half of the

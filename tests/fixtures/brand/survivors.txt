@@ -62,7 +62,6 @@ prov	tests/agent-control.test.sh
 prov	tests/agent-tool-allowlist.test.sh
 prov	tests/agent-usage.test.sh
 prov	tests/approach-critique-trigger.test.sh
-prov,frozen	tests/artifact-board.test.sh
 prov	tests/awaiting-queue.test.sh
 prov	tests/awaiting-render.test.sh
 fname,frozen	tests/background-teardown.test.sh
@@ -71,8 +70,6 @@ instdir,fname,frozen	tests/banner-logo.test.sh
 prov,instdir,fname,frozen	tests/banner-user-channel.test.sh
 prov	tests/blocked-vs-own-tools.test.sh
 frozen	tests/board-in-repo.test.sh
-prov,instdir,frozen	tests/board-renderers.test.sh
-instdir	tests/build-board.test.sh
 instdir,fname	tests/bundle-group.test.sh
 prov	tests/bundle-paths.test.sh
 prov	tests/check-dispatch.test.sh
@@ -113,7 +110,6 @@ frozen	tests/loop-cadence.test.sh
 bundle,fname	tests/migrate-bundle.test.sh	38
 prov,instdir,frozen	tests/moved-template.test.sh
 prov	tests/override-count-and-reason.test.sh
-instdir	tests/per-owner-board.test.sh
 frozen	tests/plugin-agents.test.sh
 prov	tests/plugin-eval.test.sh
 prov,frozen	tests/plugin-manifest.test.sh
