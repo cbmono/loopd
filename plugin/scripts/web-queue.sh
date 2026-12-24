@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 #
-# web-queue.sh — the web board's answer queue: its one writer, its one consumer, its ledger.
+# web-queue.sh — the decision queue for a live tick: its one writer, its one consumer, its ledger.
 #
-#   Usage: web-queue.sh append --from <login> [--ok] [--instance DIR]   # entry JSON on stdin (board-serve.sh; with --ok: reply.sh, answer.sh --queue)
+#   Usage: web-queue.sh append --from <login> --ok [--instance DIR]     # entry JSON on stdin (reply.sh, answer.sh --queue)
 #          web-queue.sh consume [--claimant <tick id>] [--instance DIR] [--window HOURS] # the tick, under its lock
 #          web-queue.sh pending|status|oks [--instance DIR]        # unconsumed count | {"consumed":{id:verdict}} | <task>\t<D<n>>\t<pending|verdict>\t<ok|overturn>
 #
-# consume prints `<id> <verdict>` per entry (`no-id invalid` per line with no id), never its text. An `ok` or `overturn`
-# entry (a D<n> answered from the command line during a live tick) needs --ok, that writer's flag, so no page can post
-# one; it runs answer.sh under --claimant's own lock.
+# consume prints `<id> <verdict>` per entry (`no-id invalid` per line with no id), never its text. An entry is `ok` or
+# `overturn` (a D<n> answered from the command line during a live tick), needs --ok, and runs answer.sh under
+# --claimant's own lock; a leftover `answer`, `more` or `new-project` entry from the retired board page is `refused`.
 # Exit: 0 ok · 1 refused, one line · 2 usage or I/O · 3 another consumer holds the queue · 4 no tick lock held.
-# Reasoning: interactive-board/task-006 (docs/operations.md → "The answer queue: Sent, then Saved"); `ok`, loopd-core/task-054.
+# Reasoning: interactive-board/task-006; `ok`, loopd-core/task-054; the page's types dropped, remove-web-board/task-004.
 set -uo pipefail
 unset CDPATH
 
@@ -44,21 +44,16 @@ QUEUE, LEDGER = os.path.join(inst, qrel), os.path.join(inst, lrel)
 QDIR = os.path.dirname(QUEUE)
 
 ID = re.compile(r"[A-Za-z0-9_-]{8,64}")
-TASK = re.compile(r"\w[\w.+-]*/\w[\w.+-]*")
-QN = re.compile(r"Q[1-9][0-9]{0,2}")
 DN = re.compile(r"D[1-9][0-9]{0,3}")
 PROJ = re.compile(r"projects/\w[\w.+-]*/project\.md")
 HASH = re.compile(r"[0-9a-f]{64}")
-REPO = re.compile(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)?")
 LOGIN = re.compile(r"[A-Za-z0-9]+(-[A-Za-z0-9]+)*")
-SCHEMA = {"answer": ({"type", "id", "task", "q"}, {"option", "text", "change", "shown"}),
-          "more": ({"type", "id", "task", "q"}, set()),
-          "ok": ({"type", "id", "task", "q", "shown"}, set()),
-          "overturn": ({"type", "id", "task", "q", "shown", "text"}, set()),
-          "new-project": ({"type", "id", "title", "what", "who", "doneWhen", "repo"}, set())}
-LIMIT = {"text": 2000, "title": 120, "what": 600, "who": 300, "doneWhen": 600, "repo": 100}
+SCHEMA = {"ok": ({"type", "id", "task", "q", "shown"}, set()),
+          "overturn": ({"type", "id", "task", "q", "shown", "text"}, set())}
+LIMIT = {"text": 2000}
 DEFERRED = {"unblock": "unblock is not queued in v1: it re-dispatches agent work on the page's text",
             "board": "board is not queued in v1: no command turns the board on"}
+DROPPED = {t: "%s is no longer queued: the board page that wrote it is retired" % t for t in ("answer", "more", "new-project")}
 DECISIONS = ("ok", "overturn")
 FINAL = {"saved", "already-answered", "replaced", "not-yours", "expired", "invalid", "refused",
          "no-more", "failed", "interrupted", "mismatch"}
@@ -91,6 +86,8 @@ def validate(d):
     t = d.get("type")
     if t in DEFERRED:
         return None, DEFERRED[t]
+    if t in DROPPED:
+        return None, DROPPED[t]
     if t not in SCHEMA:
         return None, "unknown type"
     req, opt = SCHEMA[t]
@@ -102,12 +99,6 @@ def validate(d):
     if not (isinstance(d["id"], str) and ID.fullmatch(d["id"])):
         return None, "id must be 8-64 letters, digits, - or _"
     out = {"id": d["id"], "type": t}
-    if t in ("answer", "more"):
-        if not (isinstance(d["task"], str) and TASK.fullmatch(d["task"])):
-            return None, "task must be <project>/<task-id>"
-        if not (isinstance(d["q"], str) and QN.fullmatch(d["q"])):
-            return None, "q must be Q<n>"
-        out.update(task=d["task"], q=d["q"])
     if t in DECISIONS:
         if not (isinstance(d["task"], str) and PROJ.fullmatch(d["task"])):
             return None, "task must be projects/<slug>/project.md"
@@ -121,35 +112,6 @@ def validate(d):
         if err:
             return None, err
         out["text"] = v
-    if t == "answer":
-        if ("option" in d) == ("text" in d):
-            return None, "an answer carries exactly one of option or text"
-        if "option" in d:
-            o = d["option"]
-            if type(o) is not int or not 1 <= o <= 99:
-                return None, "option must be a whole number from 1 to 99"
-            out["option"] = o
-        else:
-            v, err = text(d["text"], "text")
-            if err:
-                return None, err
-            out["text"] = v
-        if "shown" in d:
-            if not (isinstance(d["shown"], str) and HASH.fullmatch(d["shown"])):
-                return None, "shown must be 64 lowercase hex digits"
-            out["shown"] = d["shown"]
-        if "change" in d:
-            if type(d["change"]) is not bool:
-                return None, "change must be true or false"
-            out["change"] = d["change"]
-    if t == "new-project":
-        for k in ("title", "what", "who", "doneWhen", "repo"):
-            v, err = text(d[k], k)
-            if err:
-                return None, err
-            out[k] = v
-        if not REPO.fullmatch(out["repo"]) or {".", ".."} & set(out["repo"].split("/")):
-            return None, "repo must be owner/name"
     return out, None
 
 
@@ -309,13 +271,6 @@ def has_answer(e):
     return " --- " in e and bool(e.rsplit(" --- ", 1)[1].strip())
 
 
-def is_open(doc, q):
-    es = listed(doc, "open_questions")
-    if es is None:
-        return None
-    return next((not has_answer(e) for e in es if e.split(":", 1)[0] == q), False)
-
-
 def decided(doc, q):
     es, acked = listed(doc, "decisions"), listed(doc, "acknowledged_decisions")
     if es is None or acked is None:
@@ -326,64 +281,32 @@ def decided(doc, q):
     return any(re.match(r"[0-9TZ:-]+( by [^·]*)? · %s: " % q, e) for e in acked)
 
 
-def handle(e, frm):
+def handle(e):
     t = e["type"]
-    if t in DECISIONS:
-        doc = os.path.join(inst, e["task"])
-        if not os.path.isfile(doc):
-            return "refused"
-        answer = ([os.path.join(here, "answer.sh"), "--instance", inst] + (["--claimant", claimant] if claimant else [])
-                  + ["--shown", e["shown"], doc, e["q"]])
-        if t == "ok":
-            rc = run(answer + ["ok"])
-        else:
-            state = decided(doc, e["q"])
-            if state is None:
-                return "failed"
-            if state:
-                return "already-answered"
-            f = data_file(e["text"])
-            try:
-                rc = run(answer + ["--text-file", f])
-            finally:
-                os.remove(f)
-        return {0: "saved", 4: "saved", 1: "refused", 3: "refused", 7: "mismatch"}.get(rc, "failed")
-    if t == "new-project":
-        f = data_file(json.dumps(dict(e, **{"from": frm}), ensure_ascii=False))
-        try:
-            rc = run([os.path.join(here, "new-project-file.sh"), "--instance", inst, f])
-        finally:
-            os.remove(f)
-        return {0: "saved", 4: "saved", 1: "refused"}.get(rc, "failed")
-    slug, tid = e["task"].split("/")
-    rel = os.path.join("projects", slug, "tasks", tid + ".md")
-    doc = os.path.join(inst, rel)
+    doc = os.path.join(inst, e["task"])
     if not os.path.isfile(doc):
         return "refused"
-    if run([os.path.join(here, "task-owner.sh"), rel]) != 0:
-        return "not-yours"
-    state = is_open(doc, e["q"])
-    if state is None:
-        return "failed"
-    if not state:
-        return "already-answered"
-    answer = [os.path.join(here, "answer.sh"), "--instance", inst, doc, e["q"]]
-    if t == "more":
-        return {0: "saved", 5: "no-more"}.get(run(answer + ["more"]), "failed")
-    if "shown" in e:
-        answer[3:3] = ["--shown", e["shown"]]
-    if "option" in e:
-        rc = run(answer + [str(e["option"])])
+    answer = ([os.path.join(here, "answer.sh"), "--instance", inst] + (["--claimant", claimant] if claimant else [])
+              + ["--shown", e["shown"], doc, e["q"]])
+    if t == "ok":
+        rc = run(answer + ["ok"])
     else:
+        state = decided(doc, e["q"])
+        if state is None:
+            return "failed"
+        if state:
+            return "already-answered"
         f = data_file(e["text"])
         try:
             rc = run(answer + ["--text-file", f])
         finally:
             os.remove(f)
-    return {0: "saved", 4: "saved", 1: "refused", 7: "mismatch"}.get(rc, "failed")
+    return {0: "saved", 4: "saved", 1: "refused", 3: "refused", 7: "mismatch"}.get(rc, "failed")
 
 
 def classify(raw, t0, win):
+    if raw.get("type") in DROPPED:
+        return None, "refused"
     e, err = validate({k: v for k, v in raw.items() if k not in ("ts", "from")})
     try:
         ts = datetime.datetime.strptime(raw.get("ts", ""), "%Y-%m-%dT%H:%M:%SZ").replace(
@@ -416,13 +339,13 @@ with lock(".consume.lock", False):
             plan.append((raw,) + classify(raw, t0, win))
     # A change is last-wins at consume, so the append-only file is never rewritten under a
     # concurrent POST: an earlier runnable answer to the same question is `replaced`.
-    last = {(e["task"], e["q"]): e["id"] for _r, e, _v in plan if e and e["type"] in ("answer",) + DECISIONS}
+    last = {(e["task"], e["q"]): e["id"] for _r, e, _v in plan if e}
     for raw, e, verdict in plan:
-        if e and e["type"] in ("answer",) + DECISIONS and last[(e["task"], e["q"])] != e["id"]:
+        if e and last[(e["task"], e["q"])] != e["id"]:
             verdict = "replaced"
         if not verdict:
             append_line(LEDGER, {"id": e["id"], "verdict": "claimed", "at": iso(now())})
-            verdict = handle(e, raw.get("from", ""))
+            verdict = handle(e)
         append_line(LEDGER, keyed({"id": raw["id"], "verdict": verdict, "at": iso(now())}, raw))
         done[raw["id"]] = verdict
         print("%s %s" % (raw["id"], verdict))
