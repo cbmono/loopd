@@ -120,8 +120,8 @@ ok "a COST: trailer is refused"                  "$(verdict c10-cost-line.md)" "
 ok "an AWAITING.md row (- #<id>) is refused"     "$(verdict c11-relayed-awaiting-row.md)" "1 relayed"
 ok "…and anywhere else in the report"            "$(printf 'COST: 1 tokens\nTick 1 merged nothing.\n' | "$SCRIPT" --body-file - | grep -c '^REFUSED cost:')" 1
 ok "…and in bold or as a list item"              "$(printf 'Tick 1 merged nothing.\n**COST:** 1 tokens\n- COST: 2 tokens\n' | "$SCRIPT" --body-file - | grep -c '^REFUSED cost:')" 2
-ok "…the shipped text allows BOARD: and OUTCOME: lines only, no cost line" \
-   "$(has "$PM" 'only trailer lines: step 8'"'"'s `BOARD:` lines and, when step 8 ran `tick-outcome.sh`,'):$(has "$PM" 'refused (`outcome`). **No cost line**')" yes:yes
+ok "…the shipped text allows an OUTCOME: line only, no BOARD: line, no cost line" \
+   "$(has "$PM" 'only a trailer line: when step 8 ran `tick-outcome.sh`,'):$(has "$PM" 'BOARD:'):$(has "$PM" 'refused (`outcome`). **No cost line**')" yes:no:yes
 
 echo "-- criterion 1: the binding point is SubagentStop, and it acts"
 ok "hooks.json registers report-shape.sh on SubagentStop" \

@@ -5,7 +5,7 @@
 # passed through, the open-entry hold, IDLE, the open line; the close, commit, pull through a stash, one retry
 # on a rejected push, an answer committed under a live tick pushed by the close, the unpushed count, DRY RUN
 # pushing and recording nothing, a partial failure reported, `record` apart from `close`, the detached harvest, and `render`'s
-# one call: its five scripts in order, the board switch, each failure a line, the BOARD: lines. Real ledger-fold.sh,
+# one call: its three scripts in order, no board render and no BOARD: line, each failure a line. Real ledger-fold.sh,
 # push-commit.sh and `tick-delta.sh record --close`; stubs for the lock, check, the idle path, outcome, commit-as and kb-sync.
 # Reasoning: loopd-orchestration-cost-and-consistency/task-006, tick-cost-reduction/task-001.
 set -uo pipefail
@@ -282,36 +282,23 @@ EOF
 cat >> "$R/metrics.sh" <<'EOF'
 [ "${MET_RC:-0}" -eq 0 ] || { echo "metrics: lock held"; exit "$MET_RC"; }
 EOF
-cat >> "$R/build-board.sh" <<'EOF'
-[ -n "${NO_SNAP:-}" ] && { echo "build-board: no readable snapshot; nothing written." >&2; exit 0; }
-echo "build-board: wrote .loopd/.board-live/board.html — 1 instance(s)"
-EOF
-cat >> "$R/resolve-config.sh" <<'EOF'
-[ -n "${SRC:-}" ] || exit 1; echo "$SRC https://example.com/a"
-EOF
 render() { : > "$TMP/rcalls"; OUT="$(bash "$R/tick-end.sh" render --instance "$B" "$@" 2>&1)"; RC=$?; }
 rcalls() { cut -d' ' -f1-2 "$TMP/rcalls" | tr '\n' ',' | sed 's/,$//'; }
-fresh; echo '{}' > "$B/.loopd/SNAPSHOT.json"; BOARD="BOARD: rendered $B/.loopd/.board-live/board.html"; SRC=local render -- --trailer projects/a.md='one sentence' --merge projects/a.md='[o/r#1](https://example.com/1)'
-ok "exit 0, the five calls in order" "$RC|$(rcalls)" \
-  "0|build-awaiting.sh --trailer,write-snapshot.sh --quiet,metrics.sh .,build-board.sh --standalone,resolve-config.sh --source"
+THREE="build-awaiting.sh ,write-snapshot.sh --quiet,metrics.sh ."
+fresh; echo '{}' > "$B/.loopd/SNAPSHOT.json"; printf '{ "board": true, "boardArtifactUrl": "https://example.com/a" }\n' > "$B/instance.config.json"
+render -- --trailer projects/a.md='one sentence' --merge projects/a.md='[o/r#1](https://example.com/1)'
+ok "exit 0, the three calls in order, no board render, no config read" "$RC|$(rcalls)" \
+  "0|build-awaiting.sh --trailer,write-snapshot.sh --quiet,metrics.sh ."
 ok "…the build-awaiting arguments pass through unchanged" "$(sed -n 1p "$TMP/rcalls")" \
   "build-awaiting.sh --trailer projects/a.md=one sentence --merge projects/a.md=[o/r#1](https://example.com/1)"
-ok "…the output is the two BOARD: lines, the absolute path first" "$OUT" \
-  "$BOARD
-BOARD: run /loopd:board publish to refresh the published page"
-SRC=tracked render
-ok "a tracked boardArtifactUrl: rendered, no publish line" "$RC|$OUT" "0|$BOARD"
-render
-ok "no boardArtifactUrl: rendered, no publish line" "$RC|$OUT" "0|$BOARD"
-printf '{ "board": false }\n' > "$B/instance.config.json"; SRC=local render
-ok "board false: no board call, no BOARD: line, exit 0" "$RC|$(rcalls)|$OUT" "0|build-awaiting.sh ,write-snapshot.sh --quiet,metrics.sh .|"
-printf '{ "board": true }\n' > "$B/instance.config.json"; rm "$B/.loopd/SNAPSHOT.json"; SRC=local render
-ok "no SNAPSHOT.json (the board switch off): no board call, no BOARD: line, exit 0" "$RC|$(rcalls)|$OUT" "0|build-awaiting.sh ,write-snapshot.sh --quiet,metrics.sh .|"
-echo '{}' > "$B/.loopd/SNAPSHOT.json"; NO_SNAP=1 SRC=local render
-ok "no readable snapshot: no BOARD: line, no config read" "$RC|$(has "$OUT" BOARD)|$(has "$(rcalls)" resolve-config)" "0|no|no"
+ok "…and it prints nothing: no BOARD: line" "$OUT" ""
+printf '{ "board": false }\n' > "$B/instance.config.json"; render
+ok "board false: the same three calls, exit 0" "$RC|$(rcalls)|$OUT" "0|$THREE|"
+rm "$B/.loopd/SNAPSHOT.json"; render
+ok "no SNAPSHOT.json: the same three calls, exit 0" "$RC|$(rcalls)|$OUT" "0|$THREE|"
 AW_RC=3 MET_RC=2 render
 ok "build-awaiting exit 3: its line verbatim, then the exit" "$RC|$(has "$OUT" 'build-awaiting: cannot read projects/x.md')|$(has "$OUT" 'build-awaiting: exit 3 — build-awaiting: cannot read projects/x.md')" "0|yes|yes"
-ok "…metrics exit 2 is one metrics: line, the render goes on" "$(has "$OUT" 'metrics: exit 2 — metrics: lock held')|$(has "$(rcalls)" build-board)" "yes|yes"
+ok "…metrics exit 2 is one metrics: line, every call still made" "$(has "$OUT" 'metrics: exit 2 — metrics: lock held')|$(rcalls)" "yes|$THREE"
 OUT="$(bash "$R/tick-end.sh" render --dry-run --instance "$B" 2>&1)"; RC=$?
 ok "render --dry-run is usage, exit 9" "$RC" 9
 
