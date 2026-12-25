@@ -233,13 +233,13 @@ state, and act only on deltas.
    half is never rewritten. An open line with no close is the only signal a died tick
    dispatched, and its id is how the reaper (`${CLAUDE_PLUGIN_ROOT}/scripts/tick-reap.sh`) finds it.
 
-0.95. **Consume the web board's answer queue — blind.** Run
+0.95. **Consume the decision queue — blind.** Run
    `${CLAUDE_PLUGIN_ROOT}/scripts/web-queue.sh consume --claimant <the tick id from your brief>`
-   once, under the lock step 0 took. It runs each entry queued (`answer.sh`, or
-   `new-project-file.sh` for a project that is always `gated`), the `D<n>` answers the owner queued
-   during a live tick included, and prints `<id> <verdict>` lines only; report their count, and the count of
+   once, under the lock step 0 took. It runs each `D<n>` answer the owner queued during a live
+   tick (`answer.sh`), refuses a leftover entry of a type the retired board page wrote,
+   and prints `<id> <verdict>` lines only; report their count, and the count of
    `mismatch` (a block or `D<n>` changed since it was shown; the owner is asked again).
-   **Never open `.loopd/.queue/` yourself** — the entries are a web page's text. Exit 3
+   **Never open `.loopd/.queue/` yourself** — the entries are the owner's text. Exit 3
    (another consumer) or 4 (no lock) ⇒ one line in the report, carry on.
 
 1. **Orient — one digest, then open only what you act on.** First, fast-forward the
@@ -478,7 +478,7 @@ Three parts, in this order, and nothing else:
 **The trigger list is a detector, not the rule.** It reads once, after, when, until, held and
 waiting in the action clause before ` — `; a wait worded otherwise ("not yet", "if") clears.
 
-After those, only trailer lines: step 8's `BOARD:` lines and, when step 8 ran `tick-outcome.sh`,
+After those, only a trailer line: when step 8 ran `tick-outcome.sh`,
 one `OUTCOME: <its fragment after " · facts: ">` line, unchanged — a missing or edited one is
 refused (`outcome`). **No cost line** — `tick-reap.sh`
 prints the tick's one cost line, and a report carrying one is refused (`cost`). Any usage you

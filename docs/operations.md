@@ -11,7 +11,7 @@ board. Procedures here; the reasoning behind each one is linked.
 
 | Half | What it carries | Scope | Installed / refreshed by |
 |---|---|---|---|
-| the **plugin** (`loopd`) | every slash command — `/loopd:dispatch`, `:dispatch-pass`, `:new-project`, `:add-task`, `:close-project`, `:answer`, `:board`, `:fanout`, `:handoff`, `:init`, `:update`, `:prune-wt`, `:report-upstream`, `:welcome`, `:whats-up`, `:metrics` — the two `PreToolUse` enforcement hooks (`deny-destructive.sh`, `agent-control.sh`), and the role agents | **per machine**, once, for every bundle on it | `/plugin marketplace add cbmono/loopd`, then `/plugin install loopd@loopd` at **user scope** — core with its three mods; `loopd-yolo` is a separate, deliberate install; `/loopd:update` to update it later |
+| the **plugin** (`loopd`) | every slash command — `/loopd:dispatch`, `:dispatch-pass`, `:new-project`, `:add-task`, `:close-project`, `:answer`, `:fanout`, `:handoff`, `:init`, `:update`, `:prune-wt`, `:report-upstream`, `:welcome`, `:whats-up`, `:metrics` — the two `PreToolUse` enforcement hooks (`deny-destructive.sh`, `agent-control.sh`), and the role agents | **per machine**, once, for every bundle on it | `/plugin marketplace add cbmono/loopd`, then `/plugin install loopd@loopd` at **user scope** — core with its three mods; `loopd-yolo` is a separate, deliberate install; `/loopd:update` to update it later |
 | the **bundle** (`plugin/seed/` content + your data) | `projects/`, `knowledge/`, `objectives/`, `instance.config*.json`, the seed docs (`CLAUDE.md`, `README.md`, `SCHEMA.md`, `CONVENTIONS.md`, `agents/index.md`, `.claude/settings.json`), the managed `.gitignore` lines, and the `repos/` links | **per bundle** | `/loopd:init <dir>` |
 
 **THE SECOND HALF NO LONGER CARRIES MACHINERY, AND THAT IS THE CHANGE.** A bundle used to
@@ -468,36 +468,24 @@ classification guards:
 
 ---
 
-## 5. The cross-instance board (optional)
+## 5. The snapshot and `/pane` (optional)
 
-`AWAITING.md` answers "what needs me *here*". The board answers "where does everything
-stand, across every instance" — instance → project → phase progress → a column per task
-status, with the same 🔴 awaiting-you queue on top.
+`AWAITING.md` answers "what needs me *here*". `SNAPSHOT.json` answers "where does every
+project stand" — project → phase progress → tasks, with the same awaiting-you verbs — and
+`/pane` draws it beside your session.
 
-**One snapshot, three scripts, four ways to look at it.** `scripts/write-snapshot.sh`
-derives each instance's `SNAPSHOT.json`; every renderer reads that file and none of them
-reads the bundle. That separation is the whole reason each renderer after the first was
-cheap — see
-[conventions.md invariant 11](conventions.md#11-the-cross-instance-board-is-a-writer-three-renderers-and-one-deletable-generated-file).
-There is **one** HTML page, not two behind a flag: projects collapsed to a summary line,
-expandable to their task table. The kanban `columns` layout was rejected by the owner as
-unreadable and deleted — `build-board.sh` refuses `--layout` by name, so a caller written
-against the old flag fails loudly rather than rendering a different page.
+`scripts/write-snapshot.sh` derives each instance's `SNAPSHOT.json`; the pane reads that
+file and never the bundle
+([conventions.md invariant 11](conventions.md#11-the-cross-instance-board-is-a-writer-three-renderers-and-one-deletable-generated-file)).
+Each `/loopd:dispatch` tick refreshes it at the end of the tick, and the in-session writers
+(`answer.sh`, `unblock.sh`, the new-project, close-project and handoff skills) refresh it
+right after their commit, so on a looping instance you never run the writer by hand. **No
+tick renders a page and nothing publishes one**: the HTML board page, its `/loopd:board`
+command and the `new-project` form it posted were deleted (remove-web-board, slice c).
 
 ```bash
-scripts/write-snapshot.sh                                    # in an instance: refresh its SNAPSHOT.json
-scripts/build-board.sh                                       # the same page as a BODY, no <html> wrapper
-scripts/build-board.sh --standalone --out /tmp/board.html .  # ...the same page, THIS instance only, to open in a browser
+scripts/write-snapshot.sh    # in an instance: refresh its SNAPSHOT.json
 ```
-
-`/loopd:board publish` renders the same body and publishes it as a **private artifact** at
-a URL that does not change between runs
-([below](#opening-the-board-laptop-phone-published-live)); it is the only form that leaves
-the machine. No model is in the render path.
-
-Each `/loopd:dispatch` tick refreshes the snapshot at the end of the tick, so on a looping
-instance you never run the writer by hand — and while the board is on, the same tick
-re-renders the local page and reports its path ([below](#rendering-it-from-each-tick)).
 
 ### The board server is retired
 
@@ -511,42 +499,23 @@ A dead pid, a reused pid, another command line or another bundle's root is left 
 a symlinked `.board-live` or `.serve` is refused by name. A server started with `--out`
 elsewhere wrote its record there, so the stamp cannot see it: stop it by hand.
 
-### Which renderer to reach for
-
-| | `build-board.sh --standalone` | `build-board.sh` | `/loopd:board publish` |
-|---|---|---|---|
-| Output | one HTML **file**, openable in a browser | the same page as a **body**, no `<html>` wrapper | the same body, as a **private artifact** at a fixed URL |
-| Freshness | the moment you ran it — or **every tick**, on a looping instance | the moment you ran it | the last time you ran it — no tick can refresh it |
-| Leaves the machine | no | only if you carry it somewhere | **yes — titles go to claude.ai** |
-| Costs | a re-run, or a looping instance | a re-run to refresh | a re-run, and it must be a human typing |
-| Reach for it | you want to open the page — and it is what each tick renders | you are embedding the markup in something else | somebody needs the board on a phone, or without a clone |
-
-In a terminal, the pane (`/pane`) is the board view.
+The page's directory and its other-owners cache stay in the seed `.gitignore` and in what a
+stamp appends until 4.46.0, so a clone not yet updated never commits a leftover.
 
 **There is no live page.** loopd deliberately has no resident process between sessions: its
 agents are ephemeral subagents inside one Claude Code session, and no daemon is installed or
-supervised. It is the same constraint that made munder-difflin's live telemetry unreachable
-for us. The watcher and the board server that used to follow your work were retired for
-that reason, so every renderer above costs nothing between runs and you re-run it.
-
-**A wrapped task title keeps its pills level with its FIRST line.** The HTML row is a
-five-track grid aligned to the top, and the State / Depends on / Q / PR cells carry a
-fixed 19px offset — the filename line above the title, plus the gap — so a title that
-wraps to four lines leaves the pills where a one-line title puts them. The title itself is
-never clamped or truncated. Below the single `760px` breakpoint the grid gives way and the
-pills wrap *under* the title instead, unchanged.
+supervised. `/pane` redraws from the snapshot each time it is asked.
 
 **On by default, off by deleting `SNAPSHOT.json`.** Its presence is the one switch, read
-through `plugin/scripts/lib/board-switch.sh` by the stamp, the tick, metrics, the session
-hook and the banner, and by its twin in the pane. A snapshot is a LOCAL gitignored file —
-having one does not publish anything.
+through `plugin/scripts/lib/board-switch.sh` by the stamp, metrics, the session hook and the
+banner, and by its twin in the pane. A snapshot is a LOCAL gitignored file — having one
+publishes nothing.
 
 **Who creates the file, and who does not.** `/loopd:init` creates `SNAPSHOT.json` on a
 clone's **first** stamp only, keyed on the gitignored per-clone marker
 `.loopd/.clone-stamped` that every stamp writes — so a fresh clone comes up on, and a clone
 switched off stays off. The writer rewrites it just when it already exists and never
-creates it; `build-board.sh` leaves a snapshot-less instance off the page entirely, with no
-placeholder. So `rm SNAPSHOT.json` takes that instance off for good, and `touch` turns it
+creates it. So `rm SNAPSHOT.json` takes that instance off for good, and `touch` turns it
 back on. A clone stamped before the marker existed counts as fresh once.
 
 **A leftover `board: false`** is still honoured as off. The next stamp (`/loopd:update` or
@@ -555,26 +524,10 @@ and the undo (delete the key, `touch` the file), and keeps the tracked key, so a
 clone that pulls the config stays off too. Until then the pane draws its Projects view and
 only its metrics are off; after it, the whole pane is off.
 
-**Which instances appear is explicit, never a glob.**
-
-| You ran | Renders |
-|---|---|
-| `build-board.sh <dir> <dir>` | the directories you named |
-| `build-board.sh` with `boardInstances` set | those instances |
-| `build-board.sh` with `boardInstances` absent or empty | **just this instance** |
-
-```jsonc
-// instance.config.json
-"boardInstances": [".", "~/workspace/other-group/_loopd-other-group"]
-```
-
 ### Before it leaves the machine, know what it carries
 
-`/loopd:board publish` publishes this page, and a local file is copyable even when you
-do not.
-Either way the board's HTML can leave the machine, so the snapshot deliberately carries
-*less* than `AWAITING.md` does — and the list below is the whole of what a published page
-can contain, because the renderer reads the snapshot and nothing else.
+Nothing publishes the snapshot, but a local file is copyable, so it deliberately carries
+*less* than `AWAITING.md` does — and the list below is the whole of what it can contain.
 
 | Carried | Never carried |
 |---|---|
@@ -586,184 +539,50 @@ can contain, because the renderer reads the snapshot and nothing else.
 | awaiting **verb**, open-question **count** | any path outside the bundle |
 | PR links | — |
 
-**Question text is shown on no board surface since the board server was retired**
-([above](#the-board-server-is-retired)): it was the one surface, and the renderer still
-emits named, empty seams that nothing fills now
-([below](#the-serve-time-fill-field-map-seams-and-order)). The snapshot and every rendered
-file stay text-free, and nothing switches that: the `SNAPSHOT_QUESTION_TEXT` opt-in that
-once put the text in the snapshot is deleted, so a copied or published page cannot carry it.
+**No question text is in the snapshot**, and nothing switches that: the
+`SNAPSHOT_QUESTION_TEXT` opt-in that once put it there is deleted.
 
 **One identity field is carried, and it was a decision.** `owner` used to be on the right
-of that table, for the obvious reason: on a shared bundle it names a person, and the page
-was published then. It moved because a board that cannot say whose project is whose cannot
-separate your work from theirs, which is the only thing the second section is for — and
-that is still true now the page is local. The concession is kept narrow: a GitHub username
-(public, stable — never an email), copied verbatim from the project document,
-project-level only. **The other owners are named in the rendered HTML whether their
-section is expanded or collapsed** — the collapse is reading comfort, not redaction, and
-the page's own footer says so.
+of that table: on a shared bundle it names a person. It moved because a view that cannot
+say whose project is whose cannot separate your work from theirs. The concession is kept
+narrow: a GitHub username (public, stable — never an email), copied verbatim from the
+project document, project-level only; `tests/write-snapshot.test.sh` pins it.
 
-Titles *are* carried, because a board without them is unreadable — which makes the file
+Titles *are* carried, because a view without them is unreadable — which makes the file
 **as sensitive as the task documents it comes from**. That sentence travels inside the
 JSON in its own `_sensitivity` key. **No customer PII belongs in a task title in the first
 place.** Read that header before adding a field: `tests/snapshot.test.sh` fails on any key
 outside the documented set.
 
-The page makes **no external request**: fonts are system stacks with Inter and JetBrains
-Mono named first (the Google Fonts `<link>`s went on 2026-10-19; `tests/snapshot.test.sh`
-asserts their hosts absent) — no CDN, no `src=`, no `url()` in the stylesheet. It carries
-**one `<script>`** — the clipboard helper and simple mode — with no snapshot text in its
-source: it reads snapshot-derived `data-*` attributes (a `data-copy` handle, a question's
-`data-ref` for the `/loopd:answer` route) as data, and writes them back only through
-`textContent` and `setAttribute`. Collapsing is `<details>`, not JavaScript. (Until
-2026-08-24 this paragraph said "zero external requests, no `<script>` at all". That was
-true of the kanban `columns` page and never of the one that got published; `columns` has
-since been deleted, so the promise is now stated against the page that ships.) The page
-is theme-aware, and the default output is an Artifact page body; `--standalone` gives you a file to open yourself. `build-board.sh` needs `python3`
-(stdlib only) — JSON parsing and HTML-escaping are the two things a hand-rolled awk reader
-gets wrong on exactly this input.
+**Escaping is per-medium.** A title is human prose, so the pane strips every code point in
+Unicode category C (ESC and the other controls, the bidi overrides). Nothing from a snapshot
+ever sets a colour.
 
-**The page follows the system's light or dark setting** (`prefers-color-scheme`); there is
-no toggle. Dark is `loopd-design/tokens.css`; green and the light theme are
-`web-simple/HANDOFF.md` → "Tokens used" (both in the brand brief). Each light value lands
-in exactly one CSS variable, and the variables not listed alias one that is:
+**The order rule — oldest task first.** The pane's inbox ranks questions by their task's
+`timestamp:`, then by slug and task id, then by `Q<n>` within the task (an unnumbered one
+last), so a later Q3 on an old task ranks ahead of Q1 on a newer task, two tasks sharing a
+timestamp never interleave, and a refresh never reorders. A task with no `timestamp:` ranks
+after every dated one.
 
-| HANDOFF (light) | hex | CSS variable |
-|---|---|---|
-| bg | `#f7f8fa` | `--ground` (`--sunk` aliases it) |
-| surface | `#fff` | `--surface` (`--accent-ink` aliases it) |
-| surface-2 | `#f1f3f7` | `--inner` (`--raise`, `--neutral-soft`) |
-| line | `#e2e6ed` | `--line` |
-| line-2 | `#c9d0db` | `--line-2` |
-| ink | `#14171c` | `--ink` (`--neutral-soft-text`) |
-| ink-2 | `#2c333f` | `--ink-2` |
-| muted | `#566072` | `--muted` |
-| dim | `#687184` | `--dim` |
-| blue | `#2f6fd6` | `--accent` (`--ok`) |
-| pink text | `#c2337f` | `--signal-soft-text` (`--stop`) |
-| pink fill | `#ff7ac2` | `--signal` |
-| pink fill text | `#14171c` | `--signal-ink` |
-| pink line | `#f4c6de` | `--pink-line` |
-| chip | `#fde6f1` | `--chip` (`--signal-soft`) |
-| green | `#18794c` | `--done` |
-| green line | `#bfe3cf` | `--done-line` |
+### The decision queue: `ok` and `overturn` during a live tick
 
-Pink is drawn only by the selectors the stylesheet's header lists — each one a thing only
-a person clears — and green only for finished; `board-renderers.test.sh` holds both.
-
-**Escaping is per-medium, and every renderer does it.** A title is human prose, so the
-HTML board escapes for markup and the pane strips every code point in Unicode
-category C (ESC and the other controls, the bidi overrides). Nothing from a snapshot ever
-sets a colour.
-
-Full reasoning, including why one drifted instance must not blank the board for the rest:
-[conventions.md invariant 11](conventions.md#11-the-cross-instance-board-is-a-writer-three-renderers-and-one-deletable-generated-file).
-
-### The serve-time fill: field map, seams and order
-
-**Nothing fills the seams any more**: the board server that did is retired
-([above](#the-board-server-is-retired)). The field map and the order rule below still
-describe the seams the renderer emits and the order the pane keeps.
-
-The web board's inbox (`web-simple/HANDOFF.md` → "Data the snapshot must add") needs fields
-the snapshot must not carry, so **`SNAPSHOT.json` gains none**. Each field has one source:
-the **snapshot** (already in `write-snapshot.sh`'s allowlist, never filled), the **fill**
-(the retired board server, from a task or project document, per request), or **dropped**.
-
-| Field | Source |
-|---|---|
-| question `code` | snapshot: `open_question_ids` (seam attribute `data-code`) |
-| question `project` | snapshot: project `slug` (seam attribute `data-project`) |
-| question `text` | fill: the task's `open_questions` via `fold-answers.sh --list`, `Q<n>:` prefix removed |
-| question `options[]` | fill: `fold-answers.sh --block Q<n>`, the option equal to `Recommendation:` first; its `hash` rides as `data-shown`, and an answer sent or copied from the card carries it as `--shown` |
-| question `context` (3 depths) | fill: the same block's `Depth 1`–`3` |
-| question `askedAt` | dropped: no file records a per-question ask time; the order rule below stands in |
-| stuck `id`, `project` | snapshot: task `id`, project `slug` |
-| stuck `sentence`, `action`, `buttonLabel` | snapshot: task `title` and `awaiting` verb, composed by the renderer — the blocker text is never served (`plugin/hooks/MODS.md`, Stuck — you can help row) |
-| stuck `state` | snapshot: task `status` and `in_flight` |
-| project `title`, `what` | snapshot: `title`, `description` |
-| project `who` | fill: `project.md` `need` |
-| project `doneWhen` | fill: `project.md` `success_criteria` via `fold-answers.sh --list` |
-| project `done`, `total`, `doneTitles[]`, `state` | snapshot: task `status` and `title`, project `status` |
-| project `finishedAt` | snapshot: `closed[]` close date, for a closed project only |
-| `updatedAt` | snapshot: `generated_at` |
-| `queue.consumed[]` | interactive-board task-006 (the answer queue) |
-| `boardEnabled` | interactive-board task-005 (the web board's simple mode) |
-| `connected` | dropped: the page's own transport state, not bundle data (task-006) |
-
-**The seams.** `build-board.sh` emits each one empty; `board-serve.sh` fills only these, and
-a seam it cannot resolve stays empty. Every filled string passes `html.escape`. A later
-renderer moves the seams; it does not rename them.
-
-| Seam | Emitted for | Filled with |
-|---|---|---|
-| `<div class="qfill" data-fill="question" data-ref="<slug>/<task id>[/Q<n>]" data-code data-project>` | each open question (`data-code=""` and no `/Q<n>` for an unnumbered one) | ` data-rank="<n>"`, the order below — only when its text was filled |
-| `<div data-fill="q-text" data-ref>` | inside each question | `<p>` per question text |
-| `<ol data-fill="q-options" data-ref>` | inside each question | `<li data-n="<option number>" [data-rec]>`, recommended first |
-| `<ol data-fill="q-depths" data-ref>` | inside each question | `<li data-depth="1..3">`, a `<p>` per paragraph |
-| `<div data-fill="p-need" data-ref="<slug>">` | each project | `<p>` of `need` |
-| `<ol data-fill="p-success" data-ref="<slug>">` | each project | `<li>` per `success_criteria` entry |
-
-An unnumbered question, or one with no `### Q<n>` block, gets its text and no options or
-depths. An entry carrying ` --- ` is answered and is not served.
-
-**The order rule — oldest task first.** Questions rank by their task's `timestamp:`, then by
-slug and task id, then by `Q<n>` within the task (an unnumbered one last), so a later Q3 on
-an old task ranks ahead of Q1 on a newer task, two tasks sharing a timestamp never
-interleave, and a refresh never reorders. A task with no
-`timestamp:` ranks after every dated one. The pane's inbox (task-003) and the web board
-(task-005) use this rule unchanged.
-
-### Simple mode: the web board's default view
-
-Every page `build-board.sh` renders — the served one, the tick's `file://` page and the
-published artifact — opens in **simple mode**: an inbox (questions oldest first with only
-the first open, then what is ready for you — a go-ahead on a planned part, an OK on a built
-one, a project close — then stuck items you can help with, then the ones we are handling) beside
-a 290px progress rail, which moves below the inbox under 820px. Today's board is behind
-**Show details**, filtered to one project when opened from that project's drawer, and with
-scripting off both views render, simple first. Questions and a project's need and done-when
-carry words only where `board-serve.sh` fills the seams above; elsewhere a card names its
-code and project and takes your own words, so the command it shows is always one
-`answer.sh` accepts. Only the page `board-serve.sh` serves sends anything (next section);
-everywhere else Send answer, Start the project and `N` show the `/loopd:answer` or
-`/loopd:new-project` command to type. Keys: 1–9 pick an answer, Enter sends, `?` adds
-context, `L` is Later, `N` is New project, Esc closes.
-
-Simple mode never shows these words (`web-simple/COPY.md` → "Glossary");
-`tests/board-simple.test.sh` reads this line and greps the rendered simple-mode text for
-each: `scaffolded` `draft` `refining` `promoted` `dispatched` `PR` `review` `merged` `CI`
-`agent` `agents` `PM` `crew` `loop` `tick` `AWAITING.md` `branch` `status`.
-
-### The answer queue: Sent, then Saved
-
-**No page posts to the queue any more**: the board server is retired
-([above](#the-board-server-is-retired)), and only the `reply` and `answer --queue` scripts
-still append. On the page the board server served, Send answer and Start the project `POST /__queue`
-instead of showing a command; `plugin/scripts/web-queue.sh` appends one JSON line to
-`AB_QUEUE` (`.loopd/.queue/queue.jsonl`, a directory that ignores itself, so no bundle needs
-re-stamping). The next dispatch tick runs `web-queue.sh consume` under the tick
-lock: each entry runs `answer.sh` (free text through `--text-file`, never an argument) or
-`new-project-file.sh` (one `draft` task, `autonomy: gated` whatever the text says), and its
-id and verdict go to the ledger `AB_QUEUE_LEDGER`, which `SNAPSHOT.json` is not. The page
-keeps unconsumed entries in `localStorage` as **Sent**, counts them in the
-`{n} waiting to be saved` chip, and shows **Saved** — or Already answered, or why not —
-once `GET /__queue` returns the verdict.
+A `D<n>` answered from the command line while a tick holds the lock cannot be committed
+under it, so `reply.sh` (an `ok`) and `answer.sh --queue` (an `ok` or an `overturn`) append
+it to `AB_QUEUE` (`.loopd/.queue/queue.jsonl`, a directory that ignores itself) through
+`plugin/scripts/web-queue.sh append --ok`. The next dispatch tick runs `web-queue.sh consume`
+under the tick lock: each entry runs `answer.sh` (an overturn's text through `--text-file`,
+never an argument), and its id and verdict go to the ledger `AB_QUEUE_LEDGER`, which
+`SNAPSHOT.json` is not.
 
 | Guard | What it is |
 |---|---|
-| who may write | a request carrying this launch's token (in the served `<meta name="loopd-queue">`, only for an allowed `Host`, in no file), a `Host` of `127.0.0.1` or `localhost` on the board port, an `Origin` matching it, and `Content-Type: application/json`; anything else is 403 or 415, and every other method and path 405 |
-| `from` | set by the server to this clone's `ownerGithubUser`; a page that sends `from`, `ts` or any other unknown key is refused |
-| schema | `answer` (`task`, `q`, one of `option` 1–99 or `text` ≤2000, optional `change`, optional `shown`: the 64-hex hash of the block the card showed), `more` (`task`, `q`), `new-project` (`title` ≤120, `what` ≤600, `who` ≤300, `doneWhen` ≤600, `repo` owner/name, no `.` or `..` segment), `ok` (`task` a `projects/<slug>/project.md`, `q` a `D<n>`, `shown` the hash of that `decisions:` line), `overturn` (an `ok` plus `text` ≤2000, the owner's own words; past the limit it is refused when queued, never cut) — both appended with `--ok` while a tick holds the lock, an `ok` by `reply.sh` or `answer.sh --queue`, an `overturn` by `answer.sh --queue`, never by the page (the flag is no proof — the deny hook refuses an agent's `web-queue.sh append`, and like every entry here a local process writing the file directly is not stopped); text carrying a C0, DEL or C1 control character is refused. `unblock` and `board` are refused: an unblock re-dispatches agent work on the page's words, and nothing turns the board on |
-| owner | an entry for a task `task-owner.sh` does not clear is `not-yours`, unrun |
-| window | `ts` is stamped by the server; an entry older than **24 hours** at consume (`--window` hours to change it) is `expired`, and the page says send it again |
+| schema | `ok` (`task` a `projects/<slug>/project.md`, `q` a `D<n>`, `shown` the 64-hex hash of that `decisions:` line), `overturn` (an `ok` plus `text` ≤2000, the owner's own words; past the limit it is refused when queued, never cut); both need `--ok` (the flag is no proof — the deny hook refuses an agent's `web-queue.sh append`, and a local process writing the file directly is not stopped); text carrying a C0, DEL or C1 control character is refused, and so is any other key |
+| dropped types | `answer`, `more` and `new-project` were the board page's and are refused when appended; a leftover line of one in an existing queue gets a final `refused` verdict at consume and is never run, so `web-queue.sh pending` returns to 0. `unblock` and `board` were never queued |
+| window | `ts` is stamped at append; an entry older than **24 hours** at consume (`--window` hours to change it) is `expired` |
 | no replay | an id in the ledger never runs again; a queue line with no valid id is never run, prints `no-id invalid` and leaves the queue; a claim with no verdict (a killed consumer) is closed as `interrupted`, never re-run |
-| races | a later answer to the same question, still unconsumed, wins: the earlier one is `replaced`. An answer given elsewhere first makes this one `already-answered`, unrun; a block edited since the card showed it makes it `mismatch`, nothing written, and the page asks for it again. A queued `ok` whose `D<n>` was answered, removed, renumbered or reworded is `mismatch` too, and its `👀 review` row says so until the owner replies `ok` again. A queued `overturn` whose `D<n>` was answered since is `already-answered`; one that ends `mismatch`, `refused`, `failed`, `expired` or `interrupted` is a `👉 do` row naming the project and the `D<n>`, never the words, until that `D<n>` is answered or queued again — as is such an `ok` on a project whose `D<n>` render no review row |
+| races | a later entry for the same `D<n>`, still unconsumed, wins: the earlier one is `replaced`. A queued `ok` whose `D<n>` was answered, removed, renumbered or reworded is `mismatch`, and its `👀 review` row says so until the owner replies `ok` again. A queued `overturn` whose `D<n>` was answered since is `already-answered`; one that ends `mismatch`, `refused`, `failed`, `expired` or `interrupted` is a `👉 do` row naming the project and the `D<n>`, never the words, until that `D<n>` is answered or queued again — as is such an `ok` on a project whose `D<n>` render no review row |
 
-**The token keeps other web pages out; it does not keep this machine's processes out.**
-Any local process can `GET /` and read it — and could edit the task document directly
-anyway, so the queue grants nothing a local process lacks. The published page carries no
-queue controls: it has no token. `tests/web-queue.test.sh` holds it.
+`tests/web-queue.test.sh` holds it.
 
 ---
 
@@ -778,7 +597,7 @@ queue controls: it has no token. `tests/web-queue.test.sh` holds it.
 | `PRUNE_ACTIVE_MINUTES` | env | the recursive mtime veto in the worktree report |
 | `worktreeRoot` | `instance.config.json` | **`<reposRoot>/_wt`** |
 | `boardInstances` | `instance.config.json` | just this instance |
-| `board` | `instance.config.json` (tracked; a leftover — the switch is `SNAPSHOT.json`'s presence, read by `/loopd:init` **and** by each tick) | **on** — a clone's first stamp seeds `SNAPSHOT.json`, each tick renders `.loopd/.board-live/board.html`, rendered by each tick; nothing is committed. `false` is off until a stamp deletes the file; `true` does nothing |
+| `board` | `instance.config.json` (tracked; a leftover — the switch is `SNAPSHOT.json`'s presence, read by `/loopd:init` **and** by each tick) | **on** — a clone's first stamp seeds `SNAPSHOT.json`, each tick rewrites it and `/pane` reads it; nothing is committed. `false` is off until a stamp deletes the file; `true` does nothing |
 | `codegraphSkip` | `instance.config.json` | index every product repo |
 
 One hard rule holds regardless of `maxAgentsInFlight`: never two package installs against
@@ -1066,11 +885,8 @@ and ends the pass on it.
 - **`SNAPSHOT.json`** (`write-snapshot.sh --quiet`, end of tick) follows the same rule:
   `rm SNAPSHOT.json` takes this instance off the board, `touch SNAPSHOT.json` puts it back;
   `boardInstances` absent or empty ⇒ just this instance.
-- **The board page is re-rendered by the tick to a local file** with
-  `build-board.sh --standalone`, which resolves `AB_BOARD_DIR` itself (today
-  `.loopd/.board-live/board.html`), so never pass `--out`. The board off (no snapshot, or a leftover
-  `board: false`) ⇒ no render and no mention. **No tick commits a board page**: the tracked `/board.html` made the path
-  contended on every tick.
+- **No board page is rendered**: the tick writes the snapshot, `/pane` draws it, and the
+  tick's report carries no `BOARD:` line.
 - **The `COST:` footer is one form, `agent-usage.sh fmt`**, which owns it; it carries no
   model name because the transcript's numbers carry none. `tokens` is fresh input + cache
   writes + output and **excludes cache reads**; `tools` is tool calls and `ms` wall clock.
@@ -2307,174 +2123,19 @@ The old `/status` command and `DASHBOARD.md` are gone. In each existing instance
 </details>
 
 
-## Which renderer, and the one question that decides it
+## The board page is deleted
 
-**How fresh does it have to be, and who has to reach it?** Two questions now, and the
-second one has exactly two answers. **Every renderer in the table below writes to the
-machine it runs on**; the one copy
-that travels is the page `/loopd:board publish` publishes as a private artifact —
-audience: you, plus anyone you shared it with. No tracked `board.html`, no Pages site, no
-URL that works off this machine without that grant.
+The HTML board page (`build-board.sh`), its `/loopd:board` command and the publish step are
+gone; `/pane` is the view, and a tick reports no `BOARD:` line. What is left behind on a
+machine that used them:
 
-| | Reach | Process | Use it when |
-|---|---|---|---|
-| `build-board.sh --standalone` | a local HTML file | none | you want to open the page — and it is what each tick renders |
-| `build-board.sh` | a page **body**, no wrapper | none | you are embedding the markup in something else |
-| `/loopd:board publish` | a private artifact URL | none | somebody needs the board on a phone, or without a clone |
+- **A published artifact** stays at its URL, frozen at the last `/loopd:board publish`;
+  nothing refreshes it. Delete it from claude.ai when you no longer want it shared. The
+  `boardArtifactUrl` key in `instance.config.local.json` is read by nothing now.
+- **`.loopd/.board-live/` and `.loopd/.board-others.json`** are derived and safe to delete;
+  the seed and the stamp keep ignoring both until 4.46.0.
+- **A bundle that still tracks `board.html`:** the next `/loopd:init` prints `drop  board.html —
+  removed and STAGED; commit it`.
 
-**The compliance question is a per-instance decision, and it is decided by not running one
-command.** Publishing sends every task **title** to claude.ai; the snapshot's own
-`_sensitivity` field says it is "as sensitive as the task documents it comes from", and an
-instance whose `CLAUDE.md` carries no-PII rules may not want that. This is why the publish
-step is a **human-typed skill** rather than something the tick does: no tick, no cron and
-no agent publishes anything, so an instance that never runs `/loopd:board publish` never
-sends
-a byte. Every renderer in the table answers "nowhere" until you type it, and the choice stays where it was — with
-the human, per instance. (It was recorded as a Finding in the private instance that raised
-it, so it is not linkable from this public repo; the short version is the paragraph you
-just read.)
-
-`build-board.sh` emits a page **body** by default — no `<!doctype>`, `<html>`, `<head>`
-or `<body>`, because a host used to supply exactly those. Nothing supplies them now, so
-opening that output directly lands in quirks mode: `--standalone` is the normal choice,
-and it is the one the tick passes.
-
-### Rendering it from each tick
-
-The board is a **static file**: it does not move until something re-renders it, and its
-masthead timestamp is the only thing that admits how old it is. So each
-`/loopd:dispatch` tick
-re-renders it as its last act, right after `write-snapshot.sh` refreshes the data:
-
-```sh
-scripts/build-board.sh --standalone      # no --out: it writes .loopd/.board-live/board.html
-```
-
-Nothing is committed: the page is derived and gitignored.
-
-Six properties, and the first is the one to remember:
-
-1. **`SNAPSHOT.json` present is the switch, and the installer reads the same one.** No
-   snapshot, or a leftover `board: false` in the tracked `instance.config.json`, ⇒ the tick
-   renders nothing and says nothing; otherwise it renders and reports the path. Every
-   reader asks `plugin/scripts/lib/board-switch.sh`, never the local override file.
-   (The switch is a gitignored file in the bundle, never one under `plugin/` — which is
-   the caveat
-   [conventions.md invariant 4](conventions.md#4-a-capability-some-deployments-must-not-have-should-be-one-deletable-file)
-   ends on: machinery is re-linked unconditionally, so a switch there gets switched back on
-   by the next `/loopd:init`. A stamp recreates `SNAPSHOT.json` on a clone's first stamp
-   only, so deleting it stays off.)
-2. **The path is one fixed place.** `.loopd/.board-live/board.html` is the renderer's
-   default output and gitignored by `/loopd:init`, so the tick keeps **one** board.
-   Never commit it.
-3. **The tick reports the path, not a promise of freshness.** One line —
-   `BOARD: rendered <path>` — and the `SessionStart` hook below prints the same path at
-   the start of every session. Between ticks the page is stale, and the masthead is what
-   says by how much; `/pane` is the live view if that matters.
-4. **A render is not a change.** The tick still reports `noop: true` when the documents
-   did not move — a board refresh alone must not wake anybody, or an idle loop starts
-   scrolling and gets switched off.
-5. **No tracked `/board.html`, and committing one is not the publishing step any more.**
-   The tick used to commit it, and the local server replaced it: a derived page every
-   clone re-renders and pushes is contended on every tick. `/loopd:init` now appends
-   a `/board.html` ignore (git's last match beats an older `!/board.html`) and, where a
-   bundle still tracks the file, removes it from the index and says to commit. **GitHub
-   Pages is still not the route** — access-controlled Pages is an Enterprise Cloud feature,
-   so a Pages site on a private bundle would serve the page to the WORLD at an unlisted URL,
-   which is not what the snapshot's field allowlist was ever scoped for. Measured
-   2026-09-02 on the three private bundles: `has_pages: false`, and
-   `GET /repos/<owner>/<repo>/pages` → 404 on each.
-6. **The trailing `.` is load-bearing wherever the page leaves the machine.** Given no
-   instance directory `build-board.sh` discovers instances from `boardInstances` (absent:
-   just this instance), which on a real machine names **sibling bundles**. The tick's local
-   render passes none, so this machine's page shows every bundle it lists; `/loopd:board
-   publish` passes `.`, so a published page carries this instance's `SNAPSHOT.json` and
-   nothing else — another bundle's project titles on a page with a different audience
-   would be a governance breach, not a cosmetic bug.
-
-**The tick does not publish, and that is measured rather than assumed.** Measured
-2026-09-05 on Claude Code 2.1.261: a headless `claude -p` session's tool inventory carries
-**no artifact tool**, and a tool search for one returns nothing — while the same search
-returns a tool for a query it can answer, so the probe discriminates. A dispatch tick is
-that session. So the tick renders the local page exactly as before and adds **one
-line** when this machine has published a board:
-
-```text
-BOARD: run /loopd:board publish to refresh the published page
-```
-
-No recorded URL ⇒ no line. Publishing stays a thing a human types.
-
-**A tick DID publish, from 2026-08-26 until 2026-08-29, and the reason it stopped is why
-the URL is now per machine.** The URL sat in the **tracked** config, and publishing is
-**account-scoped** — the update path needs an artifact the account owns, and no share
-level grants it, so exactly one account can ever update a given URL. Verified live: a
-`scope: all` listing did not include the other human's board, and reading it directly
-returned *artifact not found — it may have been deleted, or it has not been shared with
-you*. A shared URL therefore never produced one shared board; it produced one working
-board and one publish step that failed silently on the other clone forever, and when the
-owner switched Claude accounts the recorded page disappeared from under them.
-`boardArtifactUrl` now lives in `instance.config.local.json` and is read from that layer
-only — a value in the tracked file is dropped rather than printed — so two humans on one
-bundle keep two URLs, which is what the account scoping was asking for all along. The
-cross-owner section is untouched either way: it never came from the published page, and
-`build-board.sh` reads it from the tracked task documents at your current git `HEAD`.
-
-**The `SessionStart` banner no longer surfaces the board.** Its `Board` and `Run` rows went
-with the local server; `/pane` is the board view, and the count line routes to
-`/loopd:dispatch` alone.
-
-The banner reads the task documents for exactly one number, the `Ready to dispatch` count,
-and that number reaches the **model's** copy alone. The `AWAITING.md` items are the one
-piece of task-derived *text* it carries, and they too reach the model's copy alone and only
-inside the untrusted-data fence — the single place a title, a question or a project path
-enters session context, and it enters labelled as data. **The human's copy carries one
-count and nothing else**: no title, no question text, no project slug, no queue tally.
-
-### Opening the board (laptop, phone, published, live)
-
-The board is a **page in two places**, and which one you want depends on where you are
-standing. The **rendered file** is on the machine that rendered it; the **published
-artifact** is the one that reaches a device with no checkout on it. `/pane` is the board
-view inside a session.
-
-| Where you are | Do this | Freshness |
-|---|---|---|
-| **Laptop** | open `.loopd/.board-live/board.html`, the file each tick renders | the last tick that rendered it |
-| **Phone** | open the artifact URL — `boardArtifactUrl` in `instance.config.local.json`, the same URL every time | the last `/loopd:board publish` you ran |
-
-**The phone row used to be a download**, and that is what `/loopd:board publish`
-replaces:
-github.com does not render an `.html` blob as a page — it shows you the source, in the web
-UI and in the mobile app alike — so the raw file had to reach the device before a browser
-would draw it. The artifact is a page, so there is nothing to download. (`htmlpreview` and
-friends fetch through a third party and are **not** a route for a private bundle — the
-page would leave the repo's permission list to be rendered.)
-
-**A clone does not carry the page any more.** The tick used to commit `board.html` so
-`git pull` brought it to another machine; now every clone renders its own from its own
-snapshot, and the cross-owner half comes from the tracked task documents at that clone's
-git `HEAD`.
-
-### Sharing it with a second human — one step
-
-Open the artifact and share it with them, read-only, from the page's own share control.
-That is the whole step. The URL does not change, so every later `/loopd:board publish`
-updates the page they already have.
-
-**What sharing does not do is let them publish.** Artifact publishing is account-scoped:
-no share level makes a second account able to update your page. On a bundle two humans
-clone, each runs `/loopd:board publish` from their own clone and keeps their own URL in
-their
-own `instance.config.local.json` — which is why that key is per-machine and why a value in
-the tracked config is ignored. Neither of you is missing anything by that: the cross-owner
-half of the board is read from the tracked task documents at your git `HEAD`, not from
-anybody's published page.
-
-**Nothing is served.** No local server runs, no Pages
-site is enabled on any bundle repo, and there is no URL that works elsewhere without a
-share of the artifact — a list you granted by hand.
-
-**A bundle that still tracks `board.html`:** the next `/loopd:init` prints `drop  board.html —
-removed and STAGED; commit it`, and the page lives under `.loopd/.board-live/` from then on.
-With the board off it is never rendered at all.
+**Sharing with a second human** needs no step: each clone writes its own `SNAPSHOT.json`
+from the tracked task documents, and each human runs `/pane` in their own session.

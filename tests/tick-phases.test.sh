@@ -162,7 +162,7 @@ M_SID="0a1b2c3d-3333-2222-3333-444455556666"
 {
   user "Tick id: \`tick-20260101T005000Z-mx01\`"
   msg g1 0 0 1000 0 "$(bash_ y1 "$S/tick-delta.sh digest")"
-  msg g2 0 0 101 7 "$(bash_ y2 "$S/kb-usage.sh && $S/build-board.sh")"
+  msg g2 0 0 101 7 "$(bash_ y2 "$S/kb-usage.sh && $S/write-snapshot.sh")"
   msg g3 0 0 2000 0 "$(tool y3 Read /b/.loopd/SCHEMA.md | calls)"
   msg g4 0 0 4000 0 "$( { tool y4 Read /p/tick-steps/step-2-refine-drafts.md; tool y5 Read /p/tick-steps/step-5-reflect-merges.md; } | calls)"
   msg g5 0 0 10000 0 "$( { bash_ y6 "$S/check-dispatch.sh /b" | jq -c '.[]'; jq -nc '{type: "tool_use", id: "tu_cat", name: "Agent", input: {subagent_type: "loopd:cataloguer"}}'; } | calls)"
@@ -292,7 +292,7 @@ ok "model: 8- and 9-column rows mixed with version-tagged ones and 7-column ones
 ROWS_SID="0a1b2c3d-aaaa-2222-3333-444455556666"
 row_case() { # <command> <phase it lands in, after a render message>
   { user "Tick id: \`tick-20260101T006000Z-rw01\`"
-    msg n1 0 0 1 0 "$(bash_ n1 "$S/build-board.sh")"
+    msg n1 0 0 1 0 "$(bash_ n1 "$S/write-snapshot.sh")"
     msg n2 0 0 1000 0 "$(bash_ n2 "$1")"; } > "$D/$ROWS_SID.jsonl"
   L="$(bash "$TP" "$D/$ROWS_SID.jsonl" --store-dir "$EMPTY")"
   if [ "$2" = render ]; then w=1001; else w=1000; fi
@@ -332,7 +332,7 @@ WS_SID="0a1b2c3d-bbbb-2222-3333-444455556666"
 {
   user "Tick id: \`tick-20260101T007000Z-ws01\`"
   msg s1 0 100 1 0 "$(bash_ s1 "$S/tick-delta.sh digest")"
-  msg s2 0 30 2 0 "$(bash_ s2 "$S/kb-usage.sh && $S/build-board.sh")"
+  msg s2 0 30 2 0 "$(bash_ s2 "$S/kb-usage.sh && $S/write-snapshot.sh")"
   msg s3 0 11 2 0 '[{"type": "text", "text": "think"}]'
   msg s4 0 7 3 0 "$(bash_ s4 "$S/check-dispatch.sh /b")"
 } > "$D/$WS_SID.jsonl"

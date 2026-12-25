@@ -4,8 +4,8 @@
 # renamed. Exit: 0 clean, 1 an assertion failed, 2 the tree is not readable.
 #
 # The property, and why each half is asserted. Five live sites used to derive the group
-# from the directory NAME — plugin/scripts/write-snapshot.sh, plugin/scripts/build-board.sh,
-# a since-deleted terminal renderer, plugin/scripts/index-kb.sh and plugin/scripts/init-bundle.sh
+# from the directory NAME — plugin/scripts/write-snapshot.sh, two since-deleted board
+# renderers, plugin/scripts/index-kb.sh and plugin/scripts/init-bundle.sh
 # — so renaming `_ai-bridge-private` to `_loopd-private` relabelled the bundle on the board
 # and stopped the KB indexer recognising it. Reasoning: loopd/task-013.
 #
@@ -15,7 +15,7 @@
 #     reads the `instance.config.json` marker. A bundle named neither way must still be
 #     skipped, or a sibling control panel is indexed as a product repo.
 #   · THE RENAME IS ASSERTED END TO END, not just per unit: the same bundle under both
-#     names must produce the same snapshot `group` and the same rendered board.
+#     names must produce the same snapshot, byte for byte.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -23,13 +23,12 @@ TPL="$(cd "$HERE/.." && pwd)"
 # shellcheck source=../plugin/scripts/bundle-paths.sh
 . "$TPL/plugin/scripts/bundle-paths.sh"
 WRITER="$TPL/plugin/scripts/write-snapshot.sh"
-BOARD="$TPL/plugin/scripts/build-board.sh"
 INDEXKB="$TPL/plugin/scripts/index-kb.sh"
 CHECK="$TPL/plugin/scripts/welcome.sh"
 BRIDGE_INSTALL="$TPL/plugin/scripts/init-bundle.sh"
 SEED_WS="$TPL/plugin/seed/bridge.code-workspace"
 SEED_CFG="$TPL/plugin/seed/instance.config.json"
-for f in "$WRITER" "$BOARD" "$INDEXKB" "$CHECK" "$BRIDGE_INSTALL" "$SEED_WS" "$SEED_CFG"; do
+for f in "$WRITER" "$INDEXKB" "$CHECK" "$BRIDGE_INSTALL" "$SEED_WS" "$SEED_CFG"; do
   [ -f "$f" ] || { echo "bundle-group.test: missing $f" >&2; exit 2; }
 done
 
@@ -40,7 +39,7 @@ trap 'rm -rf "$TMP"' EXIT
 
 # init-bundle.sh refuses to run from a linked git worktree by design, and a role agent's
 # checkout routinely IS one — so §5 would stamp nothing and assert on the silence. Same
-# resolution as tests/board-renderers.test.sh: a filesystem copy outside any repository,
+# resolution the deleted board-renderers harness used: a filesystem copy outside any repository,
 # where the guard's own question has no repo to answer about.
 if command -v git >/dev/null 2>&1; then
   _gd="$(git -C "$TPL" rev-parse --absolute-git-dir 2>/dev/null || true)"
@@ -122,27 +121,14 @@ done
 snapgroup() { head -1 <<<"$(grep -o '"group": "[^"]*"' "$1/$AB_SNAPSHOT")" | sed 's/.*: "//; s/"$//'; }
 ok "write-snapshot.sh writes the same group under both names" \
   "$(snapgroup "$TMP/g/_ai-bridge-x"):$(snapgroup "$TMP/g/_loopd-x")" "x:x"
-( cd "$TMP/g/_ai-bridge-x" && bash "$BOARD" --standalone --out "$TMP/a.html" . >/dev/null 2>&1 )
-( cd "$TMP/g/_loopd-x"     && bash "$BOARD" --standalone --out "$TMP/b.html" . >/dev/null 2>&1 )
-ok "build-board.sh renders a byte-identical page" \
-  "$(cmp -s "$TMP/a.html" "$TMP/b.html" && echo same || echo differs)" same
-ok "…and neither page carries a directory name" \
-  "$(grep -c -e '_ai-bridge-x' -e '_loopd-x' "$TMP/a.html" "$TMP/b.html" | awk -F: '{s+=$2} END{print s+0}')" 0
+ok "…and the whole snapshot is byte-identical" \
+  "$(cmp -s "$TMP/g/_ai-bridge-x/$AB_SNAPSHOT" "$TMP/g/_loopd-x/$AB_SNAPSHOT" && echo same || echo differs)" same
+ok "…and neither carries a directory name" \
+  "$(grep -c -e '_ai-bridge-x' -e '_loopd-x' "$TMP/g/_ai-bridge-x/$AB_SNAPSHOT" "$TMP/g/_loopd-x/$AB_SNAPSHOT" | awk -F: '{s+=$2} END{print s+0}')" 0
 # The direction that proves the config is read and not merely tolerated: a bundle whose
 # directory says one thing and whose config says another is labelled by the config.
 ( cd "$TMP/g/_loopd-named" && SNAPSHOT_NOW=2026-01-01T00:00:00Z bash "$WRITER" --quiet )
 ok "a configured group reaches the snapshot"  "$(snapgroup "$TMP/g/_loopd-named")" configured
-boardh1() { rm -f "$TMP/h1.html"; ( cd "$1" && bash "$BOARD" --standalone --out "$TMP/h1.html" . >/dev/null 2>&1 ); grep -o '<h1>[^<]*</h1>' "$TMP/h1.html"; }
-ok "…and the HTML board's masthead" "$(boardh1 "$TMP/g/_loopd-named")" "<h1>Configured Bridge Board</h1>"
-# A renderer must still read the config of an instance whose snapshot predates the key.
-python3 - "$TMP/g/_loopd-named/$AB_SNAPSHOT" <<'PY'
-import json, sys
-d = json.load(open(sys.argv[1])); d["group"] = ""
-json.dump(d, open(sys.argv[1], "w"))
-PY
-ok "…even when the snapshot itself carries no group" \
-  "$(boardh1 "$TMP/g/_loopd-named")" "<h1>Configured Bridge Board</h1>"
-
 echo
 echo "== 3. index-kb.sh skips a sibling BUNDLE, by its marker and not its name =="
 mkdir -p "$TMP/bin"

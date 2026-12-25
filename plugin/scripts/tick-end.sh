@@ -6,7 +6,7 @@
 # init-bundle.sh's owed stamp paths (git-path loopd-stamp-owed) join the close. After the pull, close renders AWAITING.md
 # --carry (lib/rerender-awaiting.sh rr_owed: its task docs and .merged-read/owed --touched), so a skipped render half
 # still moves the page; a failed render is a `partial:` line. `record`, after the render: awaiting-core.sh, detached, then `tick-delta.sh record`. --dry-run closes and commits, never pulls, pushes or records.
-# `render`: build-awaiting.sh, write-snapshot.sh --quiet, metrics.sh, then while the board switch (lib/board-switch.sh) is on build-board.sh --standalone and its BOARD: lines.
+# `render`: build-awaiting.sh, write-snapshot.sh --quiet, metrics.sh.
 # close exit: 0 closed, committed, pushed or no remote · 1 record --close refused, nothing written · 2 no close line
 #   written · 3 the commit failed, close line written · 4 a pull conflict, rebase aborted, not pushed · 5 the push
 #   was rejected twice · 6 the rest landed but a `partial:` line names a step that did not · 9 usage. Every
@@ -45,19 +45,12 @@ inst="$(cd "$inst" && pwd -P)"
 
 if [ "$verb" = render ]; then
   cd "$inst" || exit 9
-  . "$HERE/bundle-paths.sh" || exit 9
   step() { local name="$1" out rc; shift; out="$("$@" 2>&1)"; rc=$?
     [ -z "$out" ] || printf '%s\n' "$out"
     [ "$rc" -eq 0 ] || echo "$name: exit $rc${out:+ — $(printf '%s' "$out" | tail -n1)}"; }
   step build-awaiting bash "$HERE/build-awaiting.sh" ${aw[@]+"${aw[@]}"}
   step snapshot bash "$HERE/write-snapshot.sh" --quiet
   out="$(bash "$HERE/metrics.sh" . 2>&1)" || echo "metrics: exit $? — $(printf '%s' "$out" | tail -n1)"
-  . "$HERE/lib/board-switch.sh" && board_on . || exit 0
-  out="$(bash "$HERE/build-board.sh" --standalone 2>&1)" || { echo "BOARD: not rendered — $(printf '%s' "$out" | tail -n1)"; exit 0; }
-  grep -q '^build-board: wrote ' <<<"$out" || exit 0
-  echo "BOARD: rendered $inst/$AB_BOARD_DIR/board.html"
-  src="$(bash "$HERE/resolve-config.sh" --source boardArtifactUrl 2>/dev/null)" || exit 0
-  [ "${src%%[[:space:]]*}" != local ] || echo "BOARD: run /loopd:board publish to refresh the published page"
   exit 0
 fi
 

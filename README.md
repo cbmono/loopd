@@ -110,7 +110,7 @@ Answer its questions, read the draft tasks, promote one to `ready`, and start th
 
 Now leave it alone. **Steer, don't watch**: agents work in the background and come back with
 results and questions, not every step. When something needs you, it shows up in the session
-banner, in `/loopd:whats-up` and on the board.
+banner, in `/loopd:whats-up` and in `/pane`.
 
 A walkthrough of the first hour, including what to expect at each step:
 [docs/getting-started.md](docs/getting-started.md).
@@ -129,7 +129,6 @@ A walkthrough of the first hour, including what to expect at each step:
 | `/loopd:metrics` | see how the loop is doing — tokens, time, blocks, trends · `--project <slug>` · `--since <YYYY-MM>` |
 | `/loopd:answer` | answer the project manager's questions in chat, or unblock a stuck task |
 | `/loopd:close-project <slug>` | close a finished project and keep what it learned |
-| `/loopd:board` | open the board in your browser · `publish` for a private link you can open on a phone |
 | `/loopd:welcome` | reprint the banner · `check` to look for setup problems |
 | `/loopd:update` | update loopd, then run `/reload-plugins` |
 | `/loopd:init` | create or refresh a bundle |
@@ -152,7 +151,7 @@ to the task or PR.
 Everything else, including work in progress, stays off that list on purpose. A list you scroll
 past is a list you stop reading.
 
-On the board and in the pane, **two colours carry the meaning**. Blue `#5ea2ff` is the machine's:
+In the pane, **two colours carry the meaning**. Blue `#5ea2ff` is the machine's:
 agents, code, running work. Pink `#ff7ac2` is yours: anything waiting on a person. Green marks
 only what is done.
 

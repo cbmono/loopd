@@ -139,7 +139,6 @@ render           tick-delta.sh    record
 render           commit-as.sh
 render           kb-sync.sh       commit
 render           build-awaiting.sh
-render           build-board.sh
 render           write-snapshot.sh
 render           metrics.sh
 render           report-clearance.sh

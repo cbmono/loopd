@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
 # snapshot-after-write.test.sh — the in-session writers rewrite SNAPSHOT.json after their
-# commit, so /pane needs no tick: plugin/scripts/new-project-file.sh end to end, then
-# plugin/scripts/answer.sh and plugin/scripts/unblock.sh (via plugin/scripts/lib/rerender-awaiting.sh), and the step in the new-project,
-# close-project and handoff skills. Both directions: a copy with the call removed leaves the
-# snapshot stale, an absent SNAPSHOT.json stays absent, a failing writer fails no caller.
+# commit, so /pane needs no tick: plugin/scripts/answer.sh and plugin/scripts/unblock.sh
+# (via plugin/scripts/lib/rerender-awaiting.sh), and the step in the new-project,
+# close-project and handoff skills. Both directions: a copy with the call removed leaves
+# the snapshot stale, an absent SNAPSHOT.json stays absent, a failing writer fails no caller.
 # Fixtures under mktemp; no gh, no network. Exit: 0 all pass · 1 one failed · 2 no fixture.
 # Reasoning: pane-refresh-in-session/task-001.
 set -uo pipefail
@@ -26,7 +26,7 @@ S="$REPO/plugin/scripts"
 # The same scripts with the one call removed: what the tree was before this harness existed.
 MUT="$TMP/mutant"
 mkdir -p "$MUT" && cp -R "$S" "$REPO/plugin/.claude-plugin" "$MUT/" || exit 2
-for f in new-project-file:write-snapshot.sh answer:rerender_awaiting unblock:rerender_awaiting; do
+for f in answer:rerender_awaiting unblock:rerender_awaiting; do
   c="${f#*:}"; f="${f%%:*}"
   grep -vF "$c" "$S/$f.sh" > "$MUT/scripts/$f.sh"
   ok "$f.sh calls $c on exactly one line" \
@@ -47,40 +47,13 @@ snap() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(eval
 task() { snap "[t[\"$3\"] for p in d[\"projects\"] if p[\"slug\"] == \"$1\" for t in p[\"tasks\"] if t[\"id\"] == \"$2\"]"; }
 has() { snap "\"$1\" in [p[\"slug\"] for p in d[\"projects\"]]"; }
 rc() { "$@" >/dev/null 2>&1; echo $?; }
-ENTRY="$TMP/entry.json"
-printf '{"id":"aaaaaaaa","title":"Pane refresh probe","what":"w","who":"p","doneWhen":"d","repo":"owner/name","from":"example-user-007"}\n' > "$ENTRY"
-SLUG=pane-refresh-probe
-
-echo "== 1. new-project-file.sh: the project is in SNAPSHOT.json with no tick =="
-fresh
-ok "before: the snapshot does not know the slug" "$(has $SLUG)" False
-ok "new-project-file.sh creates it" "$(rc bash "$S/new-project-file.sh" --instance "$D" "$ENTRY")" 0
-ok "…committed" "$(git -C "$D" log -1 --format=%s)" "feat: add $SLUG project"
-ok "…and its slug is in SNAPSHOT.json" "$(has $SLUG)" True
-ok "…with its seed task a draft" "$(task $SLUG task-001-$SLUG status)" "['draft']"
-ok "…and the snapshot is still untracked" "$(git -C "$D" status --porcelain | wc -l | tr -d ' ')" 0
-fresh
-ok "without the call the project is still created" "$(rc bash "$MUT/scripts/new-project-file.sh" --instance "$D" "$ENTRY")|$([ -f "$D/projects/$SLUG/project.md" ] && echo made)" "0|made"
-ok "…and the snapshot stays stale: this harness sees the call go" "$(has $SLUG)" False
-
-echo "== 1b. the Project added entry heads the file tick-delta.sh ledger-target names =="
-MONTH="$AB_LEDGER_DIR/$(date -u +%Y-%m).md"
-fresh; printf '# Log\n\n* old line\n' > "$D/$AB_LEDGER"; git -C "$D" add -A; git -C "$D" commit -qm flat
-ok "flat ledger: prepended at its head, committed" \
-   "$(rc bash "$S/new-project-file.sh" --instance "$D" "$ENTRY")|$(head -1 "$D/$AB_LEDGER" | grep -c "Project added: $SLUG")|$(tail -1 "$D/$AB_LEDGER")|$(git -C "$D" status --porcelain | wc -l | tr -d ' ')" "0|1|* old line|0"
-fresh; mkdir -p "$D/$AB_LEDGER_DIR"; printf '* old line\n' > "$D/$MONTH"; git -C "$D" add -A; git -C "$D" commit -qm shard
-ok "no flat ledger: prepended at the month's shard head, committed" \
-   "$(rc bash "$S/new-project-file.sh" --instance "$D" "$ENTRY")|$(head -1 "$D/$MONTH" | grep -c "Project added: $SLUG")|$(tail -1 "$D/$MONTH")|$(git -C "$D" status --porcelain | wc -l | tr -d ' ')" "0|1|* old line|0"
-ok "…and no flat ledger is created" "$([ -e "$D/$AB_LEDGER" ] && echo yes || echo no)" no
 
 echo "== 2. absent stays absent; a failing writer fails nobody =="
 fresh; rm -f "$D/$AB_SNAPSHOT"
-ok "board off: the project is created" "$(rc bash "$S/new-project-file.sh" --instance "$D" "$ENTRY")|$([ -f "$D/projects/$SLUG/project.md" ] && echo made)" "0|made"
-ok "…and SNAPSHOT.json is not" "$([ -e "$D/$AB_SNAPSHOT" ] && echo present || echo absent)" absent
+ok "snapshot off: answer.sh answers" "$(rc bash "$S/answer.sh" --instance "$D" "$D/projects/invoices/tasks/task-003.md" Q14 --text Monday)" 0
+ok "…and SNAPSHOT.json is not created" "$([ -e "$D/$AB_SNAPSHOT" ] && echo present || echo absent)" absent
 fresh; rm -f "$D/$AB_SNAPSHOT"; mkdir "$D/$AB_SNAPSHOT"
 ok "write-snapshot.sh refuses a directory at that path" "$(cd "$D" && rc bash "$S/write-snapshot.sh" --quiet)" 2
-ok "…and new-project-file.sh still exits 0" "$(rc bash "$S/new-project-file.sh" --instance "$D" "$ENTRY")" 0
-ok "…with the project committed" "$(git -C "$D" log -1 --format=%s)" "feat: add $SLUG project"
 ok "…and answer.sh still exits 0" "$(rc bash "$S/answer.sh" --instance "$D" "$D/projects/invoices/tasks/task-003.md" Q14 --text Monday)" 0
 ok "…and unblock.sh still exits 0" "$(rc bash "$S/unblock.sh" --instance "$D" "$D/projects/invoices/tasks/task-002.md" --decision go)" 0
 

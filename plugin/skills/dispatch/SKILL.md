@@ -59,8 +59,8 @@ never call `${CLAUDE_PLUGIN_ROOT}/scripts/tick-lock.sh status` before `acquire`.
 
 ### Why there is no publish grant, and no publish step
 
-The tick renders the board to `.loopd/.board-live/board.html`; `/loopd:board publish` is the
-human's — account-scoped, and a headless session holds no artifact tool
+The tick writes `SNAPSHOT.json`, which `/pane` reads, and renders no page to publish:
+publishing was account-scoped, and a headless session holds no artifact tool
 (`docs/pm-design.md#launcher-no-publish`).
 
 ## Running it on a cadence: the skill owns one session cron
@@ -154,7 +154,7 @@ form, then step 5; `once` ⇒ a single tick (`--as launcher`); `dry-run` ⇒ the
 3. **On completion**, end the pass; under a cron or interval `/loop` schedule **nothing**.
    **Only under `/loop`'s dynamic mode**: `${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --gap <gap> --mark started`, then `ScheduleWakeup`, `delaySeconds` = the gap,
    `prompt` = `/dispatch <gap>`, always `noop` and `reason` — `noop: true` when nothing was
-   reaped or nothing changed; `reason` names what it waits on. A board refresh or a render is not a change (`docs/pm-design.md#launcher-noop`).
+   reaped or nothing changed; `reason` names what it waits on. A snapshot refresh or a render is not a change (`docs/pm-design.md#launcher-noop`).
 
 4. **When `/dispatch` re-fires**, go to step 0. Query nothing else here.
 
@@ -162,5 +162,5 @@ form, then step 5; `once` ⇒ a single tick (`--as launcher`); `dry-run` ⇒ the
    whose prompt names `/loopd:dispatch` (a pending one-shot extra fire included), cancel any
    pending wakeup, then run `${CLAUDE_PLUGIN_ROOT}/scripts/dispatch-pass.sh --mark stopped`. **Release nothing**: the next fire's step 0 reaps a live tick.
 
-The tick's guardrails (`skills/dispatch/tick-brief.md`), `AWAITING.md` and the board: `docs/operations.md#what-a-pass-prints-and-what-each-tick-refreshes`;
+The tick's guardrails (`skills/dispatch/tick-brief.md`), `AWAITING.md` and the snapshot: `docs/operations.md#what-a-pass-prints-and-what-each-tick-refreshes`;
 the lock: `docs/operations.md#one-tick-at-a-time-the-dispatch-lock`.

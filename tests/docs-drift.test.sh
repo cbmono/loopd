@@ -168,7 +168,7 @@ ok "mutant A: a dropped team row names the missing agent" "$(unnamed_agents "$TM
 printf 'Run `/%s:no-such-command` next.\n' "$PN" > "$TMP/ghost.md"
 ok "mutant B: a command with no skill is named" "$(ghost_commands "$README" "$TMP/ghost.md")" no-such-command
 
-sed 's/`:board`/`:audit`/' "$REPO/docs/operations.md" > "$TMP/ghost-shorthand.md"
+sed 's/`:fanout`/`:audit`/' "$REPO/docs/operations.md" > "$TMP/ghost-shorthand.md"
 ok "mutant B2: a \`:<cmd>\` shorthand with no skill is named" \
    "$(ghost_commands "$REPO/docs/operations.md" "$TMP/ghost-shorthand.md")" audit
 

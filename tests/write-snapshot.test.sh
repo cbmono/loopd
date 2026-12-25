@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
-# iced — the board is on hold (owner's decision, 2026-10-05). `run.sh --iced`, the nightly
-# workflow and any PR whose diff names this file's subject still run it. Thaw: delete these lines.
 #
 # write-snapshot.test.sh — the snapshot's `awaiting` verbs agree with AWAITING.md on a
 # paused project: `merge` survives, every other verb is emptied, and `counts.awaiting` falls
-# by exactly the rows suppressed. The board's `N need you` rail reads these verbs directly.
-# And each project's `mine` resolves as build-board.sh's owner_of()/is_mine() do.
+# by exactly the rows suppressed. `/pane` reads these verbs directly. Each project's `mine`
+# resolves against this clone's login; `owner` is carried on purpose; `counts.backlog` is
+# the open refactor-backlog count (both moved from the deleted board harnesses, D16).
 set -uo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -111,6 +110,35 @@ ok "any other shape is left out" "$(refreshed)" "<absent>"
 ok "_carries names the field" "$(grep -c 'awaiting_refreshed_at (AWAITING.md' "$INST/$AB_SNAPSHOT")" 1
 rm -f "$INST/$AB_AWAITING"; snap
 ok "no AWAITING.md: left out" "$(refreshed)" "<absent>"
+
+echo "== owner is carried, deliberately (moved from per-owner-board.test.sh) =="
+OW="$TMP/owners"; mkdir -p "$OW/$AB_DIR" "$OW/projects/bobs/tasks" "$OW/projects/mine/tasks"
+printf '{ "org": "o" }\n' > "$OW/instance.config.json"; printf 'stub\n' > "$OW/$AB_SCHEMA"; : > "$OW/$AB_SNAPSHOT"
+printf -- '---\ntype: Project\ntitle: Bobs work\nstatus: active\nowner: bob\n---\n' > "$OW/projects/bobs/project.md"
+printf -- '---\ntype: Project\ntitle: Mine\nstatus: active\n---\n' > "$OW/projects/mine/project.md"
+( cd "$OW" && SNAPSHOT_NOW=2026-08-26T00:00:00Z bash "$SCRIPT" --quiet ) >/dev/null 2>&1
+has() { grep -qF -- "$1" "$2" && echo yes || echo no; }
+ok "the snapshot names an owner, verbatim"        "$(has '"owner": "bob"' "$OW/$AB_SNAPSHOT")" yes
+ok "…and an unowned project carries an empty one" "$(has '"owner": ""' "$OW/$AB_SNAPSHOT")" yes
+ok "the _carries key says so too"                 "$(has 'project owner' "$OW/$AB_SNAPSHOT")" yes
+ok "the writer's own header says it is carried on purpose" "$(has 'IS CARRIED, AND THAT IS A REVERSAL' "$SCRIPT")" yes
+ok "…and points at the Finding" "$(has '/knowledge/findings/board-owner-identity-named-not-redacted.md' "$SCRIPT")" yes
+ok "…and no longer lists it as never carried" \
+  "$(grep -qE '^#     · .owner:. — on a bundle shared by two humans' "$SCRIPT" && echo yes || echo no)" no
+ok "…while authorEmail stays on the never list"   "$(has 'authorEmail' "$SCRIPT")" yes
+
+echo "== counts.backlog: the open refactor-backlog count (moved from build-board.test.sh) =="
+RB="$REPO/plugin/scripts/refactor-backlog.sh"
+git -C "$OW" init -q; git -C "$OW" -c user.email=t@example.com -c user.name=T add -A
+git -C "$OW" -c user.email=t@example.com -c user.name=T commit -qm fixture
+backlog() { python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["counts"].get("backlog"))' "$OW/$AB_SNAPSHOT"; }
+( cd "$OW" && bash "$SCRIPT" --quiet ) >/dev/null 2>&1
+ok "no knowledge/backlog: no count" "$(backlog)" None
+( cd "$OW" && for w in one two three; do
+    bash "$RB" add --repo o/r --path src/x.ts --what "$w" --why y --by software-engineer; done
+  bash "$RB" "done" --repo o/r "$(bash "$RB" list --repo o/r | awk '/ — three$/ {print $1}')"
+  bash "$SCRIPT" --quiet ) >/dev/null 2>&1
+ok "three added, one done: the snapshot carries 2" "$(backlog)" 2
 
 echo
 printf 'pass=%d fail=%d\n' "$pass" "$fail"

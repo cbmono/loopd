@@ -270,51 +270,38 @@ ok "step 0: reads gh pr list"          "$(in_step0 'gh pr list')" yes
 ok "step 0: task doc outranks ledger"  "$(in_step0 'the task document wins')" yes
 ok "step 0: names the duplicate-PR failure" "$(in_step0 'duplicate PRs')" yes
 
-# --- the board: no publish grant, no step 2c, and a switch read at TICK time -------
+# --- no board: no publish grant, no step 2c, and no render at tick time -------------
 #
 # WHY THESE ARE ASSERTED HERE. The board is where this launcher's tool contract was
-# widened, and it has now been narrowed back — the harder direction to keep, because a
-# deleted grant leaves nothing behind to review. Four properties, each the kind that reads
-# as satisfied while being wrong, which is this file's whole subject:
+# widened, and it was narrowed back, then the page itself was deleted
+# (remove-web-board/task-004) — the harder direction to keep, because a deleted grant or
+# step leaves nothing behind to review:
 #
 #   · THE GRANT AND THE STEP WENT TOGETHER, AND BOTH MUST STAY GONE. Publishing was
-#     account-scoped: one account could ever update a given page, no share level granted a
-#     second human write access, and the recorded board vanished from under its own owner
-#     the moment they switched Claude accounts. So the grant bought a step that could not
-#     work. Its absence is asserted on the launcher AND on the tick, because a grant with
-#     no step is a widened contract buying nothing while a step with no grant is an
-#     instruction that cannot run — the class agent-tool-allowlist.test.sh was written for.
-#   · THE SWITCH IS READ AT TICK TIME, which is the defect this actually closed: read only at
-#     STAMP time, `board: false` could not stop a tick rendering once SNAPSHOT.json existed.
-#     The tick and the stamp now read one switch, lib/board-switch.sh, and both reads are
-#     pinned here. The behavioural half, on the hook that actually runs, went with the
-#     banner's board rows.
-#   · THE RENDER IS THE ONE `build-board.sh` CALL THAT OPENS IN A BROWSER. `--standalone`
-#     was FORBIDDEN in the publish step (a host supplied the wrapper) and is REQUIRED now
-#     (nothing does), so the flag flipping is not cosmetic and is asserted as such.
-#   · A RENDER IS NOT A CHANGE. Every tick refreshes the board, so counting it as a change
-#     pins `noop` to false forever and retires the streak line that makes an idle loop
-#     quiet. That is the difference between a loop a human leaves running and one they
-#     turn off, so the rule is pinned rather than left to whoever edits step 3.
+#     account-scoped, and a headless session holds no artifact tool, so the grant bought a
+#     step that could not work. Its absence is asserted on the launcher AND on the tick.
+#   · STEP 8 RENDERS NO PAGE. `tick-end.sh render` writes the queue, the snapshot and the
+#     metrics; `/pane` is the live view. Its behaviour is pinned by
+#     tests/tick-begin-end.test.sh; the instruction's half is pinned here.
+#   · A RENDER IS NOT A CHANGE. Every tick refreshes the snapshot, so counting it as a
+#     change pins `noop` to false forever and retires the streak line that makes an idle
+#     loop quiet.
 #
 # As everywhere in this file: these check the INSTRUCTION, not a model's behaviour.
 #
-# THE URL KEY IS ASSEMBLED AT RUNTIME, which is what lets this file assert BOTH directions
-# about it — absent from the launcher, present in the tick — without the string itself
-# becoming a fixture nobody can move.
+# THE URL KEY IS ASSEMBLED AT RUNTIME, so its absence is asserted without the string
+# itself becoming a fixture nobody can move.
 URL_KEY="board""ArtifactUrl"
 ok "launcher grants no publish tool"     "$(granted "$LAUNCHER" 'Artifact')" no
 ok "…and says so beside the list"        "$(has "$LAUNCHER" 'Why there is no publish grant, and no publish step')" yes
 ok "…naming why it could not work"       "$(has "$LAUNCHER" 'account-scoped')" yes
 ok "…and naming the second, independent reason: no artifact tool headless" \
   "$(has "$LAUNCHER" 'holds no')" yes
-ok "…and where the board goes instead"   "$(has "$LAUNCHER" '.loopd/.board-live/board.html')" yes
-# The launcher stays out of the config entirely: the URL is the TICK's read, and two
-# readers of one key is how that key went wrong the first time.
+ok "…and where a human looks instead"    "$(has "$LAUNCHER" 'which `/pane` reads')" yes
+ok "launcher names no board page"        "$(has "$LAUNCHER" 'board.html')" no
 ok "launcher names no config URL key"    "$(has "$LAUNCHER" "$URL_KEY")" no
 
-# The step is GONE, not emptied: 2c WAS the publish handoff, and the tick renders and
-# reports the path itself, so nothing replaced it.
+# The step is GONE, not emptied: 2c WAS the publish handoff, and nothing replaced it.
 step2c() { awk '/^2c\. /{p=1; next} p&&/^3\. /{p=0} p' "$1"; }
 ok "launcher has no step 2c at all"      "$([ -z "$(step2c "$LAUNCHER")" ] && echo yes || echo no)" yes
 # …and the steps that are not about publishing are untouched, so "no 2c" is a deletion
@@ -326,61 +313,27 @@ ok "…and step 3 still follows it"        "$(grep -c '^3\. \*\*On completion' "
 # The noop rule lives in step 3, where `noop` is defined — not in a note beside it.
 step3() { awk '/^3\. \*\*On completion/{p=1; next} p&&/^4\. /{p=0} p' "$LAUNCHER"; }
 ok "step 3: a render is not a change" \
-  "$(grep -qF 'A board refresh or a render is not a change' <<<"$(step3)" && echo yes || echo no)" yes
+  "$(grep -qF 'A snapshot refresh or a render is not a change' <<<"$(step3)" && echo yes || echo no)" yes
 
-# The tick's half: it holds no publish grant, re-checks the switch, renders the one board
-# to the one path, and repeats the noop rule where the work happens.
+# The tick's half: it holds no publish grant, renders no page, and repeats the noop rule
+# where the work happens.
 tick_tools() {
   awk '/^---$/{d++; next} d==1 && /^tools:/{print}' "$TICK" | tr ',' '\n' \
     | sed -e 's/^tools:[[:space:]]*//' -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//'
 }
 ok "tick holds no publish tool"          "$(grep -qx 'Artifact' <<<"$(tick_tools)" && echo yes || echo no)" no
 ok "…while still holding Bash to render" "$(grep -qx 'Bash' <<<"$(tick_tools)" && echo yes || echo no)" yes
-# Step 8's render half is its own file since ai-bridge-v3/task-024 — the core keeps the
-# commit-and-sync half, which runs every tick; the board and the queue only run where
-# those artifacts exist.
+ok "…and its report names no BOARD: trailer" "$(has "$TICK" 'BOARD:')" no
 TICK_RENDER="$REPO/plugin/tick-steps/step-8-render.md"
-ok "the render half exists"              "$([ -f "$TICK_RENDER" ] && echo yes || echo no)" yes
-# The render half is one `tick-end.sh render` call since tick-cost-reduction/task-001: the board switch,
-# the build and the BOARD: lines bind in that script, pinned by tests/tick-begin-end.test.sh.
 TICK_END="$REPO/plugin/scripts/tick-end.sh"
+ok "the render half exists"              "$([ -f "$TICK_RENDER" ] && echo yes || echo no)" yes
 ok "the tick renders through one call"   "$(has "$TICK_RENDER" 'scripts/tick-end.sh render -- ')" yes
-ok "tick re-reads the board switch at tick time" "$(has "$TICK_END" 'board_on . || exit 0')" yes
-ok "…false skips in silence"             "$(has "$TICK_RENDER" 'skips the rest of this step in silence')" yes
-ok "…on renders"                         "$(has "$TICK_RENDER" 'in silence; on ⇒')" yes
-ok "…through the switch the stamp reads too" "$(has "$TICK_RENDER" '`lib/board-switch.sh`, the one the installer reads at stamp')" yes
-ok "…reading the same tracked file"      "$(has "$TICK_RENDER" '**tracked**')" yes
-ok "tick renders the board"              "$(has "$TICK_RENDER" 'build-board.sh --standalone')" yes
-ok "…to the path /loopd:init gitignores"   "$(has "$TICK_RENDER" '.loopd/.board-live/board.html')" yes
-# AND IT PASSES NO --out. The hardcoded one that stood here named the pre-3.0 root path
-# and overrode the resolver, so the tick rendered where nothing reads it.
-ok "…passing no --out, so the resolver decides" \
-  "$(has "$TICK_END" 'build-board.sh" --standalone 2>&1')|$(grep -c -- '--out' "$TICK_END" | tr -d ' ')" "yes|0"
-ok "…and never the pre-3.0 root literal" \
-  "$(grep -c -- '--out[= ]\.board-live' "$TICK_RENDER" | tr -d ' ')" 0
-# `--layout` was DELETED, not defaulted away (see build-board.sh's header): a tick that
-# still passed it would exit 2 and render nothing, so its absence is the assertion.
-# tests/artifact-board.test.sh makes the same claim repo-wide; this one keeps it beside
-# the step it is about, where a future edit to the tick would be reviewed.
-ok "…and passes no removed --layout flag" "$(has "$TICK_RENDER" '--layout')" no
-ok "tick reports the path, once"         "$(has "$TICK_RENDER" 'BOARD: rendered <path>')" yes
-ok "…and never claims the page is live"  "$(has "$TICK_RENDER" 'Say the path, never that it is live')" yes
+ok "step 8 names no board render, no BOARD: line, no page path" \
+  "$(grep -ciE 'build-board|BOARD:|board\.html|board-live' "$TICK_RENDER" | tr -d ' ')" 0
+ok "…and points a human at /pane"        "$(has "$TICK_RENDER" 'runs `/pane`')" yes
+ok "tick-end.sh renders no board: no call, no BOARD: line, no switch, no URL key" \
+  "$(has "$TICK_END" 'build-board'):$(has "$TICK_END" 'BOARD:'):$(has "$TICK_END" 'board_on'):$(has "$TICK_END" "$URL_KEY")" no:no:no:no
 ok "tick: a render is not a change"      "$(has "$TICK_RENDER" 'A render is not a state change')" yes
-# THE KEY IS BACK, AND ITS SHAPE IS WHAT IS ASSERTED NOW. This line used to demand the
-# tick never name it, because publishing had been deleted. `/<plugin>:board` reinstates
-# publishing PER MACHINE, so the tick may name the key — but only to ask WHICH LAYER
-# answers, because the tick still cannot publish: measured 2026-09-05 on Claude Code
-# 2.1.261, a headless `claude -p` session's tool inventory carries no artifact tool and a
-# tool search for one returns nothing. So "never names it" becomes "names it through the
-# resolver, acts on `local`, and is told in as many words not to try".
-ok "tick asks the resolver which layer holds the URL key" \
-  "$(has "$TICK_END" "resolve-config.sh\" --source $URL_KEY")" yes
-ok "…and prints the refresh line instead of publishing" \
-  "$(has "$TICK_RENDER" 'BOARD: run /'"${PN}:"'board publish to refresh the published page')" yes
-ok "…and is told not to attempt one"     "$(has "$TICK_RENDER" 'not attempt a publish')" yes
-# A `tracked` value is the deleted shape and the banner drops it; the two readers of this
-# key must agree, or one of them is publishing a promise the other silently breaks.
-ok "…and ignores a tracked value, as the banner does" "$(has "$TICK_END" '!= local ] || echo "BOARD: run')" yes
 # The retired renderer must not come back as the thing the tick runs.
 ok "tick names no retired renderer"      "$(has "$TICK" 'build-artifact-board')" no
 ok "launcher names no retired renderer"  "$(has "$LAUNCHER" 'build-artifact-board')" no

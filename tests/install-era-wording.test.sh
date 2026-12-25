@@ -330,7 +330,7 @@ ok "…and plugin/ carries none, counted as the criterion counts it" \
 # CAPABLE OF FAILING, both halves, against the same fixture tree property 3 built. A
 # document and a script, because the two halves read the tree by different routes.
 printf '\nRun `/pm-loop` when the queue has work.\n' >> "$FIX/docs/sharing.md"
-printf '\n# a /pm-loop tick renders it\n'            >> "$FIX/plugin/scripts/build-board.sh"
+printf '\n# a /pm-loop tick renders it\n'            >> "$FIX/plugin/scripts/write-snapshot.sh"
 ok "…a planted mention in a doc is caught" \
    "$(pm_hits "$FIX" | grep -c '^docs/sharing\.md' | tr -d ' ')" 1
 ok "…and a planted mention under plugin/ fails the criterion's own grep" \

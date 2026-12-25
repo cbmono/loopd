@@ -49,9 +49,7 @@ render() {
     echo "## write-snapshot"; SNAPSHOT_NOW=2026-09-28T00:00:00Z bash "$S/write-snapshot.sh" --quiet 2>&1; echo "rc=$?"
     cat "$AB_SNAPSHOT"
     echo "## build-awaiting"; bash "$S/build-awaiting.sh" --instance . 2>&1; echo "rc=$?"
-    grep -v '^Last refreshed:' "$AB_AWAITING"
-    echo "## build-board"; bash "$S/build-board.sh" --out "$TMP/board.html" . 2>&1; echo "rc=$?"
-    cat "$TMP/board.html" ) > "$TMP/$1.out" 2>&1
+    grep -v '^Last refreshed:' "$AB_AWAITING" ) > "$TMP/$1.out" 2>&1
 }
 
 project "";                  render absent
@@ -62,8 +60,8 @@ project "" paused;           render paused
 
 ok "the fixture carries the key (not a vacuous pass)" \
   "$(project 'timebox: 6w'; grep -c '^timebox: 6w$' "$INST/projects/exp/project.md")" 1
-ok "every surface rendered (absent run reached the board)" \
-  "$(grep -c '^## build-board$' "$TMP/absent.out")" 1
+ok "every surface rendered (absent run reached the queue)" \
+  "$(grep -c '^## build-awaiting$' "$TMP/absent.out")" 1
 ok "no surface emits the key" "$(grep -c '"timebox\|timebox:' "$TMP/weeks.out")" 0
 for v in weeks days empty; do
   ok "timebox ($v) renders byte-identically to absent" \

@@ -24,7 +24,6 @@
 0	tests/bg-brief-quoting.test.sh
 3	tests/blocked-recorded.test.sh
 3	tests/blocked-vs-own-tools.test.sh
-14	tests/board-simple.test.sh
 29	tests/brief-output-style.test.sh
 1	tests/browser-default-off-disclosure.test.sh
 42	tests/bundle-group.test.sh

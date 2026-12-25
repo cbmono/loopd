@@ -11,7 +11,7 @@ any checkout. Its seed docs (`SCHEMA.md`, `CONVENTIONS.md`, `agents/index.md`, t
 were **copied once and are yours**. The slash commands come from the same **plugin**
 (`/loopd:dispatch`, `/loopd:new-project`,
 `/loopd:close-project`, `/loopd:whats-up`,
-`/loopd:answer`, `/loopd:board`,
+`/loopd:answer`,
 `/loopd:fanout`) and are
 installed per machine, not per instance. This repo tracks only its own
 **content**: `projects/`, `knowledge/`, the tick ledger (`.loopd/log/<YYYY-MM>.md`, or a

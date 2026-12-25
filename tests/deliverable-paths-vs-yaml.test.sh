@@ -13,15 +13,15 @@
 # pass, a shape that the harness ITSELF was asserting backwards.
 #
 # So this is the assertion that could not be written as prose: FOR EACH SHAPE, WHAT THE
-# BOARD RENDERS EQUALS WHAT A REAL PARSER READS, FILTERED THROUGH THE RENDERER'S OWN
-# PREDICATE. Both sides run for real —
-#   · the "board" side is the shipped write-snapshot.sh and build-board.sh, run
-#     end-to-end over a fixture instance, read back off the rendered page's `data-copy`
-#     attributes. Nothing is re-implemented, so nothing can drift from what ships;
-#   · the "parser" side is PyYAML or Ruby's Psych over the same project.md, filtered
-#     through DELIV_SEG / DELIV_PATH / bundle_deliverable() EXTRACTED VERBATIM from
-#     build-board.sh at runtime (see extract_predicate below) — again, not copied here,
-#     because a copied predicate is a second implementation that goes stale silently.
+# WRITER PUTS IN SNAPSHOT.json EQUALS WHAT A REAL PARSER READS, BOTH FILTERED THROUGH ONE
+# SHAPE PREDICATE. Both sides run for real —
+#   · the "writer" side is the shipped write-snapshot.sh, run end-to-end over a fixture
+#     instance, read back from SNAPSHOT.json's `deliverable_paths`;
+#   · the "parser" side is PyYAML or Ruby's Psych over the same project.md.
+# The predicate is DELIV_SEG / DELIV_PATH / bundle_deliverable() as the board page
+# shipped them until that page was deleted (remove-web-board/task-004): it was extracted
+# from the renderer at runtime while one existed, and is held here verbatim now that none
+# does, so the verdicts this file pinned against the page carry over unchanged.
 #
 # IT SKIPS, IT NEVER FALSELY FAILS. A machine with neither PyYAML nor Psych has no
 # oracle, and an oracle-less run must not turn red — that would make a missing optional
@@ -29,10 +29,10 @@
 # THE SAME HOLDS PER SHAPE, and it did not until this was written: the two oracles
 # disagree about `flow-comment-tab`, so the file read 56/0 on CI (Psych) and 54/2 on a
 # machine with PyYAML, at one commit. An oracle is now chosen by conformance and a shape
-# it cannot read is SKIPped, so the verdict is the board's and never the machine's.
+# it cannot read is SKIPped, so the verdict is the writer's and never the machine's.
 #
 # THREE CLASSES OF SHAPE, and the third is the honest part:
-#   agree   the parser has an answer and the board must match it exactly, in order.
+#   agree   the parser has an answer and the writer must match it exactly, in order.
 #   gap     a KNOWN, pre-existing disagreement (see GAPS below). Asserted only in
 #           aggregate, via AGREE_FLOOR: a gap that gets FIXED must not turn this file
 #           red — that would be a test that fails on an improvement — but a NEW gap
@@ -52,7 +52,6 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 
 TPL="$(cd "$HERE/.." && pwd)"
 WRITER="$TPL/plugin/scripts/write-snapshot.sh"
-BOARD="$TPL/plugin/scripts/build-board.sh"
 
 pass=0; fail=0; skip=0
 assert()  { if [[ "$2" == 0 ]]; then printf '  PASS  %s\n' "$1"; pass=$((pass+1));
@@ -61,11 +60,11 @@ skipped() { printf '  SKIP  %s\n' "$1"; skip=$((skip+1)); }
 eq()      { [[ "$1" == "$2" ]] && echo 0 || echo 1; }
 summary() { echo; echo "pass=$pass fail=$fail skip=$skip"; [[ "$fail" == 0 ]] || exit 1; exit 0; }
 
-for f in "$WRITER" "$BOARD"; do
+for f in "$WRITER"; do
   [[ -f "$f" ]] || { echo "deliverable-paths-vs-yaml: missing $f" >&2; exit 2; }
 done
 command -v python3 >/dev/null 2>&1 || {
-  echo "deliverable-paths-vs-yaml: needs python3 (build-board.sh does too)." >&2; exit 2; }
+  echo "deliverable-paths-vs-yaml: needs python3 to read SNAPSHOT.json." >&2; exit 2; }
 
 # ---------------------------------------------------------------------- fixtures
 # Two steps, never one — see tests/harness-temp-safety.test.sh for what the
@@ -128,7 +127,7 @@ if [[ "${#CANDIDATES[@]}" == 0 ]]; then
   summary
 fi
 
-# The probe asserts the SPEC, not the board: `[ /a.md ]<TAB># c` is legal YAML 1.2 and
+# The probe asserts the SPEC, not the writer: `[ /a.md ]<TAB># c` is legal YAML 1.2 and
 # reads as one entry. A parser that refuses it is tab-blind and is used only if it is the
 # only one here.
 printf -- '---\ndeliverable_paths: [ /a.md ]\t# a tab is s-white, so this is a comment\n---\n' > "$TMP/probe.md"
@@ -140,21 +139,53 @@ if [[ -z "$ORACLE" ]]; then ORACLE="${CANDIDATES[0]}"; ORACLE_TAB_BLIND=1; fi
 
 yaml_read() { yaml_read_with "$ORACLE" "$1"; }
 
-# --------------------------------------------------- the renderer's own predicate
-# Lifted out of build-board.sh at runtime, never transcribed. Both extractions are
-# checked for the names they must contain before anything runs on them: an extraction
-# that silently returns nothing would make every comparison below pass against an empty
-# filter, which is the vacuous-green failure this PR has already shipped once.
-extract_predicate() {
-  awk '/^DELIV_SEG = /{f=1} f{print} f && /^$/{exit}' "$BOARD"
-  awk '/^def bundle_deliverable\(/{f=1} f && /^def [a-z_]+\(/ && !/^def bundle_deliverable\(/{exit} f{print}' "$BOARD"
-}
-PREDICATE="$(extract_predicate)"
-assert "the renderer's predicate was extracted, not transcribed" \
-  "$( { [[ "$PREDICATE" == *"DELIV_SEG = "* ]] && [[ "$PREDICATE" == *"DELIV_PATH = re.compile("* ]] \
-       && [[ "$PREDICATE" == *"def bundle_deliverable("* ]] && [[ "$PREDICATE" == *"fullmatch"* ]]; } \
-     && echo 0 || echo 1 )"
+# --------------------------------------------------- the shape predicate
+# The deleted board page's own, verbatim (see the header). Asserted to drop an
+# out-of-bundle path and keep a well-formed one before anything runs on it: a predicate
+# that kept or dropped everything would make every comparison below pass vacuously.
+PREDICATE="$(cat <<'PREDICATE_PY'
+DELIV_SEG = r"\w[\w.+-]*"
+DELIV_PATH = re.compile(
+    r"/projects/(%s)/deliverables/%s(?:/%s)*" % (DELIV_SEG, DELIV_SEG, DELIV_SEG))
+# The same segment shape, on its own, for the one place a slug is joined to a real
+# filesystem path (project_created). Stated as a reuse rather than a second literal:
+# two spellings of "what a slug may be" is two things to drift.
+SLUG_SEG = re.compile(DELIV_SEG)
+REPO_NWO = re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+")
+# A date, and only a date. `timestamp:` is an ISO 8601 stamp, and anything after the
+# day — the time, a `Z`, a trailing YAML comment, a second value somebody hand-edited
+# in — is not rendered and cannot be. See project_created().
+ISO_DAY = re.compile(r"\d{4}-\d{2}-\d{2}")
 
+def bundle_deliverable(path, slug):
+    """The path itself when it is a whole, well-formed deliverable path belonging to
+    THIS project — otherwise None, and the entry is dropped from the panel AND from the
+    count with it, never dropped from one while the other still reports it.
+
+    NESTED paths (a research project shipping an exported site, e.g.
+    `deliverables/site/index.html`) are deliberately allowed: they are still inside this
+    project's own deliverables directory, which is the guarantee this guard keeps.
+
+    Why the renderer re-checks at all, when closeout verified each path on disk before
+    stamping it (close-project-folder.sh): the same rule href() applies to a PR URL's
+    scheme. A writer having restricted what it collects is never a reason for the reader
+    to trust it — a human can hand-edit project.md, and SNAPSHOT.json is a file on disk
+    this renderer reads back without knowing who wrote it.
+    """
+    value = str(path or "")
+    probe = "".join(c for c in value if unicodedata.category(c)[0] != "M")
+    # THE SHAPE IS TESTED ON `probe`, SO THE SLUG IS PINNED ON `value`. Stripping marks
+    # from the whole string also strips them from the slug, and `m.group(1) == slug`
+    # would then read `/projects/p̈/deliverables/x.md` as project `p`'s own deliverable —
+    # a button pointing at a NEIGHBOURING project's directory. Comparing the original
+    # prefix closes that, and the slug is still checked as one well-formed segment by
+    # the fullmatch above (which is what rejects a `..` or a `a/b` slug), so this is an
+    # identity check on top of the shape check, not a return to trusting a prefix.
+    if not DELIV_PATH.fullmatch(probe):
+        return None
+    return value if value.startswith("/projects/%s/deliverables/" % slug) else None
+PREDICATE_PY
+)"
 renderable() { # <json array> <slug> -> one path per line, in order
   PRED="$PREDICATE" python3 - "$1" "$2" <<'PY'
 import sys, json, os, re, unicodedata
@@ -166,6 +197,9 @@ for e in json.loads(sys.argv[1]):
 PY
 }
 
+assert "the predicate keeps a well-formed path and drops an out-of-bundle one" \
+  "$(eq "$(renderable '["/Users/SENTINEL/x.md", "/projects/p/deliverables/a.md", "/projects/q/deliverables/b.md"]' p)" "/projects/p/deliverables/a.md")"
+
 INST="$TMP/_ai-bridge-fixture"
 mkdir -p "$INST" "$INST/$AB_DIR"
 : > "$INST/$AB_SCHEMA"
@@ -176,7 +210,7 @@ CFG
 
 # name | class | expected | the deliverable_paths YAML, `\n` for a newline.
 # The third field means one thing per class: for `noyaml` it is the documented fallback
-# the board must render; for `gap` it is the entry that gap is KNOWN to FABRICATE, and
+# the writer must carry; for `gap` it is the entry that gap is KNOWN to FABRICATE, and
 # empty means it fabricates nothing. Empty for `agree`, which is pinned exactly.
 # `SLUG` is replaced by the shape's own slug, so every shape addresses its own project
 # and a value that renders can only have come from the shape that wrote it.
@@ -306,16 +340,12 @@ assert "the writer exits 0 over every shape at once" "$(eq "$W_RC" 0)"
 # bytes. Silence here is part of the contract, not cosmetic.
 assert "…and writes nothing to stderr"              "$(eq "$W_ERR" "")"
 
-PAGE="$TMP/board.html"
-B_RC=0
-B_ERR="$( cd "$TMP" && bash "$BOARD" --out "$PAGE" "$INST" 2>&1 )" || B_RC=$?
-assert "the board renders every shape without erroring" "$(eq "$B_RC" 0)"
-
-rendered_for() { # <slug> -> the data-copy values under that project, in page order
-  grep -o 'data-copy="[^"]*"' "$PAGE" \
-    | sed -e 's/^data-copy="//' -e 's/"$//' \
-    | grep -F "/projects/$1/deliverables/" || true
+rendered_for() { # <slug> -> the snapshot's deliverable_paths for that project, through the predicate
+  renderable "$(python3 -c 'import json,sys
+d = json.load(open(sys.argv[1]))
+print(json.dumps(next((p.get("deliverable_paths") or [] for p in d["projects"] if p["slug"] == sys.argv[2]), [])))' "$INST/$AB_SNAPSHOT" "$1")" "$1"
 }
+ALLGOT=""
 
 agreed=0; disagreed=""; unmeasurable=0; unreadable=""
 for s in "${SHAPES[@]}"; do
@@ -323,7 +353,8 @@ for s in "${SHAPES[@]}"; do
   klass="${rest%%|*}"; rest="${rest#*|}"
   expected="${rest%%|*}"
   slug="$(slug_of "$name")"
-  got="$(rendered_for "$slug")"
+  got="$(rendered_for "$slug")"; ALLGOT="$ALLGOT$got
+"
   raw="$(yaml_read "$INST/projects/$slug/project.md")"
 
   if [[ "$klass" == "noyaml" ]]; then
@@ -332,7 +363,7 @@ for s in "${SHAPES[@]}"; do
     continue
   fi
 
-  # The oracle refusing a shape that IS valid YAML says nothing about the board, and
+  # The oracle refusing a shape that IS valid YAML says nothing about the writer, and
   # feeding `UNPARSEABLE` to renderable() made it say the opposite: json.loads died, the
   # parser side came back empty, and the shape read as a disagreement.
   if [[ "$raw" == "UNPARSEABLE" ]]; then
@@ -352,7 +383,7 @@ for s in "${SHAPES[@]}"; do
       if [[ "$want" == "$got" ]]; then
         printf '  NOTE  %s: known gap now AGREES — remove it from GAPS and raise AGREE_FLOOR\n' "$name"
       else
-        printf '  NOTE  %s: known gap (parser %s | board %s)\n' \
+        printf '  NOTE  %s: known gap (parser %s | writer %s)\n' \
           "$name" "$(printf '%s' "$want" | tr '\n' ' ')" "$(printf '%s' "$got" | tr '\n' ' ')"
       fi
       # A gap is allowed to DROP an entry the parser returns. What it renders that the
@@ -374,8 +405,8 @@ for s in "${SHAPES[@]}"; do
       assert "$name: the gap fabricates exactly what its row declares, and no more" \
         "$(eq "$extra" "$declared")"
       ;;
-    *) assert "$name: the board renders exactly what the parser reads" \
-         "$( [[ "$want" == "$got" ]] && echo 0 || { printf '        parser: %s\n        board:  %s\n' \
+    *) assert "$name: the writer carries exactly what the parser reads" \
+         "$( [[ "$want" == "$got" ]] && echo 0 || { printf '        parser: %s\n        writer: %s\n' \
               "$(printf '%s' "$want" | tr '\n' ' ')" "$(printf '%s' "$got" | tr '\n' ' ')" >&2; echo 1; } )" ;;
   esac
 done
@@ -397,10 +428,10 @@ assert "$label" "$( [[ "$agreed" -ge "$floor" ]] && echo 0 || echo 1 )"
 # The property that survives every gap: whatever the hand parser makes of a shape, no
 # value it renders may carry an out-of-bundle path. The sentinel is planted in six
 # shapes above and in no legitimate one, so a hit names its own source.
-echo "== and no shape, gap or not, puts the sentinel on the page =="
-assert "no rendered data-copy value contains the sentinel path" \
-  "$( grep -qF 'SENTINEL-HOME' <<<"$(grep -o 'data-copy="[^"]*"' "$PAGE")" && echo 1 || echo 0 )"
+echo "== and no shape, gap or not, passes the sentinel through the predicate =="
+assert "no kept value contains the sentinel path" \
+  "$( grep -qF 'SENTINEL-HOME' <<<"$ALLGOT" && echo 1 || echo 0 )"
 assert "…and none contains a bare /Users/ either" \
-  "$( grep -qF '/Users/' <<<"$(grep -o 'data-copy="[^"]*"' "$PAGE")" && echo 1 || echo 0 )"
+  "$( grep -qF '/Users/' <<<"$ALLGOT" && echo 1 || echo 0 )"
 
 summary

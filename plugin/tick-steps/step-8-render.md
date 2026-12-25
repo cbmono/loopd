@@ -1,4 +1,4 @@
-# Step 8 (render half) — the queue, the snapshot and the board
+# Step 8 (render half) — the queue, the snapshot and the metrics
 
 **Loaded on demand.** The core prompt reads this file on a full tick when `.loopd/AWAITING.md`
 or `.loopd/SNAPSHOT.json` exists — the two artifacts this half writes. The
@@ -34,7 +34,7 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
 
    The script owns the structure — the heading and its count, the `* ` marker, the glyph,
    the verb, the link and the ` · ` separator — and reads the task documents, never
-   `SNAPSHOT.json` (absent on a boardless instance). It derives every row it can see on
+   `SNAPSHOT.json` (absent where the snapshot is off). It derives every row it can see on
    disk (`prom`, `answer`/`grant`, `unblock`, `close`, and `continue` — the continue
    checkpoint, whose sentence is the script's because it carries the human's answer line;
    `SCHEMA.md` → "The continue checkpoint") and **classifies `grant` against
@@ -93,7 +93,7 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
    one drops that row. Exit 3 means a task document it could not read or parse: the page is
    left as it was, and its `build-awaiting:` line goes in the tick report verbatim.
 
-   **The snapshot, the metrics and the board come from the same call, and nothing else.**
+   **The snapshot and the metrics come from the same call, and nothing else.**
    `tick-end.sh render` runs, after the queue and in this order, at the very end of the tick:
 
    - `${CLAUDE_PLUGIN_ROOT}/scripts/write-snapshot.sh --quiet` — the script, never
@@ -105,35 +105,13 @@ commit-and-sync half of step 8 is in the core and runs every tick, before this o
      not yet cached as merged or closed (at most 20 a run); offline, it keeps the previous `gh`
      figures marked stale and exits 0. A non-zero exit prints one `metrics: exit <n> — …` line,
      which goes in the tick report; it never stops the tick.
-   - The board, which publishes nothing (that path is deleted — `docs/pm-design.md#step-8`).
-     It reads the board switch, `lib/board-switch.sh`, the one the installer reads at stamp
-     time: `SNAPSHOT.json` present and no leftover `board: false` in the **tracked** config
-     (not per-machine overridable). Off ⇒ it skips the rest of this step in silence; on ⇒
-     `${CLAUDE_PLUGIN_ROOT}/scripts/build-board.sh --standalone`, from the bundle root, with
-     no `--out`: the renderer resolves `AB_BOARD_DIR` itself — today
-     `.loopd/.board-live/board.html`, the path `/loopd:init`
-     gitignores. No readable snapshot ⇒ nothing is written and no
-     line is printed. Otherwise it prints `BOARD: rendered <path>`, the **absolute** path, and
-     where `resolve-config.sh --source boardArtifactUrl` names a `local` value (the page this
-     clone published; `tracked` is the deleted, account-scoped shape the SessionStart banner
-     ignores too) one more: `BOARD: run /loopd:board publish to refresh the published page`.
 
-   Nothing it renders is staged or committed — no tracked `/board.html` either. **Report every line it printed, unchanged, and end your report with its
-   `BOARD:` lines.** An instance that has never published gets no publish line, which is why
-   the absent case is silence rather than an invitation.
+   Nothing it writes is staged or committed. **Report every line it printed, unchanged.**
 
-   **You cannot publish the board yourself, and that is measured rather than assumed.** On
-   Claude Code 2.1.261 a headless `claude -p` session's tool inventory carries no artifact
-   tool, and a tool search for one returns nothing — so a tick that tried would fail. The
-   publish line is the whole of what the tick can do about it. Do not attempt a publish, and
-   do not treat the absence as an error.
-
-   **Say the path, never that it is live.** A rendered file is only as fresh as the
-   tick that wrote it; the masthead timestamp says how stale. A human who wants a live
-   view runs `/pane`.
+   **A human who wants a live view runs `/pane`**, which reads the snapshot this step wrote.
 
    **A render is not a state change.** A tick whose only act was refreshing the
-   snapshot and the live page still reports `noop: true` (`/loopd:dispatch` step 3).
+   snapshot still reports `noop: true` (`/loopd:dispatch` step 3).
    Nothing in this step stages, commits or pushes anything.
 
 <!-- end of step 8 -->

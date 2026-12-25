@@ -750,8 +750,6 @@ assert "the kb: closeout commit names projects/CLOSED.md among the shared files"
 assert "SCHEMA.md says a retained project keeps its folder and gets a stanza" \
   "$(yes_if grep -qF 'A retained project keeps its folder and gets a stanza too' "$SCH")"
 assert "…and that pinned: is HEAD when closeout ran"    "$(yes_if grep -qF 'is HEAD when closeout ran, i.e. the parent of the closing commit' "$SCH")"
-assert "the board's Closed footer says a retained one keeps its folder" \
-  "$(yes_if grep -qF "a retained one \"" "$TPL/plugin/scripts/build-board.sh")"
 assert "…and that non-terminal tasks become cancelled"  "$(yes_if grep -q 'not terminal at closeout becomes .cancelled' "$SCH")"
 # The enum itself, at its enforcement point. A "closed-unfinished" sibling status would
 # show up here first, and the criterion this pins is that none was introduced.

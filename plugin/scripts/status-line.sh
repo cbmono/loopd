@@ -84,7 +84,7 @@ UNKNOWN='?'
 
 # Every number comes from counts.sh, which also writes them to AB_COUNTS for the pane. Not
 # SNAPSHOT.json: its absence is the BOARD's off switch, and no redraw writes it — a tick,
-# /loopd:board, the in-session writers and refresh-state.sh do (the last started below).
+# the in-session writers and refresh-state.sh do (the last started below).
 # shellcheck source=counts.sh
 . "$(dirname "${BASH_SOURCE[0]:-$0}")/counts.sh" || exit 0
 ab_counts "$root"
