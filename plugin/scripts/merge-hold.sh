@@ -4,7 +4,6 @@
 #
 #   merge-hold.sh check <task-doc> --head <sha> [--instance DIR] [--record --repo O/R --pr N]
 #                       -> clear · role session live · hand-off open · late concern <why> · session unknown
-#                          (a hand-off whose every `filed job` only merges a `pr:` PR holds nothing)
 #   merge-hold.sh verify --bundle DIR --repo O/R --pr N --head SHA   (merge-permit.sh)
 #   merge-hold.sh marks <bundle>   -> `<task> <mark>` per task (agent-sessions.sh save)
 #   merge-hold.sh concern <task-doc> -> clear · open Q<n> · owed Q<n> · unrun (step-2-refine-drafts.md)
@@ -67,7 +66,7 @@ session_of() { # <task> -> clear | live | unknown
 }
 
 REF='(pr )?(https://[^/[:space:]]+/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/pull/[0-9]+|([A-Za-z0-9_.-]+/)?[A-Za-z0-9_.-]+#[0-9]+|#[0-9]+)'
-MERGE_JOB="^[[:space:]]*(review and )?merge $REF((,| and|, and| &) $REF)*\.?[[:space:]]*\$"
+MERGE_JOB="^[[:space:]]*merge $REF((,| and|, and| &) $REF)*\.?[[:space:]]*\$"
 
 merge_only() { # <task> <hand-off id> — 0 when every `filed job` line only asks to merge a PR the task's `pr:` lists
   local own jobs j r o n

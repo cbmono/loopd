@@ -86,23 +86,35 @@ flag off; copy
 ok "core.criteria-owners off, slice 2 with no PR: in-review, no second entry" \
    "$out|$rc|$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -c 'do: slice')" "in-review|0|1"
 answer; copy
-ok "Q1 answered done while slice 2 still has no PR: ready, so the slice dispatches" "$out|$rc" "ready|0"
-ok "…with one slices to build Notes line, and no new entry" \
-   "$(grep -cE '· slices to build · 2 · Q1$' "$P/task-034-route-table.md")|$(openq 'do: slice')" "1|0"
-copy
-ok "back in-review with slice 2 still unbuilt: Q1 is spent, a new entry, Q2" \
-   "$out|$(openq '^Q2: do: slice 2 of task-034 has no PR')" "in-review|1"
-answer Q2 build; bash "$S/fold-answers.sh" "$P/task-034-route-table.md" >/dev/null 2>&1; copy
-ok "Q2 answered build and folded into answered_questions: ready" \
-   "$out|$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" answered_questions | grep -c 'Q2: do: slice 2.* --- build$')" "ready|1"
-sliced "$URL/1 · slice 1"; copy; answer Q1 'not yet'; copy
-ok "an answer other than build or done: no ready, a new entry" "$out|$(openq '^Q2: do: slice 2')" "in-review|1"
-sliced "$URL/1 · slice 1"; copy; answer
-sed -i.bak 's/^  - "2 · 2"$//; s/^  - "1 · 1"$/  - "1 · 1, 2"/' "$P/task-034-route-table.md"; copy
-ok "slice 2 dropped from pr_criteria:, then answered done: closes as today" "$out|$rc" "done|0"
-pr 2 OPEN $'Slice 2.\n'; sliced "$URL/1 · slice 1"; copy; answer
-sliced "$URL/1 · slice 1" "$URL/2 · slice 2"; copy
-ok "every slice PR recorded, an answered done entry: in-review, never ready" "$out|$(grep -c 'slice 2 has no merged PR' "$TMP/err")" "in-review|1"
+ok "Q1 answered done while slice 2 still has no PR: a new entry, Q2" \
+   "$out|$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -vF ' --- ' | grep -c '^Q2: do: slice 2 of task-034 has no PR')" "in-review|1"
+ok "…the entry names the answer command that sets ready" \
+   "$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -c '^Q1: do: slice 2 of task-034 has no PR.*; run /[a-z-]*:answer projects/p/tasks/task-034-route-table.md Q1 build to set status: ready')" 1
+answer Q2 build; copy
+ok "a tick-folded build on Q2: still in-review, Q3 re-filed carrying the command" "$out|$(openq '^Q3: do: slice 2 .*:answer projects/p/tasks/task-034-route-table.md Q3 build')" "in-review|1"
+T34="$P/task-034-route-table.md"; st() { sed -n 's/^status: //p' "$T34"; }
+fresh() { sliced "$@"; git -C "$B" add -A && git -C "$B" commit -qm fx; copy; git -C "$B" add -A && git -C "$B" commit -qm fx; }
+ans() { bash "$S/answer.sh" --instance "$B" "$T34" Q1 "$1" > "$TMP/aout" 2>&1; }
+for a in done build; do
+  fresh "$URL/1 · slice 1"; ans "$a"
+  ok "answer.sh Q1 $a: status ready and a slices to build line" "$(st)|$(grep -cE "by .*: slices to build · 2 · Q1 — $a\$" "$T34")" "ready|1"
+  ok "…committed as the human in the answer's own commit, the task doc clean" "$(git -C "$B" log -1 --format='%an: %s')|$(git -C "$B" status --porcelain -- "$T34" | grep -c .)" "Example Human: docs: answer Q1 on task-034-route-table|0"
+done
+fresh "$URL/1 · slice 1"; printf '%s\tQ1\tbuild\n' "$T34" > "$TMP/batch.tsv"
+bash "$S/answer.sh" --instance "$B" --no-publish --batch-file "$TMP/batch.tsv" > "$TMP/aout" 2>&1
+ok "reply.sh's call (--batch-file --no-publish) build: status ready" "$(st)|$(grep -c 'slices to build · 2 · Q1' "$T34")" "ready|1"
+git -C "$B" checkout -q -- "$T34"
+fresh "$URL/1 · slice 1"; bash "$REPO/plugin/scripts/tick-lock.sh" acquire --instance "$B" >/dev/null 2>&1; ans build
+ok "under a tick lock (the queued route): recorded, still in-review, said so" "$(st)|$(grep -c 'a tick holds its lock' "$TMP/aout")" "in-review|1"
+bash "$REPO/plugin/scripts/tick-lock.sh" release --instance "$B" >/dev/null 2>&1; rm -f "$B/.loopd/.tick-lock"
+fresh "$URL/1 · slice 1"; sed -i.bak 's/^  - "2 · 2"$//; s/^  - "1 · 1"$/  - "1 · 1, 2"/' "$T34"; rm -f "$T34.bak"
+git -C "$B" add -A && git -C "$B" commit -qm fx; ans done
+ok "slice 2 dropped from pr_criteria:, then answered done: no ready" "$(st)" in-review
+copy; ok "…and the close runs as today" "$out|$rc" "done|0"
+pr 2 OPEN $'Slice 2.\n'; fresh "$URL/1 · slice 1"; sliced "$URL/1 · slice 1" "$URL/2 · slice 2"
+sed -i.bak "s|^open_questions: \[\]|open_questions:\n  - \"Q1: do: slice 2 of task-034 has no PR, and no tick dispatches an in-review task\"|" "$T34"; rm -f "$T34.bak"
+git -C "$B" add -A && git -C "$B" commit -qm fx; ans build
+ok "every slice PR recorded, then answered build: never ready" "$(st)|$(grep -c 'answered Q1' "$TMP/aout")" "in-review|1"
 pr 2 OPEN $'Slice 2.\n'; sliced "$URL/1 · slice 1" "$URL/2 · slice 2"; copy
 ok "slice 2's PR open: in-review" "$out|$(grep -c 'slice 2 has no merged PR' "$TMP/err")" "in-review|1"
 sliced "$URL/1 · slice 1" "$URL/3 · slice 2"; copy

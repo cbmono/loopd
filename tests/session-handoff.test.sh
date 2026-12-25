@@ -900,11 +900,12 @@ both() { # -> check's answer|verify's answer, the read merge-permit.sh step 5 ma
   c="$(bash "$MH" check "$MT" --head "$MHEAD" --instance "$MO" --record --repo example-user-007/widget --pr 12 2>&1)"
   v="$(bash "$MH" verify --bundle "$MO" --repo example-user-007/widget --pr 12 --head "$MHEAD" 2>&1)" && v=permit
   printf '%s|%s' "$c" "$v"; }
-for j in 'merge example-user-007/widget#12' 'Review and merge #12' 'merge PR #12 and #13' "merge $MU/12." 'merge widget#13'; do
+for j in 'merge example-user-007/widget#12' 'Merge #12' 'merge PR #12 and #13' "merge $MU/12." 'merge widget#13'; do
   mo "$j"; ok "merge-only job '$j': clear, and merge-permit's read permits" "$(both)" "clear|permit"
 done
-mo 'merge #12' 'Review and merge PR #13'; ok "two merge-only jobs: clear" "$(both)" "clear|permit"
+mo 'merge #12' 'merge PR #13'; ok "two merge-only jobs: clear" "$(both)" "clear|permit"
 mo 'merge #12' 'rotate the staging token'; ok "a merge job beside another job: held, in both reads" "$(both)" "hand-off open|merge held at $MHEAD: hand-off (merge-hold.sh)"
+mo 'Review and merge #12'; ok "review and merge (D67): held, in both reads" "$(both)" "hand-off open|merge held at $MHEAD: hand-off (merge-hold.sh)"
 mo 'answer Q1 then merge #12'; ok "answer then merge: held" "$(both)" "hand-off open|merge held at $MHEAD: hand-off (merge-hold.sh)"
 mo 'merge #14'; ok "a merge-only job naming a PR not in pr:: held, in both reads" "$(both)" "hand-off open|merge held at $MHEAD: hand-off (merge-hold.sh)"
 mo 'merge other/widget#12'; ok "…or the right number in another repo: held" "$(both)" "hand-off open|merge held at $MHEAD: hand-off (merge-hold.sh)"
