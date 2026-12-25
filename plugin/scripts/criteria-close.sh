@@ -110,8 +110,8 @@ if [ "$sliced" -ne 3 ]; then
       grep -qxF "${m##* · }:" <<<"$oq" && { m="${m#· slices without a PR · }"; printf '%s ' "${m% · Q*}"; }; done)"
     new=""; for id in $nopr; do case "$filed" in *" $id "*) ;; *) new=yes ;; esac; done
     [ -n "$new" ] || hold "slice $nopr has no PR; its do entry is filed"
-    q="$(next_q)"; rel="projects/$slug/tasks/$(basename "$TASK")"
-    file_do "$q" "$q: do: slice $nopr of $pid has no PR, and no tick dispatches an in-review task; run /${PLUGIN_NAME:-loopd}:answer $rel $q build to set status: ready, or drop it from pr_criteria: and answer done" \
+    q="$(next_q)"; rel="projects/$slug/tasks/$(basename "$TASK")"; cmd="answer.sh"; [ -z "${PLUGIN_NAME:-}" ] || cmd="/$PLUGIN_NAME:answer"
+    file_do "$q" "$q: do: slice $nopr of $pid has no PR, and no tick dispatches an in-review task; run $cmd $rel $q build to set status: ready, or drop it from pr_criteria: and answer done" \
       "Slice $nopr of \`pr_criteria:\` has no PR in \`pr:\`, while every recorded PR has merged." \
       "The task stays in-review until every slice has a merged PR, and step 3 dispatches only ready tasks." \
       "slices without a PR · $nopr" || { echo "criteria-close: the do entry for slice $nopr could not be written" >&2; echo in-review; exit 2; }

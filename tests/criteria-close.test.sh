@@ -89,9 +89,9 @@ answer; copy
 ok "Q1 answered done while slice 2 still has no PR: a new entry, Q2" \
    "$out|$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -vF ' --- ' | grep -c '^Q2: do: slice 2 of task-034 has no PR')" "in-review|1"
 ok "…the entry names the answer command that sets ready" \
-   "$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -c '^Q1: do: slice 2 of task-034 has no PR.*; run /[a-z-]*:answer projects/p/tasks/task-034-route-table.md Q1 build to set status: ready')" 1
+   "$(bash "$S/fold-answers.sh" --list "$P/task-034-route-table.md" open_questions | grep -cE '^Q1: do: slice 2 of task-034 has no PR.*; run (/[a-z-]+:answer|answer\.sh) projects/p/tasks/task-034-route-table.md Q1 build to set status: ready')" 1
 answer Q2 build; copy
-ok "a tick-folded build on Q2: still in-review, Q3 re-filed carrying the command" "$out|$(openq '^Q3: do: slice 2 .*:answer projects/p/tasks/task-034-route-table.md Q3 build')" "in-review|1"
+ok "a tick-folded build on Q2: still in-review, Q3 re-filed carrying the command" "$out|$(openq '^Q3: do: slice 2 .*answer[.a-z]* projects/p/tasks/task-034-route-table.md Q3 build')" "in-review|1"
 T34="$P/task-034-route-table.md"; st() { sed -n 's/^status: //p' "$T34"; }
 fresh() { sliced "$@"; git -C "$B" add -A && git -C "$B" commit -qm fx; copy; git -C "$B" add -A && git -C "$B" commit -qm fx; }
 ans() { bash "$S/answer.sh" --instance "$B" "$T34" Q1 "$1" > "$TMP/aout" 2>&1; }
