@@ -104,8 +104,9 @@ fresh "$URL/1 · slice 1"; printf '%s\tQ1\tbuild\n' "$T34" > "$TMP/batch.tsv"
 bash "$S/answer.sh" --instance "$B" --no-publish --batch-file "$TMP/batch.tsv" > "$TMP/aout" 2>&1
 ok "reply.sh's call (--batch-file --no-publish) build: status ready" "$(st)|$(grep -c 'slices to build · 2 · Q1' "$T34")" "ready|1"
 git -C "$B" checkout -q -- "$T34"
-fresh "$URL/1 · slice 1"; bash "$REPO/plugin/scripts/tick-lock.sh" acquire --instance "$B" >/dev/null 2>&1; ans build
-ok "under a tick lock (the queued route): recorded, still in-review, said so" "$(st)|$(grep -c 'a tick holds its lock' "$TMP/aout")" "in-review|1"
+fresh "$URL/1 · slice 1"; bash "$REPO/plugin/scripts/tick-lock.sh" acquire --instance "$B" >/dev/null 2>&1
+bash "$S/answer.sh" "$T34" Q1 build > "$TMP/aout" 2>&1
+ok "under a tick lock (the queued route), no --instance: recorded, still in-review, said so" "$(st)|$(grep -c 'a tick holds its lock' "$TMP/aout")" "in-review|1"
 bash "$REPO/plugin/scripts/tick-lock.sh" release --instance "$B" >/dev/null 2>&1; rm -f "$B/.loopd/.tick-lock"
 fresh "$URL/1 · slice 1"; sed -i.bak 's/^  - "2 · 2"$//; s/^  - "1 · 1"$/  - "1 · 1, 2"/' "$T34"; rm -f "$T34.bak"
 git -C "$B" add -A && git -C "$B" commit -qm fx; ans done

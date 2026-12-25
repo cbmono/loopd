@@ -174,7 +174,11 @@ slice_build() {
   [[ "$a" =~ ^(build|done)([^a-z]|$) ]] || return 0
   st="$(awk 'NR==1{if($0!="---")exit;next} $0=="---"{exit} /^status:/{sub(/^status:[ \t]*/,"");gsub(/["\047 \t\r]/,"");print;exit}' "$1")"
   [ "$st" = in-review ] || return 0
-  b="$inst"; [ "$inst_set" -eq 1 ] || b="$(cd "$(dirname "$1")/../../.." && pwd -P)"
+  b="$inst"
+  if [ "$inst_set" -eq 0 ]; then
+    b="$(cd "$(dirname "$1")" && pwd -P)"
+    while [ "$b" != / ] && [ ! -f "$b/instance.config.json" ]; do b="$(dirname "$b")"; done
+  fi
   tick_running "$b"; [ $? -eq 0 ] || { echo "a tick holds its lock, so $(basename "$1" .md) stays in-review; the next tick asks again with the command"; return 0; }
   sl="$(bash "$HERE/slice-map.sh" slices "$1" 2>/dev/null)" || return 0
   for id in $ids; do
