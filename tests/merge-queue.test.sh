@@ -16,7 +16,7 @@ ok() { if [ "$2" = "$3" ]; then printf '  PASS  %-66s (%s)\n' "$1" "$2"; pass=$(
        else printf '  FAIL  %-66s got %s, want %s\n' "$1" "$2" "$3"; fail=$((fail+1)); fi }
 
 # The stub answers from $FIX: workflows.json, files/<name> (at.<ref>/<name> instead, when that
-# directory exists), runs.<status>.json, jobs.<run id> (a job count, else 0); *.fail breaks a
+# directory exists), runs.<status>.json, jobs.<run id> (a job count, else 1); *.fail breaks a
 # call, branch.missing 404s the branch, gone.<b> 404s branch <b>, fail.<b> breaks it. calls logs each URL.
 BIN="$TMP/bin"; mkdir -p "$BIN"
 cat > "$BIN/gh" <<'EOS'
@@ -32,7 +32,7 @@ case "$url" in
                        jq -r "$filter" "$FIX/workflows.json" ;;
   */actions/runs/*/jobs) id="${url%/jobs}"; id="${id##*/}"
                 [ -e "$FIX/jobs.fail" ] && { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }
-                printf '{"total_count":%s}' "$(cat "$FIX/jobs.$id" 2>/dev/null || echo 0)" | jq -r "$filter" ;;
+                printf '{"total_count":%s}' "$(cat "$FIX/jobs.$id" 2>/dev/null || echo 1)" | jq -r "$filter" ;;
   */branches/*) b="${url##*/branches/}"
                 [ -e "$FIX/fail.$b" ] && { echo "gh: Server Error (HTTP 502)" >&2; exit 1; }
                 [ -e "$FIX/branch.missing" ] || [ -e "$FIX/gone.$b" ] && { echo "gh: Branch not found (HTTP 404)" >&2; exit 1; }; echo '{}' ;;
@@ -233,38 +233,71 @@ for e in "github.event_name == 'pull_request' && github.head_ref" "github.event_
   ok "unknown: ${e:0:56}"                                   "$(rc)$(mq | grep -c "^unknown: .* — bash cannot evaluate it")" 21
 done
 
-echo "== a queued run with no jobs on a deleted branch is skipped; any doubt stays unknown =="
-fixture ghost; run queued 81 pull_request pane-gone; : > "$FIX/gone.pane-gone"
+echo "== a queued or requested run with no jobs, started over an hour ago, is skipped on any branch; any doubt keeps it =="
+ghosted() { PATH="$BIN:$PATH" bash "$SH" example-org/example-repo main 2>&1 >/dev/null | grep -c "^merge-queue: skipped run $1 ($2, no jobs, over 1 hour)$"; }
+jobcalls() { grep -c '/jobs$' "$FIX/calls"; }
+fixture ghost; run queued 81 pull_request pane-gone; : > "$FIX/gone.pane-gone"; echo 0 > "$FIX/jobs.81"
 ok "jobless, branch gone: skipped, clear (exit 0)"          "$(rc)" 0
-ok "…named once on stderr"                                  "$(PATH="$BIN:$PATH" bash "$SH" example-org/example-repo main 2>&1 >/dev/null | grep -c '^merge-queue: skipped run 81 (queued, no jobs, branch pane-gone gone)$')" 1
+ok "…named once on stderr, with its run id"                 "$(ghosted 81 queued)" 1
 ok "…and not on stdout"                                     "$(PATH="$BIN:$PATH" bash "$SH" example-org/example-repo main 2>/dev/null | grep -c skipped)" 0
 echo 1 > "$FIX/jobs.81"
 ok "jobs, branch gone: unknown (exit 2)"                    "$(rc)" 2
 ok "…naming the run's group as today"                       "$(mq | grep -c "^unknown: run 81 (.github/workflows/tests.yml, queued): its group")" 1
-fixture ghostbranch; run queued 82 pull_request pane-here
-ok "jobless, branch present: unknown"                       "$(rc)" 2
+fixture ghostbranch; run queued 82 pull_request pane-here; echo 0 > "$FIX/jobs.82"
+ok "jobless, branch present: clear"                         "$(rc)" 0
 fixture ghostjobsfail; run queued 83 pull_request pane-gone; : > "$FIX/gone.pane-gone"; : > "$FIX/jobs.fail"
 ok "the jobs lookup failing: unknown"                       "$(rc)" 2
-fixture ghostbrfail; run queued 84 pull_request pane-gone; : > "$FIX/fail.pane-gone"
-ok "the branch lookup failing: unknown"                     "$(rc)" 2
-fixture ghostodd; run queued 88 pull_request 'pane?x'; : > "$FIX/gone.pane?x"
-ok "a branch name a URL would mangle: unknown"              "$(rc)" 2
-fixture ghostfork; run queued 89 pull_request pane-gone "" "" "" someone/fork; : > "$FIX/gone.pane-gone"
-ok "a run from a fork: unknown"                             "$(rc)" 2
-fixture ghostfresh; run queued 90 pull_request pane-gone "" "" "" "" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; : > "$FIX/gone.pane-gone"
+fixture ghostbrfail; run queued 84 pull_request pane-gone; : > "$FIX/fail.pane-gone"; echo 0 > "$FIX/jobs.84"
+ok "a failing branch lookup is never asked: clear"          "$(rc)" 0
+fixture ghostodd; run queued 88 pull_request 'pane?x'; : > "$FIX/gone.pane?x"; echo 0 > "$FIX/jobs.88"
+ok "a branch name a URL would mangle: clear"                "$(rc)" 0
+fixture ghostfork; run queued 89 pull_request pane-gone "" "" "" someone/fork; : > "$FIX/gone.pane-gone"; echo 0 > "$FIX/jobs.89"
+ok "a run from a fork is a ghost too: clear"                "$(rc)" 0
+fixture ghostfresh; run queued 90 pull_request pane-gone "" "" "" "" "$(date -u +%Y-%m-%dT%H:%M:%SZ)"; : > "$FIX/gone.pane-gone"; echo 0 > "$FIX/jobs.90"
 ok "a run queued under an hour ago: unknown"                "$(rc)" 2
-fixture ghostdots; run queued 91 pull_request 'a/../b'; mkdir "$FIX/gone.a"; : > "$FIX/b"
-ok "a branch name with ..: unknown"                         "$(rc)" 2
+fixture ghostdots; run queued 91 pull_request 'a/../b'; mkdir "$FIX/gone.a"; : > "$FIX/b"; echo 0 > "$FIX/jobs.91"
+ok "a branch name with ..: clear"                           "$(rc)" 0
 fixture ghostboth; printf 'name: CI\non: push\njobs:\n  a:\n    runs-on: x\n    concurrency: ci-${{ github.ref }}\n  b:\n    runs-on: x\n    concurrency: ci-refs/heads/main\n' > "$FIX/files/tests.yml"
-run queued 92 pull_request pane-gone; : > "$FIX/gone.pane-gone"
-ok "a skipped run's other group still holds"                "$(rc)" 1
-fixture ghostrunning; run in_progress 85 pull_request pane-gone; : > "$FIX/gone.pane-gone"
+run queued 92 pull_request pane-gone; : > "$FIX/gone.pane-gone"; echo 0 > "$FIX/jobs.92"
+ok "a skipped run's other group no longer holds: clear"     "$(rc)" 0
+ok "…its jobs asked once for both groups"                   "$(jobcalls)" 1
+fixture ghostrunning; run in_progress 85 pull_request pane-gone; : > "$FIX/gone.pane-gone"; echo 0 > "$FIX/jobs.85"
 ok "in progress, jobless, branch gone: unknown"             "$(rc)" 2
-fixture ghostcalls; run queued 81 pull_request pane-gone; : > "$FIX/gone.pane-gone"; rc >/dev/null
-ok "the stub logs the ghost's lookups (jobs, branch)"       "$(grep -c -e '/jobs$' -e '/branches/pane-gone$' "$FIX/calls")" 2
+fixture ghostcalls; run queued 81 pull_request pane-gone; : > "$FIX/gone.pane-gone"; echo 0 > "$FIX/jobs.81"; rc >/dev/null
+ok "the stub logs the ghost's one lookup (jobs, no branch)" "$(grep -c -e '/jobs$' -e '/branches/pane-gone$' "$FIX/calls")" 1
 fixture evalcalls; run queued 86 pull_request feat-q 9; run queued 87 push feat-r
 ok "every run evaluates: clear"                             "$(rc)" 0
 ok "…and no jobs or branch lookup beyond main's"            "$(grep -v '/branches/main$' "$FIX/calls" | grep -c -e '/jobs$' -e '/branches/')" 0
+for st in queued requested; do
+  fixture "ghostmain$st"; run "$st" 93 push main; echo 0 > "$FIX/jobs.93"
+  ok "a jobless $st main run started 2 hours ago: clear"    "$(rc)" 0
+  ok "…with no ##mq1 line"                                  "$(mq | grep -c '##mq1')" 0
+  ok "…named once on stderr"                                "$(ghosted 93 "$st")" 1
+done
+for n in 0 1; do
+  fixture "ghost404$n"; run queued 94 push main "" gone.yml; echo "$n" > "$FIX/jobs.94"
+  ok "a $n-job run whose workflow file 404s: exit $((n * 2))"  "$(rc)" $((n * 2))
+  fixture "ghostcall$n"; mkdir "$FIX/at.r95"
+  printf 'name: CI\non: push\njobs:\n  call:\n    uses: ./.github/workflows/shared.yml\n' > "$FIX/at.r95/tests.yml"
+  run queued 95 push main "" "" r95; echo "$n" > "$FIX/jobs.95"
+  ok "a $n-job run calling an unreadable workflow: exit $((n * 2))" "$(rc)" $((n * 2))
+done
+
+echo "== real holds stay: a job, under an hour, no start time, a running status, a failed lookup =="
+fixture ghostjob; run queued 96 push main
+ok "a queued run with a job, started 2 hours ago: hold"     "$(rc)" 1
+fixture ghost30m; run queued 96 push main "" "" "" "" "$(date -u -v-30M +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '30 minutes ago' +%Y-%m-%dT%H:%M:%SZ)"; echo 0 > "$FIX/jobs.96"
+ok "a jobless run started 30 minutes ago: hold"             "$(rc)" 1
+fixture ghostnostart; run queued 96 push main "" "" "" "" "" -; echo 0 > "$FIX/jobs.96"
+ok "a jobless run with no run_started_at: hold"             "$(rc)" 1
+fixture ghostbadstart; run queued 96 push main "" "" "" "" "" 2026-01-01; echo 0 > "$FIX/jobs.96"
+ok "a jobless run with a malformed run_started_at: hold"    "$(rc)" 1
+for st in in_progress waiting pending; do
+  fixture "ghost$st"; run "$st" 96 push main; echo 0 > "$FIX/jobs.96"
+  ok "a jobless $st run: hold"                             "$(rc)" 1
+done
+fixture ghostjobsfailhold; run queued 96 push main; echo 0 > "$FIX/jobs.96"; : > "$FIX/jobs.fail"
+ok "the jobs lookup failing on a match: hold"               "$(rc)" 1
 
 echo "== a queued or requested run started over 72 hours ago is skipped; every other run still holds =="
 skipped() { PATH="$BIN:$PATH" bash "$SH" example-org/example-repo main 2>&1 >/dev/null | grep -c "^merge-queue: skipped run $1 ($2 since $STALE, over 72 hours)$"; }
@@ -279,9 +312,10 @@ ok "a stale queued run whose workflow file 404s: clear"     "$(rc)" 0
 ok "…and its file is never fetched"                         "$(grep -c 'gone.yml' "$FIX/calls")" 0
 fixture cut48; run queued 310 push main "" "" "" "" "$(ago 48)"
 ok "a queued run started 48 hours ago: hold"                "$(rc)" 1
-fixture cut73; run queued 311 push main "" "" "" "" "$(ago 73)"
+fixture cut73; run queued 311 push main "" "" "" "" "$(ago 73)"; echo 0 > "$FIX/jobs.311"
 ok "a queued run started 73 hours ago: clear"               "$(rc)" 0
 ok "…named on stderr"                                       "$(PATH="$BIN:$PATH" bash "$SH" example-org/example-repo main 2>&1 >/dev/null | grep -c '^merge-queue: skipped run 311 (queued since .*, over 72 hours)$')" 1
+ok "…before any /jobs call"                                 "$(jobcalls)" 0
 fixture rerun; run queued 303 push main "" "" "" "" "$STALE" "$AGO2H"
 ok "a re-run of an old run, started 2 hours ago: hold"      "$(rc)" 1
 fixture nostart; run queued 304 push main "" "" "" "" "$STALE" -

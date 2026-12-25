@@ -358,27 +358,29 @@ done < "$TMP/index"
 : > "$TMP/runs"
 for st in requested queued waiting pending in_progress; do
   gh_api "$TMP/r" --paginate "repos/$repo/actions/runs?status=$st&per_page=100" \
-    --jq '.workflow_runs[] | [.id, .path, .event, .head_branch, .head_sha, (.pull_requests[0].number // ""), (.pull_requests[0].base.ref // ""), .status, .html_url, (.head_repository.full_name // ""), .created_at, .run_started_at] | map(tostring) | join("\u001f")' \
+    --jq '.workflow_runs[] | [.id, .path, .event, .head_branch, .head_sha, (.pull_requests[0].number // ""), (.pull_requests[0].base.ref // ""), .status, .html_url, .run_started_at] | map(tostring) | join("\u001f")' \
     || unknown "gh could not list $st runs of $repo"
   cat "$TMP/r" >> "$TMP/runs"
 done
 
-# A queued run with no jobs on a deleted branch never starts (GitHub will neither cancel nor
-# delete it), so it is skipped; asked only once its group is unevaluable, and any doubt keeps it.
+# A queued or requested run with no jobs, started over an hour ago, never starts (GitHub will
+# neither cancel nor delete it), whatever its branch, so it is skipped; asked only where the run
+# would hold or be unknown, once per run id, and a failed lookup keeps it.
 CUT="$(date -u -v-1H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)"
-ghost() { # <id> <status> <head branch> <head repo> <created_at> -> 0 skip it
-  [ "$2" = queued ] && [ -n "$3" ] && [ "$4" = "$repo" ] || return 1
-  [[ "$5" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && [ -n "$CUT" ] && [[ "$5" < "$CUT" ]] || return 1
-  case "$3" in *[!A-Za-z0-9._/-]*|*..*|*//*|/*|*/) return 1 ;; esac # anything else could 404 a live branch
+ghost() { # <id> <status> <run_started_at> -> 0 skip it
+  [ -f "$TMP/ghost.$1" ] && return "$(cat "$TMP/ghost.$1")"
+  echo 1 > "$TMP/ghost.$1"
+  case "$2" in queued|requested) ;; *) return 1 ;; esac
+  [[ "$3" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && [ -n "$CUT" ] && [[ "$3" < "$CUT" ]] || return 1
   gh_api "$TMP/jobs" "repos/$repo/actions/runs/$1/jobs" --jq '.total_count' && [ "$(cat "$TMP/jobs")" = 0 ] || return 1
-  gh_api "$TMP/hb" "repos/$repo/branches/$3"; [ $? = 1 ] || return 1
-  echo "merge-queue: skipped run $1 (queued, no jobs, branch $3 gone)" >&2
+  echo 0 > "$TMP/ghost.$1"
+  echo "merge-queue: skipped run $1 ($2, no jobs, over 1 hour)" >&2
 }
 
 # Stale queued runs
 OLD="$(date -u -v-72H +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date -u -d '72 hours ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)"
 why=""
-while IFS="$US" read -r id path ev hb sha prn base st url hrepo created started; do
+while IFS="$US" read -r id path ev hb sha prn base st url started; do
   [ -n "$id" ] || continue
   case "$st" in queued|requested)
     if [[ "$started" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] && [ -n "$OLD" ] && [[ "$started" < "$OLD" ]]; then
@@ -388,9 +390,12 @@ while IFS="$US" read -r id path ev hb sha prn base st url hrepo created started;
   rf="${path%%@*}"
   fetch "$rf" "$sha"
   case $? in 2) unknown "gh could not read $rf at $sha" ;;
-    1) why="${why:-run $id ($rf, $st): its workflow file is not readable at $sha}"; continue ;; esac
+    1) ghost "$id" "$st" "$started" || why="${why:-run $id ($rf, $st): its workflow file is not readable at $sha}"; continue ;; esac
   f="$F"
-  exprs "$f" "$sha" "$TMP/g" || why="${why:-run $id ($rf, $st): $CW}"
+  if ! exprs "$f" "$sha" "$TMP/g"; then
+    ghost "$id" "$st" "$started" && continue
+    why="${why:-run $id ($rf, $st): $CW}"
+  fi
   X_WF="$(sel "$f" name | head -n1)"; X_WF="${X_WF:-$rf}"
   X_EVENT="$ev"; X_RUN="$UNK.run.$id"; X_HEADREF=""; X_BASEREF=""; X_PRNUM=""
   X_REF="refs/heads/$hb"; X_REFNAME="$hb"
@@ -402,15 +407,13 @@ while IFS="$US" read -r id path ev hb sha prn base st url hrepo created started;
     else X_REF="refs/heads/${base:-$UNK}"; X_REFNAME="${base:-$UNK}"; [ -n "$base" ] || { X_REF="$UNK"; X_REFNAME="$UNK"; }
     fi ;;
   esac
-  gk=""
   while IFS="$TAB" read -r k e; do
     X_IN=""; [ "$k" = 0 ] || X_IN="$TMP/in.$k"
     if ! g="$(evalg "$e")"; then
-      [ -n "$gk" ] || { ghost "$id" "$st" "$hb" "$hrepo" "$created"; gk=$?; }
-      [ "$gk" = 0 ] && continue
+      ghost "$id" "$st" "$started" && continue
       why="${why:-run $id ($rf, $st): its group '${e#"$UNK"}' cannot be evaluated}"; continue
     fi
-    if grep -Fxqi -- "$g" "$TMP/pushg"; then
+    if grep -Fxqi -- "$g" "$TMP/pushg" && ! ghost "$id" "$st" "$started"; then
       echo "hold: group '$g' has run $id ($X_WF, $st, $ev on $hb) $url"
       finish 1 "##mq1 $branch $g"
     fi
