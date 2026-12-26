@@ -302,11 +302,13 @@ candidate_ok() { # <tier> <worktree>
   [ "$1" -eq 0 ] || no_pr
 }
 
+work="$(mktemp -d "${TMPDIR:-/tmp}/prune-wt.XXXXXX")" && [ -d "$work" ] || fatal "mktemp failed."
+trap 'rm -rf "$work"' EXIT
 docker_on() { # [--yes] <worktrees, one per line>
   local flag=$1 IFS=$'\n'
   set -f; set -- $2; set +f
   [ "$#" -gt 0 ] || return 0
-  bash "$HERE/prune-docker.sh" $flag "$@" 2>&1
+  PRUNE_DOCKER_INFO="$work/docker-info" bash "$HERE/prune-docker.sh" $flag "$@" 2>&1
 }
 skip() { printf 'skip: %s — %s\n' "$1" "$2"; skipped=$((skipped + 1)); }
 

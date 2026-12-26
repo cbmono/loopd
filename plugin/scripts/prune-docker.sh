@@ -9,7 +9,8 @@
 # and skips that worktree whole. --yes removes every worktree's containers first, then networks, volumes and images,
 # and prints the VM's reclaim hint, never running it. A failed removal prints `FAILED: left: docker <cmd> <ref>` for it
 # and each later resource of that worktree, since a re-run finds none once its containers are gone. No docker CLI, or
-# no answer to `docker info` within 5 s: no output, exit 0.
+# no answer to `docker info` within 5 s: no output, exit 0. PRUNE_DOCKER_INFO names a file that holds that answer, even
+# an empty one, for a caller's later calls: absent, it is written; present, it is read and Docker is not asked again.
 # Exit: 0 done · 1 a Docker read or removal failed, or --yes met a running container · 2 usage. Reasoning: loopd-core/task-091.
 set -uo pipefail
 unset CDPATH
@@ -33,7 +34,12 @@ bounded() { # <seconds> <cmd>... — killed at the bound; SIGALRM alone does not
   kill "$dog" 2>/dev/null; wait "$dog" 2>/dev/null
   return "$rc"
 }
-INFO="$(bounded 5 docker info --format '{{.ServerVersion}}|{{.Name}}|{{.OperatingSystem}}')" && [ -n "${INFO%%|*}" ] || exit 0
+if [ -n "${PRUNE_DOCKER_INFO:-}" ] && [ -e "$PRUNE_DOCKER_INFO" ]; then INFO="$(cat "$PRUNE_DOCKER_INFO")"
+else
+  INFO="$(bounded 5 docker info --format '{{.ServerVersion}}|{{.Name}}|{{.OperatingSystem}}')" || INFO=""
+  [ -z "${PRUNE_DOCKER_INFO:-}" ] || printf '%s\n' "$INFO" > "$PRUNE_DOCKER_INFO"
+fi
+[ -n "${INFO%%|*}" ] || exit 0
 
 work="$(mktemp -d "${TMPDIR:-/tmp}/prune-docker.XXXXXX")" && [ -d "$work" ] || fatal "mktemp failed."
 trap 'rm -rf "$work"' EXIT

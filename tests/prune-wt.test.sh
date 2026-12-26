@@ -437,6 +437,7 @@ ok "one docker info probe per preview, and no docker rm" \
 ok "--yes removes a-dk and its container and network" \
    "$(there a-dk):$(grep -c '^k1' "$DOCKER_STATE/containers" | tr -d ' '):$(wc -l < "$DOCKER_STATE/networks" | tr -d ' ')" "no:0:0"
 ok "docker rm was handed only removed worktrees' containers" "$(grep '^rm ' "$DOCKER_LOG" | tr '\n' ' ')" "rm k1 rm k4 "
+ok "one docker info probe per --yes run, its listing and its removal together" "$(grep -c '^info ' "$DOCKER_LOG" | tr -d ' ')" 1
 ok "a-dkrun and a-dkenv stay, with their containers" \
    "$(there a-dkrun)$(there a-dkenv):$(grep -c '^k[23]' "$DOCKER_STATE/containers" | tr -d ' ')" "yesyes:2"
 ok "the reclaim hint is relayed" "$(grep -c '^docker: reclaim: .*colima ssh -- sudo fstrim -av$' <<<"$OUT" | tr -d ' ')" 1
@@ -485,10 +486,10 @@ ok "--yes: a-unp is still the plain skip and stays" \
    "$(grep -c "^skip: $WTROOT/a-unp — it has commits no remote holds$" <<<"$OUT" | tr -d ' '):$(there a-unp)" "1:yes"
 ok "…no branch deleted" "$(for b in a-sq a-sqenv a-unpc a-unp; do git -C "$REPOS/alpha" show-ref --verify --quiet "refs/heads/$b" && printf y; done)" yyyy
 ok "…and the run exits 0" "$RC" 0
-squash a-sqdk; squash a-sqdkx; sleep 1
+squash a-sqdk; squash a-sqdkx; wt alpha a-dkmix MERGED; sleep 1
 printf '29.0|colima|Ubuntu 24.04 LTS\n' > "$DOCKER_STATE/info"
 printf '%s\t%s\t%s\t%s\t%s\t\t1000\n' k7 running a-sqdk-web-1 a-sqdk "$WTROOT/a-sqdk" \
-  k8 exited a-sqdkx-web-1 a-sqdkx "$WTROOT/a-sqdkx" >> "$DOCKER_STATE/containers"
+  k8 exited a-sqdkx-web-1 a-sqdkx "$WTROOT/a-sqdkx" k9 exited a-dkmix-web-1 a-dkmix "$WTROOT/a-dkmix" >> "$DOCKER_STATE/containers"
 SQX="$(printf 'git -C %q worktree remove %q && %q --yes %q' "$REPOS/alpha" "$WTROOT/a-sqdkx" "$TPL/plugin/scripts/prune-docker.sh" "$WTROOT/a-sqdkx")"
 : > "$DOCKER_LOG"; run "$PRUNER" --yes
 ok "a-sqdk (a running container) names its PR and the container, with no remove command" \
@@ -498,10 +499,15 @@ ok "a-sqdkx (an exited container) gets the remove command and then prune-docker.
 ok "…a-sq, with no Docker resources, keeps the command alone" \
    "$(grep -cxF "skip: $WTROOT/a-sq — PR https://example.com/pr/a-sq merged it and no remote holds its commits; to remove it: $SQ" <<<"$OUT" | tr -d ' ')" 1
 ok "…neither container was removed, and the run exits 0" "$(grep -cE '^rm k[78]$' "$DOCKER_LOG" | tr -d ' '):$(grep -c '^k[78]' "$DOCKER_STATE/containers" | tr -d ' '):$RC" "0:2:0"
+ok "two listings and a removal in one run share one docker info probe" \
+   "$(grep -c '^ps ' "$DOCKER_LOG" | tr -d ' '):$(grep -c '^rm k9$' "$DOCKER_LOG" | tr -d ' '):$(grep -c '^info ' "$DOCKER_LOG" | tr -d ' ')" "3:1:1"
 DOCKER_FAIL_PS=1 run "$PRUNER"
 ok "a Docker listing that fails drops the command, says why, and exits 1" \
    "$(grep -c "^skip: $WTROOT/a-sqdkx — PR https://example.com/pr/a-sqdkx merged it and no remote holds its commits, but Docker cannot list its resources" <<<"$OUT" | tr -d ' '):$(grep -c '^skip: .*worktree remove' <<<"$OUT" | tr -d ' '):$RC" "1:0:1"
 rm -f "$DOCKER_STATE/info"
+wt alpha a-dknone MERGED; sleep 1; : > "$DOCKER_LOG"; run "$PRUNER" --yes
+ok "a daemon that is down is asked once too, and the worktree still goes" \
+   "$(grep -c '^info ' "$DOCKER_LOG" | tr -d ' '):$(there a-dknone):$RC" "1:no:0"
 eval "$SQ"
 ok "the printed command removes a-sq" "$(there a-sq)" no
 
