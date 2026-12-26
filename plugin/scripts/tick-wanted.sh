@@ -6,6 +6,8 @@
 # `merged` touches only when a `ready` task dispatchable-ready.sh --stacked lists names one of the
 # tasks in its depends_on (a bundle path, with or without its leading slash, or a bare id: the same
 # project's `<id>.md`, else its one file named `<id>-…`), resolved by dep-resolve.sh.
+# `merged` first runs sync-clone.sh over the same tasks, which fast-forwards each merged repo's
+# clone and prints one `clone …` line per repo; it never changes the exit code below.
 # The marker is one line, `<ISO UTC> <epoch> <writer>`, in AB_TICK_COST; last writer wins (D8).
 # Exit 0 touched · 1 nothing to touch (no bundle, or no ready task unblocked) · 2 cannot · 3 usage.
 set -uo pipefail
@@ -43,12 +45,13 @@ case "$cmd" in
   *) usage ;;
 esac
 
-merged=()
+merged=(); tasks=()
 for d in "${docs[@]}"; do
   a="$(cd "$(dirname "$d")" 2>/dev/null && pwd -P)/$(basename "$d")" || continue
-  [ "${a#"$root"/projects/}" != "$a" ] && merged+=("/${a#"$root"/}")
+  [ "${a#"$root"/projects/}" != "$a" ] && { merged+=("/${a#"$root"/}"); tasks+=("$a"); }
 done
 [ ${#merged[@]} -gt 0 ] || exit 1
+bash "$HERE/sync-clone.sh" --instance "$root" "${tasks[@]}" || true
 ready="$(bash "$HERE/dispatchable-ready.sh" --instance "$root" --stacked)" || exit 2
 while IFS= read -r t; do
   t="${t%% *}"; [ -n "$t" ] || continue

@@ -154,6 +154,7 @@ stall-counter.sh writing writes stall_count on a task doc
 status-line.sh writing writes counts.json through counts.sh
 step4-hold.sh writing writes or removes a step-4 hold mark under .loopd/.step4-holds
 stop-retired-server.sh writing signals the retired board server its bundle's .serve record names
+sync-clone.sh writing fast-forwards a product clone's default branch
 task-owner.sh read-only
 tick-begin.sh writing pulls the bundle, takes the tick lock and appends the open ledger line
 tick-context.sh read-only
@@ -165,7 +166,7 @@ tick-outcome.sh writing writes its facts fragment under AB_TICK_START
 tick-phases.sh writing reaches session-usage.sh, whose --settle writes
 tick-reap.sh writing runs claude stop and releases the tick lock
 tick-spawn.sh writing starts a claude --bg session
-tick-wanted.sh writing writes the .tick-wanted marker under the tick-cost directory
+tick-wanted.sh writing writes the .tick-wanted marker under the tick-cost directory and runs sync-clone.sh
 unblock.sh writing commits and pushes a task doc
 update-plugin.sh writing updates the installed plugin outside the bundle
 upstream-import.sh writing writes draft tasks through add-task.sh and commits their report counts

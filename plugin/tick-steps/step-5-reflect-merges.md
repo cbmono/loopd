@@ -17,8 +17,8 @@ Skip another owner's project: core gate 3.
    draft, named on stderr for your close line), `in-review` when it held the task with a
    `do` entry or a second `pr:` URL is still OPEN — then nothing below runs for that task. Then re-evaluate dependents: run
    `${CLAUDE_PLUGIN_ROOT}/scripts/tick-wanted.sh merged <task-path>…` once over the tasks
-   you moved to `done`; it touches the `.tick-wanted` marker only when one of them satisfies a
-   `ready` task's `depends_on`, so the loop fires its next tick sooner. If review
+   you moved to `done`; it fast-forwards each merged repo's clone (report its `clone …`
+   lines) and touches `.tick-wanted` when one satisfies a `ready` task's `depends_on`. If review
    **requests changes** → back to `in-progress`. If a PR is **closed unmerged** and
    abandoned → `cancelled` (or `blocked`) with a note. A multi-PR task stays
    `in-review` until all merge. **`done` and `cancelled` are the two writes a task's

@@ -84,7 +84,7 @@ ok "…and the dangling task path is still reported"      "$(mig "$W")" 'danglin
 awaits() { bash "$SC/build-awaiting.sh" --instance "$1" >/dev/null 2>&1; grep -o 'waits on \[[^]]*\]' "$1/.loopd/AWAITING.md" | tr '\n' ' '; }
 ok "build-awaiting.sh entries"                         "$(awaits "$W")" "$(awaits "$N")"
 ok "…one waits row on the other owner's task"          "$(awaits "$W")" 'waits on [task-009-other] '
-wanted() { bash "$SC/tick-wanted.sh" merged --instance "$1" "$1/projects/p/tasks/task-003-mig.md" 2>&1; echo "rc=$?"; }
+wanted() { bash "$SC/tick-wanted.sh" merged --instance "$1" "$1/projects/p/tasks/task-003-mig.md" 2>&1 | grep -v '^clone'; echo "rc=${PIPESTATUS[0]}"; }
 ok "tick-wanted.sh"                                    "$(wanted "$W" | tr '\n' ' ')" "$(wanted "$N" | tr '\n' ' ')"
 ok "…marks the merge a ready task waited on"           "$(wanted "$W" | tr '\n' ' ')" 'tick-wanted: merge rc=0 '
 
