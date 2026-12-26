@@ -3,14 +3,15 @@
 # whatever reads the clone's files after a merge reads current code. tick-wanted.sh merged runs it.
 #   sync-clone.sh [--instance <bundle>] <task-doc>...
 # Fast-forward only, never a reset, stash, checkout or merge commit. Uncommitted changes (an
-# untracked file counts), another branch or a detached HEAD, or a default branch holding commits
-# origin lacks: nothing moves. The default branch is what origin says it is now.
+# untracked file counts), another branch or a detached HEAD, a default branch holding commits
+# origin lacks, or an ignored file the merge would overwrite: nothing moves. The default branch is
+# what origin says it is now.
 # Prints one `clone <owner>/<repo>: …` line per repo in every case — what it did, or why it did
 # nothing. Always exits 0: a stale clone is reported, never a reason to stop the tick.
 set -uo pipefail
 unset CDPATH
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
-. "$HERE/kb-words.sh" && . "$HERE/lib/bounded-git.sh" || { echo "clone: not updated — a helper script is missing"; exit 0; }
+. "$HERE/kb-words.sh" && . "$HERE/lib/repo-clone.sh" && . "$HERE/lib/bounded-git.sh" || { echo "clone: not updated — a helper script is missing"; exit 0; }
 
 root="."; docs=()
 while [ $# -gt 0 ]; do
@@ -28,23 +29,11 @@ pr_repos() { # <task-doc> — owner/repo of every pull request URL under the fro
     | sed -E 's#^https?://[^/]+/([^/]+/[^/]+)/pull/[0-9]+$#\1#'
 }
 
-find_clone() { # <owner/repo> — the directory under reposRoot, its case ignored only when one matches
-  local d hit="" n=0
-  [ ! -e "$repos/${1##*/}/.git" ] || { printf '%s' "$repos/${1##*/}"; return; }
-  for d in "$repos"/*; do
-    [ -e "$d/.git" ] && [ "$(kb_repo_norm "${d##*/}")" = "$(kb_repo_norm "${1##*/}")" ] && { hit="$d"; n=$((n + 1)); }
-  done
-  [ "$n" -ne 1 ] || printf '%s' "$hit"
-}
-
 sync_one() { # <owner/repo> — prints one sentence
-  local inst url o ls def sha cur dirty old err n
-  inst="$(find_clone "$1")"
-  [ -n "$inst" ] || { echo "not updated — no clone under reposRoot ('$repos')"; return; }
-  # `config --get`, as in reclaim-worktree.sh: `remote get-url` expands insteadOf and hides the repo.
-  url="$(git -C "$inst" config --get remote.origin.url 2>/dev/null)"
-  url="${url%/}"; url="${url%.git}"; o="${url%/*}"; o="${o##*/}"; o="${o##*:}"
-  [ "$(kb_repo_norm "$o/${url##*/}")" = "$(kb_repo_norm "$1")" ] \
+  local inst ls def sha cur dirty old err n
+  inst="$(clone_dir "$repos" "$1")"
+  [ -e "$inst/.git" ] || { echo "not updated — no clone under reposRoot ('$repos')"; return; }
+  [ "$(clone_repo "$inst")" = "$(kb_repo_norm "$1")" ] \
     || { echo "not updated — the origin of $inst is another repo"; return; }
 
   ls="$(bounded_git 20 ls-remote --symref origin HEAD 2>/dev/null)" \
@@ -69,9 +58,10 @@ sync_one() { # <owner/repo> — prints one sentence
     echo "not updated — $def cannot be fast-forwarded: it holds commits origin/$def does not"; return
   fi
   n="$(git -C "$inst" rev-list --count "$old..$sha" 2>/dev/null)"
+  # An ignored file is invisible to `git status`, and git would overwrite one the merge tracks.
   # No hooks: a repo's post-merge hook (a dependency install) is not this tick's to run.
   if err="$(GIT_TERMINAL_PROMPT=0 git -C "$inst" -c core.hooksPath=/dev/null -c merge.autoStash=false \
-              merge --ff-only --quiet "$sha" 2>&1)"; then
+              merge --ff-only --no-overwrite-ignore --quiet "$sha" 2>&1)"; then
     echo "fast-forwarded $def by $n commit(s), ${old:0:8} to ${sha:0:8}"
   else
     echo "not updated — git merge --ff-only failed: $(printf '%s' "$err" | tr -s '[:space:][:cntrl:]' ' ' | cut -c1-200)"
