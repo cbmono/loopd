@@ -765,7 +765,8 @@ self-report:
   never lower it: the script compares the escalated entry with its `advisor_notes` receipt.
   Anything untagged, unreadable or not `none` escalates — there is no keyword match to miss.
 - **A taken default is a `D<n>`**, not an answer: under yolo it is information (no review
-  row, not counted by `well-specified.sh`) unless `yoloKeepGuards` is non-empty, the entry
+  row, not counted by `well-specified.sh`) unless `yoloKeepGuards` is non-empty, and after a
+  switch to `gated` it still renders none (three switched projects once made 583 rows), the entry
   is cleared citing it with no human login, and the owner overturns it through the
   decision fold. `tick-delta.sh check` reports a cleared entry whose `D<n>` is
   not recorded.
