@@ -50,6 +50,8 @@
 #   1. PLATFORM — branch protection / rulesets, read via `gh pr checks --required`.
 #      Authoritative wherever it exists, because the host enforces it for humans and
 #      for the loop alike; the loop is then a second lock, not the only one.
+#      That command lists only checks that have REPORTED, so the names in the base
+#      branch's rules and classic protection are always added to its answer.
 #   2. DECLARED — `.github/required-checks.txt` on the PR's BASE branch, one check
 #      name per line. Used ONLY when the platform reports no required set at all.
 #      It exists for hosts where protection is unavailable — notably private repos on
@@ -270,10 +272,9 @@ fi
 # non-zero both when a required check FAILS and when no protection exists, and those
 # two must never be confused. Three answers are recognised, and ONLY three:
 #
-#   JSON array         -> protection answered. An empty array means it requires
-#                         nothing, which legitimately falls through to source 2.
+#   JSON array         -> the required checks that have REPORTED, perhaps none.
 #   the "no required
-#   checks" message    -> no protection on this branch; source 2 may answer.
+#   checks" message    -> none has REPORTED; the read below says whether one is required.
 #   anything else      -> we do NOT know what the platform requires. Refuse (exit 2).
 #
 # That last arm is the point. A transient 5xx, an expired token or a rate limit all
@@ -308,6 +309,36 @@ case "$platform_raw$platform_msg" in
     echo "       Got: ${platform_raw:-}${platform_msg:+ }${platform_msg:-}" >&2
     [ -n "$platform_raw$platform_msg" ] || echo "       (no output on either stream)" >&2
     exit 2 ;;
+esac
+
+# --- source 1, completed: the required checks that have not reported yet ------
+# A required job that starts last (an aggregate over the others) is in no answer above until
+# it is queued: alone it reads as "none", and beside a green check nothing shows it is
+# missing. So both reads run on every call, and both must answer. The one failure that means
+# "none" is the free plan's own 403 on a private repo, where the host can enforce nothing;
+# any other is unknown.
+platform_requires() { # <path under the repo> <jq filter> — names; 0 read, 3 free plan, 1 unknown
+  local names # gh prints an error's BODY on stdout, so nothing is passed on unless it exits 0
+  names="$(gh api --paginate "repos/$nwo/$1" --jq "$2" 2>"$probe_err")" && { printf '%s\n' "$names"; return 0; }
+  grep -Eq '^gh: Upgrade to GitHub .*\(HTTP 403\)$' "$probe_err" && return 3
+  return 1
+}
+by_rule=""; by_classic=""; prc=1
+if base_ref="$(jq -rn --arg b "$base" '$b | @uri' 2>"$probe_err")"; then
+  by_rule="$(platform_requires "rules/branches/$base_ref" \
+    'if type == "array" then .[] else error("not a list of rules") end
+     | select(.type == "required_status_checks") | .parameters.required_status_checks[].context')" && prc=0 || prc=$?
+  if [ "$prc" -eq 0 ]; then
+    by_classic="$(platform_requires "branches/$base_ref" \
+      'if .protected == false then empty else .protection.required_status_checks.contexts[] end')" && prc=0 || prc=$?
+  fi
+fi
+case "$prc" in
+  0|3) required="$(printf '%s\n' "$required" "$by_rule" "$by_classic" | awk 'NF && !seen[$0]++')" ;;
+  *) echo "error: could not read whether $base requires a check that has not reported on PR $pr" >&2
+     echo "       — refusing (fail closed)." >&2
+     echo "       Got: $(tr '\n' ' ' < "$probe_err")" >&2
+     exit 2 ;;
 esac
 
 # --- source 2: declared list on the base branch ------------------------------
@@ -352,7 +383,10 @@ problems=""
 while IFS= read -r name; do
   [ -n "$name" ] || continue
   buckets="$(printf '%s\n' "$checks" | awk -F'\t' -v n="$name" '$2 == n { print $1 }')"
-  if [ -z "$buckets" ]; then
+  if [ -z "$buckets" ] && [ "$source" = platform ]; then
+    problems="${problems}  - ${name}: pending, not reported yet (GitHub requires it on $base)
+"
+  elif [ -z "$buckets" ]; then
     problems="${problems}  - ${name}: not reported on this PR (renamed, or never ran)
 "
   elif grep -qv '^pass$' <<<"$buckets"; then

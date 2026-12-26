@@ -148,6 +148,9 @@ case " $* " in
   *" --json headRefOid --jq "*) [ -f "$FIX/head_now" ] && { cat "$FIX/head_now"; exit 0; } ;;
   " api repos/acme/widgets --jq "*) [ ! -f "$FIX/no_repo" ] || exit 1
     printf '{"delete_branch_on_merge":false,"default_branch":"%s"}' "$(cat "$FIX/default" 2>/dev/null || echo main)" | "$REAL_JQ" -r "$filter"; exit 0 ;;
+  # required-checks.sh's two reads: neither a rule nor classic protection requires another
+  # check. Apart from the line below, which is merge-queue.sh's read of the same branch.
+  " api --paginate repos/acme/widgets/rules/branches/"*|" api --paginate repos/acme/widgets/branches/"*) exit 0 ;;
   *" repos/acme/widgets/branches/"*) [ -f "$FIX/no_branch" ] && { echo "HTTP 404" >&2; exit 1; }; echo '{}'; exit 0 ;;
 esac
 case "${1:-} ${2:-}" in

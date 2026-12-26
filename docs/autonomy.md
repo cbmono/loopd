@@ -122,14 +122,15 @@ The merge gate's first precondition is `scripts/required-checks.sh <pr>`.
 
 | Source, in order | When it answers |
 |---|---|
-| **Branch protection** (platform) | whenever the API returns JSON — an empty array legitimately falls through |
-| **`.github/required-checks.txt`** on the PR's base branch | only when the platform says "no required checks" |
+| **Branch protection** (platform) | whenever `gh pr checks --required` lists a check, or the base branch's rules or classic protection name one; the set is all of them together |
+| **`.github/required-checks.txt`** on the PR's base branch | only when none of the three names a check (a free plan's 403 on the rules counts as naming none) |
 | *anything else* | **exit 2** — refuse |
 
 | Outcome | Result |
 |---|---|
 | every declared check reports `pass` | exit 0 — the only clearance |
 | a declared name no check reports | drift, not absence — refuse |
+| a check GitHub requires that has not reported yet | pending — refuse, ask again next tick |
 | missing, pending or **skipped** | refuse |
 | the PR itself edits the list | a human decision — never auto-merged |
 | the PR edits a merge-gate file (`GATE_FILES`) | exit 4, a human decision — unless the owning project's mode holds the gate-file grant (`gate-file-grant.sh`; `AUTONOMY.md` → "A gate-file PR"), which never covers the core that decides the merge |
