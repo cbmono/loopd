@@ -62,6 +62,7 @@ Last refreshed: <ISO>.
 ## 🔴 Awaiting you (5)
 * 🧰 **grant** #1 — [Has questions](/projects/demo/tasks/task-002-b.md) · Q2: install the foo CLI (no recommendation — not given)
 * ⛔ **unblock** #2 — [Stuck](/projects/demo/tasks/task-003-c.md) · waiting on a host account
+  > step: /loopd:answer projects/demo/tasks/task-003-c.md
 * ❓ **answer** #3 — [Has questions](/projects/demo/tasks/task-002-b.md) · Q1: which colour? (no recommendation — not given)
 * ✅ **prom** #4 — [Clean draft](/projects/demo/tasks/task-001-a.md) · unverified · no design yet · refined & clean
 * 🔀 **merge** #5 — [Green](/projects/demo/tasks/task-004-d.md) · [ai-bridge#7](https://github.com/cbmono/ai-bridge/pull/7)

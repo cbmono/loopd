@@ -851,7 +851,7 @@ function plain(s: string): string {
     code !== undefined ? code : label !== undefined ? plain(label) : esc !== undefined ? esc : '')
 }
 const NEED_HEADING = /^ℹ️ \*\*Needs you:\*\*$/
-const NEED_ROW = /^- #(\d+) (\S+) \*\*([a-z]+)\*\* — (?:\[((?:\\.|[^\]\\])*)\]\([^)\s]*\)|(.+?))(?: · (.*?))?(?: `((?:prom|mrg|cls|ans|ok|go) \1)`)?$/u
+const NEED_ROW = /^- #(\d+) (\S+) \*\*([a-z]+)\*\* — (?:\[((?:\\.|[^\]\\])*)\]\([^)\s]*\)|(.+?))(?: · (.*?))?(?: `((?:prom|mrg|cls|ans|ok|go|done) \1)`)?$/u
 const NEED_ALL = /^All items at once, with the recommendations: `((?:prom|mrg|ok|ans)(?: \d+(?:-\d+)?)+(?:; (?:prom|mrg|ok|ans)(?: \d+(?:-\d+)?)+)*)`$/
 const NEED_URL = /https?:\/\/[^\s<>\x22]*[^\s<>\x22.,;:!?)\]]/g
 const NEED_DONE = /^(.*?)(?: · )?(then answer Q\d+ `done`)$/u
@@ -976,7 +976,12 @@ function needDraw(block: string, W: number, refs: Map<string, NeedRef> = new Map
   }
   let shown = 0
   let folding = false
+  // The task document of the do row just drawn: an adjacent do row of the same one draws no title of its own.
+  let doKey = ''
   for (const p of parsed) {
+    const key = p.kind === 'row' && !p.optional && p.row.verb === 'do' ? refs.get(p.row.n)?.ref || (p.row.linked ? '\u0000' + p.row.title : '') : ''
+    const grouped = key !== '' && key === doKey
+    doKey = key
     if (p.kind === 'row' && p.optional && ++shown > NEED_FOLD) {
       if (shown === NEED_FOLD + 1) put(['+' + (optional - NEED_FOLD) + ' more · /loopd:whats-up', 'muted'])
       folding = true
@@ -1008,7 +1013,7 @@ function needDraw(block: string, W: number, refs: Map<string, NeedRef> = new Map
         drawn = lay({ ...p.row, title: without(p.row.title), ask: without(p.row.ask) })
       }
       const { r, title, lines } = drawn
-      put(...lead(r), [title, 'title'])
+      put(...lead(r), [grouped ? '' : title, 'title'])
       for (const url of lost) putUrl(url, 'text')
       for (const l of lines) {
         const at = r.reply ? l.lastIndexOf(r.reply) : -1

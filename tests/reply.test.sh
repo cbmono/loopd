@@ -443,5 +443,22 @@ rc="$(tclose 2026-12-16T09:10:00Z "$(tp p/task-002-b)")"
 ok "a tick that skips tick-end.sh render: its close drops the row" "$rc|$(onpage /projects/p/tasks/task-002-b.md)" "0|0"
 ok "…and keeps the rows nothing changed"         "$(grep -c '(/projects/p/tasks/task-003-q.md)' "$B/$AB_AWAITING")" 1
 
+echo "== done N: a do row's own Q<n>, typed per row, never in the all-at-once line (task-094 D531) =="
+B="$(fixture done)"
+task "$B" p/task-007-d in-review '[ "Q1: do: deploy the web app to staging" ]'; publish "$B" "do"; render
+d="$(idof "$B" do p/task-007-d Q1)"; u="$(idof "$B" unblock p/task-005-u)"; ALL="$(ab_all_at_once "$B")"
+BLK="$(bash "$P/needs-you-block.sh" --instance "$B" 2>/dev/null)"
+ok "the do row ends with done N; the unblock row with no token" \
+   "$(grep -c "^- #$d 👉 \*\*do\*\* .* · Recommend: deploy it — then reply done \`done $d\`$" <<<"$BLK")|$(grep "^- #$u " <<<"$BLK" | grep -c '`[a-z]* [0-9]*`$')" "1|0"
+ok "…and neither is in the all-at-once line"   "$(grep -c done <<<"$ALL")|$(tr -c '0-9\n' ' ' <<<"$ALL" | tr ' ' '\n' | grep -cxE "$d|$u")" "0|0"
+c0="$(commits "$B")"
+run "$B" "done $u";  ok "done on an unblock row names the do rows" "$RC|$(row "$u")" "1|done | refused: #$u is a unblock row; done acts only on do rows"
+run "$B" "done all"; ok "done all never expands"                   "$RC|$(row all)" "1|done | refused: all never expands to do rows; type their ids"
+ok "…nothing written"                          "$(( $(commits "$B") - c0 ))|$(clean "$B")" "0|0"
+run "$B" "done $d"
+ok "done N answers the row's Q<n> done: exit 0" "$RC|$(row "$d")" "0|done | ok (1 answered)"
+ok "…recorded as typed, one commit, a clean tree" "$(answered "$B" p/task-007-d)|$(( $(commits "$B") - c0 ))|$(clean "$B")" "Q1: do: deploy the web app to staging --- done|1|0"
+run "$B" "done $d"; ok "a second done N on the answered row is refused, nothing written" "$RC|$(row "$d" | cut -d: -f1)|$(( $(commits "$B") - c0 ))" "1|done | refused|1"
+
 printf '\npass=%d fail=%d\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

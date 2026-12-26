@@ -1,7 +1,7 @@
 """needs-you-rows.py — needs-you-block.sh's row compactor: stdin is its rendered block, stdout the same
 block with each `- ` row on one line: `#<id>`, glyph, verb, the title at 60 characters, the
-first clause of the ask whole, `Recommend: <answer> — <reason>`, then the reply token. Every other line passes
-unchanged. The full question and its commands stay in the linked task. A 🔀 merge or ⏸ held row's
+first clause of the ask whole, `Recommend: <answer> — <reason>`, then the reply token. A do row recommends its
+kind's step, and a `done` token replaces its `then answer Q<n> done`. Every other line passes unchanged. The full question and its commands stay in the linked task. A 🔀 merge or ⏸ held row's
 `  > ` notes fold into `⚠ N warning(s)` before `Recommend:` and leave the block; --verbose keeps them.
 --hidden: stdin is AWAITING.md's rows, stdout the id of each row whose one line hides a recommendation.
 Reasoning: loopd-core task-031. Verified by tests/needs-you-block.test.sh."""
@@ -23,10 +23,10 @@ CLAUSE = re.compile(r" — | → |; |(?<=[.?!]) ")
 MARKED = re.compile(r"^(unverified|stale|no design yet)\b|(?<![^\W\d_])wait(?![^\W\d_])", re.I)
 UNIT = re.compile(r"\[(?:\\.|[^\]\\])*\]\([^)\s]*\)|\\.|\*\*|.", re.S)
 DO_STEPS = (
-    (re.compile(r"^Q\d+: do: deploy "), "deploy it — then answer done"),
-    (re.compile(r"^Q\d+: do: slack post "), "post it — then answer done"),
-    (re.compile(r"^Q\d+: do: qa rerun "), "rerun the qa review — then answer done"),
-    (re.compile(r"^Q\d+: do: session unknown "), "check the session — then answer done"),
+    (re.compile(r"^Q\d+: do: deploy "), "deploy it — then reply done"),
+    (re.compile(r"^Q\d+: do: slack post "), "post it — then reply done"),
+    (re.compile(r"^Q\d+: do: qa rerun "), "rerun the qa review — then reply done"),
+    (re.compile(r"^Q\d+: do: session unknown "), "check it — then reply done"),
     (re.compile(r"close: "), "review the deliverable — then close it"),
 )
 
@@ -68,9 +68,12 @@ def recs_of(trailer: str) -> list[str]:
     return [p for inner in PAREN.findall(trailer) for p in re.split(r"; (?=Q\d+ )", inner)]
 
 
-def advice(verb: str, trailer: str, notes: str, deferred: bool, recs: list[str]) -> str:
+def advice(verb: str, trailer: str, notes: str, deferred: bool, recs: list[str], reply: str) -> str:
     if verb == "do" and "  > report back: " in notes:
         return "run the step below — then report back"
+    step = next((s for kind, s in DO_STEPS if kind.search(trailer)), "") if verb == "do" else ""
+    if step and (not recs or re.fullmatch(r"(?:Q\d+ )?(?:recommended: done|no recommendation(?: — not given)?)", recs[0], re.I)):
+        return step
     if recs:
         m = PART.match(recs[0])
         if m and m.group(1) is not None:
@@ -91,8 +94,9 @@ def advice(verb: str, trailer: str, notes: str, deferred: bool, recs: list[str])
             return f"wait — {marked.group(0).lower()}"
         return "prom — no flag on it" if verb == "prom" else "mrg — cleared for merge"
     if verb == "do":
-        return next((step for kind, step in DO_STEPS if kind.search(trailer)), "do its jobs")
-    return {"close": "cls — project finished", "held": "wait — merge held"}.get(verb, "none — not given")
+        return "do the step — then reply done" if reply.startswith("done ") else "run its command"
+    return {"close": "cls — project finished", "held": "wait — merge held",
+            "unblock": "read the task — then unblock or cancel it"}.get(verb, "none — not given")
 
 
 def compact(line: str, notes: str) -> str:
@@ -108,9 +112,9 @@ def compact(line: str, notes: str) -> str:
     trailer = PAREN.sub("", trailer)
     design = DESIGN.search(trailer)
     trailer = DESIGN.sub("", trailer)
-    done = DONE.search(trailer)
+    done = DONE.search(trailer) if not (reply or "").startswith("done ") else None
     trailer = DONE.sub("", trailer)
-    rec = advice(verb, trailer, notes, deferred, recs)
+    rec = advice(verb, trailer, notes, deferred, recs, reply or "")
     ask = ask_of(trailer)
     lead = f"[{cut(title[1:-1], TITLE)}]{link}" if head else ask
     parts = [f"{glyph} **{verb}** — {lead}".rstrip()]

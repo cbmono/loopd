@@ -3,9 +3,9 @@
 # needs-you-block.sh — THE Needs-you block, printed by whats-up.sh and tick-reap.sh unchanged:
 # AWAITING.md's rows under their stored ids, one line each (needs-you-rows.py), each 🔀 merge row's
 # merge-line.sh line, every other row's `  > ` notes (a merge or held row's fold to `⚠ N warnings`),
-# the all-at-once line less a row hiding a recommendation. Out: a row whose
-# every Q<n> left open_questions, no unlabelled one open, and every `## Hidden` row. A `  > step: ` note
-# prints as its row's command line. Last, `Optional (n):` and the `## Optional` rows. --extra <file>:
+# the all-at-once line less a row hiding a recommendation. Out: a row whose every Q<n> left open_questions, no
+# unlabelled one open, and every `## Hidden` row. A `  > step: ` note prints as its row's command line (an unblock
+# row's `/loopd:answer` line: it has no token); a do row a Q<n> backs takes `done <id>` (reply.sh). Last, `Optional (n):` and the `## Optional` rows. --extra <file>:
 # `<verb> | <target> | <ask> | <recommendation>` lines join under ids row-ids.sh maps, less a queued answer.
 # --rows-only: counted rows and every note (a state line otherwise), no gh read, for tick-reap.sh's hash.
 # --verbose: every folded note under its row, never the stored `rendered`, never recorded as `shown`;
@@ -227,9 +227,10 @@ render() { # [optional]: the Optional group's rows, no heading or token
     if (v == "prom" || v == "approve") return "prom"
     if (v == "merge") return "mrg"
     if (v == "close") return "cls"
-    if (v == "answer" || v == "unblock" || v == "grant") return "ans"
+    if (v == "answer" || v == "grant") return "ans"
     if (v == "review") return "ok"
     if (v == "do" && index(xset, " " i " ")) return "go"
+    if (v == "do" && ($0 ~ / · Q[0-9]+: do: / || $0 ~ /then answer Q[0-9]+ `done`$/)) return "done"
     return ""
   }
   { c = index($0, "\036"); note[NR] = c ? substr($0, c + 1) : ""; gsub(/\036/, "\n", note[NR])

@@ -152,7 +152,7 @@ ok "an empty pr: and no PR from branch: parks with a PR-less note" \
 mkdir -p "$B/.loopd"; : > "$B/.loopd/AWAITING.md"; : > "$TMP/aw.md"
 bash "$SC/build-awaiting.sh" --instance "$B" --out "$TMP/aw.md" >/dev/null 2>&1
 ok "…and renders the existing unblock row" \
-   "$(grep -c '^\* ⛔ \*\*unblock\*\* — \[gb\](/projects/p/tasks/gb.md) · blocked — run `/loopd:answer <task path>` with your decision$' "$TMP/aw.md")" 1
+   "$(grep -c '^\* ⛔ \*\*unblock\*\* — \[gb\](/projects/p/tasks/gb.md) · blocked, no blocker recorded (recommended: read the task — then unblock or cancel it)$' "$TMP/aw.md")" 1
 listing "$SID" done
 
 echo "== 3. note: only a current parked note (D50) =="
@@ -170,10 +170,10 @@ mkdir -p "$B/.loopd"; : > "$B/.loopd/AWAITING.md"
 : > "$TMP/aw.md"; bash "$SC/build-awaiting.sh" --instance "$B" --out "$TMP/aw.md" >/dev/null 2>&1
 ROW='parked: session gone · [r#7](https://github.com/o/r/pull/7) draft · checks fail · read 2026-12-09T12:00:00Z — run `/loopd:answer <task path>` with your decision (recommended: unblock — fresh round on the kept branch)'
 ok "a parked task with a PR renders exactly that row" "$(grep -cxF "* ⛔ **unblock** — [h](/projects/p/tasks/h.md) · $ROW" "$TMP/aw.md")" 1
-ok "a blocked task with no parked note keeps DEF_UNBLOCK" \
-   "$(grep -c '^\* ⛔ \*\*unblock\*\* — \[i\](/projects/p/tasks/i.md) · blocked — run `/loopd:answer <task path>` with your decision$' "$TMP/aw.md")" 1
-ok "a stale parked note does not render the PR" "$(grep '\[g\]' "$TMP/aw.md" | grep -c 'pull/7')|$(grep -c '\[g\].* · blocked — run' "$TMP/aw.md")" "0|1"
-ok "a parked task with no PR keeps DEF_UNBLOCK" "$(grep -c '\[d\].* · blocked — run `/loopd:answer <task path>` with your decision$' "$TMP/aw.md")" 1
+ok "a blocked task with no parked note or blocker recommends reading it" \
+   "$(grep -c '^\* ⛔ \*\*unblock\*\* — \[i\](/projects/p/tasks/i.md) · blocked, no blocker recorded (recommended: read the task — then unblock or cancel it)$' "$TMP/aw.md")" 1
+ok "a stale parked note does not render the PR" "$(grep '\[g\]' "$TMP/aw.md" | grep -c 'pull/7')|$(grep -c '\[g\].* · blocked, no blocker recorded' "$TMP/aw.md")" "0|1"
+ok "a parked task with no PR recommends reading it" "$(grep -c '\[d\].* · blocked, no blocker recorded (recommended: read the task — then unblock or cancel it)$' "$TMP/aw.md")" 1
 ok "the show path prints the parked line as its blocker" "$(bash "$SC/unblock.sh" "$T/h.md" | sed -n 's/^Last blocker: //p')" "$P"
 
 echo "== 5. recheck before the round (D45, D46) =="

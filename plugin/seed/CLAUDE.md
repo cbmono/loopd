@@ -160,7 +160,7 @@ recommend with reasons and do NOT act; `?` explain; `st` status.
   (`session-handoff.sh --close`). Else only an entry that
   `scripts/yolo-default.sh <task-doc> <entry>` prints `auto` or `escalate no-tick-lock` for
   is the tick's unless the owner asked (`/loopd:answer`).
-- **A `- #N` list's reply opening with `ok appr ans q prom prm mrg cncl del` goes to
+- **A `- #N` list's reply opening with `ok appr ans q prom prm mrg cncl del done` goes to
   `scripts/reply.sh --text-file <f>`**, the line written to the file, never an argument.
   Exit 0 relay its table (`queued`: the next tick applies that `ok`); 1 relay it, never redo
   a refused row by hand; 2 report and stop;

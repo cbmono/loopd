@@ -135,7 +135,7 @@ out="$(run)"; rc=$?
 ok "rows: exits 0"                           "$rc" 0
 ok "heads a Needs you: block"                "$(has "$out" 'Needs you:')" yes
 ok "three unnumbered items, no positional number" "$(grep -c '^- ' <<<"$out")/$(grep -cE '^[0-9]+\. ' <<<"$out")" 3/0
-ok "the file's first row on one line, no reply token" "$(grep -n '^- ' <<<"$out" | sed -n 1p | cut -d: -f2-)" "- ${R1#\* } · Recommend: none — not given"
+ok "the file's first row on one line, no reply token" "$(grep -n '^- ' <<<"$out" | sed -n 1p | cut -d: -f2-)" "- ${R1#\* } · Recommend: read the task — then unblock or cancel it"
 ok "the second, its \$() command left in the task" "$(grep '^- ' <<<"$out" | sed -n 2p)" '- ❓ **answer** — [Beta `x`](/projects/p/tasks/task-003.md) · run now · Recommend: none — not given'
 ok "the third, link intact, stored head off" "$(grep '^- ' <<<"$out" | sed -n 3p)" "- ${R3D#\* } · Recommend: mrg — cleared for merge"
 ok "no reply line and no all-at-once line"   "$(grep -cE '^`(ans|mrg|prom|ok|cls) |All items at once' <<<"$out")" 0
@@ -268,7 +268,7 @@ T="$TMP/tok"; mkdir -p "$T/.loopd"; echo '{}' > "$T/instance.config.json"
     printf '* %s **%s** #%d — [T](/projects/p/tasks/t.md)%s · x\n' "${v%%:*}" "${v#*:}" "$i" "$d"; done; } > "$T/.loopd/AWAITING.md"
 out="$(cd "$T" && PATH="$TMP/stub:$PATH" bash "$S" 2>&1)"
 tail_of() { sed -n "s/^- #$1 .* · x · Recommend: [^\`]*//p" <<<"$out"; }
-ok "grant, unblock and answer rows end with ans" "$(tail_of 1)|$(tail_of 2)|$(tail_of 4)" '`ans 1`|`ans 2`|`ans 4`'
+ok "grant and answer rows end with ans; an unblock row with none" "$(tail_of 1)|$(tail_of 2)|$(tail_of 4)" '`ans 1`||`ans 4`'
 ok "a review row ends with ok"               "$(tail_of 5)" '`ok 5`'
 ok "a review row with no D<n> ends with nothing" \
    "$(sed 's/ · D1: y//' "$T/.loopd/AWAITING.md" > "$T/.loopd/A2" && mv "$T/.loopd/A2" "$T/.loopd/AWAITING.md"; cd "$T" && PATH="$TMP/stub:$PATH" bash "$S" 2>&1 | grep -c '^- #5 .* · x · Recommend: none — not given$')" 1
