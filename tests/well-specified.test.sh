@@ -109,6 +109,7 @@ ok "…the early promote note is only read, for older tasks" "$(grep -c 'early p
 ok "yolo-clean.sh runs it for the yolo-clean mark" "$(grep -c 'well-specified.sh" "$1"' "$REPO/plugin/scripts/yolo-clean.sh")" 1
 ok "…and for its review rows" "$(grep -c 'well-specified.sh" --info-only' "$REPO/plugin/scripts/build-awaiting.sh")" 1
 ok "/loopd:answer asks no info-only D<n> unnamed" "$(grep -c 'well-specified.sh --info-only <project.md>' "$REPO/plugin/skills/answer/SKILL.md")" 1
+ok "…and a yolo default on the page's own condition: hidden only where gated or absent" "$(grep -c 'except where `autonomy:` is `gated` or absent' "$REPO/plugin/skills/answer/SKILL.md")" 1
 ok "AUTONOMY.md Promotion under yolo names it" \
    "$(sed -n '/^## Promotion under `yolo`/,/^## Questions under/p' "$AUT" | grep -c 'well-specified.sh')" 1
 
