@@ -121,10 +121,10 @@ rows() { grep '^- ' <<<"$1"; }
 widest() { rows "$1" | python3 -c 'import re, sys
 print(max(len(re.sub(r"\[((?:\\.|[^\]\\])*)\]\([^)\s]*\)", r"\1", l.rstrip("\n")).replace("**", "")) for l in sys.stdin))'; }
 ok "a 150-character title and a 4-sentence question: five rows, one line each" "$RC:$(rows "$OUT" | grep -c .):$(grep -c '^  ' <<<"$OUT")" "0:5:0"
-ok "…every row at most 200 characters as shown (a link counts its label)" "$([ "$(widest "$OUT")" -le 200 ] && echo yes || widest "$OUT")" yes
+NOASK="$(grep -v ' \*\*answer\*\* ' <<<"$OUT")"
+ok "…every row that asks no question at most 200 characters as shown (a link counts its label)" "$([ "$(widest "$NOASK")" -le 200 ] && echo yes || widest "$NOASK")" yes
 ok "…the title cut to at most 60 characters, an ellipsis ending it" "$(rows "$OUT" | grep -o '^- #[0-9]* ❓ \*\*answer\*\* — \[A very[^]]*\]' | sed 's/.*\[//; s/\]$//' | python3 -c 'import sys; t = sys.stdin.read().strip(); print(len(t) <= 60, t.endswith("…"))')" "True True"
-ok "…one clause of the question, its command and later sentences left in the task" \
-   "$(rows "$OUT" | grep -c 'Q1: Should the importer retry on a 429? · Recommend: yes — the batch finishes'):$(grep -c 'rate_limit\|rate-limits at night\|by six' <<<"$OUT")" "1:0"
+ok "…the question whole, its command and later sentences with it" "$(rows "$OUT" | grep -cF "$MULTI · Recommend: yes — the batch finishes")" 1
 ok "a stated none: Recommend: none — the reason the block gives" "$(rows "$OUT" | grep -c "\[Budget\].*· Q1: which tier? · Recommend: none — it needs the owner's budget \`ans ")" 1
 ok "neither recommendation nor reason: Recommend: none — not given" "$(rows "$OUT" | grep -c '\[Legacy\].* · Recommend: none — not given `ans ')" 1
 ok "…build-awaiting.sh names that task for the tick report, and only it" "$(grep '^awaiting: no recommendation given: ' <<<"$BAOUT")" "awaiting: no recommendation given: /projects/p/tasks/t3.md Q1"
@@ -339,6 +339,20 @@ rm -f "$J"; echo '{}' > "$B/instance.config.json"
 ok "a research do row compacts to its action-first ask and its recommendation" \
   "$(printf -- '- #4 👉 **do** — [R](/projects/r/tasks/t.md) · deliverable looks complete: review it, then close; close: `answer.sh --done projects/r/tasks/t.md` (recommended: close — every criterion passes)\n' | python3 "$SC/needs-you-rows.py")" \
   "- #4 👉 **do** — [R](/projects/r/tasks/t.md) · deliverable looks complete: review it, then close · Recommend: close — every criterion passes"
+
+row() { printf '%s\n' "$1" | python3 "$SC/needs-you-rows.py"; }
+WHOLE='Q1: Which region hosts the bucket? 1. `eu-west-1` — cheapest; 2. `eu-central-1` → near the users. Both are allowed'
+for v in "❓ **answer**" "🧰 **grant**"; do
+  ok "a ${v#* } row keeps its question whole: every clause, option and code span" \
+    "$(row "- #5 $v — [R](/p/r.md) · $WHOLE (recommended: 1 — cheapest) \`ans 5\`")" \
+    "- #5 $v — [R](/p/r.md) · $WHOLE · Recommend: 1 — cheapest \`ans 5\`"
+done
+ok "…of two questions the first is whole and the other counted" \
+  "$(row "- #5 ❓ **answer** — [R](/p/r.md) · $WHOLE (recommended: 1); Q2: when? now; or later (recommended: now) \`ans 5\`")" \
+  "- #5 ❓ **answer** — [R](/p/r.md) · $WHOLE (+1 more) · Recommend: 1 \`ans 5\`"
+ok "…and a row that asks no question keeps its first clause" \
+  "$(row '- #6 ⛔ **unblock** — [R](/p/r.md) · parked — run `/loopd:answer x` with your decision `ans 6`')" \
+  '- #6 ⛔ **unblock** — [R](/p/r.md) · parked · Recommend: none — not given `ans 6`'
 
 echo "== row classes: optional, hidden (the loop still works on it), every other row counts (loopd-core task-060, D287) =="
 O="$TMP/o"; mkdir -p "$O/.loopd"; echo '{}' > "$O/instance.config.json"; echo '{}' > "$O/.loopd/SNAPSHOT.json"

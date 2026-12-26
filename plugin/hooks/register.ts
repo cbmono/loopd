@@ -861,6 +861,8 @@ const NEED_OPTIONAL = /^Optional \((\d+)\):$/
 const NEED_FOLD = 3
 const NEED_TITLE_MIN = 8
 const NEED_DETAIL = 3
+// A question row's detail is never cut: its options are what the owner answers with.
+const NEED_QUESTION = /^(?:answer|grant)$/
 // The label column is the widest label, each cut at NEED_LABEL_MAX, or sooner where the title would fall under
 // NEED_TITLE_MIN, a task label's `/t<nnn>` never; detail lines indent at most NEED_INSET. Its copy stays whole.
 const NEED_ID_MAX = 6
@@ -946,12 +948,13 @@ function needDraw(block: string, W: number, refs: Map<string, NeedRef> = new Map
       }
       return best
     }
+    const most = NEED_QUESTION.test(r.verb) ? Infinity : NEED_DETAIL
     const why = r.rec.indexOf(' — ')
     const kept = [r.warn, r.rec.slice(0, why)].filter(Boolean).join(' · ')
     let lines = lay(r.ask, tail) ? dwrap(lay(r.ask, tail), n) : []
-    if (lines.length > NEED_DETAIL && why >= 0) lines = fit(r.ask && r.ask + ' ·', tail, token, dw(kept) + 2) ?? lines
-    if (lines.length > NEED_DETAIL && r.ask) lines = fit('', r.ask, tail ? '· ' + lay('', tail) : token) ?? dwrap(lay('', tail), n)
-    if (lines.length > NEED_DETAIL && why >= 0) lines = fit('', tail, token, dw(kept) + 2) ?? lines
+    if (lines.length > most && why >= 0) lines = fit(r.ask && r.ask + ' ·', tail, token, dw(kept) + 2) ?? lines
+    if (lines.length > most && r.ask) lines = fit('', r.ask, tail ? '· ' + lay('', tail) : token) ?? dwrap(lay('', tail), n)
+    if (lines.length > most && why >= 0) lines = fit('', tail, token, dw(kept) + 2) ?? lines
     const last = lines.length - 1
     if (token && last >= 0 && lines[last]!.endsWith(token)) {
       const text = lines[last]!.slice(0, -token.length).trimEnd()
