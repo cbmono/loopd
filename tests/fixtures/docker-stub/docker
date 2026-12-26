@@ -12,7 +12,8 @@ refuse() { case " ${DOCKER_FAIL:-} " in *" $1 "*) echo "Error: the stub refuses 
 case "$1 ${2:-}" in
   "info "*) [ -n "${DOCKER_HANG:-}" ] && { trap '' ALRM TERM; exec sleep 30; }
             [ -f "$S/info" ] || { echo "Cannot connect to the Docker daemon" >&2; exit 1; }; cat "$S/info" ;;
-  "ps "*) [ -z "${DOCKER_FAIL_PS:-}" ] || { echo "Error: the stub cannot list containers" >&2; exit 1; }
+  "ps "*) [ -f "$S/info" ] || { echo "Cannot connect to the Docker daemon" >&2; exit 1; }
+    [ -z "${DOCKER_FAIL_PS:-}" ] || { echo "Error: the stub cannot list containers" >&2; exit 1; }
     awk -F'\t' -v OFS='\t' '{ print $1, $2, $3, $4, $5, $6 }' "$S/containers"
     [ -z "${DOCKER_DOWN_AFTER_PS:-}" ] || rm -f "$S/info" ;;
   "inspect "*) shift
