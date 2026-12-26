@@ -61,8 +61,9 @@ function stubs(on: any, w: World, cwd: string, sid: string, delivered = true, in
     // The kit hands `to` down as a string even when the mod passed { sessionId }.
     const to = typeof e.to === 'string' ? e.to : (e.to && typeof e.to === 'object' ? String(e.to.sessionId) : String(e.to))
     w.sends.push({ to, text: e.text })
-    return delivered ? { isDelivered: true } : { isDelivered: false, reason: 'the session holds inbound messages' }
+    return delivered ? { isDelivered: true } : { isDelivered: false, reason: 'the session refuses inbound messages' }
   })
+  on('turn.start', (_$: any, e: any) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   on('session.receive', (_$: any, e: any) => { w.received.push(e.text); return { text: e.text } })
 }
@@ -132,6 +133,41 @@ test('role side: a turn in a marked worktree writes loopd.signal.<sid> and sends
   await turn($, 't2', 10)
   expect((w.store.get('loopd.signal.' + ROLE_SID) as any).turns).toBe(2)
   expect(w.sends.length).toBe(2)
+})
+
+test('a turn a cross-session delivery notice started sends nothing and leaves the record; the next normal turn sends one line', ONLY, async ($, on) => {
+  const w = world()
+  worktree(w); pmRecorded(w)
+  stubs(on, w, WT, ROLE_SID)         // a held message is answered isDelivered: true
+
+  await $.turn.start({ text: 'Fix the widget', turnId: 't1' })
+  await turn($, 't1')
+  expect(w.sends.length).toBe(1)
+  const rec = w.store.get('loopd.signal.' + ROLE_SID)
+
+  // The two notices a held message brings, as Claude Code 2.1.346 words them.
+  await $.turn.start({ text: '[Cross-session delivery notice] Your message to another session was held by that session (recipient: x; msg_id: y). NOT delivered: its Claude has not seen it.', turnId: 't2' })
+  await turn($, 't2', 10)
+  await $.turn.start({ text: '[Cross-session delivery notice] 2 of your messages to another session were not approved before expiry (recipient: x; msg_id: y, z).', turnId: 't3' })
+  await turn($, 't3', 10)
+  expect(w.sends.length).toBe(1)
+  expect(w.store.get('loopd.signal.' + ROLE_SID)).toEqual(rec)
+
+  // A prompt that only quotes the notice is a normal turn.
+  await $.turn.start({ text: 'Why did I get a [Cross-session delivery notice]?', turnId: 't4' })
+  await turn($, 't4')
+  expect(w.sends.length).toBe(2)
+  expect(w.store.get('loopd.signal.' + ROLE_SID)).toMatchObject({ turns: 2, delivered: true })
+})
+
+test('a subagent run whose prompt opens like a notice does not silence the main loop turn', ONLY, async ($, on) => {
+  const w = world()
+  worktree(w); pmRecorded(w)
+  stubs(on, w, WT, ROLE_SID)
+  await $.turn.start({ text: 'Fix the widget', turnId: 't1' })
+  await $.turn.start({ text: '[Cross-session delivery notice] held', turnId: 'sub', agentId: 'agent-1' })
+  await turn($, 't1')
+  expect(w.sends.length).toBe(1)
 })
 
 test('a worktree whose repo carries no marker writes nothing and sends nothing', ONLY, async ($, on) => {

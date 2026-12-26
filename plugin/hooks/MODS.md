@@ -236,9 +236,9 @@ One module side or the other, told apart by the session's working directory and 
 | Side | Where | When | Writes | Sends |
 |---|---|---|---|---|
 | **PM** | the cwd holds `instance.config.json` (a bundle root) and the session runs as no agent (`$.session.info().agentType` empty, so a tick `tick-spawn.sh` starts with `--agent` never repoints the key; a lookup that fails writes nothing) | `session.start` | `loopd.pm.<bundle root>` = `{ sessionId, at }` | nothing |
-| **role agent** | the cwd is a linked worktree of a repo `link-repos.sh` marked (`<repo>/.git/loopd-bundle` names the bundle) | every `turn.complete` of the **main loop** (a subagent's turn, `agentId` set, is skipped) | `loopd.signal.<session id>` = `{ bundle, cwd, at, turns, durationMs, reason, isAborted, delivered }` | **one** line to the session `loopd.pm.<bundle>` names |
+| **role agent** | the cwd is a linked worktree of a repo `link-repos.sh` marked (`<repo>/.git/loopd-bundle` names the bundle) | every `turn.complete` of the **main loop** (a subagent's turn, `agentId` set, is skipped, and so is a turn a `[Cross-session delivery notice]` started) | `loopd.signal.<session id>` = `{ bundle, cwd, at, turns, durationMs, reason, isAborted, delivered }` | **one** line to the session `loopd.pm.<bundle>` names |
 
-The line, exactly one per `turn.complete`, is the same delivery the `SendMessage` tool makes:
+The line, exactly one per turn that is not skipped, is the same delivery the `SendMessage` tool makes:
 
 ```text
 loopd-signal: role session <id> finished a turn in <worktree> (reason <reason>, <ms> ms) — settle it first at step 4 of a /loopd:dispatch tick; this line orders the sweep and decides nothing
@@ -249,9 +249,20 @@ loopd-signal: role session <id> finished a turn in <worktree> (reason <reason>, 
 `session.end` (measured 2026-10-09 on 2.1.293,
 `docs/spikes/mods-in-background-sessions.md` in `cbmono/loopd`). The store record is written
 **before** the message, so step 4 can read it whether or not the message lands. Delivery is
-best-effort by design — a PM session that holds or refuses inbound messages answers
-`isDelivered: false` — and after **two** undelivered sends in one session the role side stops
+best-effort by design: a send to a PM session that is gone or refuses it answers
+`isDelivered: false`, and after **two** undelivered sends in one session the role side stops
 sending and keeps writing the store: a session that said no is not spammed.
+
+**A PM session that holds inbound messages answers `isDelivered: true`**: delivered means
+queued there, never read. The usual cause is two sessions in different permission modes;
+`crossSessionInbound: "hold"` does the same. So the record says `delivered: true` for a line
+Claude in the PM session has not seen, and the cap of two does not count it. Claude Code then
+tells the role session, in a prompt that opens `[Cross-session delivery notice]`: once that the
+message is held, and again when it is released, denied or expires. Each notice starts a turn
+in an idle role session. That turn sends nothing and leaves the record as the last real turn
+wrote it, so the session goes idle again; without that, every notice bought another held line
+and another notice, without end (#890, measured on 2.1.346). The held line reaches the PM only
+if its user approves it; if not, step 4 settles the session in its normal sweep.
 
 The bundle is resolved the way the plugin's `deny-destructive.sh` hook resolves it, read for
 read: `<cwd>/.git` must be a **file** (so a human's main clone, where `.git` is a directory,

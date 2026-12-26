@@ -2077,7 +2077,10 @@ function registerPane(on: any) {
 // alive and idle after its brief is answered and never fires session.end (measured
 // 2026-10-09 on 2.1.293, docs/spikes/mods-in-background-sessions.md). A subagent's turn
 // fires turn.complete too, with `agentId` set — an Explore child of a role agent is not the
-// role agent finishing, so those are skipped.
+// role agent finishing, so those are skipped. So is a turn Claude Code's own
+// `[Cross-session delivery notice]` started: a PM session that HOLDS messages still answers
+// the send `isDelivered: true` (queued, not read), the notice of the hold then starts a turn
+// here, and a line for that turn would be held in its place — a loop with no end (#890).
 //
 // THE LINE ORDERS STEP 4 AND DECIDES NOTHING. Nothing here reads a task document, decides a
 // status, submits a prompt or consumes a message: `check-dispatch.sh` is report-only because
@@ -2091,14 +2094,18 @@ const MARKER = 'loopd-bundle'
 const PM_KEY = 'loopd.pm.'
 const SIGNAL_KEY = 'loopd.signal.'
 const PREFIX = 'loopd-signal:'
+// How Claude Code opens the prompt that says what became of an earlier send (held, expired,
+// refused, dropped, released); measured on 2.1.346, where `turn.start` carries it as `text`.
+const NOTICE = '[Cross-session delivery notice]'
 // After this many undelivered sends in one session the role side stops sending and keeps
-// writing the store: a session that refuses or holds inbound messages is not spammed, and
-// step 4 still has the record.
+// writing the store: a session that is gone or refuses is not spammed, and step 4 still has
+// the record. A held message is not one of these: it answers `isDelivered: true`.
 const MAX_FAILED_SENDS = 2
 
 // Module state. A reload starts it over; the store is the durable copy.
 let turns = 0
 let failedSends = 0
+let noticeTurn = ''   // the id of the last main-loop turn a delivery notice started
 
 // The one line the PM reads must stay one line: a path is a filename, and a filename may
 // carry a newline or an ESC on this platform (docs/conventions.md §12). Control characters
@@ -2165,11 +2172,18 @@ async function signalStart($: any): Promise<void> {
   } catch { /* fail open: the event goes on, nothing is recorded */ }
 }
 
+// Role side, turn.start: remember a turn that a delivery notice started. A notice delivered
+// into a running turn raises no turn.start, so that turn still signals.
+function signalTurnStart(e: any): void {
+  if (e && !e.agentId && raw(e.text).startsWith(NOTICE)) noticeTurn = raw(e.turnId)
+}
+
 // Role side, turn.complete: the main loop's turn ended in a marked worktree ⇒ record it,
 // then say so once. Every early return is "not a role agent" or "nothing to attribute".
 async function signalTurn($: any, e: any): Promise<void> {
   try {
     if (e && typeof e.agentId === 'string' && e.agentId) return   // a subagent's turn
+    if (noticeTurn && e && e.turnId === noticeTurn) return        // no work ended: record and count stay
     turns += 1
     const cwd = await cwdOf($)
     if (!cwd || await exists($, cwd + '/' + CONFIG)) return      // the PM, or no cwd
@@ -2247,6 +2261,12 @@ export function register(on: any, options?: any) {
     if (SIGNAL) await signalTurn($, e)
     return next(e)
   })
+  if (SIGNAL) {
+    on('turn.start', async (_$: any, e: any, next: any) => {
+      signalTurnStart(e)
+      return next(e)
+    })
+  }
   if (USAGE) registerUsage(on)
   if (PANE_ON) registerPane(on)
   if (SIGNAL) registerSignal(on)
