@@ -136,7 +136,7 @@ ok "rows: exits 0"                           "$rc" 0
 ok "heads a Needs you: block"                "$(has "$out" 'Needs you:')" yes
 ok "three unnumbered items, no positional number" "$(grep -c '^- ' <<<"$out")/$(grep -cE '^[0-9]+\. ' <<<"$out")" 3/0
 ok "the file's first row on one line, no reply token" "$(grep -n '^- ' <<<"$out" | sed -n 1p | cut -d: -f2-)" "- ${R1#\* } · Recommend: none — not given"
-ok "the second, its \$() command left in the task" "$(grep '^- ' <<<"$out" | sed -n 2p)" '- ❓ **answer** — [Beta `x`](/projects/p/tasks/task-003.md) · run now · Recommend: none — not given'
+ok "the second, its question whole, its \$() as printed text" "$(grep '^- ' <<<"$out" | sed -n 2p)" "- ${R2#\* } · Recommend: none — not given"
 ok "the third, link intact, stored head off" "$(grep '^- ' <<<"$out" | sed -n 3p)" "- ${R3D#\* } · Recommend: mrg — cleared for merge"
 ok "no reply line and no all-at-once line"   "$(grep -cE '^`(ans|mrg|prom|ok|cls) |All items at once' <<<"$out")" 0
 ok "…but the merge row's command, from merge-line.sh" "$(grep -A1 -F -- "- ${R3D#\* }" <<<"$out" | sed -n 2p)" \

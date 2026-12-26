@@ -1,6 +1,6 @@
 """needs-you-rows.py — needs-you-block.sh's row compactor: stdin is its rendered block, stdout the same
 block with each `- ` row on one line: `#<id>`, glyph, verb, the title at 60 characters, the
-first clause of the ask whole, `Recommend: <answer> — <reason>`, then the reply token. Every other line passes
+first clause of the ask (an answer or grant row: its first question whole, options and code included), `Recommend: <answer> — <reason>`, then the reply token. Every other line passes
 unchanged. The full question and its commands stay in the linked task. A 🔀 merge or ⏸ held row's
 `  > ` notes fold into `⚠ N warning(s)` before `Recommend:` and leave the block; --verbose keeps them.
 --hidden: stdin is AWAITING.md's rows, stdout the id of each row whose one line hides a recommendation.
@@ -19,6 +19,7 @@ DESIGN = re.compile(r" · (\[design\]\([^)\s]*\))")
 DONE = re.compile(r" · (then answer Q\d+ `done`)$")
 DEFER = " · deferred by grant · grant: "
 FOLDED = ("merge", "held")
+QUESTIONS = ("answer", "grant")
 CLAUSE = re.compile(r" — | → |; |(?<=[.?!]) ")
 MARKED = re.compile(r"^(unverified|stale|no design yet)\b|(?<![^\W\d_])wait(?![^\W\d_])", re.I)
 UNIT = re.compile(r"\[(?:\\.|[^\]\\])*\]\([^)\s]*\)|\\.|\*\*|.", re.S)
@@ -56,10 +57,12 @@ def cut(text: str, cap: int) -> str:
     return kept.rstrip(" ·,:;—") + "…"
 
 
-def ask_of(trailer: str) -> str:
+def ask_of(verb: str, trailer: str) -> str:
     clauses = re.split(r"; (?=Q\d+:)", trailer)
-    first = CLAUSE.split(clauses[0], maxsplit=1)[0]
-    first = " ".join(re.sub(r"`[^`]*`", "", first).split()).rstrip(" ·,:;—")
+    first = clauses[0]
+    if verb not in QUESTIONS:
+        first = re.sub(r"`[^`]*`", "", CLAUSE.split(first, maxsplit=1)[0])
+    first = " ".join(first.split()).rstrip(" ·,:;—")
     more = f" (+{len(clauses) - 1} more)" if len(clauses) > 1 else ""
     return first + more if first else ""
 
@@ -111,7 +114,7 @@ def compact(line: str, notes: str) -> str:
     done = DONE.search(trailer)
     trailer = DONE.sub("", trailer)
     rec = advice(verb, trailer, notes, deferred, recs)
-    ask = ask_of(trailer)
+    ask = ask_of(verb, trailer)
     lead = f"[{cut(title[1:-1], TITLE)}]{link}" if head else ask
     parts = [f"{glyph} **{verb}** — {lead}".rstrip()]
     if head and ask:

@@ -3662,6 +3662,15 @@ test('NEEDS YOU drawn: a long ask is cut in one pass, its work bounded by the as
   expect(performance.now() - t0).toBeLessThan(1000)
 })
 
+for (const verb of ['answer', 'grant']) {
+  test('NEEDS YOU drawn: ' + verb + ' row: the question is drawn whole past three detail lines, its options and reason uncut', ONLY, async ($, on) => {
+    const ask = 'Q1: Which region hosts the backup bucket? 1. `eu-west-1` — the cheapest one; 2. `eu-central-1` — next to the users; 3. both — twice the cost, no single point of failure'
+    const rows = await needDrawn($, on, `- #5 ❓ **${verb}** — [Region](/p/r.md) · ${ask} · Recommend: 1 — nobody reads it in a hurry \`ans 5\`\n`)
+    expect(rows.length).toBeGreaterThan(4)
+    expect(rows.slice(1).map(l => l.trim()).join(' ').replace(/ +/g, ' ')).toBe(ask.replace(/`/g, '') + ' · Recommend: 1 — nobody reads it in a hurry ans 5')
+  })
+}
+
 test('NEEDS YOU drawn at 41 columns: a long warning, Recommend and token keep three detail lines; the reason is cut before the ask, the token and command never', ONLY, async ($, on) => {
   const block = ['ℹ️ **Needs you:**',
     '- #21 🔀 **merge** — [W](/p/w.md) · [r#4](https://github.com/o/r/pull/4) · ⚠ 12 warnings · Recommend: wait — the deploy on main is still running and merging now cancels the run `mrg 21`',
