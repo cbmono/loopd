@@ -84,6 +84,16 @@ ok "…and the line says why" "$OUT" "$P not updated — main cannot be fast-for
 git -C "$C" reset -q --hard HEAD~1; tick1
 ok "without that commit: it updates" "$(head_of "$C")" "$(head_of "$W")"
 
+echo "== an ignored file the merge would start tracking =="
+echo secret.txt > "$W/.gitignore"; git -C "$W" add .gitignore; merge ignoring; tick1
+echo mine > "$C/secret.txt"; was="$(head_of "$C")"
+echo theirs > "$W/secret.txt"; git -C "$W" add -f secret.txt; merge tracking
+tick1
+ok "the ignored file and HEAD are untouched" "$(cat "$C/secret.txt") $(head_of "$C")" "mine $was"
+ok "…and one line says the merge was refused" "$(wc -l <<<"$OUT" | tr -d ' ') $(grep -c 'not updated — git merge --ff-only failed: .*secret.txt' <<<"$OUT")" "1 1"
+rm "$C/secret.txt"; tick1
+ok "without that file: it updates" "$(head_of "$C")" "$(head_of "$W")"
+
 echo "== a failure prints one line and never changes the exit =="
 sync() { OUT="$(bash "$SC/sync-clone.sh" --instance "$B" "$@" 2>&1)"; RC=$?; }
 merge seven; was="$(head_of "$C")"; mv "$O" "$O.away"; sync "$T/task-001.md"

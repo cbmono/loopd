@@ -19,6 +19,7 @@ unset CDPATH
 HERE="$(dirname "${BASH_SOURCE[0]:-$0}")"
 . "$HERE/bundle-paths.sh" || exit 2
 . "$HERE/kb-words.sh" || exit 2
+. "$HERE/lib/repo-clone.sh" || exit 2
 
 CONFIG="instance.config.json"
 LOCAL_CONFIG="instance.config.local.json"
@@ -212,23 +213,11 @@ case "$REPO_REC" in
      [ -n "$ORG" ] || fatal "target_repo '$REPO_REC' names no org and 'org' is not set — check $LOCAL_CONFIG / $CONFIG."
      REPO_REC="$(kb_repo_norm "$ORG/$REPO_REC")" ;;
 esac
-# The compare is case-insensitive, the clone directory may not be: an exact name first, else
-# the one directory that matches ignoring case.
-REPO_DIR="$REPOS_ROOT/${REPO_REC##*/}"
-if [ ! -e "$REPO_DIR/.git" ]; then
-  n=0
-  for d in "$REPOS_ROOT"/*; do
-    [ -e "$d/.git" ] && [ "$(kb_repo_norm "${d##*/}")" = "${REPO_REC##*/}" ] && { hit="$d"; n=$((n + 1)); }
-  done
-  [ "$n" -eq 1 ] && REPO_DIR="$hit"
-fi
+REPO_DIR="$(clone_dir "$REPOS_ROOT" "$REPO_REC")"
 [ -e "$REPO_DIR/.git" ] || refuse "expected repo '$REPO_REC' is not cloned at $REPO_DIR."
 REPO_CANON="$(canon "$REPO_DIR")"
-# The clone's own identity, not its directory name. `config --get`, not `remote get-url`:
-# the latter expands `insteadOf`, so a mirror rewrite would hide which repo this is.
 ORIGIN_URL="$(git -C "$REPO_DIR" config --get remote.origin.url 2>/dev/null)"
-u="${ORIGIN_URL%/}"; u="${u%.git}"; o="${u%/*}"; o="${o##*/}"; o="${o##*:}"
-ORIGIN_NWO=""; [ -n "$o" ] && [ "$o" != "$u" ] && ORIGIN_NWO="$(kb_repo_norm "$o/${u##*/}")"
+ORIGIN_NWO="$(clone_repo "$REPO_DIR")"
 [ "$ORIGIN_NWO" = "$REPO_REC" ] || refuse "$REPO_DIR has origin '${ORIGIN_URL:-<none>}', which is not
         $REPO_REC. A directory name is not a repo's identity, and a PR merged in
         $REPO_REC is no evidence about another repo's worktree."
