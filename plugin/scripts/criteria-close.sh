@@ -2,7 +2,8 @@
 # criteria-close.sh <task-doc> [--instance <bundle>] — step 5's call before it writes `done`: the core's
 # read-only `criteria-owners` resolves the ✗ criteria of the task's merged PRs; prints the status to write.
 #   two or more `pr:` URLs, one OPEN or unread → `in-review` · `pr_criteria:` and a slice with no merged PR
-#   → `in-review` (a slice with no PR files one `Q<n>: do:`, again once answered while it still has none)
+#   → `in-review` (a slice with no PR files one `Q<n>: do:` naming the answer.sh command that sets `ready`;
+#   again once answered while it still has none, as a tick-folded or queued answer leaves it in-review)
 #   · an open `criteria owners unknown` do entry → `in-review`, before the core · core.criteria-owners `off`
 #   or no Python 3.15 → `done`, one stderr line (a loopd-python exit other than 3 is also recorded through
 #   core-shadow.sh resolver) · verb 0 → `done` · 1 → one draft per missing owner
@@ -15,6 +16,7 @@ set -uo pipefail
 unset CDPATH
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)"
+. "$HERE/plugin-name.sh" 2>/dev/null
 MAX_DRAFTS=8
 usage() { sed -n '2p' "$0" >&2; exit 2; }
 TASK=""; inst=""
@@ -108,8 +110,8 @@ if [ "$sliced" -ne 3 ]; then
       grep -qxF "${m##* · }:" <<<"$oq" && { m="${m#· slices without a PR · }"; printf '%s ' "${m% · Q*}"; }; done)"
     new=""; for id in $nopr; do case "$filed" in *" $id "*) ;; *) new=yes ;; esac; done
     [ -n "$new" ] || hold "slice $nopr has no PR; its do entry is filed"
-    q="$(next_q)"
-    file_do "$q" "$q: do: slice $nopr of $pid has no PR, and no tick dispatches an in-review task; set status: ready to build it, or drop it from pr_criteria:, then answer done" \
+    q="$(next_q)"; rel="projects/$slug/tasks/$(basename "$TASK")"; cmd="answer.sh"; [ -z "${PLUGIN_NAME:-}" ] || cmd="/$PLUGIN_NAME:answer"
+    file_do "$q" "$q: do: slice $nopr of $pid has no PR, and no tick dispatches an in-review task; run $cmd $rel $q build to set status: ready, or drop it from pr_criteria: and answer done" \
       "Slice $nopr of \`pr_criteria:\` has no PR in \`pr:\`, while every recorded PR has merged." \
       "The task stays in-review until every slice has a merged PR, and step 3 dispatches only ready tasks." \
       "slices without a PR · $nopr" || { echo "criteria-close: the do entry for slice $nopr could not be written" >&2; echo in-review; exit 2; }

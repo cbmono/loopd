@@ -382,7 +382,8 @@ not be able to talk the loop into a merge. Confirm all seven and **abort if any 
    exits **0**, run after step 4 saved this tick's session listing (`agent-sessions.sh save`).
    The task's session reading `working` or `blocked` holds (exit 1); so does an unanswered
    `Q<n>: do: … hand-off` whose note names this head (or an unread one) — one from an earlier
-   head, one whose PRs had all merged and a `do: deploy` entry never do. A listing absent, older
+   head, one whose PRs had all merged, one whose every stored job only asks to merge a PR the task's
+   `pr:` lists, and a `do: deploy` entry never do. A listing absent, older
    than 30 minutes, unreadable or older than the task's last resume, a `dead` or unrecognised
    state, and an unresolved spawn are `session unknown` (exit 2), which holds too. Every task
    naming the PR is read. It records one line at the head, re-written each tick, and the hook

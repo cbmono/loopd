@@ -43,6 +43,8 @@
 # `--no-publish`, before the answer in every mode: write only — no commit, push, `.tick-wanted` touch or rebuild (reply.sh publishes).
 # `later` appends `<task path>#Q<n>` to AB_ANSWER_LATER; neither it nor `more` edits a tracked file.
 # A recorded answer, decision, grant or unblock touches the `.tick-wanted` marker (tick-wanted.sh); it spawns nothing.
+# `build` or `done` on an in-review task's `Q<n>: do: slice <ids> of … has no PR` entry, each slice still in
+# `pr_criteria:` with no PR, also writes `status: ready` and a `slices to build` Notes line, as the human; not under a tick lock.
 # A `blocked` task with no Q<n> goes to unblock.sh: no words show the blocker, words are the
 # decision (`more`, `later` or a bare integer only with --text); refused while it still has an
 # open question. `--first` answers its first open question instead, numbered or not.
@@ -161,6 +163,47 @@ publish() {
     *) exit 4 ;;
   esac
   exit "$done_rc"
+}
+
+# slice_build <doc> <entry> <answer> — the owner's build/done on a slice entry moves in-review → ready (criteria-close.sh files it).
+slice_build() {
+  local q ids a b st sl id got login re='^(Q[0-9]+): do: slice ([0-9][0-9 ]*) of task-[0-9]+ has no PR'
+  [[ "$2" =~ $re ]] || return 0
+  q="${BASH_REMATCH[1]}"; ids="${BASH_REMATCH[2]% }"
+  a="$(tr '[:upper:]' '[:lower:]' <<<"$3" | sed 's/^[[:space:]]*//')"
+  [[ "$a" =~ ^(build|done)([^a-z]|$) ]] || return 0
+  st="$(awk 'NR==1{if($0!="---")exit;next} $0=="---"{exit} /^status:/{sub(/^status:[ \t]*/,"");gsub(/["\047 \t\r]/,"");print;exit}' "$1")"
+  [ "$st" = in-review ] || return 0
+  b="$inst"
+  if [ "$inst_set" -eq 0 ]; then
+    b="$(cd "$(dirname "$1")" && pwd -P)"
+    while [ "$b" != / ] && [ ! -f "$b/instance.config.json" ]; do b="$(dirname "$b")"; done
+  fi
+  tick_running "$b"; [ $? -eq 0 ] || { echo "a tick holds its lock, so $(basename "$1" .md) stays in-review; the next tick asks again with the command"; return 0; }
+  sl="$(bash "$HERE/slice-map.sh" slices "$1" 2>/dev/null)" || return 0
+  for id in $ids; do
+    got="$(awk -F'\t' -v i="$id" '$1 == i { print "s" $2; exit }' <<<"$sl")"
+    [ "$got" = s ] || return 0
+  done
+  login="$(bash "$HERE/decision-stamp.sh" --instance "$b" --self 2>/dev/null)"
+  python3 - "$1" "- $(date -u +%Y-%m-%dT%H:%M:%SZ) by ${login:-<unknown>}: slices to build · $ids · $q — $a" <<'PY' || { echo "answer: could not write status: ready" >&2; exit 3; }
+import re, sys
+path, note = sys.argv[1:3]
+lines = open(path, encoding="utf-8").read().rstrip("\n").split("\n")
+close = next(i for i in range(1, len(lines)) if lines[i] == "---")
+st = next(i for i in range(1, close) if lines[i].startswith("status:"))
+lines[st] = "status: ready"
+at = next((i for i in range(close, len(lines)) if re.match(r"# Notes\s*$", lines[i])), None)
+if at is None:
+    lines += ["", "# Notes", "", note]
+else:
+    e = next((i for i in range(at + 1, len(lines)) if re.match(r"#{1,2}\s", lines[i])), len(lines))
+    while e > at + 1 and not lines[e - 1].strip():
+        e -= 1
+    lines[e:e] = [note]
+open(path, "w", encoding="utf-8").write("\n".join(lines) + "\n")
+PY
+  echo "$(basename "$1" .md) is ready: slice $ids builds next"
 }
 
 # tick_gate <what> — refuse a decision while any tick lock exists, but the live one --claimant names; --queue sets queued on a live one.
@@ -432,7 +475,7 @@ if [ -n "$batch_file" ] || [[ "$label" =~ - ]]; then
   rm -rf "$bak"
   if [ "$mism" -gt 0 ]; then
     for i in "${!bd[@]}"; do
-      [ "${bst[$i]}" = ok ] && [[ "${bl[$i]}" =~ ^Q ]] && { qstate "${bd[$i]}" "${bent[$i]}" "${bl[$i]}"; rm -f "$depth_file"; unlater 2>/dev/null; }
+      [ "${bst[$i]}" = ok ] && [[ "${bl[$i]}" =~ ^Q ]] && { qstate "${bd[$i]}" "${bent[$i]}" "${bl[$i]}"; rm -f "$depth_file"; unlater 2>/dev/null; slice_build "${bd[$i]}" "${bent[$i]}" "${bans[$i]}" >&2; }
       printf '%s\t%s\t%s\n' "${bd[$i]}" "${bl[$i]}" "${bst[$i]}"
     done
     done_rc=7
@@ -446,7 +489,7 @@ if [ -n "$batch_file" ] || [[ "$label" =~ - ]]; then
       D*"|ok") echo "acknowledged $l on $s: ok" ;;
       D*) echo "overturned $l on $s: ${bans[$i]}" ;;
       *) qstate "$d" "${bent[$i]}" "$l"; rm -f "$depth_file"; unlater 2>/dev/null
-         echo "answered $l on $(basename "$d" .md): ${bans[$i]}" ;;
+         echo "answered $l on $(basename "$d" .md): ${bans[$i]}"; slice_build "$d" "${bent[$i]}" "${bans[$i]}" ;;
     esac
   done
   [ -z "${skipped-}" ] || echo "skipped $skipped on $slug: already answered"
@@ -600,4 +643,5 @@ bash "$HERE/fold-answers.sh" --instance "$inst" --answer "$entry" "$answer" "$do
 rm -f "$depth_file"
 unlater 2>/dev/null
 echo "answered ${qlabel:-the question} on $task: $answer"
+slice_build "$doc" "$entry" "$answer"
 publish "docs: answer ${qlabel:-a question} on $task" "$doc"
