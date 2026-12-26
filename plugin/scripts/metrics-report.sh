@@ -35,7 +35,6 @@ fi
 
 ab_is_bundle . && [ -d "$AB_DIR" ] || die 2 "run from a control-panel instance root (instance.config.json)"
 command -v jq >/dev/null 2>&1 || die 2 "jq not found — the metrics report needs jq"
-jq empty instance.config.json 2>/dev/null || die 2 "cannot parse instance.config.json"
 F="$AB_METRICS"
 if board_key_off .; then
   echo "Metrics are off: \"board\": false in instance.config.json. /loopd:update turns it into an absent $AB_SNAPSHOT; to turn them on, remove the key and touch $AB_SNAPSHOT."
@@ -45,6 +44,7 @@ if ! board_on .; then
   echo "Metrics are off: no $AB_SNAPSHOT. They follow the board switch: that file present turns them on."
   exit 0
 fi
+jq empty instance.config.json 2>/dev/null || die 2 "cannot parse instance.config.json"
 last="$(tick_ledger_last_full .)"
 tried=""; failed=""
 if [ ! -L "$AB_METRICS_RUN" ] && [ "$(cat "$AB_METRICS_RUN/attempt" 2>/dev/null)" = "${last:-none}" ]; then

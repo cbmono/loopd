@@ -317,8 +317,8 @@ session hook's `attempt` and `failed` files under `.loopd/.metrics-run/`. It cal
   next tick that changes something; or, once the hook has run for that tick, that the
   recompute was already made, or failed with its exit code, and is not retried on a session
   turn. There is no refresh verb.
-* **Named errors.** Without `jq`, or outside a bundle root: exit 2. An empty, truncated,
-  non-object or wrong-`schema_version` file: exit 4.
+* **Named errors.** Without `jq`, outside a bundle root, or with the board on and a config
+  that does not parse: exit 2. An empty, truncated, non-object or wrong-`schema_version` file: exit 4.
 * **Flags.** Invalid input exits 3.
   * `--project <slug>` narrows the project and task tables. A slug not in `projects` exits 3;
     a closed project whose folder was removed is still there. Months stay bundle-wide.

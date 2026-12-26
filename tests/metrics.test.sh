@@ -769,6 +769,12 @@ echo '{"board": false}' > "$V/instance.config.json"
 out="$(rep "$V")"; rc=$?
 ok "board false: metrics off, exit 0" "$rc" 0
 ok "…naming the on switch" "$(has "$out" 'Metrics are off: "board": false in instance.config.json')" 1
+printf '{ "board":\n false, \n' > "$V/instance.config.json"; out="$(rep "$V")"; rc=$?
+ok "a config that does not parse but says board false: metrics off, exit 0" \
+  "$rc$(has "$out" 'Metrics are off: "board": false in instance.config.json')" 01
+echo '{ "org": ' > "$V/instance.config.json"; out="$(rep "$V")"; rc=$?
+ok "a config that does not parse, no board key, SNAPSHOT.json present: exit 2, named" \
+  "$([ -f "$V/.loopd/SNAPSHOT.json" ] && echo on)|$rc|$(has "$out" 'cannot parse instance.config.json')" "on|2|1"
 echo '{}' > "$V/instance.config.json"; rm "$V/.loopd/SNAPSHOT.json"; out="$(rep "$V")"; rc=$?
 ok "no SNAPSHOT.json with a METRICS.json left behind: off, exit 0, no figures" \
   "$rc$(has "$out" 'Metrics are off: no .loopd/SNAPSHOT.json')$(has "$out" '## ')" 010
