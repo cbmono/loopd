@@ -51,7 +51,7 @@
 # same two gates, and sorts before `prom` without withholding it. It ends
 # `(recommended: ok)`: the D<n> is the recommendation, and ` --- ok` takes it. None renders
 # where `well-specified.sh --info-only` says the project's D<n> are information (yolo), nor for a
-# `D<n>: yolo default (…)` entry of a project not on `yolo` now: the loop acted on it before the switch. An `ok`
+# `D<n>: yolo default (…)` entry of a project on `gated` (or no mode) now: the loop acted on it before the switch. An `ok`
 # reply.sh queued (web-queue.sh oks) marks it `ok queued`, out of the all-at-once line, until
 # the next tick's consume; a verdict other than `saved` or `replaced` then marks it with that. A queued
 # overturn (answer.sh --queue) reads `recommended: wait`, and one that recorded nothing is a `👉 do` row
@@ -941,10 +941,10 @@ EOF
   if [ "$held" = 0 ] && [ "$d_info" = 0 ] && grep -q '^decisions:' "$pm" && mine "$pm"; then
     dlist="$(entries "$pm" decisions)" || fail3 "cannot read decisions in ${pm#"$inst"}"
     add_node "$pm" "${pm#"$inst"}" "$slug"
-    d_yolo=0; case "$(fmfirst "$pm" autonomy | tr -d "\"'")" in yolo|yolo[[:space:]]*) d_yolo=1 ;; esac
+    d_gated=0; case "$(fmfirst "$pm" autonomy | tr -d "\"'")" in ''|'#'*|gated|gated[[:space:]]*) d_gated=1 ;; esac
     while IFS= read -r e; do
       case "$e" in D[0-9]*:*) ;; *) continue ;; esac
-      [ "$d_yolo" = 1 ] || case "${e#*:}" in ' yolo default ('*) continue ;; esac
+      [ "$d_gated" = 0 ] || case "${e#*:}" in ' yolo default ('*) continue ;; esac
       case "$e" in *' --- '*[![:space:]]*) [ -n "$(printf '%s' "${e##* --- }" | tr -d '[:space:]')" ] && continue ;; esac
       okq="$(awk -F'\t' -v t="${pm#"$inst"/}" -v q="${e%%:*}" '$1 == t && $2 == q { print $4 " " $3 }' <<<"$oks")"
       okrec=ok

@@ -247,6 +247,11 @@ yolo_bundle gated
 YP="$Y/projects/demo/project.md"
 printf -- '---\ntype: Project\ntitle: "Demo"\nstatus: active\nautonomy: gated\ndecisions:\n  - "D1: yolo default (task-001) [class: none]: x → y"\n  - "D2: yolo default (task-001): p → q"\n  - "D3: yolo default (task-002) [class: gate]: r → s"\n  - "D4: no cache, not a yolo default (see D1)"\n---\n' > "$YP"
 cp "$YP" "$TMP/switched.md"
+sed -i.bak 's/^autonomy: gated$/autonomy: Yolo/' "$YP"; bash "$SH" --instance "$Y" >/dev/null 2>&1
+ok "a mode that is not gated hides nothing" "$(reviews)" 4
+sed -i.bak '/^autonomy:/d' "$YP"; bash "$SH" --instance "$Y" >/dev/null 2>&1
+ok "no autonomy: is gated" "$(reviews)" 1
+cp "$TMP/switched.md" "$YP"
 bash "$SH" --instance "$Y" >/dev/null 2>&1
 ok "three yolo defaults hidden, the later decision is the one row" \
    "$(reviews)/$(grep -c '👀 \*\*review\*\*.* · D4: no cache' "$Y/$AB_AWAITING" | tr -d ' ')" 1/1
