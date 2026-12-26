@@ -536,6 +536,7 @@ case " $* " in
   *"coderabbit.yaml"*) echo '{"data":{"repository":{"yaml":{"__typename":"Blob"},"yml":null,"pullRequests":{"nodes":[]}}}}' ;;
   *" graphql "*) [ -f "$RF/fail" ] && exit 1; cat "$RF/threads" ;;
   *"/actions/workflows "*) ;;
+  " api --paginate repos/"*"/branches/"*) ;; # required-checks.sh: nothing else is required
   *"/branches/"*) echo '{}' ;;
   *"/pulls/7/commits"*) out "$RF/commits" ;;
   *"/pulls/7/reviews"*|*"/issues/7/comments"*) out "$RF/empty" ;;
