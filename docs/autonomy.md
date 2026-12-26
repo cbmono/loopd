@@ -121,8 +121,8 @@ The merge gate's first precondition is `scripts/required-checks.sh <pr>`.
 
 | Source, in order | When it answers |
 |---|---|
-| **Branch protection** (platform) | whenever `gh pr checks --required` lists a check, or the base branch's rules or classic protection require one that has not reported yet |
-| **`.github/required-checks.txt`** on the PR's base branch | only when the platform says "no required checks" and the base branch's rules and classic protection confirm it (a free plan's 403 counts as confirmed) |
+| **Branch protection** (platform) | whenever `gh pr checks --required` lists a check, or the base branch's rules or classic protection name one; the set is all of them together |
+| **`.github/required-checks.txt`** on the PR's base branch | only when none of the three names a check (a free plan's 403 on the rules counts as naming none) |
 | *anything else* | **exit 2** — refuse |
 
 | Outcome | Result |

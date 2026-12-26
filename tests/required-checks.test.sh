@@ -546,10 +546,51 @@ LAST_OUT="$(cat "$FIX/platform_calls" 2>/dev/null)"
 says   "  ...encoded in the rules path" "repos/acme/widgets/rules/branches/release%2F1%23x"
 says   "  ...and in the classic one" "repos/acme/widgets/branches/release%2F1%23x"
 
-setup; platform "Build"; checks "pass	Build"
-expect "a required set that has reported -> clear" 0
-LAST_OUT="calls=$(cat "$FIX/platform_calls" 2>/dev/null | wc -l | tr -d ' ')"
-says   "  ...with no extra read" "calls=0"
+# One required check that has reported does not mean every one has: gh lists the first and
+# says nothing about the second, so both reads run whatever gh answered.
+partly() { setup; platform "Build"; checks "pass	Build"; declared "Build"; }
+
+partly; ruleset "Build" "checks-ok"
+expect "one required check green, the ruleset's other not reported -> hold" 1
+says   "  ...naming the missing one as pending" "checks-ok: pending, not reported yet"
+says   "  ...from the platform" "source: platform"
+LAST_OUT="named=$(grep -c '^  - ' <<<"$LAST_OUT")"
+says   "  ...and only that one" "named=1"
+expect "  ...--checks-only holds too" 1 --checks-only
+
+partly; classic "Build" "checks-ok"
+expect "one green, classic protection's other not reported -> hold" 1
+says   "  ...naming the missing one as pending" "checks-ok: pending, not reported yet"
+
+partly; platform "Build" "Lint"; checks "pass	Build" "fail	Lint"; ruleset "Build" "Lint" "checks-ok"
+expect "one green, one red, one not reported -> refuse" 1
+says   "  ...the red one by its colour" "Lint: fail"
+says   "  ...the missing one as pending" "checks-ok: pending, not reported yet"
+
+partly; ruleset "Build" "checks-ok"; classic "Build"; checks "pass	Build" "pass	checks-ok"
+expect "every required check green -> clear" 0
+says   "  ...each counted once, whoever names it" "ok: 2 required check(s) pass"
+LAST_OUT="calls=$(grep -c '^api ' "$FIX/platform_calls" 2>/dev/null)"
+says   "  ...after one read of each" "calls=2"
+
+partly
+expect "a check gh lists stays required where neither read names it -> clear" 0
+says   "  ...on the platform's set" "source: platform"
+partly; checks "fail	Build"
+expect "  ...and still refuses when red" 1
+
+for kind in rules classic; do
+  partly; echo "502 Bad Gateway" > "$FIX/${kind}_fails"
+  expect "one green, the $kind read fails -> unknown" 2
+  says   "  ...showing what it got" "Bad Gateway (HTTP 502)"
+done
+partly; echo "403 Upgrade to GitHub Pro or make this repository public to enable this feature." > "$FIX/rules_fails"
+expect "a free plan's 403 leaves the set gh listed -> clear" 0
+says   "  ...on the platform's set" "source: platform"
+partly; ruleset "Build" "checks-ok"
+echo "403 Upgrade to GitHub Pro or make this repository public to enable this feature." > "$FIX/classic_fails"
+expect "...and never drops a name the rules gave -> hold" 1
+says   "  ...naming it" "checks-ok: pending, not reported yet"
 
 # --- head pinning -------------------------------------------------------------
 setup; checks "pass	Build"; declared "Build"

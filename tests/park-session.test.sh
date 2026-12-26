@@ -52,6 +52,7 @@ case "$1 $2" in
       *"--required --json name "*) echo suite ;;
       *) printf '%s\tsuite\n' "$b" ;;
     esac ;;
+  "api --paginate") ;; # neither a rule nor classic protection requires another check
   *) exit 1 ;;
 esac
 SH

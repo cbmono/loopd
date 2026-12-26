@@ -39,6 +39,7 @@ case "${1:-} ${2:-}" in
   "pr view") src="$FIX/pr_json" ;;
   "pr checks") echo '[{"name":"CI","bucket":"pass","state":"SUCCESS"}]' | "$REAL_JQ" -r "${filter:-.}"; exit 0 ;;
   "pr diff") echo a.sh; exit 0 ;;
+  "api --paginate") exit 0 ;; # neither a rule nor classic protection requires another check
   "api graphql") case "$*" in *READY_FOR_REVIEW_EVENT*) "$REAL_JQ" -r "$filter" "$FIX/ready_json"; exit $? ;; esac
                  "$REAL_JQ" -c --slurpfile p "$FIX/pr_json" '{data: {repository: {pullRequest: {headRefOid: $p[0].headRefOid,
                    reviewThreads: {pageInfo: {hasNextPage: false}, nodes: .}}}}}' "$FIX/threads_json"; exit 0 ;;
