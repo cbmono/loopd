@@ -125,6 +125,25 @@ case "${1:-}" in
       for a in "$@"; do [ "$prev" = "--jq" ] && { filter="$a"; break; }; prev="$a"; done
       { cat "$FIX/repo_json" 2>/dev/null || echo '{"default_branch":"main"}'; } | jq -r "$filter"; exit 0
     fi
+    # What the base branch requires, reported or not: its rules, then its classic protection.
+    # Real gh applies --jq to a good answer only; on an HTTP error the BODY goes to stdout
+    # and `gh: <message> (HTTP <code>)` to stderr. `<kind>_fails` holds "<code> <message>".
+    case "$*" in
+      *repos/acme/widgets/rules/branches/*|*repos/acme/widgets/branches/*)
+        kind=classic; body='{"protected":false,"protection":{"enabled":false,"required_status_checks":{"enforcement_level":"off","contexts":[]}}}'
+        case "$*" in */rules/branches/*) kind=rules; body='[]' ;; esac
+        printf '%s\n' "$*" >> "$FIX/platform_calls"
+        if [ -f "$FIX/${kind}_fails" ]; then
+          read -r code msg < "$FIX/${kind}_fails"
+          printf '{"message":"%s","status":"%s"}\n' "$msg" "$code"
+          echo "gh: $msg (HTTP $code)" >&2; exit 1
+        fi
+        [ -f "$FIX/${kind}_json" ] && body="$(cat "$FIX/${kind}_json")"
+        filter=""; prev=""
+        for a in "$@"; do [ "$prev" = "--jq" ] && { filter="$a"; break; }; prev="$a"; done
+        jq -r "$filter" <<<"$body" || exit 1
+        exit 0 ;;
+    esac
     # Three endpoints reach this stub. review-clearance.sh reads the REVIEW OBJECTS
     # (the only place a review's state and commit_id exist) and the ISSUE COMMENTS —
     # separately and paginated, because `gh pr view --json comments` answers one page and
@@ -444,6 +463,93 @@ setup
 checks "pass	Build"; declared "Build"
 expect "protection requires nothing -> declared list may answer" 0
 says   "  ...via the declared source" "source: declared"
+
+# --- a required check that has not reported yet is pending, never "none required" ---
+# `gh pr checks --required` lists only what has already reported, so it says "no required
+# checks" while a required job (an aggregate that starts last) is not queued yet. Every case
+# down to the free plan carries a declared list that would clear.
+ruleset() { # <context>... — the base branch's rules, a non-check rule among them
+  jq -n --args '[{type:"deletion"}, {type:"required_status_checks",
+    parameters:{required_status_checks:[$ARGS.positional[] | {context:.}]}}]' -- "$@" > "$FIX/rules_json"
+}
+classic() { # <context>... — classic protection, as GET /branches/<b> shows it to a non-admin
+  jq -n --args '{protected:true, protection:{enabled:true,
+    required_status_checks:{enforcement_level:"non_admins", contexts:$ARGS.positional}}}' -- "$@" > "$FIX/classic_json"
+}
+
+setup; ruleset "checks-ok"; checks "pass	Build"; declared "Build"
+expect "a ruleset requires a check not reported yet -> hold" 1
+says   "  ...naming it as pending" "checks-ok: pending, not reported yet"
+says   "  ...from the platform, not the declared list" "source: platform"
+expect "  ...--checks-only holds too" 1 --checks-only
+
+setup; classic "checks-ok"; checks "pass	Build"; declared "Build"
+expect "classic protection requires a check not reported yet -> hold" 1
+says   "  ...naming it as pending" "checks-ok: pending, not reported yet"
+
+setup; ruleset "from-rules"; classic "from-classic"; checks "pass	Build"; declared "Build"
+expect "both require one -> hold" 1
+says   "  ...naming the ruleset's" "from-rules: pending"
+says   "  ...and the classic one" "from-classic: pending"
+
+setup; : > "$FIX/platform_empty"; ruleset "checks-ok"; checks "pass	Build"; declared "Build"
+expect "an empty JSON answer is confirmed the same way -> hold" 1
+
+setup; ruleset "checks-ok"; checks "pass	Build" "pass	checks-ok"
+expect "the check reports green between the two reads -> clear" 0
+says   "  ...on the platform's set" "source: platform"
+setup; ruleset "checks-ok"; checks "pass	Build" "fail	checks-ok"
+expect "  ...or reports red -> refuse" 1
+says   "  ...with its colour, not as pending" "checks-ok: fail"
+
+setup; ruleset; classic; checks "pass	Build"
+expect "rules and protection that require no check -> not exercisable" 3
+says   "  ...said as before" "not-exercisable: no required checks"
+setup; ruleset; classic; checks "pass	Build"; declared "Build"
+expect "  ...and the declared list may answer" 0
+says   "  ...via the declared source" "source: declared"
+
+# A failed read is unknown, whichever of the two fails and whatever the other one said.
+for why in "502 Bad Gateway" "403 Resource not accessible by personal access token" \
+           "403 API rate limit exceeded" "404 Not Found"; do
+  for kind in rules classic; do
+    setup; echo "$why" > "$FIX/${kind}_fails"; checks "pass	Build"; declared "Build"
+    expect "$kind read answers ${why%% *} (${why#* }) -> unknown" 2
+    says   "  ...showing what it got" "${why#* } (HTTP ${why%% *})"
+  done
+done
+setup; echo "502 Bad Gateway" > "$FIX/rules_fails"; checks "pass	Build"
+expect "an unreadable platform and no declared list -> unknown, not 3" 2
+setup; ruleset "checks-ok"; echo "502 Bad Gateway" > "$FIX/classic_fails"; checks "pass	Build" "pass	checks-ok"
+expect "the ruleset's check is green, the classic half unread -> unknown" 2
+for junk in '{"message":"ok"}' 'null'; do
+  setup; echo "$junk" > "$FIX/rules_json"; checks "pass	Build"; declared "Build"
+  expect "rules answer $junk with HTTP 200 -> unknown" 2
+  setup; echo "$junk" > "$FIX/classic_json"; checks "pass	Build"; declared "Build"
+  expect "classic answers $junk with HTTP 200 -> unknown" 2
+done
+
+# A private repo on the free plan cannot enforce anything: unchanged, the declared list answers.
+for plan in "Pro" "Team"; do
+  setup; echo "403 Upgrade to GitHub $plan or make this repository public to enable this feature." > "$FIX/rules_fails"
+  classic "left from a paid plan"; checks "pass	Build"; declared "Build"
+  expect "free plan (Upgrade to GitHub $plan) -> the declared list answers" 0
+  says   "  ...via the declared source" "source: declared"
+  rm -f "$FIX/declared"
+  expect "  ...and with no declared list -> not exercisable" 3
+done
+
+setup; printf 'https://github.com/acme/widgets/pull/42\trelease/1#x\t%s\n' "$HEAD_SHA" > "$FIX/pr_meta"
+ruleset "checks-ok"
+expect "a base branch with / and # in its name is read whole -> hold" 1 --checks-only
+LAST_OUT="$(cat "$FIX/platform_calls" 2>/dev/null)"
+says   "  ...encoded in the rules path" "repos/acme/widgets/rules/branches/release%2F1%23x"
+says   "  ...and in the classic one" "repos/acme/widgets/branches/release%2F1%23x"
+
+setup; platform "Build"; checks "pass	Build"
+expect "a required set that has reported -> clear" 0
+LAST_OUT="calls=$(cat "$FIX/platform_calls" 2>/dev/null | wc -l | tr -d ' ')"
+says   "  ...with no extra read" "calls=0"
 
 # --- head pinning -------------------------------------------------------------
 setup; checks "pass	Build"; declared "Build"

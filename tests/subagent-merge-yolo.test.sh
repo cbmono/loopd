@@ -642,6 +642,7 @@ case "\$1 \$2" in
   "pr diff") cat "$TMP/rc.diff" ;;
   "pr checks") echo "no required checks reported on the 'topic' branch" >&2; exit 1 ;;
   "api repos/$NWO") echo main ;;
+  "api --paginate") ;; # neither a rule nor classic protection requires a check
   *) exit 1 ;;
 esac
 STUB

@@ -50,6 +50,8 @@
 #   1. PLATFORM — branch protection / rulesets, read via `gh pr checks --required`.
 #      Authoritative wherever it exists, because the host enforces it for humans and
 #      for the loop alike; the loop is then a second lock, not the only one.
+#      That command lists only checks that have REPORTED, so its "none" is confirmed
+#      against the base branch's rules and classic protection, which name them up front.
 #   2. DECLARED — `.github/required-checks.txt` on the PR's BASE branch, one check
 #      name per line. Used ONLY when the platform reports no required set at all.
 #      It exists for hosts where protection is unavailable — notably private repos on
@@ -270,10 +272,10 @@ fi
 # non-zero both when a required check FAILS and when no protection exists, and those
 # two must never be confused. Three answers are recognised, and ONLY three:
 #
-#   JSON array         -> protection answered. An empty array means it requires
-#                         nothing, which legitimately falls through to source 2.
+#   JSON array         -> protection answered. An empty array is confirmed the
+#                         same way as the message below.
 #   the "no required
-#   checks" message    -> no protection on this branch; source 2 may answer.
+#   checks" message    -> none has REPORTED; the confirming read below decides.
 #   anything else      -> we do NOT know what the platform requires. Refuse (exit 2).
 #
 # That last arm is the point. A transient 5xx, an expired token or a rate limit all
@@ -309,6 +311,39 @@ case "$platform_raw$platform_msg" in
     [ -n "$platform_raw$platform_msg" ] || echo "       (no output on either stream)" >&2
     exit 2 ;;
 esac
+
+# --- source 1, confirmed: is a required check only not reported yet? ----------
+# A required job that starts last (an aggregate over the others) is in no answer above until
+# it is queued, and "none" would send the PR to the declared list or to exit 3. Both reads
+# must answer. The one failure that means "none" is the free plan's own 403 on a private
+# repo, where the host can enforce nothing; any other is unknown.
+platform_requires() { # <path under the repo> <jq filter> — names; 0 read, 3 free plan, 1 unknown
+  gh api --paginate "repos/$nwo/$1" --jq "$2" 2>"$probe_err" && return 0
+  grep -Eq '^gh: Upgrade to GitHub .*\(HTTP 403\)$' "$probe_err" && return 3
+  return 1
+}
+unreported=""
+if [ -z "$required" ]; then
+  by_rule=""; by_classic=""; prc=1
+  if base_ref="$(jq -rn --arg b "$base" '$b | @uri' 2>"$probe_err")"; then
+    by_rule="$(platform_requires "rules/branches/$base_ref" \
+      'if type == "array" then .[] else error("not a list of rules") end
+       | select(.type == "required_status_checks") | .parameters.required_status_checks[].context')" && prc=0 || prc=$?
+    if [ "$prc" -eq 0 ]; then
+      by_classic="$(platform_requires "branches/$base_ref" \
+        'if .protected == false then empty else .protection.required_status_checks.contexts[] end')" && prc=0 || prc=$?
+    fi
+  fi
+  case "$prc" in
+    0) required="$(printf '%s\n' "$by_rule" "$by_classic" | grep . | sort -u || true)"
+       [ -z "$required" ] || unreported=yes ;;
+    3) ;;
+    *) echo "error: no required check has reported on PR $pr, and whether $base requires one" >&2
+       echo "       could not be read — refusing (fail closed)." >&2
+       echo "       Got: $(tr '\n' ' ' < "$probe_err")" >&2
+       exit 2 ;;
+  esac
+fi
 
 # --- source 2: declared list on the base branch ------------------------------
 if [ -z "$required" ]; then
@@ -352,7 +387,10 @@ problems=""
 while IFS= read -r name; do
   [ -n "$name" ] || continue
   buckets="$(printf '%s\n' "$checks" | awk -F'\t' -v n="$name" '$2 == n { print $1 }')"
-  if [ -z "$buckets" ]; then
+  if [ -z "$buckets" ] && [ -n "$unreported" ]; then
+    problems="${problems}  - ${name}: pending, not reported yet (GitHub requires it on $base)
+"
+  elif [ -z "$buckets" ]; then
     problems="${problems}  - ${name}: not reported on this PR (renamed, or never ran)
 "
   elif grep -qv '^pass$' <<<"$buckets"; then
