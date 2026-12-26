@@ -131,7 +131,8 @@ record with no `by`. Else, for the step a human must take: `session-handoff.sh -
    `${CLAUDE_PLUGIN_ROOT}/scripts/task-owner.sh <project.md>` exits 0 (this clone's owner's)
    and `${CLAUDE_PLUGIN_ROOT}/scripts/well-specified.sh --info-only <project.md>` does not
    (under `yolo` with `yoloKeepGuards` empty a `D<n>` is information, asked only when named:
-   `<project.md> D<n> <ok | --text overturn>` above). `D<n>: yolo default (…)` entries first.
+   `<project.md> D<n> <ok | --text overturn>` above). A `D<n>: yolo default (…)` entry is listed only while
+   `autonomy:` is `yolo`, and first; after a switch to `gated` it too is asked only when named.
    Ask each with `AskUserQuestion`: `ok` (Recommended) and `overturn`, taking the overturn's text as free text. A `yolo default (<task>)` entry
    whose concern (the text before ` → `) that task's `answered_questions` already holds
    `by <login>` is flagged as stale and offers `overturn` first. Record each with

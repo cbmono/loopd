@@ -237,8 +237,30 @@ ok "…an answer still owes the decision fold" \
    "$(CLAUDE_CONFIG_DIR="$TMP/yolo-cfg" bash "$REPO/plugin/scripts/tick-delta.sh" digest --instance "$Y" 2>/dev/null | grep -c '^decision answered projects/demo/' | tr -d ' ')" 1
 yolo_bundle yolo '["gate"]'
 ok "yoloKeepGuards non-empty: today's review rows" "$(reviews)" 2
+yolo_bundle yolo '["gate"]'; sed -i.bak 's/^autonomy: yolo$/autonomy: yolo  # all-out/' "$Y/projects/demo/project.md"
+bash "$SH" --instance "$Y" >/dev/null 2>&1
+ok "…a trailing comment on autonomy: changes nothing" "$(reviews)" 2
+
+echo
+echo "== a project switched from yolo to gated: no review row for a yolo default the loop already acted on =="
 yolo_bundle gated
-ok "a gated project: today's review rows" "$(reviews)" 2
+YP="$Y/projects/demo/project.md"
+printf -- '---\ntype: Project\ntitle: "Demo"\nstatus: active\nautonomy: gated\ndecisions:\n  - "D1: yolo default (task-001) [class: none]: x → y"\n  - "D2: yolo default (task-001): p → q"\n  - "D3: yolo default (task-002) [class: gate]: r → s"\n  - "D4: no cache, not a yolo default (see D1)"\n---\n' > "$YP"
+cp "$YP" "$TMP/switched.md"
+bash "$SH" --instance "$Y" >/dev/null 2>&1
+ok "three yolo defaults hidden, the later decision is the one row" \
+   "$(reviews)/$(grep -c '👀 \*\*review\*\*.* · D4: no cache' "$Y/$AB_AWAITING" | tr -d ' ')" 1/1
+ok "…the bar's need-you count agrees" "$(. "$REPO/plugin/scripts/bundle-paths.sh"; . "$REPO/plugin/scripts/counts.sh"; ab_need_you "$Y")" 1
+ok "…the render left every entry in decisions:" "$(cmp -s "$YP" "$TMP/switched.md" && echo same)" same
+sed -i.bak '/^  - "D4: /d' "$YP"; bash "$SH" --instance "$Y" >/dev/null 2>&1
+ok "…with yolo defaults alone: no row at all" "$(reviews)" 0
+git -C "$Y" config user.name t; git -C "$Y" config user.email t@example.com; git -C "$Y" config commit.gpgsign false
+git -C "$Y" add projects; git -C "$Y" -c core.hooksPath=/dev/null commit -qm switched
+bash "$REPO/plugin/scripts/answer.sh" --instance "$Y" "$YP" D2 ok >"$TMP/ans.out" 2>&1
+ok "a hidden entry still takes an ok" "$(bash "$REPO/plugin/scripts/fold-answers.sh" --list "$YP" decisions | grep -c '^D2: .* --- ok$')" 1
+bash "$REPO/plugin/scripts/fold-answers.sh" --keys decisions acknowledged_decisions "$YP" >/dev/null 2>&1
+ok "…and the fold moves it alone to acknowledged_decisions:" \
+   "$(bash "$REPO/plugin/scripts/fold-answers.sh" --list "$YP" acknowledged_decisions | grep -c 'D2: yolo default (task-001): p → q --- ok$')/$(bash "$REPO/plugin/scripts/fold-answers.sh" --list "$YP" decisions | cut -d: -f1 | tr '\n' ' ')" "1/D1 D3 "
 
 long="$(printf 'word%.0s ' $(seq 1 60))"
 task "$R" task-001-a "Recs" draft '"x"' '"Q1: which colour?"'

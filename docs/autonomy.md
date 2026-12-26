@@ -73,7 +73,8 @@ inconsistent.
 asking, whatever its class and whoever raised it (the critic, refine, a role agent): it
 records it as a `D<n>` naming the class, named in the tick's close line and information
 only — no review row unless `yoloKeepGuards` is non-empty — which you overturn by
-answering it. A question with no recommendation still waits for you, and so does one
+answering it. Switching the project to `gated` brings no row back for those already taken:
+they stay in `decisions:`, and `/loopd:answer <project.md> D<n>` still answers one. A question with no recommendation still waits for you, and so does one
 whose recommendation is only to ask you. **`yoloKeepGuards` is the opt-out**: a list in
 the tracked `instance.config.json` (absent ⇒ nothing kept) of the classes
 that still reach you — `gate`, `spend`, `credential`, `deletion`, `overturn`,
